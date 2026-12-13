@@ -12,9 +12,9 @@ last use of the match.
 ## Decision
 
 Each owned value has one owner. A move transfers ownership. The old
-binding can no longer supply that value. When the owner goes out of scope,
-Alunan destroys the value unless ownership has moved elsewhere. This
-includes early returns through [`?`](0009-recoverable-errors.md).
+binding can no longer supply that value. [ADR 0014](0014-explicit-cleanup.md)
+replaces the original scope-based destruction rule. The owner must now
+release the resource explicitly or transfer it on every normal exit.
 
 Allow multiple shared borrows or one exclusive mutable borrow of the same
 storage at a time. The compiler tracks each borrow through its last use on
@@ -46,8 +46,8 @@ reuse the buffer in the same block.
    refill at the same point. Accept the refill after the final print.
 2. Move an owned buffer to a writer. Reject a later read through the
    original binding.
-3. Make the writer return early through `?`. Verify that the buffer is
-   released exactly once, including on the error path.
+3. Reject an early return through `?` that bypasses the writer's only
+   release of the buffer. Verify that the corrected writer releases it once.
 
 The [Rust experiment](../research/borrowing.md) and [ownership alternatives](../research/ownership-alternatives.md)
 explain the choice. [ADR 0013](0013-moves-and-copies.md) describes

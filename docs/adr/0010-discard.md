@@ -17,6 +17,8 @@ including when it is the final expression of a function.
 
 `discard` evaluates its operand once. The call still requires its declared
 effects. For example, `discard Output.line(line)` still requires `Output`.
+The [explicit cleanup rule](0014-explicit-cleanup.md) also applies.
+Reject `discard File.open(path)` because success would abandon an open file.
 
 ## How to read a discard
 

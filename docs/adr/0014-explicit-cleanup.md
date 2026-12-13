@@ -1,0 +1,70 @@
+# 0014. Require explicit cleanup for every owned resource
+
+Status: Accepted
+
+## Context
+
+Where does grep release its input buffer if a read fails? With implicit
+destruction the reader has to reconstruct which values the function owns
+at each exit. A search for the release operation can miss every error path.
+
+## Decision
+
+For the prototype, require every owned resource to be accounted for
+exactly once on every normal exit path, including an early return through
+[`?`](0009-recoverable-errors.md). Apply the same rule to owned strings,
+vectors, buffers and files. Library authors do not opt in.
+
+The owner must explicitly release the resource or transfer it to another
+owner. A [move](0013-moves-and-copies.md) transfers the obligation. A borrow
+leaves it with the owner. Ending a scope with an outstanding obligation
+is a compile error. This replaces implicit scope cleanup in
+[ADR 0012](0012-ownership.md).
+
+The rule follows resources inside structs and results. Neither overwriting
+the binding nor [discarding a value](0010-discard.md) can silently lose a
+resource. A scalar count and a borrowed slice own no storage to release.
+
+## Reading the error path
+
+Search for `move buf` to locate the transfer or release. Check each earlier
+`?` and `return` to see whether it can bypass that line. Assume allocation
+and scanning both return the same error type in these examples.
+
+```text
+let mut buf = Buffer.new(alloc)?
+let count = countMatches(&mut buf)?
+Buffer.free(move buf)
+Ok(count)
+```
+
+Reject this code. Failure in `Buffer.new` creates no buffer for the caller.
+Failure in `countMatches` skips the release of a buffer the caller already owns.
+The diagnostic should identify the acquisition, the early exit and the
+release it bypasses.
+
+For an infallible release, keep the scan result until the buffer is free.
+
+```text
+let mut buf = Buffer.new(alloc)?
+let result = countMatches(&mut buf)
+Buffer.free(move buf)
+return move result
+```
+
+Here `countMatches` returns a count or error independent of `buf`. Both
+paths reach `Buffer.free`. If the result still borrowed the buffer, the
+[borrow checker](0012-ownership.md) would reject the release.
+
+## Checks for the prototype
+
+1. Reject a missing release for an owned string even when the code only
+   reads it. Accept a borrowed string with no release.
+2. Transfer a buffer into a struct. Reject an exit that abandons the
+   struct and reject a second release through the original binding.
+3. Inject a scan failure. The second example must release the buffer
+   once and return the original error.
+
+Accounting for an owner cannot guarantee that an operating system close
+succeeds. [Chained cleanup](0015-chained-cleanup.md) explores how to expose
+that failure. Cancellation and abnormal termination remain open.

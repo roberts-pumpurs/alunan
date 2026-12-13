@@ -25,8 +25,10 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 | [0009. Recoverable errors](adr/0009-recoverable-errors.md) | Accepted | Return `Result<T, E>`. Use `?` to propagate errors unchanged and convert error types explicitly. |
 | [0010. Unused return values](adr/0010-discard.md) | Accepted | Use every non-`Unit` return value or explicitly ignore it with `discard`. |
 | [0011. Memory safety](adr/0011-memory-safety.md) | Accepted | Enforce memory safety at compile time and ship without a garbage collector. |
-| [0012. Ownership](adr/0012-ownership.md) | Accepted | Use Rust-style moves, shared and exclusive borrows, and scope-based cleanup. |
+| [0012. Ownership](adr/0012-ownership.md) | Accepted | Use Rust-style moves and shared or exclusive borrows. ADR 0014 replaces implicit cleanup. |
 | [0013. Moves and copies](adr/0013-moves-and-copies.md) | Accepted | Mark transfers with `move` and aggregate copies with `copy`. User-defined types must opt into `Copy` and pass the compiler's field checks. |
+| [0014. Explicit cleanup](adr/0014-explicit-cleanup.md) | Accepted | Release or transfer every owned resource exactly once on every normal exit path, including `?`. |
+| [0015. Chained cleanup](adr/0015-chained-cleanup.md) | Proposed | Let a callback borrow a resource and name its release in the same chain. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -68,6 +70,8 @@ enough to audit each read, write and allocation.
 
 Test the [ownership rules](adr/0012-ownership.md) against the
 [memory safety checks](adr/0011-memory-safety.md).
+Inject a read failure and check that the [release](adr/0014-explicit-cleanup.md)
+still runs exactly once. Reject an early return that skips it.
 Compare retaining the original storage with copying the match into a
 caller-provided buffer. Measure bytes copied and allocation requests separately.
 

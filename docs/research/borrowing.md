@@ -10,10 +10,10 @@ it for one unambiguous input. Infer when a local borrow ends from its last
 use on each path. [ADR 0012](../adr/0012-ownership.md) records the decision.
 
 Start with one owner per buffer. A move transfers responsibility for
-releasing it. Allow many readers or one exclusive writer. Use
+releasing it. Allow many readers or one exclusive writer. We considered
 [Rust's scope-based cleanup](https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html)
-as the first candidate for releasing an owned buffer on normal return
-and on `?`. Releasing a buffer and ending a borrow are separate events.
+and chose [explicit cleanup](../adr/0014-explicit-cleanup.md) so readers
+can find releases in source. Releasing a buffer and ending a borrow are separate events.
 Grep can reuse a buffer many times before it releases the storage.
 
 ## One signature changes which edits compile
