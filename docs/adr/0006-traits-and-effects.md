@@ -16,22 +16,23 @@ take type parameters.
 
 ```text
 trait Matcher {
-    fn matches(self, line: Bytes) -> Bool
+    fn matches(&self, line: Bytes) -> Bool
 }
 
 effect Emit<T> {
     fn emit(value: T)
 }
 
-fn check<M: Matcher>(matcher: M, line: Bytes, number: LineNumber)
+fn check<M: Matcher>(matcher: &M, line: Bytes, number: LineNumber)
     needs Emit<LineNumber> {
     if matcher.matches(line) {
-        Emit.emit(number)
+        Emit.emit(move number)
     }
 }
 ```
 
-In this pseudocode, the type of `matcher` determines how to check the line.
+In this pseudocode, `LineNumber` is a struct wrapping an integer.
+The type of `matcher` determines how to check the line.
 The enclosing handler determines what happens to a matching line number.
 A test can swap a counter for a handler that checks the exact sequence of
 line numbers while keeping the same matcher.

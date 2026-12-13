@@ -50,5 +50,5 @@ reuse the buffer in the same block.
    released exactly once, including on the error path.
 
 The [Rust experiment](../research/borrowing.md) and [ownership alternatives](../research/ownership-alternatives.md)
-explain the choice. The spelling of moves and the rules for implicit
-copies remain open.
+explain the choice. [ADR 0013](0013-moves-and-copies.md) describes
+how callers make ownership transfers visible.

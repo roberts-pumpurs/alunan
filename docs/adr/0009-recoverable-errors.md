@@ -46,7 +46,7 @@ fn tryBoth(first: Bytes, second: Bytes)
     -> (Result<Unit, WriteError>, Result<Unit, WriteError>) needs Output {
     let a = Output.line(first)
     let b = Output.line(second)
-    (a, b)
+    (move a, move b)
 }
 ```
 

@@ -34,7 +34,7 @@ fn report(line: Bytes, pattern: Bytes) -> Result<Unit, WriteError> needs Output 
 }
 ```
 
-`Bytes` is a read-only view over existing bytes. In this example, `contains`
+`Bytes` stands for a shared reference to a byte slice. In this example, `contains`
 checks for a literal substring. The signature of `matches` promises that it
 needs no services. Calling `report` requires access to output even on inputs
 where it writes nothing. The type describes what can happen on any path.
@@ -93,7 +93,7 @@ for each matching line. We want to write the loop once and preserve each
 callback's effects.
 
 ```text
-fn scan<E>(buffer: Buffer, pattern: Bytes, onMatch: fn(Bytes, LineNumber) needs E)
+fn scan<E>(buffer: &mut Buffer, pattern: Bytes, onMatch: fn(Bytes, LineNumber) needs E)
     -> Result<Unit, ScanError> needs Input, E
 ```
 

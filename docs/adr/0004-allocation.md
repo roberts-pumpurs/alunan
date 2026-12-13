@@ -30,14 +30,14 @@ For example, consider these possible library signatures.
 ```text
 fn matches(line: Bytes, pattern: Bytes) -> Bool
 
-fn appendWithinCapacity(buf: Buffer, bytes: Bytes) -> Result<Unit, Full>
+fn appendWithinCapacity(buf: &mut Buffer, bytes: Bytes) -> Result<Unit, Full>
 
-fn appendGrowing(buf: Buffer, bytes: Bytes, alloc: Allocator)
+fn appendGrowing(buf: &mut Buffer, bytes: Bytes, alloc: &mut Allocator)
     -> Result<Unit, OutOfMemory> needs Alloc
 ```
 
-These signatures describe allocation only. The rules for mutating a buffer
-and owning its storage remain open.
+Both operations [borrow the buffer exclusively](0012-ownership.md).
+The caller keeps ownership of its storage.
 
 ## What counts as an allocation?
 

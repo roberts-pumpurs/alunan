@@ -21,9 +21,9 @@ Search for `find(` in the [grep pilot](../grep.md) once it has a matcher
 that returns a view. In this example, `hit` refers to bytes in `buf`.
 
 ```text
-let hit = find(buf, pattern)
-refill(buf)
-printMatch(hit)
+let hit = find(&buf, &pattern)
+refill(&mut buf)
+printMatch(&hit)
 ```
 
 Follow the return type of `find`, the access required by `refill` and the
