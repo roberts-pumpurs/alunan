@@ -26,7 +26,7 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 | [0010. Unused return values](adr/0010-discard.md) | Accepted | Use every non-`Unit` return value or explicitly ignore it with `discard`. |
 | [0011. Memory safety](adr/0011-memory-safety.md) | Accepted | Enforce memory safety at compile time and ship without a garbage collector. |
 | [0012. Ownership](adr/0012-ownership.md) | Accepted | Use Rust-style moves, shared and exclusive borrows, and scope-based cleanup. |
-| [0013. Moves and copies](adr/0013-moves-and-copies.md) | Accepted | Mark transfers with `move` and aggregate copies with `copy`. Only primitive scalars and shared references copy implicitly. |
+| [0013. Moves and copies](adr/0013-moves-and-copies.md) | Accepted | Mark transfers with `move` and aggregate copies with `copy`. User-defined types must opt into `Copy` and pass the compiler's field checks. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

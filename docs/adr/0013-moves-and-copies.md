@@ -22,6 +22,32 @@ Both bindings remain usable. A shared reference copies the reference
 itself. The underlying bytes stay in place. Exclusive mutable references
 cannot be copied.
 
+## Which types allow `copy`?
+
+User-defined types are move-only by default. To allow explicit copies,
+the author declares `implements Copy` on the type. The compiler rejects
+the declaration if any field cannot be copied.
+
+```text
+struct LineNumber implements Copy {
+    value: u32,
+}
+
+struct OwnedFd {
+    value: u32,
+}
+```
+
+Can grep save a second copy of a line number or a file descriptor? Search
+for `implements Copy` to find the types that opt in. Both structs contain
+one integer. A line number can appear in several reports. An `OwnedFd`
+represents responsibility for closing a file. Copying the integer would
+give two owners the same descriptor.
+
+The author has to write `implements Copy` even for a one-field struct.
+In exchange, the reader can tell whether `copy number` is legal from the
+declaration alone. A bare `let saved = number` still fails.
+
 ## Reading the call site
 
 Each example starts with fresh bindings. Assume `buf` owns its storage
@@ -52,5 +78,7 @@ same.
 4. Reject `copy buf` for a buffer that uniquely owns an allocation.
    Creating independent storage requires a separate operation subject to
    the [allocation rules](0004-allocation.md).
-
-The rule for declaring a user-defined type copyable remains open.
+5. Accept `let saved = copy number` for a `LineNumber`. Reject `copy fd`
+   for an `OwnedFd` even though its only field is copyable.
+6. Add an `OwnedFd` field to a struct that declares `implements Copy`.
+   Reject the declaration and identify the field that prevents copying.
