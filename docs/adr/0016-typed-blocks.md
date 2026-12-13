@@ -15,15 +15,15 @@ let found = -> Bool {
 }
 ```
 
-For fallible work, a typed block can give [`?`](0009-recoverable-errors.md)
-a local destination. The block produces a `Result` that the enclosing
-function can inspect or return after cleanup. The spelling of this
-local boundary is still under discussion.
+## Local error boundaries
 
-## Proposed spelling for a local error boundary
+Write `attempt -> Result<T, E> { ... }` to give [`?`](0009-recoverable-errors.md)
+a local destination. Both the keyword and the result type are required.
+Write `Ok(value)` to produce a success. The compiler never wraps a bare
+value in `Ok` automatically.
 
-Use `attempt -> Result<T, E>` when the block should receive early errors.
-The keyword marks where propagation stops. The type names both outcomes.
+On failure, `?` exits the nearest enclosing `attempt` in the current
+function. Without one, it returns the error from the function.
 
 ```text
 fn hasMatches(mut buf: Buffer) -> Result<Bool, ScanError> needs Input {
@@ -46,13 +46,13 @@ Only `?` gets a new destination. An explicit `return` still exits the
 function. In this example the compiler would reject a `return` inside the
 block that bypasses `Buffer.free`.
 
-The arrow alone states a type. Under this proposal, placing a call inside
+The arrow alone states a type. Placing a call inside
 an ordinary block, adding a variable annotation or passing the block as
 an argument cannot redirect `?`. Requiring the extra word gives a reader
 one search term for every local error boundary, including those nested
 in functions that also return `Result`.
 
-## Checks for the proposed spelling
+## Checks for the prototype
 
 1. Return zero matches, then three matches. Expect `Ok(false)` and
    `Ok(true)` respectively. Release the buffer once in each run.
@@ -66,3 +66,5 @@ in functions that also return `Result`.
    `ReadError`.
 5. Return the bare comparison instead of `Ok(count > 0)`. Report that
    the block expects `Result<Bool, ScanError>` and received `Bool`.
+6. Reject `attempt { ... }` even when the variable receiving the result
+   has a type annotation. The block must declare its own result type.
