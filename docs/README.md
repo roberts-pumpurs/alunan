@@ -1,0 +1,111 @@
+# Designing Alunan
+
+**What can an agent learn by searching and reading the source?** Use
+[this question](adr/0008-source-readability.md) first when comparing designs.
+Show the same task in each candidate and trace the answer in plain text.
+
+[The first compiler will be written in Rust.](adr/0000-first-compiler.md)
+The pilot is a grep written in Alunan. Start by asking what the compiler
+can promise about a search loop before we run it. Can the loop print a
+line? Can it allocate memory? If it can, who supplies the allocator?
+
+## Architecture decision records
+
+| Record | Status | Scope |
+| --- | --- | --- |
+| [0000. First compiler](adr/0000-first-compiler.md) | Accepted | Rust, grep on standard input, typed effects first, explicit allocator arguments and source files in Git |
+| [0001. Typed effects](adr/0001-typed-effects.md) | Accepted | User-defined effects and handlers, functions generic over callback effects |
+| [0002. Definition identity](adr/0002-definition-identity.md) | Proposed | How renames and edits affect the addresses of callers |
+| [0003. Compile-time evaluation](adr/0003-compile-time-evaluation.md) | Proposed | Which calls a build can evaluate and reuse |
+| [0004. Allocation](adr/0004-allocation.md) | Accepted | The compiler checks for allocation through helpers, callbacks and handlers. |
+| [0005. Suspension](adr/0005-suspension.md) | Accepted | Signatures show possible suspension. Editors can highlight calls without requiring `await`. |
+| [0006. Traits and effects](adr/0006-traits-and-effects.md) | Accepted | Separate traits and effects, including effects with type parameters |
+| [0007. Explicit effects](adr/0007-explicit-effects.md) | Accepted | Public and private functions declare their effects. Omitting `needs` means the effect set is empty. |
+| [0008. Source readability](adr/0008-source-readability.md) | Accepted | Judge designs first by what an agent can find and understand in source text. |
+| [0009. Recoverable errors](adr/0009-recoverable-errors.md) | Accepted | Return `Result<T, E>`. Use `?` to propagate errors unchanged and convert error types explicitly. |
+| [0010. Unused return values](adr/0010-discard.md) | Accepted | Use every non-`Unit` return value or explicitly ignore it with `discard`. |
+| [0011. Memory safety](adr/0011-memory-safety.md) | Accepted | Enforce memory safety at compile time and ship without a garbage collector. |
+
+The examples use pseudocode. Each proposal includes a way to test it before
+we settle the syntax or the implementation.
+
+## Ownership research
+
+Can grep reuse the pattern while a match still borrows the input buffer?
+The [Rust experiment](research/borrowing.md) tests four edits and measures
+the cost of spelling out optional lifetimes. The [comparison of Hylo,
+Austral and Cyclone](research/ownership-alternatives.md) traces the same
+example under different rules for sharing and releasing storage.
+
+## Development plan
+
+### 1. Check one line in memory
+
+Build [`matches` and `report`](adr/0001-typed-effects.md) as syntax trees
+in Rust. Start with read-only byte views, booleans, function calls, a branch
+and a write that can fail. Check declared types and effects, then run accepted
+programs in a small interpreter. The interpreter can use Rust collections.
+Keep its own allocations separate from requests made by the Alunan program.
+
+Move on when the checker can trace a forbidden write or allocation through
+a helper. Force the first of two writes to fail and check that
+[`?` skips the second write](adr/0009-recoverable-errors.md). Then try
+a callback that counts or prints matches. This tests whether one search
+loop can preserve the effect guarantees of different callers. Use a callback
+that [may suspend](adr/0005-suspension.md) to check that the compiler catches
+an unexpected suspension before we build a scheduler. Then check that a
+[line number handler](adr/0006-traits-and-effects.md) can work with two
+different matcher types.
+
+### 2. Implement a grep command
+
+Write the pilot as text and implement enough of the parser and diagnostics
+to run it. Use [the grep cases](grep.md) as the behavior tests. Implement
+the byte comparisons and scan loop in Alunan. Keep the host interface small
+enough to audit each read, write and allocation.
+
+Before choosing a memory model, try the [memory safety checks](adr/0011-memory-safety.md).
+Compare retaining the original storage with copying the match into a
+caller-provided buffer. Measure bytes copied and allocation requests separately.
+
+### 3. Test the editing workflow
+
+Before each edit, give the agent only the source and text search. Ask it
+to locate the relevant function and predict what the change will affect.
+Record which declarations it follows and any behavior it misses. Check
+the predictions against the compiler and behavior tests.
+
+Give an agent the same search program and three independent tasks. Change
+substring matching to prefix matching, add line numbers and repair an
+undeclared output effect while keeping the matcher pure. Use the same model,
+examples and attempt budget for each candidate syntax. Record first attempts
+that pass the behavior tests, repair attempts and unrelated edits. Review the
+diffs for changes that weaken the requested guarantees.
+
+### 4. Check what the compiler can reuse
+
+Run the [rename and prefix edits](adr/0002-definition-identity.md). Reuse the
+interpreter for [compile-time calls](adr/0003-compile-time-evaluation.md).
+After each edit, compare the incremental result with a fresh build. Count how
+many functions changed address, how many the checker revisited and how many
+it evaluated again. [Rust's compiler guide](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation-in-detail.html)
+explains why hashing can cost more than repeating the work. Time both paths.
+
+### 5. Compile and measure the native pilot
+
+Pick one native target. Compare equivalent Rust and Go programs on the same
+machine and input. Record the toolchain versions, flags, linking mode and
+input size. Verify output and exit status before comparing performance.
+
+| Goal | Measurement |
+| --- | --- |
+| Rust runtime performance | Compare elapsed time for the command and bytes per second for matching in memory. |
+| Go build speed | Compare clean builds, unchanged builds and time until the edited command runs after the prefix edit. Include linking. |
+| Predictable allocation | Count allocation requests and peak live bytes on short lines and on a line larger than the read buffer. |
+| Small artifacts | Measure stripped executable bytes, required shared libraries and local build cache bytes separately. |
+
+[Blood's search benchmarks](https://blood-lang.org/bgrep) give an example
+of checking output before timing. Use ripgrep as a reference for the whole
+command. Use the same search algorithm in the Rust and Alunan versions to
+isolate the cost of the language implementation. Set numerical targets after
+collecting the baselines.

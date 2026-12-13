@@ -2,4 +2,7 @@
 
 # Alunan
 
-Created in [T3 Code](https://t3.codes).
+Alunan is a programming language in design. Our first design question is
+[what an agent can learn by searching and reading the source](docs/adr/0008-source-readability.md).
+
+See the [development plan and decisions](docs/README.md).

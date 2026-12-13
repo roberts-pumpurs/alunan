@@ -1,0 +1,101 @@
+# 0009. Return recoverable errors as values
+
+Status: Accepted
+
+## Context
+
+Grep should stop printing when the output pipe closes. A reader should
+be able to see which write can skip the rest of the function by
+[reading the call site](0008-source-readability.md).
+
+## Decision
+
+Use Rust-style `Result<T, E>` for recoverable errors. The caller receives
+either `Ok(value)` or `Err(error)`. It can inspect the result, return it
+directly or apply `?` to it.
+
+- On `Ok(value)`, the expression `result?` evaluates to `value` and execution continues.
+- On `Err(error)`, `?` immediately returns `Err(error)` unchanged from the enclosing function.
+
+```text
+fn printPair(first: Bytes, second: Bytes) -> Result<Unit, WriteError> needs Output {
+    Output.line(first)?
+    Output.line(second)
+}
+```
+
+The [output handler](0001-typed-effects.md) chooses where the bytes go.
+The caller decides what to do with a failed write. A test handler can
+return `Err(WriteError.BrokenPipe)` on its first call.
+
+The first write yields `Unit` on success after `?`. If it returned a byte
+count instead, the caller would have to use that count or
+[discard it explicitly](0010-discard.md).
+
+## What can a reader find?
+
+Search for `WriteError` to find functions that can return that error by
+name. In `printPair`, the question is whether grep attempts the second write
+after the first fails. The `?` on the first call says it stops. The final
+expression returns the second result directly.
+
+Compare a function that keeps both results.
+
+```text
+fn tryBoth(first: Bytes, second: Bytes)
+    -> (Result<Unit, WriteError>, Result<Unit, WriteError>) needs Output {
+    let a = Output.line(first)
+    let b = Output.line(second)
+    (a, b)
+}
+```
+
+With a handler that fails the first write and accepts the second, check
+that `printPair` makes one call and returns `Err(WriteError.BrokenPipe)`.
+Check that `tryBoth` makes two calls and returns
+`(Err(WriteError.BrokenPipe), Ok(()))`.
+
+## Alternatives
+
+[Rust's `?`](https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html)
+and [Zig's `try`](https://ziglang.org/documentation/master/#try) both mark
+an early return at the call site. Either approach lets a caller keep a
+failure as a value. We chose `Result` and `?` for familiarity with Rust.
+
+An [aborting effect](https://www.unison-lang.org/docs/language-reference/abilities-and-ability-handlers/)
+could transfer control to a handler around the entire search. That gives
+one place to stop several nested calls. With implicit propagation, a reader
+would need to follow the called functions and find the handler to know
+which lines a failure skips. A `fails` clause alone leaves that rule open.
+
+## Converting errors explicitly
+
+The error type at `?` must match the enclosing function's error type.
+When they differ, the caller must convert the error explicitly. For example,
+`mapErr` applies a function to the error and leaves a success value alone.
+
+```text
+enum SearchError {
+    Read(ReadError),
+    Write(WriteError),
+}
+
+fn search() -> Result<Unit, SearchError> needs Input, Output {
+    let line = Input.readLine().mapErr(SearchError.Read)?
+    Output.line(line).mapErr(SearchError.Write)?
+    Ok(())
+}
+```
+
+Where does a broken pipe become a search error? Searching for
+`SearchError.Write` leads to the write itself. An automatic conversion
+would shorten the call but require the reader to look up which conversion
+the compiler selected.
+
+## Checks for the prototype
+
+1. Accept `Output.line(first)?` in `printPair`. Both error types are `WriteError`.
+2. Remove `.mapErr(SearchError.Write)` in `search`. Reject the bare `?` and
+   report that the call returns `WriteError` while `search` expects `SearchError`.
+3. Fail the read with `e`. Return `Err(SearchError.Read(e))` without attempting a write.
+4. Read successfully and fail the write with `e`. Return `Err(SearchError.Write(e))`.
