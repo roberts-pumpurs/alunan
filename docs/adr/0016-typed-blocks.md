@@ -61,9 +61,10 @@ in functions that also return `Result`.
    [skip the release](0014-explicit-cleanup.md).
 3. Nest an `if` inside two attempts. A failed `?` exits the inner attempt.
    The outer block receives the result and can continue.
-4. Change the scan error to `ReadError`. Require an explicit conversion
-   to `ScanError` at the inner `?`, even if the outer function accepts
-   `ReadError`.
+4. Change the scan error to `ReadError`. If the inner `ScanError` excludes
+   `ReadError`, reject the bare `?` even if the outer function accepts it.
+   Change the inner error type to [`ReadError | ParseError`](0017-union-types.md)
+   and accept the same `?` without a conversion.
 5. Return the bare comparison instead of `Ok(count > 0)`. Report that
    the block expects `Result<Bool, ScanError>` and received `Bool`.
 6. Reject `attempt { ... }` even when the variable receiving the result

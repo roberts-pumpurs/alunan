@@ -22,7 +22,7 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 | [0006. Traits and effects](adr/0006-traits-and-effects.md) | Accepted | Separate traits and effects, including effects with type parameters |
 | [0007. Explicit effects](adr/0007-explicit-effects.md) | Accepted | Public and private functions declare their effects. Omitting `needs` means the effect set is empty. |
 | [0008. Source readability](adr/0008-source-readability.md) | Accepted | Judge designs first by what an agent can find and understand in source text. |
-| [0009. Recoverable errors](adr/0009-recoverable-errors.md) | Accepted | Return `Result<T, E>`. Use `?` to propagate errors unchanged and convert error types explicitly. |
+| [0009. Recoverable errors](adr/0009-recoverable-errors.md) | Accepted | Return `Result<T, E>`. Use `?` to propagate errors unchanged and `mapErr` to convert them. |
 | [0010. Unused return values](adr/0010-discard.md) | Accepted | Use every non-`Unit` return value or explicitly ignore it with `discard`. |
 | [0011. Memory safety](adr/0011-memory-safety.md) | Accepted | Enforce memory safety at compile time and ship without a garbage collector. |
 | [0012. Ownership](adr/0012-ownership.md) | Accepted | Use Rust-style moves and shared or exclusive borrows. ADR 0014 replaces implicit cleanup. |
@@ -30,6 +30,7 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 | [0014. Explicit cleanup](adr/0014-explicit-cleanup.md) | Accepted | Release or transfer every owned resource exactly once on every normal exit path, including `?`. |
 | [0015. Chained cleanup](adr/0015-chained-cleanup.md) | Proposed | Let a callback borrow a resource and name its release in the same chain. |
 | [0016. Typed blocks](adr/0016-typed-blocks.md) | Accepted | Use `attempt -> Result<T, E> { ... }` for a local error boundary and write `Ok(value)` explicitly. |
+| [0017. Union types](adr/0017-union-types.md) | Accepted | Allow explicit unions of any types. At `?`, the destination must accept every possible source error. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

@@ -72,10 +72,12 @@ which lines a failure skips. A `fails` clause alone leaves that rule open.
 
 ## Converting errors explicitly
 
-The error type at `?` must match the error type of the block or function
-that receives it.
-When they differ, the caller must convert the error explicitly. For example,
-`mapErr` applies a function to the error and leaves a success value alone.
+At `?`, the receiving block or function must accept the same error type
+or a [union that includes every possible source error](0017-union-types.md).
+The compiler never calls a conversion function for `?`.
+
+An enum variant needs an explicit constructor. Here `mapErr` calls that
+constructor on an error and leaves a success value alone.
 
 ```text
 enum SearchError {
