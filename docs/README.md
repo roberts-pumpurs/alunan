@@ -29,6 +29,7 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 | [0013. Moves and copies](adr/0013-moves-and-copies.md) | Accepted | Mark transfers with `move` and aggregate copies with `copy`. User-defined types must opt into `Copy` and pass the compiler's field checks. |
 | [0014. Explicit cleanup](adr/0014-explicit-cleanup.md) | Accepted | Release or transfer every owned resource exactly once on every normal exit path, including `?`. |
 | [0015. Chained cleanup](adr/0015-chained-cleanup.md) | Proposed | Let a callback borrow a resource and name its release in the same chain. |
+| [0016. Typed blocks](adr/0016-typed-blocks.md) | Accepted | Blocks can declare their result type. The proposed `attempt` keyword marks a local destination for `?`. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

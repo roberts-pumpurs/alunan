@@ -56,6 +56,9 @@ Here `countMatches` returns a count or error independent of `buf`. Both
 paths reach `Buffer.free`. If the result still borrowed the buffer, the
 [borrow checker](0012-ownership.md) would reject the release.
 
+When several steps can fail, a [typed block](0016-typed-blocks.md) can
+collect the first error and let execution continue at the release.
+
 ## Checks for the prototype
 
 1. Reject a missing release for an owned string even when the code only

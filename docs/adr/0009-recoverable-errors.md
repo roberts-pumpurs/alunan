@@ -15,7 +15,9 @@ either `Ok(value)` or `Err(error)`. It can inspect the result, return it
 directly or apply `?` to it.
 
 - On `Ok(value)`, the expression `result?` evaluates to `value` and execution continues.
-- On `Err(error)`, `?` immediately returns `Err(error)` unchanged from the enclosing function.
+- On `Err(error)`, `?` exits the nearest enclosing [local error boundary](0016-typed-blocks.md)
+  with `Err(error)` unchanged. With no such block in the current function,
+  it returns the error from that function.
 
 ```text
 fn printPair(first: Bytes, second: Bytes) -> Result<Unit, WriteError> needs Output {
@@ -70,7 +72,8 @@ which lines a failure skips. A `fails` clause alone leaves that rule open.
 
 ## Converting errors explicitly
 
-The error type at `?` must match the enclosing function's error type.
+The error type at `?` must match the error type of the block or function
+that receives it.
 When they differ, the caller must convert the error explicitly. For example,
 `mapErr` applies a function to the error and leaves a success value alone.
 
