@@ -25,6 +25,7 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 | [0009. Recoverable errors](adr/0009-recoverable-errors.md) | Accepted | Return `Result<T, E>`. Use `?` to propagate errors unchanged and convert error types explicitly. |
 | [0010. Unused return values](adr/0010-discard.md) | Accepted | Use every non-`Unit` return value or explicitly ignore it with `discard`. |
 | [0011. Memory safety](adr/0011-memory-safety.md) | Accepted | Enforce memory safety at compile time and ship without a garbage collector. |
+| [0012. Ownership](adr/0012-ownership.md) | Accepted | Use Rust-style moves, shared and exclusive borrows, and scope-based cleanup. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -64,7 +65,8 @@ to run it. Use [the grep cases](grep.md) as the behavior tests. Implement
 the byte comparisons and scan loop in Alunan. Keep the host interface small
 enough to audit each read, write and allocation.
 
-Before choosing a memory model, try the [memory safety checks](adr/0011-memory-safety.md).
+Test the [ownership rules](adr/0012-ownership.md) against the
+[memory safety checks](adr/0011-memory-safety.md).
 Compare retaining the original storage with copying the match into a
 caller-provided buffer. Measure bytes copied and allocation requests separately.
 

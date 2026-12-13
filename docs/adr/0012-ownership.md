@@ -1,0 +1,54 @@
+# 0012. Use Rust-style ownership and borrowing
+
+Status: Accepted
+
+## Context
+
+Grep finds a match in an input buffer. Can it overwrite the pattern
+before printing the match? Can it refill the buffer? A reader should be
+able to answer both questions by finding the function signature and the
+last use of the match.
+
+## Decision
+
+Each owned value has one owner. A move transfers ownership. The old
+binding can no longer supply that value. When the owner goes out of scope,
+Alunan destroys the value unless ownership has moved elsewhere. This
+includes early returns through [`?`](0009-recoverable-errors.md).
+
+Allow multiple shared borrows or one exclusive mutable borrow of the same
+storage at a time. The compiler tracks each borrow through its last use on
+each control flow path. Ending a borrow lets the owner reuse the storage.
+It does not release the storage.
+
+When a function returns a borrowed view and has multiple borrowed inputs,
+name the lifetime relationship in the signature. A single unambiguous
+input can supply the lifetime without an annotation.
+
+## Reading the signature
+
+Search for `fn find`. In this Rust-style pseudocode, `'buf` connects the
+result to the buffer. The pattern has an independent lifetime.
+
+```text
+fn find<'buf>(buf: &'buf [u8], pattern: &[u8]) -> Option<&'buf [u8]>
+```
+
+The caller can overwrite the pattern after the call. To see when it can
+refill the buffer, follow the returned view to its last use, including
+any callback or [suspended write](0005-suspension.md) that retains it.
+This takes more reading than finding a closing brace, but lets the caller
+reuse the buffer in the same block.
+
+## Checks for the prototype
+
+1. Accept a pattern change before printing the match. Reject a buffer
+   refill at the same point. Accept the refill after the final print.
+2. Move an owned buffer to a writer. Reject a later read through the
+   original binding.
+3. Make the writer return early through `?`. Verify that the buffer is
+   released exactly once, including on the error path.
+
+The [Rust experiment](../research/borrowing.md) and [ownership alternatives](../research/ownership-alternatives.md)
+explain the choice. The spelling of moves and the rules for implicit
+copies remain open.

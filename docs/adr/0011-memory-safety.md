@@ -29,7 +29,7 @@ printMatch(hit)
 Follow the return type of `find`, the access required by `refill` and the
 last use of `hit`. If the refill releases the storage, the final read would
 use freed memory. Even an in-place refill could print different bytes.
-The [proposed borrowing rules](../research/borrowing.md) reject both cases.
+The [borrowing rules](0012-ownership.md) reject both cases.
 The second case illustrates an extra guarantee about stable views.
 
 ## Checks for candidate designs
@@ -46,7 +46,6 @@ The second case illustrates an extra guarantee about stable views.
 ## What remains open
 
 The [ownership research](../research/ownership-alternatives.md) compares
-ways to enforce these requirements. We have yet to choose an ownership
-model, lifetime syntax or how to check code that interacts with foreign
-functions. The Rust implementation of the compiler cannot establish these
-properties for the programs it compiles.
+ways to enforce these requirements. We still need rules for checking
+foreign calls. The Rust implementation of the compiler cannot establish
+these properties for the programs it compiles.

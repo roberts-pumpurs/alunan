@@ -7,8 +7,7 @@ questions from the signature of `find`.
 I recommend starting with Rust's shared and exclusive borrows. Name the
 lifetime of a returned view when there are several possible inputs. Omit
 it for one unambiguous input. Infer when a local borrow ends from its last
-use on each path. This is a proposal for [Alunan's safety
-requirements](../adr/0011-memory-safety.md).
+use on each path. [ADR 0012](../adr/0012-ownership.md) records the decision.
 
 Start with one owner per buffer. A move transfers responsibility for
 releasing it. Allow many readers or one exclusive writer. Use
