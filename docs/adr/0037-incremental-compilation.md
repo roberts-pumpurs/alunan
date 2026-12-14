@@ -77,8 +77,8 @@ rerun eval(validPattern)    body(matches) changed
 ```
 
 The trace explains a build. Source files in Git remain sufficient to
-recreate it. [Cache lifetime](0038-cache-lifetime.md) and recursive
-content addresses remain open.
+recreate it. [ADR 0038](0038-cache-lifetime.md) describes how commands
+reuse results across processes. Recursive content addresses remain open.
 
 ## Costs and checks
 

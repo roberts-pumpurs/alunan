@@ -1,10 +1,10 @@
-# 0038. Let each compiler command run independently
+# 0038. Reuse a disk cache across standalone compiler commands
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
-An agent checks out another branch while an editor still shows the old
+An agent switches branches while an editor still shows the old
 `matches`. Which definition does a terminal build use?
 
 ```sh
@@ -12,81 +12,44 @@ rg -n 'fn matches|matches\(|validPattern' examples/grep.alu
 ```
 
 Follow both callers in the saved file. A prefix edit changes which
-lines grep prints and which patterns it accepts. A reader cannot tell
-from this search whether a watcher missed a save or an editor holds
-an unsaved buffer. The command should give the answer a clean build
-of the saved checkout would give.
+lines grep prints and which patterns it accepts. The search tells a
+reader what the next command must compile. To see which checks the
+compiler reused, read the [query trace](0037-incremental-compilation.md).
 
-## Proposal
+## Decision
 
-A normal check, build or test starts a process, reads the saved project,
-reports the result and exits. It neither starts nor contacts a background
-compiler. Use the [same incremental queries](0037-incremental-compilation.md)
-for every mode. Keep the first prototype's results in memory for the
-duration of the command.
+Each command reads the saved checkout, reuses valid results from a
+local disk cache, reports its result and exits. Salsa tracks queries
+within the process. No compiler process stays alive between commands.
+Leave watch mode and a shared daemon out of the design.
 
-### Let the caller choose a longer session
+Keep the cache disposable and separate for each worktree. Deleting it
+must leave diagnostics, exit status and program behavior unchanged.
+Treat missing, incomplete, incompatible or unreadable entries as
+misses. Publish complete entries atomically. If the compiler cannot
+write the cache, finish the command without saving the result.
 
-A foreground watch command can keep its own Salsa database across saves.
-It starts with a check. Stopping it releases its memory. No other command
-waits for it. A future editor integration can keep unsaved text in its own
-session. Never publish results for unsaved text to the CLI cache.
+Validate entries against the inputs the query read. For example, a
+[refinement check](0034-general-refinements.md) can depend on the
+function body, contracts, predicate implementations, target arithmetic
+and proof budget. Include the checker and cache format versions.
+Use identities that survive a restart. A numeric declaration ID can
+refer to a different function in the next process.
 
-Treat a file event as a reason to check the current files. After a branch
-switch, refresh the set of inputs, including additions, deletions and
-configuration. Discard superseded results. If the watcher loses track of
-changes, rescan or report that it stopped. A missed event can still leave
-the watch display stale. An independent check gives a way to verify it.
-
-These are possible command spellings.
-
-```sh
-alunan check
-alunan check --watch
-alunan check --no-cache
-```
-
-The last command would bypass disk reads and writes. It still shares
-work inside a single invocation. It needs no running service or cleanup
-step.
-
-### Save work across commands only when it pays
-
-Start with a measured candidate such as a successful
-[refinement check](0034-general-refinements.md). Include the checked
-body, all contracts and predicate implementations the check read,
-target arithmetic, settings, checker version and cache format version.
-Use stable input identities across processes. A session's numeric
-declaration IDs can refer to different definitions in another process.
-
-Keep derived files local to the checkout and disposable. Validate
-entries against current inputs. Treat missing, incomplete, incompatible
-or unreadable entries as misses. Publish complete entries atomically.
-A competing writer or a read-only cache must still allow a check to
-finish. Give each worktree independent storage. Explain hits, misses
-and disabled writes in the [query trace](0037-incremental-compilation.md).
+## When to reconsider
 
 The [session experiment](../research/compiler-sessions.md) found no
-speed benefit from saving the small grep model to disk. Leave the file
-format and the choice of which results to save open. Benchmark complete
-commands before adding persistence to the compiler.
+speedup from saving seven small queries to disk. Measure complete
+commands with and without disk reuse to choose which results to save.
+Revisit the process architecture only if a real workflow misses its
+performance goal and measurements show that a different architecture
+would solve the bottleneck.
 
-## Consequences and checks
+## Checks
 
-A standalone invocation pays startup cost each time. Editors and
-watchers can duplicate work and memory. A shared daemon could reduce
-that duplication, but would require clients to agree on the workspace,
-compiler version, input revision and recovery when the daemon hangs.
-
-- Stop or suspend a watcher. A new command must still report a hidden
-  write and exit with an error. Make the saved and unsaved versions
-  disagree and check that each client reports its own version.
-- Switch between two branches and back. Include a deleted import and
-  an edit that preserves file size and modification time. Compare
-  diagnostics, exit status and output with a clean check each time.
-- Run two agents against one checkout and against separate worktrees.
-  Interrupt a cache write. Repeat with no write access and after a
-  compiler upgrade. No test should need a cache reset.
-- Compare fresh processes with and without disk reuse and a foreground
-  watch session. Include startup, validation, writes, peak memory and
-  time to the first correct diagnostic after a save.
+- Switch branches and back. Include a deleted import and an edit that
+  preserves file size and modification time. Compare each result with
+  a clean build of the saved checkout.
+- Run two commands in one checkout and in separate worktrees. Interrupt
+  a cache write. Repeat with a read-only cache and after a compiler
+  upgrade. Each command must still produce the clean build's answer.

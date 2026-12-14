@@ -73,7 +73,8 @@ translation against the original function.
 lifetimes while the compiler still knows which operations borrow or
 consume a value. Use ordinary Rust enums and vectors for this first
 graph. Revisit MLIR when an existing transformation can do useful work
-on the pilot. Leave native code generation and persistent caching open.
+on the pilot. [ADR 0038](0038-cache-lifetime.md) covers disk caching.
+The native backend remains open.
 This decision adds no language syntax.
 
 ## Checks before expanding the compiler
