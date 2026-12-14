@@ -1,6 +1,6 @@
 # 0026. Build UTF-8 text in an owned string
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -14,13 +14,18 @@ A byte literal already does that without allocating. Suppose a future
 version saves a message such as `grep: café` for later. The reason is
 [validated text](0025-bytes-and-text.md) borrowed from a reusable buffer.
 
-## Proposal
+## Decision
 
 Give `String` sole ownership of a buffer whose initialized bytes always
 form valid UTF-8. Use the same type to build and read text. A mutable
 binding allows edits. A shared `&str` view prevents edits or release
 through its last use. Keep the underlying bytes private so a caller
 cannot overwrite half of `é`.
+
+Use `concat` when all the parts are available, `appendWithinCapacity`
+when growth is forbidden and `appendGrowing` when the caller permits
+growth. Both appends preserve the original string on failure.
+The examples use provisional allocator signatures.
 
 ### When all the pieces are available
 
@@ -111,7 +116,7 @@ each input buffer immediately.
 
 A separate `StringBuilder` could consume itself to produce an immutable
 `String`. That adds a conversion and another type to trace. Both would
-promise valid UTF-8 after each append. Try one owner first. For raw
+promise valid UTF-8 after each append. Keep one owner. For raw
 chunks that split a character, keep using `Buffer`.
 
 A future conversion could reuse a compatible owned buffer.
@@ -127,8 +132,8 @@ the borrowed `utf8` operation.
 
 The examples follow the pilot and pass the same allocator again at
 release. The argument type alone cannot prove allocator identity or
-prevent an early arena reset. We still need a [memory-safe rule](0011-memory-safety.md)
-for both. Formatting and interpolation also remain open.
+prevent an early arena reset. [ADR 0027](0027-allocator-identity.md)
+proposes how to check both. Formatting and interpolation remain open.
 
 ## Rust experiment
 

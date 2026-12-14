@@ -40,7 +40,8 @@ supplies the allocator?
 | [0023. Mixed field borrows](adr/0023-mixed-field-borrows.md) | Accepted | Mark each borrowed field with `&` or `&mut` in methods and free functions. Callers use ordinary call syntax. |
 | [0024. Permission aliases and lifetimes](adr/0024-permission-aliases.md) | Accepted | Give each field an independent borrow. Use `from` for direct dependencies and named lifetimes for stored references. |
 | [0025. Bytes and text](adr/0025-bytes-and-text.md) | Accepted | Distinguish bytes and UTF-8 text, convert explicitly, check text ranges and prefer borrowed matches. |
-| [0026. Owned strings](adr/0026-owned-strings.md) | Proposed | Build UTF-8 in one owner. Separate construction from known parts, appending within capacity and growing with an allocator. |
+| [0026. Owned strings](adr/0026-owned-strings.md) | Accepted | Use one UTF-8 owner, concatenate known parts and append with or without growth. Failed appends leave the string unchanged. |
+| [0027. Allocator identity](adr/0027-allocator-identity.md) | Proposed | Match owners to allocator instances and use `Alloc<A>` to restrict requests through helpers and handlers. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -70,6 +71,10 @@ Can grep match a line that contains invalid UTF-8? The
 [strings and bytes research](research/strings-and-bytes.md) traces a
 split character across reads, compares how Lean and Koka handle string
 positions and tests two spellings of `café` in Rust, Swift and ripgrep.
+
+Can grep free a line through the pattern arena? The
+[allocator identity experiment](research/allocator-identity.md) tests
+two arenas of the same type in Rust and examines Koka's heap effects.
 
 ## Development plan
 

@@ -74,7 +74,7 @@ whether a line matched, so `matches` still returns `Bool`.
 Requiring text at the input boundary would make grep reject or alter
 lines it could otherwise search. A byte-oriented API leaves text users
 with an extra conversion to check. [Owned strings](0026-owned-strings.md)
-are a separate proposal. Text equality and iteration over user-perceived
+use the same UTF-8 guarantee. Text equality and iteration over user-perceived
 characters remain open.
 
 ## Checks for the prototype
