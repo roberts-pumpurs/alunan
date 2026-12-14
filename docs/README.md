@@ -68,7 +68,8 @@ checks for parsing and cleanup.
 | [0042. Reusable indices](adr/0042-reusable-indices.md) | Accepted | Return a refined `usize` and reuse it wherever the current length proves the index fits. |
 | [0043. Refinement aliases](adr/0043-refinement-aliases.md) | Accepted | Let aliases name bounds that depend on values such as a slice length. |
 | [0044. Pure functions in types](adr/0044-pure-functions.md) | Accepted | Use ordinary functions in bounds when the compiler can verify that each call returns a stable value. |
-| [0045. Termination](adr/0045-termination.md) | Accepted | Infer possible divergence from the body. Require `Diverge` on the function when termination is unproved. |
+| [0045. Termination](adr/0045-termination.md) | Accepted | Declare possible divergence on the function. A proven stall is a compile error even with `Diverge`. |
+| [0046. No normal return](adr/0046-never.md) | Proposed | Use `-> Never` for an intentional computation that cannot return to its caller. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

@@ -1,0 +1,72 @@
+# 0046. Express the absence of a normal return with Never
+
+Status: Proposed
+
+## Context
+
+Can the caller run cleanup after starting an event loop? Search the
+example below for `-> Never` and `pump(`. Follow each call to see
+which paths can reach the next statement.
+
+```sh
+rg -n -- '-> Never|pump\(|Diverge' docs/adr/0046-never.md
+```
+
+Compare with
+[grep](../../examples/grep.alu), where `n == 0` and `?` let the
+search finish and reach `Buffer.free`.
+
+## Proposal
+
+Use `Never` as a built-in type with no values. It fits the existing
+return type syntax. An intentional endless loop can use this contract
+without declaring `Diverge` or annotating the loop.
+
+```text
+effect Events {
+    fn processNext() -> Unit
+}
+
+fn pump() -> Never needs Events {
+    loop {
+        Events.processNext()
+    }
+}
+
+fn run(background: Bool) -> Unit needs Events, Diverge {
+    if background {
+        pump()
+    }
+}
+```
+
+The compiler must establish that no path in `pump` returns to the
+caller. A reachable `break` that lets the body finish would violate
+that promise. So would propagating an error out of `pump` with `?`.
+A service that can return a shutdown error can instead declare
+`Result<Unit, ShutdownError>` and `Diverge`.
+
+When `background` is false, `run` finishes. When true, it transfers
+control to `pump`. The caller of `run` needs to see both possibilities.
+Require `Diverge` on this mixed path. A wrapper that always calls
+`pump` can itself return `Never`. Searching for `Diverge` alone
+would miss such wrappers, so search for both declarations.
+
+Keep checking the work inside the event loop. An inner scan stuck
+on one byte still triggers the [stall error](0045-termination.md).
+A `Never` call produces no value to discard or use in a
+[refinement](0044-pure-functions.md). Keep [cleanup obligations](0014-explicit-cleanup.md)
+on every returning path. A release written after `pump()` is
+unreachable. Whether to require release or transfer of all live
+owners before a permanent handoff remains open.
+
+## Checks for the prototype
+
+1. Accept `pump` as written. Reject a reachable normal return or
+   a fallthrough path. A failed termination proof alone cannot
+   establish that a function never returns.
+2. Remove `Diverge` from `run` and reject the call to `pump`.
+   In a separate edit, change only the result of `run` to `Never`
+   and reject the false path.
+3. Reject a stalled conditional scan inside `pump`. Keep the
+   outer event loop free of annotations.

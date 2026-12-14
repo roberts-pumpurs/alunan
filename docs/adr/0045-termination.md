@@ -19,11 +19,15 @@ growing the pending line. A zero count or an error lets it exit.
 
 ## Decision
 
-Declare the built-in effect `Diverge` on a function when the compiler
-cannot establish that it finishes for every permitted input, assuming
-each service request returns and suspended work resumes. Infer the
-requirement from the body. Write it once in the function signature.
-Loops need no permissions or annotations.
+Use the built-in effect `Diverge` when a function can return but
+termination for every permitted input is unproved. Assume each service
+request returns and suspended work resumes. Infer the requirement from
+the body. Write it once in the function signature. Loops need no
+permissions or annotations.
+
+Reject a proven stall even in a function that declares `Diverge`.
+Intentional computation with no normal return needs a separate
+contract. [ADR 0046](0046-never.md) proposes how to express it.
 
 ```text
 fn search<A>(pattern: SearchPattern, alloc: &mut Allocator<A>)
@@ -96,6 +100,33 @@ call on `n - 1` makes progress toward zero. Reject a cycle that relies
 on its own termination promise. Treat unsupported cycles as unproved.
 Keep the [initial restrictions on numeric helpers](0044-pure-functions.md).
 
+### Proven stalls are compile errors
+
+Reject a loop when the compiler can demonstrate a reachable execution
+that repeats the same state indefinitely without observable progress.
+Show the path into the cycle and the values that keep it there.
+Adding `Diverge` cannot clear this error.
+
+For example, replace `end += 1` with `end += 0` in `search`. Let the
+first read return one byte, `b"x"`. The guard `end < n` holds at
+`0 < 1`. The byte is not a newline, so the scan skips the branch.
+It reaches the same guard with the same offset and unchanged bytes.
+No call inside that cycle can change the outcome.
+
+```text
+error: the chunk scan repeats at offset 0
+    while end < n {      // end = 0, n = 1
+        ...
+        end += 0         // end stays 0
+    }
+    input byte b'x' skips the newline branch on every iteration
+```
+
+An unchanged counter alone is insufficient evidence. Another variable
+could change the exit condition. The outer loop requests fresh input
+and can get a different answer on each iteration. Even a long sequence
+of identical reads cannot establish a stall.
+
 ### When the checker cannot tell
 
 Point to the loop or call and explain which value could fail to make
@@ -103,14 +134,6 @@ progress. Distinguish an actual repeated state from a proof that ran
 out of time. A runtime function may declare `Diverge` or make progress
 clearer in ordinary code. Require no handwritten proofs. A function
 used in a type must establish termination before the build succeeds.
-
-A declaration covers the whole body. For example, if `end += 0`
-replaces `end += 1` in `search`, a chunk containing only `b"x"`
-leaves the scan at offset zero. The compiler can identify the
-repeated state. The signature alone cannot tell whether the author
-intended it. A diagnostic for a stalled counter is separate from
-the effect check. For a compile-time guarantee, put the finite work
-in an ordinary helper such as `scanChunk` that omits `Diverge`.
 
 ## Alternative and cost
 
@@ -132,12 +155,14 @@ server. Reconsider the default if routine bounded code needs the marker.
 2. Require the marker on `search` and `main`. Compare a finite reader
    with the endless newline reader. Stop the latter in the test
    harness after a fixed number of requests.
-3. Accept a recursive countdown without the marker. Recurse on the
-   same input and require it. Pass each variant through a generic
-   callback and check the caller's effects.
+3. Accept a recursive countdown without the marker. If a positive
+   input leads straight back to the same call on unchanged arguments,
+   reject the proven stall even with `Diverge`. Pass a streaming
+   function through a generic callback and check the caller's effects.
 4. Give a handler its own unbounded loop. Require `Diverge` at
    installation even when the handled function makes one request.
    Verify that an early read error still reaches the release.
-5. Stall the chunk counter inside `search`. Keep both loop locations
-   in the analysis. Move the scan into a helper without `Diverge` and
-   require an error there. Restore the increment and accept the helper.
+5. Stall the chunk counter inside `search`. Reject the inner loop
+   despite the declared marker. Restore the increment and accept the
+   stream loop. Force a proof timeout and verify that the checker
+   reports no fabricated cycle.

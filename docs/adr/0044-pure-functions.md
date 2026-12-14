@@ -80,13 +80,14 @@ type CopyCount(a: usize, b: usize) = { n: usize | n <= a && n <= b }
 1. Check the function and its callees. They must return the same
    answer for the same inputs, terminate for every permitted input
    and have no observable effects. Omitting [`needs`](0007-explicit-effects.md)
-   still permits an infinite loop or a local handler. For the first
+   still permits a local handler. For the first
    numeric helpers, accept straight-line code, branches and calls
    to other checked helpers. Defer recursion, loops, handlers and
    foreign calls in those helpers. Existing Boolean predicates such
    as `validPattern` still need their own termination checks.
-   [ADR 0045](0045-termination.md) requires functions that may
-   keep running to declare `Diverge`.
+   [ADR 0045](0045-termination.md) rules out possible divergence
+   in types. A function that can never return cannot supply a value
+   for a bound either.
 2. Check argument requirements even in a type. For example, a helper
    computing `len - 1` on a positive length cannot appear in a bound
    for an arbitrary slice. Require evidence that the length is
