@@ -27,11 +27,11 @@ input can supply the lifetime without an annotation.
 
 ## Reading the signature
 
-Search for `fn find`. In this Rust-style pseudocode, `'buf` connects the
-result to the buffer. The pattern has an independent lifetime.
+Search for `fn find`. The [`from` clause](0024-permission-aliases.md)
+connects the result to the buffer. The pattern has an independent lifetime.
 
 ```text
-fn find<'buf>(buf: &'buf [u8], pattern: &[u8]) -> Option<&'buf [u8]>
+fn find(buffer: &[u8], pattern: &[u8]) -> Option<&[u8] from buffer>
 ```
 
 The caller can overwrite the pattern after the call. To see when it can

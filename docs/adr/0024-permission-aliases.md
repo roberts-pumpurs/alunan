@@ -1,15 +1,15 @@
 # 0024. Name field permissions and the lifetime of a returned match
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
 Can grep change its pattern before printing a match? Search for
-`fn scan` to see which borrow must survive the call. Follow
+`from state.buffer` to find results that keep the buffer borrowed. Follow
 `type ScanAccess` to find every field the scanner can read or mutate.
 Then find the last use of the match to see when grep can refill the buffer.
 
-## Proposal
+## Decision
 
 Give a repeated [field list](0023-mixed-field-borrows.md) a name. Start
 with aliases in parameter and receiver declarations. Each use expands
@@ -44,13 +44,14 @@ When a change adds `&mut pattern` in place of `&pattern`, search for
 Suppose `scan` increments the count on a match and returns the matching
 bytes. One parameter contains three borrows. Apply the
 [existing lifetime rule](0012-ownership.md) to the individual borrows.
-Try naming the field at the use of the alias.
+Write `from` on the returned reference to name its dependency.
 
 ```text
-fn scan<'buf>(state: ScanAccess<buffer: 'buf>) -> Option<&'buf [u8]>
+fn scan(state: ScanAccess) -> Option<&[u8] from state.buffer>
 ```
 
-Here is the same declaration after expanding the alias.
+Expand the alias and check the same lifetime constraints as this
+declaration with a named lifetime.
 
 ```text
 fn scan<'buf>(
@@ -75,34 +76,55 @@ Moving the buffer clear before `inspect` would invalidate a possible
 match. Reject that edit. If the caller only needs a count, returning an
 integer avoids keeping any borrow alive through the result.
 
+## When to name a dependency
+
+Infer the output lifetime when there is one unambiguous borrowed input.
+Otherwise require the signature to declare the relationship. Count
+borrows after expanding aliases. The compiler checks the body against
+that signature. It never infers a public contract from the implementation.
+
+```text
+fn first(buffer: &[u8]) -> Option<&u8>
+fn find(buffer: &[u8], pattern: &[u8]) -> Option<&[u8] from buffer>
+fn longest(a: &String, b: &String) -> &String from { a, b }
+```
+
+For `longest`, either input can supply the result. The caller must keep
+both borrows valid through the result's last use. The equivalent named
+signature is `fn longest<'a>(a: &'a String, b: &'a String) -> &'a String`.
+
+A dependency states how long the returned reference must remain valid.
+It cannot prove which bytes the function selected. A reference to static
+storage can satisfy the same lifetime constraint.
+
+## Stored references
+
+Keep named lifetimes for stored references, generic types and callbacks.
+When a field already holds a reference and the dependency is ambiguous,
+require a named lifetime. For example, a window can go out of scope
+while the original input remains live.
+
+```text
+struct Window<'data> { bytes: &'data [u8] }
+
+impl<'data> Window<'data> {
+    fn bytes(&self) -> &'data [u8] {
+        self.bytes
+    }
+}
+```
+
+Here the result shares the lifetime of the stored reference. Tying the
+result to the temporary borrow of `self` would prevent the caller from
+using it after the window goes away.
+
 ## Alternatives
 
-Put the dependency directly on the result.
-
-```text
-fn scan(state: ScanAccess) -> Option<&[u8] from state.buffer>
-```
-
-In this candidate, `from state.buffer` denotes the same lifetime link
-as `buffer: 'buf` and `&'buf` above. A reader can search for the field
-in the return type. The [lifetime syntax research](../research/lifetime-syntax.md)
-shows why a field that already holds a reference needs more care.
-
-A Rust-style positional alias could put the lifetime on the definition.
-
-```text
-type ScanAccess<'buf> = SearchState only {
-    &pattern,
-    &'buf buffer,
-    &mut count,
-}
-
-fn scan<'buf>(state: ScanAccess<'buf>) -> Option<&'buf [u8]>
-```
-
-This uses familiar generic syntax. Readers must follow the alias to
-learn which field carries `'buf`. The proposed `buffer: 'buf` spelling
-adds syntax but answers that question at the function signature.
+We considered writing `ScanAccess<buffer: 'buf>` on the parameter and
+`&'buf` on the result. With `from state.buffer`, the reader can find
+the dependency in one search. The
+[lifetime syntax research](../research/lifetime-syntax.md) compares both
+spellings and tests the window example.
 
 A single shared lifetime for all three fields would also be safe.
 It would prevent the caller from changing the pattern or resetting
@@ -130,7 +152,15 @@ It rejected overwriting the input before that check with E0502.
 Changing only the parameter to `ScanAccess<'buf, 'buf, 'buf>` made the
 pattern edit fail with E0502 and the count assignment fail with E0506.
 
-Run the same cases in Alunan. Reject a missing lifetime link for a
-borrowed result with multiple possible inputs, even when the alias
-appears as one parameter. Reject a link to an absent field. Storing
-permission sets as values and returning them from functions remain open.
+Run the same cases in Alunan. Also check these boundaries.
+
+1. Reject a bare borrowed result for `scan` even though the alias appears
+   as one parameter. Reject `from state` as ambiguous and `from state.file`
+   because the alias grants no access to the file.
+2. Keep the result of `longest` live. Reject releasing either input
+   before the result's last use. Repeat with the named lifetime spelling.
+3. Accept using the result of `Window.bytes` after the window goes away
+   if the input remains live. Reject releasing the input first.
+
+Storing permission sets as values and returning them from functions
+remain open.

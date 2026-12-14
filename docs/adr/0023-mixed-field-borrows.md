@@ -111,5 +111,5 @@ the separate borrows. It cannot validate Alunan's call syntax.
 Also reject a write to `pattern` in the body and a call on a remainder
 missing `buffer`.
 
-[ADR 0024](0024-permission-aliases.md) explores naming these field lists
-and tying a returned borrow to one field.
+[ADR 0024](0024-permission-aliases.md) defines how to name these field
+lists and tie a returned borrow to one field.

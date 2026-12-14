@@ -37,7 +37,7 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 | [0021. Typed remainders](adr/0021-typed-remainders.md) | Accepted | Derive types with `only` and `without`. Bind the remaining fields to a new owner with `..rest`. |
 | [0022. Receiver fields](adr/0022-receiver-fields.md) | Accepted | Methods borrow the fields they declare. Remainders can call methods whose field requirements they meet. |
 | [0023. Mixed field borrows](adr/0023-mixed-field-borrows.md) | Accepted | Mark each borrowed field with `&` or `&mut` in methods and free functions. Callers use ordinary call syntax. |
-| [0024. Permission aliases](adr/0024-permission-aliases.md) | Proposed | Name a field list and identify which field must stay borrowed while the caller uses a result. |
+| [0024. Permission aliases and lifetimes](adr/0024-permission-aliases.md) | Accepted | Give each field an independent borrow. Use `from` for direct dependencies and named lifetimes for stored references. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -61,7 +61,7 @@ can tell from a destructuring pattern and a method signature.
 Which field stays borrowed while grep prints a match? The
 [lifetime syntax comparison](research/lifetime-syntax.md) tests a Rust
 example and compares named lifetimes with direct field dependencies
-in the proposed Alunan syntax.
+in Alunan.
 
 ## Development plan
 

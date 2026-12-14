@@ -1,8 +1,9 @@
 # Which field must stay borrowed after a call?
 
 Grep searches `bark` for `ark`. Can it clear the pattern, reset the
-count and still print a borrowed match? Both candidates for
-[ADR 0024](../adr/0024-permission-aliases.md) can say yes.
+count and still print a borrowed match? Both spellings below can say
+yes. [ADR 0024](../adr/0024-permission-aliases.md) adopts C for direct
+dependencies and keeps named lifetimes for more complex cases.
 
 ```text
 // B
@@ -12,7 +13,7 @@ fn scan<'buf>(state: ScanAccess<buffer: 'buf>) -> Option<&'buf [u8]>
 fn scan(state: ScanAccess) -> Option<&[u8] from state.buffer>
 ```
 
-I would try C for direct field borrows. Search for `from state.buffer`
+Search for `from state.buffer`
 to find this dependency in one place. With B, find the lifetime in the
 return type and match it to a field on the input. In either version,
 read `type ScanAccess` to see which fields the call itself can mutate.
@@ -69,7 +70,7 @@ The 2017 shorthand cannot say which one survives the call.
 Matsakis's [proposal for place-based syntax](https://smallcultfollowing.com/babysteps/blog/2024/06/02/the-borrow-checker-within/)
 would let a programmer name a field such as `'self.model` or several
 possible sources such as `'(x.y, z)`. Applied to `scan`, that would
-put `'state.buffer` in the result. The ADR puts `buffer: 'buf` on
+put `'state.buffer` in the result. Option B puts `buffer: 'buf` on
 the parameter and repeats `'buf` in the result. Either spelling lets
 a reader searching for `fn scan` see that the caller can reset
 `count` before printing the match.
