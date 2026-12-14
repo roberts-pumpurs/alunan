@@ -5,9 +5,10 @@
 Show the same task in each candidate and trace the answer in plain text.
 
 [The first compiler will be written in Rust.](adr/0000-first-compiler.md)
-The pilot is a grep written in Alunan. Start by asking what the compiler
-can promise about a search loop before we run it. Can the loop print a
-line? Can it allocate memory? If it can, who supplies the allocator?
+The pilot is a [grep written in Alunan](../examples/grep.alu).
+What can the compiler promise about a search loop before we run it?
+Can the loop print a line? Can it allocate memory? If it can, who
+supplies the allocator?
 
 ## Architecture decision records
 
@@ -38,6 +39,7 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 | [0022. Receiver fields](adr/0022-receiver-fields.md) | Accepted | Methods borrow the fields they declare. Remainders can call methods whose field requirements they meet. |
 | [0023. Mixed field borrows](adr/0023-mixed-field-borrows.md) | Accepted | Mark each borrowed field with `&` or `&mut` in methods and free functions. Callers use ordinary call syntax. |
 | [0024. Permission aliases and lifetimes](adr/0024-permission-aliases.md) | Accepted | Give each field an independent borrow. Use `from` for direct dependencies and named lifetimes for stored references. |
+| [0025. Bytes and text](adr/0025-bytes-and-text.md) | Proposed | Read arbitrary bytes, validate UTF-8 explicitly and borrow the original storage on success. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
