@@ -1,6 +1,6 @@
 # 0041. Require bounds for ordinary byte reads and offset arithmetic
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -16,7 +16,7 @@ operands of `&&`. To understand the last increment, follow the return
 on a match too. The [matcher experiment](../research/indexing.md)
 checks these paths without annotations.
 
-## Proposal
+## Decision
 
 Start with borrowed byte slices and unsigned offsets. A successful
 compile gives these guarantees in both debug and release builds.

@@ -11,9 +11,9 @@ programs is an acceptable cost.
 
 The guarantee covers use after free, double free, uninitialized reads,
 out-of-bounds access and data races. A proof that a buffer is still alive
-does not prove an index lies within it. The policy for indices known only
-at runtime remains open. Any accepted operation must prevent an invalid
-access.
+does not prove an index lies within it. For byte slices, [ADR 0041](0041-indexing-and-arithmetic.md)
+requires a proven bound at every ordinary read. An explicit runtime
+guard can supply that bound.
 
 ## Can grep refill this buffer?
 

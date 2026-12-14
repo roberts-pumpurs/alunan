@@ -64,7 +64,8 @@ checks for parsing and cleanup.
 | [0038. Cache lifetime](adr/0038-cache-lifetime.md) | Accepted | Each command reads the saved checkout, reuses a disposable disk cache and exits. |
 | [0039. Native backend](adr/0039-native-backend.md) | Accepted | Emit inspectable C11 and use Clang for the first native grep on arm64 macOS. |
 | [0040. Compiler distribution](adr/0040-compiler-distribution.md) | Accepted | Ship the compiler and standard library together. Only native builds require Apple's tools. |
-| [0041. Indexing and arithmetic](adr/0041-indexing-and-arithmetic.md) | Proposed | Prove byte indices and unsigned offset arithmetic at compile time. Use explicit fallible calls for runtime checks. |
+| [0041. Indexing and arithmetic](adr/0041-indexing-and-arithmetic.md) | Accepted | Prove byte indices and unsigned offset arithmetic at compile time. Use explicit fallible calls for runtime checks. |
+| [0042. Reusable indices](adr/0042-reusable-indices.md) | Proposed | Return a refined `usize` and reuse it wherever the current length proves the index fits. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

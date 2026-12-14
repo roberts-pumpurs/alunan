@@ -212,14 +212,14 @@ the compiler rejects its syntax as unsupported.
    the prototype cannot establish. Run the additional experiments
    in the [development plan](README.md#development-plan) independently.
 
-The first decision needed for `matches` is how to check integer
-arithmetic and indexing. In the inner loop, `start <= line.len() -
+Since the audit, [ADR 0041](adr/0041-indexing-and-arithmetic.md) settled
+the indexing and offset rules for `matches`. In the inner loop, `start <= line.len() -
 pattern.len()` and `i < pattern.len()` together put `start + i` in
 bounds. Check the subtraction and increments too. The
 [Flux experiment](research/automatic-refinements.md) establishes a
 baseline. If the checker loses one of these facts, report the missing
-bound at the access. The policy for other dynamic indices remains
-open under [ADR 0011](adr/0011-memory-safety.md).
+bound at the access. The [matcher experiment](research/indexing.md)
+checks all six operations in the draft.
 
 Before parsing the stream, specify statement boundaries and line
 continuation. Before accepting its borrows, define mutable reborrowing

@@ -80,8 +80,8 @@ This decision adds no language syntax.
 ## Checks before expanding the compiler
 
 - Run the actual byte loop. The `&&` guard must protect both indexed
-  reads. Reject an unproved bound at the access. The arithmetic rules
-  remain a [separate design decision](../complexity-audit.md#smallest-implementation-sequence).
+  reads. Reject an unproved bound at the access. Check each
+  [intermediate offset](0041-indexing-and-arithmetic.md) for overflow.
 - Add a helper that writes or allocates inside `matches`. Reject the
   call and trace the requirement to its source. Replace the writer
   in `report` without changing the matcher. Force the first of two
