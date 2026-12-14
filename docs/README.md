@@ -36,7 +36,8 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 | [0020. Pattern matching](adr/0020-pattern-matching.md) | Accepted | Check every case at compile time. Share patterns between `let` and `match` and make ownership explicit on the input. |
 | [0021. Typed remainders](adr/0021-typed-remainders.md) | Accepted | Derive types with `only` and `without`. Bind the remaining fields to a new owner with `..rest`. |
 | [0022. Receiver fields](adr/0022-receiver-fields.md) | Accepted | Methods borrow the fields they declare. Remainders can call methods whose field requirements they meet. |
-| [0023. Mixed field borrows](adr/0023-mixed-field-borrows.md) | Proposed | Use the same field list for methods and free functions that read some fields and mutate others. |
+| [0023. Mixed field borrows](adr/0023-mixed-field-borrows.md) | Accepted | Mark each borrowed field with `&` or `&mut` in methods and free functions. Callers use ordinary call syntax. |
+| [0024. Permission aliases](adr/0024-permission-aliases.md) | Proposed | Name a field list and identify which field must stay borrowed while the caller uses a result. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

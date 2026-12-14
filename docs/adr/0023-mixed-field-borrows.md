@@ -1,19 +1,22 @@
 # 0023. Mix shared and exclusive field borrows in one parameter
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
 Can grep count a match while the printer still borrows the line?
 Search for `fn scanLine` and check how it borrows `buffer`. Then follow
-the printer's borrow to its last use. The [existing receiver syntax](0022-receiver-fields.md)
-makes every selected field exclusive if the method needs to update one.
+the printer's borrow to its last use. The scanner needs exclusive access
+to the count while both operations can share the buffer.
 
-## Proposal
+## Decision
 
-Keep the existing shorthand when every field needs the same access.
-For mixed access, mark each field with `&` or `&mut` inside `only`.
-Try the same list on a method and a free function. These are alternative
+Mark each borrowed field with `&` or `&mut` inside `only`, even when
+all fields need the same access. This replaces the earlier shorthand
+in [ADR 0022](0022-receiver-fields.md). Keep `&self` and `&mut self` for
+whole receivers.
+
+Use the same list on a method and a free function. These are alternative
 implementations of one operation on [`SearchState`](0021-typed-remainders.md).
 Assume the buffer holds one complete line.
 
@@ -43,10 +46,10 @@ the exclusive borrow of `count` allows a temporary shared borrow.
 Calling `read()` fails twice. The method lacks `file` and can only read
 `buffer`. Declaring the `Fs` effect would leave both errors in place.
 
-## What should the caller write?
+## Calls
 
-Try these calls independently with a mutable binding. Both should also
-work on a `Progress` remainder because the operation never needs `file`.
+These calls use a mutable binding. Both also work on a `Progress`
+remainder because the operation never needs `file`.
 
 ```text
 state.scanLine()
@@ -71,7 +74,9 @@ Accept this direct call. Replacing the middle line with
 binding. It asks for the whole state while `line` is live. A reader must
 look up the parameter to understand why the direct call works.
 
-An alternative is to repeat the field list at the call site. The reader
+## Alternative
+
+We considered repeating the field list at the call site. The reader
 can then see every borrow locally. Changing the required fields means
 editing every call.
 
@@ -79,7 +84,8 @@ editing every call.
 scanLine(state only { &pattern, &buffer, &mut count })
 ```
 
-Either spelling could compile to a helper with three separate arguments.
+We chose the concise calls above. The compiler can pass three separate
+arguments to a helper.
 
 ```text
 scanLine(&state.pattern, &state.buffer, &mut state.count)
@@ -101,9 +107,9 @@ for a handle. Each test used the held reference again after the call.
 | `&mut state.count` | E0499 | Two exclusive borrows overlap. |
 
 Run these cases against the method and the free function. The Rust test checks
-the separate borrows. It cannot validate the proposed call syntax.
+the separate borrows. It cannot validate Alunan's call syntax.
 Also reject a write to `pattern` in the body and a call on a remainder
 missing `buffer`.
 
-This proposal covers input parameters. Returning a reference tied to
-one of several fields needs a separate [lifetime rule](0012-ownership.md).
+[ADR 0024](0024-permission-aliases.md) explores naming these field lists
+and tying a returned borrow to one field.

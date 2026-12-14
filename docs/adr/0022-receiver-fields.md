@@ -19,16 +19,16 @@ an implementation edit cannot silently change the caller's obligations.
 
 ```text
 impl SearchState {
-    fn hits(&self only { count }) -> Int {
+    fn hits(self only { &count }) -> Int {
         self.count
     }
 
-    fn read(&mut self only { file, buffer }) -> Result<Int, ReadError> needs Fs
+    fn read(self only { &mut file, &mut buffer }) -> Result<Int, ReadError> needs Fs
 }
 ```
 
 `SearchState only { count }` describes a value with exactly one field.
-`&self only { count }` describes what a method may access. The caller
+`self only { &count }` describes what a method may access. The caller
 can keep additional fields. No owned value changes type during the call.
 
 Check two rules independently.
@@ -37,8 +37,8 @@ Check two rules independently.
    method if they have every listed field. An unrelated struct with a
    field named `count` gains no methods. The body can use only the listed
    fields, including through other calls.
-2. **Borrowing.** A call borrows just those fields. Use shared access for
-   `&self` and exclusive access for `&mut self`. Check for conflicts with
+2. **Borrowing.** A call borrows just those fields. Mark each field with
+   `&` for shared access or `&mut` for exclusive access. Check for conflicts with
    [live borrows](0012-ownership.md) of the listed fields.
 
 The first rule lets us reuse a method after a split. The second can help
@@ -92,8 +92,8 @@ see which fields it borrows.
    takes the whole state.
 3. Hold a mutable borrow of `count` across `hits()`. Reject the call.
    Change the borrowed field to `buffer` and accept it.
-4. Remove `only { count }` from `hits`. Reject `progress.hits()` even
+4. Change the receiver of `hits` to `&self`. Reject `progress.hits()` even
    though the method body still reads just the count.
 
-[ADR 0023](0023-mixed-field-borrows.md) explores combining shared and
-exclusive fields in one parameter and applying the rule to free functions.
+[ADR 0023](0023-mixed-field-borrows.md) defines the same field syntax
+for mixed permissions and free functions.
