@@ -78,8 +78,8 @@ The same rule applies to resources nested inside an error.
 3. Give `Cleanup` an owned buffer as its first field. Reject
    `Err(FinishError.Cleanup(_, close))` in a consuming match.
 
-## Open questions
+## Struct patterns
 
-Can a struct pattern omit its type name? Can code move one field out
-and still use the original binding? The [partial move research](../research/partial-moves.md)
-compares these choices. Neither rule follows from tuple destructuring.
+When the input identifies the struct, the pattern can omit its name
+as in `let { file, ..rest } = move state`. The move consumes the original
+binding. [ADR 0021](0021-typed-remainders.md) defines the type of `rest`.

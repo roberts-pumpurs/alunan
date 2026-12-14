@@ -34,6 +34,8 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 | [0018. Work and cleanup results](adr/0018-finish.md) | Accepted | Use `finish` to preserve both errors when work and cleanup fail. Keep the work value when only cleanup fails. |
 | [0019. Ownership after cleanup](adr/0019-cleanup-ownership.md) | Accepted | The error type shows what the caller can still use. Closing an ordinary file consumes it even on failure. |
 | [0020. Pattern matching](adr/0020-pattern-matching.md) | Accepted | Check every case at compile time. Share patterns between `let` and `match` and make ownership explicit on the input. |
+| [0021. Typed remainders](adr/0021-typed-remainders.md) | Accepted | Derive types with `only` and `without`. Bind the remaining fields to a new owner with `..rest`. |
+| [0022. Receiver fields](adr/0022-receiver-fields.md) | Proposed | Let methods declare which fields they borrow and accept remainders that still have those fields. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

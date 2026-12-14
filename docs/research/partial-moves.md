@@ -83,7 +83,7 @@ the field holds it, Mezzo can [recombine the permissions](https://cambium.inria.
 without a write. Installing a different file requires exclusive access
 to a mutable record.
 
-## What to try in Alunan
+## Alternatives considered for Alunan
 
 Separate [object destructuring](https://www.typescriptlang.org/docs/handbook/variable-declarations.html#object-destructuring)
 from [TypeScript's structural typing](https://www.typescriptlang.org/docs/handbook/type-compatibility.html).
@@ -98,7 +98,7 @@ let { count } = &state
 let { file, buffer, count } = move state
 ```
 
-The borrow leaves the owner intact. For a move, start by requiring every
+The borrow leaves the owner intact. One option for a move is to require every
 field. Reject `let { file } = move state` and `let file = move state.file`.
 Adding a field would force an edit at every consuming pattern. In exchange,
 searching for `move state` finds the point where all ownership splits.
@@ -127,13 +127,14 @@ could make the remainder a separate binding with its own type.
 
 ```text
 let { file, ..rest } = move state
-fn hits(rest: &(SearchState without file)) -> Int
+fn hits(rest: &(SearchState without { file })) -> Int
 ```
 
-Here `rest` has type `SearchState without file`. A function that needs
-`&SearchState` rejects `&rest`. A reader can search for `without file`
+Here `rest` has type `SearchState without { file }`. A function that needs
+`&SearchState` rejects `&rest`. A reader can search for `without { file }`
 to find helpers that accept it. This adds a type operation and requires
 rules for branches that extract different fields.
 
-These are candidates for the [pattern design](../adr/0020-pattern-matching.md).
-The choice of struct syntax and partial move rules remains open.
+[ADR 0021](../adr/0021-typed-remainders.md) adopts typed remainders.
+[ADR 0022](../adr/0022-receiver-fields.md) explores which methods a
+remainder can call.

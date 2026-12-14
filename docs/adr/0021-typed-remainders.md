@@ -1,0 +1,83 @@
+# 0021. Derive field sets with `only` and `without`
+
+Status: Accepted
+
+## Context
+
+After grep hands off the input file, who owns the buffer? Search for
+`move state` and follow the binding after `..`. The pattern names the
+extracted fields. To list everything the other binding owns, read the
+original struct declaration.
+
+## Decision
+
+Use `only` to select fields and `without` to remove fields from a type.
+Check the names against the input type at compile time. The selected
+fields keep their declared types.
+
+```text
+struct SearchState {
+    file: File,
+    buffer: Buffer,
+    pattern: String,
+    count: Int,
+}
+
+type Progress = SearchState without { file }
+type Statistics = SearchState only { count }
+```
+
+`Progress` owns the buffer and pattern and contains the count. It has
+no `file` field. `Statistics` contains just the count. If we add a field
+to `SearchState`, it becomes part of `Progress` automatically. Use
+`only` when adding a field should require a deliberate edit to the alias.
+
+These operators describe types. They perform no work on a value. Passing
+an owned `SearchState` to a function taking `Statistics` would lose the
+other fields. Reject that implicit conversion.
+
+## Split an owner
+
+When the input identifies the struct, the pattern can omit its name.
+Use `..` to bind all remaining fields to a new owner.
+
+```text
+fn split(state: SearchState) -> (File, Progress) {
+    let { file, ..rest } = move state
+    (move file, move rest)
+}
+```
+
+The [move](0013-moves-and-copies.md) consumes `state` completely.
+`file` has type `File` and `rest` has type `SearchState without { file }`.
+Each owner must [release or transfer](0014-explicit-cleanup.md) its
+resources.
+
+A remainder can itself be split. After these two lines, `remaining`
+has type `SearchState without { file, buffer }`.
+
+```text
+let { file, ..rest } = move state
+let { buffer, ..remaining } = move rest
+```
+
+Reject `let file = move state.file` when it would leave `state` partially
+usable. An explicit split gives the reader a new name to follow.
+Searching for `SearchState` alone misses unnamed patterns, so follow
+the input binding back to its parameter or producer.
+
+## Checks for the prototype
+
+1. Accept returning `rest` as `Progress`. Reject passing it to a function
+   that requires a complete `SearchState`. Identify the missing `file`.
+2. Reject `state.count` after the split. Accept `rest.count` and reject
+   `rest.file`. Reject extracting `file` a second time.
+3. Add an owned field to `SearchState`. Require the owner of `rest` to
+   release or transfer it. Check that `Statistics` still contains only
+   `count`.
+4. Reject `SearchState only { coutn }` and `SearchState without { coutn }`
+   at the misspelled field.
+
+The [research](../research/partial-moves.md) compares alternatives.
+[Borrowing selected fields in a method](0022-receiver-fields.md) remains
+a separate proposal.
