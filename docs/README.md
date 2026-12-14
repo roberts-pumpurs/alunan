@@ -36,13 +36,17 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
 
-## Ownership research
+## Ownership and cleanup research
 
 Can grep reuse the pattern while a match still borrows the input buffer?
 The [Rust experiment](research/borrowing.md) tests four edits and measures
 the cost of spelling out optional lifetimes. The [comparison of Hylo,
 Austral and Cyclone](research/ownership-alternatives.md) traces the same
 example under different rules for sharing and releasing storage.
+
+Can the caller still use a file after a failed close? The
+[Rust file cleanup research](research/file-close.md) examines why Rust's
+library team declined `File::close` and when a caller can recover a resource.
 
 ## Development plan
 
