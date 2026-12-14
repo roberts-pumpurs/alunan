@@ -70,6 +70,7 @@ checks for parsing and cleanup.
 | [0044. Pure functions in types](adr/0044-pure-functions.md) | Accepted | Use ordinary functions in bounds when the compiler can verify that each call returns a stable value. |
 | [0045. Termination](adr/0045-termination.md) | Accepted | `Stall` means a function may run forever. A loop that provably makes no progress is a compile error. |
 | [0046. No normal return](adr/0046-never.md) | Accepted | Use `-> Never` for an intentional computation that cannot return to its caller. |
+| [0047. Process termination](adr/0047-abort.md) | Proposed | Require `Abort` for calls that can end the process without running cleanup. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -165,6 +166,10 @@ contract on `min` and inspects the generated code.
 Can grep run forever while every byte access stays in bounds?
 The [termination experiments](research/termination.md) check both
 matcher loops and compare a finite chunk with a stream of reads.
+
+Does catching a panic let grep release its buffer? The [Rust panic
+experiment](research/panics.md) traces the explicit release and the
+destructor under both panic strategies.
 
 ## Development plan
 
