@@ -44,7 +44,7 @@ supplies the allocator?
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
 
-## Ownership and cleanup research
+## Language research
 
 Can grep reuse the pattern while a match still borrows the input buffer?
 The [Rust experiment](research/borrowing.md) tests four edits and measures
@@ -64,6 +64,11 @@ Which field stays borrowed while grep prints a match? The
 [lifetime syntax comparison](research/lifetime-syntax.md) tests a Rust
 example and compares named lifetimes with direct field dependencies
 in Alunan.
+
+Can grep match a line that contains invalid UTF-8? The
+[strings and bytes research](research/strings-and-bytes.md) traces a
+split character across reads, compares how Lean and Koka handle string
+positions and tests two spellings of `café` in Rust, Swift and ripgrep.
 
 ## Development plan
 

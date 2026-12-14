@@ -16,22 +16,52 @@ Use `&[u8]` for borrowed bytes. In grep, `Bytes` is a local alias for
 that type. Use `b'\n'` for one byte and `b"ark"` for a borrowed byte
 literal. Lengths and offsets count bytes.
 
-Try `&str` for borrowed UTF-8 text. Make validation explicit when a
-program needs text. Return a view of the same storage on success.
+Use `&str` for borrowed, valid UTF-8. Check text literals like `"ark"`
+at compile time. Require an explicit conversion in either direction.
+Both operations borrow the original storage.
 
 ```text
 fn utf8(bytes: &[u8]) -> Result<&str from bytes, Utf8Error>
+fn bytes(text: &str) -> &[u8] from text
 ```
 
 The [return dependency](0024-permission-aliases.md) prevents the owner
 from modifying the bytes while the text view is live. Omitting `needs`
 rules out allocation. A reader can search for `utf8` to find where a
-program pays for validation and can fail.
+program pays for validation and can fail. The reverse conversion needs
+no scan. Neither conversion replaces bytes or normalizes text.
+
+Report the byte offset where the valid prefix ends. Distinguish invalid
+input from an incomplete final sequence. Only the latter can become
+valid when the caller appends more bytes. Grep can skip validation
+entirely, even when a read splits a character.
+
+## Slicing text
+
+Reject `text[i]` on `&str`. Use `bytes(text)[i]` to read one byte.
+Try a checked operation for a half-open range of byte offsets.
+
+```text
+fn sliceText(text: &str, start: usize, end: usize) -> Option<&str from text>
+```
+
+Return `None` if the range is reversed, exceeds the byte length or
+cuts through a UTF-8 sequence. The library can check both endpoints
+without validating the whole string again. A valid cut can still
+separate a letter and a combining accent.
+
+The [language comparison](../research/strings-and-bytes.md) shows how
+Lean ties a position to one string. With plain integers, a reader
+must trace where the offsets came from. A range from another string
+can pass both checks and select the wrong text. When the caller only
+needs the match, follow Koka's example and return the slice directly.
+
+## Tradeoffs
 
 Requiring text at the input boundary would make grep reject or alter
 lines it could otherwise search. A byte-oriented API leaves text users
-with an extra conversion to check. Owned string storage, Unicode
-normalization and text indexing remain open.
+with an extra conversion to check. Owned string storage, text equality
+and iteration over user-perceived characters remain open.
 
 ## Checks for the prototype
 
@@ -41,3 +71,9 @@ normalization and text indexing remain open.
    bytes. Reject a refill while the caller still uses the text view.
 3. Split the two bytes of the last character across reads. Grep must
    preserve both bytes even though neither fragment is valid UTF-8 alone.
+   Check that `utf8` reports an incomplete sequence at offset 3 for
+   `b"caf\xC3"` and invalid input at offset 0 for `b"\xA9"`.
+4. On `"café"`, accept `3..5` as `"é"` and `5..5` as empty. Return
+   `None` for `0..4`, `4..5`, `5..3` and `0..6`.
+5. Search for `b"\xC3\xA9"`. Match the line ending in those two bytes
+   and skip the line ending in `b"e\xCC\x81"`.
