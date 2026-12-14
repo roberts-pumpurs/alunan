@@ -4,104 +4,185 @@ Status: Proposed
 
 ## Context
 
-Can a generic log writer accept an invalid filename? Search for
-`ScopedPath` on its parameter. Follow the argument to a literal or
-`.parse`, then find `scope Logs` for the pattern. To learn whether
-an open will succeed, also follow the directory grant to the host.
-
-One reason to keep the name is log rotation. A program can close
-the old file and reopen the same name after rotation. The spelling
-stays valid while the file behind that name changes. For ordinary
-grep output, keep the same handle open across matches.
-
-## Proposal
-
-Start with an opaque borrowed value `ScopedPath<'p, S>`. It holds
-the same bytes as `&'p [u8]` and promises that their spelling matches
-scope `S`. Use the [Unix pattern rules](0029-scoped-io.md) for the
-first experiment. Only checked constructors can produce a value.
-Hide the fields and reject construction by cast or struct literal.
+Can a name checked for application logs reach the audit log? Search
+for `scope Logs` and `scope Audit`. Both accept the same names. Search
+for `openChecked`, follow the directory argument to its grant and
+the name to a literal or a successful guard. Searching only for
+`ScopedPath` misses callers that use automatic narrowing.
 
 ```text
 scope Logs = paths("*/*.log")
-
-let fixed: ScopedPath<Logs> = b"api/hits.log"
-let chosen = ScopedPath<Logs>.parse(argv[1])?
+scope Audit = paths("*/*.log")
 ```
 
-The annotation on a byte literal requests a compile-time check.
-Reject `b"api/hits.txt"` at that line. Reject assigning a runtime
-byte slice to the same type without an explicit check. For input
-such as `argv[1]`, use the same matcher in a fallible constructor.
+A log writer may need to reopen a name after rotation. Its spelling
+stays valid while the file behind it changes. The
+[stdin pilot](../../examples/grep.alu) opens no paths. For a handler
+that logs each match, normally open once and lend it the file.
+
+## Proposal
+
+Use one scope declaration in three places. The predicate checks the
+name, the directory supplies authority and the effect records the
+operation. These examples use the [Unix rules](0029-scoped-io.md).
 
 ```text
-impl<'p, S> ScopedPath<'p, S> {
-    fn parse(raw: &'p [u8]) -> Result<ScopedPath<'p, S>, PathError>
-}
-```
+type ScopedPath<S> = { p: &[u8] | S.matches(p) }
 
-The examples infer the lifetime on local bindings. The parser borrows
-the input, makes no allocation and performs no I/O. Failed spelling
-checks return `PathError` before any attempt to open a file. The
-[shared borrow](0024-permission-aliases.md) prevents editing or
-refilling the bytes until the last use. A slice of those bytes needs
-its own check since it can omit the suffix or a directory component.
-
-### Opening through a grant
-
-```text
 fn openChecked<S, G>(
     dir: &AppendDir<S, G>,
-    name: &ScopedPath<'_, S>
+    name: ScopedPath<S>
 ) -> Result<AppendFile<S, G>, OpenError> needs FsOpenAppend<S, G> {
     dir.openChecked(name)
 }
 ```
 
-The repeated `S` lets the generic helper reuse the spelling check
-without knowing the pattern. Two declarations with identical globs
-still have [distinct scopes](0030-generic-scopes.md). A checked
-`Logs` name cannot silently become an `Audit` name.
+`S.matches` is a pure predicate on bytes. It never consults the
+filesystem or allocates. The refined type is already a shared byte
+view. It keeps the original borrow and adds no tag. The result of
+opening carries the [grant identity](0031-grant-identity.md) and
+does not borrow the name.
 
-Keep [`G`](0031-grant-identity.md) on the directory, effect and result.
-The same name can be tried under two grants for `Logs`. Either host
-open can deny access. The name proves nothing about links, existence,
-permissions or which file will open. The returned handle carries no
-borrow of the name. The caller must [close or transfer](0014-explicit-cleanup.md)
-it on every path.
+Infer `S` and `G` from the directory. Require the name to satisfy
+that exact scope. A helper can use the result without knowing the
+glob. A name checked for `Logs` works with two different `Logs`
+directories. Each host open can still fail independently.
 
-Keep the raw `openAppend` operation for a single open. A checked path
-helps when the caller can validate a literal before passing it into
-generic code or when several opens reuse one immutable name. Both
-operations must enforce the current grant and filesystem confinement.
+### What the caller writes
 
-## Should the name use a wrapper or a refinement?
+Check a literal at compile time. Reject `b"api/hits.txt"` at its
+binding. For dynamic input, use an ordinary guard. This helper
+returns the file to its caller, who must close or transfer it.
 
-[ADR 0034](0034-general-refinements.md) accepts automatic refinement
-checking. The [grep pilot](../../examples/grep.alu) uses it for
-`SearchPattern`. A successful call to `validPattern` lets the caller
-pass the same bytes directly to `search`.
+```text
+let fixed: ScopedPath<Logs> = b"api/hits.log"
 
-For `ScopedPath`, the private constructor above gives readers one
-operation to search for. The [Rust experiment](../research/checked-paths.md)
-tests this approach. A refinement could also accept a guard that
-checks the spelling for scope `S`. Readers would then need to follow
-the argument back to that guard. The representation remains open.
-Either design must preserve distinct scope identities and leave the
-access decision to the host.
+fn openLog<G>(dir: &AppendDir<Logs, G>, raw: &[u8])
+    -> Result<AppendFile<Logs, G>, PathError | OpenError>
+    needs FsOpenAppend<Logs, G> {
+    if !Logs.matches(raw) {
+        return Err(PathError.InvalidName)
+    }
+    Ok(openChecked(dir, raw)?)
+}
+```
+
+The `?` [widens the open error](0017-union-types.md) into the union.
+An explicit `let name: ScopedPath<Logs> = raw` after the guard
+can make the check easier to find. [Both forms](0034-general-refinements.md)
+reuse the validation until the last use of the immutable bytes.
+A slice that drops the suffix needs its own evidence.
+
+### What a writer must declare
+
+A helper taking a path must account for opening and closing too.
+A helper taking an open file can declare just `FsAppend<S, G>`.
+
+```text
+effects AppendSession<S, G> = FsOpenAppend<S, G>, FsAppend<S, G>, FsClose<S, G>
+type LogError = OpenError | FinishError<Unit, WriteError, CloseError>
+
+fn record<S, G>(dir: &AppendDir<S, G>, name: ScopedPath<S>, data: &[u8])
+    -> Result<Unit, LogError> needs AppendSession<S, G> {
+    let mut file = openChecked(dir, name)?
+    let written = file.append(data)
+    let closed = AppendFile.close(move file)
+    Ok(finish(move written, move closed)?)
+}
+```
+
+The write result stays intact until [finish](0018-finish.md) can
+combine it with the close result. A failed name check reaches no
+open. A failed open creates no close obligation.
+
+Keep `openAppend(raw)` for a single fallible open that includes
+spelling validation. Use `openChecked(name)` when the caller
+established the spelling earlier. Both operations enforce the host's
+current grant and confinement rules at every open.
+
+## Identical patterns, separate declarations
+
+Treat `Logs.matches(raw)` and `Audit.matches(raw)` as separate facts
+during type checking. Index each fact by the resolved scope declaration
+and the immutable byte view. A second `scope` declaration introduces
+a fresh identity even when both globs are identical.
+
+Assume the caller has both directories and declares both sets of
+effects. Try these calls after the `Logs` guard on dynamic input.
+
+```text
+record(logs, raw, data)?     // Accept. The guard established Logs.
+record(audit, raw, data)?    // Reject. The directory requires Audit.
+```
+
+To target both scopes, make both policies visible.
+
+```text
+if !Logs.matches(raw) || !Audit.matches(raw) {
+    return Err(PathError.InvalidName)
+}
+record(logs, raw, data)?
+record(audit, raw, data)?
+```
+
+Check the two uses independently. When generating code, reuse the
+first Boolean result if both scopes use the exact same matching
+rules on the same unchanged bytes. This includes the glob, byte
+semantics and matcher version. Compare these at compile time. Avoid
+a runtime scope ID, lookup table or equality branch. Do not try to
+prove that different globs accept the same language.
+
+If `Audit` changes to `paths("security/*.log")`, invalidate the
+shared result and run its own check. The guard still precedes both
+writes. Two successful name checks cannot make the writes atomic.
+
+This distinction also matters for [content addresses](0002-definition-identity.md).
+The compiler can share matcher code. A hash of that code alone
+cannot identify a scope in a type or an effect. How to encode
+declaration identity in persistent cache keys remains open.
+
+## Alternative and experiment
+
+A private wrapper with a fallible `ScopedPath<Logs>.parse(raw)`
+constructor gives readers one operation to search for. The
+[wrapper experiment](../research/checked-paths.md) shows that the
+wrapper can have the same layout as a slice. Prefer the refinement
+because it reuses grep's guard syntax and avoids a second way to
+express validation. The cost is following branches to find the guard.
+
+The [Rust model](../research/scoped_paths.rs) checks the identity
+rule with distinct marker types. On Rust 1.96.1 for Apple silicon,
+`checked` and `plain` emitted the same three moves and indirect branch.
+Passing a checked name added no comparison. In `both_scopes`, the
+second explicit check still called the same matcher when the first
+succeeded. Alunan would need to reuse that result deliberately.
+
+The callbacks simulate host decisions. The model tests neither
+filesystem access nor Alunan's effect checker. Run the tests and
+inspect the assembly from the repository root.
+
+```sh
+out=$(mktemp -d)
+src=docs/research/scoped_paths.rs
+rustc --edition=2024 --test "$src" -o "$out/check"
+"$out/check"
+rustc --edition=2024 -O --crate-type=lib --emit=link,asm --out-dir "$out" "$src"
+rustdoc --edition=2024 --test "$src" --extern scoped_paths="$out/libscoped_paths.rlib"
+rg -M 180 'checked|plain|both_scopes|one_scope|log_name' "$out/scoped_paths.s"
+```
 
 ## Checks for the prototype
 
-1. Accept the fixed literal and reject a wrong suffix at compile time.
-   Changing the policy must invalidate a cached literal check.
-2. Pass a dynamic name through two helpers and reopen after rotation.
-   Expect one spelling check and two host opens. An invalid name
-   causes zero opens.
-3. Reject mutation while the path is live. Accept refilling the source
-   after the last path use, even if the opened file is still in use.
-4. Reject a mismatched scope even with identical patterns. Accept the
-   same checked name under another grant for the same scope and let
-   that grant deny the open.
-5. Compare the size and generated code for a plain byte view and a
-   checked view. Expect no extra tag, copy of the bytes or matcher
-   call on reuse.
+1. Reject a mismatched scope even with identical patterns. Point to
+   the directory, the guard and the missing predicate.
+2. Count zero runtime spelling checks for a valid literal. Check
+   dynamic bytes once, pass them through two helpers and reopen after
+   rotation. Count two host opens. Let the host deny the second.
+3. Reject mutation through the last use of the name. Allow a refill
+   after that use even when the file remains open.
+4. Check both policies explicitly. Expect one matcher evaluation for
+   identical rules. Change only `Audit` and pass `b"api/hits.log"`
+   as dynamic input. Expect two evaluations and zero opens. Compare
+   a cached build with a clean build.
+5. Remove the directory argument or declare only the append effect
+   in `record`. Reject either edit before running the program.

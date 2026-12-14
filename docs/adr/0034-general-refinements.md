@@ -127,9 +127,9 @@ path. Never add a hidden runtime test.
 
 ## Checked paths
 
-[ADR 0033](0033-checked-paths.md) proposes giving a checked name a private
-constructor. General refinements offer another way to establish its
-spelling. Suppose a writer has checked a directory component and
+[ADR 0033](0033-checked-paths.md) proposes a refinement that ties a
+name to a scope. A compiler could also infer the spelling from the
+parts. Suppose a writer has checked a directory component and
 a filename stem. It writes the directory, a slash, the stem and
 `.log` into a caller's buffer. If the compiler can infer which bytes
 the writer stored, it can derive the [Logs rule](0029-scoped-io.md)
