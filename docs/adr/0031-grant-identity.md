@@ -113,7 +113,7 @@ signature without inspecting the helper's body at each call.
 | --- | --- |
 | Did both handles come from this grant? | Check the types. Reject an unknown relationship. |
 | Does a literal match a known scope pattern? | Check at compile time. Skip repeating that pattern match for the same immutable name. |
-| Does a command-line name match the policy? | Check it when opening, or accept an already open file. |
+| Does a command-line name match the policy? | Check it explicitly and reuse the result, or check it at the raw open. |
 | Does the host permit this open under its current restrictions? | Enforce the grant and confinement at open time. |
 | Must each append recheck the path? | Use the open handle. The write can still fail. |
 
@@ -126,8 +126,8 @@ that deliberately accepts different grants can take independent
 parameters.
 
 [ADR 0032](0032-compile-time-enforcement.md) generalizes the rule for
-erasing static checks. [ADR 0033](0033-checked-paths.md) explores
-carrying a checked name through generic code before a file opens.
+erasing static checks. [ADR 0033](0033-checked-paths.md) lets a
+caller carry a checked name through generic code before a file opens.
 
 ## Checks for the prototype
 

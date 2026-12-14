@@ -49,8 +49,9 @@ supplies the allocator?
 | [0030. Generic scopes](adr/0030-generic-scopes.md) | Accepted | Infer scopes from capabilities. Repeated parameters require the same named policy, even when two patterns match. |
 | [0031. Grant identity](adr/0031-grant-identity.md) | Accepted | Carry grant identities through handles and effects. Reject unproven matches without a runtime comparison. |
 | [0032. Compile-time enforcement](adr/0032-compile-time-enforcement.md) | Accepted | Erase static checks. Make necessary runtime validation explicit and reuse the result while it remains valid. |
-| [0033. Checked paths](adr/0033-checked-paths.md) | Proposed | Use the scope as a path predicate and an effect parameter. Keep equal globs distinct while sharing a spelling check. |
+| [0033. Checked paths](adr/0033-checked-paths.md) | Accepted | Use the scope as a path predicate and an effect parameter. Keep equal globs distinct while sharing a spelling check. |
 | [0034. General refinements](adr/0034-general-refinements.md) | Accepted | Check refinements automatically. Use a narrowed value directly or give it an explicit typed binding. |
+| [0035. Library policies](adr/0035-library-policies.md) | Proposed | Use distinct types for policy identity and traits for matching rules. Try the design outside file I/O. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -98,6 +99,8 @@ Can a generic helper reuse a checked filename? The
 wrapper with refinement types and inspects the generated instructions.
 The [two-scope model](research/scoped_paths.rs) tests whether identical
 globs allow a name to cross policies.
+The [topic library](research/policy_library.rs) tests user-defined
+policies, aliases and when two guards can share one prefix check.
 
 Can grep miss a match even when every read is safe? The
 [refinement experiments](research/general-refinements.md) check the

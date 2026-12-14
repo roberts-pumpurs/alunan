@@ -1,6 +1,6 @@
 # 0033. Carry a checked filename through generic code
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -20,11 +20,13 @@ stays valid while the file behind it changes. The
 [stdin pilot](../../examples/grep.alu) opens no paths. For a handler
 that logs each match, normally open once and lend it the file.
 
-## Proposal
+## Decision
 
 Use one scope declaration in three places. The predicate checks the
 name, the directory supplies authority and the effect records the
 operation. These examples use the [Unix rules](0029-scoped-io.md).
+The spelling `scope Logs` is provisional. [ADR 0035](0035-library-policies.md)
+explores expressing this contract with ordinary library types.
 
 ```text
 type ScopedPath<S> = { p: &[u8] | S.matches(p) }
@@ -98,7 +100,8 @@ open. A failed open creates no close obligation.
 Keep `openAppend(raw)` for a single fallible open that includes
 spelling validation. Use `openChecked(name)` when the caller
 established the spelling earlier. Both operations enforce the host's
-current grant and confinement rules at every open.
+current grant and confinement rules at every open. A successful
+predicate check supplies no authority to open a file.
 
 ## Identical patterns, separate declarations
 
@@ -155,7 +158,7 @@ rule with distinct marker types. On Rust 1.96.1 for Apple silicon,
 `checked` and `plain` emitted the same three moves and indirect branch.
 Passing a checked name added no comparison. In `both_scopes`, the
 second explicit check still called the same matcher when the first
-succeeded. Alunan would need to reuse that result deliberately.
+succeeded. The Alunan compiler must reuse that result deliberately.
 
 The callbacks simulate host decisions. The model tests neither
 filesystem access nor Alunan's effect checker. Run the tests and
