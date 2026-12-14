@@ -136,7 +136,7 @@ on macOS, I opened `api/today.log` for append, renamed it to
 `api/old.txt` and created a new `api/today.log`. Appending through the
 original handle changed `old.txt`. The new log stayed empty.
 
-[ADR 0029](../adr/0029-scoped-io.md) therefore proposes checking the path
+[ADR 0029](../adr/0029-scoped-io.md) therefore requires checking the path
 at open time and tracking the resulting handle. A deployment that needs
 exclusive control over file contents must also control who can create
 links and rename entries in the directory.

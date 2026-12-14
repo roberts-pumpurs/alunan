@@ -43,7 +43,8 @@ supplies the allocator?
 | [0026. Owned strings](adr/0026-owned-strings.md) | Accepted | Use one UTF-8 owner, concatenate known parts and append with or without growth. Failed appends leave the string unchanged. |
 | [0027. Allocator identity](adr/0027-allocator-identity.md) | Accepted | Match owners to allocator instances and use `Alloc<A>` to restrict requests through helpers and handlers. |
 | [0028. Resource effects](adr/0028-resource-effects.md) | Accepted | Track releases with `Free<A>` and arena resets with `Reset`. Keep ownership checks independent. |
-| [0029. Scoped file I/O](adr/0029-scoped-io.md) | Proposed | Limit file operations to a named path scope. Give repeated effect sets a searchable alias. |
+| [0029. Scoped file I/O](adr/0029-scoped-io.md) | Accepted | Check path scopes and explicit capabilities. Preserve host effects through handlers and name repeated effect sets. |
+| [0030. Generic scopes](adr/0030-generic-scopes.md) | Proposed | Carry the caller's scope through file handles, effects and aliases. Repeat a parameter to require the same policy. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

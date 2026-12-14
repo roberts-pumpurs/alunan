@@ -125,7 +125,7 @@ follow the receiver of `.reset()`. An effect like `Reset<P>` would
 need a separate identity `P` that lasts as long as the pool. Defer
 that extra parameter until a caller needs to distinguish two pools.
 
-## Open question about other resources
+## Other resources
 
 Add a distinction when a caller has a reason to allow one operation
 and forbid another through the whole call chain. For example, a file
@@ -138,10 +138,9 @@ fn close(file: File) -> Result<Unit, CloseError> needs CloseFile
 ```
 
 The borrowed parameter already prevents closing that particular file.
-A `ReadFile`-only contract would also rule out an unhandled `OpenFile`
-or `CloseFile` request for another file. These could be separate
-user-defined services. A local handler can satisfy a service request,
-so follow its own effects to determine which host operations remain.
+A `ReadFile`-only contract would also rule out opening or closing
+another file through the host. A local handler can satisfy a service
+request. Its own host operations remain visible to the caller.
 The [close result](0019-cleanup-ownership.md) still describes failure
 and the [move](0013-moves-and-copies.md) still consumes the file.
 
@@ -151,8 +150,8 @@ Separate `FlushFile` and `SyncFile` effects would let the checker
 reject a helper that adds a sync. A generic `Free` for every kind
 of resource would lose that distinction.
 
-[ADR 0029](0029-scoped-io.md) explores narrower filesystem effects,
-path restrictions and aliases. The existing `Fs` examples still stand.
+[ADR 0029](0029-scoped-io.md) adopts scoped filesystem effects,
+path restrictions and aliases. The examples here omit the scope.
 Ordinary moves, borrows and writes into existing capacity already
 have rules a reader can trace in source.
 

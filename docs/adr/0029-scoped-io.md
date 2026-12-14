@@ -1,6 +1,6 @@
 # 0029. Scope file operations to a directory and a path pattern
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -11,13 +11,16 @@ to `record` to find who supplied the directory. A reviewer still needs
 the host configuration to identify its location on this machine.
 
 The [stdin pilot](../../examples/grep.alu) opens no paths itself.
-Try the following as a separate logging example.
+The following examples add a separate log writer.
 
-## Proposal
+## Decision
 
 Give the path rule a name and use it as an
-[effect parameter](0006-traits-and-effects.md). Name a repeated set
-of operations with a separate alias.
+[effect parameter](0006-traits-and-effects.md). Distinguish reading,
+appending, overwriting, creating, deleting and renaming. Require a
+capability for the requested operation. Declare each host operation
+in the effects that reach the caller, including through handlers.
+Give repeated effect sets a separate alias.
 
 ```text
 scope Logs = paths("*/*.log")
@@ -55,7 +58,8 @@ allow append and close. Opening a missing file fails. Creating a file,
 overwriting existing bytes, truncating, deleting and renaming would
 require separate permissions. The caller must [close](0019-cleanup-ownership.md)
 the owner even on write failure. [`finish`](0018-finish.md) preserves
-both errors.
+both errors. Earlier examples such as [`searchFile`](0018-finish.md)
+use `Fs` as shorthand. Use scoped operations in new file APIs.
 
 The example assumes host operations that need no Alunan allocation.
 An implementation that allocates must expose its allocator and
@@ -88,6 +92,9 @@ including through nested handlers and callbacks. An ordinary handler
 cannot erase those operations. This is the same rule we use for
 [allocation and release](0028-resource-effects.md).
 
+[ADR 0030](0030-generic-scopes.md) explores reusing this handler
+across named scopes.
+
 ## What the pattern means
 
 For a first Unix experiment, check raw relative path bytes. Use the
@@ -104,9 +111,10 @@ Do not normalize input or support recursive `**` yet.
 | `api/config.toml` | Reject, wrong suffix |
 | `../today.log`, `/api/today.log`, `api/.hidden.log` | Reject |
 
-At `logs.openAppend(b"api/config.toml")` the compiler can reject the
-literal. A helper taking `name: &[u8]` may receive a name from the
-command line. Use the same matcher in the host and return
+Check a literal at compile time when the path rule is known. Reject
+`logs.openAppend(b"api/config.toml")` for `Logs`. A helper taking
+`name: &[u8]` may receive a name from the command line. Use the
+same matcher in the host and return
 `OpenError.Denied` on a mismatch. The compiler need not evaluate callers
 to discover constants across function boundaries.
 
