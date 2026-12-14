@@ -110,8 +110,8 @@ directory, tenant or underlying file.
 
 If a task must stay within one directory, give it one directory
 capability and let it open both files through that value. For files
-opened independently, [ADR 0031](0031-grant-identity.md) explores
-requiring both handles to come from one grant.
+opened independently, [ADR 0031](0031-grant-identity.md) lets a
+helper require both handles to come from one grant.
 
 ## Aliases, handlers and path checks
 

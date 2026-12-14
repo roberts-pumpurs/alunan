@@ -3,6 +3,8 @@
 **What can an agent learn by searching and reading the source?** Use
 [this question](adr/0008-source-readability.md) first when comparing designs.
 Show the same task in each candidate and trace the answer in plain text.
+Prefer [compile-time enforcement](adr/0032-compile-time-enforcement.md).
+Make necessary runtime checks explicit and reuse their results.
 
 [The first compiler will be written in Rust.](adr/0000-first-compiler.md)
 The pilot is a [grep written in Alunan](../examples/grep.alu).
@@ -45,7 +47,9 @@ supplies the allocator?
 | [0028. Resource effects](adr/0028-resource-effects.md) | Accepted | Track releases with `Free<A>` and arena resets with `Reset`. Keep ownership checks independent. |
 | [0029. Scoped file I/O](adr/0029-scoped-io.md) | Accepted | Check path scopes and explicit capabilities. Preserve host effects through handlers and name repeated effect sets. |
 | [0030. Generic scopes](adr/0030-generic-scopes.md) | Accepted | Infer scopes from capabilities. Repeated parameters require the same named policy, even when two patterns match. |
-| [0031. Grant identity](adr/0031-grant-identity.md) | Proposed | Require handles from one grant with a shared compile-time identity. Reject unproven matches without a runtime comparison. |
+| [0031. Grant identity](adr/0031-grant-identity.md) | Accepted | Carry grant identities through handles and effects. Reject unproven matches without a runtime comparison. |
+| [0032. Compile-time enforcement](adr/0032-compile-time-enforcement.md) | Accepted | Erase static checks. Make necessary runtime validation explicit and reuse the result while it remains valid. |
+| [0033. Checked paths](adr/0033-checked-paths.md) | Proposed | Borrow bytes that match a named policy. Compare a checked wrapper with compiler reasoning about conditions on values. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -87,6 +91,10 @@ directory handles and append permissions.
 Can two log files share a path policy but come from different grants?
 The [grant identity experiment](research/grant-identity.md) checks
 which calls Rust rejects and compares optimized machine code.
+
+Can a generic helper reuse a checked filename? The
+[checked path experiment](research/checked-paths.md) compares a Rust
+wrapper with refinement types and inspects the generated instructions.
 
 ## Development plan
 

@@ -116,4 +116,4 @@ ret
 There is no grant argument or comparison. This result covers the
 identity check in a Rust model. It measures neither filesystem access
 nor Alunan's effect implementation. [ADR 0031](../adr/0031-grant-identity.md)
-proposes the corresponding rule for Alunan.
+defines the corresponding rule for Alunan.

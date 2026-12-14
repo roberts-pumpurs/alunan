@@ -1,17 +1,17 @@
 # 0031. Check individual directory grants at compile time
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
 Can grep accidentally append one customer's match to another customer's
 log? Both directories use the [same `Logs` policy](0030-generic-scopes.md).
 Search for `appendPair` and compare the two file parameters. A repeated
-`S` answers the policy question. A repeated `G` would also require the
+`S` answers the policy question. A repeated `G` also requires the
 same grant. Follow the arguments back to the grant binding to see where
 the files came from. The host still chooses which customer gets that grant.
 
-## Proposal
+## Decision
 
 Give each grant binding a fresh compile-time identity, like an
 [allocator scope](0027-allocator-identity.md). Keep the identity in
@@ -48,8 +48,9 @@ nor the ownership of the bytes being logged.
 
 ## Where the identity starts
 
-Try the same block shape as an allocator scope. Here `logs` is a
-capability the host already supplied. The binding borrows it.
+Use a block like an allocator scope. Here `logs` is a capability
+the host already supplied. The binding borrows it. The spelling
+is provisional.
 
 ```text
 with grant(logs) as dir<G> {
@@ -124,9 +125,9 @@ a shared identity by inspecting their paths. Reject that call. An API
 that deliberately accepts different grants can take independent
 parameters.
 
-A separate checked path type could carry a name check through generic
-code that opens the same name repeatedly. Defer that type until we
-have an example where reusing the file handle is insufficient.
+[ADR 0032](0032-compile-time-enforcement.md) generalizes the rule for
+erasing static checks. [ADR 0033](0033-checked-paths.md) explores
+carrying a checked name through generic code before a file opens.
 
 ## Checks for the prototype
 
