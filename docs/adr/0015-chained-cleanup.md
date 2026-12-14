@@ -91,8 +91,8 @@ let (readResult, closeResult) = File.open(path)?
 ```
 
 Test a read failure followed by a close failure. Verify one close attempt
-and two observable errors. The file API must specify who owns the handle
-after a failed close before we can settle this interface.
+and two observable errors. [`File.close` consumes the handle](0019-cleanup-ownership.md)
+on both paths. The `usingChecked` method remains a proposal.
 
 ## Combining two results
 

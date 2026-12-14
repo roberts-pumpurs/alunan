@@ -40,8 +40,8 @@ error second, even when both have the same type.
 
 ## Reading the call site
 
-Assume `File.close` consumes the handle even on failure. The file API
-still needs to settle that contract.
+[`File.close` consumes the handle](0019-cleanup-ownership.md) even on
+failure. Neither error case gives the caller a file to close again.
 
 ```text
 type GrepError = OpenError | FinishError<Int, ReadError, CloseError>

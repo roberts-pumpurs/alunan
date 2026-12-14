@@ -4,7 +4,8 @@ Search for `File.close(move file)` in [grep's example](../adr/0018-finish.md).
 Under A, the call consumes the file even on failure. Under B, every failure
 returns `(File, CloseError)`. Follow `finish` into `Cleanup` and `Both`.
 Under B, the caller must [release or transfer](../adr/0014-explicit-cleanup.md)
-the file in either case. Alunan leaves the choice open.
+the file in either case. [ADR 0019](../adr/0019-cleanup-ownership.md)
+adopts A for ordinary files.
 
 ## What does a close error tell the caller?
 
