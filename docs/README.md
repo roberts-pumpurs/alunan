@@ -44,7 +44,8 @@ supplies the allocator?
 | [0027. Allocator identity](adr/0027-allocator-identity.md) | Accepted | Match owners to allocator instances and use `Alloc<A>` to restrict requests through helpers and handlers. |
 | [0028. Resource effects](adr/0028-resource-effects.md) | Accepted | Track releases with `Free<A>` and arena resets with `Reset`. Keep ownership checks independent. |
 | [0029. Scoped file I/O](adr/0029-scoped-io.md) | Accepted | Check path scopes and explicit capabilities. Preserve host effects through handlers and name repeated effect sets. |
-| [0030. Generic scopes](adr/0030-generic-scopes.md) | Proposed | Carry the caller's scope through file handles, effects and aliases. Repeat a parameter to require the same policy. |
+| [0030. Generic scopes](adr/0030-generic-scopes.md) | Accepted | Infer scopes from capabilities. Repeated parameters require the same named policy, even when two patterns match. |
+| [0031. Grant identity](adr/0031-grant-identity.md) | Proposed | Require handles from one grant with a shared compile-time identity. Reject unproven matches without a runtime comparison. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -82,6 +83,10 @@ two arenas of the same type in Rust and examines Koka's heap effects.
 Can a log writer overwrite a file outside its directory? The
 [scoped I/O research](research/scoped-io.md) compares path globs,
 directory handles and append permissions.
+
+Can two log files share a path policy but come from different grants?
+The [grant identity experiment](research/grant-identity.md) checks
+which calls Rust rejects and compares optimized machine code.
 
 ## Development plan
 

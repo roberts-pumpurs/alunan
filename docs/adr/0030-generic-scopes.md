@@ -1,6 +1,6 @@
 # 0030. Carry a caller's file scope through a generic helper
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -21,11 +21,14 @@ scope Audit = paths("*/*.log")
 [ADR 0029](0029-scoped-io.md) gives these declarations distinct
 identities. The host chooses each directory and can restrict it further.
 
-## Proposal
+## Decision
 
-Let a function take a named scope as a generic argument. Infer `S`
-from the file handle at the call site. Check the function body once
-against the operations available for every valid choice of `S`.
+Allow scope parameters on functions, types, effects and effect aliases.
+Infer `S` from the supplied capability. Each occurrence of the same
+parameter in one call must resolve to the same declared scope.
+Overlapping or identical globs never convert one scope into another.
+Check the function body against the operations available for every
+valid choice of `S`.
 Keep the path patterns themselves concrete. The caller supplies
 an existing scope by passing the handle.
 
@@ -105,13 +108,10 @@ The host could give two tenants different directories that both use
 `S` proves only that the policies agree. It cannot prove the same
 directory, tenant or underlying file.
 
-If a task must stay within one directory, start by giving it one
-directory capability and letting it open both files through that
-value. For already open handles, a stronger design could add an
-[allocator-style identity](0027-allocator-identity.md) for each grant.
-A type such as `AppendFile<S, G>` could then require both handles to
-come from grant `G`. That adds a parameter wherever the grant matters.
-Defer it until we need this guarantee for independently supplied files.
+If a task must stay within one directory, give it one directory
+capability and let it open both files through that value. For files
+opened independently, [ADR 0031](0031-grant-identity.md) explores
+requiring both handles to come from one grant.
 
 ## Aliases, handlers and path checks
 
@@ -142,11 +142,10 @@ as well must include the callback's effects independently.
 Keep path literals where the policy is concrete. For example, open
 `b"api/hits.log"` through `AppendDir<Logs>` and lend the resulting
 file to `reportTo`. The compiler can check the literal at that open.
-A generic function with only `AppendDir<S>` has no pattern to check
-against. For the prototype, treat names opened there as runtime checks
-and report a mismatch as `OpenError.Denied`. Moving a literal into
-that function loses the early diagnostic. Every open still enforces
-the caller's actual grant.
+A generic function with only `AppendDir<S>` has no concrete pattern
+to check against. Pass an already open handle when the helper only
+needs to append. If it opens an unchecked dynamic name, the host
+must enforce the caller's grant and deny a mismatch.
 
 ## Checks for the prototype
 

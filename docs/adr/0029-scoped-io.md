@@ -92,8 +92,8 @@ including through nested handlers and callbacks. An ordinary handler
 cannot erase those operations. This is the same rule we use for
 [allocation and release](0028-resource-effects.md).
 
-[ADR 0030](0030-generic-scopes.md) explores reusing this handler
-across named scopes.
+[ADR 0030](0030-generic-scopes.md) lets a handler carry the caller's
+scope through a generic parameter.
 
 ## What the pattern means
 
