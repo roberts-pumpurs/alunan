@@ -1,0 +1,49 @@
+// A syntax experiment for examples/grep.alu, not the language specification.
+start: (_NL | declaration _NL)+
+?declaration: alias | effect | function
+alias: "type" NAME "=" ty
+effect: "effect" NAME "{" _NL (signature _NL)+ "}"
+function: signature (_NL? "needs" named ("," named)*)? block
+signature: "fn" NAME parameters? "(" [binding ("," binding)*] ")" _NL? "->" ty
+parameters: "<" NAME ("," NAME)* ">"
+binding: NAME ":" ty
+
+?ty: base ("|" base)*
+?base: named | "&" "mut"? base | "[" ty "]" | refinement
+named: NAME ("<" ty ("," ty)* ">")?
+refinement: "{" NAME ":" base "|" expr "}"
+
+block: "{" (_NL | statement _NL)* statement? "}"
+?statement: "let" "mut"? NAME (":" ty)? "=" expr  -> bind
+          | NAME ("=" | "+=") expr                -> assign
+          | "return" expr                         -> return_stmt
+          | "discard" expr                        -> discard
+          | "break"                               -> break_stmt
+          | "while" expr block                    -> while_loop
+          | "loop" block                          -> forever
+          | expr
+
+?expr: "if" expr block ("else" block)?           -> branch
+     | "match" expr "{" _NL (arm _NL)+ "}"       -> match_expr
+     | "attempt" "->" ty block                   -> attempt
+     | "->" ty block                             -> typed_block
+     | comparison ("&&" comparison)*
+arm: NAME "(" (boolean | binding) ")" "=>" expr
+?comparison: sum (("==" | "!=" | "<" | "<=" | ">") sum)?
+?sum: unary (("+" | "-") unary)*
+?unary: ("!" | "move" | "&" "mut"?) unary | postfix
+?postfix: atom
+        | postfix "." NAME                        -> member
+        | postfix "(" [expr ("," expr)*] ")"      -> call
+        | postfix "[" expr (".." expr)? "]"       -> index
+        | postfix "?"                             -> propagate
+?atom: NAME | NUMBER | BYTE | BYTES | boolean | "(" expr ")" | "[" expr ";" NUMBER "]"
+boolean: "true" | "false"
+
+NAME: /[a-zA-Z_][a-zA-Z_0-9]*/
+NUMBER: /[0-9]+(u8)?/
+BYTE.2: /b'([^'\\\n]|\\.)'/
+BYTES.2: /b"([^"\\\n]|\\.)*"/
+_NL: /\r?\n/
+%ignore /[ \t]+/
+%ignore /\/\/[^\n]*/

@@ -15,6 +15,10 @@ What can the compiler promise about a search loop before we run it?
 Can the loop print a line? Can it allocate memory? If it can, who
 supplies the allocator?
 
+The [language complexity audit](complexity-audit.md) inventories the
+syntax, maps each ADR to an implementation stage and gives runnable
+checks for parsing and cleanup.
+
 ## Architecture decision records
 
 | Record | Status | Scope |
@@ -114,6 +118,10 @@ How far can the compiler get without handwritten proofs? The
 test grep in Flux, measure rechecks and inspect a validator in Dafny.
 
 ## Development plan
+
+For the [smallest path to the pilot](complexity-audit.md#smallest-implementation-sequence),
+start with the two functions below. The callback, suspension and trait
+experiments can run separately from the work on streaming input.
 
 ### 1. Check one line in memory
 
