@@ -42,7 +42,7 @@ fn validPattern(p: Bytes) -> Bool {
 type SearchPattern = { p: Bytes | validPattern(p) }
 
 fn search<A>(pattern: SearchPattern, alloc: &mut Allocator<A>)
-    -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A>, Diverge
+    -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A>, Stall
 ```
 
 ### Two ways to use a checked value

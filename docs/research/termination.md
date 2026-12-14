@@ -2,7 +2,7 @@
 
 Yes. The [pilot](../../examples/grep.alu) has a bound for one read.
 It has no bound on the number of reads. The [termination rule](../adr/0045-termination.md)
-makes that distinction visible to callers through `Diverge`.
+makes that distinction visible to callers through `Stall`.
 
 ## How other languages expose termination
 

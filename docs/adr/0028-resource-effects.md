@@ -88,7 +88,7 @@ takes ownership of the final buffer. Growth alone can release a block.
 
 ```text
 fn search<A>(pattern: SearchPattern, alloc: &mut Allocator<A>)
-    -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A>, Diverge
+    -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A>, Stall
 ```
 
 A narrower operation could promise to grow in place or fail. Its
@@ -103,7 +103,7 @@ Assume the arena retains its backing storage.
 
 ```text
 fn searchOnce(pattern: SearchPattern, pool: &mut Arena)
-    -> Result<Bool, SearchError> needs Input, Output, Alloc, Free, Reset, Diverge {
+    -> Result<Bool, SearchError> needs Input, Output, Alloc, Free, Reset, Stall {
     let result = with allocator(pool) as scratch<S> {
         search(pattern, scratch)
     }

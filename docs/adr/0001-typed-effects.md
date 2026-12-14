@@ -94,17 +94,17 @@ callback's effects.
 
 ```text
 fn scan<E>(buffer: &mut Buffer, pattern: Bytes, onMatch: fn(Bytes, LineNumber) needs E)
-    -> Result<Unit, ScanError> needs Input, Diverge, E
+    -> Result<Unit, ScanError> needs Input, Stall, E
 ```
 
 | Callback | What the caller of `scan` needs |
 | --- | --- |
-| Count each match in a local integer | `Input, Diverge` |
-| Print each match to a fixed writer | `Input, Diverge, Output` |
-| Copy each match into a growing list | `Input, Diverge` and [allocation](0004-allocation.md) |
+| Count each match in a local integer | `Input, Stall` |
+| Print each match to a fixed writer | `Input, Stall, Output` |
+| Copy each match into a growing list | `Input, Stall` and [allocation](0004-allocation.md) |
 
 The stream can [continue indefinitely](0045-termination.md). The checker
 adds the callback's effects through `E` at each call. If the caller
-declares only `Input, Diverge`, the checker accepts the counter and
+declares only `Input, Stall`, the checker accepts the counter and
 rejects the printer. An effect can also take a [type parameter](0006-traits-and-effects.md),
 just as a Rust trait can.

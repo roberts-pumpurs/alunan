@@ -85,9 +85,9 @@ type CopyCount(a: usize, b: usize) = { n: usize | n <= a && n <= b }
    to other checked helpers. Defer recursion, loops, handlers and
    foreign calls in those helpers. Existing Boolean predicates such
    as `validPattern` still need their own termination checks.
-   [ADR 0045](0045-termination.md) rules out possible divergence
-   in types. A function that can never return cannot supply a value
-   for a bound either.
+   A function declaring [`Stall`](0045-termination.md) cannot
+   appear in a bound. A function returning [`Never`](0046-never.md) cannot
+   supply a value for a bound either.
 2. Check argument requirements even in a type. For example, a helper
    computing `len - 1` on a positive length cannot appear in a bound
    for an arbitrary slice. Require evidence that the length is

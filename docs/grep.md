@@ -60,7 +60,7 @@ Search for `n <= into.len()` to find what each input handler promises.
 After `Input.read` succeeds, `end < n` puts `chunk[end]` inside the
 buffer. The count also limits the scan to the bytes just read.
 
-Search for [`Diverge`](adr/0045-termination.md) in `search` and `main`.
+Search for [`Stall`](adr/0045-termination.md) in `search` and `main`.
 The compiler can bound one scan, but stdin can keep supplying chunks.
 `main` inherits that possibility by calling `search`. The two loops
 in `matches` must finish even when called from a streaming search.

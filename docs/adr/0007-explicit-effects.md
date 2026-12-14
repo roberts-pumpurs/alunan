@@ -35,7 +35,7 @@ the caller.
 
 A text search for `Output` finds functions that declare it by name.
 For a generic function such as [`scan<E>`](0001-typed-effects.md), the
-signature says `needs Input, Diverge, E`. To know whether a particular call can
+signature says `needs Input, Stall, E`. To know whether a particular call can
 print, follow the callback passed at that call. The compiler can infer
 the value of `E` because the signature explicitly says where it comes from.
 
@@ -43,5 +43,5 @@ the value of `E` because the signature explicitly says where it comes from.
 
 1. Add an unhandled write to a private matcher. Reject it at the write
    even if every caller already declares `Output`. Repeat with a public matcher.
-2. Pass a printer to `scan` inside a function declaring only `Input, Diverge`.
+2. Pass a printer to `scan` inside a function declaring only `Input, Stall`.
    Report the missing `Output` at the call. Accept a counter in its place.
