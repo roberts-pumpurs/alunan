@@ -1,6 +1,6 @@
 # 0036. Check and interpret the same control-flow graph
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -18,7 +18,7 @@ cannot tell which brace each error crosses. A diagnostic should point
 to that source boundary even after the compiler has replaced `?` with
 a branch.
 
-## Proposal
+## Decision
 
 Start with one Rust crate. Build the syntax trees for `matches` and
 `report` in Rust as planned in the [complexity audit](../complexity-audit.md#smallest-implementation-sequence).
@@ -74,7 +74,7 @@ lifetimes while the compiler still knows which operations borrow or
 consume a value. Use ordinary Rust enums and vectors for this first
 graph. Revisit MLIR when an existing transformation can do useful work
 on the pilot. Leave native code generation and persistent caching open.
-This proposal adds no language syntax.
+This decision adds no language syntax.
 
 ## Checks before expanding the compiler
 

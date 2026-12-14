@@ -59,7 +59,8 @@ checks for parsing and cleanup.
 | [0033. Checked paths](adr/0033-checked-paths.md) | Accepted | Use the scope as a path predicate and an effect parameter. Keep equal globs distinct while sharing a spelling check. |
 | [0034. General refinements](adr/0034-general-refinements.md) | Accepted | Check refinements automatically. Use a narrowed value directly or give it an explicit typed binding. |
 | [0035. Library policies](adr/0035-library-policies.md) | Accepted | Define policies in libraries with the same types, traits and effects available to applications. |
-| [0036. Compiler architecture](adr/0036-compiler-architecture.md) | Proposed | Check and interpret the same graph of typed operations and control flow in each function. |
+| [0036. Compiler architecture](adr/0036-compiler-architecture.md) | Accepted | Use a typed control-flow graph in Rust for both checking and interpretation. |
+| [0037. Incremental compilation](adr/0037-incremental-compilation.md) | Proposed | Track which answers each compiler task reads. Reuse checks across edits in one session. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -123,6 +124,10 @@ Where does a failed write go? The
 traces Mojo's lifetime checks and compares two error paths in Rust MIR.
 It also examines how to pass handlers and which edits invalidate a check.
 
+Does editing the matcher require checking its callers again? The
+[incremental compilation experiment](research/incremental-compilation.md)
+compares Salsa's answers with a clean build after each edit.
+
 ## Development plan
 
 For the [smallest path to the pilot](complexity-audit.md#smallest-implementation-sequence),
@@ -133,8 +138,9 @@ experiments can run separately from the work on streaming input.
 
 Build [`matches` and `report`](adr/0001-typed-effects.md) as syntax trees
 in Rust. Start with read-only byte views, booleans, function calls, a branch
-and a write that can fail. Check declared types and effects, then run accepted
-programs in a small interpreter. The interpreter can use Rust collections.
+and a write that can fail. Check and interpret the
+[same typed graph](adr/0036-compiler-architecture.md) for each function.
+The interpreter can use Rust collections.
 Keep its own allocations separate from requests made by the Alunan program.
 
 Move on when the checker can trace a forbidden write or allocation through
