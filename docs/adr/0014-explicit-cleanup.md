@@ -34,7 +34,7 @@ and scanning both return the same error type in these examples.
 ```text
 let mut buf = Buffer.new(alloc)?
 let count = countMatches(&mut buf)?
-Buffer.free(move buf)
+Buffer.free(move buf, alloc)
 Ok(count)
 ```
 
@@ -48,7 +48,7 @@ For an infallible release, keep the scan result until the buffer is free.
 ```text
 let mut buf = Buffer.new(alloc)?
 let result = countMatches(&mut buf)
-Buffer.free(move buf)
+Buffer.free(move buf, alloc)
 return move result
 ```
 

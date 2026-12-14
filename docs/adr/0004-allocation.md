@@ -30,14 +30,16 @@ For example, consider these possible library signatures.
 ```text
 fn matches(line: Bytes, pattern: Bytes) -> Bool
 
-fn appendWithinCapacity(buf: &mut Buffer, bytes: Bytes) -> Result<Unit, Full>
+fn appendWithinCapacity<A>(buf: &mut Buffer<A>, bytes: Bytes) -> Result<Unit, Full>
 
-fn appendGrowing(buf: &mut Buffer, bytes: Bytes, alloc: &mut Allocator)
-    -> Result<Unit, OutOfMemory> needs Alloc
+fn appendGrowing<A>(buf: &mut Buffer<A>, bytes: Bytes, alloc: &mut Allocator<A>)
+    -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A>
 ```
 
 Both operations [borrow the buffer exclusively](0012-ownership.md).
-The caller keeps ownership of its storage.
+The caller keeps ownership of the buffer. [`Alloc<A>`](0027-allocator-identity.md)
+identifies the allocator. [`Free<A>`](0028-resource-effects.md) covers
+returning the old block when growth moves the bytes.
 
 ## What counts as an allocation?
 

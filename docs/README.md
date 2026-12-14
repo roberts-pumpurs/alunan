@@ -42,7 +42,8 @@ supplies the allocator?
 | [0025. Bytes and text](adr/0025-bytes-and-text.md) | Accepted | Distinguish bytes and UTF-8 text, convert explicitly, check text ranges and prefer borrowed matches. |
 | [0026. Owned strings](adr/0026-owned-strings.md) | Accepted | Use one UTF-8 owner, concatenate known parts and append with or without growth. Failed appends leave the string unchanged. |
 | [0027. Allocator identity](adr/0027-allocator-identity.md) | Accepted | Match owners to allocator instances and use `Alloc<A>` to restrict requests through helpers and handlers. |
-| [0028. Resource effects](adr/0028-resource-effects.md) | Proposed | Track releases with `Free<A>` and arena resets with `Reset`. Keep ownership checks independent. |
+| [0028. Resource effects](adr/0028-resource-effects.md) | Accepted | Track releases with `Free<A>` and arena resets with `Reset`. Keep ownership checks independent. |
+| [0029. Scoped file I/O](adr/0029-scoped-io.md) | Proposed | Limit file operations to a named path scope. Give repeated effect sets a searchable alias. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -76,6 +77,10 @@ positions and tests two spellings of `café` in Rust, Swift and ripgrep.
 Can grep free a line through the pattern arena? The
 [allocator identity experiment](research/allocator-identity.md) tests
 two arenas of the same type in Rust and examines Koka's heap effects.
+
+Can a log writer overwrite a file outside its directory? The
+[scoped I/O research](research/scoped-io.md) compares path globs,
+directory handles and append permissions.
 
 ## Development plan
 

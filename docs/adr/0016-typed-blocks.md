@@ -26,13 +26,14 @@ On failure, `?` exits the nearest enclosing `attempt` in the current
 function. Without one, it returns the error from the function.
 
 ```text
-fn hasMatches(mut buf: Buffer) -> Result<Bool, ScanError> needs Input {
+fn hasMatches<A>(mut buf: Buffer<A>, alloc: &mut Allocator<A>)
+    -> Result<Bool, ScanError> needs Input, Free<A> {
     let found = attempt -> Result<Bool, ScanError> {
         let count = countMatches(&mut buf)?
         Ok(count > 0)
     }
 
-    Buffer.free(move buf)
+    Buffer.free(move buf, alloc)
     return move found
 }
 ```

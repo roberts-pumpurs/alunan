@@ -1,0 +1,159 @@
+# 0029. Scope file operations to a directory and a path pattern
+
+Status: Proposed
+
+## Context
+
+Can a grep output handler truncate `api/today.log` or write to
+`api/config.toml`? Search for `scope Logs` to find the accepted names,
+then `effects LogWriter` for the allowed operations. Follow the argument
+to `record` to find who supplied the directory. A reviewer still needs
+the host configuration to identify its location on this machine.
+
+The [stdin pilot](../../examples/grep.alu) opens no paths itself.
+Try the following as a separate logging example.
+
+## Proposal
+
+Give the path rule a name and use it as an
+[effect parameter](0006-traits-and-effects.md). Name a repeated set
+of operations with a separate alias.
+
+```text
+scope Logs = paths("*/*.log")
+
+effects LogWriter = FsOpenAppend<Logs>, FsAppend<Logs>, FsClose<Logs>
+```
+
+The host supplies an `AppendDir<Logs>`. This value is a *capability*.
+It holds access to one directory and permits opening matching existing
+files for append. Only the trusted host can issue the initial grant.
+Writing a declaration in source gives the program no access by itself.
+The host can refuse the request or grant a narrower set of paths.
+
+The scope name identifies a policy. Two directories with the same
+policy can still point to different locations. Use distinct named
+scopes when callers must distinguish them. Keep scopes distinct even
+if their pattern strings happen to match.
+
+### The caller chooses a path
+
+```text
+type LogError = OpenError | FinishError<Unit, WriteError, CloseError>
+
+fn record(logs: &AppendDir<Logs>, name: &[u8], data: &[u8])
+    -> Result<Unit, LogError> needs LogWriter {
+    let mut file = logs.openAppend(name)?
+    let written = file.append(data)
+    let closed = AppendFile.close(move file)
+    Ok(finish(move written, move closed)?)
+}
+```
+
+`openAppend` returns an `AppendFile<Logs>` on success. Its operations
+allow append and close. Opening a missing file fails. Creating a file,
+overwriting existing bytes, truncating, deleting and renaming would
+require separate permissions. The caller must [close](0019-cleanup-ownership.md)
+the owner even on write failure. [`finish`](0018-finish.md) preserves
+both errors.
+
+The example assumes host operations that need no Alunan allocation.
+An implementation that allocates must expose its allocator and
+[memory effects](0028-resource-effects.md).
+
+### The caller chooses a file
+
+If grep always writes to one log, open it once outside the loop.
+Let the handler borrow just that file.
+
+```text
+fn appendHit(file: &mut AppendFile<Logs>, data: &[u8])
+    -> Result<Unit, WriteError> needs FsAppend<Logs> {
+    file.append(data)
+}
+```
+
+The caller retains the close obligation. The helper has no directory
+with which to choose a second path. An `Output` handler built on this
+helper adds `FsAppend<Logs>` where the caller installs it.
+
+```text
+handle report(line, pattern) with LogOutput(&mut file)
+```
+
+An in-memory handler that copies into an existing byte array can
+satisfy `Output` without any filesystem effect. A handler that accesses
+the host filesystem must propagate the actual host operations,
+including through nested handlers and callbacks. An ordinary handler
+cannot erase those operations. This is the same rule we use for
+[allocation and release](0028-resource-effects.md).
+
+## What the pattern means
+
+For a first Unix experiment, check raw relative path bytes. Use the
+directory handle as the starting point. Let each `*` in this pattern
+match one or more bytes except slash and NUL. Forbid a leading dot
+in either component. Match the suffix exactly, including case.
+Do not normalize input or support recursive `**` yet.
+
+| Name | Name check |
+| --- | --- |
+| `api/today.log` | Accept |
+| `today.log` | Reject, missing directory |
+| `api/old/today.log` | Reject, extra directory |
+| `api/config.toml` | Reject, wrong suffix |
+| `../today.log`, `/api/today.log`, `api/.hidden.log` | Reject |
+
+At `logs.openAppend(b"api/config.toml")` the compiler can reject the
+literal. A helper taking `name: &[u8]` may receive a name from the
+command line. Use the same matcher in the host and return
+`OpenError.Denied` on a mismatch. The compiler need not evaluate callers
+to discover constants across function boundaries.
+
+Even an accepted literal requires a host check. Resolve the name
+relative to the granted directory as part of opening the file.
+Reject symbolic links in every component and mount crossings.
+Only return an append handle for a regular file. Refuse the operation
+if the host cannot enforce the policy. Never check a resolved string
+and reopen the original path.
+
+The promise covers the name used at open time. Another name can refer
+to the same file, and a later rename leaves the handle attached to it.
+The [research and rename experiment](../research/scoped-io.md) show
+the limits of name-based policies. Foreign code and unrestricted host
+APIs require separate controls. A scoped signature alone cannot
+sandbox a process.
+
+## Aliases and alternatives
+
+Expand `effects LogWriter` to the three listed effects before checking
+a call. Each member describes a possible operation. A function can
+use any subset. An alias grants no handles and installs no handlers.
+Reject cycles. Search for `LogWriter` when reviewing a change to the
+alias, since widening it changes every user's contract. Prefer the
+single effect on `appendHit`.
+
+The inline form `needs FsWrite("*/*.log")` puts the pattern on every
+signature. It still needs a directory grant and a definition of write.
+We could use `FsAppend("*/*.log")` for one-off rules. That would give
+the same policy two spellings for an agent to search.
+A named scope costs a lookup but gives reviewers one place to find
+policy changes. Start with exact scope identity. A narrower pattern
+does not automatically satisfy a different scope. That avoids asking
+the type checker to prove that one glob includes another.
+
+## Checks for the prototype
+
+1. Reject `file.truncate()` on an append handle and reject opening
+   a second file in `appendHit`. Adding an effect alone must never
+   create a capability.
+2. Run the table through literal and runtime checks. Pass a valid name
+   outside the host's narrower grant and expect denial. Check that a
+   missing file stays missing and that an existing log keeps its prefix.
+3. Reject a symlink to another file inside the directory as well as one
+   pointing outside. Repeat with a symlink in the first component.
+4. Accept an in-memory handler under an empty effect set. Replace it
+   with `LogOutput` and report the missing `FsAppend<Logs>`. Repeat
+   through a callback and with another scope using the same glob.
+5. Fail both append and close. Expect one close attempt and
+   `FinishError.Both`. Check the same behavior with the alias expanded.

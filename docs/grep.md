@@ -59,7 +59,9 @@ and writes the whole line on the first match.
 Search for `Alloc<A>` in `main` and `search`. The host supplies one
 [allocator identity](adr/0027-allocator-identity.md). The explicit
 `alloc` argument carries it into `search`, where `pending: Buffer<A>`
-requires that same allocator for growth and release.
+requires that same allocator for growth and release. Search for
+[`Free<A>`](adr/0028-resource-effects.md) too. Growth can return an
+old block before the final `Buffer.free`. Neither function resets an arena.
 
 Search for `appendGrowing` in `search`. A complete line in one read
 borrows the stack array directly. If a read ends partway through a line,

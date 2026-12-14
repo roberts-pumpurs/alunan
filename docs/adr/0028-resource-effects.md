@@ -1,6 +1,6 @@
 # 0028. Track storage release and arena reset as separate effects
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -10,9 +10,9 @@ the loop. Search for `appendGrowing` too. Either call can replace the
 buffer and release its old storage. Follow the allocator implementation
 to find out whether a particular growth can happen in place.
 
-## What should a signature promise?
+## Decision
 
-Try two additional effects. Like [`Alloc<A>`](0027-allocator-identity.md),
+Add `Free<A>` and `Reset`. Like [`Alloc<A>`](0027-allocator-identity.md),
 each describes what a call can do on any path. The compiler checks
 helpers, callbacks and installed handlers. Handling `Output` locally
 cannot hide a release or reset performed by the handler.
@@ -81,8 +81,8 @@ These are model results. The pilot has no fixed growth policy yet.
 All four paths consume `pending` exactly once. Even an empty buffer
 must reach `Buffer.free`, though it has no storage to return.
 
-Under this proposal, both `search` and its caller would declare
-`Free<A>`. Removing the final release breaks the ownership rule.
+Both `search` and its caller declare `Free<A>`. Removing the final release
+breaks the ownership rule.
 Removing only `Free<A>` breaks the effect rule even if the caller
 takes ownership of the final buffer. Growth alone can release a block.
 
@@ -125,7 +125,7 @@ follow the receiver of `.reset()`. An effect like `Reset<P>` would
 need a separate identity `P` that lasts as long as the pool. Defer
 that extra parameter until a caller needs to distinguish two pools.
 
-## Which other operations deserve an effect?
+## Open question about other resources
 
 Add a distinction when a caller has a reason to allow one operation
 and forbid another through the whole call chain. For example, a file
@@ -151,7 +151,8 @@ Separate `FlushFile` and `SyncFile` effects would let the checker
 reject a helper that adds a sync. A generic `Free` for every kind
 of resource would lose that distinction.
 
-Keep the existing `Fs` examples until the file pilot needs the split.
+[ADR 0029](0029-scoped-io.md) explores narrower filesystem effects,
+path restrictions and aliases. The existing `Fs` examples still stand.
 Ordinary moves, borrows and writes into existing capacity already
 have rules a reader can trace in source.
 

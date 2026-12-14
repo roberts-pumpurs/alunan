@@ -31,10 +31,10 @@ impl String<A> {
         -> Result<String<A>, OutOfMemory> needs Alloc<A>
 
     fn appendGrowing(&mut self, part: &str, alloc: &mut Allocator<A>)
-        -> Result<Unit, OutOfMemory> needs Alloc<A>
+        -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A>
 
     fn appendWithinCapacity(&mut self, part: &str) -> Result<Unit, Full>
-    fn free(value: String<A>, alloc: &mut Allocator<A>) -> Unit
+    fn free(value: String<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A>
 }
 ```
 
@@ -69,7 +69,7 @@ which requests can pass through that call. Here is the signature of
 
 ```text
 fn showDiagnostic<S>(reason: &str, scratch: &mut Allocator<S>)
-    -> Result<Unit, OutOfMemory | WriteError> needs Alloc<S>, Diagnostics
+    -> Result<Unit, OutOfMemory | WriteError> needs Alloc<S>, Free<S>, Diagnostics
 ```
 
 A test wants to capture the output. Suppose `CaptureGrowing` appends
@@ -82,20 +82,21 @@ fn testReport<P, S>(
     scratch: &mut Allocator<S>,
     log: &mut Buffer<P>,
     saved: &mut Allocator<P>
-) -> Result<Unit, OutOfMemory | WriteError> needs Alloc<S> {
+) -> Result<Unit, OutOfMemory | WriteError> needs Alloc<S>, Free<S> {
     handle showDiagnostic(reason, scratch) with CaptureGrowing(log, saved)
 }
 ```
 
 Reject this body. Both allocator arguments match their owners.
 The [handler](0001-typed-effects.md) satisfies `Diagnostics` and adds
-`Alloc<P>`. The function promises only `Alloc<S>`. It must work even
+`Alloc<P>` and `Free<P>` because log growth can replace a block. The
+function allows allocation and release only in `S`. It must work even
 when `P` and `S` differ.
 
 | Handler | Effects left at the call site |
 | --- | --- |
-| `CaptureWithinCapacity(log)` | `Alloc<S>` |
-| `CaptureGrowing(log, saved)` | `Alloc<S>, Alloc<P>` |
+| `CaptureWithinCapacity(log)` | `Alloc<S>, Free<S>` |
+| `CaptureGrowing(log, saved)` | `Alloc<S>, Free<S>, Alloc<P>, Free<P>` |
 
 To keep the promise, use the first handler and report a full buffer.
 To allow the second, change the signature. A search for `Alloc<P>`
@@ -161,8 +162,9 @@ in signatures. A collection of `String<S>` also cannot directly hold
 a `String<P>`. Try copying into a common allocator before introducing
 a way to hide identities.
 
-[ADR 0028](0028-resource-effects.md) explores tracking release and reset
-separately. The examples above use only the accepted allocation effects.
+[ADR 0028](0028-resource-effects.md) applies the same rule to `Free<S>`.
+The local block above contributes `Alloc` and `Free` to its caller.
+The separate call to `pool.reset()` adds `Reset`.
 
 ## Checks for the prototype
 
@@ -170,7 +172,7 @@ separately. The examples above use only the accepted allocation effects.
    and release through the other instance. Name both bindings and
    the call that produced the owner.
 2. Run the two capture handlers through a generic helper. Reject the
-   growing handler under `Alloc<S>` even when the log has spare capacity.
+   growing handler under `Alloc<S>, Free<S>` even with spare capacity.
 3. Reject an early reset, an escaping `Err(line)` and a callback that
    saves the scratch handle outside the block. Accept returning a new
    string created with a caller's allocator after freeing the local one.

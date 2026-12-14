@@ -14,7 +14,7 @@ effect Diagnostics {
 }
 
 fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
-    needs Input, Output, Diagnostics, Alloc<A> {
+    needs Input, Output, Diagnostics, Alloc<A>, Free<A> {
     if argv.len() != 2 {
         return fail(b"usage: grep PATTERN")
     }
@@ -40,7 +40,7 @@ fn fail(message: Bytes) -> Int needs Diagnostics {
 }
 
 fn search<A>(pattern: Bytes, alloc: &mut Allocator<A>)
-    -> Result<Bool, SearchError> needs Input, Output, Alloc<A> {
+    -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A> {
     let mut chunk = [0u8; 8192]
     let mut pending: Buffer<A> = Buffer.empty()
 

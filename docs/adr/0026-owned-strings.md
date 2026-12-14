@@ -34,7 +34,7 @@ to the allocator that can grow and release it.
 impl String<A> {
     fn concat(parts: &[&str], alloc: &mut Allocator<A>)
         -> Result<String<A>, OutOfMemory> needs Alloc<A>
-    fn free(value: String<A>, alloc: &mut Allocator<A>) -> Unit
+    fn free(value: String<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A>
 }
 
 fn saveDiagnostic<A>(reason: &str, alloc: &mut Allocator<A>)
@@ -43,7 +43,7 @@ fn saveDiagnostic<A>(reason: &str, alloc: &mut Allocator<A>)
 }
 
 fn writeDiagnostic<A>(message: String<A>, alloc: &mut Allocator<A>)
-    -> Result<Unit, WriteError> needs Diagnostics {
+    -> Result<Unit, WriteError> needs Diagnostics, Free<A> {
     let written = Diagnostics.line(bytes(message.asStr()))
     String.free(move message, alloc)
     return move written
@@ -75,7 +75,7 @@ impl String<A> {
     fn asStr(&self) -> &str from self
     fn appendWithinCapacity(&mut self, part: &str) -> Result<Unit, Full>
     fn appendGrowing(&mut self, part: &str, alloc: &mut Allocator<A>)
-        -> Result<Unit, OutOfMemory> needs Alloc<A>
+        -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A>
 }
 ```
 
@@ -87,14 +87,16 @@ leave just `0xC3` in the string.
 
 The caller can forbid growth with `appendWithinCapacity`. With
 `appendGrowing`, search for the allocator argument to find where
-growth is possible. To predict an actual request, follow earlier
+growth is possible. [`Free<A>`](0028-resource-effects.md) covers
+replacement of the old block. To predict an actual request, follow earlier
 writes and check the remaining capacity.
 
 Try the same diagnostic with two separate appends.
 
 ```text
 fn showDiagnostic<A>(reason: &str, alloc: &mut Allocator<A>)
-    -> Result<Unit, OutOfMemory | WriteError> needs Alloc<A>, Diagnostics {
+    -> Result<Unit, OutOfMemory | WriteError>
+    needs Alloc<A>, Free<A>, Diagnostics {
     let mut message = String.empty()
     let result = attempt -> Result<Unit, OutOfMemory | WriteError> {
         message.appendGrowing("grep: ", alloc)?
