@@ -65,7 +65,8 @@ checks for parsing and cleanup.
 | [0039. Native backend](adr/0039-native-backend.md) | Accepted | Emit inspectable C11 and use Clang for the first native grep on arm64 macOS. |
 | [0040. Compiler distribution](adr/0040-compiler-distribution.md) | Accepted | Ship the compiler and standard library together. Only native builds require Apple's tools. |
 | [0041. Indexing and arithmetic](adr/0041-indexing-and-arithmetic.md) | Accepted | Prove byte indices and unsigned offset arithmetic at compile time. Use explicit fallible calls for runtime checks. |
-| [0042. Reusable indices](adr/0042-reusable-indices.md) | Proposed | Return a refined `usize` and reuse it wherever the current length proves the index fits. |
+| [0042. Reusable indices](adr/0042-reusable-indices.md) | Accepted | Return a refined `usize` and reuse it wherever the current length proves the index fits. |
+| [0043. Refinement aliases](adr/0043-refinement-aliases.md) | Proposed | Let aliases name bounds that depend on values such as a slice length. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -149,6 +150,10 @@ tests which tools are needed to build and run a program on macOS.
 Can the compiler prove the last byte read and both increments safe?
 The [indexing experiment](research/indexing.md) checks the source of
 `matches` and seven edits without adding loop annotations.
+
+Does naming a bound change what grep can read? The [alias experiment](research/refinement-aliases.md)
+compares three contracts with their inline forms and tests what happens
+when the caller and the alias use the same name.
 
 ## Development plan
 

@@ -1,6 +1,6 @@
 # 0042. Reuse a checked byte index as a refined integer
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -16,7 +16,7 @@ filled three, `chunk[5]` is within the array but outside the new input.
 The guard establishes the stronger fact that grep needs. Each iteration
 of the outer loop gets a fresh count and starts scanning at zero.
 
-## Proposal
+## Decision
 
 Keep the guard in grep. When a caller wants to validate an offset once
 and pass it to several helpers, offer an ordinary library function.
@@ -81,7 +81,7 @@ slice](0025-bytes-and-text.md). The borrow prevents a refill before
 the last use. A numeric bound alone says nothing about a match or
 a UTF-8 boundary.
 
-## Would a named type help?
+## Bounds and collection identity
 
 For a fixed limit, the existing syntax works.
 
@@ -90,26 +90,14 @@ type ChunkIndex = { i: usize | i < 8192 }
 ```
 
 That type describes a slot in the array. It cannot establish `i < n`
-after a short read. For a runtime limit, consider a new spelling for
-an alias that accepts a value.
-
-```text
-type IndexBelow(limit: usize) = { i: usize | i < limit }
-
-fn byteAt(bytes: Bytes, i: IndexBelow(bytes.len())) -> u8 {
-    bytes[i]
-}
-```
-
-Searching for `IndexBelow` would find every signature using that name.
-The reader has to follow its definition to see whether equality is
-allowed. This spelling would also need rules for passing runtime values
-to type aliases. Start with inline refinements. Revisit the alias if
-several APIs repeat the same bound.
+after a short read. Use the actual count as the bound. Whether to
+give that refinement a [name with a value parameter](0043-refinement-aliases.md)
+is a separate proposal.
 
 An index tied to one particular slice would reject the second call
-in `sameColumn` even for equal lengths. Reserve that restriction for
-an API where the origin of a position matters.
+in `sameColumn` even for equal lengths. Let libraries require a
+separate identity when the origin of a position matters. Keep that
+restriction out of ordinary byte indexing.
 
 ## Checks for the prototype
 
