@@ -75,53 +75,20 @@ helps when the caller can validate a literal before passing it into
 generic code or when several opens reuse one immutable name. Both
 operations must enforce the current grant and filesystem confinement.
 
-## How far should the compiler reason?
+## Should the name use a wrapper or a refinement?
 
-A refinement type describes the values of a base type that meet a
-condition. In illustrative syntax, a positive integer could be
-`{ n: usize | n > 0 }`. A checker that understands this condition
-can reuse facts established by control flow.
+[ADR 0034](0034-general-refinements.md) accepts automatic refinement
+checking. The [grep pilot](../../examples/grep.alu) uses it for
+`SearchPattern`. A successful call to `validPattern` lets the caller
+pass the same bytes directly to `search`.
 
-```text
-fn previous(n: { value: usize | value > 0 }) -> usize {
-    n - 1
-}
-
-if count > 0 {
-    let last = previous(count)
-    inspect(last)
-}
-```
-
-The branch establishes the condition for `previous`. No second check
-is necessary. With a private wrapper, the caller would instead
-construct a positive value once and pass it to `previous`. A wrapper
-requires a visible constructor. A general refinement checker must
-also define which facts it can infer, where they stop applying and
-how to explain a failed proof.
-
-For `ScopedPath`, trust the small matcher and use ordinary type and
-borrow checks after construction. A bare boolean from an arbitrary
-helper cannot convert bytes into a checked path. This keeps validation
-searchable. The [Rust experiment](../research/checked-paths.md)
-tests this approach and contrasts it with F* and Flux.
-
-Before adding a general predicate language, try the same approach on
-the [grep pattern](../../examples/grep.alu). Search for `pattern.len()`
-in `main`. A `SearchPattern` constructor could enforce both a nonempty
-pattern and the absence of a line feed. Keep `matches` usable on raw
-bytes so the constructor can use it to find a forbidden line feed.
-
-```text
-fn search<A>(pattern: &SearchPattern<'_>, alloc: &mut Allocator<A>)
-    -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A>
-```
-
-The pilot already checks the pattern once. This change would let the
-compiler catch a second caller that skips the check. It would also
-give a reader one constructor to search for.
-[ADR 0034](0034-general-refinements.md) explores how a caller could
-prove the same condition with the existing guard.
+For `ScopedPath`, the private constructor above gives readers one
+operation to search for. The [Rust experiment](../research/checked-paths.md)
+tests this approach. A refinement could also accept a guard that
+checks the spelling for scope `S`. Readers would then need to follow
+the argument back to that guard. The representation remains open.
+Either design must preserve distinct scope identities and leave the
+access decision to the host.
 
 ## Checks for the prototype
 

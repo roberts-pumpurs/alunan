@@ -87,7 +87,7 @@ Removing only `Free<A>` breaks the effect rule even if the caller
 takes ownership of the final buffer. Growth alone can release a block.
 
 ```text
-fn search<A>(pattern: Bytes, alloc: &mut Allocator<A>)
+fn search<A>(pattern: SearchPattern, alloc: &mut Allocator<A>)
     -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A>
 ```
 
@@ -102,7 +102,7 @@ Consider a caller that wants to reuse an arena after each search.
 Assume the arena retains its backing storage.
 
 ```text
-fn searchOnce(pattern: Bytes, pool: &mut Arena)
+fn searchOnce(pattern: SearchPattern, pool: &mut Arena)
     -> Result<Bool, SearchError> needs Input, Output, Alloc, Free, Reset {
     let result = with allocator(pool) as scratch<S> {
         search(pattern, scratch)

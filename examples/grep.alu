@@ -1,8 +1,10 @@
 type Bytes = &[u8]
+type SearchPattern = { p: Bytes | validPattern(p) }
 type SearchError = ReadError | WriteError | OutOfMemory
 
 effect Input {
-    fn read(into: &mut [u8]) -> Result<usize, ReadError>
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError>
 }
 
 effect Output {
@@ -20,7 +22,7 @@ fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
     }
 
     let pattern = argv[1]
-    if pattern.len() == 0 || matches(pattern, b"\n") {
+    if !validPattern(pattern) {
         return fail(b"grep: expected a nonempty pattern without a newline")
     }
 
@@ -39,7 +41,11 @@ fn fail(message: Bytes) -> Int needs Diagnostics {
     2
 }
 
-fn search<A>(pattern: Bytes, alloc: &mut Allocator<A>)
+fn validPattern(p: Bytes) -> Bool {
+    p.len() > 0 && !matches(p, b"\n")
+}
+
+fn search<A>(pattern: SearchPattern, alloc: &mut Allocator<A>)
     -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A> {
     let mut chunk = [0u8; 8192]
     let mut pending: Buffer<A> = Buffer.empty()

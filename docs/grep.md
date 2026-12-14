@@ -51,7 +51,16 @@ Counting matching lines alone avoids that requirement.
 
 ## Reading the program
 
-Start at `matches`. It compares bytes at each possible start position.
+Search for `SearchPattern` to find the type required by `search`.
+Follow `validPattern` to the guard in `main`. Its failure branch
+returns before any read. The [refinement rules](adr/0034-general-refinements.md)
+let the success path pass `pattern` directly without a second scan.
+
+Search for `n <= into.len()` to find what each input handler promises.
+After `Input.read` succeeds, `end < n` puts `chunk[end]` inside the
+buffer. The count also limits the scan to the bytes just read.
+
+`matches` compares bytes at each possible start position.
 It can take time proportional to the line length times the pattern
 length. It needs no allocator or I/O. `report` calls it once per line
 and writes the whole line on the first match.
@@ -105,6 +114,7 @@ the status at 2.
 | Injected condition | Expected behavior |
 | --- | --- |
 | Missing, extra, empty or multiline pattern | Print a diagnostic before reading input. |
+| Pattern `ark\n` | Reject the line feed at the last possible offset before reading input. |
 | Read fails after `ark` with no line feed | Report a read failure. Never print a partial line on a read error. |
 | Second write fails on three matching lines | Keep the first line and never attempt the third write. |
 | First growth fails on one-byte reads of `ark\n` | Report an allocation failure and free the buffer once. |

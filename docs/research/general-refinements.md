@@ -98,5 +98,5 @@ stem would produce a name like `api/.log`.
 The proof concerns the byte sequence. A real writer must still show
 that it produced exactly those bytes in a sufficiently large buffer.
 Neither model measures runtime cost or verifies an Alunan compiler.
-[ADR 0034](../adr/0034-general-refinements.md) proposes how to test
-these claims in the pilot.
+[ADR 0034](../adr/0034-general-refinements.md) lists checks for
+the pilot.

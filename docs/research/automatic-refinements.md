@@ -2,8 +2,8 @@
 
 Can an agent tell whether grep can index past the end of a read?
 Search for `Input.read` in the [pilot](../../examples/grep.alu). Follow
-`n` to `while end < n` and `chunk[end]`. The missing fact is that a
-successful read fits the supplied buffer. Put it in the effect signature.
+`n` to `while end < n` and `chunk[end]`. The effect signature now
+states that a successful read fits the supplied buffer.
 
 ```text
 effect Input {

@@ -50,7 +50,7 @@ supplies the allocator?
 | [0031. Grant identity](adr/0031-grant-identity.md) | Accepted | Carry grant identities through handles and effects. Reject unproven matches without a runtime comparison. |
 | [0032. Compile-time enforcement](adr/0032-compile-time-enforcement.md) | Accepted | Erase static checks. Make necessary runtime validation explicit and reuse the result while it remains valid. |
 | [0033. Checked paths](adr/0033-checked-paths.md) | Proposed | Borrow bytes that match a named policy. Compare a checked wrapper with compiler reasoning about conditions on values. |
-| [0034. General refinements](adr/0034-general-refinements.md) | Proposed | Check refinements automatically. Compare reusing a validator with proving the search algorithm correct. |
+| [0034. General refinements](adr/0034-general-refinements.md) | Accepted | Check refinements automatically. Use a narrowed value directly or give it an explicit typed binding. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

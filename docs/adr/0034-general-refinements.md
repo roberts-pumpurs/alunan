@@ -1,28 +1,38 @@
 # 0034. Prove conditions on ordinary values
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
-Can grep accept a pattern with a trailing line feed? Search the
-[pilot](../../examples/grep.alu) for `matches(pattern`. The guard in
-`main` relies on `matches` testing the last possible offset. Changing
-`<=` to `<` in the outer loop breaks that promise. Every read stays
-in bounds.
+Can grep pass an unchecked pattern to `search`? Search the
+[pilot](../../examples/grep.alu) for `SearchPattern` to find the
+requirement. Search for `search(` to find calls that omit the type
+name. In `main`, follow the argument back to the `validPattern` guard.
+To review what the guard actually checks, read `validPattern` and
+the `matches` loop it calls.
 
-Search for `SearchPattern` to find the rule and its callers. Follow
-`validPattern` to the check and `matches` to the code that scans the
-bytes. A search for a constructor alone would miss callers that
-establish the rule through ordinary control flow.
+## Decision
 
-## Proposal
+A refinement is a type. It describes the values of a base type that
+satisfy a condition. Use refinements in named types, parameters and
+results, including relationships between values. For example, each
+input handler must establish a bound on the number of bytes it returns.
 
-Let authors describe which values a function accepts or returns.
-Have the compiler check the code without asking for proof scripts,
-loop annotations or solver hints. The [automatic checking experiments](../research/automatic-refinements.md)
-show two useful cases. The checker can derive bounds from ordinary
-control flow. It can also remember that a particular validator
-accepted the same immutable bytes.
+```text
+effect Input {
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError>
+}
+```
+
+On success, the caller can use the bound after `?`. The checker
+combines it with `end < n` to justify the read at `chunk[end]`.
+
+Programmers can define predicates with ordinary functions. Require
+each predicate to terminate, have no effects and return the same
+answer for the same inputs. The compiler checks contracts and infers
+facts from control flow automatically. Alunan has no proof scripts,
+manual loop invariants or solver hints.
 
 ```text
 fn validPattern(p: Bytes) -> Bool {
@@ -35,26 +45,38 @@ fn search<A>(pattern: SearchPattern, alloc: &mut Allocator<A>)
     -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A>
 ```
 
-Try this call in the pilot.
+### Two ways to use a checked value
+
+The pilot uses automatic narrowing. Every path reaching the call
+has passed the guard.
 
 ```text
 let pattern = argv[1]
 if !validPattern(pattern) {
     return fail(b"grep: expected a nonempty pattern without a newline")
 }
+let result = search(pattern, alloc)
+```
+
+An explicit typed binding after the same guard is equally valid.
+Replace the last line with these two lines.
+
+```text
 let checked: SearchPattern = pattern
 let result = search(checked, alloc)
 ```
 
-The branch establishes the condition at the typed binding. The binding
-reuses the same shared view. It adds no scan, allocation or tag.
-Keep the binding here so a text search finds where the fact is needed.
-Whether callers can omit it remains open.
+The binding makes the use of `SearchPattern` searchable and places
+the compile-time check at the assignment. The direct call keeps a short guard
+and its use together. Both forms require the same evidence. Neither
+form runs the predicate, allocates storage for the fact or changes
+the base type's ownership rules. The explicit call to `validPattern`
+does the runtime work for dynamic input.
 
-Require predicates to terminate, have no effects and depend only on
-the supplied values. A shared borrow protects the bytes. A refill
-invalidates the fact about their contents. An earlier open cannot
-establish that the host will allow another open.
+Reuse a fact only while it remains true. A shared borrow protects
+the checked bytes. A refill invalidates facts about the old contents.
+If branches rejoin, carry forward only facts that hold on every
+path reaching that point.
 
 ## A stronger guarantee to investigate
 
@@ -85,17 +107,27 @@ check it without handwritten proofs.
 
 ## When automatic checking fails
 
-Check every written contract. A caller can use the contract without
-reading the body. Bound the work per function. Distinguish a known
-counterexample from an inconclusive check. Report the missing fact
-and its location in either case. Follow [ADR 0032](0032-compile-time-enforcement.md)
+Limit the work the checker spends on each function. Cache successful
+checks. Reuse a result only if the function body, relevant contracts
+and predicate definitions, target arithmetic, checker version and
+settings still agree.
+The [Flux measurements](../research/automatic-refinements.md)
+show why reuse matters when editing one function.
+
+Distinguish a demonstrated violation from a fact the checker could
+not establish, including exhaustion of its work limit. Point to the
+use, the required condition and the relevant facts. For example,
+removing the guard leaves `validPattern(pattern)` unknown. Passing
+an empty literal violates the nonempty requirement.
+
+Follow [ADR 0032](0032-compile-time-enforcement.md)
 and reject an unproved requirement. A programmer can make a relation
 clearer in ordinary code or write an explicit check with a failure
 path. Never add a hidden runtime test.
 
 ## Checked paths
 
-[ADR 0033](0033-checked-paths.md) gives a checked name a private
+[ADR 0033](0033-checked-paths.md) proposes giving a checked name a private
 constructor. General refinements offer another way to establish its
 spelling. Suppose a writer has checked a directory component and
 a filename stem. It writes the directory, a slash, the stem and
@@ -112,12 +144,13 @@ on every open. The writer still has to handle insufficient space.
 1. Reject an invalid index at the read. Run a separate behavior test
    for the skipped offset. A checker that supports the stronger
    contract should reject the skipped offset at the final `false`.
-2. Remove the guard in `main`. Report the missing facts at the
-   `SearchPattern` binding. Restore it and inspect generated code
-   for a second scan.
+2. Accept both forms after the guard in `main`. Remove it and reject
+   the direct call at its argument and the typed binding at its
+   assignment. Restore it and expect one validation in both cases.
 3. Prove the log writer's byte layout. Reject an unchecked stem.
    Count checks of the components and the completed name separately.
 4. Measure clean and incremental checks. Edit a loop body while
    preserving its contract, then weaken that contract. Compare which
-   callers need checking again and record any proof that exceeds
-   the work limit.
+   callers need checking again. Change the predicate and compare
+   cached results with a clean check. Force a work limit failure
+   and check that the diagnostic reports an inconclusive result.
