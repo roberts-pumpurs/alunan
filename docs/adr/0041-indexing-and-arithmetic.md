@@ -1,0 +1,94 @@
+# 0041. Require bounds for ordinary byte reads and offset arithmetic
+
+Status: Proposed
+
+## Context
+
+Can grep read past the last byte while checking the final possible
+match? Search the [pilot](../../examples/grep.alu).
+
+```sh
+rg -n 'fn matches|pattern.len|line\[|start \+=|i \+=' examples/grep.alu
+```
+
+Follow the early return, both loop conditions and the order of the
+operands of `&&`. To understand the last increment, follow the return
+on a match too. The [matcher experiment](../research/indexing.md)
+checks these paths without annotations.
+
+## Proposal
+
+Start with borrowed byte slices and unsigned offsets. A successful
+compile gives these guarantees in both debug and release builds.
+
+- `bytes[i]` yields a byte. Every path to the read establishes
+  `i < bytes.len()` for the current slice and unsigned index.
+- `&bytes[start..end]` requires `start <= end <= bytes.len()`. An
+  empty range at the end is valid. [UTF-8 text](0025-bytes-and-text.md)
+  keeps its separate boundary rules.
+- Ordinary unsigned `+`, `-` and their assignment forms require the
+  mathematical result of each operation to fit the destination type.
+  Check intermediate results too. Wrapping must be explicit, for
+  example `wrappingAdd(a, b)`. The compiler still has to prove that
+  a wrapped index is in bounds.
+
+Use facts from [control flow and contracts](0034-general-refinements.md).
+Keep the runtime guard the programmer wrote. Add no hidden trap or
+fallback branch. Reject an unproved requirement at its source location.
+Show which bound is missing and distinguish a counterexample from an
+inconclusive check. Require no proof scripts.
+
+### When the offset comes from input
+
+```text
+fn byteOrZero(bytes: Bytes, i: usize) -> u8 {
+    if i < bytes.len() {
+        return bytes[i]
+    }
+    0
+}
+```
+
+The compiler need never know the value of `i`. The guard justifies
+the read. Changing `<` to `<=` admits the first invalid index.
+
+When the caller wants an error, provide fallible library operations.
+The spellings here are provisional.
+
+```text
+fn checkedAdd(a: usize, b: usize) -> Result<usize, Overflow>
+fn getByte(bytes: Bytes, i: usize) -> Result<u8, BoundsError>
+
+fn readAt(bytes: Bytes, base: usize, offset: usize)
+    -> Result<u8, Overflow | BoundsError> {
+    let i = checkedAdd(base, offset)?
+    let byte = getByte(bytes, i)?
+    Ok(byte)
+}
+```
+
+Successful addition proves the sum fits `usize`. It can still exceed
+the slice length. Each `?` follows the existing [error boundary](0016-typed-blocks.md)
+and [union rules](0017-union-types.md). An agent can search for
+`checkedAdd` and `getByte` to find these runtime checks. To find checks
+written as ordinary branches, the reader still has to follow guards.
+
+### Costs and checks
+
+A correct program can fail to compile if the checker loses a
+relationship between variables. The [two-counter example](../research/automatic-refinements.md#why-two-counters-are-harder-to-check)
+shows one case. A programmer can make the relationship explicit in
+ordinary code or use a fallible operation. Keep the extra checks
+visible to the reader.
+
+- Accept the original matcher. Reject each unsafe edit in the
+  [experiment](../research/indexing.md). Keep a behavior test for
+  `matches(b"bark", b"ark")` to catch a skipped final offset.
+- Check empty slices, the last byte and the first invalid index.
+  Reject a reversed range. Verify the generated C keeps the explicit
+  guard and adds no second bounds test.
+- For `readAt`, distinguish `MAX + 1` from a representable sum equal
+  to the slice length. Verify both errors reach the correct boundary.
+- Keep signed arithmetic, multiplication, division, shifts, conversions
+  and the compiler's choice of solver open. The pilot needs no new
+  syntax for these checks.
