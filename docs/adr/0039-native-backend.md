@@ -1,6 +1,6 @@
 # 0039. Emit C11 for the first native grep
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -15,7 +15,7 @@ Both success and failure reach the release. A reader can establish
 that from the saved source. Checking the translation requires one
 more step. Find the same calls and branches in the compiler output.
 
-## Proposal
+## Decision
 
 Keep the compiler in Rust. After the [interpreter](0036-compiler-architecture.md)
 passes the pilot tests, translate the same checked graph to C11.
@@ -56,7 +56,7 @@ cannot express in C. Try embedded Cranelift if generating objects
 dominates edit time. If linking dominates, measure changes to the
 link step first.
 
-## Checks before adoption
+## Checks for the native pilot
 
 - Compare interpreter and native output bytes, error values and exit
   status on the [grep cases](../grep.md). Count allocator requests

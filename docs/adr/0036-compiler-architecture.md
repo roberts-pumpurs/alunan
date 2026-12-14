@@ -74,7 +74,7 @@ lifetimes while the compiler still knows which operations borrow or
 consume a value. Use ordinary Rust enums and vectors for this first
 graph. Revisit MLIR when an existing transformation can do useful work
 on the pilot. [ADR 0038](0038-cache-lifetime.md) covers disk caching.
-[ADR 0039](0039-native-backend.md) explores the first native backend.
+[ADR 0039](0039-native-backend.md) selects C11 and Clang for the first native backend.
 This decision adds no language syntax.
 
 ## Checks before expanding the compiler

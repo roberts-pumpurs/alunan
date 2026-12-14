@@ -62,7 +62,8 @@ checks for parsing and cleanup.
 | [0036. Compiler architecture](adr/0036-compiler-architecture.md) | Accepted | Use a typed control-flow graph in Rust for both checking and interpretation. |
 | [0037. Incremental compilation](adr/0037-incremental-compilation.md) | Accepted | Start with Salsa queries per function. Separate reuse from content addresses and explain decisions in text. |
 | [0038. Cache lifetime](adr/0038-cache-lifetime.md) | Accepted | Each command reads the saved checkout, reuses a disposable disk cache and exits. |
-| [0039. Native backend](adr/0039-native-backend.md) | Proposed | Emit C11 from the checked graph and use Clang for the first native grep. |
+| [0039. Native backend](adr/0039-native-backend.md) | Accepted | Emit inspectable C11 and use Clang for the first native grep on arm64 macOS. |
+| [0040. Compiler distribution](adr/0040-compiler-distribution.md) | Proposed | Ship a prebuilt Alunan compiler and use Apple's installed tools for native builds. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -140,6 +141,9 @@ How much does the backend matter for the byte loop? The
 LLVM IR and Rust with two code generators. It measures compilation,
 linking, scan speed and code size separately.
 
+Does a grep user need Clang? The [distribution experiment](research/compiler-distribution.md)
+tests which tools are needed to build and run a program on macOS.
+
 ## Development plan
 
 For the [smallest path to the pilot](complexity-audit.md#smallest-implementation-sequence),
@@ -204,9 +208,11 @@ explains why hashing can cost more than repeating the work. Time both paths.
 
 ### 5. Compile and measure the native pilot
 
-Pick one native target. Compare equivalent Rust and Go programs on the same
-machine and input. Record the toolchain versions, flags, linking mode and
-input size. Verify output and exit status before comparing performance.
+Start on arm64 macOS. [Emit C11 and invoke Clang](adr/0039-native-backend.md).
+Check native behavior against the interpreter. Compare equivalent Rust and
+Go programs on the same machine and input. Record the toolchain versions,
+flags, linking mode and input size. Verify output and exit status before
+comparing performance.
 
 | Goal | Measurement |
 | --- | --- |
