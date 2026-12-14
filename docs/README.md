@@ -50,7 +50,7 @@ supplies the allocator?
 | [0031. Grant identity](adr/0031-grant-identity.md) | Accepted | Carry grant identities through handles and effects. Reject unproven matches without a runtime comparison. |
 | [0032. Compile-time enforcement](adr/0032-compile-time-enforcement.md) | Accepted | Erase static checks. Make necessary runtime validation explicit and reuse the result while it remains valid. |
 | [0033. Checked paths](adr/0033-checked-paths.md) | Proposed | Borrow bytes that match a named policy. Compare a checked wrapper with compiler reasoning about conditions on values. |
-| [0034. General refinements](adr/0034-general-refinements.md) | Proposed | Prove that a failed search rules out every offset and reuse that fact in the pattern guard. |
+| [0034. General refinements](adr/0034-general-refinements.md) | Proposed | Check refinements automatically. Compare reusing a validator with proving the search algorithm correct. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -100,6 +100,10 @@ wrapper with refinement types and inspects the generated instructions.
 Can grep miss a match even when every read is safe? The
 [refinement experiments](research/general-refinements.md) check the
 matcher, its caller and the spelling of a log path in Dafny.
+
+How far can the compiler get without handwritten proofs? The
+[automatic refinement experiments](research/automatic-refinements.md)
+test grep in Flux, measure rechecks and inspect a validator in Dafny.
 
 ## Development plan
 

@@ -10,30 +10,61 @@ Can grep accept a pattern with a trailing line feed? Search the
 `<=` to `<` in the outer loop breaks that promise. Every read stays
 in bounds.
 
-With the proposal below, search for `SearchPattern` to find the rule
-and its callers. Follow `validPattern` and the `ensures` clause on
-`matches` to see why the guard suffices. To audit the implementation,
-read the loop invariants. A search for a constructor alone would miss
-callers that establish the rule through ordinary control flow.
+Search for `SearchPattern` to find the rule and its callers. Follow
+`validPattern` to the check and `matches` to the code that scans the
+bytes. A search for a constructor alone would miss callers that
+establish the rule through ordinary control flow.
 
 ## Proposal
 
-Let programmers define a type by giving a base type and a condition
-on its values. Allow conditions to refer to other arguments, results
-and individual bytes. Try this syntax on the pilot.
+Let authors describe which values a function accepts or returns.
+Have the compiler check the code without asking for proof scripts,
+loop annotations or solver hints. The [automatic checking experiments](../research/automatic-refinements.md)
+show two useful cases. The checker can derive bounds from ordinary
+control flow. It can also remember that a particular validator
+accepted the same immutable bytes.
 
 ```text
-spec fn validPattern(p: Bytes) -> Bool {
-    p.len() > 0 && !contains(p, b"\n")
+fn validPattern(p: Bytes) -> Bool {
+    p.len() > 0 && !matches(p, b"\n")
 }
 
 type SearchPattern = { p: Bytes | validPattern(p) }
 
-fn matches(line: Bytes, pattern: Bytes) -> Bool
-    ensures result == contains(line, pattern)
-
 fn search<A>(pattern: SearchPattern, alloc: &mut Allocator<A>)
     -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A>
+```
+
+Try this call in the pilot.
+
+```text
+let pattern = argv[1]
+if !validPattern(pattern) {
+    return fail(b"grep: expected a nonempty pattern without a newline")
+}
+let checked: SearchPattern = pattern
+let result = search(checked, alloc)
+```
+
+The branch establishes the condition at the typed binding. The binding
+reuses the same shared view. It adds no scan, allocation or tag.
+Keep the binding here so a text search finds where the fact is needed.
+Whether callers can omit it remains open.
+
+Require predicates to terminate, have no effects and depend only on
+the supplied values. A shared borrow protects the bytes. A refill
+invalidates the fact about their contents. An earlier open cannot
+establish that the host will allow another open.
+
+## A stronger guarantee to investigate
+
+The validator defines the policy. A bug in `matches` can still admit
+a trailing line feed. To catch that bug, the checker needs an
+independent account of what `matches` means.
+
+```text
+fn matches(line: Bytes, pattern: Bytes) -> Bool
+    ensures result == contains(line, pattern)
 ```
 
 Define `contains` independently of the search algorithm. Some starting
@@ -45,48 +76,22 @@ The equality in `ensures` matters. A promise that a true result
 identifies a real match would let `matches` always return false.
 The caller needs the reverse direction to rule out a line feed.
 
-```text
-let pattern = argv[1]
-if pattern.len() == 0 || matches(pattern, b"\n") {
-    return fail(b"grep: expected a nonempty pattern without a newline")
-}
-let checked: SearchPattern = pattern
-let result = search(checked, alloc)
-```
+The [original Dafny experiment](../research/general-refinements.md)
+needed help to verify this stronger promise. The outer loop must rule
+out every earlier start. The inner loop must remember that every byte
+before `i` matched. Keep this as a test of automatic inference.
+Leave the stronger promise out of the pilot until the compiler can
+check it without handwritten proofs.
 
-At the typed binding the checker has both facts. The length test
-rules out zero. The contract on `matches` rules out a line feed.
-The binding reuses the same shared view. It adds no scan, allocation
-or tag. Keep the binding in this example so a text search finds
-where the proof is needed. Whether callers can omit it remains open.
+## When automatic checking fails
 
-## What must the author prove?
-
-Check each function against its written promises. A caller can use
-those promises without reading the body. A `requires` clause places
-an obligation on the caller. An `ensures` clause places one on
-the implementation. The refined parameter above is shorthand for
-requiring `validPattern(pattern)` on entry.
-
-A loop invariant states what holds before the first iteration and
-what each iteration preserves. Try these two on `matches`.
-
-| Loop | Fact to preserve |
-| --- | --- |
-| Outer | Every offset before `start` has failed. |
-| Inner | The first `i` bytes at `start` match the pattern. |
-
-Allow named proof helpers for steps the checker cannot infer. Keep
-specifications and proofs pure and terminating. Erase them before
-code generation. An ordinary call to `matches` still examines bytes
-at runtime. A shared borrow protects the facts about those bytes.
-After a refill, the new contents need their own proof.
-
-Check every written contract. Distinguish a counterexample from an
-inconclusive proof. Give proof search a work limit and report the
-failed obligation in either case. Follow [ADR 0032](0032-compile-time-enforcement.md)
-and reject an unproved requirement. A programmer can add a proof or
-write an explicit test with a failure path.
+Check every written contract. A caller can use the contract without
+reading the body. Bound the work per function. Distinguish a known
+counterexample from an inconclusive check. Report the missing fact
+and its location in either case. Follow [ADR 0032](0032-compile-time-enforcement.md)
+and reject an unproved requirement. A programmer can make a relation
+clearer in ordinary code or write an explicit check with a failure
+path. Never add a hidden runtime test.
 
 ## Checked paths
 
@@ -94,8 +99,8 @@ write an explicit test with a failure path.
 constructor. General refinements offer another way to establish its
 spelling. Suppose a writer has checked a directory component and
 a filename stem. It writes the directory, a slash, the stem and
-`.log` into a caller's buffer. If the writer proves what bytes it
-wrote, the checker can derive the [Logs rule](0029-scoped-io.md)
+`.log` into a caller's buffer. If the compiler can infer which bytes
+the writer stored, it can derive the [Logs rule](0029-scoped-io.md)
 without scanning the completed name.
 
 Keep scope and grant identities distinct. Proof of a spelling
@@ -104,12 +109,9 @@ on every open. The writer still has to handle insufficient space.
 
 ## Prototype checks
 
-The [Dafny experiments](../research/general-refinements.md) give us
-a baseline for proof annotations and rejected edits. Repeat them in
-a Rust prototype before choosing a solver or final syntax.
-
-1. Reject the skipped offset at the return of `false`. Reject an
-   invalid index at the read. Point to the relevant contract or bound.
+1. Reject an invalid index at the read. Run a separate behavior test
+   for the skipped offset. A checker that supports the stronger
+   contract should reject the skipped offset at the final `false`.
 2. Remove the guard in `main`. Report the missing facts at the
    `SearchPattern` binding. Restore it and inspect generated code
    for a second scan.
