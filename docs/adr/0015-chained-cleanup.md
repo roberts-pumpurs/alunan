@@ -96,51 +96,7 @@ after a failed close before we can settle this interface.
 
 ## Combining two results
 
-Once both operations have run, a library function can combine their
-results. Here `File.close` consumes the handle even on failure. This
-example assumes that contract for the file API.
-
-```text
-type GrepError = OpenError | FinishError<Int, ReadError, CloseError>
-
-fn searchFile(path: &Path) -> Result<Int, GrepError> needs Fs {
-    let file = File.open(path)?
-    let count = countFileMatches(&file)
-    let closed = File.close(move file)
-    Ok(finish(move count, move closed)?)
-}
-```
-
-Search for `File.close` and check for a `?` between acquisition and
-release. Here `count` holds the entire `Result<Int, ReadError>`, so a
-failed read still reaches close. The final `?` can propagate either
-operation's failure into [the union](0017-union-types.md). On success
-it yields an `Int`, which the caller wraps in `Ok`.
-
-Try a named enum for the result of a failed `finish` call.
-
-```text
-enum FinishError<T, W, C> {
-    Work(W),
-    Cleanup(T, C),
-    Both(W, C),
-}
-
-fn finish<T, W, C>(work: Result<T, W>, cleanup: Result<Unit, C>)
-    -> Result<T, FinishError<T, W, C>>
-```
-
-| Work | Cleanup | Expected result |
-| --- | --- | --- |
-| `Ok(7)` | `Ok(())` | `Ok(7)` |
-| `Err(r)` | `Ok(())` | `Err(FinishError.Work(r))` |
-| `Ok(7)` | `Err(c)` | `Err(FinishError.Cleanup(7, c))` |
-| `Err(r)` | `Err(c)` | `Err(FinishError.Both(r, c))` |
-
-Why name the cases? Consider the alternative
-`W | CleanupFailure<T, C> | Both<W, C>`. Suppose the work itself closes
-another file and returns `W = CleanupFailure<Int, CloseError>`. If the
-outer operation also uses `Int` and `CloseError`, the union counts the
-first two cases as one type. The caller loses which close failed.
-The enum preserves that distinction at the cost of matching `Work`
-to reach the original error.
+Pass both results to [`finish`](0018-finish.md) to preserve both
+failures. The proposed `.finish(Buffer.free)` method above runs a
+release operation. The accepted library function takes the result of
+a release that has already run.

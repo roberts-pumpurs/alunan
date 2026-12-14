@@ -54,7 +54,7 @@ wrap an error in an enum or change its meaning.
 
 `ReadError | CloseError` can report either failure. If reading and closing
 both fail, the caller needs
-[a case that carries both errors](0015-chained-cleanup.md#combining-two-results).
+[`FinishError.Both` to carry both errors](0018-finish.md).
 
 ## Checks for the prototype
 

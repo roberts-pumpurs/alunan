@@ -69,5 +69,5 @@ collect the first error and let execution continue at the release.
    once and return the original error.
 
 Accounting for an owner cannot guarantee that an operating system close
-succeeds. [Chained cleanup](0015-chained-cleanup.md) explores how to expose
-that failure. Cancellation and abnormal termination remain open.
+succeeds. Use [`finish`](0018-finish.md) to report a failed close alongside
+the work result. Cancellation and abnormal termination remain open.
