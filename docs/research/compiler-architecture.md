@@ -133,8 +133,9 @@ form, where each assignment defines a fresh value. It then applies
 machine-specific rewrites. We can likewise resolve ownership and
 allocation while the compiler still knows what a buffer is.
 
-For the first native experiment, try [Cranelift](https://cranelift.dev/)
-on one CPU target. It accepts IR and generates machine code as a library.
+The [first native experiment](native-backends.md) compares
+[Cranelift](https://cranelift.dev/) through Rust with three LLVM routes.
+Cranelift also accepts IR and generates machine code as a library.
 [LLVM](https://llvm.org/docs/tutorial/MyFirstLanguageFrontend/LangImpl03.html)
 offers another route. MLIR can feed LLVM, as Mojo does. Choosing how
 to represent Alunan's rules leaves that choice open.
