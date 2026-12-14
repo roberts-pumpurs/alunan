@@ -39,7 +39,8 @@ supplies the allocator?
 | [0022. Receiver fields](adr/0022-receiver-fields.md) | Accepted | Methods borrow the fields they declare. Remainders can call methods whose field requirements they meet. |
 | [0023. Mixed field borrows](adr/0023-mixed-field-borrows.md) | Accepted | Mark each borrowed field with `&` or `&mut` in methods and free functions. Callers use ordinary call syntax. |
 | [0024. Permission aliases and lifetimes](adr/0024-permission-aliases.md) | Accepted | Give each field an independent borrow. Use `from` for direct dependencies and named lifetimes for stored references. |
-| [0025. Bytes and text](adr/0025-bytes-and-text.md) | Proposed | Read arbitrary bytes, validate UTF-8 explicitly and borrow the original storage on success. |
+| [0025. Bytes and text](adr/0025-bytes-and-text.md) | Accepted | Distinguish bytes and UTF-8 text, convert explicitly, check text ranges and prefer borrowed matches. |
+| [0026. Owned strings](adr/0026-owned-strings.md) | Proposed | Build UTF-8 in one owner. Separate construction from known parts, appending within capacity and growing with an allocator. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

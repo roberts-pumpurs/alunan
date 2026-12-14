@@ -181,5 +181,5 @@ printf 'caf\303\251\ncafe\314\201\n' | rg --no-config --color never -a -F 'é' -
 Only the first line matched, with output bytes `63 61 66 c3 a9 0a`.
 Validating both lines would leave their bytes different. Matching both
 would require a separate rule for equivalent spellings.
-[ADR 0025](../adr/0025-bytes-and-text.md) proposes how to make validation
+[ADR 0025](../adr/0025-bytes-and-text.md) defines how to make validation
 visible in Alunan source.

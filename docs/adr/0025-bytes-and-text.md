@@ -1,6 +1,6 @@
 # 0025. Distinguish borrowed bytes from validated text
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -10,7 +10,7 @@ through `matches` to `Output.line`. None of those operations needs to
 decode characters. A reader still needs the [host contracts](../grep.md#provisional-host-and-library-contracts)
 to verify that the handlers preserve the bytes.
 
-## Proposal
+## Decision
 
 Use `&[u8]` for borrowed bytes. In grep, `Bytes` is a local alias for
 that type. Use `b'\n'` for one byte and `b"ark"` for a borrowed byte
@@ -39,7 +39,7 @@ entirely, even when a read splits a character.
 ## Slicing text
 
 Reject `text[i]` on `&str`. Use `bytes(text)[i]` to read one byte.
-Try a checked operation for a half-open range of byte offsets.
+Check a half-open range of byte offsets with `sliceText`.
 
 ```text
 fn sliceText(text: &str, start: usize, end: usize) -> Option<&str from text>
@@ -53,15 +53,29 @@ separate a letter and a combining accent.
 The [language comparison](../research/strings-and-bytes.md) shows how
 Lean ties a position to one string. With plain integers, a reader
 must trace where the offsets came from. A range from another string
-can pass both checks and select the wrong text. When the caller only
-needs the match, follow Koka's example and return the slice directly.
+can pass both checks and select the wrong text.
+
+## Search results
+
+Prefer a borrowed slice when the caller needs the matching content.
+For example, a text search can follow Koka's approach.
+
+```text
+fn findText(text: &str, pattern: &str) -> Option<&str from text>
+```
+
+The caller can print the match after releasing the pattern. It must
+keep the source text alive through the last use of the match. Return
+an offset when the caller needs a position. Grep only needs to know
+whether a line matched, so `matches` still returns `Bool`.
 
 ## Tradeoffs
 
 Requiring text at the input boundary would make grep reject or alter
 lines it could otherwise search. A byte-oriented API leaves text users
-with an extra conversion to check. Owned string storage, text equality
-and iteration over user-perceived characters remain open.
+with an extra conversion to check. [Owned strings](0026-owned-strings.md)
+are a separate proposal. Text equality and iteration over user-perceived
+characters remain open.
 
 ## Checks for the prototype
 
@@ -77,3 +91,8 @@ and iteration over user-perceived characters remain open.
    `None` for `0..4`, `4..5`, `5..3` and `0..6`.
 5. Search for `b"\xC3\xA9"`. Match the line ending in those two bytes
    and skip the line ending in `b"e\xCC\x81"`.
+6. Reject `text[3]` for `text: &str`. For `"café"`, check that
+   `bytes(text)[3]` yields `0xC3` without allocating.
+7. Find a match in a buffer with a separately owned pattern. Accept
+   releasing the pattern before printing the match. Reject refilling
+   the buffer before that same print.
