@@ -1,6 +1,6 @@
 # 0022. Declare which fields a method borrows
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -9,11 +9,12 @@ Can grep call `progress.hits()` after extracting the file? Search for
 split that produced `progress`. A signature that says only `&self`
 requires the whole receiver even if the body reads a single integer.
 
-## Proposal
+## Decision
 
-Allow a borrowed method to list its required fields. Keep `&self` and
-`&mut self` as requests for the whole receiver. Never infer a smaller
-set from the body. As with [declared effects](0007-explicit-effects.md),
+Allow a method to list the fields it borrows. Keep `&self` and
+`&mut self` as requests for the whole receiver. Reject calls to those
+methods on a remainder missing any field of the original struct.
+Never infer a smaller set from the body. As with [declared effects](0007-explicit-effects.md),
 an implementation edit cannot silently change the caller's obligations.
 
 ```text
@@ -50,11 +51,11 @@ let n = state.hits()
 *byte = 0
 ```
 
-The proposed `hits` can run here because it only borrows `count`.
+`hits` can run here because it only borrows `count`.
 Substitute `state.read()?` and the call conflicts with the live borrow
 of the buffer. A reader must still follow the last use of `byte`.
 
-## What the method receives
+## Implementation experiment
 
 Try passing one reference per listed field. For the two methods above,
 the compiler could generate the equivalent of these helper calls.
@@ -91,3 +92,8 @@ see which fields it borrows.
    takes the whole state.
 3. Hold a mutable borrow of `count` across `hits()`. Reject the call.
    Change the borrowed field to `buffer` and accept it.
+4. Remove `only { count }` from `hits`. Reject `progress.hits()` even
+   though the method body still reads just the count.
+
+[ADR 0023](0023-mixed-field-borrows.md) explores combining shared and
+exclusive fields in one parameter and applying the rule to free functions.

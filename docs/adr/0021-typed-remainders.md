@@ -79,5 +79,5 @@ the input binding back to its parameter or producer.
    at the misspelled field.
 
 The [research](../research/partial-moves.md) compares alternatives.
-[Borrowing selected fields in a method](0022-receiver-fields.md) remains
-a separate proposal.
+[ADR 0022](0022-receiver-fields.md) defines which methods a remainder
+can call and which fields those methods borrow.

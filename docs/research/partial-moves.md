@@ -136,5 +136,5 @@ to find helpers that accept it. This adds a type operation and requires
 rules for branches that extract different fields.
 
 [ADR 0021](../adr/0021-typed-remainders.md) adopts typed remainders.
-[ADR 0022](../adr/0022-receiver-fields.md) explores which methods a
+[ADR 0022](../adr/0022-receiver-fields.md) defines which methods a
 remainder can call.

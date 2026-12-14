@@ -1,0 +1,109 @@
+# 0023. Mix shared and exclusive field borrows in one parameter
+
+Status: Proposed
+
+## Context
+
+Can grep count a match while the printer still borrows the line?
+Search for `fn scanLine` and check how it borrows `buffer`. Then follow
+the printer's borrow to its last use. The [existing receiver syntax](0022-receiver-fields.md)
+makes every selected field exclusive if the method needs to update one.
+
+## Proposal
+
+Keep the existing shorthand when every field needs the same access.
+For mixed access, mark each field with `&` or `&mut` inside `only`.
+Try the same list on a method and a free function. These are alternative
+implementations of one operation on [`SearchState`](0021-typed-remainders.md).
+Assume the buffer holds one complete line.
+
+```text
+impl SearchState {
+    fn scanLine(self only { &pattern, &buffer, &mut count }) -> Unit {
+        if contains(&self.buffer, &self.pattern) {
+            self.count += 1
+        }
+    }
+}
+
+fn scanLine(state: SearchState only { &pattern, &buffer, &mut count }) -> Unit {
+    if contains(&state.buffer, &state.pattern) {
+        state.count += 1
+    }
+}
+```
+
+Both forms lend the same fields. The body uses ordinary field access.
+Neither form moves the owner. Reject duplicate fields and a mixture of
+bare and borrowed names inside the list. This keeps the owned type
+`SearchState only { count }` distinct from a list of borrows.
+
+Check calls inside the body too. Calling `hits()` is legal because
+the exclusive borrow of `count` allows a temporary shared borrow.
+Calling `read()` fails twice. The method lacks `file` and can only read
+`buffer`. Declaring the `Fs` effect would leave both errors in place.
+
+## What should the caller write?
+
+Try these calls independently with a mutable binding. Both should also
+work on a `Progress` remainder because the operation never needs `file`.
+
+```text
+state.scanLine()
+scanLine(&mut state)
+```
+
+In the free function call, `&mut` tells the reader that the call can
+mutate the argument. The parameter lists the actual borrows. The compiler
+must borrow those fields directly. Creating a whole-state mutable
+reference first would conflict with any live reference into the buffer.
+
+This distinction matters when extracting an argument into a variable.
+
+```text
+let line = &state.buffer
+scanLine(&mut state)
+inspect(line)
+```
+
+Accept this direct call. Replacing the middle line with
+`let all = &mut state` followed by `scanLine(all)` would fail at the
+binding. It asks for the whole state while `line` is live. A reader must
+look up the parameter to understand why the direct call works.
+
+An alternative is to repeat the field list at the call site. The reader
+can then see every borrow locally. Changing the required fields means
+editing every call.
+
+```text
+scanLine(state only { &pattern, &buffer, &mut count })
+```
+
+Either spelling could compile to a helper with three separate arguments.
+
+```text
+scanLine(&state.pattern, &state.buffer, &mut state.count)
+```
+
+## Checks for the prototype
+
+I tested the three separate arguments with Rust 1.96.1. The input was
+`bark`, the pattern was `ark` and the file field was a byte standing in
+for a handle. Each test used the held reference again after the call.
+
+| Held across the call | Rust result | Reason |
+| --- | --- | --- |
+| `&state.pattern` | Count became 1 | Both uses read the pattern. |
+| `&state.buffer` | Count became 1 | Both uses read the buffer. |
+| `&mut state.file` | Count became 1 | The helper never borrows the file. |
+| `&state.count` | E0502 | The helper needs exclusive access. |
+| `&mut state.buffer` | E0502 | The helper needs to read the buffer. |
+| `&mut state.count` | E0499 | Two exclusive borrows overlap. |
+
+Run these cases against the method and the free function. The Rust test checks
+the separate borrows. It cannot validate the proposed call syntax.
+Also reject a write to `pattern` in the body and a call on a remainder
+missing `buffer`.
+
+This proposal covers input parameters. Returning a reference tied to
+one of several fields needs a separate [lifetime rule](0012-ownership.md).
