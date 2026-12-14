@@ -120,6 +120,8 @@ fn search<A>(pattern: &SearchPattern<'_>, alloc: &mut Allocator<A>)
 The pilot already checks the pattern once. This change would let the
 compiler catch a second caller that skips the check. It would also
 give a reader one constructor to search for.
+[ADR 0034](0034-general-refinements.md) explores how a caller could
+prove the same condition with the existing guard.
 
 ## Checks for the prototype
 
