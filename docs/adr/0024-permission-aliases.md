@@ -77,6 +77,17 @@ integer avoids keeping any borrow alive through the result.
 
 ## Alternatives
 
+Put the dependency directly on the result.
+
+```text
+fn scan(state: ScanAccess) -> Option<&[u8] from state.buffer>
+```
+
+In this candidate, `from state.buffer` denotes the same lifetime link
+as `buffer: 'buf` and `&'buf` above. A reader can search for the field
+in the return type. The [lifetime syntax research](../research/lifetime-syntax.md)
+shows why a field that already holds a reference needs more care.
+
 A Rust-style positional alias could put the lifetime on the definition.
 
 ```text

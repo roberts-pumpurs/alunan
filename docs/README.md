@@ -58,6 +58,11 @@ Can grep still call a method after moving one field? The
 [partial move research](research/partial-moves.md) compares what a reader
 can tell from a destructuring pattern and a method signature.
 
+Which field stays borrowed while grep prints a match? The
+[lifetime syntax comparison](research/lifetime-syntax.md) tests a Rust
+example and compares named lifetimes with direct field dependencies
+in the proposed Alunan syntax.
+
 ## Development plan
 
 ### 1. Check one line in memory
