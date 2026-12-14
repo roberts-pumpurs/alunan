@@ -63,7 +63,7 @@ checks for parsing and cleanup.
 | [0037. Incremental compilation](adr/0037-incremental-compilation.md) | Accepted | Start with Salsa queries per function. Separate reuse from content addresses and explain decisions in text. |
 | [0038. Cache lifetime](adr/0038-cache-lifetime.md) | Accepted | Each command reads the saved checkout, reuses a disposable disk cache and exits. |
 | [0039. Native backend](adr/0039-native-backend.md) | Accepted | Emit inspectable C11 and use Clang for the first native grep on arm64 macOS. |
-| [0040. Compiler distribution](adr/0040-compiler-distribution.md) | Proposed | Ship a prebuilt Alunan compiler and use Apple's installed tools for native builds. |
+| [0040. Compiler distribution](adr/0040-compiler-distribution.md) | Accepted | Ship the compiler and standard library together. Only native builds require Apple's tools. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

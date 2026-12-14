@@ -4,7 +4,7 @@ Imagine three people. One builds the Alunan compiler in Rust. Another
 uses the released compiler to build grep. The third downloads grep.
 Each needs a different set of tools.
 
-| Person | What they need under [the proposal](../adr/0040-compiler-distribution.md) |
+| Person | What they need under [the distribution decision](../adr/0040-compiler-distribution.md) |
 | --- | --- |
 | Alunan contributor | Rust and the tools needed to build and test the compiler |
 | Alunan programmer | The Alunan package for checking and interpreting code, plus Apple's developer tools for native builds |

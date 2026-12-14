@@ -1,6 +1,6 @@
 # 0040. Use Apple's command line tools for the first native builds
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -17,12 +17,12 @@ system libraries provide them, inspect the linked executable. The
 [distribution experiment](../research/compiler-distribution.md) does
 this for a small test program.
 
-## Proposal
+## Decision
 
-Ship a prebuilt Alunan compiler for arm64 macOS with the Alunan
-library files it needs. Keep the Rust toolchain on the machine that
-builds the compiler. A user who installs the release can check source
-and run the interpreter with that package alone.
+Ship a prebuilt Alunan compiler for arm64 macOS with its standard
+library. Only contributors building the compiler need Rust. A user
+who installs the release can check source and run the interpreter
+with that package alone.
 
 For a native build, use Apple's installed Command Line Tools or Xcode.
 Find Clang and the macOS SDK through `xcrun`. Alunan generates
@@ -41,10 +41,9 @@ installation to build native programs. Two Macs can have different
 versions of the tools. Pin the toolchain for release builds and record
 its version when investigating differences.
 
-Revisit a bundled toolchain if users need to build offline on a clean
-Mac or if differences between installed versions cause recurring
-failures. Test one archive containing all required tools before
-considering a separate installer or download manager.
+Revisit a bundled toolchain if setup problems keep users from building
+programs, if they need to build offline on a clean Mac or if differences
+between installed versions cause recurring failures.
 
 ## Checks for the pilot
 
