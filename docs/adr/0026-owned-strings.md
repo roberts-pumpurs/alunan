@@ -25,23 +25,24 @@ cannot overwrite half of `é`.
 Use `concat` when all the parts are available, `appendWithinCapacity`
 when growth is forbidden and `appendGrowing` when the caller permits
 growth. Both appends preserve the original string on failure.
-The examples use provisional allocator signatures.
+The [allocator identity](0027-allocator-identity.md) `A` ties the string
+to the allocator that can grow and release it.
 
 ### When all the pieces are available
 
 ```text
-impl String {
-    fn concat(parts: &[&str], alloc: &mut Allocator)
-        -> Result<String, OutOfMemory> needs Alloc
-    fn free(value: String, alloc: &mut Allocator) -> Unit
+impl String<A> {
+    fn concat(parts: &[&str], alloc: &mut Allocator<A>)
+        -> Result<String<A>, OutOfMemory> needs Alloc<A>
+    fn free(value: String<A>, alloc: &mut Allocator<A>) -> Unit
 }
 
-fn saveDiagnostic(reason: &str, alloc: &mut Allocator)
-    -> Result<String, OutOfMemory> needs Alloc {
+fn saveDiagnostic<A>(reason: &str, alloc: &mut Allocator<A>)
+    -> Result<String<A>, OutOfMemory> needs Alloc<A> {
     String.concat(&["grep: ", reason], alloc)
 }
 
-fn writeDiagnostic(message: String, alloc: &mut Allocator)
+fn writeDiagnostic<A>(message: String<A>, alloc: &mut Allocator<A>)
     -> Result<Unit, WriteError> needs Diagnostics {
     let written = Diagnostics.line(bytes(message.asStr()))
     String.free(move message, alloc)
@@ -69,12 +70,12 @@ write would skip the release on failure. Freeing storage makes no
 ### When the pieces arrive over time
 
 ```text
-impl String {
-    fn empty() -> String
+impl String<A> {
+    fn empty() -> String<A>
     fn asStr(&self) -> &str from self
     fn appendWithinCapacity(&mut self, part: &str) -> Result<Unit, Full>
-    fn appendGrowing(&mut self, part: &str, alloc: &mut Allocator)
-        -> Result<Unit, OutOfMemory> needs Alloc
+    fn appendGrowing(&mut self, part: &str, alloc: &mut Allocator<A>)
+        -> Result<Unit, OutOfMemory> needs Alloc<A>
 }
 ```
 
@@ -92,8 +93,8 @@ writes and check the remaining capacity.
 Try the same diagnostic with two separate appends.
 
 ```text
-fn showDiagnostic(reason: &str, alloc: &mut Allocator)
-    -> Result<Unit, OutOfMemory | WriteError> needs Alloc, Diagnostics {
+fn showDiagnostic<A>(reason: &str, alloc: &mut Allocator<A>)
+    -> Result<Unit, OutOfMemory | WriteError> needs Alloc<A>, Diagnostics {
     let mut message = String.empty()
     let result = attempt -> Result<Unit, OutOfMemory | WriteError> {
         message.appendGrowing("grep: ", alloc)?
@@ -122,7 +123,7 @@ chunks that split a character, keep using `Buffer`.
 A future conversion could reuse a compatible owned buffer.
 
 ```text
-fn intoString(buffer: Buffer) -> Result<String, (Buffer, Utf8Error)>
+fn intoString<A>(buffer: Buffer<A>) -> Result<String<A>, (Buffer<A>, Utf8Error)>
 ```
 
 Success transfers the storage to the string. Failure returns the original
@@ -130,10 +131,7 @@ bytes and their [cleanup obligation](0019-cleanup-ownership.md). This
 requires compatible storage and allocator rules. Keep it separate from
 the borrowed `utf8` operation.
 
-The examples follow the pilot and pass the same allocator again at
-release. The argument type alone cannot prove allocator identity or
-prevent an early arena reset. [ADR 0027](0027-allocator-identity.md)
-proposes how to check both. Formatting and interpolation remain open.
+Formatting and interpolation remain open.
 
 ## Rust experiment
 

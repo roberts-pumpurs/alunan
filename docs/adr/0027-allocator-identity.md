@@ -1,6 +1,6 @@
 # 0027. Tie owners and allocation effects to allocator instances
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -9,6 +9,13 @@ prints a diagnostic? Search for `needs Alloc<S>` below. Follow `S`
 to the allocator argument, then check the handler installed for
 `Diagnostics`. A handler that saves a copy can break that promise
 even if every string goes back to the right allocator.
+
+## Decision
+
+Give each allocator scope a fresh identity. Use it in the owner type,
+the explicit allocator argument and the allocation effect. Check the
+identity through helpers, callbacks and handlers. Keep bare `Alloc`
+for callers that allow requests through any allocator.
 
 ## Match each owner to one allocator
 
@@ -57,8 +64,8 @@ An empty string makes no request.
 
 Keep allocator selection at the call site. Use the
 [type parameter on the effect](0006-traits-and-effects.md) to limit
-which requests can pass through that call. Here is the proposed
-signature for [showDiagnostic](0026-owned-strings.md).
+which requests can pass through that call. Here is the signature of
+[`showDiagnostic`](0026-owned-strings.md) with `S` for scratch.
 
 ```text
 fn showDiagnostic<S>(reason: &str, scratch: &mut Allocator<S>)
@@ -110,7 +117,7 @@ dependencies remains open.
 
 ## Where a fresh identity comes from
 
-Try a block that exclusively borrows an existing arena. The spelling
+Use a block that exclusively borrows an existing arena. The spelling
 is provisional. Here `pool` is an `&mut Arena` supplied by the caller.
 
 ```text
@@ -143,7 +150,7 @@ callers, accept `Allocator<S>` from them and declare `Alloc<S>`.
 ## Cost and alternatives
 
 The [Rust experiment and Koka example](../research/allocator-identity.md)
-show how a fresh identity can connect values and effects. The proposed
+show how a fresh identity can connect values and effects. The
 checker can erase the identity after type checking. The allocator
 argument still carries the runtime state needed to perform the request.
 
@@ -153,6 +160,9 @@ The original bare `Alloc` would accept both capture handlers. Adding
 in signatures. A collection of `String<S>` also cannot directly hold
 a `String<P>`. Try copying into a common allocator before introducing
 a way to hide identities.
+
+[ADR 0028](0028-resource-effects.md) explores tracking release and reset
+separately. The examples above use only the accepted allocation effects.
 
 ## Checks for the prototype
 

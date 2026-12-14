@@ -41,7 +41,8 @@ supplies the allocator?
 | [0024. Permission aliases and lifetimes](adr/0024-permission-aliases.md) | Accepted | Give each field an independent borrow. Use `from` for direct dependencies and named lifetimes for stored references. |
 | [0025. Bytes and text](adr/0025-bytes-and-text.md) | Accepted | Distinguish bytes and UTF-8 text, convert explicitly, check text ranges and prefer borrowed matches. |
 | [0026. Owned strings](adr/0026-owned-strings.md) | Accepted | Use one UTF-8 owner, concatenate known parts and append with or without growth. Failed appends leave the string unchanged. |
-| [0027. Allocator identity](adr/0027-allocator-identity.md) | Proposed | Match owners to allocator instances and use `Alloc<A>` to restrict requests through helpers and handlers. |
+| [0027. Allocator identity](adr/0027-allocator-identity.md) | Accepted | Match owners to allocator instances and use `Alloc<A>` to restrict requests through helpers and handlers. |
+| [0028. Resource effects](adr/0028-resource-effects.md) | Proposed | Track releases with `Free<A>` and arena resets with `Reset`. Keep ownership checks independent. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

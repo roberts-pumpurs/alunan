@@ -56,6 +56,11 @@ It can take time proportional to the line length times the pattern
 length. It needs no allocator or I/O. `report` calls it once per line
 and writes the whole line on the first match.
 
+Search for `Alloc<A>` in `main` and `search`. The host supplies one
+[allocator identity](adr/0027-allocator-identity.md). The explicit
+`alloc` argument carries it into `search`, where `pending: Buffer<A>`
+requires that same allocator for growth and release.
+
 Search for `appendGrowing` in `search`. A complete line in one read
 borrows the stack array directly. If a read ends partway through a line,
 the program saves the suffix in `pending`. Subsequent reads append to
@@ -82,8 +87,7 @@ owns the standard streams. Grep never closes them.
 - `Buffer.empty` requests no storage. `appendGrowing` uses the caller's
   allocator for growth and leaves a releasable buffer on failure.
   `bytes()` borrows the initialized region. `clear()` keeps capacity.
-  `Buffer.free` consumes the owner and uses the same allocator. Passing
-  the allocator again on release is a draft API choice.
+  `Buffer.free` consumes the owner and uses the same allocator.
 - The draft uses [byte slices and literals](adr/0025-bytes-and-text.md),
   `usize` lengths, half-open ranges, checked indexing and short-circuit
   boolean operators. The compiler still needs rules for loops, array

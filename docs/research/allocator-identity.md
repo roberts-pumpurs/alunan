@@ -85,4 +85,4 @@ function to hide local state when the heap cannot escape. Alunan has
 a different constraint. A scratch arena request counts toward the
 [allocation guarantee](../adr/0004-allocation.md) even after all the
 scratch data is gone. [ADR 0027](../adr/0027-allocator-identity.md)
-proposes how to keep that request visible.
+defines how to keep that request visible.
