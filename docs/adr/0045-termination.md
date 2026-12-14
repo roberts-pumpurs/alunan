@@ -1,6 +1,6 @@
 # 0045. Mark computations that may keep running with Diverge
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -8,7 +8,7 @@ If every read and write finishes, can grep still run forever? Search
 the [pilot](../../examples/grep.alu) for the loops and their exits.
 
 ```sh
-rg -n 'fn (main|search|matches)|loop \{|while |Input.read|n == 0|\+= 1|Buffer.free' examples/grep.alu
+rg -n 'Diverge|fn (main|search|matches)|loop \{|while |Input.read|n == 0|\+= 1|Buffer.free' examples/grep.alu
 ```
 
 Follow `main` to `search`. The two loops in `matches` count through
@@ -17,13 +17,13 @@ outer loop in `search` can receive one newline on every read, forever.
 With the pattern `b"x"`, grep can keep scanning without printing or
 growing the pending line. A zero count or an error lets it exit.
 
-## Proposal
+## Decision
 
-Try a built-in effect marker called `Diverge`. Require it when the
-compiler cannot establish that the computation finishes for every
-permitted input, assuming each service request returns and suspended
-work resumes. Keep the [explicit signature rule](0007-explicit-effects.md).
-The pilot would change two signatures.
+Declare the built-in effect `Diverge` on a function when the compiler
+cannot establish that it finishes for every permitted input, assuming
+each service request returns and suspended work resumes. Infer the
+requirement from the body. Write it once in the function signature.
+Loops need no permissions or annotations.
 
 ```text
 fn search<A>(pattern: SearchPattern, alloc: &mut Allocator<A>)
@@ -33,10 +33,27 @@ fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
     needs Input, Output, Diagnostics, Alloc<A>, Free<A>, Diverge
 ```
 
-A search for `Diverge` would find both declarations. Follow the calls
+A search for `Diverge` finds both declarations. Follow the calls
 to find the loop that explains the marker. In generic code also search
 for effect parameters and follow the callback at the call site.
-The checked-in pilot keeps its current signatures while this is open.
+
+### How the compiler checks the declaration
+
+Check each loop, recursive call and ordinary call independently.
+Keep the source of each requirement, even inside a function that
+declares `Diverge`. Compare the combined requirements with the
+[declared effects](0007-explicit-effects.md) after resolving callbacks
+and handlers. Never add an effect to the signature automatically.
+
+- Remove `Diverge` from `search`. Reject its stream loop because
+  nothing requires the reader to return zero eventually.
+- Remove it from `main` alone. Reject the call to `search` even
+  though `main` has no loops.
+- Change `i += 1` to `i += 0` in `matches`. Reject the inner loop.
+  The caller's permission cannot weaken the helper's guarantee.
+
+The declaration lists possibilities. A function that finishes on
+every path satisfies a signature that allows divergence.
 
 ### What the marker means
 
@@ -73,7 +90,7 @@ overflow. Check the inner loop independently before relying on
 progress in the outer loop. The [experiment](../research/termination.md)
 established both facts from the existing source.
 
-For direct recursion, try the same rule with a decreasing unsigned
+For direct recursion, apply the same rule with a decreasing unsigned
 argument and a base case. For example, after `n > 0`, a recursive
 call on `n - 1` makes progress toward zero. Reject a cycle that relies
 on its own termination promise. Treat unsupported cycles as unproved.
@@ -87,23 +104,26 @@ out of time. A runtime function may declare `Diverge` or make progress
 clearer in ordinary code. Require no handwritten proofs. A function
 used in a type must establish termination before the build succeeds.
 
-A declaration covers the whole body. An accidental second infinite
-loop inside `search` could go unnoticed. A separate `scanChunk` helper
-without the marker would preserve an independent guarantee.
+A declaration covers the whole body. For example, if `end += 0`
+replaces `end += 1` in `search`, a chunk containing only `b"x"`
+leaves the scan at offset zero. The compiler can identify the
+repeated state. The signature alone cannot tell whether the author
+intended it. A diagnostic for a stalled counter is separate from
+the effect check. For a compile-time guarantee, put the finite work
+in an ordinary helper such as `scanChunk` that omits `Diverge`.
 
 ## Alternative and cost
 
 Checking termination only for functions used in types would leave all
 pilot signatures unchanged. It would also let a finite helper start
 calling an unbounded consumer without exposing that change to readers
-if the other effects already matched. Try the explicit marker because
+if the other effects already matched. Use the explicit marker because
 that change matters in a source review.
 
 The cost is that a terminating implementation the checker cannot
-understand can force a signature change all the way to `main`. Before
-expanding the rule, record which declarations change for bounded
-recursion, a callback and a server. Reconsider the default if routine
-bounded code needs the marker.
+understand can force a signature change all the way to `main`. Record
+which declarations change for bounded recursion, a callback and a
+server. Reconsider the default if routine bounded code needs the marker.
 
 ## Checks for the prototype
 
@@ -118,3 +138,6 @@ bounded code needs the marker.
 4. Give a handler its own unbounded loop. Require `Diverge` at
    installation even when the handled function makes one request.
    Verify that an early read error still reaches the release.
+5. Stall the chunk counter inside `search`. Keep both loop locations
+   in the analysis. Move the scan into a helper without `Diverge` and
+   require an error there. Restore the increment and accept the helper.

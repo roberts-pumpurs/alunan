@@ -31,15 +31,16 @@ final release. Growing its backing storage can release several old blocks.
 
 The [executable audit](research/complexity/audit.py) found three type
 declarations, three effect declarations and six function bodies.
-The effects column counts entries in `needs`. It says nothing about
-the number of times operations execute.
+The effects column counts entries in `needs`, including
+[`Diverge`](adr/0045-termination.md) added after the initial audit.
+It says nothing about the number of times operations execute.
 
 | Function | Declared effects | Loops | Index or slice sites | `?` sites |
 | --- | ---: | ---: | ---: | ---: |
-| `main` | 5 | 0 | 1 | 0 |
+| `main` | 6 | 0 | 1 | 0 |
 | `fail` | 1 | 0 | 0 | 0 |
 | `validPattern` | 0 | 0 | 0 | 0 |
-| `search` | 4 | 2 | 3 | 5 |
+| `search` | 5 | 2 | 3 | 5 |
 | `report` | 1 | 0 | 0 | 1 |
 | `matches` | 0 | 2 | 2 | 0 |
 
@@ -87,7 +88,7 @@ Other syntax carries substantial meaning too.
   text literals and `||`.
 
 `Result`, `Ok`, `Err`, `Option`, `Buffer`, `finish`, `mapErr` and
-`using` are data or library names. `Alloc`, `Free`, `Reset` and
+`using` are data or library names. `Alloc`, `Free`, `Reset`, `Diverge` and
 `Suspend` name effects. None needs its own keyword. Keep `scope`,
 `distinct`, `async`, `await` and `defer` out of this grammar.
 

@@ -1,8 +1,8 @@
 # Can grep finish every read and still run forever?
 
 Yes. The [pilot](../../examples/grep.alu) has a bound for one read.
-It has no bound on the number of reads. The [proposal](../adr/0045-termination.md)
-asks whether to make that distinction visible to callers.
+It has no bound on the number of reads. The [termination rule](../adr/0045-termination.md)
+makes that distinction visible to callers through `Diverge`.
 
 ## How other languages expose termination
 

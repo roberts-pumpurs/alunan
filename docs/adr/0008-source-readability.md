@@ -26,7 +26,7 @@ constraint outweighs readability, record the cost and the reason in the ADR.
 
 For example, can grep allocate while processing a match? Search for
 `Alloc` to find declarations that mention allocation. A search for `scan`
-also reveals [`needs Input, E`](0001-typed-effects.md). Follow the callback
+also reveals [`needs Input, Diverge, E`](0001-typed-effects.md). Follow the callback
 at the call site to see whether `E` includes `Alloc`. A search for `Alloc`
 alone would miss that connection.
 
