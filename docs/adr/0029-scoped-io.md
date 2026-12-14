@@ -5,7 +5,7 @@ Status: Accepted
 ## Context
 
 Can a grep output handler truncate `api/today.log` or write to
-`api/config.toml`? Search for `scope Logs` to find the accepted names,
+`api/config.toml`? Search for `struct Logs` to find the accepted names,
 then `effects LogWriter` for the allowed operations. Follow the argument
 to `record` to find who supplied the directory. A reviewer still needs
 the host configuration to identify its location on this machine.
@@ -20,10 +20,14 @@ Give the path rule a name and use it as an
 appending, overwriting, creating, deleting and renaming. Require a
 capability for the requested operation. Declare each host operation
 in the effects that reach the caller, including through handlers.
-Give repeated effect sets a separate alias.
+Give repeated effect sets a separate alias. The [library policy
+decision](0035-library-policies.md) explains the provisional trait
+syntax and why each policy has its own type.
 
 ```text
-scope Logs = paths("*/*.log")
+struct Logs implements PathPolicy {
+    const pattern: Bytes = b"*/*.log"
+}
 
 effects LogWriter = FsOpenAppend<Logs>, FsAppend<Logs>, FsClose<Logs>
 ```

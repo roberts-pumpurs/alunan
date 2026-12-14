@@ -5,15 +5,11 @@ Status: Accepted
 ## Context
 
 Can a name checked for application logs reach the audit log? Search
-for `scope Logs` and `scope Audit`. Both accept the same names. Search
-for `openChecked`, follow the directory argument to its grant and
-the name to a literal or a successful guard. Searching only for
-`ScopedPath` misses callers that use automatic narrowing.
-
-```text
-scope Logs = paths("*/*.log")
-scope Audit = paths("*/*.log")
-```
+for `struct Logs` and `struct Audit`. In the [two-policy example](0030-generic-scopes.md)
+both accept `*/*.log`. Search for `openChecked`, follow the directory
+argument to its grant and the name to a literal or a successful
+`pathMatches` guard. Searching only for `ScopedPath` misses callers
+that use automatic narrowing.
 
 A log writer may need to reopen a name after rotation. Its spelling
 stays valid while the file behind it changes. The
@@ -22,16 +18,16 @@ that logs each match, normally open once and lend it the file.
 
 ## Decision
 
-Use one scope declaration in three places. The predicate checks the
+Use one policy type in three places. The predicate checks the
 name, the directory supplies authority and the effect records the
 operation. These examples use the [Unix rules](0029-scoped-io.md).
-The spelling `scope Logs` is provisional. [ADR 0035](0035-library-policies.md)
-explores expressing this contract with ordinary library types.
+The [file library](0035-library-policies.md) defines `PathPolicy`
+and `pathMatches` using ordinary types and traits.
 
 ```text
-type ScopedPath<S> = { p: &[u8] | S.matches(p) }
+type ScopedPath<S: PathPolicy> = { p: Bytes | pathMatches<S>(p) }
 
-fn openChecked<S, G>(
+fn openChecked<S: PathPolicy, G>(
     dir: &AppendDir<S, G>,
     name: ScopedPath<S>
 ) -> Result<AppendFile<S, G>, OpenError> needs FsOpenAppend<S, G> {
@@ -39,7 +35,7 @@ fn openChecked<S, G>(
 }
 ```
 
-`S.matches` is a pure predicate on bytes. It never consults the
+`pathMatches<S>` is a pure predicate on bytes. It never consults the
 filesystem or allocates. The refined type is already a shared byte
 view. It keeps the original borrow and adds no tag. The result of
 opening carries the [grant identity](0031-grant-identity.md) and
@@ -62,7 +58,7 @@ let fixed: ScopedPath<Logs> = b"api/hits.log"
 fn openLog<G>(dir: &AppendDir<Logs, G>, raw: &[u8])
     -> Result<AppendFile<Logs, G>, PathError | OpenError>
     needs FsOpenAppend<Logs, G> {
-    if !Logs.matches(raw) {
+    if !pathMatches<Logs>(raw) {
         return Err(PathError.InvalidName)
     }
     Ok(openChecked(dir, raw)?)
@@ -84,7 +80,7 @@ A helper taking an open file can declare just `FsAppend<S, G>`.
 effects AppendSession<S, G> = FsOpenAppend<S, G>, FsAppend<S, G>, FsClose<S, G>
 type LogError = OpenError | FinishError<Unit, WriteError, CloseError>
 
-fn record<S, G>(dir: &AppendDir<S, G>, name: ScopedPath<S>, data: &[u8])
+fn record<S: PathPolicy, G>(dir: &AppendDir<S, G>, name: ScopedPath<S>, data: &[u8])
     -> Result<Unit, LogError> needs AppendSession<S, G> {
     let mut file = openChecked(dir, name)?
     let written = file.append(data)
@@ -105,9 +101,9 @@ predicate check supplies no authority to open a file.
 
 ## Identical patterns, separate declarations
 
-Treat `Logs.matches(raw)` and `Audit.matches(raw)` as separate facts
+Treat `pathMatches<Logs>(raw)` and `pathMatches<Audit>(raw)` as separate facts
 during type checking. Index each fact by the resolved scope declaration
-and the immutable byte view. A second `scope` declaration introduces
+and the immutable byte view. A second struct declaration introduces
 a fresh identity even when both globs are identical.
 
 Assume the caller has both directories and declares both sets of
@@ -121,7 +117,7 @@ record(audit, raw, data)?    // Reject. The directory requires Audit.
 To target both scopes, make both policies visible.
 
 ```text
-if !Logs.matches(raw) || !Audit.matches(raw) {
+if !pathMatches<Logs>(raw) || !pathMatches<Audit>(raw) {
     return Err(PathError.InvalidName)
 }
 record(logs, raw, data)?
@@ -135,7 +131,7 @@ semantics and matcher version. Compare these at compile time. Avoid
 a runtime scope ID, lookup table or equality branch. Do not try to
 prove that different globs accept the same language.
 
-If `Audit` changes to `paths("security/*.log")`, invalidate the
+If the pattern on `Audit` changes to `b"security/*.log"`, invalidate the
 shared result and run its own check. The guard still precedes both
 writes. Two successful name checks cannot make the writes atomic.
 

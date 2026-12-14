@@ -1,6 +1,6 @@
 # 0035. Define policies in libraries
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -11,17 +11,56 @@ to find the capabilities. Follow a generic helper's directory argument
 to see which rule it requires. A new policy cannot change the type of the
 directory the host supplied.
 
-[Checked paths](0033-checked-paths.md) settle the behavior. This
-proposal tests whether we need a dedicated `scope` declaration to
-express it. The examples below try library syntax in place of
-`scope Logs = paths("*/*.log")`. The two spellings are alternatives.
+[Checked paths](0033-checked-paths.md) settle the behavior. The
+remaining question is how much of it belongs in the language.
 
-## Proposal
+## Decision
 
-Give each policy its own declared type. Let the library define a
+Use the same language features for standard and application libraries.
+Libraries define domain rules such as which paths or message topics
+match. The compiler checks general rules for types, refinements,
+ownership and effects. The host supplies access to external resources.
+
+Start with ordinary declarations. Add specialized syntax only when a
+concrete example shows that it improves readability or diagnostics.
+For example, compare the code a reader must follow to change only
+the audit rule. A shorter declaration alone tells us little about
+the work of reviewing that change.
+
+### When a name needs its own type
+
+Can a caller pass an order ID to a function expecting a user ID?
+Search for the parameter type, then find its declaration.
+
+```text
+type PositiveId = { n: u64 | n > 0 }
+
+struct UserId { value: PositiveId }
+struct OrderId { value: PositiveId }
+
+type CustomerId = UserId
+```
+
+- `struct` creates a type with its own identity. The same fields in
+  `OrderId` and `UserId` do not make them interchangeable.
+- `type CustomerId = UserId` gives the existing type another name.
+- The [refinement](0034-general-refinements.md) restricts the field
+  value. Both kinds of ID reject zero.
+
+Use `UserId { value: 42 }` to construct a user ID. Searching for
+`UserId {` finds the declaration and construction sites using that
+spelling. A one-field struct costs a field name at construction
+and access. It follows the existing [move and copy rules](0013-moves-and-copies.md).
+Keep this form for now. A `distinct` shorthand could save a few
+characters, but it would give a reader another spelling to search for.
+
+### Apply the same rule to policies
+
+Give each policy its own declared type. The library defines a
 [trait](0006-traits-and-effects.md) for the data its matcher needs.
-Try an associated constant, a value the compiler can read from a
-type without constructing an instance.
+The examples use a provisional associated constant, a value that the
+compiler can read from a type without constructing an instance.
+The decision leaves the spelling of this configuration open.
 
 ```text
 trait PathPolicy {
@@ -39,10 +78,10 @@ struct Audit implements PathPolicy {
 type AppLogs = Logs
 ```
 
-`Logs` and `Audit` are distinct because they are separate struct
-declarations. This is called nominal typing. `AppLogs` is an alias.
-A function expecting `Logs` accepts `AppLogs`. Writing two aliases
-for the same generic type and pattern would give us only one policy.
+The declarations give `Logs` and `Audit` separate identities. This
+is called nominal typing. `AppLogs` still means `Logs`. A generic
+helper that accepts `AppendDir<Logs, G>` also accepts
+`AppendDir<AppLogs, G>`. It rejects `AppendDir<Audit, G>`.
 
 Keep the [Unix matching rules](0029-scoped-io.md) in the file
 library. It can check the pattern syntax once when the policy is
@@ -76,15 +115,16 @@ let file = openChecked(logs, raw)?
 The caller still owns `file` and must close or transfer it.
 A search for `pathMatches` finds generic and concrete guards. Finding
 the actual pattern takes one more lookup at the policy type.
-Searching for `scope` alone would have found every policy across
-libraries. The trait approach gives each library its own search term.
+A dedicated `scope` keyword would give readers one search term
+across libraries. With traits, search for `implements PathPolicy`
+or `implements TopicPolicy` to find each family of policies.
 
 The library supplies the matcher. Authors choose a pattern. This
 keeps the meaning of slash, NUL and leading dots consistent even
 when several teams define policies. A library for another domain
 can choose different data and a different matcher.
 
-## Try a library for message topics
+## A library for message topics
 
 Suppose a handler publishes grep matches to byte strings such as
 `app/hits`. It accepts a topic when the bytes start with the
@@ -190,11 +230,13 @@ rustdoc --edition=2024 --test "$src" --extern policy_library="$out/libpolicy_lib
 rg -M 170 'same_rule|changed_rule|has_prefix' "$out/policy_library.s"
 ```
 
-## Decision to make
+## Checks for the prototype
 
-Try the library form first. Compare it with the one-line `scope`
-declaration by asking a reader to find all application policies,
-change only the audit rule and trace a generic call to its grant.
-If we keep a shorthand, it should expand to the same ordinary types
-and traits. A library author should be able to express the same
-contract for a new domain without changing the compiler.
+1. Accept a `CustomerId` where a `UserId` is required. Reject an
+   `OrderId` at that call and zero at either ID's construction.
+2. Change only the audit pattern. Find the affected guards and
+   grants using source search. Verify that cached and clean builds
+   agree about which calls share a check.
+3. Define the topic library outside the standard library. Check it
+   without adding a compiler rule for topics. Reject a caller that
+   has the right topic but lacks the required publisher or effect.

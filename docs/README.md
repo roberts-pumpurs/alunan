@@ -5,6 +5,9 @@
 Show the same task in each candidate and trace the answer in plain text.
 Prefer [compile-time enforcement](adr/0032-compile-time-enforcement.md).
 Make necessary runtime checks explicit and reuse their results.
+Try [ordinary library code](adr/0035-library-policies.md) first.
+Add syntax when a concrete example shows how it improves source
+readability or diagnostics.
 
 [The first compiler will be written in Rust.](adr/0000-first-compiler.md)
 The pilot is a [grep written in Alunan](../examples/grep.alu).
@@ -51,7 +54,7 @@ supplies the allocator?
 | [0032. Compile-time enforcement](adr/0032-compile-time-enforcement.md) | Accepted | Erase static checks. Make necessary runtime validation explicit and reuse the result while it remains valid. |
 | [0033. Checked paths](adr/0033-checked-paths.md) | Accepted | Use the scope as a path predicate and an effect parameter. Keep equal globs distinct while sharing a spelling check. |
 | [0034. General refinements](adr/0034-general-refinements.md) | Accepted | Check refinements automatically. Use a narrowed value directly or give it an explicit typed binding. |
-| [0035. Library policies](adr/0035-library-policies.md) | Proposed | Use distinct types for policy identity and traits for matching rules. Try the design outside file I/O. |
+| [0035. Library policies](adr/0035-library-policies.md) | Accepted | Define policies in libraries with the same types, traits and effects available to applications. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

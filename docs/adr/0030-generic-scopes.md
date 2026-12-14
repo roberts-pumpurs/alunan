@@ -14,12 +14,18 @@ Give the two policies identical patterns to expose what the checker
 has to distinguish.
 
 ```text
-scope Logs = paths("*/*.log")
-scope Audit = paths("*/*.log")
+struct Logs implements PathPolicy {
+    const pattern: Bytes = b"*/*.log"
+}
+
+struct Audit implements PathPolicy {
+    const pattern: Bytes = b"*/*.log"
+}
 ```
 
-[ADR 0029](0029-scoped-io.md) gives these declarations distinct
-identities. The host chooses each directory and can restrict it further.
+The [library policy rules](0035-library-policies.md) give these types
+distinct identities. The host chooses each directory and can restrict
+it further under the [file I/O rules](0029-scoped-io.md).
 
 ## Decision
 
