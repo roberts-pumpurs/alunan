@@ -4,9 +4,11 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[[test]]
+[[bin]]
 name = "edits"
 path = "edits.rs"
 
-[dev-dependencies]
-salsa = { version = "=0.28.7", default-features = false, features = ["macros", "inventory"] }
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+salsa = { version = "=0.28.7", default-features = false, features = ["macros", "inventory", "persistence"] }

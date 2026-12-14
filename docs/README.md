@@ -60,7 +60,8 @@ checks for parsing and cleanup.
 | [0034. General refinements](adr/0034-general-refinements.md) | Accepted | Check refinements automatically. Use a narrowed value directly or give it an explicit typed binding. |
 | [0035. Library policies](adr/0035-library-policies.md) | Accepted | Define policies in libraries with the same types, traits and effects available to applications. |
 | [0036. Compiler architecture](adr/0036-compiler-architecture.md) | Accepted | Use a typed control-flow graph in Rust for both checking and interpretation. |
-| [0037. Incremental compilation](adr/0037-incremental-compilation.md) | Proposed | Track which answers each compiler task reads. Reuse checks across edits in one session. |
+| [0037. Incremental compilation](adr/0037-incremental-compilation.md) | Accepted | Start with Salsa queries per function. Separate reuse from content addresses and explain decisions in text. |
+| [0038. Cache lifetime](adr/0038-cache-lifetime.md) | Proposed | Run standalone commands, measure disk reuse and let an explicit watch command own a live session. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -127,6 +128,11 @@ It also examines how to pass handlers and which edits invalidate a check.
 Does editing the matcher require checking its callers again? The
 [incremental compilation experiment](research/incremental-compilation.md)
 compares Salsa's answers with a clean build after each edit.
+
+Does a second check need a running compiler? The
+[session experiment](research/compiler-sessions.md) times fresh commands,
+disk snapshots and an open process. It also checks what happens when
+that process stops responding.
 
 ## Development plan
 

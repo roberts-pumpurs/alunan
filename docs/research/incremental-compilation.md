@@ -101,7 +101,7 @@ builds, repeated requests and the first run after each edit. Record
 peak memory and time spent comparing results. [Rust's compiler guide](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation-in-detail.html)
 explains how hashing can cost more than repeating work.
 
-An in-memory database helps only while the process lives. Measure a
-fresh command separately. Before saving results between commands,
-identify which expensive checks save enough time to cover loading,
-validating and writing the cache.
+The [session experiment](compiler-sessions.md) measures a fresh command
+separately. Before saving results between commands, identify which
+expensive checks save enough time to cover loading, validating and
+writing the cache.

@@ -1,14 +1,21 @@
 use salsa::{Database, DatabaseImpl, Setter};
+use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+mod sessions;
+
+fn main() -> std::io::Result<()> {
+    sessions::run()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum Body {
     Contains,
     Prefix,
     ContainsWithDiagnostic,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct Definition {
     body: Body,
     needs_diagnostics: bool,
@@ -21,7 +28,7 @@ const ORIGINAL: Definition = Definition {
     line: 109,
 };
 
-#[salsa::input]
+#[salsa::input(singleton, persist)]
 struct Matcher {
     #[returns(copy)]
     definition: Definition,
@@ -47,15 +54,30 @@ fn body(db: &dyn Database, matcher: Matcher) -> Body {
     matcher.definition(db).body
 }
 
-#[salsa::tracked(returns(copy))]
+#[salsa::tracked(returns(copy), persist)]
 fn check_matches(db: &dyn Database, matcher: Matcher) -> bool {
     record("matches");
     body(db, matcher) != Body::ContainsWithDiagnostic || signature(db, matcher)
 }
 
-#[salsa::tracked(returns(copy))]
-fn check_caller(db: &dyn Database, matcher: Matcher, caller: &'static str) -> bool {
-    record(caller);
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+enum Caller {
+    Report,
+    ValidPattern,
+}
+
+impl Caller {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Report => "report",
+            Self::ValidPattern => "validPattern",
+        }
+    }
+}
+
+#[salsa::tracked(returns(copy), persist)]
+fn check_caller(db: &dyn Database, matcher: Matcher, caller: Caller) -> bool {
+    record(caller.name());
     // Neither report nor validPattern declares Diagnostics.
     !signature(db, matcher)
 }
@@ -68,13 +90,13 @@ fn matches(body: Body, line: &[u8], pattern: &[u8]) -> bool {
     }
 }
 
-#[salsa::tracked(returns(copy))]
+#[salsa::tracked(returns(copy), persist)]
 fn constant(db: &dyn Database, matcher: Matcher) -> bool {
     record("constant");
     matches(body(db, matcher), b"bark", b"ark")
 }
 
-#[salsa::tracked(returns(copy))]
+#[salsa::tracked(returns(copy), persist)]
 fn valid_pattern(db: &dyn Database, matcher: Matcher) -> bool {
     record("predicate");
     let pattern: &[u8] = b"ark\n";
@@ -90,9 +112,10 @@ enum Outcome {
 
 fn build(db: &dyn Database, matcher: Matcher) -> Outcome {
     let checked = check_matches(db, matcher);
-    let errors: Vec<_> = ["report", "validPattern"]
+    let errors: Vec<_> = [Caller::Report, Caller::ValidPattern]
         .into_iter()
         .filter(|&caller| !check_caller(db, matcher, caller))
+        .map(Caller::name)
         .collect();
     if !checked {
         return Outcome::HiddenDiagnostic {
@@ -108,6 +131,7 @@ fn build(db: &dyn Database, matcher: Matcher) -> Outcome {
     }
 }
 
+#[cfg(test)]
 fn compare(db: &DatabaseImpl, matcher: Matcher, expected: Outcome, runs: &[&str]) {
     RUNS.with_borrow_mut(Vec::clear);
     let result = build(db, matcher);
@@ -123,6 +147,7 @@ fn compare(db: &DatabaseImpl, matcher: Matcher, expected: Outcome, runs: &[&str]
     assert_eq!(executed, runs);
 }
 
+#[cfg(test)]
 const ALL: &[&str] = &[
     "body",
     "constant",
@@ -132,7 +157,9 @@ const ALL: &[&str] = &[
     "signature",
     "validPattern",
 ];
+#[cfg(test)]
 const LOCATION_EDIT: &[&str] = &["body", "signature"];
+#[cfg(test)]
 const BASELINE: Outcome = Outcome::Accepted {
     constant: true,
     valid_pattern: false,

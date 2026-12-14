@@ -1,6 +1,6 @@
 # 0037. Reuse a compiler answer while its inputs agree
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -17,11 +17,10 @@ source dependencies. It cannot say which compiler tasks used a signature
 and which evaluated code. The [Salsa experiment](../research/incremental-compilation.md)
 shows why the difference matters.
 
-## Proposal
+## Decision
 
-Start with one in-memory database per compiler session. Keep checking
-and interpretation as ordinary Rust functions over the
-[typed graph](0036-compiler-architecture.md). Use Salsa to track the
+Keep checking and interpretation as ordinary Rust functions over the
+[typed graph](0036-compiler-architecture.md). Start with Salsa to track the
 inputs and results of file parsing, declaration lookup, signature
 resolution, body resolution and checks per function. Leave individual
 expressions inside the function check.
@@ -69,7 +68,7 @@ even when their implementations happen to match.
    and proof budgets. Follow the [refinement rules](0034-general-refinements.md)
    for successful proofs. Recompute if a required input is unknown.
 
-Keep a plain text trace on request. For example, after the prefix edit
+Provide a plain text trace on request. For example, after the prefix edit
 a reader should be able to find both of these explanations.
 
 ```text
@@ -78,8 +77,8 @@ rerun eval(validPattern)    body(matches) changed
 ```
 
 The trace explains a build. Source files in Git remain sufficient to
-recreate it. This proposal leaves persistent caches, a compiler daemon
-and recursive content addresses open.
+recreate it. [Cache lifetime](0038-cache-lifetime.md) and recursive
+content addresses remain open.
 
 ## Costs and checks
 
