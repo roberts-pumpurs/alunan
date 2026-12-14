@@ -1,6 +1,6 @@
 # 0043. Give refinement aliases value parameters
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -17,7 +17,7 @@ version below can search for `AtMost` and `IndexBelow` across APIs.
 It takes one more lookup at each definition to confirm the inequality.
 The reader still has to follow the loop guard to see why the read fits.
 
-## Proposal
+## Decision
 
 Allow a library to name a [refinement](0034-general-refinements.md)
 that refers to a value supplied at the use site. Keep inline refinements
@@ -74,8 +74,8 @@ what the function promises.
    unsigned literals, values in scope and lengths of borrowed slices.
    A parameter can refer to an earlier argument. A result can refer
    to any input. The length of `into: &mut [u8]` stays fixed while
-   the handler writes its bytes. Leave resizable owners and arbitrary
-   function calls in alias arguments for later.
+   the handler writes its bytes. Leave resizable owners for later.
+   [ADR 0044](0044-pure-functions.md) explores calls in alias arguments.
 2. Resolve names before substituting arguments. Each use refers to
    the value at that point. With `let saved: AtMost(n) = count`,
    reassigning `n` leaves the old relationship intact. Using `saved`

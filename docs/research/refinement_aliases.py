@@ -25,8 +25,8 @@ PARSER = Lark(
     keep_all_tokens=True,
     maybe_placeholders=False,
 )
-PROPOSAL = (HERE.parent / "adr/0043-refinement-aliases.md").read_text()
-ALIASES = "".join(re.findall(r"^type .*\n", PROPOSAL, re.MULTILINE))
+ALIAS_ADR = (HERE.parent / "adr/0043-refinement-aliases.md").read_text()
+ALIASES = "".join(re.findall(r"^type .*\n", ALIAS_ADR, re.MULTILINE))
 
 
 def resolve(expr, names):
@@ -70,7 +70,7 @@ def compare(source, edits, aliases=ALIASES):
 
 
 if __name__ == "__main__":
-    for example in re.findall(r"```text\n(.*?)```", PROPOSAL, re.DOTALL):
+    for example in re.findall(r"```text\n(.*?)```", ALIAS_ADR, re.DOTALL):
         PARSER.parse(example)
     pilot = (HERE.parents[1] / "examples/grep.alu").read_text()
     adr = (HERE.parent / "adr/0042-reusable-indices.md").read_text()

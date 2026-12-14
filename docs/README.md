@@ -66,7 +66,8 @@ checks for parsing and cleanup.
 | [0040. Compiler distribution](adr/0040-compiler-distribution.md) | Accepted | Ship the compiler and standard library together. Only native builds require Apple's tools. |
 | [0041. Indexing and arithmetic](adr/0041-indexing-and-arithmetic.md) | Accepted | Prove byte indices and unsigned offset arithmetic at compile time. Use explicit fallible calls for runtime checks. |
 | [0042. Reusable indices](adr/0042-reusable-indices.md) | Accepted | Return a refined `usize` and reuse it wherever the current length proves the index fits. |
-| [0043. Refinement aliases](adr/0043-refinement-aliases.md) | Proposed | Let aliases name bounds that depend on values such as a slice length. |
+| [0043. Refinement aliases](adr/0043-refinement-aliases.md) | Accepted | Let aliases name bounds that depend on values such as a slice length. |
+| [0044. Pure functions in types](adr/0044-pure-functions.md) | Proposed | Use ordinary functions in bounds when the compiler can verify that each call returns a stable value. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -154,6 +155,10 @@ The [indexing experiment](research/indexing.md) checks the source of
 Does naming a bound change what grep can read? The [alias experiment](research/refinement-aliases.md)
 compares three contracts with their inline forms and tests what happens
 when the caller and the alias use the same name.
+
+Can a caller prove that a copy fits without computing a minimum?
+The [pure function experiment](research/pure-functions.md) varies the
+contract on `min` and inspects the generated code.
 
 ## Development plan
 

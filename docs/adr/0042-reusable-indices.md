@@ -90,9 +90,9 @@ type ChunkIndex = { i: usize | i < 8192 }
 ```
 
 That type describes a slot in the array. It cannot establish `i < n`
-after a short read. Use the actual count as the bound. Whether to
-give that refinement a [name with a value parameter](0043-refinement-aliases.md)
-is a separate proposal.
+after a short read. Use the actual count as the bound. A
+[refinement alias](0043-refinement-aliases.md) can express this
+requirement as `IndexBelow(n)`.
 
 An index tied to one particular slice would reject the second call
 in `sameColumn` even for equal lengths. Let libraries require a

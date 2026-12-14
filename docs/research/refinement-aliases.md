@@ -3,7 +3,7 @@
 The [grep pilot](../../examples/grep.alu) already has a type that depends
 on a value. A successful read returns `{ n: usize | n <= into.len() }`.
 The compiler can check the relationship for any slice length. The
-[proposal](../adr/0043-refinement-aliases.md) gives that condition a name,
+[decision](../adr/0043-refinement-aliases.md) gives that condition a name,
 `AtMost(into.len())`.
 
 ## How much dependent typing does this need?
@@ -85,7 +85,7 @@ bound variable. The second form matches. A compiler should resolve
 each name to its declaration before expansion.
 
 The experiment covers these comparisons on `usize` only. It accepts a
-wider expression grammar than the proposal. It does not check effects,
+wider expression grammar than ADR 0043 permits. It does not check effects,
 mutable borrows, solver performance or generated code. Equal expanded
 conditions let the compiler ask the same proof questions. Parsing,
 name resolution, diagnostics and cache invalidation still cost work.
