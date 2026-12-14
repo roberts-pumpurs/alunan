@@ -1,6 +1,6 @@
 # 0044. Use ordinary functions to express numeric bounds
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -18,7 +18,7 @@ of `min` to see which counts fit. The [pilot](../../examples/grep.alu)
 already uses a function in a type. Search for `validPattern` to find
 both the condition on `SearchPattern` and the explicit check in `main`.
 
-## Proposal
+## Decision
 
 Extend the [rules for predicates](0034-general-refinements.md) to
 ordinary functions returning a number. Start with `usize` inputs and
@@ -85,6 +85,8 @@ type CopyCount(a: usize, b: usize) = { n: usize | n <= a && n <= b }
    to other checked helpers. Defer recursion, loops, handlers and
    foreign calls in those helpers. Existing Boolean predicates such
    as `validPattern` still need their own termination checks.
+   [ADR 0045](0045-termination.md) explores whether to expose
+   possible nontermination in ordinary function signatures.
 2. Check argument requirements even in a type. For example, a helper
    computing `len - 1` on a positive length cannot appear in a bound
    for an arbitrary slice. Require evidence that the length is

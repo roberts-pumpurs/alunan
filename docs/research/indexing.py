@@ -2,8 +2,9 @@
 # requires-python = ">=3.11"
 # dependencies = ["lark==1.3.1", "z3-solver==5.5.0.0"]
 # ///
-"""Check unsigned arithmetic and byte indexing in the grep matcher with Z3."""
+"""Check arithmetic and byte indexing in grep. Use --termination for loop progress."""
 
+import argparse
 import operator
 from pathlib import Path
 
@@ -29,8 +30,9 @@ COMPARE = {
 
 
 class Matcher:
-    def __init__(self, source):
+    def __init__(self, source, *, termination=False):
         self.source = source
+        self.termination = termination
         self.fp = z3.Fixedpoint()
         self.fp.set(engine="spacer", timeout=5000)
         self.checks = []
@@ -109,7 +111,21 @@ class Matcher:
                     here = head(*env.values())
                     test = self.expression(cond, env, here)
                     after = env.copy()
+                    if self.termination:
+                        guard = cond.children[0] if cond.data == "expr" else cond
+                        counter, op, _ = guard.children
+                        if op not in ("<", "<=") or counter not in env:
+                            raise ValueError(guard)
+                        # Pass the entry value through any nested loop relation.
+                        entry = f"$entry_{stmt.meta.start_pos}"
+                        after[entry] = env[counter]
                     back = self.block(body, after, z3.And(here, test))
+                    if self.termination:
+                        advanced = z3.And(
+                            after[entry] < after[counter],
+                            self.fits(after[counter], after),
+                        )
+                        self.require(cond, back, advanced)
                     self.fp.rule(head(*(after[k] for k in names)), back)
                     path = z3.And(here, z3.Not(test))
                 case "boolean", _:
@@ -186,10 +202,28 @@ def cases():
         yield label, PILOT.replace(old, new), expected
 
 
+def progress_cases():
+    yield "original", PILOT, None
+    for counter, guard in [
+        ("i", "i < pattern.len() && line[start + i] == pattern[i]"),
+        ("start", "start <= line.len() - pattern.len()"),
+    ]:
+        edit = PILOT.replace(f"{counter} += 1", f"{counter} += 0")
+        # A stalled counter must still pass the original safety checks.
+        if Matcher(edit).check() is not None:
+            raise RuntimeError(f"Unexpected unsafe operation for {counter}")
+        yield f"stall {counter}", edit, guard
+
+
 if __name__ == "__main__":
-    for label, source, expected in cases():
-        model = Matcher(source)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--termination", action="store_true")
+    termination = parser.parse_args().termination
+    trials = progress_cases() if termination else cases()
+    count = 8 if termination else 6
+    for label, source, expected in trials:
+        model = Matcher(source, termination=termination)
         result = model.check()
-        if result != expected or len(model.checks) != 6:
+        if result != expected or len(model.checks) != count:
             raise RuntimeError((label, result, len(model.checks)))
-        print(f"{label}: {result or 'proved all six obligations'}")
+        print(f"{label}: {result or f'proved all {count} obligations'}")

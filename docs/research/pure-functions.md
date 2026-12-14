@@ -1,6 +1,6 @@
 # What can the compiler learn from a function in a type?
 
-The [Alunan proposal](../adr/0044-pure-functions.md) uses
+The [Alunan decision](../adr/0044-pure-functions.md) uses
 `AtMost(min(src.len(), dst.len()))` to limit a copy. Two questions
 matter. Is the call safe to use in a type? What can a caller learn
 about its answer without reading the implementation?

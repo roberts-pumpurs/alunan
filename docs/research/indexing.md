@@ -123,6 +123,7 @@ compile time for a whole program.
 
 The checker covers a small subset of the pilot grammar. It assumes
 valid immutable byte slices and models neither their storage nor the
-C backend. It cannot prove termination or substring correctness. A
+C backend. The [termination experiment](termination.md) adds two
+progress checks. Neither mode proves substring correctness. A
 possible failure in this model needs a concrete witness before we
 describe it to a programmer as a demonstrated bug.

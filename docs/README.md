@@ -67,7 +67,8 @@ checks for parsing and cleanup.
 | [0041. Indexing and arithmetic](adr/0041-indexing-and-arithmetic.md) | Accepted | Prove byte indices and unsigned offset arithmetic at compile time. Use explicit fallible calls for runtime checks. |
 | [0042. Reusable indices](adr/0042-reusable-indices.md) | Accepted | Return a refined `usize` and reuse it wherever the current length proves the index fits. |
 | [0043. Refinement aliases](adr/0043-refinement-aliases.md) | Accepted | Let aliases name bounds that depend on values such as a slice length. |
-| [0044. Pure functions in types](adr/0044-pure-functions.md) | Proposed | Use ordinary functions in bounds when the compiler can verify that each call returns a stable value. |
+| [0044. Pure functions in types](adr/0044-pure-functions.md) | Accepted | Use ordinary functions in bounds when the compiler can verify that each call returns a stable value. |
+| [0045. Termination](adr/0045-termination.md) | Proposed | Declare `Diverge` when a computation could keep running even if every service answers. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -159,6 +160,10 @@ when the caller and the alias use the same name.
 Can a caller prove that a copy fits without computing a minimum?
 The [pure function experiment](research/pure-functions.md) varies the
 contract on `min` and inspects the generated code.
+
+Can grep run forever while every byte access stays in bounds?
+The [termination experiments](research/termination.md) check both
+matcher loops and compare a finite chunk with a stream of reads.
 
 ## Development plan
 
