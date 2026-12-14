@@ -1,0 +1,85 @@
+# 0020. Match and destructure values with explicit ownership
+
+Status: Accepted
+
+## Context
+
+Where does grep handle a successful read followed by a failed close?
+Search for `FinishError.Cleanup` and check which names the pattern binds.
+Follow [`finish`](0018-finish.md) to verify the field order. The first
+field holds the successful value, even though the outer result is an error.
+
+## Decision
+
+Use Rust-style `match` expressions. Each arm produces a value of the
+match's result type. The compiler checks that the patterns cover every
+possible input, including nested enum cases and [union members](0017-union-types.md).
+
+Use `name: Type` to select a union member by type. An enum variant such
+as `FinishError.Work` also identifies its member when unambiguous.
+
+```text
+type GrepError = OpenError | FinishError<Int, ReadError, CloseError>
+
+fn exitCode(result: Result<Int, GrepError>) -> Int {
+    match &result {
+        Ok(count) => statusForCount(count)
+        Err(error: OpenError) => 2
+        Err(FinishError.Work(read)) => 2
+        Err(FinishError.Cleanup(count, close)) => 2
+        Err(FinishError.Both(read, close)) => 2
+    }
+}
+```
+
+The pattern `error: OpenError` selects the `OpenError` member. Because
+the match borrows `result`, the binding `error` has type `&OpenError`.
+In this example the errors own no resources. `statusForCount` takes
+`&Int` and returns 0 for a positive count or 1 for zero. All four failure
+cases return 2. A reader must follow `GrepError` and `FinishError` to
+check coverage by hand. The compiler should name any missing case.
+
+## Ownership in a pattern
+
+For an existing owned aggregate, write the operation once on the input.
+For example, given `result: Result<Buffer, ReadError>`, the pattern
+`Ok(buf)` binds a different type in each of these expressions.
+
+| Expression | Type of `buf` | What happens to `result` |
+| --- | --- | --- |
+| `match move result` | `Buffer` | The match consumes it. |
+| `match &result` | `&Buffer` | The owner keeps it under a shared borrow. |
+| `match &mut result` | `&mut Buffer` | The owner lends it exclusively. |
+
+Reject a bare `match result` on this owner. Search for `move result` to
+locate the transfer, then follow each arm to see where any resources go.
+The [usual rules for moves and copies](0013-moves-and-copies.md) still
+apply when a binding passes to another function.
+
+Use the same patterns in `let` and `match`. A pair always has two
+elements, so a plain `let` can bind both with one pattern.
+
+```text
+let (file, buffer) = move resources
+let (readResult, closeResult) = &outcomes
+```
+
+A wildcard cannot abandon an [owned resource](0014-explicit-cleanup.md).
+Reject `let (file, _) = move resources` if the second field owns a buffer.
+Accept `let (file, _) = &resources` because the owner keeps the buffer.
+The same rule applies to resources nested inside an error.
+
+## Checks for the prototype
+
+1. Remove the `Both` arm from `exitCode`. Report the missing case even
+   though the function handles each failure separately.
+2. Match a borrowed result, inspect its count and then move the result
+   after the borrow ends. Reject the second move if the match took ownership.
+3. Give `Cleanup` an owned buffer as its first field. Reject
+   `Err(FinishError.Cleanup(_, close))` in a consuming match.
+
+## Open questions
+
+Can a struct pattern omit its type name? Can code move one field out
+and still use the original binding? The [partial move research](../research/partial-moves.md)
+compares these choices. Neither rule follows from tuple destructuring.

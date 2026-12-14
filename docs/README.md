@@ -33,6 +33,7 @@ line? Can it allocate memory? If it can, who supplies the allocator?
 | [0017. Union types](adr/0017-union-types.md) | Accepted | Allow explicit unions of any types. At `?`, the destination must accept every possible source error. |
 | [0018. Work and cleanup results](adr/0018-finish.md) | Accepted | Use `finish` to preserve both errors when work and cleanup fail. Keep the work value when only cleanup fails. |
 | [0019. Ownership after cleanup](adr/0019-cleanup-ownership.md) | Accepted | The error type shows what the caller can still use. Closing an ordinary file consumes it even on failure. |
+| [0020. Pattern matching](adr/0020-pattern-matching.md) | Accepted | Check every case at compile time. Share patterns between `let` and `match` and make ownership explicit on the input. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -48,6 +49,10 @@ example under different rules for sharing and releasing storage.
 Can the caller still use a file after a failed close? The
 [Rust file cleanup research](research/file-close.md) examines why Rust's
 library team declined `File::close` and when a caller can recover a resource.
+
+Can grep still call a method after moving one field? The
+[partial move research](research/partial-moves.md) compares what a reader
+can tell from a destructuring pattern and a method signature.
 
 ## Development plan
 
