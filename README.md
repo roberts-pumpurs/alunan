@@ -10,3 +10,5 @@ and make necessary runtime checks explicit.
 Read the [first Alunan program](examples/grep.alu), a literal grep over
 standard input. The [pilot cases](docs/grep.md) describe its expected
 behavior. The compiler is still at the [design stage](docs/README.md).
+
+[Ideas to explore](IDEAS.md)
