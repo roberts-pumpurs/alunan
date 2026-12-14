@@ -59,6 +59,7 @@ checks for parsing and cleanup.
 | [0033. Checked paths](adr/0033-checked-paths.md) | Accepted | Use the scope as a path predicate and an effect parameter. Keep equal globs distinct while sharing a spelling check. |
 | [0034. General refinements](adr/0034-general-refinements.md) | Accepted | Check refinements automatically. Use a narrowed value directly or give it an explicit typed binding. |
 | [0035. Library policies](adr/0035-library-policies.md) | Accepted | Define policies in libraries with the same types, traits and effects available to applications. |
+| [0036. Compiler architecture](adr/0036-compiler-architecture.md) | Proposed | Check and interpret the same graph of typed operations and control flow in each function. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -116,6 +117,11 @@ matcher, its caller and the spelling of a log path in Dafny.
 How far can the compiler get without handwritten proofs? The
 [automatic refinement experiments](research/automatic-refinements.md)
 test grep in Flux, measure rechecks and inspect a validator in Dafny.
+
+Where does a failed write go? The
+[compiler architecture research](research/compiler-architecture.md)
+traces Mojo's lifetime checks and compares two error paths in Rust MIR.
+It also examines how to pass handlers and which edits invalidate a check.
 
 ## Development plan
 
