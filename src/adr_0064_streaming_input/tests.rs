@@ -76,33 +76,17 @@ fn errors_stop_the_loop_without_reporting_an_unfinished_line() {
 }
 
 #[test]
-fn an_exact_fit_can_end_in_lf_or_eof_but_an_extra_byte_fails_before_output() {
-    let program = compile(&STREAM.replace("1048576", "4").replace("8192", "2")).unwrap();
-    for mut bytes in [&b"bark\n"[..], b"bark"] {
-        let mut out = Vec::new();
-        assert_eq!(program.stream(b"ark", &mut bytes, &mut out), Some(Ok(true)));
-        assert_eq!(out, b"bark\n");
-    }
-    let mut out = Vec::new();
-    assert_eq!(
-        program.stream(b"ark", &mut &b"barks\n"[..], &mut out),
-        Some(Err(Failure::LineTooLong))
-    );
-    assert!(out.is_empty());
-}
-
-#[test]
 fn a_stateful_source_can_replace_stdin_and_forward_a_mutable_argument() {
     let source = STREAM
         .replace("needs Stdin, Stdout, Stall", "needs Stdout, Stall")
         .replace(
-            "handle (handle search(pattern) with StandardInput) with Terminal",
+            "handle (handle search(pattern, alloc) with StandardInput) with Terminal",
             "
             let mut data = [97u8; 3];
             data[1] = 114u8;
             data[2] = 107u8;
             let mut position = 0;
-            handle (handle search(pattern) with Replay(&mut data, &mut position)) with Terminal",
+            handle (handle search(pattern, alloc) with Replay(&mut data, &mut position)) with Terminal",
         )
         + "
         fn put(buf: &mut [u8], value: u8) -> Result<{ k: usize | k <= buf.len() }, ReadError> {

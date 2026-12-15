@@ -7,14 +7,14 @@ pub Declaration: Declaration = {
     <f:Function> => Declaration::Function(f),
     <l:@L> "effect" <name:Name> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
         Declaration::Effect { name, operations, span: l..r },
-    <l:@L> "handler" <name:Name> <captures:("(" <List<Capture>> ")")?> "implements" <effect:Name> <r:@R> "{" <methods:Function*> "}" =>
-        Declaration::Handler { name, captures: captures.unwrap_or_default(), effect, methods, span: l..r },
+    <l:@L> "handler" <name:Name> <brands:("<" <List<Name>> ">")?> <captures:("(" <List<Capture>> ")")?> "implements" <effect:Name> <r:@R> "{" <methods:Function*> "}" =>
+        Declaration::Handler { name, brands: brands.unwrap_or_default(), captures: captures.unwrap_or_default(), effect, methods, span: l..r },
 };
 Function: Function = <header:Header> <body:Block> => Function { header, body };
 Header: Header = {
-    <start:@L> "fn" <name:Name> "(" <params:List<Param>?> ")" "->"
+    <start:@L> "fn" <name:Name> <brands:("<" <List<Name>> ">")?> "(" <params:List<Param>?> ")" "->"
     <result:Type> <needs:("needs" <List<Type>>)?> <end:@R> =>
-        Header { name, params: params.unwrap_or_default(), result,
+        Header { name, brands: brands.unwrap_or_default(), params: params.unwrap_or_default(), result,
             needs: needs.unwrap_or_default(), span: start..end },
 };
 Capture: (String, TypeName) = <Name> ":" "&" "mut" <CaptureType>;
@@ -27,14 +27,16 @@ Borrow: StateArg =
     <l:@L> "&" "mut" <name:Name> <r:@R> => StateArg { name, span: l..r };
 Param: (String, TypeName) = <Name> ":" <ParameterType>;
 ParameterType: TypeName = {
+    <l:@L> "&" "mut" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
+        TypeName { bound: None, name: format!("&mut {name}"), args: vec![brand], span: l..r },
     Type,
     <l:@L> "&" "mut" "[" <item:Name> "]" <r:@R> =>
         TypeName { bound: None, name: format!("&mut [{item}]"), args: vec![], span: l..r },
 };
 Type: TypeName = {
     NamedType,
-    <l:@L> <a:NamedType> "|" <b:NamedType> <r:@R> =>
-        TypeName { bound: None, name: "|".into(), args: vec![a,b], span: l..r },
+    <l:@L> <a:NamedType> <rest:("|" <NamedType>)+> <r:@R> =>
+        TypeName { bound: None, name: "|".into(), args: std::iter::once(a).chain(rest).collect(), span: l..r },
     <l:@L> "{" <binder:Name> ":" <name:Name> "|" <variable:Name> "<=" <buffer:Name> "." <method:Name> "(" ")" "}" <r:@R> =>
         TypeName { name, args: vec![], span: l..r,
             bound: Some(ReadBound { binder, variable, buffer, method }) },
@@ -63,6 +65,8 @@ Initializer: Initializer = {
     "[" <byte:"byte"> ";" <size:"number"> "]" => Initializer::Array(byte, size),
 };
 Simple: Statement = {
+    "let" <m:"mut"?> <name:Name> ":" <ty:NamedType> "=" <rhs:Expr> => Statement::Owner(name, m.is_some(), ty, rhs),
+    "defer" <e:Expr> => Statement::Defer(e),
     "let" <m:"mut"?> <name:Name> "=" <value:Initializer> => Statement::Let(name, m.is_some(), value),
     <place:Postfix> "=" <rhs:Expr> => Statement::Store(place, rhs),
     <name:Name> "+=" <step:Expr> => Statement::Increment(name, step),
@@ -100,6 +104,7 @@ Unary: Expr = {
 };
 Postfix: Expr = <l:@L> <kind:PostfixKind> <r:@R> => Expr { kind, span: l..r };
 PostfixKind: Kind = {
+    "move" <name:Name> => Kind::Move(name),
     "&" "mut" <name:Name> => Kind::Borrow(name),
     "&" <name:Name> "[" <start:Expr> ".." <end:Expr> "]" => Kind::Slice(name, Box::new(start), Box::new(end)),
     "handle" <e:Expr> "with" <l:@L> <handler:Name> <args:("(" <List<Borrow>> ")")?> <r:@R> =>
@@ -127,6 +132,8 @@ extern {
         "byte" => Token::Byte(<u8>),
         "&" => Token::Fixed("&"),
         "number" => Token::Number(<usize>),
+        "move" => Token::Fixed("move"),
+        "defer" => Token::Fixed("defer"),
         "fn" => Token::Fixed("fn"),
         "effect" => Token::Fixed("effect"),
         "handler" => Token::Fixed("handler"),

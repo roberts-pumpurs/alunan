@@ -72,3 +72,52 @@ of an operation must honor its declared contract.
    first eight bytes remain valid.
 4. Replace a writer that uses a fixed buffer with one that grows a list.
    Reject the substitution wherever the caller promised no allocation.
+
+## Runnable prototype
+
+When can a three-byte line cause an allocation? Start in
+[streaming grep](../../examples/stream.alu).
+
+```sh
+rg -n 'Allocator<|Alloc<|Free<|Buffer\.|appendGrowing|pending\.|report\(' examples/stream.alu
+```
+
+If a read contains all of `ark` and its newline, `report` borrows the
+three bytes from `chunk`. If the read ends after `ar`, the first
+`appendGrowing` that runs must save those two bytes before the next
+read. Even `ark` without a newline needs storage because the next
+read could supply more of the line. The source shows both calls that
+can grow the buffer. Predicting the request count also requires the
+read boundaries and the capacity left by earlier lines.
+
+```alunan
+let mut pending: Buffer<A> = Buffer.empty();
+defer Buffer.free(move pending, alloc);
+```
+
+The command supplies one system allocator to `main<A>`. The function
+passes it to `search`. The [identity checker](../../src/adr_0027_allocator_identity.rs)
+substitutes the caller's identities in helper and handler signatures.
+The interpreter passes the allocator handle. It stores no identity
+tag on the buffer.
+
+[Buffer.empty](../../src/adr_0004_allocation.rs) makes no request.
+`appendWithinCapacity` returns `Err(Full)` before changing the bytes
+if they will not fit. On growth, `appendGrowing` requests the larger
+of the required length and twice the old capacity. It copies the
+prefix and releases the old block only after the new request succeeds.
+`OutOfMemory` leaves the caller with the original buffer.
+`clear()` keeps the block for the next line.
+
+The compiler puts [scheduled releases](0052-defer.md) on scope exits,
+including the error edge of `?`. The [ownership check](../../src/adr_0014_explicit_cleanup.rs)
+requires the same live owners at control-flow joins and no outstanding
+local owners at a return. A release consumes even an empty owner. Only
+a buffer with storage returns a block to the allocator.
+
+The [tests](../../src/adr_0004_allocation/tests.rs) pass two allocators
+to the interpreter, count requests and inspect the blocks returned
+after read, write and allocation failures. Rust still provides interpreter
+frames and fixed arrays. The prototype supports local buffer owners,
+borrowed arguments and handler captures. Returning an owner, retaining
+a view beyond a call and creating local allocator scopes remain open.

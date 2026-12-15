@@ -2,10 +2,10 @@
 
 Run [streaming grep](../examples/stream.alu) with the
 [build instructions](../README.md#run-the-grep-matcher). It accepts a
-literal byte pattern and reads standard input in chunks. Its
-[fixed line buffer](adr/0064-streaming-input.md) holds 1 MiB excluding
-the newline. The [full pilot](../examples/grep.alu) below describes
-the planned growable buffer and cleanup.
+literal byte pattern and reads standard input in chunks. It borrows
+complete lines and [grows a buffer](adr/0004-allocation.md#runnable-prototype)
+for unfinished lines. The [full pilot](../examples/grep.alu) also
+describes argument validation and diagnostics in Alunan.
 
 For the first tests, use one nonempty byte pattern without a newline. Match
 case exactly. Treat a line feed as the separator and every other byte as
@@ -145,8 +145,8 @@ uv run --script docs/research/complexity/defer.py
   `Buffer.free` consumes the owner and uses the same allocator.
 - The draft uses [byte slices and literals](adr/0025-bytes-and-text.md),
   `usize` lengths, half-open ranges, checked indexing and short-circuit
-  boolean operators. The prototype accepts fixed byte arrays and stream loops.
-  Reborrowing an allocator across calls remains open.
+  boolean operators. The prototype accepts fixed byte arrays, stream
+  loops and allocator arguments. It still uses `10u8` for line feed.
 
 ## Failure cases
 

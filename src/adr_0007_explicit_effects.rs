@@ -16,8 +16,8 @@ pub fn require(
     for &effect in effects {
         if let Some(&(_, slot)) = active.iter().rev().find(|(e, _)| *e == effect) {
             providers.push(Provider::Local(slot));
-        } else if !caller.needs.contains(&effect) {
-            let name = definitions.name(effect);
+        } else if !crate::resources::allowed(&caller.needs, effect) {
+            let name = crate::resources::describe(definitions, caller, effect);
             return Err(
                 Error::new(site.clone(), format!("{operation} requires {name}")).related(
                     caller.span.clone(),

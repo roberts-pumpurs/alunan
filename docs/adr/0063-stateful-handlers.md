@@ -50,10 +50,10 @@ resolves each capture to the installing frame's slot. It needs no
 runtime borrow flags. Derived views, disjoint slices and suspension
 still need [loan analysis](0060-loan-analysis.md).
 
-The prototype accepts `&mut usize` counters and `&mut [u8]` backed by
-fixed local arrays. The interpreter limits each array to 1 MiB. Rust
-provides storage for interpreter frames and their arrays. An Alunan
-write into that storage needs no allocator.
+Handlers can borrow `usize` counters, fixed byte arrays and
+[buffers with their allocators](0004-allocation.md#runnable-prototype).
+The interpreter limits each array to 1 MiB. Rust provides storage for
+interpreter frames and their arrays. An Alunan write into that storage needs no allocator.
 
 Check [indices and arithmetic](0041-indexing-and-arithmetic.md) inside
 each method for every possible starting count and capacity. After

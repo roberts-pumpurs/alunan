@@ -10,22 +10,22 @@ pub enum Access {
 }
 
 // Direct call arguments cannot escape. A later argument can borrow the
-// same array only if both accesses are shared, even across nested calls.
+// same local only if both accesses are shared, even across nested calls.
 pub struct Loan {
-    pub array: LocalId,
+    pub local: LocalId,
     pub access: Access,
     pub span: Span,
 }
 
 pub fn check(
     loans: &[Loan],
-    array: LocalId,
+    local: LocalId,
     access: Access,
     name: &str,
     span: &Span,
 ) -> Result<()> {
     if let Some(first) = loans.iter().find(|loan| {
-        loan.array == array && (loan.access == Access::Exclusive || access == Access::Exclusive)
+        loan.local == local && (loan.access == Access::Exclusive || access == Access::Exclusive)
     }) {
         return Err(Error::new(
             span.clone(),

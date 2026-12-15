@@ -39,7 +39,13 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
     match &inst.op {
         Op::Array(..) => state[inst.dest].clone(),
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
-        Op::Store(..) | Op::CheckRead(..) => Int::from_i64(0),
+        Op::CheckLive(_)
+        | Op::EmptyBuffer
+        | Op::Free { .. }
+        | Op::Clear(_)
+        | Op::Append { .. }
+        | Op::Store(..)
+        | Op::CheckRead(..) => Int::from_i64(0),
         Op::Constant(n) => Int::from_u64(*n as u64),
         Op::Copy(x) | Op::Len(x) | Op::Ok(x) => state[*x].clone(),
         Op::Not(x) => flag(state[*x].eq(0)),
@@ -57,7 +63,8 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
             }
         }
         // Independent unknowns overapproximate bytes and call results.
-        Op::Index(..)
+        Op::BufferView(_)
+        | Op::Index(..)
         | Op::Call(..)
         | Op::Failure(_)
         | Op::Read(_)
@@ -156,6 +163,7 @@ pub fn check(body: &Body) -> Result<()> {
             if matches!(
                 inst.op,
                 Op::Call(..)
+                    | Op::BufferView(_)
                     | Op::Index(..)
                     | Op::Write(_)
                     | Op::Failure(_)
@@ -189,6 +197,7 @@ pub fn check(body: &Body) -> Result<()> {
                 result,
                 dest,
                 success,
+                ..
             } => {
                 state.insert(dest, state[result].clone());
                 edge(success, &path, &state);

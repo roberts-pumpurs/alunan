@@ -254,7 +254,7 @@ tests branches, loop iterations, early exits and conflicting moves.
 
 For the [smallest path to the pilot](complexity-audit.md#smallest-implementation-sequence),
 start with the two functions below. The callback, suspension and trait
-experiments can run separately from the work on growable buffers.
+experiments can run separately from the work on the full grep pilot.
 
 ### 1. Check one line in memory
 
@@ -262,8 +262,8 @@ The compiler parses [`matches` and `report`](../examples/line.alu) and
 checks and interprets the [same typed graph](adr/0036-compiler-architecture.md).
 The [tests](../src/adr_0036_compiler_architecture/tests.rs) trace
 `Output` through a helper and check that [`?` skips the second write](adr/0009-recoverable-errors.md)
-when the first fails. A [separate test](../src/adr_0004_allocation.rs)
-checks propagation of a declared `Alloc` requirement.
+when the first fails. The [allocation tests](../src/adr_0004_allocation/tests.rs)
+check the effects of generic helpers and stateful handlers.
 
 The [handler tests](../src/adr_0001_typed_effects/tests.rs) run the
 matcher with a failure supplied in Alunan. They also verify that nested
@@ -281,14 +281,13 @@ different matcher types.
 
 [Streaming grep](../examples/stream.alu) now controls the read loop.
 The [input tests](../src/adr_0064_streaming_input/tests.rs) split matches
-across reads and inject I/O errors. Next, replace the fixed line limit
-with an explicit allocator and repeat [the grep cases](grep.md).
+across reads and inject I/O errors. The matcher uses an
+[explicit allocator](adr/0004-allocation.md#runnable-prototype) for partial
+lines. The [cleanup tests](../src/adr_0014_explicit_cleanup.rs) check
+early exits and competing moves.
 
-Test the [ownership rules](adr/0012-ownership.md) against the
-[memory safety checks](adr/0011-memory-safety.md).
-Inject a read failure and check that the [release](adr/0014-explicit-cleanup.md)
-still runs exactly once. Check an early return too. Reject a move
-that would leave the scheduled release without its owner.
+Next, move argument validation and diagnostics into Alunan. Repeat
+[the grep cases](grep.md) with the full pilot.
 Compare retaining the original storage with copying the match into a
 caller-provided buffer. Measure bytes copied and allocation requests separately.
 

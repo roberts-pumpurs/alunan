@@ -13,6 +13,8 @@ pub fn run(program: &Program, pattern: &[u8]) -> Result<u8, String> {
         result.map_err(|error| match error {
             Failure::Read(kind) => format!("read failed: {kind}"),
             Failure::Write(kind) => format!("write failed: {kind}"),
+            Failure::OutOfMemory => "out of memory".to_owned(),
+            Failure::Full => "buffer full".to_owned(),
             Failure::LineTooLong => "read failed: line too long".to_owned(),
         })?
     } else {

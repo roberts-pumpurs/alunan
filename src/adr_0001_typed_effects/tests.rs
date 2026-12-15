@@ -269,3 +269,15 @@ fn a_decorator_forwards_the_same_effect_to_the_outer_handler() {
         "Invert.get requires Flag",
     );
 }
+
+#[test]
+fn an_effect_named_method_can_supply_bytes_as_an_argument() {
+    compile(
+        "
+        effect Source { fn bytes() -> Bytes; }
+        fn identity(value: Bytes) -> Bytes { value }
+        fn load() -> Bytes needs Source { identity(Source.bytes()) }
+    ",
+    )
+    .unwrap();
+}

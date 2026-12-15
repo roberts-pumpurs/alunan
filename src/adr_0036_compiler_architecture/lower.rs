@@ -1,3 +1,4 @@
+mod buffers;
 use crate::syntax::{Expr, Initializer, Kind, Statement, Stmt};
 use crate::{
     data::*,
@@ -15,6 +16,7 @@ struct Builder<'a> {
     defs: &'a Definitions,
     active: Vec<(Effect, usize)>,
     loans: Vec<Loan>,
+    releases: Vec<crate::defer::Release>,
     signatures: &'a [Signature],
     function: &'a Signature,
     names: HashMap<String, (LocalId, bool)>,
@@ -39,6 +41,7 @@ pub fn lower(
         defs,
         active: Vec::new(),
         loans: Vec::new(),
+        releases: Vec::new(),
         signatures,
         function,
         names: HashMap::new(),
@@ -56,7 +59,13 @@ pub fn lower(
     }
     for (name, ty) in &function.params {
         let local = b.local(*ty);
-        b.names.insert(name.clone(), (local, *ty == Ty::ByteArray));
+        b.names.insert(
+            name.clone(),
+            (
+                local,
+                matches!(ty, Ty::ByteArray | Ty::Buffer(_) | Ty::Allocator(_)),
+            ),
+        );
     }
     let returned = b.statements(tree, true)?;
     if !returned && function.result != Ty::Unit {
@@ -135,6 +144,7 @@ impl Builder<'_> {
         Ok(id)
     }
     fn statements(&mut self, stmts: &[Stmt], top: bool) -> Result<bool> {
+        let scope_start = self.releases.len();
         let mut bindings = Vec::new();
         let mut returned = false;
         for s in stmts {
@@ -142,6 +152,19 @@ impl Builder<'_> {
                 return Err(Error::new(s.span.clone(), "unreachable after return"));
             }
             match &s.kind {
+                Statement::Defer(expr) => {
+                    let release = self.release(expr)?;
+                    self.releases.push(release);
+                }
+                Statement::Owner(name, mutable, ty, init) => {
+                    super::resolve::binding(self.defs, name, &s.span)?;
+                    if self.names.contains_key(name) {
+                        return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
+                    }
+                    let id = self.empty(ty, init, &s.span)?;
+                    self.names.insert(name.clone(), (id, *mutable));
+                    bindings.push(name);
+                }
                 Statement::Let(name, mutable, init) => {
                     super::resolve::binding(self.defs, name, &s.span)?;
                     if self.names.contains_key(name) {
@@ -304,11 +327,16 @@ impl Builder<'_> {
                         let into = self.names[&self.function.params[index].0].0;
                         self.emit(Ty::Unit, Op::CheckRead(id, into), &expr.span);
                     }
+                    self.cleanup(0);
                     self.exit(Exit::Return(Some(id)), &s.span);
                     returned = true;
                 }
             }
         }
+        if !returned {
+            self.cleanup(scope_start);
+        }
+        self.releases.truncate(scope_start);
         for name in bindings {
             self.names.remove(name);
         }
@@ -322,6 +350,12 @@ impl Builder<'_> {
     fn expr_with_type(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
         let span = &expr.span;
         let (ty, op) = match &expr.kind {
+            Kind::Move(_) => {
+                return Err(Error::new(
+                    span.clone(),
+                    "only Buffer.free can consume a buffer in this subset",
+                ));
+            }
             Kind::Borrow(_) | Kind::Slice(..) => {
                 return Err(Error::new(
                     span.clone(),
@@ -331,12 +365,7 @@ impl Builder<'_> {
             Kind::Constant(value, ty) => (*ty, Op::Constant(*value)),
             Kind::Name(name) => {
                 let (id, mutable) = self.lookup(name, span)?;
-                if self.ty(id) == Ty::ByteArray {
-                    return Err(Error::new(
-                        span.clone(),
-                        "cannot copy a byte array, index it or borrow it as handler state",
-                    ));
-                }
+                crate::moves::check_copy(self.ty(id), span)?;
                 // A later argument can install a handler that changes this counter.
                 if !mutable {
                     return Ok(id);
@@ -353,13 +382,24 @@ impl Builder<'_> {
                 let captures = stateful::bind(h, args, site, &self.body, |name, span| {
                     self.access(name, span, Access::Exclusive)
                 })?;
+                for &id in &captures {
+                    if matches!(self.ty(id), Ty::Buffer(_)) {
+                        self.emit(Ty::Unit, Op::CheckLive(id), site);
+                    }
+                }
                 // Methods use the enclosing providers, before this installation.
                 let methods = h
                     .methods
                     .iter()
                     .map(|&function| {
                         let method = &self.signatures[function];
-                        let providers = self.require(&method.needs, site, &method.name)?;
+                        let types = captures
+                            .iter()
+                            .zip(args)
+                            .map(|(&id, arg)| (self.ty(id), &arg.span))
+                            .collect::<Vec<_>>();
+                        let effects = crate::identity::instantiate(method, self.function, &types)?;
+                        let providers = self.require(&effects, site, &method.name)?;
                         Ok(Call {
                             function,
                             providers,
@@ -382,11 +422,51 @@ impl Builder<'_> {
                 }
                 return result;
             }
+            Kind::Method(receiver, name, args) if matches!(&receiver.kind, Kind::Name(n) if n == "Buffer") =>
+            {
+                if name != "free" {
+                    return Err(Error::new(
+                        span.clone(),
+                        "use `let mut owner: Buffer<A> = Buffer.empty();`",
+                    ));
+                }
+                (Ty::Unit, self.release(expr)?.operation())
+            }
             Kind::Method(receiver, name, args) => {
                 if let Kind::Name(service) = &receiver.kind
                     && let Some(effect) = self.defs.effect(service)
                 {
                     self.request(effect, name, args, span)?
+                } else if let Kind::Name(local) = &receiver.kind
+                    && args.is_empty()
+                    && matches!(
+                        self.ty(self.lookup(local, &receiver.span)?.0),
+                        Ty::Buffer(_)
+                    )
+                {
+                    let (id, mutable) = self.lookup(local, &receiver.span)?;
+                    match name.as_str() {
+                        "clear" if mutable => {
+                            self.access(local, span, Access::Exclusive)?;
+                            (Ty::Unit, Op::Clear(id))
+                        }
+                        "len" => {
+                            let bytes = self.emit(Ty::Bytes, Op::BufferView(id), span);
+                            (Ty::Usize, Op::Len(bytes))
+                        }
+                        "bytes" => {
+                            return Err(Error::new(
+                                span.clone(),
+                                "buffer bytes must be a direct call argument",
+                            ));
+                        }
+                        _ => {
+                            return Err(Error::new(
+                                span.clone(),
+                                format!("invalid buffer method `{name}`"),
+                            ));
+                        }
+                    }
                 } else if name == "len" && args.is_empty() {
                     (Ty::Usize, Op::Len(self.bytes(receiver)?))
                 } else {
@@ -434,14 +514,19 @@ impl Builder<'_> {
                 let ty = recover::success_type(self.ty(result), self.function, question.clone())?;
                 let dest = self.local(ty);
                 let success = self.new_block(span);
+                let failure = self.new_block(question);
                 self.exit(
                     Exit::Propagate {
                         result,
                         dest,
                         success,
+                        failure,
                     },
                     question,
                 );
+                self.current = failure;
+                self.cleanup(0);
+                self.exit(Exit::Return(Some(result)), question);
                 self.current = success;
                 return Ok(dest);
             }
@@ -449,48 +534,13 @@ impl Builder<'_> {
                 let [arg] = args.as_slice() else {
                     return Err(Error::new(span.clone(), "Err expects one argument"));
                 };
-                let Some(
-                    ty @ (Ty::ReportResult | Ty::WriteResult | Ty::ReadResult | Ty::SearchResult),
-                ) = expected
-                else {
+                let Some(ty @ Ty::Result(_, errors)) = expected else {
                     return Err(Error::new(
                         span.clone(),
                         "Err requires an expected Result type",
                     ));
                 };
-                let (family, variant) = match &arg.kind {
-                    Kind::Member(receiver, variant) => match &receiver.kind {
-                        Kind::Name(name) => (name.as_str(), variant.as_str()),
-                        _ => ("", ""),
-                    },
-                    _ => ("", ""),
-                };
-                use crate::stream::Failure;
-                use std::io::ErrorKind;
-                let failure = match (family, variant, ty) {
-                    (
-                        "WriteError",
-                        "BrokenPipe",
-                        Ty::WriteResult | Ty::ReportResult | Ty::SearchResult,
-                    ) => Failure::Write(ErrorKind::BrokenPipe),
-                    (
-                        "WriteError",
-                        "Full",
-                        Ty::WriteResult | Ty::ReportResult | Ty::SearchResult,
-                    ) => Failure::Write(ErrorKind::StorageFull),
-                    ("ReadError", "Failed", Ty::ReadResult | Ty::SearchResult) => {
-                        Failure::Read(ErrorKind::Other)
-                    }
-                    ("ReadError", "LineTooLong", Ty::ReadResult | Ty::SearchResult) => {
-                        Failure::LineTooLong
-                    }
-                    _ => {
-                        return Err(Error::new(
-                            arg.span.clone(),
-                            format!("invalid error for {}", ty.name()),
-                        ));
-                    }
-                };
+                let failure = recover::failure(arg, errors)?;
                 (ty, Op::Failure(failure))
             }
             Kind::Call(name, args) => self.call(name, args, span, expected)?,
@@ -527,13 +577,15 @@ impl Builder<'_> {
         let start = self.loans.len();
         let mut values = Vec::new();
         for (arg, (_, ty)) in args.iter().zip(&callee.params) {
-            if matches!(arg.kind, Kind::Slice(..)) && callee.result == Ty::Bytes {
+            let loans_before = self.loans.len();
+            let value = self.argument(arg, *ty)?;
+            if self.loans.len() > loans_before && *ty == Ty::Bytes && callee.result == Ty::Bytes {
                 return Err(Error::new(
                     arg.span.clone(),
                     "borrowed slice could escape through the result",
                 ));
             }
-            values.push(self.argument(arg, *ty)?);
+            values.push(value);
         }
         self.loans.truncate(start);
         Ok(values)
@@ -542,13 +594,23 @@ impl Builder<'_> {
     fn argument(&mut self, arg: &Expr, ty: Ty) -> Result<LocalId> {
         let span = &arg.span;
         match (&arg.kind, ty) {
+            (_, Ty::Allocator(_)) => Ok(self.resource(arg, buffers::Resource::Allocator)?.0),
+            (_, Ty::Buffer(_)) => Ok(self.resource(arg, buffers::Resource::Buffer)?.0),
+            (Kind::Method(receiver, name, args), Ty::Bytes)
+                if name == "bytes"
+                    && args.is_empty()
+                    && let Kind::Name(n) = &receiver.kind
+                    && self.defs.effect(n).is_none() =>
+            {
+                self.view(n, span)
+            }
             (Kind::Borrow(name), Ty::ByteArray) => {
                 let (id, mutable) = self.access(name, span, Access::Exclusive)?;
                 if !mutable || self.ty(id) != Ty::ByteArray {
                     return Err(Error::new(span.clone(), "expected a mutable byte array"));
                 }
                 self.loans.push(Loan {
-                    array: id,
+                    local: id,
                     access: Access::Exclusive,
                     span: span.clone(),
                 });
@@ -563,7 +625,7 @@ impl Builder<'_> {
                 let start = self.expect(start, Ty::Usize)?;
                 let end = self.expect(end, Ty::Usize)?;
                 self.loans.push(Loan {
-                    array,
+                    local: array,
                     access: Access::Shared,
                     span: span.clone(),
                 });
@@ -594,9 +656,9 @@ impl Builder<'_> {
             self.require(&[effect], span, &name)?;
             let start = self.loans.len();
             let op = if effect == Effect::Stdin {
-                (Ty::ReadResult, Op::Read(self.argument(arg, Ty::ByteArray)?))
+                (Ty::READ, Op::Read(self.argument(arg, Ty::ByteArray)?))
             } else {
-                (Ty::WriteResult, Op::Write(self.argument(arg, Ty::Bytes)?))
+                (Ty::WRITE, Op::Write(self.argument(arg, Ty::Bytes)?))
             };
             self.loans.truncate(start);
             return Ok(op);
@@ -634,6 +696,9 @@ impl Builder<'_> {
         span: &Span,
         expected: Option<Ty>,
     ) -> Result<(Ty, Op)> {
+        if matches!(name, "appendGrowing" | "appendWithinCapacity") {
+            return self.append(name, args, span);
+        }
         if name == "Ok" {
             let [arg] = args else {
                 return Err(Error::new(
@@ -642,11 +707,10 @@ impl Builder<'_> {
                 ));
             };
             let value = self.expr(arg)?;
-            let ty = match self.ty(value) {
-                Ty::Unit => Ty::WriteResult,
-                Ty::Bool if expected == Some(Ty::SearchResult) => Ty::SearchResult,
-                Ty::Bool => Ty::ReportResult,
-                Ty::Usize => Ty::ReadResult,
+            let (success, default) = match self.ty(value) {
+                Ty::Unit => (Success::Unit, Errors::WRITE),
+                Ty::Bool => (Success::Bool, Errors::WRITE),
+                Ty::Usize => (Success::Usize, Errors::READ),
                 _ => {
                     return Err(Error::new(
                         span.clone(),
@@ -654,6 +718,11 @@ impl Builder<'_> {
                     ));
                 }
             };
+            let errors = match expected {
+                Some(Ty::Result(_, errors)) => errors,
+                _ => default,
+            };
+            let ty = Ty::Result(success, errors);
             return Ok((ty, Op::Ok(value)));
         }
         let (function, callee) = self
@@ -662,8 +731,18 @@ impl Builder<'_> {
             .enumerate()
             .find(|(_, s)| s.name == name)
             .ok_or_else(|| Error::new(span.clone(), format!("unknown function `{name}`")))?;
-        let providers = self.require(&callee.needs, span, name)?;
         let values = self.arguments(name, callee, args, span)?;
+        let providers = if callee.brands.is_empty() {
+            self.require(&callee.needs, span, name)?
+        } else {
+            let types = values
+                .iter()
+                .zip(args)
+                .map(|(&id, arg)| (self.ty(id), &arg.span))
+                .collect::<Vec<_>>();
+            let effects = crate::identity::instantiate(callee, self.function, &types)?;
+            self.require(&effects, span, name)?
+        };
         let bound = callee.read_bound.map(|i| values[i]);
         Ok((
             callee.result,

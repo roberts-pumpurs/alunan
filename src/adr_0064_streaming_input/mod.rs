@@ -4,6 +4,8 @@ use std::io;
 pub enum Failure {
     Read(io::ErrorKind),
     LineTooLong,
+    OutOfMemory,
+    Full,
     Write(io::ErrorKind),
 }
 

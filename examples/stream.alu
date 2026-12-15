@@ -20,41 +20,50 @@ handler Terminal implements Output {
     }
 }
 
-fn main(pattern: Bytes) -> Result<Bool, ReadError | WriteError>
-    needs Stdin, Stdout, Stall {
-    handle (handle search(pattern) with StandardInput) with Terminal
+fn main<A>(pattern: Bytes, alloc: &mut Allocator<A>)
+    -> Result<Bool, ReadError | WriteError | OutOfMemory>
+    needs Stdin, Stdout, Stall, Alloc<A>, Free<A> {
+    handle (handle search(pattern, alloc) with StandardInput) with Terminal
 }
 
-fn search(pattern: Bytes) -> Result<Bool, ReadError | WriteError>
-    needs Input, Output, Stall {
+fn search<A>(pattern: Bytes, alloc: &mut Allocator<A>)
+    -> Result<Bool, ReadError | WriteError | OutOfMemory>
+    needs Input, Output, Stall, Alloc<A>, Free<A> {
     let mut chunk = [0u8; 8192];
-    let mut pending = [0u8; 1048576];
-    let mut used = 0;
+    let mut pending: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move pending, alloc);
+
     let mut found = false;
     loop {
         let n = Input.read(&mut chunk)?;
         if n == 0 {
-            if used > 0 && report(&pending[0..used], pattern)? {
+            if pending.len() > 0 && report(pending.bytes(), pattern)? {
                 found = true;
             }
             return Ok(found);
         }
 
+        let mut start = 0;
         let mut i = 0;
         while i < n {
             if chunk[i] == 10u8 {
-                if report(&pending[0..used], pattern)? {
-                    found = true;
+                if pending.len() == 0 {
+                    if report(&chunk[start..i], pattern)? {
+                        found = true;
+                    }
+                } else {
+                    appendGrowing(&mut pending, &chunk[start..i], alloc)?;
+                    if report(pending.bytes(), pattern)? {
+                        found = true;
+                    }
+                    pending.clear();
                 }
-                used = 0;
-            } else {
-                if used >= pending.len() {
-                    return Err(ReadError.LineTooLong);
-                }
-                pending[used] = chunk[i];
-                used += 1;
+                start = i + 1;
             }
             i += 1;
+        }
+        if start < n {
+            appendGrowing(&mut pending, &chunk[start..n], alloc)?;
         }
     }
 }

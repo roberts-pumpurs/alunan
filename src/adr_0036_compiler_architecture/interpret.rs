@@ -1,5 +1,6 @@
 use super::Program;
 use crate::{
+    allocation::{Allocator, Buffer, System},
     data::*,
     effects::{Call, Effect, HostOutput, Installation, Provider},
     stream::Failure,
@@ -8,11 +9,12 @@ use std::io;
 
 // Booleans and bytes use the same scalar slots as offsets. The checker
 // establishes their types before the interpreter sees a program.
-#[derive(Clone)]
 enum Value<'a> {
     Scalar(usize),
     Bytes(&'a [u8]),
     Array(Box<[u8]>),
+    Buffer(Buffer),
+    Allocator(usize),
     Slice {
         array: usize,
         start: usize,
@@ -21,6 +23,32 @@ enum Value<'a> {
     Result(Result<usize, Failure>),
 }
 impl Value<'_> {
+    fn copy(&self) -> Self {
+        match *self {
+            Self::Scalar(n) => Self::Scalar(n),
+            Self::Bytes(b) => Self::Bytes(b),
+            Self::Slice { array, start, end } => Self::Slice { array, start, end },
+            Self::Result(r) => Self::Result(r),
+            Self::Array(_) | Self::Allocator(_) | Self::Buffer(_) => {
+                unreachable!("checked noncopyable resource")
+            }
+        }
+    }
+
+    fn allocator(&self) -> usize {
+        let Self::Allocator(id) = self else {
+            unreachable!("checked allocator")
+        };
+        *id
+    }
+
+    fn buffer(&mut self) -> &mut Buffer {
+        let Self::Buffer(buf) = self else {
+            unreachable!("checked buffer")
+        };
+        buf
+    }
+
     fn scalar(&self) -> usize {
         let Self::Scalar(x) = self else {
             unreachable!("checked scalar")
@@ -31,12 +59,8 @@ impl Value<'_> {
         match self {
             Self::Bytes(x) => x,
             Self::Array(x) => x,
-            Self::Slice { array, start, end } => {
-                let Value::Array(bytes) = &stack[*array] else {
-                    unreachable!("checked slice")
-                };
-                &bytes[*start..*end]
-            }
+            Self::Buffer(buffer) => buffer.bytes(),
+            Self::Slice { array, start, end } => &stack[*array].bytes(stack)[*start..*end],
             _ => unreachable!("checked bytes"),
         }
     }
@@ -108,6 +132,7 @@ impl Reporter<'_> {
                     installations: &self.program.bodies[self.entry].installations,
                 },
                 &mut vec![Value::Bytes(line), Value::Bytes(pattern)],
+                &mut [],
                 &mut io::empty(),
                 output,
             )
@@ -127,11 +152,27 @@ impl Program {
         input: &mut dyn io::Read,
         output: &mut dyn HostOutput,
     ) -> Option<Result<bool, Failure>> {
+        self.stream_with_allocators(pattern, input, output, &mut [&mut System])
+    }
+
+    pub fn stream_with_allocators(
+        &self,
+        pattern: &[u8],
+        input: &mut dyn io::Read,
+        output: &mut dyn HostOutput,
+        allocators: &mut [&mut dyn Allocator],
+    ) -> Option<Result<bool, Failure>> {
         let entry = self.signatures.iter().position(|f| {
             f.name == "main"
-                && matches!(f.params.as_slice(), [(_, Ty::Bytes)])
-                && f.result == Ty::SearchResult
+                && matches!(f.params.first(), Some((_, Ty::Bytes)))
+                && f.params[1..]
+                    .iter()
+                    .all(|(_, t)| matches!(t, Ty::Allocator(_)))
+                && f.params.len() - 1 <= allocators.len()
+                && matches!(f.result, Ty::Result(Success::Bool, _))
         })?;
+        let mut stack = vec![Value::Bytes(pattern)];
+        stack.extend((0..self.signatures[entry].params.len() - 1).map(Value::Allocator));
         let scope = Scope {
             parent: None,
             base: 0,
@@ -140,15 +181,9 @@ impl Program {
             installations: &self.bodies[entry].installations,
         };
         Some(
-            self.execute(
-                entry,
-                scope,
-                &mut vec![Value::Bytes(pattern)],
-                input,
-                output,
-            )
-            .result()
-            .map(|n| n != 0),
+            self.execute(entry, scope, &mut stack, allocators, input, output)
+                .result()
+                .map(|n| n != 0),
         )
     }
 
@@ -165,9 +200,11 @@ impl Program {
             .iter()
             .map(|(_, ty)| *ty)
             .eq([Ty::Bytes, Ty::Bytes])
-            || sig.result != Ty::ReportResult
+            || sig.result != Ty::REPORT
         {
-            return Err("run requires (Bytes, Bytes) -> Result<Bool, WriteError>");
+            return Err(
+                "run expects a streaming main with a pattern and at most one allocator, or (Bytes, Bytes) -> Result<Bool, WriteError>",
+            );
         }
         if sig.needs.contains(&Effect::Stdin) {
             return Err(
@@ -188,11 +225,12 @@ impl Program {
         index: usize,
         scope: Scope<'_>,
         stack: &mut Vec<Value<'a>>,
+        allocators: &mut [&mut dyn Allocator],
         input: &mut dyn io::Read,
         output: &mut dyn HostOutput,
     ) -> Value<'a> {
         let body = &self.bodies[index];
-        stack.resize(scope.base + body.locals.len(), Value::Scalar(0));
+        stack.resize_with(scope.base + body.locals.len(), || Value::Scalar(0));
         let mut block = body.entry;
         let result = 'run: loop {
             let code = &body.blocks[block];
@@ -200,8 +238,39 @@ impl Program {
                 let get = |id: LocalId| &stack[scope.slot(id)];
                 let value = match &instr.op {
                     Op::Constant(n) => Value::Scalar(*n),
-                    Op::Copy(x) => get(*x).clone(),
-                    Op::ForgetCounter | Op::CheckRead(..) => continue,
+                    Op::Copy(x) => get(*x).copy(),
+                    Op::EmptyBuffer => Value::Buffer(Buffer::default()),
+                    Op::BufferView(id) => Value::Slice {
+                        array: scope.slot(*id),
+                        start: 0,
+                        end: get(*id).bytes(stack).len(),
+                    },
+                    Op::Clear(id) => {
+                        stack[scope.slot(*id)].buffer().clear();
+                        Value::Scalar(0)
+                    }
+                    Op::Free { buffer, allocator } => {
+                        let index = get(*allocator).allocator();
+                        std::mem::take(stack[scope.slot(*buffer)].buffer()).free(allocators[index]);
+                        Value::Scalar(0)
+                    }
+                    Op::Append {
+                        buffer,
+                        bytes,
+                        allocator,
+                    } => {
+                        let slot = scope.slot(*buffer);
+                        let index = allocator.map(|id| get(id).allocator());
+                        let mut dest = std::mem::take(stack[slot].buffer());
+                        let source = stack[scope.slot(*bytes)].bytes(stack);
+                        let result = match index {
+                            Some(i) => dest.append(source, Some(allocators[i])),
+                            None => dest.append(source, None),
+                        };
+                        stack[slot] = Value::Buffer(dest);
+                        Value::Result(result.map(|()| 0))
+                    }
+                    Op::CheckLive(_) | Op::ForgetCounter | Op::CheckRead(..) => continue,
                     Op::Read(into) => {
                         let Value::Array(buffer) = &mut stack[scope.slot(*into)] else {
                             unreachable!("checked mutable byte argument")
@@ -258,7 +327,7 @@ impl Program {
                             providers: &call.providers,
                             installations: &self.bodies[call.function].installations,
                         };
-                        self.execute(call.function, child, stack, input, output)
+                        self.execute(call.function, child, stack, allocators, input, output)
                     }
                     Op::Failure(kind) => Value::Result(Err(*kind)),
                     Op::Ok(value) => Value::Result(Ok(get(*value).scalar())),
@@ -274,7 +343,7 @@ impl Program {
             let get = |id: LocalId| &stack[scope.slot(id)];
             block = match code.exit {
                 Exit::Return(value) => {
-                    break 'run value.map_or(Value::Scalar(0), |id| get(id).clone());
+                    break 'run value.map_or(Value::Scalar(0), |id| get(id).copy());
                 }
                 Exit::Jump(target) => target,
                 Exit::Branch { test, yes, no } => {
@@ -288,12 +357,13 @@ impl Program {
                     result,
                     dest,
                     success,
+                    failure,
                 } => match get(result).result() {
                     Ok(n) => {
                         stack[scope.slot(dest)] = Value::Scalar(n);
                         success
                     }
-                    Err(e) => break 'run Value::Result(Err(e)),
+                    Err(_) => failure,
                 },
             };
         };

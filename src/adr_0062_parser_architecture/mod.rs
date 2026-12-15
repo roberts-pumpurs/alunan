@@ -22,6 +22,7 @@ pub enum Declaration {
     },
     Handler {
         name: String,
+        brands: Vec<String>,
         captures: Vec<(String, TypeName)>,
         effect: String,
         methods: Vec<Function>,
@@ -35,6 +36,7 @@ pub struct Function {
 }
 
 pub struct Header {
+    pub brands: Vec<String>,
     pub name: String,
     pub params: Vec<(String, TypeName)>,
     pub result: TypeName,
@@ -69,6 +71,7 @@ pub struct StateArg {
 pub enum Kind {
     Name(String),
     Borrow(String),
+    Move(String),
     Slice(String, Box<Expr>, Box<Expr>),
     Constant(usize, Ty),
     Not(Box<Expr>),
@@ -94,6 +97,8 @@ pub enum Initializer {
 
 pub enum Statement {
     Let(String, bool, Initializer),
+    Owner(String, bool, TypeName, Expr),
+    Defer(Expr),
     Store(Expr, Expr),
     Increment(String, Expr),
     If(Expr, Vec<Stmt>, Vec<Stmt>),

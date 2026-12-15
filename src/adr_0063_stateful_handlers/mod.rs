@@ -1,5 +1,5 @@
 use crate::{
-    data::{Body, LocalId, Span},
+    data::{Body, LocalId, Span, Ty},
     diagnostic::{Error, Result},
     effects::{Effect, Handler},
     syntax::StateArg,
@@ -57,7 +57,11 @@ pub fn bind(
             ));
         }
         let actual = body.locals[id].0;
-        if actual != *expected {
+        if !matches!(
+            (actual, *expected),
+            (Ty::Buffer(_), Ty::Buffer(_)) | (Ty::Allocator(_), Ty::Allocator(_))
+        ) && actual != *expected
+        {
             return Err(Error::new(
                 span.clone(),
                 format!(

@@ -9,21 +9,22 @@ with `rk`? What stops a handler from returning a count larger than
 the destination?
 
 ```sh
-rg -n 'Input\.read|Stdin\.read|into\.len|i < n|pending|used|n == 0' examples/stream.alu
+rg -n 'Input\.read|Stdin\.read|into\.len|i < n|pending|appendGrowing|n == 0' examples/stream.alu
 ```
 
-In [the streaming matcher](../../examples/stream.alu), `used` survives
-the next read. Follow the writes to `pending` and the two calls to
-`report`. A newline ends a line. A successful zero count ends the
-stream and lets the matcher report a final unterminated line.
+In [the streaming matcher](../../examples/stream.alu), `pending` survives
+the next read. Follow the calls to `appendGrowing` and `report`.
+A newline ends a line. A successful zero count ends the stream and
+lets the matcher report a final unterminated line.
 A read error exits through `?` before that last report.
 
 ## Decision
 
-Call `main(pattern: Bytes) -> Result<Bool, ReadError | WriteError>`
-once per stream. Alunan chooses when to read, splits the stream into
-lines and remembers whether any matched. The Rust runner validates the
-pattern and maps the result to the process exit status. The two-argument
+Call `main` once per stream. The runner supplies the pattern and,
+when declared, an [allocator](0004-allocation.md#runnable-prototype).
+Alunan chooses when to read, splits the stream into lines and remembers
+whether any matched. The Rust runner validates the pattern and maps
+the result to the process exit status. The two-argument
 [line matcher](../../examples/line.alu) still runs once per line.
 
 Keep `Input` in Alunan. Its signature is the one in the
@@ -61,12 +62,8 @@ single chunk still needs a bounded counter that advances on every pass.
 
 ## Capacity and failure
 
-The example uses an 8192-byte read buffer and copies each line into
-a fixed 1 MiB array. The newline takes no space in that array. The
-first extra data byte returns `ReadError.LineTooLong`, even on a line
-that would never match. Earlier output stays visible. A failed write
-stops the search before the next read.
-
-This costs a copy even for a line contained in one chunk. The full
-pilot borrows complete lines directly and grows split lines through
-an [explicit allocator](0004-allocation.md). That work remains open.
+The example reads 8192 bytes at a time. The first prototype copied
+each line into a fixed 1 MiB array. [Explicit allocation](0004-allocation.md#runnable-prototype)
+removed that limit. Split lines can grow until the allocator refuses a
+request. Earlier output stays visible on failure. A failed write stops
+the search before the next read.

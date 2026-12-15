@@ -1,12 +1,25 @@
 use crate::{
-    data::{Signature, Span, Ty},
+    data::{Errors, Signature, Span, Success, Ty},
     diagnostic::{Error, Result},
     effects::{Definitions, Effect, Handler, Service},
+    identity,
     syntax::{Declaration, Function, Header, Stmt, TypeName},
 };
 
 pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()> {
-    if matches!(name, "Ok" | "Err" | "WriteError" | "ReadError") || defs.effect(name).is_some() {
+    if matches!(
+        name,
+        "Ok" | "Err"
+            | "Buffer"
+            | "Allocator"
+            | "appendGrowing"
+            | "appendWithinCapacity"
+            | "OutOfMemory"
+            | "Full"
+            | "WriteError"
+            | "ReadError"
+    ) || defs.effect(name).is_some()
+    {
         return Err(Error::new(span.clone(), format!("reserved name `{name}`")));
     }
     Ok(())
@@ -25,36 +38,19 @@ fn ty(t: &TypeName) -> Result<Ty> {
         ("Bytes", []) => Ok(Ty::Bytes),
         ("u8", []) => Ok(Ty::U8),
         ("usize", []) => Ok(Ty::Usize),
-        ("Result", [value, err])
-            if err.name == "ReadError"
-                && err.args.is_empty()
-                && err.bound.is_none()
-                && ty(value)? == Ty::Usize =>
-        {
-            Ok(Ty::ReadResult)
-        }
-        ("Result", [value, err])
-            if err.name == "|"
-                && ty(value)? == Ty::Bool
-                && err
-                    .args
-                    .iter()
-                    .all(|e| e.args.is_empty() && e.bound.is_none())
-                && matches!(
-                    (err.args[0].name.as_str(), err.args[1].name.as_str()),
-                    ("ReadError", "WriteError") | ("WriteError", "ReadError")
-                ) =>
-        {
-            Ok(Ty::SearchResult)
-        }
-        ("Result", [value, err])
-            if err.name == "WriteError" && err.args.is_empty() && err.bound.is_none() =>
-        {
-            match ty(value)? {
-                Ty::Unit => Ok(Ty::WriteResult),
-                Ty::Bool => Ok(Ty::ReportResult),
-                _ => Err(Error::new(value.span.clone(), "expected Bool or Unit")),
-            }
+        ("Result", [value, err]) => {
+            let success = match ty(value)? {
+                Ty::Unit => Success::Unit,
+                Ty::Bool => Success::Bool,
+                Ty::Usize => Success::Usize,
+                _ => {
+                    return Err(Error::new(
+                        value.span.clone(),
+                        "expected Bool, Unit or usize",
+                    ));
+                }
+            };
+            Ok(Ty::Result(success, Errors::parse(err)?))
         }
         _ => Err(Error::new(
             t.span.clone(),
@@ -63,37 +59,72 @@ fn ty(t: &TypeName) -> Result<Ty> {
     }
 }
 
-fn signature(defs: &Definitions, header: Header) -> Result<Signature> {
+fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> Result<Signature> {
     let Header {
+        brands,
         name,
         span,
         params: raw_params,
         needs: raw_needs,
         mut result,
     } = header;
+    for (i, brand) in brands.iter().enumerate() {
+        if brands[..i].contains(brand) {
+            return Err(Error::new(span, "duplicate allocator identity"));
+        }
+    }
     let mut params = Vec::new();
     for (param, t) in raw_params {
         binding(defs, &param, &span)?;
         if params.iter().any(|(n, _)| *n == param) {
             return Err(Error::new(span, "duplicate parameter"));
         }
-        let parameter = if t.name == "&mut [u8]" {
-            Ty::ByteArray
-        } else {
-            ty(&t)?
+        let parameter = match t.name.as_str() {
+            "&mut [u8]" => Ty::ByteArray,
+            "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
+            "&mut Buffer" => Ty::Buffer(identity::brand(&t, &brands)?),
+            _ => ty(&t)?,
         };
         params.push((param, parameter));
     }
+    for (i, brand) in brands.iter().enumerate() {
+        let mut resources = params.iter().chain(captures);
+        if resources
+            .clone()
+            .filter(|(_, ty)| *ty == Ty::Allocator(i))
+            .count()
+            > 1
+        {
+            return Err(Error::new(
+                span,
+                format!("duplicate allocator handle for identity `{brand}`"),
+            ));
+        }
+        if !resources.any(|(_, ty)| identity::parameter(*ty) == Some(i)) {
+            return Err(Error::new(
+                span,
+                format!("no parameter supplies allocator identity `{brand}`"),
+            ));
+        }
+    }
     let mut needs = Vec::new();
     for t in raw_needs {
-        let Some(effect) = defs
-            .effect(&t.name)
-            .filter(|_| t.args.is_empty() && t.bound.is_none())
-        else {
+        let Some(effect) = defs.effect(&t.name).filter(|_| t.bound.is_none()) else {
             return Err(Error::new(
                 t.span,
                 format!("unsupported effect `{}`", t.name),
             ));
+        };
+        let effect = match effect {
+            _ if t.args.is_empty() => effect,
+            Effect::Alloc(_) => Effect::Alloc(Some(identity::brand(&t, &brands)?)),
+            Effect::Free(_) => Effect::Free(Some(identity::brand(&t, &brands)?)),
+            _ => {
+                return Err(Error::new(
+                    t.span,
+                    "only Alloc and Free take an allocator identity",
+                ));
+            }
         };
         if needs.contains(&effect) {
             return Err(Error::new(t.span, "duplicate effect"));
@@ -102,7 +133,8 @@ fn signature(defs: &Definitions, header: Header) -> Result<Signature> {
     }
     let read_bound = crate::refinements::read_bound(&mut result, &params)?;
     Ok(Signature {
-        captures: Vec::new(),
+        brands,
+        captures: captures.to_vec(),
         name,
         params,
         result: ty(&result)?,
@@ -130,6 +162,7 @@ impl Resolved {
     fn handler(
         &mut self,
         name: String,
+        brands: Vec<String>,
         raw_captures: Vec<(String, TypeName)>,
         effect: String,
         methods: Vec<Function>,
@@ -156,13 +189,22 @@ impl Resolved {
             let ty = match (t.name.as_str(), t.args.as_slice()) {
                 ("[u8]", []) => Ty::ByteArray,
                 ("usize", []) => Ty::Usize,
-                _ => return Err(Error::new(t.span, "expected &mut usize or &mut [u8]")),
+                ("Buffer", _) => Ty::Buffer(identity::brand(&t, &brands)?),
+                ("Allocator", _) => Ty::Allocator(identity::brand(&t, &brands)?),
+                _ => return Err(Error::new(t.span, "unsupported handler capture type")),
             };
             captures.push((binding_name, ty));
         }
         let mut slots = vec![None; self.defs.services[id].operations.len()];
-        for method in methods {
-            let mut sig = signature(&self.defs, method.header)?;
+        for mut method in methods {
+            if !method.header.brands.is_empty() {
+                return Err(Error::new(
+                    method.header.span,
+                    "generic handler methods are unsupported",
+                ));
+            }
+            method.header.brands = brands.clone();
+            let mut sig = signature(&self.defs, method.header, &captures)?;
             let ops = &self.defs.services[id].operations;
             let Some(slot) = ops.iter().position(|op| op.name == sig.name) else {
                 return Err(Error::new(
@@ -199,7 +241,6 @@ impl Resolved {
                     ));
                 }
             }
-            sig.captures = captures.clone();
             sig.name = format!("{name}.{}", sig.name);
             slots[slot] = Some(self.add(sig, method.body));
         }
@@ -252,11 +293,12 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             Declaration::Function(f) => functions.push(f),
             Declaration::Handler {
                 name,
+                brands,
                 captures,
                 effect,
                 methods,
                 span,
-            } => handlers.push((name, captures, effect, methods, span)),
+            } => handlers.push((name, brands, captures, effect, methods, span)),
             Declaration::Effect {
                 name,
                 operations,
@@ -276,6 +318,12 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
         }
         let mut ops: Vec<Signature> = Vec::new();
         for header in operations {
+            if !header.brands.is_empty() {
+                return Err(Error::new(
+                    header.span,
+                    "generic operations are unsupported",
+                ));
+            }
             if !header.needs.is_empty() {
                 return Err(Error::new(
                     header.span,
@@ -288,16 +336,16 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                     format!("duplicate operation `{}`", header.name),
                 ));
             }
-            ops.push(signature(&out.defs, header)?);
+            ops.push(signature(&out.defs, header, &[])?);
         }
         out.defs.services[id].operations = ops;
     }
     for f in functions {
-        let sig = signature(&out.defs, f.header)?;
+        let sig = signature(&out.defs, f.header, &[])?;
         out.add(sig, f.body);
     }
-    for (name, captures, effect, methods, span) in handlers {
-        out.handler(name, captures, effect, methods, span)?;
+    for (name, brands, captures, effect, methods, span) in handlers {
+        out.handler(name, brands, captures, effect, methods, span)?;
     }
     Ok(out)
 }

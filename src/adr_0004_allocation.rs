@@ -1,19 +1,71 @@
-//! Bare Alloc is a call requirement even when a particular implementation
-//! makes no request. The allocator primitives have not landed yet.
-#[cfg(test)]
-mod tests {
-    use crate::compiler::compile;
+use crate::stream::Failure;
 
-    #[test]
-    fn allocation_permission_crosses_helper_boundaries() {
-        let source = "fn outer() -> Bool { middle() }
-            fn middle() -> Bool needs Alloc { inner() }
-            fn inner() -> Bool needs Alloc { true }";
-        let Err(err) = compile(source) else {
-            panic!("missed an allocation requirement")
-        };
-        assert_eq!(&source[err.span], "middle()");
-        assert!(err.message.contains("requires Alloc"));
-        compile(&source.replace("outer() -> Bool", "outer() -> Bool needs Alloc")).unwrap();
+/// The host returns an empty block with at least the requested capacity.
+pub trait Allocator {
+    fn allocate(&mut self, capacity: usize) -> Result<Vec<u8>, Failure>;
+    fn free(&mut self, block: Vec<u8>);
+}
+
+pub struct System;
+
+impl Allocator for System {
+    fn allocate(&mut self, capacity: usize) -> Result<Vec<u8>, Failure> {
+        let mut block = Vec::new();
+        block
+            .try_reserve_exact(capacity)
+            .map_err(|_| Failure::OutOfMemory)?;
+        Ok(block)
+    }
+
+    fn free(&mut self, block: Vec<u8>) {
+        drop(block);
     }
 }
+
+#[derive(Default)]
+pub struct Buffer(Vec<u8>);
+
+impl Buffer {
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub fn append(
+        &mut self,
+        bytes: &[u8],
+        allocator: Option<&mut dyn Allocator>,
+    ) -> Result<(), Failure> {
+        if bytes.len() > self.0.capacity() - self.0.len() {
+            let allocator = allocator.ok_or(Failure::Full)?;
+            let required = self
+                .0
+                .len()
+                .checked_add(bytes.len())
+                .ok_or(Failure::OutOfMemory)?;
+            let capacity = required.max(self.0.capacity().saturating_mul(2));
+            let mut next = allocator.allocate(capacity)?;
+            // The old allocation stays valid until the replacement succeeds.
+            assert!(next.is_empty() && next.capacity() >= required);
+            next.extend_from_slice(&self.0);
+            let old = std::mem::replace(&mut self.0, next);
+            if old.capacity() != 0 {
+                allocator.free(old);
+            }
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    pub fn free(self, allocator: &mut dyn Allocator) {
+        if self.0.capacity() != 0 {
+            allocator.free(self.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

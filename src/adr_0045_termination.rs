@@ -42,7 +42,7 @@ pub fn stream_loop(
 ) -> Result<()> {
     let block = &body.blocks[head];
     if let Exit::Propagate { result, .. } = block.exit
-        && body.locals[result].0 == Ty::ReadResult
+        && body.locals[result].0 == Ty::READ
         && block.instructions.iter().any(|inst| {
             inst.dest == result
                 && match &inst.op {

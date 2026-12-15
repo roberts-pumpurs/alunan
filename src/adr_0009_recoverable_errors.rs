@@ -4,20 +4,11 @@ use crate::{
 };
 
 pub fn success_type(result: Ty, caller: &Signature, site: Span) -> Result<Ty> {
-    let (success, errors) = match result {
-        Ty::WriteResult => (Ty::Unit, "WriteError"),
-        Ty::ReportResult => (Ty::Bool, "WriteError"),
-        Ty::ReadResult => (Ty::Usize, "ReadError"),
-        Ty::SearchResult => (Ty::Bool, "ReadError | WriteError"),
-        _ => return Err(Error::new(site, "`?` requires a Result value")),
+    let Ty::Result(success, errors) = result else {
+        return Err(Error::new(site, "`?` requires a Result value"));
     };
-    let allowed = match caller.result {
-        Ty::SearchResult => true,
-        Ty::WriteResult | Ty::ReportResult => matches!(result, Ty::ReportResult | Ty::WriteResult),
-        Ty::ReadResult => result == Ty::ReadResult,
-        _ => false,
-    };
-    if !allowed {
+    if !matches!(caller.result, Ty::Result(_, allowed) if allowed.contains(errors)) {
+        let errors = errors.name();
         return Err(
             Error::new(site, format!("cannot propagate {errors} here")).related(
                 caller.span.clone(),
@@ -25,5 +16,39 @@ pub fn success_type(result: Ty, caller: &Signature, site: Span) -> Result<Ty> {
             ),
         );
     }
-    Ok(success)
+    Ok(success.ty())
+}
+
+pub fn failure(
+    arg: &crate::syntax::Expr,
+    errors: crate::data::Errors,
+) -> Result<crate::stream::Failure> {
+    use crate::{data::Errors, stream::Failure, syntax::Kind};
+    use std::io::ErrorKind;
+    let (family, variant) = match &arg.kind {
+        Kind::Member(receiver, variant) => match &receiver.kind {
+            Kind::Name(name) => (name.as_str(), variant.as_str()),
+            _ => ("", ""),
+        },
+        Kind::Name(name) => (name.as_str(), ""),
+        _ => ("", ""),
+    };
+    match (family, variant) {
+        ("WriteError", "BrokenPipe") if errors.contains(Errors::WRITE) => {
+            Ok(Failure::Write(ErrorKind::BrokenPipe))
+        }
+        ("WriteError", "Full") if errors.contains(Errors::WRITE) => {
+            Ok(Failure::Write(ErrorKind::StorageFull))
+        }
+        ("ReadError", "Failed") if errors.contains(Errors::READ) => {
+            Ok(Failure::Read(ErrorKind::Other))
+        }
+        ("ReadError", "LineTooLong") if errors.contains(Errors::READ) => Ok(Failure::LineTooLong),
+        ("OutOfMemory", "") if errors.contains(Errors::MEMORY) => Ok(Failure::OutOfMemory),
+        ("Full", "") if errors.contains(Errors::FULL) => Ok(Failure::Full),
+        _ => Err(Error::new(
+            arg.span.clone(),
+            format!("invalid error for {}", errors.name()),
+        )),
+    }
 }

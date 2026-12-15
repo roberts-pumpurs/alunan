@@ -19,8 +19,8 @@ and you have uv, prefix the Cargo command with `uv run --no-project --with cmake
       the whole file if the lexer or parser recorded an error.
 - [x] Check function arguments, return values and declared effects before execution.
       Reject an undeclared write even in a helper or an unreachable branch.
-- [x] Check `Alloc` across [three functions](../src/adr_0004_allocation.rs).
-      The test uses a declaration. Alunan has no allocation primitive yet.
+- [x] Check [allocation effects](../src/adr_0004_allocation/tests.rs) across
+      helpers and handlers. Reject requests through the wrong allocator.
 - [x] Reject five unsafe edits to the scan loop. Check the index, subtraction,
       addition and counter increments against the guards that reach them.
 - [x] Substitute an in-memory writer and a failing writer. Verify that `?`
@@ -49,11 +49,23 @@ read that same graph.
 - [x] Require `Stall` for the stream loop and propagate it through calls.
 
 The [runner](../src/adr_0000_first_compiler.rs) selects the input protocol
-by signature. It calls `main(Bytes) -> Result<Bool, ReadError | WriteError>`
-once. For `main(Bytes, Bytes) -> Result<Bool, WriteError>` or a standalone
-`report` with that signature, Rust supplies one line at a time.
+by signature. It calls the streaming entry once with a pattern and
+an optional system allocator. For the two-argument `main` or a standalone
+`report(Bytes, Bytes) -> Result<Bool, WriteError>`, Rust supplies one line
+at a time.
 Rust allocates the interpreter frames and their arrays outside Alunan's
 effect checks. Exit status is 0 for a match, 1 for no match and 2 for an error.
+
+## Grow split lines
+
+- [x] Borrow complete lines from the read buffer. Grow partial lines with
+      [`appendGrowing`](../src/adr_0004_allocation.rs) and reuse capacity.
+      Verify zero requests on complete lines and match beyond 1 MiB.
+- [x] Pass allocator identities through generic functions and handler
+      captures. Require `Alloc<A>` and `Free<A>` for growth.
+- [x] [Lower cleanup](../src/adr_0036_compiler_architecture/lower/buffers.rs)
+      at block exits, returns and `?`. Reject leaked and double-freed owners.
+      Count releases after read, allocation and write failures.
 
 ## Next milestones
 
@@ -61,8 +73,6 @@ effect checks. Exit status is 0 for a match, 1 for no match and 2 for an error.
 - [ ] Support type parameters on effects.
 - [ ] Track borrows, moves and outstanding owners on the graph. Reject a
       buffer clear while a later write still needs its bytes.
-- [ ] Grow the pending line through an explicit allocator. Inject read,
-      allocation and write failures and verify exactly one release on each exit.
 - [ ] Run [the complete pilot](../examples/grep.alu) against the
       [grep cases](grep.md), including the million-byte prefix.
 - [ ] Compare incremental and clean checks after the same edit.
@@ -89,20 +99,20 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0001. Typed effects](adr/0001-typed-effects.md) | [`adr_0001_typed_effects`](../src/adr_0001_typed_effects/mod.rs) | Source effects, named handlers and `handle … with`. Generic callbacks remain open. |
 | [0002. Definition identity](adr/0002-definition-identity.md) | `adr_0002_definition_identity` | Proposed |
 | [0003. Compile-time evaluation](adr/0003-compile-time-evaluation.md) | `adr_0003_compile_time_evaluation` | Proposed |
-| [0004. Allocation](adr/0004-allocation.md) | [`adr_0004_allocation`](../src/adr_0004_allocation.rs) | [Call checks](../src/adr_0007_explicit_effects.rs) tested with bare `Alloc`. |
+| [0004. Allocation](adr/0004-allocation.md) | [`adr_0004_allocation`](../src/adr_0004_allocation.rs) | Fallible growth, capacity reuse and a host allocator. |
 | [0005. Suspension](adr/0005-suspension.md) | `adr_0005_suspension` | Planned |
 | [0006. Traits and effects](adr/0006-traits-and-effects.md) | `adr_0006_traits_and_effects` | Planned |
 | [0007. Explicit effects](adr/0007-explicit-effects.md) | [`adr_0007_explicit_effects`](../src/adr_0007_explicit_effects.rs) | Checks effect requirements on requests, calls and handler installations. |
 | [0008. Source readability](adr/0008-source-readability.md) | `adr_0008_source_readability` | Principle. Search the module names and source declarations. |
-| [0009. Recoverable errors](adr/0009-recoverable-errors.md) | [`adr_0009_recoverable_errors`](../src/adr_0009_recoverable_errors.rs) | Propagates read and write errors with `?` into compatible results. |
+| [0009. Recoverable errors](adr/0009-recoverable-errors.md) | [`adr_0009_recoverable_errors`](../src/adr_0009_recoverable_errors.rs) | Checks error inclusion at each `?`. |
 | [0010. Unused return values](adr/0010-discard.md) | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Requires explicit discard for unused non-unit expression statements. |
 | [0011. Memory safety](adr/0011-memory-safety.md) | `adr_0011_memory_safety` | Planned |
 | [0012. Ownership](adr/0012-ownership.md) | [`adr_0012_ownership`](../src/adr_0012_ownership.rs) | Checks shared and exclusive byte arguments for the duration of a call. |
-| [0013. Moves and copies](adr/0013-moves-and-copies.md) | `adr_0013_moves_and_copies` | Planned |
-| [0014. Explicit cleanup](adr/0014-explicit-cleanup.md) | `adr_0014_explicit_cleanup` | Planned |
+| [0013. Moves and copies](adr/0013-moves-and-copies.md) | [`adr_0013_moves_and_copies`](../src/adr_0013_moves_and_copies.rs) | Requires `move` for buffer release. General ownership transfers remain open. |
+| [0014. Explicit cleanup](adr/0014-explicit-cleanup.md) | [`adr_0014_explicit_cleanup`](../src/adr_0014_explicit_cleanup.rs) | Checks local buffer owners on every control-flow edge. |
 | [0015. Chained cleanup](adr/0015-chained-cleanup.md) | `adr_0015_chained_cleanup` | Proposed |
 | [0016. Typed blocks](adr/0016-typed-blocks.md) | `adr_0016_typed_blocks` | Planned |
-| [0017. Union types](adr/0017-union-types.md) | `adr_0017_union_types` | Planned |
+| [0017. Union types](adr/0017-union-types.md) | [`adr_0017_union_types`](../src/adr_0017_union_types.rs) | Unions of ReadError, WriteError, OutOfMemory and Full. |
 | [0018. Work and cleanup results](adr/0018-finish.md) | `adr_0018_finish` | Planned |
 | [0019. Ownership after cleanup](adr/0019-cleanup-ownership.md) | `adr_0019_cleanup_ownership` | Planned |
 | [0020. Pattern matching](adr/0020-pattern-matching.md) | `adr_0020_pattern_matching` | Planned |
@@ -112,8 +122,8 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0024. Permission aliases and lifetimes](adr/0024-permission-aliases.md) | `adr_0024_permission_aliases` | Planned |
 | [0025. Bytes and text](adr/0025-bytes-and-text.md) | [`adr_0025_bytes_and_text`](../src/adr_0025_bytes_and_text.rs) | Raw line bytes, lengths, indexing and array slices. No text conversion yet. |
 | [0026. Owned strings](adr/0026-owned-strings.md) | `adr_0026_owned_strings` | Planned |
-| [0027. Allocator identity](adr/0027-allocator-identity.md) | `adr_0027_allocator_identity` | Planned |
-| [0028. Resource effects](adr/0028-resource-effects.md) | `adr_0028_resource_effects` | Planned |
+| [0027. Allocator identity](adr/0027-allocator-identity.md) | [`adr_0027_allocator_identity`](../src/adr_0027_allocator_identity.rs) | Infers allocator identities at calls and handler installations. Local arenas remain open. |
+| [0028. Resource effects](adr/0028-resource-effects.md) | [`adr_0028_resource_effects`](../src/adr_0028_resource_effects.rs) | Checks bare and indexed Alloc and Free. Reset remains open. |
 | [0029. Scoped file I/O](adr/0029-scoped-io.md) | `adr_0029_scoped_io` | Planned |
 | [0030. Generic scopes](adr/0030-generic-scopes.md) | `adr_0030_generic_scopes` | Planned |
 | [0031. Grant identity](adr/0031-grant-identity.md) | `adr_0031_grant_identity` | Planned |
@@ -137,7 +147,7 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0049. Typed raises](adr/0049-typed-raise.md) | `adr_0049_typed_raise` | Planned |
 | [0050. Explicit propagation](adr/0050-explicit-propagation.md) | `adr_0050_explicit_propagation` | Planned |
 | [0051. Cleanup on failure](adr/0051-error-cleanup.md) | `adr_0051_error_cleanup` | Planned |
-| [0052. Cleanup on scope exit](adr/0052-defer.md) | `adr_0052_defer` | Planned |
+| [0052. Cleanup on scope exit](adr/0052-defer.md) | [`adr_0052_defer`](../src/adr_0052_defer.rs) | Reserves the final move for Buffer.free at lexical scope exit. |
 | [0053. Conditional borrows](adr/0053-conditional-borrows.md) | `adr_0053_conditional_borrows` | Planned |
 | [0054. Borrow conditions](adr/0054-borrow-conditions.md) | `adr_0054_borrow_conditions` | Planned |
 | [0055. Disjoint byte borrows](adr/0055-disjoint-borrows.md) | `adr_0055_disjoint_borrows` | Planned |
@@ -148,5 +158,5 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0060. Loan analysis](adr/0060-loan-analysis.md) | `adr_0060_loan_analysis` | Planned |
 | [0061. Constraint checking](adr/0061-constraint-checking.md) | [`adr_0061_constraint_checking`](../src/adr_0061_constraint_checking.rs) | Z3 checks arithmetic and fixed array bounds. A borrowed counter loses its old bounds after `handle`. |
 | [0062. Parser architecture](adr/0062-parser-architecture.md) | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | [Grammar](../src/adr_0062_parser_architecture/grammar.lalrpop) for the runnable matchers, byte offsets and error recovery. |
-| [0063. Stateful handlers](adr/0063-stateful-handlers.md) | [`adr_0063_stateful_handlers`](../src/adr_0063_stateful_handlers/mod.rs) | Checks exclusive handler borrows of counters and fixed byte arrays. General loan analysis remains open. |
-| [0064. Streaming input](adr/0064-streaming-input.md) | [`adr_0064_streaming_input`](../src/adr_0064_streaming_input/mod.rs) | Host reads, error reporting and [stream tests](../src/adr_0064_streaming_input/tests.rs). The example caps each line at 1 MiB. |
+| [0063. Stateful handlers](adr/0063-stateful-handlers.md) | [`adr_0063_stateful_handlers`](../src/adr_0063_stateful_handlers/mod.rs) | Checks exclusive handler borrows of counters, arrays, buffers and allocators. General loan analysis remains open. |
+| [0064. Streaming input](adr/0064-streaming-input.md) | [`adr_0064_streaming_input`](../src/adr_0064_streaming_input/mod.rs) | Host reads, error reporting and [stream tests](../src/adr_0064_streaming_input/tests.rs). Split lines now use the growable buffer. |

@@ -3,7 +3,8 @@ use std::io::{self, Write};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
-    Alloc,
+    Alloc(Option<usize>),
+    Free(Option<usize>),
     Stdout,
     Stdin,
     Stall,
@@ -35,7 +36,8 @@ impl Definitions {
             "Stdin" => Some(Effect::Stdin),
             "Stall" => Some(Effect::Stall),
             "Stdout" => Some(Effect::Stdout),
-            "Alloc" => Some(Effect::Alloc),
+            "Alloc" => Some(Effect::Alloc(None)),
+            "Free" => Some(Effect::Free(None)),
             _ => self
                 .services
                 .iter()
@@ -46,7 +48,8 @@ impl Definitions {
 
     pub fn name(&self, effect: Effect) -> &str {
         match effect {
-            Effect::Alloc => "Alloc",
+            Effect::Alloc(_) => "Alloc",
+            Effect::Free(_) => "Free",
             Effect::Stdin => "Stdin",
             Effect::Stall => "Stall",
             Effect::Stdout => "Stdout",

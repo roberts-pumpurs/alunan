@@ -23,9 +23,18 @@ printf 'bark\nark ark\noak\n' | target/debug/alunan run examples/stream.alu ark
 
 The command prints `bark` and `ark ark` on separate lines.
 [Alunan reads chunks and assembles lines](examples/stream.alu). A match
-can span reads. The [streaming example](docs/adr/0064-streaming-input.md)
-accepts lines up to 1 MiB excluding the newline. A longer line stops
-the search with status 2.
+can span reads. When a complete line and its newline fit in one read,
+the matcher borrows the bytes directly. It saves partial lines in a
+[growable buffer](docs/adr/0004-allocation.md#runnable-prototype).
+
+```alunan
+let mut pending: Buffer<A> = Buffer.empty();
+defer Buffer.free(move pending, alloc);
+```
+
+Search for `appendGrowing` to find where grep can request storage.
+The buffer keeps its capacity between lines. If growth fails, grep
+releases the buffer, reports `out of memory` and exits with status 2.
 
 ## Try a different handler
 
@@ -61,8 +70,8 @@ Expect 0 for a verified match and 1 for a miss. Each input line gets a
 fresh 8192-byte buffer. A matching line longer than 8191 bytes leaves
 no room for the newline and returns a write error with status 2.
 
-The [full grep pilot](examples/grep.alu) still needs growable buffers,
-explicit allocation and cleanup checks.
+The [full grep pilot](examples/grep.alu) still needs argument validation
+and diagnostic handling in Alunan. The runner handles both today.
 
 See the [implementation checklist](docs/implementation.md) for tests and
 Rust modules, the [design records](docs/README.md) for decisions and the

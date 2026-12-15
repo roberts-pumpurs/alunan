@@ -117,3 +117,18 @@ fn streaming_main_reassembles_a_match_across_the_read_boundary() {
     assert_eq!(result.stdout, expected);
     assert!(result.stderr.is_empty());
 }
+
+#[test]
+fn check_and_run_reject_an_unprotected_allocation_error() {
+    let source = "fn main<A>(pattern: Bytes, a: &mut Allocator<A>)
+        -> Result<Bool, OutOfMemory> needs Alloc<A>, Free<A> {
+        let mut b: Buffer<A> = Buffer.empty();
+        appendGrowing(&mut b, pattern, a)?;
+        Buffer.free(move b, a);
+        Ok(true)
+    }";
+    let diagnostic = rejection("missing-cleanup", source);
+    assert!(diagnostic.contains("without Buffer.free"));
+    assert!(diagnostic.contains("owner created here"));
+    assert!(diagnostic.contains("appendGrowing"));
+}

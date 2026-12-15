@@ -34,6 +34,7 @@ pub fn compile(source: &str) -> Result<Program> {
     }
     crate::termination::check_calls(&bodies)?;
     for body in &bodies {
+        crate::cleanup::check(body)?;
         crate::constraints::check(body)?;
     }
     Ok(Program { signatures, bodies })

@@ -21,16 +21,13 @@ mod adr_0010_discard;
 #[doc = include_str!("../docs/adr/0011-memory-safety.md")]
 mod adr_0011_memory_safety {}
 mod adr_0012_ownership;
-#[doc = include_str!("../docs/adr/0013-moves-and-copies.md")]
-mod adr_0013_moves_and_copies {}
-#[doc = include_str!("../docs/adr/0014-explicit-cleanup.md")]
-mod adr_0014_explicit_cleanup {}
+mod adr_0013_moves_and_copies;
+mod adr_0014_explicit_cleanup;
 #[doc = include_str!("../docs/adr/0015-chained-cleanup.md")]
 mod adr_0015_chained_cleanup {}
 #[doc = include_str!("../docs/adr/0016-typed-blocks.md")]
 mod adr_0016_typed_blocks {}
-#[doc = include_str!("../docs/adr/0017-union-types.md")]
-mod adr_0017_union_types {}
+mod adr_0017_union_types;
 #[doc = include_str!("../docs/adr/0018-finish.md")]
 mod adr_0018_finish {}
 #[doc = include_str!("../docs/adr/0019-cleanup-ownership.md")]
@@ -48,10 +45,8 @@ mod adr_0024_permission_aliases {}
 mod adr_0025_bytes_and_text;
 #[doc = include_str!("../docs/adr/0026-owned-strings.md")]
 mod adr_0026_owned_strings {}
-#[doc = include_str!("../docs/adr/0027-allocator-identity.md")]
-mod adr_0027_allocator_identity {}
-#[doc = include_str!("../docs/adr/0028-resource-effects.md")]
-mod adr_0028_resource_effects {}
+mod adr_0027_allocator_identity;
+mod adr_0028_resource_effects;
 #[doc = include_str!("../docs/adr/0029-scoped-io.md")]
 mod adr_0029_scoped_io {}
 #[doc = include_str!("../docs/adr/0030-generic-scopes.md")]
@@ -94,8 +89,7 @@ mod adr_0049_typed_raise {}
 mod adr_0050_explicit_propagation {}
 #[doc = include_str!("../docs/adr/0051-error-cleanup.md")]
 mod adr_0051_error_cleanup {}
-#[doc = include_str!("../docs/adr/0052-defer.md")]
-mod adr_0052_defer {}
+mod adr_0052_defer;
 #[doc = include_str!("../docs/adr/0053-conditional-borrows.md")]
 mod adr_0053_conditional_borrows {}
 #[doc = include_str!("../docs/adr/0054-borrow-conditions.md")]
@@ -115,14 +109,21 @@ mod adr_0063_stateful_handlers;
 mod adr_0064_streaming_input;
 
 use adr_0001_typed_effects as effects;
+use adr_0004_allocation as allocation;
 use adr_0007_explicit_effects as explicit;
 use adr_0009_recoverable_errors as recover;
 use adr_0010_discard as discard;
 use adr_0012_ownership as ownership;
+use adr_0013_moves_and_copies as moves;
+use adr_0014_explicit_cleanup as cleanup;
+use adr_0017_union_types as unions;
+use adr_0027_allocator_identity as identity;
+use adr_0028_resource_effects as resources;
 use adr_0034_general_refinements as refinements;
 use adr_0036_compiler_architecture as compiler;
 use adr_0041_indexing_and_arithmetic as arithmetic;
 use adr_0045_termination as termination;
+use adr_0052_defer as defer;
 use adr_0057_contract_diagnostics as diagnostic;
 use adr_0059_compiler_data as data;
 use adr_0061_constraint_checking as constraints;

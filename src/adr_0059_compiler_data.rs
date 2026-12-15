@@ -12,14 +12,35 @@ pub enum Ty {
     U8,
     Usize,
     Unit,
-    WriteResult,
-    ReportResult,
-    ReadResult,
-    SearchResult,
+    Result(Success, Errors),
+    Allocator(usize),
+    Buffer(usize),
+}
+
+pub use crate::unions::Errors;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Success {
+    Unit,
+    Bool,
+    Usize,
+}
+
+impl Success {
+    pub fn ty(self) -> Ty {
+        match self {
+            Self::Unit => Ty::Unit,
+            Self::Bool => Ty::Bool,
+            Self::Usize => Ty::Usize,
+        }
+    }
 }
 
 impl Ty {
-    pub fn name(self) -> &'static str {
+    pub const READ: Self = Self::Result(Success::Usize, Errors::READ);
+    pub const WRITE: Self = Self::Result(Success::Unit, Errors::WRITE);
+    pub const REPORT: Self = Self::Result(Success::Bool, Errors::WRITE);
+    pub fn name(self) -> String {
         match self {
             Self::Bool => "Bool",
             Self::Bytes => "Bytes",
@@ -27,15 +48,18 @@ impl Ty {
             Self::U8 => "u8",
             Self::Usize => "usize",
             Self::Unit => "Unit",
-            Self::WriteResult => "Result<Unit, WriteError>",
-            Self::ReadResult => "Result<usize, ReadError>",
-            Self::SearchResult => "Result<Bool, ReadError | WriteError>",
-            Self::ReportResult => "Result<Bool, WriteError>",
+            Self::Allocator(_) => "Allocator",
+            Self::Buffer(_) => "Buffer",
+            Self::Result(ok, errors) => {
+                return format!("Result<{}, {}>", ok.ty().name(), errors.name());
+            }
         }
+        .into()
     }
 }
 
 pub struct Signature {
+    pub brands: Vec<String>,
     pub name: String,
     pub span: Span,
     pub captures: Vec<(String, Ty)>,
@@ -72,6 +96,19 @@ pub enum Op {
     Len(LocalId),
     Index(LocalId, LocalId),
     Array(u8, usize),
+    EmptyBuffer,
+    CheckLive(LocalId),
+    BufferView(LocalId),
+    Clear(LocalId),
+    Append {
+        buffer: LocalId,
+        bytes: LocalId,
+        allocator: Option<LocalId>,
+    },
+    Free {
+        buffer: LocalId,
+        allocator: LocalId,
+    },
     Store(LocalId, LocalId, LocalId),
     ForgetCounter,
     Not(LocalId),
@@ -104,6 +141,7 @@ pub enum Exit {
         result: LocalId,
         dest: LocalId,
         success: BlockId,
+        failure: BlockId,
     },
 }
 

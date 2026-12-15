@@ -1,0 +1,327 @@
+use super::{Allocator, Buffer, System};
+use crate::{compiler::compile, stream::Failure};
+use std::io::{self, ErrorKind, Read};
+
+const STREAM: &str = include_str!("../../examples/stream.alu");
+#[test]
+fn allocation_permission_crosses_helper_boundaries() {
+    let source = "fn outer() -> Bool { middle() }
+            fn middle() -> Bool needs Alloc { inner() }
+            fn inner() -> Bool needs Alloc { true }";
+    let Err(err) = compile(source) else {
+        panic!("missed an allocation requirement")
+    };
+    assert_eq!(&source[err.span], "middle()");
+    assert!(err.message.contains("requires Alloc"));
+    compile(&source.replace("outer() -> Bool", "outer() -> Bool needs Alloc")).unwrap();
+}
+
+#[derive(Default)]
+struct Counting {
+    requests: Vec<usize>,
+    released: Vec<Vec<u8>>,
+    fail_at: Option<usize>,
+}
+
+impl Allocator for Counting {
+    fn allocate(&mut self, size: usize) -> Result<Vec<u8>, Failure> {
+        self.requests.push(size);
+        if self.fail_at == Some(self.requests.len()) {
+            return Err(Failure::OutOfMemory);
+        }
+        System.allocate(size)
+    }
+
+    fn free(&mut self, block: Vec<u8>) {
+        self.released.push(block);
+    }
+}
+
+#[test]
+fn complete_lines_borrow_the_chunk_even_when_the_allocator_refuses_every_request() {
+    let program = compile(STREAM).unwrap();
+    let mut allocator = Counting {
+        fail_at: Some(1),
+        ..Default::default()
+    };
+    let mut output = Vec::new();
+    let result = program.stream_with_allocators(
+        b"ark",
+        &mut &b"bark\noak\nark\n"[..],
+        &mut output,
+        &mut [&mut allocator],
+    );
+    assert_eq!(result, Some(Ok(true)));
+    assert_eq!(output, b"bark\nark\n");
+    assert!(allocator.requests.is_empty());
+    assert!(allocator.released.is_empty());
+}
+
+#[test]
+fn growing_replaces_the_old_block_and_clear_retains_capacity() {
+    let program = compile(&STREAM.replace("8192", "4")).unwrap();
+    let mut allocator = Counting::default();
+    let mut output = Vec::new();
+    let result = program.stream_with_allocators(
+        b"ark",
+        &mut &b"xxxxark\nyyyyark\nark"[..],
+        &mut output,
+        &mut [&mut allocator],
+    );
+    assert_eq!(result, Some(Ok(true)));
+    assert_eq!(output, b"xxxxark\nyyyyark\nark\n");
+    assert_eq!(allocator.requests, [4, 8]);
+    assert_eq!(allocator.released, [b"xxxx".to_vec(), b"ark".to_vec()]);
+}
+
+#[test]
+fn failed_growth_keeps_the_prefix_until_cleanup_and_propagates_out_of_memory() {
+    let program = compile(&STREAM.replace("8192", "4")).unwrap();
+    for fail_at in [1, 2] {
+        let mut allocator = Counting {
+            fail_at: Some(fail_at),
+            ..Default::default()
+        };
+        let mut output = Vec::new();
+        let result = program.stream_with_allocators(
+            b"ark",
+            &mut &b"ark\nxxxxark\n"[..],
+            &mut output,
+            &mut [&mut allocator],
+        );
+        assert_eq!(result, Some(Err(Failure::OutOfMemory)));
+        assert_eq!(output, b"ark\n");
+        assert_eq!(allocator.requests.len(), fail_at);
+        assert_eq!(allocator.released.len(), fail_at - 1);
+        if fail_at == 2 {
+            assert_eq!(allocator.released[0], b"xxxx");
+        }
+    }
+}
+
+#[test]
+fn read_and_write_errors_release_the_pending_block_once() {
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(ErrorKind::ConnectionReset.into())
+        }
+    }
+    let program = compile(STREAM).unwrap();
+    let mut allocator = Counting::default();
+    let read = program.stream_with_allocators(
+        b"ark",
+        &mut (&b"bark"[..]).chain(Broken),
+        &mut Vec::new(),
+        &mut [&mut allocator],
+    );
+    assert_eq!(read, Some(Err(Failure::Read(ErrorKind::ConnectionReset))));
+    assert_eq!(allocator.released, [b"bark"]);
+    let write = program.stream_with_allocators(
+        b"ark",
+        &mut &b"ark"[..],
+        &mut &mut [][..],
+        &mut [&mut allocator],
+    );
+    assert_eq!(write, Some(Err(Failure::Write(ErrorKind::WriteZero))));
+    assert_eq!(allocator.released, [b"bark".to_vec(), b"ark".to_vec()]);
+}
+
+#[test]
+fn within_capacity_preserves_contents_on_full_and_never_grows() {
+    let mut allocator = Counting::default();
+    let mut buf = Buffer::default();
+    buf.append(b"12345678", Some(&mut allocator)).unwrap();
+    buf.clear();
+    buf.append(b"abcdefgh", None).unwrap();
+    assert_eq!(buf.append(b"!", None), Err(Failure::Full));
+    assert_eq!(buf.bytes(), b"abcdefgh");
+    assert_eq!(allocator.requests, [8]);
+    buf.free(&mut allocator);
+    let p = compile(
+        "
+        fn put<X>(b: &mut Buffer<X>, bytes: Bytes) -> Result<Unit, Full> {
+            appendWithinCapacity(b, bytes)
+        }
+        fn main<A>(pattern: Bytes, a: &mut Allocator<A>) -> Result<Bool, Full> needs Free<A> {
+            let mut b: Buffer<A> = Buffer.empty();
+            defer Buffer.free(move b, a);
+            put(&mut b, pattern)?;
+            Ok(true)
+        }",
+    )
+    .unwrap();
+    assert_eq!(
+        p.stream(b"x", &mut io::empty(), &mut Vec::new()),
+        Some(Err(Failure::Full))
+    );
+}
+
+const TWO: &str = "
+    fn put<X>(b: &mut Buffer<X>, part: Bytes, a: &mut Allocator<X>)
+        -> Result<Unit, OutOfMemory> needs Alloc<X>, Free<X> {
+        appendGrowing(b, part, a)
+    }
+    fn main<P, S>(pattern: Bytes, saved: &mut Allocator<P>, scratch: &mut Allocator<S>)
+        -> Result<Bool, OutOfMemory> needs Alloc<S>, Free<S> {
+        let mut line: Buffer<S> = Buffer.empty();
+        defer Buffer.free(move line, scratch);
+        put(&mut line, pattern, scratch)?;
+        Ok(true)
+    }";
+
+fn reject(source: &str, message: &str) {
+    let Err(err) = compile(source) else {
+        panic!("accepted {source}")
+    };
+    assert!(
+        err.message.contains(message),
+        "expected {message}, got {err:?}"
+    );
+}
+
+#[test]
+fn helper_substitution_connects_the_owner_effects_and_selected_allocator() {
+    let program = compile(TWO).unwrap();
+    let mut saved = Counting::default();
+    let mut scratch = Counting::default();
+    assert_eq!(
+        program.stream_with_allocators(
+            b"abc",
+            &mut io::empty(),
+            &mut Vec::new(),
+            &mut [&mut saved, &mut scratch]
+        ),
+        Some(Ok(true))
+    );
+    assert!(saved.requests.is_empty() && saved.released.is_empty());
+    assert_eq!(scratch.requests, [3]);
+    assert_eq!(scratch.released, [b"abc"]);
+    reject(
+        &TWO.replace("pattern, scratch", "pattern, saved"),
+        "identity mismatch",
+    );
+    reject(
+        &TWO.replace("move line, scratch", "move line, saved"),
+        "identity mismatch",
+    );
+    reject(&TWO.replace("Alloc<S>", "Alloc<P>"), "requires Alloc<S>");
+    reject(&TWO.replace("Free<S>", "Free<P>"), "requires Free<S>");
+    reject(&TWO.replace("Alloc<X>", "Alloc"), "put requires Alloc");
+    reject(&TWO.replace("Free<X>", "Free"), "put requires Free");
+    compile(&TWO.replace("Alloc<S>, Free<S>", "Alloc, Free")).unwrap();
+}
+
+#[test]
+fn growth_requires_an_explicit_allocator_both_effects_and_an_error_path() {
+    reject(
+        &TWO.replace("b, part, a)", "b, part)"),
+        "expects a buffer, bytes and an allocator",
+    );
+    reject(
+        &TWO.replace("Alloc<X>, ", ""),
+        "appendGrowing requires Alloc<X>",
+    );
+    reject(
+        &TWO.replace(", Free<X>", ""),
+        "appendGrowing requires Free<X>",
+    );
+    reject(
+        &TWO.replace("Bool, OutOfMemory", "Bool, WriteError"),
+        "cannot propagate OutOfMemory",
+    );
+}
+
+#[test]
+fn a_newline_beyond_the_old_megabyte_limit_preserves_every_byte() {
+    let program = compile(STREAM).unwrap();
+    let mut input = vec![b'x'; 1024 * 1024];
+    input.extend_from_slice(b"ark\n");
+    let mut output = Vec::new();
+    assert_eq!(
+        program.stream(b"ark", &mut input.as_slice(), &mut output),
+        Some(Ok(true))
+    );
+    assert!(output == input);
+}
+
+#[test]
+fn handler_effects_follow_the_captured_allocator_even_if_no_call_grows() {
+    let source = "
+        effect Save { fn write(part: Bytes) -> Result<Unit, OutOfMemory>; }
+        handler Growing<A>(dest: &mut Buffer<A>, alloc: &mut Allocator<A>) implements Save {
+            fn write(part: Bytes) -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A> {
+                appendGrowing(dest, part, alloc)
+            }
+        }
+        fn main<P,S>(pattern: Bytes, other: &mut Allocator<P>, saved: &mut Allocator<S>)
+            -> Result<Bool, OutOfMemory> needs Alloc<S>, Free<S> {
+            let mut buf: Buffer<S> = Buffer.empty();
+            defer Buffer.free(move buf, saved);
+            (handle Save.write(pattern) with Growing(&mut buf, &mut saved))?;
+            Ok(buf.len() == pattern.len())
+        }";
+    let p = compile(source).unwrap();
+    let mut saved = Counting::default();
+    assert_eq!(
+        p.stream_with_allocators(
+            b"abc",
+            &mut io::empty(),
+            &mut Vec::new(),
+            &mut [&mut System, &mut saved]
+        ),
+        Some(Ok(true))
+    );
+    assert_eq!(saved.released, [b"abc"]);
+    reject(
+        &source.replace("Alloc<S>", "Alloc<P>"),
+        "Growing.write requires Alloc<S>",
+    );
+    reject(
+        &source.replace("&mut saved))", "&mut other))"),
+        "identity mismatch",
+    );
+    reject(
+        &source.replace("defer Buffer.free", "Buffer.free"),
+        "released buffer",
+    );
+}
+
+#[test]
+fn deferred_releases_run_in_reverse_order_at_their_lexical_exit() {
+    let source = "
+        fn main<A>(pattern: Bytes, a: &mut Allocator<A>) -> Result<Bool, OutOfMemory>
+            needs Alloc<A>, Free<A> {
+            let mut first: Buffer<A> = Buffer.empty();
+            defer Buffer.free(move first, a);
+            appendGrowing(&mut first, pattern, a)?;
+            let mut i = 0;
+            while i < 2 {
+                let mut scratch: Buffer<A> = Buffer.empty();
+                defer Buffer.free(move scratch, a);
+                let bytes = [42u8; 1];
+                appendGrowing(&mut scratch, &bytes[0..1], a)?;
+                i += 1;
+            }
+            let mut last: Buffer<A> = Buffer.empty();
+            defer Buffer.free(move last, a);
+            let tail = [90u8; 1];
+            appendGrowing(&mut last, &tail[0..1], a)?;
+            return Ok(true);
+        }";
+    let p = compile(source).unwrap();
+    let mut allocator = Counting::default();
+    assert_eq!(
+        p.stream_with_allocators(
+            b"abc",
+            &mut io::empty(),
+            &mut Vec::new(),
+            &mut [&mut allocator]
+        ),
+        Some(Ok(true))
+    );
+    assert_eq!(
+        allocator.released,
+        [b"*".to_vec(), b"*".to_vec(), b"Z".to_vec(), b"abc".to_vec()]
+    );
+}
