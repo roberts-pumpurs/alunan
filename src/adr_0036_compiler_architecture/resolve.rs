@@ -1,12 +1,12 @@
 use crate::{
     data::{Signature, Span, Ty},
     diagnostic::{Error, Result},
-    effects::Effect,
-    syntax::{Function, Stmt, TypeName},
+    effects::{Definitions, Effect, Handler, Service},
+    syntax::{Declaration, Function, Header, Stmt, TypeName},
 };
 
-pub(super) fn binding(name: &str, span: &Span) -> Result<()> {
-    if matches!(name, "Ok" | "Output") {
+pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()> {
+    if matches!(name, "Ok" | "Err" | "WriteError") || defs.effect(name).is_some() {
         return Err(Error::new(span.clone(), format!("reserved name `{name}`")));
     }
     Ok(())
@@ -33,48 +33,198 @@ fn ty(t: &TypeName) -> Result<Ty> {
     }
 }
 
-pub fn signatures(functions: Vec<Function>) -> Result<(Vec<Signature>, Vec<Vec<Stmt>>)> {
-    let mut signatures: Vec<Signature> = Vec::new();
-    let mut bodies = Vec::new();
-    for f in functions {
-        binding(&f.name, &f.span)?;
-        if let Some(previous) = signatures.iter().find(|s| s.name == f.name) {
-            return Err(Error::new(f.span, "duplicate function")
-                .related(previous.span.clone(), "first declaration"));
+fn signature(defs: &Definitions, header: Header) -> Result<Signature> {
+    let Header {
+        name,
+        span,
+        params: raw_params,
+        needs: raw_needs,
+        result,
+    } = header;
+    let mut params = Vec::new();
+    for (param, t) in raw_params {
+        binding(defs, &param, &span)?;
+        if params.iter().any(|(n, _)| *n == param) {
+            return Err(Error::new(span, "duplicate parameter"));
         }
-        let mut params = Vec::new();
-        for (name, t) in f.params {
-            binding(&name, &f.span)?;
-            if params.iter().any(|(n, _)| *n == name) {
-                return Err(Error::new(f.span, "duplicate parameter"));
-            }
-            params.push((name, ty(&t)?));
-        }
-        let mut needs = Vec::new();
-        for t in f.needs {
-            let effect = match (t.name.as_str(), t.args.as_slice()) {
-                ("Output", []) => Effect::Output,
-                ("Alloc", []) => Effect::Alloc,
-                _ => {
-                    return Err(Error::new(
-                        t.span,
-                        format!("unsupported effect `{}`", t.name),
-                    ));
-                }
-            };
-            if needs.contains(&effect) {
-                return Err(Error::new(t.span, "duplicate effect"));
-            }
-            needs.push(effect);
-        }
-        signatures.push(Signature {
-            name: f.name,
-            params,
-            result: ty(&f.result)?,
-            needs,
-            span: f.span,
-        });
-        bodies.push(f.body);
+        params.push((param, ty(&t)?));
     }
-    Ok((signatures, bodies))
+    let mut needs = Vec::new();
+    for t in raw_needs {
+        let Some(effect) = defs.effect(&t.name).filter(|_| t.args.is_empty()) else {
+            return Err(Error::new(
+                t.span,
+                format!("unsupported effect `{}`", t.name),
+            ));
+        };
+        if needs.contains(&effect) {
+            return Err(Error::new(t.span, "duplicate effect"));
+        }
+        needs.push(effect);
+    }
+    Ok(Signature {
+        name,
+        params,
+        result: ty(&result)?,
+        needs,
+        span,
+    })
+}
+
+#[derive(Default)]
+pub struct Resolved {
+    pub defs: Definitions,
+    pub signatures: Vec<Signature>,
+    pub trees: Vec<Vec<Stmt>>,
+}
+
+impl Resolved {
+    fn add(&mut self, sig: Signature, body: Vec<Stmt>) -> usize {
+        let index = self.signatures.len();
+        self.signatures.push(sig);
+        self.trees.push(body);
+        index
+    }
+
+    fn handler(
+        &mut self,
+        name: String,
+        effect: String,
+        methods: Vec<Function>,
+        span: Span,
+    ) -> Result<()> {
+        let Some(Effect::User(id)) = self.defs.effect(&effect) else {
+            return Err(Error::new(
+                span,
+                format!("expected a user-defined effect, found `{effect}`"),
+            ));
+        };
+        let mut slots = vec![None; self.defs.services[id].operations.len()];
+        for method in methods {
+            let mut sig = signature(&self.defs, method.header)?;
+            let ops = &self.defs.services[id].operations;
+            let Some(slot) = ops.iter().position(|op| op.name == sig.name) else {
+                return Err(Error::new(
+                    sig.span,
+                    format!("{effect} has no operation `{}`", sig.name),
+                ));
+            };
+            if slots[slot].is_some() {
+                return Err(Error::new(
+                    sig.span,
+                    format!("duplicate handler method `{}`", sig.name),
+                ));
+            }
+            let op = &ops[slot];
+            if sig.result != op.result
+                || !sig
+                    .params
+                    .iter()
+                    .map(|p| p.1)
+                    .eq(op.params.iter().map(|p| p.1))
+            {
+                return Err(Error::new(
+                    sig.span,
+                    format!("{} does not match {effect}.{}", name, op.name),
+                )
+                .related(op.span.clone(), "operation declared here"));
+            }
+            sig.name = format!("{name}.{}", sig.name);
+            slots[slot] = Some(self.add(sig, method.body));
+        }
+        let methods = slots
+            .into_iter()
+            .enumerate()
+            .map(|(i, method)| {
+                method.ok_or_else(|| {
+                    let op = &self.defs.services[id].operations[i];
+                    Error::new(
+                        span.clone(),
+                        format!("{name} is missing {effect}.{}", op.name),
+                    )
+                    .related(op.span.clone(), "required operation")
+                })
+            })
+            .collect::<Result<_>>()?;
+        self.defs.handlers.push(Handler {
+            name,
+            effect: Effect::User(id),
+            methods,
+        });
+        Ok(())
+    }
+}
+
+pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
+    let mut out = Resolved::default();
+    let mut names = std::collections::HashMap::new();
+    let mut services = Vec::new();
+    let mut functions = Vec::new();
+    let mut handlers = Vec::new();
+    // Name lookup must not depend on the order of declarations in the file.
+    for declaration in declarations {
+        let (name, span) = match &declaration {
+            Declaration::Function(f) => (&f.header.name, &f.header.span),
+            Declaration::Effect { name, span, .. } | Declaration::Handler { name, span, .. } => {
+                (name, span)
+            }
+        };
+        if let Some(first) = names.insert(name.clone(), span.clone()) {
+            return Err(
+                Error::new(span.clone(), format!("duplicate declaration `{name}`"))
+                    .related(first, "first declaration"),
+            );
+        }
+        binding(&out.defs, name, span)?;
+        match declaration {
+            Declaration::Function(f) => functions.push(f),
+            Declaration::Handler {
+                name,
+                effect,
+                methods,
+                span,
+            } => handlers.push((name, effect, methods, span)),
+            Declaration::Effect {
+                name,
+                operations,
+                span,
+            } => {
+                out.defs.services.push(Service {
+                    name,
+                    operations: Vec::new(),
+                });
+                services.push((span, operations));
+            }
+        }
+    }
+    for (id, (span, operations)) in services.into_iter().enumerate() {
+        if operations.is_empty() {
+            return Err(Error::new(span, "an effect needs at least one operation"));
+        }
+        let mut ops: Vec<Signature> = Vec::new();
+        for header in operations {
+            if !header.needs.is_empty() {
+                return Err(Error::new(
+                    header.span,
+                    "declare handler requirements on the implementation",
+                ));
+            }
+            if ops.iter().any(|op| op.name == header.name) {
+                return Err(Error::new(
+                    header.span,
+                    format!("duplicate operation `{}`", header.name),
+                ));
+            }
+            ops.push(signature(&out.defs, header)?);
+        }
+        out.defs.services[id].operations = ops;
+    }
+    for f in functions {
+        let sig = signature(&out.defs, f.header)?;
+        out.add(sig, f.body);
+    }
+    for (name, effect, methods, span) in handlers {
+        out.handler(name, effect, methods, span)?;
+    }
+    Ok(out)
 }

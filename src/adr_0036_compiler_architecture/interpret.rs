@@ -1,5 +1,8 @@
 use super::Program;
-use crate::{data::*, effects::Output};
+use crate::{
+    data::*,
+    effects::{Call, Effect, HostOutput, Installation, Provider},
+};
 use la_arena::ArenaMap;
 use std::io;
 
@@ -32,6 +35,33 @@ impl<'a> Value<'a> {
     }
 }
 
+// Each slot was bound during lowering. Forwarded slots follow the caller's
+// frame back to the installation. A method runs in that enclosing scope.
+struct Scope<'a> {
+    parent: Option<&'a Scope<'a>>,
+    providers: &'a [Provider],
+    installations: &'a [Installation],
+}
+
+impl Scope<'_> {
+    fn method(&self, mut provider: Provider, operation: usize) -> (&Self, &Call) {
+        let mut scope = self;
+        loop {
+            match provider {
+                Provider::Local(index) => {
+                    return (scope, &scope.installations[index].methods[operation]);
+                }
+                Provider::Parameter(index) => {
+                    provider = scope.providers[index];
+                    scope = scope
+                        .parent
+                        .expect("a closed entry has no handler parameters");
+                }
+            }
+        }
+    }
+}
+
 pub struct Reporter<'p> {
     program: &'p Program,
     entry: usize,
@@ -42,11 +72,16 @@ impl Reporter<'_> {
         &self,
         line: &[u8],
         pattern: &[u8],
-        output: &mut dyn Output,
+        output: &mut dyn HostOutput,
     ) -> Result<bool, io::ErrorKind> {
         self.program
             .execute(
                 self.entry,
+                Scope {
+                    parent: None,
+                    providers: &[],
+                    installations: &self.program.bodies[self.entry].installations,
+                },
                 &[Value::Bytes(line), Value::Bytes(pattern)],
                 output,
             )
@@ -60,17 +95,22 @@ impl Program {
         let entry = self
             .signatures
             .iter()
-            .position(|f| {
-                f.name == "report"
-                    && f.params
-                        .iter()
-                        .map(|(_, ty)| *ty)
-                        .eq([Ty::Bytes, Ty::Bytes])
-                    && f.result == Ty::ReportResult
-            })
-            .ok_or(
-                "run requires fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError>",
-            )?;
+            .position(|f| f.name == "main")
+            .or_else(|| self.signatures.iter().position(|f| f.name == "report"))
+            .ok_or("run requires a main or report function")?;
+        let sig = &self.signatures[entry];
+        if !sig
+            .params
+            .iter()
+            .map(|(_, ty)| *ty)
+            .eq([Ty::Bytes, Ty::Bytes])
+            || sig.result != Ty::ReportResult
+        {
+            return Err("run requires (Bytes, Bytes) -> Result<Bool, WriteError>");
+        }
+        if sig.needs.iter().any(|e| matches!(e, Effect::User(_))) {
+            return Err("run requires a handler for each user-defined effect at the entry point");
+        }
         Ok(Reporter {
             program: self,
             entry,
@@ -80,8 +120,9 @@ impl Program {
     fn execute<'a>(
         &self,
         index: usize,
+        scope: Scope<'_>,
         params: &[Value<'a>],
-        output: &mut dyn Output,
+        output: &mut dyn HostOutput,
     ) -> Value<'a> {
         let body = &self.bodies[index];
         let mut frame = ArenaMap::with_capacity(body.locals.len());
@@ -114,10 +155,20 @@ impl Program {
                             Binary::Ne => (x != y) as usize,
                         })
                     }
-                    Op::Call(callee, args) => {
+                    Op::Call(target, args) => {
+                        let (parent, call) = match target {
+                            Target::Function(call) => (&scope, call),
+                            Target::Operation { provider, slot } => scope.method(*provider, *slot),
+                        };
+                        let child = Scope {
+                            parent: Some(parent),
+                            providers: &call.providers,
+                            installations: &self.bodies[call.function].installations,
+                        };
                         let inputs = args.iter().copied().map(get).collect::<Vec<_>>();
-                        self.execute(*callee, &inputs, output)
+                        self.execute(call.function, child, &inputs, output)
                     }
+                    Op::BrokenPipe => Value::Result(Err(io::ErrorKind::BrokenPipe)),
                     Op::Ok(value) => Value::Result(Ok(get(*value).scalar())),
                     Op::Write(line) => Value::Result(
                         output

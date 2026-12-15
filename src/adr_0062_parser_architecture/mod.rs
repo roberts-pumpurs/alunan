@@ -13,13 +13,32 @@ lalrpop_mod!(
     "/adr_0062_parser_architecture/grammar.rs"
 );
 
+pub enum Declaration {
+    Function(Function),
+    Effect {
+        name: String,
+        operations: Vec<Header>,
+        span: Span,
+    },
+    Handler {
+        name: String,
+        effect: String,
+        methods: Vec<Function>,
+        span: Span,
+    },
+}
+
 pub struct Function {
+    pub header: Header,
+    pub body: Vec<Stmt>,
+}
+
+pub struct Header {
     pub name: String,
     pub params: Vec<(String, TypeName)>,
     pub result: TypeName,
     pub needs: Vec<TypeName>,
     pub span: Span,
-    pub body: Vec<Stmt>,
 }
 
 pub struct TypeName {
@@ -39,6 +58,8 @@ pub enum Kind {
     Not(Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     And(Box<Expr>, Box<Expr>),
+    Handle(Box<Expr>, String, Span),
+    Member(Box<Expr>, String),
     Method(Box<Expr>, String, Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
     Call(String, Vec<Expr>),
@@ -103,42 +124,57 @@ fn diagnostic(issue: Issue<'_>, tokens: &[Spanned<'_>]) -> Error {
     Error::new(span, message)
 }
 
-fn recover(source: &str) -> (Vec<Function>, Vec<Error>) {
+fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
     let mut errors = Vec::new();
     let tokens = lex(source, &mut errors);
-    let parser = grammar::FunctionParser::new();
-    let mut functions = Vec::new();
-    // A missing closing brace must not swallow the next declaration.
+    let parser = grammar::DeclarationParser::new();
+    let mut declarations = Vec::new();
+    // A declaration boundary lets us continue even after a missing brace.
+    // Functions inside an effect or handler belong to that declaration.
     let mut remaining = tokens.as_slice();
     while !remaining.is_empty() {
-        let end = remaining[1..]
-            .iter()
-            .position(|(_, t, _)| *t == Token::Fixed("fn"))
-            .map_or(remaining.len(), |i| i + 1);
+        let group = matches!(remaining[0].1, Token::Fixed("effect" | "handler"));
+        let mut depth = 0usize;
+        let mut end = remaining.len();
+        for (i, &(_, token, _)) in remaining.iter().enumerate().skip(1) {
+            match token {
+                Token::Fixed("effect" | "handler") => {
+                    end = i;
+                    break;
+                }
+                Token::Fixed("fn") if !group || depth == 0 => {
+                    end = i;
+                    break;
+                }
+                Token::Fixed("{") => depth += 1,
+                Token::Fixed("}") => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
         let (chunk, rest) = remaining.split_at(end);
         let mut issues = Vec::new();
         match parser.parse(&mut issues, chunk.iter().copied().map(Ok)) {
-            Ok(function) => functions.push(function),
+            Ok(declaration) => declarations.push(declaration),
             Err(issue) => issues.push(issue),
         }
         errors.extend(issues.into_iter().map(|issue| diagnostic(issue, chunk)));
         remaining = rest;
     }
-    if functions.is_empty() && errors.is_empty() {
+    if declarations.is_empty() && errors.is_empty() {
         errors.push(Error::new(
             source.len()..source.len(),
-            "expected a function",
+            "expected a declaration",
         ));
     }
-    (functions, errors)
+    (declarations, errors)
 }
 
-pub fn parse(source: &str) -> Result<Vec<Function>> {
-    let (functions, errors) = recover(source);
+pub fn parse(source: &str) -> Result<Vec<Declaration>> {
+    let (declarations, errors) = recover(source);
     if let Some(error) = Error::combine(errors) {
         return Err(error);
     }
-    Ok(functions)
+    Ok(declarations)
 }
 
 #[cfg(test)]

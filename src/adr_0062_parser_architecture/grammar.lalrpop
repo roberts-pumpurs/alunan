@@ -1,13 +1,21 @@
-use super::{binary, Expr, Function, Issue, Kind, Statement, Stmt, Token, TypeName};
+use super::{binary, Declaration, Expr, Function, Header, Issue, Kind, Statement, Stmt, Token, TypeName};
 use crate::data::{Binary, Ty};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
 
-pub Function: Function = {
+pub Declaration: Declaration = {
+    <f:Function> => Declaration::Function(f),
+    <l:@L> "effect" <name:Name> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
+        Declaration::Effect { name, operations, span: l..r },
+    <l:@L> "handler" <name:Name> "implements" <effect:Name> <r:@R> "{" <methods:Function*> "}" =>
+        Declaration::Handler { name, effect, methods, span: l..r },
+};
+Function: Function = <header:Header> <body:Block> => Function { header, body };
+Header: Header = {
     <start:@L> "fn" <name:Name> "(" <params:List<Param>?> ")" "->"
-    <result:Type> <needs:("needs" <List<Type>>)?> <end:@R> <body:Block> =>
-        Function { name, params: params.unwrap_or_default(), result,
-            needs: needs.unwrap_or_default(), span: start..end, body },
+    <result:Type> <needs:("needs" <List<Type>>)?> <end:@R> =>
+        Header { name, params: params.unwrap_or_default(), result,
+            needs: needs.unwrap_or_default(), span: start..end },
 };
 Param: (String, TypeName) = <Name> ":" <Type>;
 Type: TypeName = <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <r:@R> =>
@@ -65,9 +73,11 @@ Unary: Expr = {
 };
 Postfix: Expr = <l:@L> <kind:PostfixKind> <r:@R> => Expr { kind, span: l..r };
 PostfixKind: Kind = {
+    "handle" <e:Expr> "with" <l:@L> <handler:Name> <r:@R> => Kind::Handle(Box::new(e), handler, l..r),
     <e:Postfix> <l:@L> "?" <r:@R> => Kind::Try(Box::new(e), l..r),
     <e:Postfix> "[" <i:Expr> "]" => Kind::Index(Box::new(e), Box::new(i)),
     <e:Postfix> "." <name:Name> <args:Arguments> => Kind::Method(Box::new(e), name, args),
+    <e:Postfix> "." <name:Name> => Kind::Member(Box::new(e), name),
     <name:Name> <args:Arguments> => Kind::Call(name, args),
     <name:Name> => Kind::Name(name),
     "(" <e:Expr> ")" => e.kind,
@@ -85,6 +95,11 @@ extern {
         "identifier" => Token::Name(<&'input str>),
         "number" => Token::Number(<usize>),
         "fn" => Token::Fixed("fn"),
+        "effect" => Token::Fixed("effect"),
+        "handler" => Token::Fixed("handler"),
+        "implements" => Token::Fixed("implements"),
+        "handle" => Token::Fixed("handle"),
+        "with" => Token::Fixed("with"),
         "needs" => Token::Fixed("needs"),
         "let" => Token::Fixed("let"),
         "mut" => Token::Fixed("mut"),

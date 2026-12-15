@@ -1,4 +1,4 @@
-use crate::effects::Effect;
+use crate::effects::{Call, Effect, Installation, Provider};
 use la_arena::{Arena, Idx};
 use std::ops::Range;
 
@@ -53,6 +53,11 @@ pub type LocalId = Idx<Local>;
 pub struct Local(pub Ty);
 pub type BlockId = Idx<Block>;
 
+pub enum Target {
+    Function(Call),
+    Operation { provider: Provider, slot: usize },
+}
+
 pub enum Op {
     Constant(usize),
     Copy(LocalId),
@@ -60,7 +65,8 @@ pub enum Op {
     Index(LocalId, LocalId),
     Not(LocalId),
     Binary(Binary, LocalId, LocalId),
-    Call(usize, Vec<LocalId>),
+    Call(Target, Vec<LocalId>),
+    BrokenPipe,
     Write(LocalId),
     Ok(LocalId),
 }
@@ -94,6 +100,7 @@ pub struct Block {
 }
 
 pub struct Body {
+    pub installations: Vec<Installation>,
     pub entry: BlockId,
     pub locals: Arena<Local>,
     pub blocks: Arena<Block>,

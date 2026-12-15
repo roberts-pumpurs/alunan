@@ -1,0 +1,81 @@
+use crate::data::{Signature, Span};
+use std::io::{self, Write};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    Alloc,
+    Stdout,
+    User(usize),
+}
+
+pub struct Service {
+    pub name: String,
+    pub operations: Vec<Signature>,
+}
+
+pub struct Handler {
+    pub name: String,
+    pub effect: Effect,
+    // Function indices in the order of the effect's operations.
+    pub methods: Vec<usize>,
+}
+
+#[derive(Default)]
+pub struct Definitions {
+    pub services: Vec<Service>,
+    pub handlers: Vec<Handler>,
+}
+
+impl Definitions {
+    pub fn effect(&self, name: &str) -> Option<Effect> {
+        match name {
+            "Stdout" => Some(Effect::Stdout),
+            "Alloc" => Some(Effect::Alloc),
+            _ => self
+                .services
+                .iter()
+                .position(|s| s.name == name)
+                .map(Effect::User),
+        }
+    }
+
+    pub fn name(&self, effect: Effect) -> &str {
+        match effect {
+            Effect::Alloc => "Alloc",
+            Effect::Stdout => "Stdout",
+            Effect::User(index) => &self.services[index].name,
+        }
+    }
+}
+
+// A call passes only the user-defined services in the callee's needs clause.
+// Host permissions such as Alloc require no handler slot.
+#[derive(Clone, Copy)]
+pub enum Provider {
+    Parameter(usize),
+    Local(usize),
+}
+
+pub struct Call {
+    pub function: usize,
+    pub providers: Vec<Provider>,
+}
+
+pub struct Installation {
+    pub methods: Vec<Call>,
+    pub span: Span,
+}
+
+pub trait HostOutput {
+    fn line(&mut self, bytes: &[u8]) -> io::Result<()>;
+}
+
+impl<W: Write> HostOutput for W {
+    fn line(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.write_all(bytes)?;
+        self.write_all(b"\n")
+    }
+}
+
+#[cfg(test)]
+mod tests;

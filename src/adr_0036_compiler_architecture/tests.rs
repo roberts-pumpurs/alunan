@@ -1,5 +1,5 @@
 use super::compile;
-use crate::effects::Output;
+use crate::effects::HostOutput;
 use std::io;
 
 const LINE: &str = include_str!("../../examples/line.alu");
@@ -14,7 +14,9 @@ fn rejects(source: &str, message: &str, site: &str) {
 
 #[test]
 fn report_runs_the_pilot_matcher_on_raw_bytes() {
-    assert!(include_str!("../../examples/grep.alu").ends_with(LINE));
+    let grep = include_str!("../../examples/grep.alu");
+    assert!(grep.ends_with(&LINE[LINE.find("fn report(").unwrap()..]));
+    assert!(grep.contains(&LINE[..LINE.find("\n\n").unwrap()]));
     let program = compile(LINE).unwrap();
     let reporter = program.reporter().unwrap();
     for (line, needle, expected) in [
@@ -46,14 +48,14 @@ fn require_effect_at_the_request_and_at_the_call() {
         "requires Output",
         "Output.line(line)",
     );
-    let helper = "fn print(b: Bytes) -> Unit needs Output { discard Output.line(b); }";
+    let helper = "effect Output { fn line(bytes: Bytes) -> Result<Unit, WriteError>; } fn print(b: Bytes) -> Unit needs Output { discard Output.line(b); }";
     rejects(
         &format!("fn hidden(b: Bytes) -> Unit {{ print(b) }} {helper}"),
         "print requires Output",
         "print(b)",
     );
     rejects(
-        "fn unused(b: Bytes) -> Unit { if false { discard Output.line(b); } }",
+        "effect Output { fn line(bytes: Bytes) -> Result<Unit, WriteError>; } fn unused(b: Bytes) -> Unit { if false { discard Output.line(b); } }",
         "requires Output",
         "Output.line(b)",
     );
@@ -78,21 +80,21 @@ fn check_signature_before_execution() {
     );
     rejects("fn f() -> Bool { true? }", "requires a Result", "?");
     rejects(
-        "fn f(x: Bytes) -> Unit needs Output { Output.line(x)? }",
+        "fn f(x: Bytes) -> Unit needs Stdout { Stdout.line(x)? }",
         "cannot propagate",
         "?",
     );
     rejects(
-        "fn f(x: Bytes) -> Bool needs Output { Output.line(x); false }",
+        "fn f(x: Bytes) -> Bool needs Stdout { Stdout.line(x); false }",
         "unused Result",
-        "Output.line(x)",
+        "Stdout.line(x)",
     );
     rejects("fn f() -> Bool { unknown }", "unknown variable", "unknown");
 }
 
 struct BrokenPipe(usize);
 
-impl Output for BrokenPipe {
+impl HostOutput for BrokenPipe {
     fn line(&mut self, _: &[u8]) -> io::Result<()> {
         self.0 += 1;
         Err(io::ErrorKind::BrokenPipe.into())
@@ -101,11 +103,11 @@ impl Output for BrokenPipe {
 
 #[test]
 fn propagation_skips_the_next_request_but_discard_does_not() {
-    for (first, count) in [("Output.line(a)?", 1), ("discard Output.line(a)", 2)] {
+    for (first, count) in [("Stdout.line(a)?", 1), ("discard Stdout.line(a)", 2)] {
         let source = format!(
-            "fn report(a: Bytes,b: Bytes) -> Result<Bool,WriteError> needs Output {{
+            "fn report(a: Bytes,b: Bytes) -> Result<Bool,WriteError> needs Stdout {{
             {first};
-            Output.line(b)?;
+            Stdout.line(b)?;
             Ok(true)
         }}"
         );
@@ -120,11 +122,11 @@ fn propagation_skips_the_next_request_but_discard_does_not() {
 #[test]
 fn short_circuit_skips_a_fallible_helper() {
     let p = compile(
-        "fn noisy(s: Bytes) -> Result<Bool, WriteError> needs Output {
-        Output.line(s)?;
+        "fn noisy(s: Bytes) -> Result<Bool, WriteError> needs Stdout {
+        Stdout.line(s)?;
         Ok(true)
     }
-    fn report(a: Bytes,b: Bytes) -> Result<Bool, WriteError> needs Output {
+    fn report(a: Bytes,b: Bytes) -> Result<Bool, WriteError> needs Stdout {
         Ok(false && noisy(a)?)
     }",
     )

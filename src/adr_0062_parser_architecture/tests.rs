@@ -1,4 +1,4 @@
-use super::{parse, recover};
+use super::{Declaration, parse, recover};
 use crate::compiler::compile;
 
 #[test]
@@ -15,7 +15,8 @@ fn a_semicolon_ends_a_statement_without_discarding_its_value() {
 #[test]
 fn line_breaks_do_not_terminate_statements() {
     compile(
-        "fn f(b: Bytes) -> Result<Bool, WriteError> needs Output {
+        "effect Output { fn line(bytes: Bytes) -> Result<Unit, WriteError>; }
+        fn f(b: Bytes) -> Result<Bool, WriteError> needs Output {
         Output.line(
             b
         )
@@ -43,7 +44,7 @@ fn recover_at_each_semicolon_then_read_the_next_function() {
     let source = "fn f() -> Bool { let a = ; let b = ; false } fn g() -> Bool { true }";
     let (functions, errors) = recover(source);
     assert_eq!(functions.len(), 2);
-    assert_eq!(functions[1].name, "g");
+    assert!(matches!(&functions[1], Declaration::Function(f) if f.header.name == "g"));
     assert_eq!(errors.len(), 2);
     for (err, (offset, _)) in errors.iter().zip(source.match_indices(';')) {
         assert_eq!(err.span, offset..offset + 1);
@@ -60,7 +61,7 @@ fn recover_after_an_unknown_character_or_missing_brace() {
     ] {
         let source = format!("{bad}\nfn g() -> Bool {{ true }}");
         let (functions, errors) = recover(&source);
-        assert_eq!(functions.last().unwrap().name, "g");
+        assert!(matches!(functions.last(), Some(Declaration::Function(f)) if f.header.name == "g"));
         assert_eq!(errors.len(), 1);
         assert!(errors[0].message.contains(expected));
         if bad.contains('☃') {

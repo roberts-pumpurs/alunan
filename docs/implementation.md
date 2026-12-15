@@ -6,8 +6,11 @@ and you have uv, prefix the Cargo command with `uv run --no-project --with cmake
 
 ## Check and run a line of grep
 
-- [x] Parse [the two functions](../examples/line.alu) directly from source.
-      A test checks that they still match the end of [the pilot](../examples/grep.alu).
+- [x] Parse the [runnable matcher](../examples/line.alu) directly from source.
+      A test compares `Output`, `report` and `matches` with [the pilot](../examples/grep.alu).
+- [x] Define `Output`, `Terminal` and `BrokenPipe` in Alunan. [Test handler
+      selection](../src/adr_0001_typed_effects/tests.rs) through helpers, nested
+      scopes and multiple operations. Check every method and its requirements.
 - [x] Generate the parser with LALRPOP. [Test semicolons, tail expressions
       and recovery](../src/adr_0062_parser_architecture/tests.rs). Reject
       the whole file if the lexer or parser recorded an error.
@@ -31,15 +34,17 @@ types and effects and builds a control-flow graph for each function.
 The arithmetic checker and [interpreter](../src/adr_0036_compiler_architecture/interpret.rs)
 read that same graph.
 
-`run` calls `report(Bytes, Bytes) -> Result<Bool, WriteError>` once per line.
+The pilot runner calls `main(Bytes, Bytes) -> Result<Bool, WriteError>`
+once per line. Without `main`, it can run `report` with the same signature.
+The entry point must supply all user-defined handlers.
 Rust reads the input, grows the line buffer and allocates interpreter frames.
 Those allocations lie outside Alunan's effect checks. Exit status is 0 for
 a match, 1 for no match and 2 for an error.
 
 ## Next milestones
 
-- [ ] Express the writer as an Alunan effect and supply a handler in source.
-      Check a callback with and without an `Output` requirement.
+- [ ] Check a callback with and without an `Output` requirement.
+- [ ] Support handler state and type parameters on effects.
 - [ ] Read into a fixed buffer through `Input`. Test a pattern split across reads.
 - [ ] Track borrows, moves and outstanding owners on the graph. Reject a
       buffer clear while a later write still needs its bytes.
@@ -68,13 +73,13 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | Decision | Rust module | Coverage |
 | --- | --- | --- |
 | [0000. First compiler](adr/0000-first-compiler.md) | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Rust host runs the line matcher. Streaming remains in Rust. |
-| [0001. Typed effects](adr/0001-typed-effects.md) | [`adr_0001_typed_effects`](../src/adr_0001_typed_effects.rs) | Built-in effects and a replaceable Rust writer. No source handlers yet. |
+| [0001. Typed effects](adr/0001-typed-effects.md) | [`adr_0001_typed_effects`](../src/adr_0001_typed_effects/mod.rs) | Source effects, stateless handlers and `handle … with`. Generic callbacks remain open. |
 | [0002. Definition identity](adr/0002-definition-identity.md) | `adr_0002_definition_identity` | Proposed |
 | [0003. Compile-time evaluation](adr/0003-compile-time-evaluation.md) | `adr_0003_compile_time_evaluation` | Proposed |
 | [0004. Allocation](adr/0004-allocation.md) | [`adr_0004_allocation`](../src/adr_0004_allocation.rs) | [Call checks](../src/adr_0007_explicit_effects.rs) tested with bare `Alloc`. |
 | [0005. Suspension](adr/0005-suspension.md) | `adr_0005_suspension` | Planned |
 | [0006. Traits and effects](adr/0006-traits-and-effects.md) | `adr_0006_traits_and_effects` | Planned |
-| [0007. Explicit effects](adr/0007-explicit-effects.md) | [`adr_0007_explicit_effects`](../src/adr_0007_explicit_effects.rs) | Checks `needs Output` and `needs Alloc` on direct calls. |
+| [0007. Explicit effects](adr/0007-explicit-effects.md) | [`adr_0007_explicit_effects`](../src/adr_0007_explicit_effects.rs) | Checks effect requirements on requests, calls and handler installations. |
 | [0008. Source readability](adr/0008-source-readability.md) | `adr_0008_source_readability` | Principle. Search the module names and source declarations. |
 | [0009. Recoverable errors](adr/0009-recoverable-errors.md) | [`adr_0009_recoverable_errors`](../src/adr_0009_recoverable_errors.rs) | Propagates `WriteError` with `?` for `Bool` and `Unit` results. |
 | [0010. Unused return values](adr/0010-discard.md) | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Requires explicit discard for unused non-unit expression statements. |

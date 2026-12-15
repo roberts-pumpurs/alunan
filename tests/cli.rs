@@ -55,7 +55,7 @@ fn rejection(case: &str, source: &str) -> String {
 fn check_and_run_reject_the_same_write_before_execution() {
     let diagnostic = rejection(
         "undeclared",
-        "// café\nfn report(a: Bytes,b: Bytes) -> Result<Bool,WriteError> { Output.line(a)?; Ok(true) }",
+        "// café\nfn report(a: Bytes,b: Bytes) -> Result<Bool,WriteError> { Output.line(a)?; Ok(true) }\neffect Output { fn line(bytes: Bytes) -> Result<Unit,WriteError>; }",
     );
     assert!(diagnostic.contains("Output.line requires Output"));
     assert!(diagnostic.contains("report does not declare Output"));
@@ -64,10 +64,10 @@ fn check_and_run_reject_the_same_write_before_execution() {
 
 #[test]
 fn both_commands_report_all_recovered_errors() {
-    let source = "fn report(a: Bytes, b: Bytes) -> Result<Bool, WriteError> needs Output {
+    let source = "fn report(a: Bytes, b: Bytes) -> Result<Bool, WriteError> needs Stdout {
         let n = ;
         let m = ;
-        Output.line(a)?;
+        Stdout.line(a)?;
         Ok(true)
     }
     fn helper() -> Bool { true ☃ }";

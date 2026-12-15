@@ -1,19 +1,38 @@
 use crate::{
     data::{Signature, Span},
     diagnostic::{Error, Result},
-    effects::Effect,
+    effects::{Definitions, Effect, Provider},
 };
 
-pub fn require(caller: &Signature, effects: &[Effect], site: Span, operation: &str) -> Result<()> {
-    for effect in effects {
-        if !caller.needs.contains(effect) {
+pub fn require(
+    definitions: &Definitions,
+    caller: &Signature,
+    active: &[(Effect, usize)],
+    effects: &[Effect],
+    site: &Span,
+    operation: &str,
+) -> Result<Vec<Provider>> {
+    let mut providers = Vec::new();
+    for &effect in effects {
+        if let Some(&(_, slot)) = active.iter().rev().find(|(e, _)| *e == effect) {
+            providers.push(Provider::Local(slot));
+        } else if !caller.needs.contains(&effect) {
+            let name = definitions.name(effect);
             return Err(
-                Error::new(site, format!("{operation} requires {effect:?}")).related(
+                Error::new(site.clone(), format!("{operation} requires {name}")).related(
                     caller.span.clone(),
-                    format!("{} does not declare {effect:?}", caller.name),
+                    format!("{} does not declare {name}", caller.name),
                 ),
             );
+        } else if let Effect::User(_) = effect {
+            let slot = caller
+                .needs
+                .iter()
+                .filter(|e| matches!(e, Effect::User(_)))
+                .position(|e| *e == effect)
+                .unwrap();
+            providers.push(Provider::Parameter(slot));
         }
     }
-    Ok(())
+    Ok(providers)
 }

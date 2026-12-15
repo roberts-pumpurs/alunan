@@ -1,5 +1,5 @@
 use crate::{
-    data::{Body, LocalId, Op, Span, Ty},
+    data::{Body, LocalId, Op, Span, Target, Ty},
     diagnostic::{Error, Result},
     syntax::{Kind, Statement, Stmt},
 };
@@ -28,18 +28,28 @@ pub fn check_calls(bodies: &[Body]) -> Result<()> {
             return Ok(());
         }
         active[i] = true;
-        for (_, block) in bodies[i].blocks.iter() {
-            for instruction in &block.instructions {
-                if let Op::Call(callee, _) = instruction.op {
-                    if active[callee] {
-                        return Err(Error::new(
-                            instruction.span.clone(),
-                            "recursive calls are unsupported",
-                        ));
-                    }
-                    visit(callee, bodies, active, done)?;
+        let body = &bodies[i];
+        let calls = body
+            .blocks
+            .values()
+            .flat_map(|b| &b.instructions)
+            .filter_map(|inst| {
+                if let Op::Call(Target::Function(call), _) = &inst.op {
+                    Some((call.function, &inst.span))
+                } else {
+                    None
                 }
+            });
+        // An installed handler can call back into the installer through a helper.
+        let methods = body
+            .installations
+            .iter()
+            .flat_map(|h| h.methods.iter().map(|method| (method.function, &h.span)));
+        for (callee, site) in calls.chain(methods) {
+            if active[callee] {
+                return Err(Error::new(site.clone(), "recursive calls are unsupported"));
             }
+            visit(callee, bodies, active, done)?;
         }
         active[i] = false;
         done[i] = true;

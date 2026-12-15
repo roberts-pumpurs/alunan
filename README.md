@@ -23,6 +23,19 @@ printf 'bark\nark ark\noak\n' | target/debug/alunan run examples/line.alu ark
 
 The command prints `bark` and `ark ark` on separate lines. Rust reads
 standard input. Alunan [searches each line and requests output](examples/line.alu).
+
+## Try a different handler
+
+`report` requires `Output`. The [matcher](examples/line.alu) defines two
+handlers for it. In `main`, change `with Terminal` to `with BrokenPipe`.
+Run the command above again. The first matching line now triggers a
+write error and exit status 2. A nonmatching line never requests output.
+
+`BrokenPipe` needs no host services, so you can also remove `needs Stdout`
+from `main`. Switch back to `Terminal` with that permission still absent
+and `alunan check` points to the handler that requires it.
+See the [effect rules](docs/adr/0001-typed-effects.md) for nested calls.
+
 The [full grep pilot](examples/grep.alu) still needs streaming input,
 ownership checks and explicit allocation.
 

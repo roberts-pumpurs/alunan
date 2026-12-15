@@ -13,50 +13,67 @@ that promise, even when the helper lives in a different file.
 Include the services a function may request in its type.
 [Declare effects explicitly](0007-explicit-effects.md) on public and
 private functions. Programmers can define their own effects and handlers.
-For example, grep can define `Output` in Alunan and choose a different
-handler for each test.
+The [runnable matcher](../../examples/line.alu) defines
+`Output` and chooses a handler in `main`.
 
-```text
-effect Output {
-    fn line(bytes: Bytes) -> Result<Unit, WriteError>
-}
+Can a call to `report` write to the terminal? Start with this search.
 
-fn matches(line: Bytes, pattern: Bytes) -> Bool {
-    contains(line, pattern)
-}
-
-fn report(line: Bytes, pattern: Bytes) -> Result<Unit, WriteError> needs Output {
-    if matches(line, pattern) {
-        Output.line(line)
-    } else {
-        Ok(())
-    }
-}
+```sh
+rg -n 'effect Output|implements Output|needs |handle |Output\.line|Stdout\.line' examples/line.alu
 ```
 
-`Bytes` stands for a shared reference to a byte slice. In this example, `contains`
-checks for a literal substring. The signature of `matches` promises that it
-needs no services. Calling `report` requires access to output even on inputs
-where it writes nothing. The type describes what can happen on any path.
+```alunan
+effect Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError>;
+}
 
-A handler supplies an implementation of a service for a block of code.
-For example, a test can force a write failure without touching the terminal.
+handler Terminal implements Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError> needs Stdout {
+        Stdout.line(bytes)
+    }
+}
 
-```text
 handler BrokenPipe implements Output {
     fn line(bytes: Bytes) -> Result<Unit, WriteError> {
         Err(WriteError.BrokenPipe)
     }
 }
 
-let result = handle report("bark", "ark") with BrokenPipe
-assert(result == Err(WriteError.BrokenPipe))
+fn main(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Stdout {
+    handle report(line, pattern) with Terminal
+}
 ```
 
-The handler satisfies the request for `Output`. The caller takes on any
-effects the handler itself requires. A terminal handler needs system I/O.
-The test handler above needs no services. The example uses the
-[error model](0009-recoverable-errors.md).
+The signature of `report` says `needs Output`. Follow `with Terminal`
+to its `line` method. The method requests the host's `Stdout` service.
+The caller must declare that requirement even if no input matches.
+Change `with Terminal` to `with BrokenPipe` and remove `needs Stdout`
+from `main`. A match now returns a [write error](0009-recoverable-errors.md)
+without calling the host. A miss returns `Ok(false)` in both versions.
+
+### What the compiler checks
+
+Each effect lists its operations. Each handler implements every operation
+once, with matching parameter types in order and the same result type.
+Parameter names and method order can differ. The implementation declares
+its own `needs`. Check the method body like any other function.
+
+`handle expression with H` supplies the nearest implementation of one
+effect throughout that expression, including calls made by helpers.
+The expression keeps its result type. The caller must supply the
+requirements of every method in `H` at the installation site. An outer
+handler can supply another user-defined effect. The method itself uses
+the handlers visible where `H` was installed, before that installation.
+This lets a method forward a request to an outer implementation.
+[Allocation](0004-allocation.md) and host writes stay visible.
+
+The [resolver](../../src/adr_0036_compiler_architecture/resolve.rs)
+assigns operation positions in declaration order. The
+[effect checker](../../src/adr_0007_explicit_effects.rs) binds a request
+to a local handler or a position in the caller's `needs` list.
+The [interpreter](../../src/adr_0036_compiler_architecture/interpret.rs)
+follows those positions through call frames. No runtime name lookup
+or process-wide handler registry is needed.
 
 ## First checks
 
@@ -71,9 +88,15 @@ The test handler above needs no services. The example uses the
 
 ## Prototype scope
 
-For the first experiment, use handlers that return one answer like an
-ordinary function. The `report` example assumes a writer that cannot
-[suspend](0005-suspension.md).
+The [first implementation](../../src/adr_0001_typed_effects/mod.rs)
+supports named, stateless handlers that return once. It accepts the
+matcher's existing types. `Stdout.line` is the host write operation.
+`Stdout` and `Alloc` are reserved. Neither can be implemented in source.
+The [tests](../../src/adr_0001_typed_effects/tests.rs) cover method
+signatures, forwarding, nested scopes and errors. The termination check
+conservatively treats installing a handler as a possible call to each
+of its methods.
+
 [Koka's function operations](https://koka-lang.github.io/koka/doc/book.html#sec-opfun)
 show how a compiler can implement such handlers with a direct call.
 
@@ -86,7 +109,7 @@ allowing suspension, decide who keeps the buffer alive and prevents reuse.
 
 ## What happens when the caller supplies a function?
 
-Alunan supports *effect polymorphism*. A function can be generic over the
+The design also calls for *effect polymorphism*. A function can be generic over the
 effects of its callback. Suppose `scan` reads lines into a caller-provided
 buffer and returns `LineTooLong` if a line will not fit. It calls a function
 for each matching line. We want to write the loop once and preserve each

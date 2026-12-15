@@ -54,7 +54,7 @@ fn value(op: &Op, state: &State, vars: &mut Vec<Int>) -> Int {
             }
         }
         // Independent unknowns overapproximate bytes and call results.
-        Op::Index(..) | Op::Call(..) | Op::Write(_) => {
+        Op::Index(..) | Op::Call(..) | Op::BrokenPipe | Op::Write(_) => {
             let var = Int::fresh_const("unknown");
             vars.push(var.clone());
             var
@@ -134,7 +134,10 @@ pub fn check(body: &Body) -> Result<()> {
                 );
                 checks.push((violation, target, inst.span.clone(), message));
             }
-            if matches!(inst.op, Op::Call(..) | Op::Index(..) | Op::Write(_)) {
+            if matches!(
+                inst.op,
+                Op::Call(..) | Op::Index(..) | Op::Write(_) | Op::BrokenPipe
+            ) {
                 path = Bool::and(&[path, fits(&result, &max)]);
             }
             state.insert(inst.dest, result);

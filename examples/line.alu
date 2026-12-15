@@ -1,3 +1,23 @@
+effect Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError>;
+}
+
+handler Terminal implements Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError> needs Stdout {
+        Stdout.line(bytes)
+    }
+}
+
+handler BrokenPipe implements Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError> {
+        Err(WriteError.BrokenPipe)
+    }
+}
+
+fn main(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Stdout {
+    handle report(line, pattern) with Terminal
+}
+
 fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Output {
     if !matches(line, pattern) {
         return Ok(false);

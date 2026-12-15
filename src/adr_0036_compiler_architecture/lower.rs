@@ -3,13 +3,15 @@ use crate::{
     data::*,
     diagnostic::{Error, Result},
     discard,
-    effects::Effect,
+    effects::{Call, Definitions, Effect, Installation, Provider},
     explicit, recover,
 };
 use la_arena::Arena;
 use std::collections::HashMap;
 
 struct Builder<'a> {
+    defs: &'a Definitions,
+    active: Vec<(Effect, usize)>,
     signatures: &'a [Signature],
     function: &'a Signature,
     names: HashMap<String, (LocalId, bool)>,
@@ -17,7 +19,12 @@ struct Builder<'a> {
     current: BlockId,
 }
 
-pub fn lower(signatures: &[Signature], index: usize, tree: &[Stmt]) -> Result<Body> {
+pub fn lower(
+    defs: &Definitions,
+    signatures: &[Signature],
+    index: usize,
+    tree: &[Stmt],
+) -> Result<Body> {
     let function = &signatures[index];
     let mut blocks = Arena::new();
     let entry = blocks.alloc(Block {
@@ -26,10 +33,13 @@ pub fn lower(signatures: &[Signature], index: usize, tree: &[Stmt]) -> Result<Bo
         span: function.span.clone(),
     });
     let mut b = Builder {
+        defs,
+        active: Vec::new(),
         signatures,
         function,
         names: HashMap::new(),
         body: Body {
+            installations: Vec::new(),
             entry,
             locals: Arena::new(),
             blocks,
@@ -90,7 +100,7 @@ impl Builder<'_> {
             .ok_or_else(|| Error::new(span.clone(), format!("unknown variable `{name}`")))
     }
     fn expect(&mut self, expr: &Expr, ty: Ty) -> Result<LocalId> {
-        let id = self.expr(expr)?;
+        let id = self.expr_with_type(expr, Some(ty))?;
         let actual = self.ty(id);
         if ty != actual {
             return Err(Error::new(
@@ -109,7 +119,7 @@ impl Builder<'_> {
             }
             match &s.kind {
                 Statement::Let(name, mutable, value) => {
-                    super::resolve::binding(name, &s.span)?;
+                    super::resolve::binding(self.defs, name, &s.span)?;
                     if self.names.contains_key(name) {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
@@ -167,7 +177,7 @@ impl Builder<'_> {
                     discard::check_statement(self.ty(id), false, expr.span.clone())?;
                 }
                 Statement::Return(expr) | Statement::Tail(expr) => {
-                    let id = self.expr(expr)?;
+                    let id = self.expr_with_type(expr, Some(self.function.result))?;
                     let actual = self.ty(id);
                     if actual != self.function.result {
                         return Err(Error::new(
@@ -192,20 +202,56 @@ impl Builder<'_> {
     }
 
     fn expr(&mut self, expr: &Expr) -> Result<LocalId> {
+        self.expr_with_type(expr, None)
+    }
+
+    fn expr_with_type(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
         let span = &expr.span;
         let (ty, op) = match &expr.kind {
             Kind::Constant(value, ty) => (*ty, Op::Constant(*value)),
             Kind::Name(name) => return Ok(self.lookup(name, span)?.0),
+            Kind::Handle(inner, handler, site) => {
+                let Some(h) = self.defs.handlers.iter().find(|h| h.name == *handler) else {
+                    return Err(Error::new(
+                        site.clone(),
+                        format!("unknown handler `{handler}`"),
+                    ));
+                };
+                // Methods use the enclosing providers, before this installation.
+                let methods = h
+                    .methods
+                    .iter()
+                    .map(|&function| {
+                        let method = &self.signatures[function];
+                        let providers = self.require(&method.needs, site, &method.name)?;
+                        Ok(Call {
+                            function,
+                            providers,
+                        })
+                    })
+                    .collect::<Result<_>>()?;
+                let slot = self.body.installations.len();
+                self.body.installations.push(Installation {
+                    methods,
+                    span: site.clone(),
+                });
+                self.active.push((h.effect, slot));
+                let result = self.expr_with_type(inner, expected);
+                self.active.pop();
+                return result;
+            }
             Kind::Method(receiver, name, args) => {
-                if name == "len" && args.is_empty() {
-                    (Ty::Usize, Op::Len(self.expect(receiver, Ty::Bytes)?))
-                } else if name == "line" && matches!(&receiver.kind, Kind::Name(n) if n == "Output")
+                if let Kind::Name(service) = &receiver.kind
+                    && let Some(effect) = self.defs.effect(service)
                 {
-                    self.call("Output.line", args, span)?
+                    self.request(effect, name, args, span)?
+                } else if name == "len" && args.is_empty() {
+                    (Ty::Usize, Op::Len(self.expect(receiver, Ty::Bytes)?))
                 } else {
                     return Err(Error::new(span.clone(), format!("unknown method `{name}`")));
                 }
             }
+            Kind::Member(..) => return Err(Error::new(span.clone(), "expected an operation call")),
             Kind::Index(bytes, index) => (
                 Ty::U8,
                 Op::Index(
@@ -260,23 +306,112 @@ impl Builder<'_> {
                 self.current = success;
                 return Ok(dest);
             }
+            Kind::Call(name, args) if name == "Err" => {
+                let [arg] = args.as_slice() else {
+                    return Err(Error::new(span.clone(), "Err expects one argument"));
+                };
+                let Some(ty @ (Ty::ReportResult | Ty::WriteResult)) = expected else {
+                    return Err(Error::new(
+                        span.clone(),
+                        "Err requires an expected Result type",
+                    ));
+                };
+                if !matches!(&arg.kind, Kind::Member(receiver, variant)
+                    if matches!(&receiver.kind, Kind::Name(n) if n == "WriteError")
+                        && variant == "BrokenPipe")
+                {
+                    return Err(Error::new(
+                        arg.span.clone(),
+                        "expected WriteError.BrokenPipe",
+                    ));
+                }
+                (ty, Op::BrokenPipe)
+            }
             Kind::Call(name, args) => self.call(name, args, span)?,
         };
         Ok(self.emit(ty, op, span))
     }
 
+    fn require(&self, effects: &[Effect], site: &Span, operation: &str) -> Result<Vec<Provider>> {
+        explicit::require(
+            self.defs,
+            self.function,
+            &self.active,
+            effects,
+            site,
+            operation,
+        )
+    }
+
+    fn arguments(
+        &mut self,
+        name: &str,
+        callee: &Signature,
+        args: &[Expr],
+        span: &Span,
+    ) -> Result<Vec<LocalId>> {
+        if args.len() != callee.params.len() {
+            let count = callee.params.len();
+            let noun = if count == 1 { "argument" } else { "arguments" };
+            return Err(Error::new(
+                span.clone(),
+                format!("{name} expects {count} {noun}, got {}", args.len()),
+            ));
+        }
+        args.iter()
+            .zip(&callee.params)
+            .map(|(arg, (_, ty))| self.expect(arg, *ty))
+            .collect()
+    }
+
+    fn request(
+        &mut self,
+        effect: Effect,
+        member: &str,
+        args: &[Expr],
+        span: &Span,
+    ) -> Result<(Ty, Op)> {
+        let name = format!("{}.{member}", self.defs.name(effect));
+        if effect == Effect::Stdout && member == "line" {
+            let [arg] = args else {
+                return Err(Error::new(span.clone(), "Stdout.line expects one argument"));
+            };
+            self.require(&[effect], span, &name)?;
+            return Ok((Ty::WriteResult, Op::Write(self.expect(arg, Ty::Bytes)?)));
+        }
+        let Effect::User(id) = effect else {
+            return Err(Error::new(
+                span.clone(),
+                format!("unknown operation `{name}`"),
+            ));
+        };
+        let Some((slot, op)) = self.defs.services[id]
+            .operations
+            .iter()
+            .enumerate()
+            .find(|(_, op)| op.name == member)
+        else {
+            return Err(Error::new(
+                span.clone(),
+                format!("unknown operation `{name}`"),
+            ));
+        };
+        let provider = self.require(&[effect], span, &name)?[0];
+        let values = self.arguments(&name, op, args, span)?;
+        Ok((
+            op.result,
+            Op::Call(Target::Operation { provider, slot }, values),
+        ))
+    }
+
     fn call(&mut self, name: &str, args: &[Expr], span: &Span) -> Result<(Ty, Op)> {
-        if matches!(name, "Output.line" | "Ok") {
+        if name == "Ok" {
             let [arg] = args else {
                 return Err(Error::new(
                     span.clone(),
                     format!("{name} expects one argument"),
                 ));
             };
-            if name == "Output.line" {
-                explicit::require(self.function, &[Effect::Output], span.clone(), name)?;
-                return Ok((Ty::WriteResult, Op::Write(self.expect(arg, Ty::Bytes)?)));
-            }
             let value = self.expr(arg)?;
             let ty = match self.ty(value) {
                 Ty::Unit => Ty::WriteResult,
@@ -290,24 +425,23 @@ impl Builder<'_> {
             };
             return Ok((ty, Op::Ok(value)));
         }
-        let (id, callee) = self
+        let (function, callee) = self
             .signatures
             .iter()
             .enumerate()
             .find(|(_, s)| s.name == name)
             .ok_or_else(|| Error::new(span.clone(), format!("unknown function `{name}`")))?;
-        if args.len() != callee.params.len() {
-            return Err(Error::new(
-                span.clone(),
-                format!("{name} expects {} arguments", callee.params.len()),
-            ));
-        }
-        explicit::require(self.function, &callee.needs, span.clone(), name)?;
-        let values = args
-            .iter()
-            .zip(&callee.params)
-            .map(|(arg, (_, ty))| self.expect(arg, *ty))
-            .collect::<Result<Vec<_>>>()?;
-        Ok((callee.result, Op::Call(id, values)))
+        let providers = self.require(&callee.needs, span, name)?;
+        let values = self.arguments(name, callee, args, span)?;
+        Ok((
+            callee.result,
+            Op::Call(
+                Target::Function(Call {
+                    function,
+                    providers,
+                }),
+                values,
+            ),
+        ))
     }
 }

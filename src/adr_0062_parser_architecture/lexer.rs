@@ -30,7 +30,9 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             let word = &rest[..size];
             let token = match word {
                 "fn" | "let" | "mut" | "return" | "discard" | "true" | "false" | "while" | "if"
-                | "needs" | "else" => Token::Fixed(word),
+                | "needs" | "else" | "effect" | "handler" | "implements" | "handle" | "with" => {
+                    Token::Fixed(word)
+                }
                 _ if first.is_ascii_digit() => match word.parse() {
                     Ok(n) => Token::Number(n),
                     Err(_) => {

@@ -263,8 +263,11 @@ The [tests](../src/adr_0036_compiler_architecture/tests.rs) trace
 when the first fails. A [separate test](../src/adr_0004_allocation.rs)
 checks propagation of a declared `Alloc` requirement.
 
-Next, try
-a callback that counts or prints matches. This tests whether one search
+The [handler tests](../src/adr_0001_typed_effects/tests.rs) run the
+matcher with a failure supplied in Alunan. They also verify that nested
+handlers preserve the effects their methods need.
+
+Next, try a callback that counts or prints matches. This tests whether one search
 loop can preserve the effect guarantees of different callers. Use a callback
 that [may suspend](adr/0005-suspension.md) to check that the compiler catches
 an unexpected suspension before we build a scheduler. Then check that a
