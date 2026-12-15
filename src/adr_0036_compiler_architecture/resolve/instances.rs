@@ -161,7 +161,7 @@ pub fn resolve(
                 else {
                     continue;
                 };
-                if cb.variable.is_none() {
+                if !cb.open() {
                     continue;
                 }
                 let needs = if let Some(actual) = signatures[caller]
@@ -177,15 +177,6 @@ pub fn resolve(
                 };
                 if needs.is_empty() {
                     continue;
-                }
-                if matches!(
-                    defs.services[cb.service].operations[0].result,
-                    Ty::Result(..)
-                ) {
-                    return Err(Error::new(
-                        span.clone(),
-                        "a Result callback must catch its raises before returning",
-                    ));
                 }
                 for &e in &needs {
                     if !sig.needs.contains(&e) {

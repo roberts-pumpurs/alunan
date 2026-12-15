@@ -1,4 +1,4 @@
-use super::{binary, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Header, Initializer, Issue, Kind, ReadBound, StateArg, Statement, Stmt, Token, TypeName};
+use super::{binary, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Initializer, Issue, Kind, ReadBound, StateArg, Statement, Stmt, Token, TypeName};
 use crate::data::{Binary, Ty};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
@@ -15,10 +15,11 @@ pub Declaration: Declaration = {
         Declaration::Handler { name, brands: brands.unwrap_or_default(), captures: captures.unwrap_or_default(), effect, methods, span: l..r },
 };
 Function: Function = <header:Header> <body:Block> => Function { header, body };
+Generic: Generic = <name:Name> <bound:(":" <Variant>)?> => Generic { name, bound };
 Header: Header = {
-    <start:@L> "fn" <name:Name> <brands:("<" <List<Name>> ">")?> "(" <params:List<Param>?> ")" "->"
+    <start:@L> "fn" <name:Name> <generics:("<" <List<Generic>> ">")?> "(" <params:List<Param>?> ")" "->"
     <result:Type> <from:("from" <Sources>)?> <needs:("needs" <List<Type>>)?> <end:@R> =>
-        Header { name, brands: brands.unwrap_or_default(), params: params.unwrap_or_default(), result,
+        Header { name, generics: generics.unwrap_or_default(), params: params.unwrap_or_default(), result,
             from: from.unwrap_or_default(), needs: needs.unwrap_or_default(), span: start..end },
 };
 Sources: Vec<String> = { <name:Name> => vec![name], "{" <List<Name>> "}" };

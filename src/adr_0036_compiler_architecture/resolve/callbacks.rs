@@ -1,5 +1,8 @@
 use super::*;
-use crate::{data::Callback, syntax::Parameter};
+use crate::{
+    data::{Callback, CallbackEffects},
+    syntax::Parameter,
+};
 use std::collections::BTreeSet;
 
 // A callback is a single operation with no saved continuation. Its effect
@@ -31,8 +34,12 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         if header.name == "main" {
             return Err(Error::new(span, "main has no host callback arguments"));
         }
-        if let Some(var) = &variable {
-            if !header.brands.contains(var) || defs.effect(var).is_some() {
+        let effects = if let Some(var) = &variable {
+            let Some(generic) = header
+                .generics
+                .iter()
+                .find(|g| g.name == *var && defs.effect(var).is_none())
+            else {
                 return Err(Error::new(
                     span,
                     format!(
@@ -40,14 +47,26 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
                         header.name
                     ),
                 ));
-            }
+            };
             variables.insert(var.clone());
-        }
+            match &generic.bound {
+                Some((bound, site)) if bound == "NoRaise" => CallbackEffects::NoRaise(site.clone()),
+                Some((bound, site)) => {
+                    return Err(Error::new(
+                        site.clone(),
+                        format!("unknown effect bound `{bound}`, expected `NoRaise`"),
+                    ));
+                }
+                None => CallbackEffects::Open(var.clone()),
+            }
+        } else {
+            CallbackEffects::Pure
+        };
         let op = signature(
             defs,
             Header {
                 name: "invoke".into(),
-                brands: vec![],
+                generics: vec![],
                 needs: vec![],
                 from: vec![],
                 params: params
@@ -69,6 +88,16 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             },
             &[],
         )?;
+        if let CallbackEffects::Open(var) = &effects
+            && matches!(op.result, Ty::Result(..))
+        {
+            return Err(Error::new(
+                op.span,
+                format!(
+                    "a Result callback can also raise, declare `{var}: NoRaise` to keep failures in the Result"
+                ),
+            ));
+        }
         let service = defs
             .services
             .iter()
@@ -86,7 +115,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             position,
             name,
             service,
-            variable,
+            effects,
         });
     }
     for variable in &variables {
@@ -95,14 +124,21 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             .iter()
             .filter(|t| t.name == *variable && t.args.is_empty() && t.bound.is_none())
             .count();
-        if declared != 1 || header.brands.iter().filter(|n| *n == variable).count() != 1 {
+        if declared != 1
+            || header
+                .generics
+                .iter()
+                .filter(|g| &g.name == variable)
+                .count()
+                != 1
+        {
             return Err(Error::new(
                 header.span,
                 format!("declare effect parameter `{variable}` once and include it once in needs"),
             ));
         }
     }
-    header.brands.retain(|n| !variables.contains(n));
+    header.generics.retain(|g| !variables.contains(&g.name));
     header
         .needs
         .retain(|t| !variables.contains(&t.name) || !t.args.is_empty() || t.bound.is_some());

@@ -601,19 +601,24 @@ fn callback_effects_forward_typed_handlers_and_propagate_write_failure() {
         .unwrap();
     assert!(build.status.success(), "{build:?}");
     assert_eq!(Command::new(&exe).output().unwrap(), run);
-    sanitized_command("tests/programs/callback-result.alu", &exe);
-    for (args, status, bytes) in [
-        ("8 0 0 0 0 2", 0, &b"line\nline\n"[..]),
-        ("8 0 0 1 0 1", 1, b""),
-        ("8 0 0 2 0 2", 1, b"line\n"),
+    for source in [
+        "tests/programs/callback-result.alu",
+        "tests/programs/callback-bound.alu",
     ] {
-        let native = Command::new(&exe)
-            .args(args.split_whitespace())
-            .output()
-            .unwrap();
-        assert_eq!(native.status.code(), Some(status), "{native:?}");
-        assert_eq!(native.stdout, bytes);
-        assert!(native.stderr.is_empty());
+        sanitized_command(source, &exe);
+        for (args, status, bytes) in [
+            ("8 0 0 0 0 2", 0, &b"line\nline\n"[..]),
+            ("8 0 0 1 0 1", 1, b""),
+            ("8 0 0 2 0 2", 1, b"line\n"),
+        ] {
+            let native = Command::new(&exe)
+                .args(args.split_whitespace())
+                .output()
+                .unwrap();
+            assert_eq!(native.status.code(), Some(status), "{native:?}");
+            assert_eq!(native.stdout, bytes);
+            assert!(native.stderr.is_empty());
+        }
     }
     fs::remove_file(exe).unwrap();
 }

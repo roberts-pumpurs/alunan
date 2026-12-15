@@ -60,8 +60,13 @@ pub enum Parameter {
     },
 }
 
+pub struct Generic {
+    pub name: String,
+    pub bound: Option<(String, Span)>,
+}
+
 pub struct Header {
-    pub brands: Vec<String>,
+    pub generics: Vec<Generic>,
     pub name: String,
     pub params: Vec<Parameter>,
     pub result: TypeName,

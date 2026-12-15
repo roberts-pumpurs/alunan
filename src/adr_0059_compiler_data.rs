@@ -122,7 +122,20 @@ pub struct Callback {
     pub position: usize,
     pub name: String,
     pub service: usize,
-    pub variable: Option<String>,
+    pub effects: CallbackEffects,
+}
+
+#[derive(Clone)]
+pub enum CallbackEffects {
+    Pure,
+    Open(String),
+    NoRaise(Span),
+}
+
+impl Callback {
+    pub fn open(&self) -> bool {
+        matches!(self.effects, CallbackEffects::Open(_))
+    }
 }
 
 #[derive(Clone)]

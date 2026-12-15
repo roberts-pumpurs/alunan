@@ -1211,7 +1211,7 @@ impl Builder<'_> {
             return Ok((Ty::Never, Op::Abort));
         }
         if let Some((callback, provider)) = self.callback(name) {
-            if self.open(callback) {
+            if callback.open() {
                 return Err(Error::new(
                     span.clone(),
                     format!("add `?` to {name}, the callback can raise"),

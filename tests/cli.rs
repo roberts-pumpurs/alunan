@@ -368,3 +368,28 @@ fn handoff_rejects_deferred_cleanup_at_the_call_and_loop() {
         }
     }
 }
+
+#[test]
+fn callback_bound_points_to_the_argument_the_bound_and_the_escaping_effect() {
+    let source = include_str!("programs/callback-bound-panic.alu");
+    for (name, effect) in [("panic", "Panic"), ("raise", "Raise<WriteError>")] {
+        let src = source.replace("needs Panic", &format!("needs {effect}"));
+        let src = if name == "raise" {
+            src.replace("panic(PanicInfo(5))", "Raise.raise(WriteError.BrokenPipe)")
+        } else {
+            src
+        };
+        let message = rejection(name, &src);
+        for text in [
+            "send(write)",
+            "E: NoRaise",
+            "violates NoRaise",
+            "handle this effect inside the callback",
+            effect,
+        ] {
+            assert!(message.contains(text), "{message}");
+        }
+    }
+    let missing = rejection("missing-bound", &source.replace(": NoRaise", ""));
+    assert!(missing.contains("declare `E: NoRaise`"), "{missing}");
+}

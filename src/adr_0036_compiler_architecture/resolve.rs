@@ -39,7 +39,7 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
 
 fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> Result<Signature> {
     let Header {
-        brands,
+        generics,
         name,
         span,
         params: raw_params,
@@ -47,6 +47,16 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         mut result,
         from,
     } = header;
+    let mut brands = Vec::new();
+    for generic in generics {
+        if let Some((bound, span)) = generic.bound {
+            return Err(Error::new(
+                span,
+                format!("`{bound}` requires a callback effect parameter"),
+            ));
+        }
+        brands.push(generic.name);
+    }
     for (i, brand) in brands.iter().enumerate() {
         if brands[..i].contains(brand) {
             return Err(Error::new(span, "duplicate allocator identity"));
@@ -222,13 +232,19 @@ impl Resolved {
         }
         let mut slots = vec![None; self.defs.services[id].operations.len()];
         for mut method in methods {
-            if !method.header.brands.is_empty() {
+            if !method.header.generics.is_empty() {
                 return Err(Error::new(
                     method.header.span,
                     "generic handler methods are unsupported",
                 ));
             }
-            method.header.brands = brands.clone();
+            method.header.generics = brands
+                .iter()
+                .map(|name| crate::syntax::Generic {
+                    name: name.clone(),
+                    bound: None,
+                })
+                .collect();
             let mut sig = signature(&self.defs, method.header, &captures)?;
             if sig.can_raise() {
                 return Err(Error::new(
@@ -352,7 +368,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
         }
         let mut ops: Vec<Signature> = Vec::new();
         for header in operations {
-            if !header.brands.is_empty() {
+            if !header.generics.is_empty() {
                 return Err(Error::new(
                     header.span,
                     "generic operations are unsupported",

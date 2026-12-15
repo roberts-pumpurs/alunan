@@ -84,6 +84,52 @@ mod callbacks {
     use crate::compiler::compile;
 
     #[test]
+    fn callback_bound_applies_to_every_use_of_the_effect_parameter() {
+        let src = include_str!("../tests/programs/callback-bound.alu");
+        compile(src).unwrap();
+        let pure = src
+            .replace(" -> Unit {}", " -> Unit needs Abort { abort() }")
+            .replace("Int needs Stdout", "Int needs Stdout, Abort");
+        compile(&pure).unwrap();
+        for (src, reason) in [
+            (
+                src.replace(
+                    " -> Unit {}",
+                    " -> Unit needs Panic { panic(PanicInfo(1)) }",
+                ),
+                "violates NoRaise",
+            ),
+            (
+                src.replace("E: NoRaise", "E: NoPanic"),
+                "unknown effect bound",
+            ),
+            (src.replace("Int needs Stdout", "Int"), "requires Stdout"),
+            (src.replace("inspect(line);", "inspect(line)?;"), "Result"),
+            (
+                "fn useAlloc<A: NoRaise>(a: &mut Allocator<A>) -> Unit {}".into(),
+                "requires a callback effect parameter",
+            ),
+            (
+                "fn call<E: NoRaise>(cb: fn() needs E) -> Unit needs E { cb(); }
+              fn forward<F>(cb: fn() needs F) -> Unit needs F { call(cb); }"
+                    .into(),
+                "forwarding `cb` requires `F: NoRaise`",
+            ),
+        ] {
+            let error = compile(&src).err().unwrap();
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+        compile(
+            "fn call<E: NoRaise>(cb: fn() needs E) -> Unit needs E { cb(); }
+              fn forward<F: NoRaise>(cb: fn() needs F) -> Unit needs F { call(cb); }",
+        )
+        .unwrap();
+    }
+
+    #[test]
     fn callback_exit_checks_open_calls_and_rejects_output_inside_a_catch() {
         let src = include_str!("../tests/programs/callback-raise.alu");
         for (src, reason) in [

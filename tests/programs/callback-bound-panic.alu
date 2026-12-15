@@ -1,0 +1,12 @@
+fn send<E: NoRaise>(sink: fn(Bytes) -> Result<Unit, WriteError> needs E)
+    -> Result<Unit, WriteError> needs E {
+    sink(b"line")
+}
+
+fn write(line: Bytes) -> Result<Unit, WriteError> needs Panic {
+    panic(PanicInfo(5))
+}
+
+fn unused() -> Result<Unit, WriteError> needs Panic {
+    send(write)
+}

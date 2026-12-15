@@ -104,11 +104,30 @@ fn visit<F>(bytes: Bytes, check: fn(Bytes) -> Unit needs F)
 
 Check the callback against its declared possibilities. An open `F`
 could include a raise, so keep the marker even when one caller passes
-a pure check. That instance needs no runtime error branch. A callback
-returning a `Result` with an open `F` exposes a cost of the strict rule.
-Without knowing which raises to catch, the generic body cannot use a
-bare `?`. It could require the supplied callback to handle its raises
-before returning a result. How to express that restriction remains open.
+a pure check. That instance needs no runtime error branch.
+
+For a callback returning a `Result`, require a pure callback or bound
+its effect parameter with `NoRaise`.
+
+```text
+fn send<E: NoRaise>(line: Bytes, sink: fn(Bytes) -> Result<Unit, WriteError> needs E)
+    -> Result<Unit, WriteError> needs E {
+    sink(line)?
+    sink(line)
+}
+```
+
+The bound excludes `Panic` and every `Raise<T>` from `E`. Check the
+declared effects even if the body never raises. The caller still
+supplies ordinary permissions. An explicit `Abort` can still end the
+process. A callback can catch its own raises before returning.
+
+Apply the bound to every callback using that parameter, including a
+callback returning `Unit`. A generic forwarder must prove the same
+bound. A pure callback satisfies it. Search for `NoRaise` and `needs F`
+in [the forwarder](../../tests/programs/callback-bound.alu). Follow
+`write` to see why the caller needs `Stdout`. Changing the return type
+of one callback preserves the bound on its sibling.
 
 For `Unit needs Raise<PatternError>, Raise<ConfigError>`, a single
 `?` marks both exits. Each error still goes to its own nearest matching
@@ -144,7 +163,7 @@ even before a caller supplies a raising function. The pure instance
 has no runtime propagation branch. Each of the two raising instances
 has one per helper. Run `cargo test --locked callback_exit`.
 
-Until we decide how to spell the restriction, a callback that returns
-a Result must handle all raises internally. [The writer](../../tests/programs/callback-result.alu)
-can return a write error. Its caller cannot pass a writer that also
-declares `Panic`.
+The [comparison](../research/callback-bounds.md) covers inferred
+restrictions, fixed effect lists and `NoRaise`. Run
+`cargo test --locked callback_bound` for the forwarding rules and
+[an invalid writer](../../tests/programs/callback-bound-panic.alu).

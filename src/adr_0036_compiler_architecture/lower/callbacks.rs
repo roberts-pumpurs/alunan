@@ -16,14 +16,6 @@ impl Builder<'_> {
             .map(|(i, cb)| (cb, Provider::Parameter(first + i)))
     }
 
-    pub(super) fn open(&self, callback: &Callback) -> bool {
-        callback.variable.is_some()
-            && !matches!(
-                self.defs.services[callback.service].operations[0].result,
-                Ty::Result(..)
-            )
-    }
-
     pub(super) fn forwards_callback(&self, callee: &Signature, args: &[Expr]) -> bool {
         callee.callbacks.iter().any(|formal| {
             let Some(Expr {
@@ -33,10 +25,7 @@ impl Builder<'_> {
             else {
                 return false;
             };
-            self.open(formal)
-                && self
-                    .callback(name)
-                    .is_some_and(|(actual, _)| self.open(actual))
+            formal.open() && self.callback(name).is_some_and(|(actual, _)| actual.open())
         })
     }
 
@@ -47,7 +36,7 @@ impl Builder<'_> {
             return Ok(None);
         };
         if let Some((cb, provider)) = self.callback(name) {
-            if self.open(cb) {
+            if cb.open() {
                 return self
                     .operation(cb.service, 0, provider, name, args, &expr.span)
                     .map(Some);
@@ -84,14 +73,24 @@ impl Builder<'_> {
             )
         };
         if let Some((actual, provider)) = self.callback(name) {
-            if caught && actual.variable.is_some() {
+            if caught && !matches!(actual.effects, CallbackEffects::Pure) {
                 return Err(Error::new(
                     arg.span.clone(),
                     "cannot prove an open callback is read-only",
                 ));
             }
+            if let CallbackEffects::NoRaise(bound) = &formal.effects
+                && let CallbackEffects::Open(var) = &actual.effects
+            {
+                return Err(Error::new(
+                    arg.span.clone(),
+                    format!("forwarding `{name}` requires `{var}: NoRaise`"),
+                )
+                .related(bound.clone(), "callback must exclude Panic and Raise"));
+            }
             if actual.service != formal.service
-                || formal.variable.is_none() && actual.variable.is_some()
+                || matches!(formal.effects, CallbackEffects::Pure)
+                    && !matches!(actual.effects, CallbackEffects::Pure)
             {
                 return Err(mismatch());
             }
@@ -115,12 +114,26 @@ impl Builder<'_> {
         {
             return Err(mismatch().related(actual.span.clone(), "function declared here"));
         }
-        if formal.variable.is_none() && !actual.needs.is_empty() {
+        if matches!(formal.effects, CallbackEffects::Pure) && !actual.needs.is_empty() {
             return Err(Error::new(
                 arg.span.clone(),
                 format!("{} requires an effect-free callback", formal.name),
             )
             .related(actual.span.clone(), "effects declared here"));
+        }
+        if let CallbackEffects::NoRaise(bound) = &formal.effects
+            && let Some(effect) = actual.escaping().next()
+        {
+            let effect = crate::resources::describe(self.defs, actual, effect);
+            return Err(Error::new(
+                arg.span.clone(),
+                format!("callback `{name}` declares {effect}, which violates NoRaise"),
+            )
+            .related(bound.clone(), "callback must exclude Panic and Raise")
+            .related(
+                actual.span.clone(),
+                "handle this effect inside the callback",
+            ));
         }
         if caught {
             crate::adr_0048_panic_recovery::check_catch(actual, &arg.span)?;

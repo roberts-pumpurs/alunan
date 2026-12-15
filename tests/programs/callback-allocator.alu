@@ -12,7 +12,7 @@ fn save(part: Bytes) -> Result<Unit, OutOfMemory> needs Save {
     Save.write(part)
 }
 
-fn send<E>(write: fn(Bytes) -> Result<Unit, OutOfMemory> needs E)
+fn send<E: NoRaise>(write: fn(Bytes) -> Result<Unit, OutOfMemory> needs E)
     -> Result<Unit, OutOfMemory> needs E {
     write(b"one")?;
     write(b" two")

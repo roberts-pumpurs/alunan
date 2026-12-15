@@ -407,7 +407,7 @@ fn callback_effects_propagate_failures_once() {
 
 #[test]
 fn callback_effects_do_not_turn_a_constant_return_into_an_input_request() {
-    reject("fn spin<E>(get: fn() -> Result<usize, ReadError> needs E) -> Result<usize, ReadError> needs E, Stall {
+    reject("fn spin<E: NoRaise>(get: fn() -> Result<usize, ReadError> needs E) -> Result<usize, ReadError> needs E, Stall {
         loop { discard get()?; }
     }", "unconditional read");
 }
