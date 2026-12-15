@@ -1,0 +1,7 @@
+type Checked = { x: Bytes | valid(x) };
+fn valid(x: Bytes) -> Bool { x.len() > 0 }
+
+fn wrong(x: Bytes) -> Checked {
+    let value = if valid(x) { b"ok" } else { x };
+    value
+}

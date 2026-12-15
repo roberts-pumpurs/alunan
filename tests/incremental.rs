@@ -705,3 +705,29 @@ fn checked_paths_invalidate_shared_checks_when_one_rule_changes() {
         }
     }
 }
+
+#[test]
+fn merged_predicates_recheck_each_possible_origin_after_a_branch_edit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/merged-pattern.alu");
+    fs::write(&file, source).unwrap();
+    let first = trace(home, &file);
+    assert_eq!(
+        first.matches("evaluate predicate valid").count(),
+        4,
+        "{first}"
+    );
+    for literal in ["fallback", "other", "first", "empty"] {
+        let edit = source.replace(&format!("b\"{literal}\""), "b\"#\"");
+        fs::write(&file, edit).unwrap();
+        let checked = invoke(home, &file, "run", &["ark"]);
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(checked, invoke(clean.path(), &file, "run", &["ark"]));
+        assert_eq!(checked.status.code(), Some(2), "{checked:?}");
+        assert!(
+            String::from_utf8_lossy(&checked.stderr).contains("valid rejects this byte literal")
+        );
+    }
+}

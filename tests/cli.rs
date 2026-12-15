@@ -819,7 +819,15 @@ fn literal_predicates_distinguish_false_unknown_and_exhausted() {
         "let line = b\"two\";",
         "let line = if argv.len() > 0 { b\"two\" } else { b\"ab\\n\" };",
     );
-    let unknown = rejection("literal-choice", &dynamic);
+    let invalid = rejection("literal-choice", &dynamic);
+    assert!(
+        invalid.contains("valid rejects this byte literal") && invalid.contains(r#"b"ab\n""#),
+        "{invalid}"
+    );
+    let unknown = rejection(
+        "merged-unchecked",
+        include_str!("programs/merged-unchecked.alu"),
+    );
     assert!(
         unknown.contains("cannot prove valid") && !unknown.contains("rejects this byte literal"),
         "{unknown}"

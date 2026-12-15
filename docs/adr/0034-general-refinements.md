@@ -164,8 +164,14 @@ checking every function body. The native program contains neither the
 predicate nor its helper. A separate test uses the pilot's own
 `validPattern` and `matches` functions.
 
-The compiler follows copies of a single literal. When different branches
-can supply different views, a guard must establish the predicate.
+The compiler follows copies and joins. In [merged-pattern.alu](../../tests/programs/merged-pattern.alu),
+`choose` returns the input on one branch and a literal on the other.
+The guard proves the dynamic branch. The interpreter checks the
+fallback at compile time. The same rule applies to `match` arms.
+Run `cargo test --locked merged_predicates` for all 16 pairs of
+guarded inputs, unchecked inputs, valid literals and invalid literals.
+An [unchecked branch](../../tests/programs/merged-unchecked.alu)
+still fails at the return.
 [Invalid literals](../../tests/programs/literal-invalid.alu) report the
 predicate, the rejected bytes and the use that requires them.
 

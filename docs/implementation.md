@@ -391,8 +391,15 @@ for the packaged compiler.
 - [x] Share [identical byte checks](../tests/programs/shared-rule.alu)
   after checking both guards. Run `cargo test --locked checked_paths`
   for native call counts, cache edits and distinct declarations.
-- [ ] Check each possible literal after a branch joins a guarded view
-  and a literal fallback. Keep unguarded dynamic inputs unknown.
+- [x] Check [each incoming view](../tests/programs/merged-pattern.alu)
+  after `if` and `match`. Run `cargo test --locked merged_predicates`
+  for dynamic and literal alternatives, edits and both engines.
+- [ ] Preserve the `Int` count in the work result from ADR 0018,
+  including through `?`, typed attempts and independent result pairs.
+- [ ] Compare layouts for a two-field error. Keep the work and cleanup
+  payloads in order even when both error types match.
+- [ ] Implement `finish` and check all four outcomes, including the
+  obligation to free or transfer an owner returned with a cleanup error.
 
 ### Verification rules
 

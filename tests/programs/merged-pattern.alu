@@ -1,0 +1,28 @@
+type Checked = { x: Bytes | valid(x) };
+fn valid(x: Bytes) -> Bool { x.len() > 0 && x[0] != b'#' }
+
+fn choose(x: Bytes) -> Checked {
+    let v = if valid(x) { x } else { b"fallback" };
+    v
+}
+
+fn alternative(x: Bytes) -> Checked {
+    match valid(x) {
+        true => x,
+        false => b"other",
+    }
+}
+
+fn display(p: Checked) -> Unit needs Stdout {
+    discard Stdout.line(p);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    if argv.len() != 2 { return 2; }
+    let raw = argv[1];
+    let choice = if raw.len() > 0 { b"first" } else { b"empty" };
+    display(choice);
+    display(choose(raw));
+    display(alternative(raw));
+    0
+}

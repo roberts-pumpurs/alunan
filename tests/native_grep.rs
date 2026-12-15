@@ -1683,3 +1683,29 @@ fn checked_paths_count_dynamic_matches_before_and_after_a_rule_edit() {
         }
     }
 }
+
+#[test]
+fn merged_predicates_choose_literals_and_guarded_arguments_in_both_engines() {
+    let source = "tests/programs/merged-pattern.alu";
+    let exe = executable("merged-pattern");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    for (arg, expected) in [
+        ("ark", "first\nark\nark\n"),
+        ("", "empty\nfallback\nother\n"),
+        ("#x", "first\nfallback\nother\n"),
+    ] {
+        let reference = Command::new(ALUNAN)
+            .args(["run", source, arg])
+            .output()
+            .unwrap();
+        assert!(reference.status.success(), "{reference:?}");
+        assert_eq!(reference.stdout, expected.as_bytes());
+        assert_eq!(Command::new(&exe).arg(arg).output().unwrap(), reference);
+    }
+    fs::remove_file(exe).unwrap();
+}

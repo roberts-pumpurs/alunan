@@ -15,32 +15,64 @@ pub struct LiteralCheck {
     pub literal: Span,
 }
 
-// Only a unique definition can identify a literal. The two sides of an
-// if can assign different bytes to the same slot, even at equal lengths.
-fn literals(body: &Body) -> la_arena::ArenaMap<LocalId, &crate::data::Instruction> {
-    let mut defs = la_arena::ArenaMap::new();
-    for inst in body.blocks.values().flat_map(|b| &b.instructions) {
-        let single = if defs.get(inst.dest).is_none() {
-            Some(inst)
-        } else {
-            None
-        };
-        defs.insert(inst.dest, single);
+// Dynamic paths must agree on every required fact. A literal can
+// discharge its own missing facts in the bounded interpreter.
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+enum Origin {
+    Dynamic,
+    Literal(LocalId),
+}
+
+#[derive(Default, Clone, PartialEq, Eq)]
+struct Evidence(HashMap<Origin, HashSet<usize>>);
+
+impl Evidence {
+    fn literal(id: LocalId) -> Self {
+        Self(HashMap::from([(Origin::Literal(id), HashSet::new())]))
     }
-    let mut origins = la_arena::ArenaMap::new();
-    for (id, def) in defs.iter() {
-        let Some(inst) = *def else { continue };
-        match &inst.op {
-            Op::Bytes(_) => {
-                origins.insert(id, inst);
+
+    fn require(&mut self, predicate: usize) -> Option<Vec<LocalId>> {
+        if self
+            .0
+            .get(&Origin::Dynamic)
+            .is_some_and(|known| !known.contains(&predicate))
+        {
+            return None;
+        }
+        let mut pending = vec![];
+        for (&source, known) in &mut self.0 {
+            if let Origin::Literal(id) = source
+                && known.insert(predicate)
+            {
+                pending.push(id);
             }
-            Op::Copy(prev) if let Some(&origin) = origins.get(*prev) => {
-                origins.insert(id, origin);
-            }
-            _ => {}
+        }
+        Some(pending)
+    }
+
+    fn proves(&self, predicate: usize, rules: &crate::adr_0033_checked_paths::Rules) -> bool {
+        self.0
+            .values()
+            .all(|known| known.iter().any(|&p| rules.same(p, predicate)))
+    }
+
+    fn establish(&mut self, predicate: usize) {
+        if self.0.is_empty() {
+            self.0.insert(Origin::Dynamic, HashSet::new());
+        }
+        for facts in self.0.values_mut() {
+            facts.insert(predicate);
         }
     }
-    origins
+
+    fn join(&mut self, previous: &Self) {
+        for (&source, facts) in &previous.0 {
+            self.0
+                .entry(source)
+                .and_modify(|existing| existing.retain(|p| facts.contains(p)))
+                .or_insert_with(|| facts.clone());
+        }
+    }
 }
 
 // A successful guard establishes a fact about one immutable byte view.
@@ -66,7 +98,7 @@ pub fn check(
         return Ok(Checks::default());
     }
     let mut redundant = HashSet::new();
-    let literals = literals(body);
+    let mut literals = la_arena::ArenaMap::new();
     let mut pending = BTreeMap::new();
     let params: Vec<_> = body
         .locals
@@ -74,11 +106,10 @@ pub fn check(
         .skip(sig.captures.len())
         .map(|(id, _)| id)
         .collect();
-    let facts: HashSet<_> = sig
-        .predicates
-        .iter()
-        .map(|&(i, p)| (params[i], p))
-        .collect();
+    let mut facts = HashMap::<LocalId, Evidence>::new();
+    for &(i, predicate) in &sig.predicates {
+        facts.entry(params[i]).or_default().establish(predicate);
+    }
     let guards = HashMap::<LocalId, (LocalId, usize, bool)>::new();
     let mut incoming = HashMap::from([(body.entry, (facts, guards))]);
     let mut errors = vec![];
@@ -87,23 +118,31 @@ pub fn check(
         let block = &body.blocks[id];
         let (mut facts, mut guards) = incoming[&id].clone();
         for inst in &block.instructions {
-            facts.retain(|(value, _)| *value != inst.dest);
+            facts.remove(&inst.dest);
             guards.retain(|test, (arg, _, _)| *test != inst.dest && *arg != inst.dest);
             match &inst.op {
-                Op::CheckPredicate(arg, pred, site) if !facts.contains(&(*arg, *pred)) => {
-                    if let Some(origin) = literals.get(*arg)
-                        && let Op::Bytes(bytes) = &origin.op
+                Op::Bytes(bytes) => {
+                    literals.insert(inst.dest, (bytes, &inst.span));
+                    facts.insert(inst.dest, Evidence::literal(inst.dest));
+                }
+                Op::CheckPredicate(arg, pred, site) => {
+                    if let Some(evidence) = facts.get_mut(arg)
+                        && let Some(missing) = evidence.require(*pred)
                     {
-                        pending.entry(inst.dest).or_insert_with(|| LiteralCheck {
-                            predicate: *pred,
-                            bytes: bytes.clone(),
-                            site: match site {
-                                PredicateSite::Return => sig.span.clone(),
-                                PredicateSite::Value => inst.span.clone(),
-                            },
-                            literal: origin.span.clone(),
-                        });
-                        facts.insert((*arg, *pred));
+                        for id in missing {
+                            let (bytes, literal) = literals[id];
+                            pending
+                                .entry((inst.dest, id))
+                                .or_insert_with(|| LiteralCheck {
+                                    predicate: *pred,
+                                    bytes: bytes.clone(),
+                                    site: match site {
+                                        PredicateSite::Return => sig.span.clone(),
+                                        PredicateSite::Value => inst.span.clone(),
+                                    },
+                                    literal: literal.clone(),
+                                });
+                        }
                         continue;
                     }
                     let f = &functions[*pred];
@@ -133,15 +172,15 @@ pub fn check(
                         .signature(functions, services)
                         .and_then(|callee| callee.result_predicate)
                     {
-                        facts.insert((inst.dest, predicate));
+                        facts.entry(inst.dest).or_default().establish(predicate);
                     }
                 }
                 Op::Call(Target::Function(call), args, _) if rules.contains(call.function) => {
                     // Reconsider the call on every visit. Another incoming
                     // edge may have removed a previously established fact.
                     if facts
-                        .iter()
-                        .any(|&(v, p)| v == args[0] && rules.same(p, call.function))
+                        .get(&args[0])
+                        .is_some_and(|evidence| evidence.proves(call.function, rules))
                     {
                         redundant.insert(inst.dest);
                     } else {
@@ -155,36 +194,42 @@ pub fn check(
                     }
                 }
                 Op::Copy(src) => {
+                    if let Some(inherited) = facts.get(src).cloned() {
+                        facts.insert(inst.dest, inherited);
+                    }
                     if body.locals[inst.dest].0 == Ty::Bytes
                         && let Ty::Record(r) | Ty::SelfRef(r) = body.locals[*src].0
                         && let Some(crate::adr_0035_library_policies::Requirement::Predicate(p)) =
                             aliases.records[r.id].requirement
                     {
-                        facts.insert((inst.dest, p));
+                        facts.entry(inst.dest).or_default().establish(p);
                     }
                     if let Some(&guard) = guards.get(src) {
                         guards.insert(inst.dest, guard);
                     }
-                    let inherited: Vec<_> = facts
-                        .iter()
-                        .filter(|(arg, _)| arg == src)
-                        .map(|(_, pred)| (inst.dest, *pred))
-                        .collect();
-                    facts.extend(inherited);
                 }
                 _ => {}
             }
         }
         let mut visit = |next, extra: Option<(LocalId, usize)>| {
             let mut out = facts.clone();
-            out.extend(extra);
+            if let Some((arg, predicate)) = extra {
+                out.entry(arg).or_default().establish(predicate);
+            }
             if let Some((old, previous)) = incoming.get_mut(&next) {
-                let n = old.len() + previous.len();
-                old.retain(|fact| out.contains(fact));
+                out.retain(|arg, evidence| {
+                    let Some(before) = old.get(arg) else {
+                        return false;
+                    };
+                    evidence.join(before);
+                    true
+                });
+                let n = previous.len();
                 previous.retain(|test, guard| guards.get(test) == Some(guard));
-                if old.len() + previous.len() == n {
+                if *old == out && previous.len() == n {
                     return;
                 }
+                *old = out;
             } else {
                 incoming.insert(next, (out, guards.clone()));
             }
@@ -225,6 +270,41 @@ pub fn check(
 #[cfg(test)]
 mod tests {
     use crate::compiler::compile;
+
+    #[test]
+    fn merged_predicates_require_all_dynamic_and_literal_alternatives() {
+        let options = [
+            ("guarded", true),
+            ("unchecked", false),
+            (r#"b"yes""#, true),
+            (r#"b"""#, false),
+        ];
+        for (left, a) in options {
+            for (right, b) in options {
+                let source = format!(
+                    r#"
+                    type Word = {{ x: Bytes | present(x) }};
+                    fn present(x: Bytes) -> Bool {{ x.len() > 0 }}
+                    fn choose(flag: Bool, guarded: Bytes, unchecked: Bytes)
+                        -> Word from {{ guarded, unchecked }} {{
+                        if !present(guarded) {{ return b"backup"; }}
+                        let selected = if flag {{ {left} }} else {{ {right} }};
+                        selected
+                    }}
+                "#
+                );
+                let error = compile(&source).err();
+                assert_eq!(error.is_none(), a && b, "{left}, {right}: {error:?}");
+                if let Some(error) = error {
+                    assert!(
+                        error.message.contains("cannot prove present")
+                            || error.message.contains("present rejects this byte literal"),
+                        "{error:?}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn literal_predicates_evaluate_the_pilots_actual_match_loop() {
