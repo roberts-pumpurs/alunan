@@ -49,52 +49,46 @@ fn search<A>(pattern: SearchPattern, alloc: &mut Allocator<A>)
     -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A>, Stall {
     let mut chunk = [0u8; 8192]
     let mut pending: Buffer<A> = Buffer.empty()
+    defer Buffer.free(move pending, alloc)
 
-    let result = attempt -> Result<Bool, SearchError> {
-        let mut found = false
-        loop {
-            let n = Input.read(&mut chunk)?
-            if n == 0 {
-                break
-            }
+    let mut found = false
+    loop {
+        let n = Input.read(&mut chunk)?
+        if n == 0 {
+            break
+        }
 
-            // pending holds the unfinished line from earlier reads.
-            let mut start = 0
-            let mut end = 0
-            while end < n {
-                if chunk[end] == b'\n' {
-                    let part = &chunk[start..end]
-                    let line = if pending.len() == 0 {
-                        part
-                    } else {
-                        appendGrowing(&mut pending, part, alloc)?
-                        pending.bytes()
-                    }
-
-                    if report(line, pattern)? {
-                        found = true
-                    }
-                    pending.clear()
-                    start = end + 1
+        // pending holds the unfinished line from earlier reads.
+        let mut start = 0
+        let mut end = 0
+        while end < n {
+            if chunk[end] == b'\n' {
+                let part = &chunk[start..end]
+                let line = if pending.len() == 0 {
+                    part
+                } else {
+                    appendGrowing(&mut pending, part, alloc)?
+                    pending.bytes()
                 }
-                end += 1
-            }
 
-            if start < n {
-                appendGrowing(&mut pending, &chunk[start..n], alloc)?
+                if report(line, pattern)? {
+                    found = true
+                }
+                pending.clear()
+                start = end + 1
             }
+            end += 1
         }
 
-        if pending.len() > 0 {
-            if report(pending.bytes(), pattern)? {
-                found = true
-            }
+        if start < n {
+            appendGrowing(&mut pending, &chunk[start..n], alloc)?
         }
-        Ok(found)
     }
 
-    Buffer.free(move pending, alloc)
-    return move result
+    if pending.len() > 0 && report(pending.bytes(), pattern)? {
+        found = true
+    }
+    Ok(found)
 }
 
 fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Output {

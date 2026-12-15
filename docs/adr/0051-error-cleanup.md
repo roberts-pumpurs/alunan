@@ -129,10 +129,10 @@ After the method succeeds, an unrelated failure requires another
 cleanup decision. One `errdefer` covers both checks in the same body.
 It also covers the failure of the second allocation in the pair above.
 
-[Grep](../../examples/grep.alu) releases `pending` after `attempt`.
-That release also runs on success. An `errdefer` alone would leak
-the buffer on that path. [Ordinary `defer`](0052-defer.md) covers
-both outcomes.
+[Grep](../../examples/grep.alu) uses [ordinary `defer`](0052-defer.md)
+because `search` owns `pending` until it exits. The caller receives
+`Ok(found)` on success. An `errdefer` alone would leak the buffer
+on that path.
 
 ## Checks for the prototype
 

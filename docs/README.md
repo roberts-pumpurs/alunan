@@ -16,7 +16,7 @@ Can the loop print a line? Can it allocate memory? If it can, who
 supplies the allocator?
 
 The [language complexity audit](complexity-audit.md) inventories the
-syntax, maps each ADR to an implementation stage and gives runnable
+syntax, groups the first 36 ADRs by implementation stage and gives runnable
 checks for parsing and cleanup.
 
 ## Architecture decision records
@@ -189,8 +189,8 @@ The [propagation experiment](research/complexity/propagation.py)
 checks two readings against the same signatures.
 
 Can grep still grow a buffer after scheduling its release? The
-[`defer` experiment](research/complexity/defer.py) rewrites the search
-in memory and tests branches, loop iterations, early exits and conflicting moves.
+[`defer` experiment](research/complexity/defer.py) parses the pilot and
+tests branches, loop iterations, early exits and conflicting moves.
 
 ## Development plan
 
@@ -227,7 +227,8 @@ enough to audit each read, write and allocation.
 Test the [ownership rules](adr/0012-ownership.md) against the
 [memory safety checks](adr/0011-memory-safety.md).
 Inject a read failure and check that the [release](adr/0014-explicit-cleanup.md)
-still runs exactly once. Reject an early return that skips it.
+still runs exactly once. Check an early return too. Reject a move
+that would leave the scheduled release without its owner.
 Compare retaining the original storage with copying the match into a
 caller-provided buffer. Measure bytes copied and allocation requests separately.
 

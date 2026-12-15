@@ -5,10 +5,10 @@ Status: Accepted
 ## Context
 
 Can [grep](../../examples/grep.alu) release storage before it finishes
-reading standard input? Search for `Buffer.free`. The one call follows
-the loop. Search for `appendGrowing` too. Either call can replace the
-buffer and release its old storage. Follow the allocator implementation
-to find out whether a particular growth can happen in place.
+reading standard input? Search for `Buffer.free`. The one call runs
+when `search` exits. Search for `appendGrowing` too. Either call can
+replace the buffer and release its old storage. Read the allocator
+implementation to see when it can grow a block in place.
 
 ## Decision
 

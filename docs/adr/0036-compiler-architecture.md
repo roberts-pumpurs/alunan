@@ -8,15 +8,14 @@ Can a failed write skip the release of `pending`? Run this search
 against the [grep pilot](../../examples/grep.alu).
 
 ```sh
-rg -n 'fn (search|report)|attempt|Output\.line|report\(|Buffer\.free' examples/grep.alu
+rg -n 'fn (search|report)|defer|Output\.line|report\(|Buffer\.free' examples/grep.alu
 ```
 
 Follow `Output.line(line)?` out of `report`. Both calls to `report` in
-`search` use `?` inside the same [attempt](0016-typed-blocks.md).
-Read through its closing brace to find the release. The search alone
-cannot tell which brace each error crosses. A diagnostic should point
-to that source boundary even after the compiler has replaced `?` with
-a branch.
+`search` use `?` after the same [`defer`](0052-defer.md). Check the
+braces to see which exits run the release. A diagnostic should point
+to the declaration and the exit even after the compiler has replaced
+`?` with a branch.
 
 ## Decision
 
@@ -55,10 +54,10 @@ hit       return Ok(true)
 failed(e) return Err(e)
 ```
 
-In `search`, a failed call to `report` sets the result of the
-`attempt` block to `Err(e)`. It joins the success path at
-`Buffer.free(move pending, alloc)`. The checker verifies that release.
-It never inserts one.
+In `search`, a failed call to `report` returns `Err(e)`. Put the
+scheduled `Buffer.free(move pending, alloc)` on both the error and
+success paths after the last borrow. Keep the source location of
+`defer` on each call. If the declaration is missing, reject the leak.
 
 ## Why this much machinery?
 
@@ -87,10 +86,10 @@ This decision adds no language syntax.
   in `report` without changing the matcher. Force the first of two
   writes to fail and observe no second request.
 - When the parser can read `search`, inject a write failure on a split
-  line. Expect one final `Buffer.free`. Bypass the release with an
-  explicit return and require a diagnostic naming the owner, the exit
-  and the skipped release. Move `pending.clear()` before the last use
-  of `line` and require a borrow error.
+  line. Expect one final `Buffer.free`. Move the `defer` below the
+  loop. Require a diagnostic naming the owner, the failing call and
+  the skipped declaration. Move `pending.clear()` before the last
+  use of `line` and require a borrow error.
 - If we try [compile-time evaluation](0003-compile-time-evaluation.md),
   reuse the interpreter with known inputs, no remaining effects and a
   step limit. Compare the result against ordinary execution.

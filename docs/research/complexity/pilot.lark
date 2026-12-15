@@ -18,6 +18,8 @@ block: "{" (_NL | statement _NL)* statement? "}"
           | NAME ("=" | "+=") expr                -> assign
           | "return" expr                         -> return_stmt
           | "discard" expr                        -> discard
+          | "defer" expr                          -> defer
+          | "errdefer" expr                       -> errdefer
           | "break"                               -> break_stmt
           | "while" expr block                    -> while_loop
           | "loop" block                          -> forever
@@ -31,7 +33,7 @@ block: "{" (_NL | statement _NL)* statement? "}"
 arm: NAME "(" (boolean | binding) ")" "=>" expr
 ?comparison: sum (("==" | "!=" | "<" | "<=" | ">") sum)?
 ?sum: unary (("+" | "-") unary)*
-?unary: ("!" | "move" | "&" "mut"?) unary | postfix
+?unary: ("!" | "&" "mut"?) unary | postfix | "move" unary -> transfer
 ?postfix: atom
         | postfix "." NAME                        -> member
         | postfix "(" [expr ("," expr)*] ")"      -> call

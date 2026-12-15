@@ -14,7 +14,7 @@ a new programmer has to learn.
 
 ## What a reader actually has to follow
 
-Start with the [126-line draft](../examples/grep.alu). These are manual
+Start with the [120-line draft](../examples/grep.alu). These are manual
 source traces a new contributor or agent can repeat. The line numbers
 refer to the audited version.
 
@@ -23,7 +23,7 @@ refer to the audited version.
 | Can comparing two byte slices print anything? | `fn matches` | No `needs` clause. The checker must enforce the same restriction on its calls. |
 | Can an input pattern end in a newline? | `SearchPattern` | Follow `validPattern` back to the guard in `main` and down to `matches`. The refined type is absent at the call. |
 | Why is `chunk[end]` safe? | `n <= into.len()` | Connect `Input.read` to `end < n`. The slice at line 66 also needs `start <= end`. |
-| Does a failed write leak the pending buffer? | `Buffer.free` | Trace `?` in `report` back to its caller, then find the enclosing `attempt` and its closing brace. |
+| Does a failed write leak the pending buffer? | `Buffer.free` | Follow `?` out of `report` and `search`. Check that `defer` belongs to the function and precedes the loop. |
 | Can storage be released before that call? | `Free<A>` | Both `appendGrowing` calls can replace storage. The library contract determines when. See [ADR 0028](adr/0028-resource-effects.md). |
 
 The last two questions have different answers. One owner must reach one
@@ -61,12 +61,12 @@ and words appearing only in foreign language examples.
 | --- | --- | --- |
 | Pilot declarations | `type`, `effect`, `fn`, `needs` | Aliases, callable operations, function signatures and effect sets |
 | Pilot bindings | `let`, `mut`, `move`, `discard` | Bindings, mutation, ownership transfer and explicit unused results |
-| Pilot control flow | `if`, `else`, `match`, `return`, `loop`, `while`, `break`, `attempt` | Branches, tail expressions, loops and error destinations |
+| Pilot control flow | `if`, `else`, `match`, `return`, `loop`, `while`, `break`, [`defer`](adr/0052-defer.md) | Branches, tail expressions, loops and cleanup on scope exit |
 | Pilot literals | `true`, `false` | Boolean values and patterns |
 | Other declaration forms | `struct`, `enum`, `trait`, `impl`, `implements`, `self`, `effects` | Named types, methods, conformance, receivers and effect aliases |
 | Handling and binding | `handler`, `handle`, `with`, `as` | Handler selection and fresh identities. `allocator` and `grant` name the two provisional binding forms. |
 | Ownership beyond grep | `copy`, `only`, `without`, `from` | Aggregate duplication, field selection and borrow dependencies |
-| Cleanup added after the audit | [`errdefer`](adr/0051-error-cleanup.md), [`defer`](adr/0052-defer.md) | Schedule an infallible release on error or on exit from a lexical scope |
+| Error handling beyond grep | [`attempt`](adr/0016-typed-blocks.md), [`errdefer`](adr/0051-error-cleanup.md) | Set a local error destination or schedule a release on failure |
 | Unsettled spellings | `comptime`, `const`, `ensures` | Proposed evaluation, provisional trait constants and a stronger contract experiment |
 
 Other syntax carries substantial meaning too.
@@ -92,8 +92,8 @@ Other syntax carries substantial meaning too.
 `using` are data or library names. `Alloc`, `Free`, `Reset`, `Stall` and
 `Suspend` name effects. None needs its own keyword. Keep `scope`,
 `distinct`, `async` and `await` out of this grammar. The
-[cleanup experiment](research/complexity/defer.py) extends the pilot
-grammar with `defer` and `errdefer`.
+[cleanup experiment](research/complexity/defer.py) uses the same
+grammar to distinguish `defer` and `errdefer`.
 
 ## What the formal checks found
 
@@ -130,26 +130,30 @@ type U = A | B
 type T = { v: U | valid(v) }
 ```
 
-### One keyword that earns its place
+### Where the buffer is freed
 
 A [finite model](research/complexity/cleanup.py) walks the parsed
 `search` body after `pending` is bound. It explores both outcomes of
 each branch and each `?`. It tracks normal flow, break, return and
 propagated error, plus a release count of zero, one or at least two.
-Loops revisit a count only when it is new. An `attempt` catches a
-propagated error and lets the outer code continue.
+Loops revisit a count only when it is new. A `defer` runs on each
+exit from the scope that reached its declaration.
 
 | Edit tested in memory | Possible final release counts on modeled exits |
 | --- | --- |
-| Original source | One |
-| Replace `attempt -> Result<…>` with an ordinary typed block | Zero on a propagated error, one on success |
-| Replace the EOF `break` with `return Ok(false)` | Zero or one |
+| Checked-in pilot | One on success and on a propagated error |
+| Put a plain `Buffer.free` just before `Ok(found)` | Zero on a propagated error, one on success |
+| Change `defer` to `errdefer` | One on a propagated error, zero on success |
+| Move `defer` to the start of the loop body | One per iteration, so a second read can free the owner twice |
 | Delete the release | Zero |
 | Duplicate the release | Two |
 
-Keep `attempt`. It tells a reader where the five `?` sites at lines
-56, 70, 74, 84 and 89 send errors. The sixth site in `report` returns
-to its caller. The model counts the explicit final release only. It
+The five `?` sites at lines 56, 70, 74, 84 and 88 exit `search` on
+error. The sixth site in `report` returns to its caller. A separate
+[experiment](research/complexity/defer.py) replaces the EOF `break`
+with an early return. The scheduled release still runs once.
+
+The model counts calls to `Buffer.free` only. It
 assumes the pilot's single owner and call shapes, ignores data values
 and can explore infeasible paths. It checks neither borrow validity
 nor abnormal termination, cancellation or divergence.
@@ -185,17 +189,21 @@ language stand out.
 
 ## Smallest implementation sequence
 
-Each record has one primary placement below. Earlier stages take only
-the listed parts of a decision. A later feature can stay accepted while
+The table groups the first 36 records by stage. Earlier stages
+take only the listed parts of a decision. A later feature can stay accepted while
 the compiler rejects its syntax as unsupported.
 
 | Placement | ADRs | What to implement or test |
 | --- | --- | --- |
 | Constraints throughout | 0000, 0008, 0032, 0035 | Rust compiler, source traces, no hidden validation, ordinary library interfaces |
 | One line in memory | 0001, 0007, 0009, 0011, 0012, 0025 | Read-only byte views, safe indexing, direct calls, fixed effects, `Result`, `?`, a replaceable writer |
-| Rest of the checked-in pilot | 0004, 0006, 0010, 0013, 0014, 0016, 0017, 0020, 0027, 0028, 0034 | Parameterized effects and one allocator identity, `discard`, moves, cleanup, local errors, union matching, bounds and validator reuse |
-| After the pilot | 0005, 0018, 0019, 0021, 0022, 0023, 0024, 0026, 0029, 0030, 0031, 0033 | Suspension, fallible cleanup, field remainders and permissions, stored lifetimes, owned text, filesystem scopes and grants |
+| Rest of the checked-in pilot | 0004, 0006, 0010, 0013, 0014, 0017, 0020, 0027, 0028, 0034 | Parameterized effects and one allocator identity, `discard`, moves, cleanup, union matching, bounds and validator reuse |
+| After the pilot | 0005, 0016, 0018, 0019, 0021, 0022, 0023, 0024, 0026, 0029, 0030, 0031, 0033 | Suspension, local error boundaries, fallible cleanup, field remainders and permissions, stored lifetimes, owned text, filesystem scopes and grants |
 | Proposals outside the pilot | 0002, 0003, 0015 | Content addresses, explicit compile-time evaluation and callback-based cleanup |
+
+The current pilot also needs [`Stall`](adr/0045-termination.md) on the
+streaming caller and [`defer`](adr/0052-defer.md) for the buffer.
+The first stage needs neither.
 
 1. **Check one line.** Construct syntax trees in Rust for `matches` and
    `report`. Include the actual byte loop, length arithmetic, Boolean
@@ -242,7 +250,7 @@ The [grammar](research/complexity/pilot.lark) treats newlines as
 statement separators, allows the pilot's multiline signatures and
 reserves explicit generic calls for a separate experiment. It accepts
 the checked-in program and rejects three malformed snippets. Pinned
-Lark 1.3.1 expands it to 122 productions and 34 nonterminals, including
+Lark 1.3.1 expands it to 124 productions and 34 nonterminals, including
 generated rules. This count reflects how we wrote the grammar. It
 cannot tell us how long a Rust programmer needs to learn Alunan.
 

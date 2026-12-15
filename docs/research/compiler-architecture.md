@@ -1,9 +1,9 @@
 # Where should Alunan check a program?
 
 In [grep](../../examples/grep.alu), a failed write exits `report`.
-The same error exits a block inside `search`, which still has to free
-`pending`. A compiler has to decide where each `?` goes before it can
-tell whether the program releases the buffer.
+The next `?` exits `search` through its scheduled `Buffer.free`.
+The compiler has to locate both exits to check that the borrow of
+`pending` ends before the release.
 
 An intermediate representation, or IR, is a data structure the compiler
 uses to describe the program. A syntax tree records that the programmer

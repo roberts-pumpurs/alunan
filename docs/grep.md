@@ -30,6 +30,7 @@ empty standard error on the development machine.
 | `ark\r\n` | `ark\r\n` | 0 |
 | `ark\0\n` | `ark\0\n` | 0 |
 | `ark\nark\n` | `ark\nark\n` | 0 |
+| `ark\nbark` | `ark\nbark\n` | 0 |
 | `xxxxxxxarkyyyyyyy\n` | `xxxxxxxarkyyyyyyy\n` | 0 |
 | `ark\n\n\nark\xFF\n` | `ark\nark\xFF\n` | 0 |
 
@@ -84,9 +85,45 @@ that buffer until a line feed or end of input. The program can retain
 capacity for the longest split line. Even a short line can require
 allocation if a read splits it or the final line lacks a line feed.
 
-In `search`, follow each `?` to the closing brace of `attempt`. Success, read failure,
-write failure and allocation failure all reach `Buffer.free`. The host
-owns the standard streams. Grep never closes them.
+## Who frees a split line?
+
+```sh
+rg -n 'fn search|defer|move pending|Input.read|appendGrowing|report\(' examples/grep.alu
+```
+
+`search` owns one buffer for the whole stream. Two adjacent lines
+name the owner and its release.
+
+```text
+let mut pending: Buffer<A> = Buffer.empty()
+defer Buffer.free(move pending, alloc)
+```
+
+[`defer`](adr/0052-defer.md) reserves the final move. The loop can
+still grow, borrow and clear the buffer. A zero-byte read breaks out
+of the loop. The buffer stays live so `report` can print a final line
+without a newline. With input `ark\nbark`, the first match already set
+`found` to true. The final call must still run to print `bark`.
+
+If that write fails, the `?` on `Output.line(line)` returns the error
+from `report`. The `?` on `report` returns it from `search`. The borrow
+ends and the scheduled release runs before `main` prints a diagnostic.
+A read or growth failure takes the same exit. Success also runs the
+release. The host owns the standard streams and keeps them open.
+
+All five `?` sites in `search` propagate ordinary
+[`Result` errors](adr/0049-typed-raise.md) to `main`.
+None needs an `attempt` block for local recovery.
+An `errdefer` would leave the buffer unconsumed on success.
+
+Run the [cleanup model](complexity-audit.md#where-the-buffer-is-freed)
+to check the exits in the draft and see what happens if the release
+moves inside the loop.
+
+```sh
+uv run --script docs/research/complexity/audit.py
+uv run --script docs/research/complexity/defer.py
+```
 
 ## Provisional host and library contracts
 
@@ -122,6 +159,7 @@ the status at 2.
 | Pattern `ark\n` | Reject the line feed at the last possible offset before reading input. |
 | Read fails after `ark` with no line feed | Report a read failure. Never print a partial line on a read error. |
 | Second write fails on three matching lines | Keep the first line and never attempt the third write. |
+| Second write fails on `ark\nbark` at EOF | Keep `ark\n`, report the write failure and return 2 despite the earlier match. |
 | First growth fails on one-byte reads of `ark\n` | Report an allocation failure and free the buffer once. |
 | Allocator rejects all requests, one read of `ark\n` | Print the line, make zero growth requests and return 0. |
 

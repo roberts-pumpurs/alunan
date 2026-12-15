@@ -14,7 +14,6 @@ parser = strict(
 %extend atom: validator "?" -> forward_panic
             | "(" "handle" validator "with" "CatchPanic" ")" "?" -> catch_and_propagate
 validator: "validateChunk" "(" expr ")" -> may_panic
-%extend statement: "errdefer" expr -> errdefer
 """
 )
 
@@ -22,7 +21,7 @@ read = "let n = Input.read(&mut chunk)?"
 release = "Buffer.free(move pending, alloc)"
 validate = "validateChunk(&chunk[0..n])"
 caught = f"(handle {validate} with CatchPanic)?"
-ordinary = {("return", 1)}
+ordinary = {("next", 1), ("error", 1)}
 
 
 def probe(name, anchor, replacement, expected):
@@ -36,19 +35,22 @@ def probe(name, anchor, replacement, expected):
         raise AssertionError(f"{name}: expected {expected}")
 
 
-probe("outside search", read, f"{read}\n{validate}?", ordinary | {("panic", 0)})
-probe("inside attempt", read, f"{read}\n{caught}", ordinary)
 probe(
-    "after attempt",
-    release,
-    f"(handle validateChunk(&chunk) with CatchPanic)?\n{release}",
-    ordinary | {("error", 0)},
+    "caller catches after read", read, f"{read}\n{validate}?", ordinary | {("panic", 1)}
+)
+probe("local catch after read", read, f"{read}\n{caught}", ordinary)
+registration = f"defer {release}"
+probe(
+    "panic before defer",
+    registration,
+    f"validateChunk(pending.bytes())?\n{registration}",
+    ordinary | {("panic", 0)},
 )
 probe(
-    "after release",
-    release,
-    f"{release}\nvalidateChunk(&chunk)?",
-    ordinary | {("panic", 1)},
+    "caught error before defer",
+    registration,
+    f"(handle validateChunk(pending.bytes()) with CatchPanic)?\n{registration}",
+    ordinary | {("error", 0)},
 )
 
 

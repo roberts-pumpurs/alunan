@@ -4,8 +4,6 @@
 # ///
 """Test lexical defer in grep and small blocks. Track one unshadowed name, pending."""
 
-from textwrap import dedent, indent
-
 from audit import GRAMMAR, PILOT, functions, strict
 from cleanup import step
 from lark import Tree
@@ -13,21 +11,13 @@ from lark import Tree
 parser = strict(
     GRAMMAR
     + """
-%extend statement: "defer" expr -> defer
-                 | "errdefer" expr -> errdefer
 %extend atom: "validateChunk" "(" expr ")" "?" -> may_panic
             | "checkPattern" "(" expr ")" "?" -> may_raise
             | "abort" "(" ")" -> abort
-%override ?unary: ("!" | "&" "mut"?) unary | postfix | "move" unary -> transfer
 """
 )
 
 release = "Buffer.free(move pending, alloc)"
-start = "    let result = attempt -> Result<Bool, SearchError> {\n"
-end = f"    }}\n\n    {release}\n    return move result"
-before, body = PILOT.split(start)
-work, after = body.split(end)
-deferred = before + f"    defer {release}\n" + indent(dedent(work), "    ") + after
 
 
 def conflicting_move(block):
@@ -67,17 +57,11 @@ def probe(name, source, expected):
 
 
 def on_eof(statement):
-    return deferred.replace("break", statement)
+    return PILOT.replace("break", statement)
 
 
-probe("original attempt", PILOT, {("return", 1)})
-probe(
-    "errdefer alone misses success",
-    deferred.replace(f"defer {release}", f"errdefer {release}"),
-    {("next", 0), ("error", 1)},
-)
 done = {("next", 1), ("error", 1)}
-probe("implicit success and propagated errors", deferred, done)
+probe("implicit success and propagated errors", PILOT, done)
 probe("early return", on_eof("return Ok(false)"), {("return", 1), ("error", 1)})
 probe("panic", on_eof("validateChunk(pending.bytes())?\nbreak"), done | {("panic", 1)})
 probe("raise", on_eof("checkPattern(pending.bytes())?\nbreak"), done | {("raise", 1)})
@@ -93,7 +77,7 @@ probe(
 )
 probe(
     "second defer",
-    deferred.replace(f"defer {release}", f"defer {release}\ndefer {release}"),
+    PILOT.replace(f"defer {release}", f"defer {release}\ndefer {release}"),
     "move after defer",
 )
 probe("move to helper", on_eof("send(move pending)"), "move after defer")

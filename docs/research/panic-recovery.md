@@ -10,18 +10,20 @@ recover without an implicit destructor?
 The [experiment](complexity/panic.py) parses grep four times with one
 extra call to `validateChunk`. The helper borrows bytes and can return
 `Unit` or raise `Panic`. The local catch converts a panic to an error.
-The following `?` sends it to the nearest `attempt` or function exit.
+The following `?` returns that error from `search`. Two variants
+check the empty buffer just before `defer` to test what happens
+when a failure precedes the declaration.
 
 | Change to the search | Path on failure | Calls to `Buffer.free` on that path |
 | --- | --- | --- |
-| Check after a read. Let the caller catch. | Panic leaves `search`. | 0 |
-| Catch at the check inside `attempt` and use `?`. | Error exits the block. The function continues. | 1 |
-| Check after `attempt` but before the release. Catch and use `?`. | Error returns from the function. | 0 |
-| Check after the release. Let the caller catch. | Panic leaves `search`. | 1 |
+| Check after a read. Let the caller catch. | Panic leaves `search`. | 1 |
+| Check after a read. Catch locally and use `?`. | Error leaves `search`. | 1 |
+| Check before `defer`. Let the caller catch. | Panic leaves `search`. | 0 |
+| Check before `defer`. Catch locally and use `?`. | Error leaves `search`. | 0 |
 
-Every ordinary return in these runs reached one release. The third
-case shows why proving that every panic has a handler is insufficient.
-The handler can return an error that bypasses cleanup.
+The last two variants lose the owner even though the buffer is empty.
+The checker must reject both. Once execution reaches `defer`, the
+release runs whether the caller or `search` catches the panic.
 
 Run the experiment at the repository root.
 

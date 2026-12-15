@@ -9,10 +9,10 @@ Can a reader end grep before it releases the pending line? Search the
 release.
 
 ```sh
-rg -n 'Abort|abort\(|Input.read|attempt|Buffer.free|ReadError|fn fail' examples/grep.alu
+rg -n 'Abort|abort\(|Input.read|defer|Buffer.free|ReadError|fn fail' examples/grep.alu
 ```
 
-Follow `ReadError` through `?` to the end of `attempt`. The search frees
+Follow `ReadError` through `?` out of `search`. Its `defer` frees
 `pending` before `main` reports the error and returns 2. There is no
 `Abort` in the pilot. The pilot leaves the choice of reader to the host.
 To check a complete program, follow the `Input` handler too. Its own

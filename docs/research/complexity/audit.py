@@ -102,21 +102,31 @@ def inventory(parser, tree):
 
 def cleanup_probes(parser):
     free = "Buffer.free(move pending, alloc)"
-    boundary = "attempt -> Result<Bool, SearchError>"
+    scheduled = f"defer {free}"
+    unscheduled = PILOT.replace(scheduled, "")
     cases = [
-        ("original", PILOT, {("return", 1)}),
+        ("pilot", PILOT, {("next", 1), ("error", 1)}),
         (
-            "ordinary block",
-            PILOT.replace(boundary, "-> Result<Bool, SearchError>"),
-            {("error", 0), ("return", 1)},
+            "free only at the end",
+            unscheduled.replace("Ok(found)", f"{free}\n    Ok(found)"),
+            {("next", 1), ("error", 0)},
         ),
         (
-            "return inside attempt",
-            PILOT.replace("break", "return Ok(false)"),
-            {("return", 0), ("return", 1)},
+            "error-only release",
+            PILOT.replace(scheduled, f"errdefer {free}"),
+            {("next", 0), ("error", 1)},
         ),
-        ("missing free", PILOT.replace(free, ""), {("return", 0)}),
-        ("double free", PILOT.replace(free, free + "\n" + free), {("return", 2)}),
+        (
+            "release per read",
+            unscheduled.replace("loop {", f"loop {{\n        {scheduled}"),
+            {("next", 1), ("next", 2), ("error", 1), ("error", 2)},
+        ),
+        ("missing free", unscheduled, {("next", 0), ("error", 0)}),
+        (
+            "double free",
+            PILOT.replace(scheduled, f"{scheduled}\n    {scheduled}"),
+            {("next", 2), ("error", 2)},
+        ),
     ]
     for name, source, expected in cases:
         search = functions(parser.parse(source))["search"]

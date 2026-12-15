@@ -11,7 +11,7 @@ operations. Calling `release(self)` prints `release`. Rust calls the
 destructor, which prints `drop`, before it destroys the inner `Vec`.
 Only the first operation corresponds to an explicit Alunan release.
 
-A closure gives `?` the same local exit as grep's `attempt`. A panic
+A closure models the earlier grep draft's `attempt` block. A panic
 hook prints `hook`. The caller wraps the whole search in
 [`catch_unwind`](https://doc.rust-lang.org/std/panic/fn.catch_unwind.html).
 Moving the catch inside the search would change which values survive.
@@ -26,10 +26,9 @@ the messages in order.
 | Calls `panic!` | `hook drop caught` | `hook` then SIGABRT |
 
 Unwinding ran the destructor. It skipped the ordinary statement
-`pending.release()`. In Alunan, [explicit cleanup](../adr/0014-explicit-cleanup.md)
-is the only release. Adding a catch around `search` would let the caller
-continue after losing the buffer unless the language also changed how
-cleanup works.
+`pending.release()`. The current Alunan pilot schedules that call
+with [`defer`](../adr/0052-defer.md). The [recovery experiment](panic-recovery.md)
+checks which panic paths run the scheduled release.
 
 Run this in a subshell at the repository root. The final child process
 deliberately aborts. The shell can print its own signal message.

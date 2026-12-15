@@ -8,14 +8,14 @@ Can a validator panic while grep owns an unfinished line? Search the
 [pilot](../../examples/grep.alu) and the validation example below.
 
 ```sh
-rg -n 'Panic|attempt|validateChunk|move pending|move buffer' examples/grep.alu docs/adr/0048-panic-recovery.md
+rg -n 'Panic|defer|validateChunk|move pending|move buffer' examples/grep.alu docs/adr/0048-panic-recovery.md
 ```
 
 Follow the call to its signature, the nearest catch and the destination
 of each `?`. The pilot has no panic today. In the [four edits to
-grep](../research/panic-recovery.md), moving a catch and its `?` past
-the end of `attempt` changed the release count on failure from one to
-zero.
+grep](../research/panic-recovery.md), a check after the read can
+panic safely. A check between acquisition and `defer` can lose the
+owner even if the caller catches the panic.
 
 ## Decision
 
@@ -71,15 +71,15 @@ failed allocation creates no owner in `build`. A bare `checked?` in
 place of the match would skip the release and must fail to compile.
 
 For grep, add `PanicInfo` to `SearchError` and handle that variant
-in `main`. Insert the following check inside the existing `attempt`.
+in `main`. Check the bytes just after the read.
 
 ```text
 let n = Input.read(&mut chunk)?
 (handle validateChunk(&chunk[0..n]) with CatchPanic)?
 ```
 
-A panic becomes an error at the catch. The `?` exits the block, so
-the existing `Buffer.free(move pending, alloc)` still runs. For a
+A panic becomes an error at the catch. The `?` exits `search` through
+the scheduled `Buffer.free(move pending, alloc)`. For a
 fallible close, catch before closing and pass the two results to
 [`finish`](0018-finish.md). A panic and a failed close can then reach
 the caller as `FinishError.Both`.

@@ -84,11 +84,7 @@ def step(node, count):
         and args[0].data == "member"
         and args[0].children == ["Buffer", "free"]
     ):
-        # The defer experiment preserves explicit moves in its syntax tree.
-        if args[1:] not in (
-            ["pending", "alloc"],
-            [Tree("transfer", ["pending"]), "alloc"],
-        ):
+        if args[1:] != [Tree("transfer", ["pending"]), "alloc"]:
             raise ValueError("Expected the single pilot buffer")
         return {("next", min(count + 1, 2))}
 

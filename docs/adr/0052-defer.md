@@ -12,10 +12,10 @@ with the example below.
 rg -n 'defer|move pending|&mut pending|pending\.|Buffer.free|attempt' examples/grep.alu docs/adr/0052-defer.md
 ```
 
-Today a reader follows each `?` to the end of `attempt`, then finds
-the release. With `defer`, the release appears beside the acquisition.
-The reader still has to find the end of the enclosing body and any
-earlier exits to know when it runs.
+The release appears beside the acquisition. To see when it runs,
+follow the braces. The loop's `break` leaves the buffer available
+for the last line. An error at `Input.read(&mut chunk)?` exits the
+function and runs the release.
 
 ## Decision
 
@@ -171,13 +171,11 @@ ownership, use explicit releases on the other branches.
 uv run --script docs/research/complexity/defer.py
 ```
 
-The [experiment](../research/complexity/defer.py) rewrites the actual
-grep loop in memory. It replaces the outer `attempt` and final free
-with one function-level `defer`. It keeps the loop in place. The
-original and rewritten forms each release once on successful and
-failed searches. The rewrite also releases once on early return,
-panic and raise. A direct abort skips cleanup. An inner error followed
-by abort leaves the outer release unexecuted.
+The [experiment](../research/complexity/defer.py) parses the pilot.
+It counts one release on successful and failed searches. Replacing
+the EOF `break` with an early return, panic or raise still gives one
+release on each exit. A direct abort skips cleanup. An inner error
+followed by abort leaves the outer release unexecuted.
 
 The block probes put an abort after the scope so a misplaced
 function-level release would never run. They check a skipped branch,

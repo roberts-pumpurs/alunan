@@ -7,13 +7,12 @@ Status: Accepted
 Can a failed write bypass the release of grep's pending buffer?
 
 ```sh
-rg -n 'Output\.line|report\(|attempt|Buffer\.free' examples/grep.alu
+rg -n 'Output\.line|report\(|defer|Buffer\.free' examples/grep.alu
 ```
 
-Follow the error out of `report` and into the `attempt` in `search`.
-Both success and failure reach the release. A reader can establish
-that from the saved source. Checking the translation requires one
-more step. Find the same calls and branches in the compiler output.
+Follow the error out of `report` and through the caller's `?` in `search`.
+The function's `defer` runs on both success and failure. To check the
+translation, find the release on both paths in the compiler output.
 
 ## Decision
 
