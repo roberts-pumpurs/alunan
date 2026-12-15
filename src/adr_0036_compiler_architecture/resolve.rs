@@ -125,11 +125,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         needs.push(effect);
     }
     let read_bound = crate::refinements::read_bound(&mut result, &params, &defs.aliases)?;
-    let result = if result.name == "Buffer" {
-        Ty::Buffer(identity::brand(&result, &brands)?)
-    } else {
-        defs.aliases.ty(&result)?
-    };
+    let result = defs.aliases.result_type(&result, &brands)?;
     let from = crate::adr_0024_permission_aliases::resolve(&params, &owners, result, &from, &span)?;
     Ok(Signature {
         brands,

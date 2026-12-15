@@ -11,9 +11,16 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
         .blocks
         .values()
         .flat_map(|b| &b.instructions)
-        .filter(|inst| matches!(body.locals[inst.dest].0, Ty::Buffer(_)))
+        .filter(|inst| body.locals[inst.dest].0.holds_buffer())
         .map(|inst| (inst.dest, inst.span.clone()))
         .collect();
+    for block in body.blocks.values() {
+        if let Exit::Propagate { dest, .. } = block.exit
+            && body.locals[dest].0.holds_buffer()
+        {
+            owners.insert(dest, block.span.clone());
+        }
+    }
     let mut parameters = HashSet::new();
     for (i, (id, _)) in body
         .locals
@@ -46,8 +53,16 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 Ok(())
             };
             match &inst.op {
-                Op::EmptyBuffer => {
-                    live.insert(inst.dest);
+                Op::Take(src) | Op::Copy(src) | Op::Payload(src) | Op::Ok(src)
+                    if body.locals[*src].0.holds_buffer() =>
+                {
+                    check_use(*src)?;
+                    if !live.remove(src) {
+                        return Err(Error::new(
+                            inst.span.clone(),
+                            "cannot transfer a borrowed buffer",
+                        ));
+                    }
                 }
                 Op::CheckLive(buffer)
                 | Op::Append { buffer, .. }
@@ -56,9 +71,6 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 Op::Call(target, args, _) => {
                     for &arg in args {
                         check_use(arg)?;
-                    }
-                    if matches!(body.locals[inst.dest].0, Ty::Buffer(_)) {
-                        live.insert(inst.dest);
                     }
                     if let Target::Function(call) = target {
                         for i in signatures[call.function].owners.keys() {
@@ -79,7 +91,6 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                             "cannot transfer a borrowed buffer",
                         ));
                     }
-                    live.insert(inst.dest);
                 }
                 Op::ReserveRelease(buffer) | Op::Free { buffer, .. } => {
                     if !owners.contains_key(buffer) {
@@ -95,9 +106,15 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 }
                 _ => {}
             }
+            if body.locals[inst.dest].0.holds_buffer() && !live.insert(inst.dest) {
+                return Err(Error::new(
+                    inst.span.clone(),
+                    "cannot overwrite an outstanding owner",
+                ));
+            }
         }
         if let Exit::Return(Some(value)) = block.exit
-            && matches!(body.locals[value].0, Ty::Buffer(_))
+            && body.locals[value].0.holds_buffer()
             && !live.remove(&value)
         {
             return Err(Error::new(
@@ -105,9 +122,9 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 "return requires a live buffer owner",
             ));
         }
-        let mut edge = |next: BlockId| -> Result<()> {
+        let mut edge = |next: BlockId, live: &HashSet<LocalId>| -> Result<()> {
             if let Some(old) = incoming.get(&next) {
-                if let Some(buffer) = old.symmetric_difference(&live).min_by_key(|i| i.into_raw()) {
+                if let Some(buffer) = old.symmetric_difference(live).min_by_key(|i| i.into_raw()) {
                     return Err(Error::new(
                         block.span.clone(),
                         "buffer ownership differs across paths",
@@ -121,16 +138,27 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
             Ok(())
         };
         match block.exit {
-            Exit::Jump(next) => edge(next)?,
+            Exit::Jump(next) => edge(next, &live)?,
             Exit::Branch { yes, no, .. } => {
-                edge(yes)?;
-                edge(no)?;
+                edge(yes, &live)?;
+                edge(no, &live)?;
             }
             Exit::Propagate {
-                success, failure, ..
+                result,
+                dest,
+                success,
+                failure,
             } => {
-                edge(failure)?;
-                edge(success)?;
+                // Keep the failed Result until the return or attempt consumes
+                // it. Only the success edge transfers ownership to the payload.
+                edge(failure, &live)?;
+                if body.locals[dest].0.holds_buffer() {
+                    if !live.remove(&result) {
+                        return Err(Error::new(block.span.clone(), "missing owned Result"));
+                    }
+                    live.insert(dest);
+                }
+                edge(success, &live)?;
             }
             Exit::Return(_) => {
                 if let Some(id) = live.iter().min_by_key(|i| i.into_raw()) {
@@ -293,6 +321,53 @@ mod consuming_calls {
                     "send(move message, alloc)?; discard old.len();",
                 ),
                 "invalidate borrowed bytes",
+            ),
+        ] {
+            let err = compile(&bad).err().unwrap();
+            assert!(err.message.contains(reason), "{err:?} expected {reason}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod owned_results {
+    use crate::compiler::compile;
+
+    #[test]
+    fn success_payload_cannot_be_dropped_or_freed_twice() {
+        let src = include_str!("../tests/programs/owned-result.alu");
+        for (bad, reason) in [
+            (
+                include_str!("../tests/programs/owned-wildcard.alu").to_owned(),
+                "discard a buffer owner",
+            ),
+            (
+                src.replace(
+                    "    let data =",
+                    "    discard build(alloc, valid); let data =",
+                ),
+                "cannot discard an owner",
+            ),
+            (
+                src.replace(
+                    "    let data =",
+                    "    let unused = build(alloc, valid); let data =",
+                ),
+                "without Buffer.free",
+            ),
+            (
+                src.replace("defer Buffer.free(move data, alloc);", ""),
+                "without Buffer.free",
+            ),
+            (src.replace("errdefer", "defer"), "reserved by defer"),
+            (src.replace("Ok(move buffer)", "Ok(buffer)"), "cannot copy"),
+            (
+                src.replace(
+                    "Ok(move buffer)",
+                    "let saved = Ok(move buffer); Buffer.free(move buffer, alloc); move saved",
+                )
+                .replace("let saved =", "let saved: Result<Buffer<A>, BuildError> ="),
+                "moved buffer",
             ),
         ] {
             let err = compile(&bad).err().unwrap();

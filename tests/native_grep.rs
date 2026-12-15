@@ -454,3 +454,45 @@ fn returned_owners_do_not_point_to_the_callees_stack() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn owned_results_match_the_interpreter_under_allocation_and_output_failures() {
+    let exe = executable("owned-results");
+    for source in [
+        "tests/programs/owned-result.alu",
+        "tests/programs/owned-match.alu",
+    ] {
+        let dump = Command::new(ALUNAN)
+            .args(["dump-c", source])
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        let harness = format!(
+            "#define main run_program\n{}\n{}",
+            String::from_utf8(dump.stdout).unwrap(),
+            include_str!("native_host.c")
+        );
+        sanitize(harness.as_bytes(), &exe);
+        let write_status = if source.ends_with("owned-match.alu") {
+            0
+        } else {
+            2
+        };
+        for (args, status, expected) in [
+            ("8 0 0 0 1 1", 0, &b"sent\n"[..]),
+            ("8 1 0 0 1 0", 1, b""),
+            ("8 0 0 1 1 1", write_status, b""),
+            ("8 0 0 0 1 0 no-pattern", 3, b""),
+        ] {
+            let native = Command::new(&exe)
+                .env("ASAN_OPTIONS", "detect_stack_use_after_return=1")
+                .args(args.split_whitespace())
+                .output()
+                .unwrap();
+            assert_eq!(native.status.code(), Some(status), "{source} {native:?}");
+            assert_eq!(native.stdout, expected);
+            assert!(native.stderr.is_empty());
+        }
+    }
+    fs::remove_file(exe).unwrap();
+}

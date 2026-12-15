@@ -24,6 +24,7 @@ pub use crate::unions::Errors;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Success {
+    Buffer(usize),
     Unit,
     Bool,
     U8,
@@ -33,6 +34,7 @@ pub enum Success {
 impl Success {
     pub fn ty(self) -> Ty {
         match self {
+            Self::Buffer(brand) => Ty::Buffer(brand),
             Self::Unit => Ty::Unit,
             Self::Bool => Ty::Bool,
             Self::U8 => Ty::U8,
@@ -42,6 +44,12 @@ impl Success {
 }
 
 impl Ty {
+    pub fn holds_buffer(self) -> bool {
+        matches!(self, Self::Buffer(_) | Self::Result(Success::Buffer(_), _))
+    }
+    pub fn buffer_result(self) -> bool {
+        matches!(self, Self::Result(Success::Buffer(_), _))
+    }
     pub const READ: Self = Self::Result(Success::Usize, Errors::READ);
     pub const WRITE: Self = Self::Result(Success::Unit, Errors::WRITE);
     pub const REPORT: Self = Self::Result(Success::Bool, Errors::WRITE);

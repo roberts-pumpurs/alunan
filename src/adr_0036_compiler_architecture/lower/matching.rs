@@ -36,6 +36,22 @@ impl Builder<'_> {
                 join
             };
             if let Pattern::Binding(name, _) = &arm.pattern
+                && name == "_"
+                && let Test::Result(case, Success::Buffer(_)) = case
+            {
+                match case {
+                    Case::Ok(_) => {
+                        return Err(Error::new(
+                            arm.span.clone(),
+                            "cannot discard a buffer owner in Ok(_), bind and release it",
+                        ));
+                    }
+                    Case::Err(e) => {
+                        self.emit(Ty::Error(e), Op::Copy(value), &arm.span);
+                    }
+                }
+            }
+            if let Pattern::Binding(name, _) = &arm.pattern
                 && name != "_"
             {
                 super::super::resolve::binding(self.defs, name, &arm.span)?;

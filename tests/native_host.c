@@ -30,7 +30,7 @@ static Result checked_diagnostic(void *context, Bytes bytes) {
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 7);
+    assert(argc == 7 || argc == 8);
     limit = atoi(argv[1]);
     fail_allocation = atoi(argv[2]);
     fail_read = atoi(argv[3]);
@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
     output.call = checked_write;
     diagnostics.call = checked_diagnostic;
     char *args[] = {argv[0], "ark", NULL};
-    int status = run_program(2, args);
+    int status = run_program(argc == 8 ? 1 : 2, args);
     assert(requests == atoi(argv[5]));
     assert(writes == atoi(argv[6]));
     assert(releases == requests - (fail_allocation && requests >= fail_allocation));

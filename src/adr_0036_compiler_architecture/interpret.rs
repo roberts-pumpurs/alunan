@@ -15,6 +15,7 @@ enum Value<'a> {
     Arguments(&'a [&'a [u8]]),
     Array(Box<[u8]>),
     Buffer(Buffer),
+    OwnedSuccess(Buffer),
     Allocator(usize),
     Slice {
         array: usize,
@@ -31,7 +32,7 @@ impl Value<'_> {
             Self::Arguments(a) => Self::Arguments(a),
             Self::Slice { array, start, end } => Self::Slice { array, start, end },
             Self::Result(r) => Self::Result(r),
-            Self::Array(_) | Self::Allocator(_) | Self::Buffer(_) => {
+            Self::Array(_) | Self::Allocator(_) | Self::Buffer(_) | Self::OwnedSuccess(_) => {
                 unreachable!("checked noncopyable resource")
             }
         }
@@ -66,7 +67,14 @@ impl Value<'_> {
             _ => unreachable!("checked bytes"),
         }
     }
+    fn take_owned(&mut self) -> Self {
+        std::mem::replace(self, Self::Scalar(0))
+    }
+
     fn result(&self) -> Result<usize, Failure> {
+        if matches!(self, Self::OwnedSuccess(_)) {
+            return Ok(0);
+        }
         let Self::Result(r) = self else {
             unreachable!("checked Result")
         };
@@ -327,8 +335,17 @@ impl Program {
                 let value = match &instr.op {
                     Op::Bytes(bytes) => Value::Bytes(bytes),
                     Op::Constant(n) => Value::Scalar(*n),
+                    Op::Copy(x) | Op::Take(x) if body.locals[*x].0.buffer_result() => {
+                        stack[scope.slot(*x)].take_owned()
+                    }
                     Op::Copy(x) | Op::Take(x) => get(*x).copy(),
                     Op::IsCase(id, case) => Value::Scalar(case.matches(get(*id).result()) as usize),
+                    Op::Payload(id) if body.locals[*id].0.buffer_result() => {
+                        let Value::OwnedSuccess(owner) = stack[scope.slot(*id)].take_owned() else {
+                            unreachable!("checked successful buffer")
+                        };
+                        Value::Buffer(owner)
+                    }
                     Op::Payload(id) => {
                         Value::Scalar(get(*id).result().expect("checked success arm"))
                     }
@@ -483,6 +500,9 @@ impl Program {
                         self.execute(call.function, child, stack, allocators, io)
                     }
                     Op::Failure(kind) => Value::Result(Err(*kind)),
+                    Op::Ok(value) if matches!(body.locals[*value].0, Ty::Buffer(_)) => {
+                        Value::OwnedSuccess(std::mem::take(stack[scope.slot(*value)].buffer()))
+                    }
                     Op::Ok(value) => Value::Result(Ok(get(*value).scalar())),
                     Op::Write(line) => {
                         Value::Result(io.request(HostService::Output, scope.slot(*line), stack))
@@ -494,9 +514,9 @@ impl Program {
             block = match code.exit {
                 Exit::Return(value) => {
                     if let Some(id) = value
-                        && matches!(body.locals[id].0, Ty::Buffer(_))
+                        && body.locals[id].0.holds_buffer()
                     {
-                        break 'run Value::Buffer(std::mem::take(stack[scope.slot(id)].buffer()));
+                        break 'run stack[scope.slot(id)].take_owned();
                     }
                     break 'run value.map_or(Value::Scalar(0), |id| get(id).copy());
                 }
@@ -515,7 +535,15 @@ impl Program {
                     failure,
                 } => match get(result).result() {
                     Ok(n) => {
-                        stack[scope.slot(dest)] = Value::Scalar(n);
+                        stack[scope.slot(dest)] = if body.locals[result].0.buffer_result() {
+                            let Value::OwnedSuccess(owner) = stack[scope.slot(result)].take_owned()
+                            else {
+                                unreachable!("checked successful buffer")
+                            };
+                            Value::Buffer(owner)
+                        } else {
+                            Value::Scalar(n)
+                        };
                         success
                     }
                     Err(_) => failure,

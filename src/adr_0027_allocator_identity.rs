@@ -1,5 +1,5 @@
 use crate::{
-    data::{Signature, Span, Ty},
+    data::{Signature, Span, Success, Ty},
     diagnostic::{Error, Result},
     effects::Effect,
     syntax::TypeName,
@@ -55,6 +55,9 @@ pub fn instantiate(
     }
     let result = match callee.result {
         Ty::Buffer(i) => Ty::Buffer(bindings[i].as_ref().unwrap().0),
+        Ty::Result(Success::Buffer(i), errors) => {
+            Ty::Result(Success::Buffer(bindings[i].as_ref().unwrap().0), errors)
+        }
         ty => ty,
     };
     Ok((

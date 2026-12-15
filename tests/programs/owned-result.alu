@@ -1,0 +1,27 @@
+type BuildError = OutOfMemory | BoundsError;
+
+fn build<A>(alloc: &mut Allocator<A>, valid: Bool) -> Result<Buffer<A>, BuildError>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    if !valid { return Err(BoundsError); }
+    Ok(move buffer)
+}
+
+fn send<A>(alloc: &mut Allocator<A>, valid: Bool) -> Result<Unit, BuildError | WriteError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let data = build(alloc, valid)?;
+    defer Buffer.free(move data, alloc);
+    Stdout.line(data.bytes())?;
+    Ok(())
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match send(alloc, args.len() > 1) {
+        Ok(_) => 0,
+        Err(e: OutOfMemory) => 1,
+        Err(e: WriteError) => 2,
+        Err(e: BoundsError) => 3,
+    }
+}

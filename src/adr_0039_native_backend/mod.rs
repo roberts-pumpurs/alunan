@@ -16,6 +16,7 @@ fn ty(t: Ty) -> &'static str {
         Ty::Bytes => "Bytes",
         Ty::Arguments => "Arguments",
         Ty::ByteArray => "Array",
+        Ty::Result(Success::Buffer(_), _) => "BufferResult",
         Ty::Result(..) | Ty::Error(_) => "Result",
         Ty::Buffer(_) => "Buffer *",
         Ty::Allocator(_) => "Allocator *",
@@ -68,6 +69,18 @@ fn operator(op: Binary) -> &'static str {
     }
 }
 
+// Only error edges can cross the two Result layouts.
+fn forward(source: String, from: Ty, to: Ty) -> String {
+    if from.buffer_result() != to.buffer_result() {
+        format!(
+            "({}){{.error = {source}.error, .value = {source}.value}}",
+            ty(to)
+        )
+    } else {
+        source
+    }
+}
+
 fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let local = |id| binding(id, captures);
     let dst = local(inst.dest);
@@ -80,7 +93,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 .collect::<String>();
             format!("(Bytes){{(const uint8_t *)\"{data}\", {}}}", bytes.len())
         }
-        Op::Copy(x) | Op::Take(x) | Op::MoveBuffer(x) => local(*x),
+        Op::Copy(x) => forward(local(*x), body.locals[*x].0, body.locals[inst.dest].0),
+        Op::Take(x) | Op::MoveBuffer(x) => local(*x),
+        Op::Payload(x) if body.locals[*x].0.buffer_result() => format!("&{}.buffer", local(*x)),
         Op::Payload(x) => format!("{}.value", local(*x)),
         Op::IsCase(x, case) => {
             let x = local(*x);
@@ -164,6 +179,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::Read(x) => format!("input.call(input.context, {})", local(*x)),
         Op::Write(x) => format!("output.call(output.context, {})", local(*x)),
+        Op::Ok(x) if body.locals[inst.dest].0.buffer_result() => {
+            format!("(BufferResult){{.error=OK, .buffer=*{}}}", local(*x))
+        }
         Op::Ok(x) => format!("(Result){{OK, {}}}", local(*x)),
         Op::Failure(failure) => {
             let (kind, code) = match failure {
@@ -176,7 +194,10 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 Failure::Overflow => ("OVERFLOW", "0"),
                 Failure::BoundsError => ("BOUNDS_ERROR", "0"),
             };
-            format!("(Result){{{kind}, {code}}}")
+            format!(
+                "({}){{.error={kind}, .value={code}}}",
+                ty(body.locals[inst.dest].0)
+            )
         }
         Op::CheckEscape(..)
         | Op::ReserveRelease(_)
@@ -193,13 +214,13 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     format!("{dst} = {expr};")
 }
 
-fn exit(e: &Exit, result: Ty, captures: usize) -> String {
+fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
     let local = |id| binding(id, captures);
     match *e {
         Exit::Return(Some(x)) if matches!(result, Ty::Buffer(_)) => {
             format!("return *{};", local(x))
         }
-        Exit::Return(Some(x)) => format!("return {};", local(x)),
+        Exit::Return(Some(x)) => format!("return {};", forward(local(x), body.locals[x].0, result)),
         Exit::Return(None) if result == Ty::Unit => "return 0;".into(),
         Exit::Return(None) => "abort();".into(),
         Exit::Jump(next) => format!("goto {};", label(next)),
@@ -216,8 +237,13 @@ fn exit(e: &Exit, result: Ty, captures: usize) -> String {
             failure,
         } => {
             let x = local(result);
+            let payload = if body.locals[result].0.buffer_result() {
+                format!("&{x}.buffer")
+            } else {
+                format!("{x}.value")
+            };
             format!(
-                "if ({x}.error != OK) goto {}; {} = {x}.value; goto {};",
+                "if ({x}.error != OK) goto {}; {} = {payload}; goto {};",
                 label(failure),
                 local(dest),
                 label(success)
@@ -438,7 +464,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             writeln!(
                 c,
                 "    {} // line {}",
-                exit(&block.exit, sig.result, captures),
+                exit(&block.exit, sig.result, captures, body),
                 line(&block.span)
             )
             .unwrap();

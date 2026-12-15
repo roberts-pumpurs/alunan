@@ -1,0 +1,11 @@
+fn empty<A>(a: &mut Allocator<A>) -> Result<Buffer<A>, OutOfMemory> {
+    let b: Buffer<A> = Buffer.empty();
+    Ok(move b)
+}
+
+fn abandon<A>(a: &mut Allocator<A>) -> Bool {
+    match empty(a) {
+        Ok(_) => true,
+        Err(_: OutOfMemory) => false,
+    }
+}

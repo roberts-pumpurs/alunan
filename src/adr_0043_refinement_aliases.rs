@@ -52,6 +52,24 @@ impl Aliases {
         Ok(())
     }
 
+    pub fn result_type(&self, t: &TypeName, brands: &[String]) -> Result<Ty> {
+        if t.name == "Buffer" && t.bound.is_none() {
+            return Ok(Ty::Buffer(crate::identity::brand(t, brands)?));
+        }
+        if t.name == "Result"
+            && let [value, error] = t.args.as_slice()
+            && value.name == "Buffer"
+            && value.bound.is_none()
+            && t.bound.is_none()
+        {
+            return Ok(Ty::Result(
+                Success::Buffer(crate::identity::brand(value, brands)?),
+                Errors::parse(error, self)?,
+            ));
+        }
+        self.ty(t)
+    }
+
     pub fn ty(&self, t: &TypeName) -> Result<Ty> {
         if t.bound.is_some() {
             return Err(Error::new(

@@ -512,3 +512,29 @@ fn returned_owners_move_the_block_without_allocating_again() {
         assert_eq!(out, expected);
     }
 }
+
+#[test]
+fn owned_results_transfer_one_release_obligation_only_on_success() {
+    for source in [
+        include_str!("../../tests/programs/owned-result.alu"),
+        include_str!("../../tests/programs/owned-match.alu"),
+    ] {
+        let p = compile(source).unwrap();
+        let args: &[&[u8]] = &[b"program", b"pattern"];
+        for (argv, fail_at, status) in [(args, None, 0), (args, Some(1), 1), (&args[..1], None, 3)]
+        {
+            let mut alloc = Counting {
+                fail_at,
+                ..Default::default()
+            };
+            let mut output = vec![];
+            assert_eq!(
+                p.command(argv, &mut io::empty(), &mut output, &mut vec![], &mut alloc),
+                Some(status)
+            );
+            assert_eq!(output, if status == 0 { &b"sent\n"[..] } else { b"" });
+            assert_eq!(alloc.requests, [4]);
+            assert_eq!(alloc.released.len(), usize::from(fail_at.is_none()));
+        }
+    }
+}

@@ -277,7 +277,7 @@ impl Builder<'_> {
                     } else if ty.name == "Buffer" {
                         self.initialize_buffer(ty, init, &s.span)?
                     } else {
-                        let expected = self.defs.aliases.ty(ty)?;
+                        let expected = self.defs.aliases.result_type(ty, &self.function.brands)?;
                         if *mutable && !matches!(expected, Ty::Usize | Ty::Bool) {
                             return Err(Error::new(
                                 s.span.clone(),
@@ -551,7 +551,10 @@ impl Builder<'_> {
                 result,
                 body,
             } => {
-                let ty = self.defs.aliases.ty(result)?;
+                let ty = self
+                    .defs
+                    .aliases
+                    .result_type(result, &self.function.brands)?;
                 let dest = self.local(ty);
                 let join = self.new_block(span);
                 let enclosing = self.attempt.clone();
@@ -580,7 +583,7 @@ impl Builder<'_> {
                         )
                     })?;
                     crate::adr_0016_typed_blocks::check(ty, self.ty(value), site, &result.span)?;
-                    self.assign(dest, Op::Copy(value), site);
+                    self.bind_result(dest, value, site);
                     self.exit(Exit::Jump(join), site);
                 }
                 self.current = join;
@@ -1049,10 +1052,11 @@ impl Builder<'_> {
                 Ty::Bool => (Success::Bool, Errors::WRITE),
                 Ty::Usize => (Success::Usize, Errors::READ),
                 Ty::U8 => (Success::U8, Errors::BOUNDS),
+                Ty::Buffer(brand) => (Success::Buffer(brand), Errors::MEMORY),
                 _ => {
                     return Err(Error::new(
                         span.clone(),
-                        "Ok expects Unit, Bool, u8 or usize in this subset",
+                        "Ok expects Unit, Bool, u8, usize or an owned Buffer in this subset",
                     ));
                 }
             };
