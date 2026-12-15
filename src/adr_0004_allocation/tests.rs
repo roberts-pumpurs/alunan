@@ -913,3 +913,70 @@ fn paired_errors_release_once_before_inspecting_a_failed_buffer_result() {
         }
     }
 }
+
+#[test]
+fn finish_owned_releases_the_completed_value_once_and_keeps_the_cleanup_error() {
+    let program = compile(include_str!("../../tests/programs/finish-owned.alu")).unwrap();
+    let args: &[&[u8]] = &[b"program", b"fail"];
+    for (argv, fail_at, status) in [
+        (&args[..1], None, 0),
+        (&args[..1], Some(1), 1),
+        (args, None, 2),
+        (args, Some(1), 3),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            program.command(argv, &mut io::empty(), &mut out, &mut vec![], &mut alloc),
+            Some(status)
+        );
+        assert_eq!(alloc.requests, [4]);
+        if fail_at.is_some() {
+            assert!(alloc.released.is_empty() && out.is_empty());
+        } else {
+            assert_eq!(out, b"sent\n");
+            assert_eq!(alloc.released, [b"sent"]);
+        }
+    }
+}
+
+#[test]
+fn finish_owned_exclusive_match_updates_the_returned_string_in_place() {
+    let program = compile(include_str!("../../tests/programs/finish-string.alu")).unwrap();
+    for (fail_at, status, expected, requests, released) in [
+        (
+            None,
+            0,
+            "café\ncafé!\n",
+            &[5, 10][..],
+            &["café", "café!"][..],
+        ),
+        (Some(1), 1, "\n", &[5], &[]),
+        (Some(2), 2, "café\ncafé\n", &[5, 10], &["café"]),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            program.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(status)
+        );
+        assert_eq!(out, expected.as_bytes());
+        assert_eq!(alloc.requests, requests);
+        assert_eq!(
+            alloc.released,
+            released.iter().map(|b| b.as_bytes()).collect::<Vec<_>>()
+        );
+    }
+}

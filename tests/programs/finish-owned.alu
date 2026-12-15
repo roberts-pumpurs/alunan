@@ -1,0 +1,46 @@
+fn build<A>(alloc: &mut Allocator<A>) -> Result<Buffer<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    Ok(move buffer)
+}
+
+fn close(fail: Bool) -> Result<Unit, Utf8Error> {
+    if fail { discard utf8(b"ab\xe2")?; }
+    Ok(())
+}
+
+fn complete<A>(alloc: &mut Allocator<A>, fail: Bool)
+    -> Result<Buffer<A>, FinishError<Buffer<A>, OutOfMemory, Utf8Error>>
+    needs Alloc<A>, Free<A> {
+    let work = build(alloc);
+    let closed = close(fail);
+    let data = finish(move work, move closed)?;
+    Ok(move data)
+}
+
+fn consume<A>(data: Buffer<A>, alloc: &mut Allocator<A>, status: Int) -> Int
+    needs Free<A>, Stdout {
+    defer Buffer.free(move data, alloc);
+    discard Stdout.line(data.bytes());
+    status
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let result = complete(alloc, args.len() > 1);
+    let valid = match &result {
+        Ok(data) => data.bytes().len() == 4,
+        Err(FinishError.Work(_)) => true,
+        Err(FinishError.Cleanup(data, c)) => data.bytes().len() == 4 && c.offset() == 2,
+        Err(FinishError.Both(_, c)) => c.incomplete(),
+    };
+    let code: Int = match move result {
+        Ok(data) => consume(move data, alloc, 0),
+        Err(FinishError.Work(_)) => 1,
+        Err(FinishError.Cleanup(data, c)) => consume(move data, alloc, match c.offset() == 2 { true => 2, false => 5 }),
+        Err(FinishError.Both(_, c)) => match c.offset() == 2 { true => 3, false => 5 },
+    };
+    if !valid { return 4; }
+    code
+}

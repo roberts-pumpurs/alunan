@@ -30,6 +30,7 @@ typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; un
 typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { struct { size_t value, second; }; Result inner; }; } NestedResult;
 typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { struct { size_t value, second; }; WideResult inner; }; } WideNestedResult;
 typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { struct { size_t value, second; }; Buffer buffer; }; } BufferResult;
+typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { size_t value; Buffer buffer; }; size_t second; } WideBufferResult;
 typedef struct { void *context; Result (*call)(void *, Array); } Reader;
 typedef struct { void *context; Result (*call)(void *, Bytes); } Writer;
 

@@ -36,7 +36,7 @@ pub enum Ty {
 pub use crate::adr_0026_owned_strings::Storage;
 pub use crate::unions::Errors;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum View {
     Bytes,
     Text,

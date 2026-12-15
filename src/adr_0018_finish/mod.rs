@@ -2,7 +2,7 @@
 //! The library body is ordinary Alunan and goes through the caller's checks.
 use crate::{
     aliases::Aliases,
-    data::{Errors, Scalar, Span, Success, Ty},
+    data::{Errors, Scalar, Span, Storage, Success, Ty, View},
     diagnostic::{Error, Result},
     recover::{Field, Payload},
     syntax::{self, Declaration, Function, Parameter, TypeName},
@@ -10,21 +10,58 @@ use crate::{
 use std::cell::OnceCell;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum Work {
+    Scalar(Scalar),
+    // The enclosing Result supplies the allocator identity. A call may
+    // rename that identity without changing the runtime error tag.
+    Owner(View),
+}
+
+impl Work {
+    fn field(self) -> Field {
+        match self {
+            Self::Scalar(s) => Field::Scalar(s),
+            Self::Owner(v) => Field::Owner(v),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Arguments {
-    pub value: Scalar,
+    value: Work,
     pub work: Errors,
     pub cleanup: Errors,
 }
 
 impl Arguments {
-    pub fn from_types(ty: &TypeName, aliases: &Aliases) -> Result<Self> {
+    pub fn from_types(
+        ty: &TypeName,
+        aliases: &Aliases,
+        owner: Option<(Storage, &[String])>,
+    ) -> Result<Self> {
         let [value, work, cleanup] = ty.args.as_slice() else {
             return Err(Error::new(ty.span.clone(), "expected FinishError<T, W, C>"));
         };
-        let Some(Success::Scalar(value)) = Success::from_value(aliases.ty(value)?) else {
+        let value = if matches!(value.name.as_str(), "Buffer" | "String") && value.bound.is_none() {
+            let Some((storage, brands)) = owner else {
+                return Err(Error::new(
+                    value.span.clone(),
+                    "an owned FinishError requires the same owner in the Result success type",
+                ));
+            };
+            if storage != Storage::resolve(value, brands)? {
+                return Err(Error::new(
+                    value.span.clone(),
+                    "the cleanup owner must match the work type and allocator identity",
+                ));
+            }
+            Work::Owner(storage.view)
+        } else if let Some(Success::Scalar(s)) = Success::from_value(aliases.ty(value)?) {
+            Work::Scalar(s)
+        } else {
             return Err(Error::new(
                 value.span.clone(),
-                "finish currently requires a scalar work value",
+                "finish requires a scalar, Buffer or String work value",
             ));
         };
         Ok(Self {
@@ -35,13 +72,21 @@ impl Arguments {
     }
 
     pub fn from_results(work: Ty, cleanup: Ty, span: &Span) -> Result<Self> {
-        let (Ty::Result(Success::Scalar(value), work), Ty::Result(Success::UNIT, cleanup)) =
-            (work, cleanup)
-        else {
+        let (Ty::Result(value, work), Ty::Result(Success::UNIT, cleanup)) = (work, cleanup) else {
             return Err(Error::new(
                 span.clone(),
-                "finish expects Result<T, W> with a scalar value and Result<Unit, C>",
+                "finish expects Result<T, W> and Result<Unit, C>",
             ));
+        };
+        let value = match value {
+            Success::Buffer(s) => Work::Owner(s.view),
+            Success::Scalar(s) => Work::Scalar(s),
+            _ => {
+                return Err(Error::new(
+                    span.clone(),
+                    "finish requires a scalar, Buffer or String work value",
+                ));
+            }
         };
         Ok(Self {
             value,
@@ -52,7 +97,7 @@ impl Arguments {
 
     fn names(self, aliases: &Aliases) -> [String; 3] {
         [
-            self.value.ty().name(aliases),
+            self.value.field().ty(0).name(aliases),
             self.work.name(aliases),
             self.cleanup.name(aliases),
         ]
@@ -68,12 +113,27 @@ impl Arguments {
         };
         let names = self.names(aliases);
         let params = std::mem::take(&mut f.header.generics);
+        if matches!(self.value, Work::Owner(_)) {
+            f.header.generics.push(syntax::Generic {
+                name: "A".into(),
+                bound: None,
+            });
+        }
         let replace = |ty: &mut TypeName| {
             let mut pending = vec![ty];
             while let Some(t) = pending.pop() {
                 t.span = site.clone();
                 if let Some(i) = params.iter().position(|p| p.name == t.name) {
                     t.name = names[i].clone();
+                    if i == 0 && matches!(self.value, Work::Owner(_)) {
+                        t.args.push(TypeName {
+                            name: "A".into(),
+                            args: vec![],
+                            bound: None,
+                            span: site.clone(),
+                        });
+                        continue;
+                    }
                 }
                 pending.extend(&mut t.args);
             }
@@ -110,7 +170,7 @@ impl Instance {
                 second: None,
             },
             1 => Payload {
-                first: Field::Scalar(value),
+                first: value.field(),
                 second: Some(cleanup),
             },
             2 => Payload {
@@ -169,7 +229,11 @@ impl Instances {
             }
         }
         let index = aliases.enums().count();
-        let member = Errors::declared(index, true).ok_or_else(|| {
+        let member = match args.value {
+            Work::Owner(_) => Errors::owned_pair(index),
+            Work::Scalar(_) => Errors::declared(index, true),
+        }
+        .ok_or_else(|| {
             Error::new(
                 site.clone(),
                 "too many enum types for this compiler's error set",

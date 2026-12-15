@@ -1,0 +1,36 @@
+fn extend<A>(text: &mut String<A>, alloc: &mut Allocator<A>) -> Bool
+    needs Alloc<A>, Free<A> {
+    match text.appendGrowing("!", alloc) {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let closed: Result<Unit, WriteError> = Err(WriteError.Full);
+    let work = String.concat(&["café"], alloc);
+    let mut result = finish(move work, move closed);
+    let before = match &result {
+        Ok(_) => "",
+        Err(FinishError.Work(_)) => "",
+        Err(FinishError.Cleanup(part, _)) => part.asStr(),
+        Err(FinishError.Both(_, _)) => "",
+    };
+    discard Stdout.line(bytes(before));
+    let grew = match &mut result {
+        Ok(_) => false,
+        Err(FinishError.Work(_)) => false,
+        Err(FinishError.Cleanup(part, _)) => extend(&mut part, alloc),
+        Err(FinishError.Both(_, _)) => false,
+    };
+    match move result {
+        Ok(text) => -> Int { String.free(move text, alloc); 3 },
+        Err(FinishError.Work(_)) => 4,
+        Err(FinishError.Cleanup(text, _)) => -> Int {
+            defer String.free(move text, alloc);
+            discard Stdout.line(bytes(text.asStr()));
+            match grew { true => 0, false => 2 }
+        },
+        Err(FinishError.Both(_, _)) => 1,
+    }
+}

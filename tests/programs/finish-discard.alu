@@ -1,0 +1,10 @@
+fn lose<A>(alloc: &mut Allocator<A>) -> Unit needs Alloc<A>, Free<A> {
+    let closed: Result<Unit, WriteError> = Err(WriteError.Full);
+    let work = String.concat(&["pending"], alloc);
+    match finish(move work, move closed) {
+        Ok(text) => String.free(move text, alloc),
+        Err(FinishError.Work(_)) => (),
+        Err(FinishError.Cleanup(_, _)) => (),
+        Err(FinishError.Both(_, _)) => (),
+    }
+}

@@ -99,6 +99,22 @@ impl Builder<'_> {
                             "cannot discard a buffer owner in Ok(_), bind and release it",
                         ));
                     }
+                    Case::Wrapped(_) if case.binds_owner() => {
+                        if bindings[0] == "_" && borrow.is_none() {
+                            return Err(Error::new(
+                                arm.span.clone(),
+                                "cannot discard the cleanup owner, bind and release or transfer it",
+                            ));
+                        }
+                    }
+                    Case::Err(e) if e.owns() => {
+                        if borrow.is_none() || !ignored {
+                            return Err(Error::new(
+                                arm.span.clone(),
+                                "match FinishError.Cleanup(value, error) explicitly to preserve the owner",
+                            ));
+                        }
+                    }
                     Case::Wrapped(c) => {
                         input = self.emit(error_type(c.member), Op::Copy(value), &arm.span);
                     }
@@ -108,7 +124,8 @@ impl Builder<'_> {
                     _ => {}
                 }
             }
-            for (index, name) in bindings.iter().enumerate() {
+            // Read the cleanup error before transferring the first field.
+            for (index, name) in bindings.iter().enumerate().rev() {
                 if name == "_" {
                     continue;
                 }
@@ -120,7 +137,9 @@ impl Builder<'_> {
                     ));
                 }
                 let id = match case {
-                    Test::Result(Case::Ok(_), success @ Success::Buffer(_)) if borrow.is_some() => {
+                    Test::Result(case, success @ Success::Buffer(_))
+                        if borrow.is_some() && index == 0 && case.binds_owner() =>
+                    {
                         let id = self.local(success.ty());
                         self.body.borrowed_buffers.insert(id, value);
                         id
@@ -136,6 +155,9 @@ impl Builder<'_> {
                         let ty = match c.payload.field(index) {
                             recover::Field::Error(e) => error_type(e),
                             recover::Field::Scalar(s) => s.ty(),
+                            recover::Field::Owner(_) => {
+                                Ty::Buffer(self.ty(value).storage().unwrap())
+                            }
                         };
                         self.emit(ty, Op::UnwrapError(input, index), &arm.span)
                     }

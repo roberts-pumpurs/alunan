@@ -59,3 +59,25 @@ A catch can remove the only such failure. The [nested catch](../../tests/program
 checks the resulting conversion on success and on each failure.
 Run `cargo test --locked paired_errors` for the interpreter, native
 code under sanitizers, allocator failures and cached edits.
+
+## Owned values on the error path
+
+Run `cargo build --locked` and `python3 docs/research/pilot/owned_errors.py`
+on arm64 macOS. The [probe](pilot/owned_errors.py) measures the C types
+emitted for [finish-owned.alu](../../tests/programs/finish-owned.alu).
+It stores a four-byte buffer and a cleanup offset of `SIZE_MAX` together,
+then checks the address, length, capacity and offset.
+
+| Result | Bytes | Offset of second payload |
+| --- | ---: | ---: |
+| Scalar with a leaf error | 16 | None |
+| Scalar with a pair of errors | 24 | 16 |
+| Buffer with a pair of ordinary errors | 32 | 16 |
+| Buffer with an owned cleanup error | 40 | 32 |
+
+The 32-byte layout places the second payload over the buffer length.
+That works when the caller can receive either the buffer or the error
+pair. `FinishError.Cleanup` needs the length and the error offset
+at the same time. Use the extra word only when a member of the error
+set can hold an owner. The compiler tracks the allocator identity
+without adding a field to the native result.

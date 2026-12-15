@@ -15,6 +15,12 @@ pub enum Case {
 }
 
 impl Case {
+    // When the Result owns storage, these arms expose it in field zero.
+    pub fn binds_owner(self) -> bool {
+        matches!(self, Self::Ok(_))
+            || matches!(self, Self::Wrapped(c) if matches!(c.payload.first, crate::recover::Field::Owner(_)))
+    }
+
     pub fn matches(self, result: std::result::Result<usize, Failure>) -> bool {
         match (self, result) {
             (Self::Ok(value), Ok(n)) => value.is_none_or(|b| b == (n != 0)),

@@ -4,8 +4,9 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-// The second mask marks members that can carry two fields. Widen
-// only the native result types that can actually return those cases.
+// First mask: members without owners. Second mask: two-field members.
+// A plain pair appears in both. Only an owned pair needs space for
+// a full buffer and a separate word for the second field.
 pub struct Errors(u64, u64);
 
 impl Errors {
@@ -34,9 +35,21 @@ impl Errors {
             .map(|bit| Self(bit, if paired { bit } else { 0 }))
     }
 
+    pub fn owned_pair(index: usize) -> Option<Self> {
+        Self::declared(index, true).map(|pair| Self(0, pair.1))
+    }
+
+    fn members(self) -> u64 {
+        self.0 | self.1
+    }
+
+    pub fn owns(self) -> bool {
+        self.1 & !self.0 != 0
+    }
+
     pub fn tag(self) -> u32 {
-        debug_assert!(self.0.is_power_of_two());
-        self.0.trailing_zeros() + 1
+        debug_assert!(self.single());
+        self.members().trailing_zeros() + 1
     }
 
     pub fn member(name: &str) -> Option<Self> {
@@ -44,6 +57,14 @@ impl Errors {
     }
 
     pub fn parse(t: &TypeName, aliases: &crate::aliases::Aliases) -> Result<Self> {
+        Self::parse_in(t, aliases, None)
+    }
+
+    pub fn parse_in(
+        t: &TypeName,
+        aliases: &crate::aliases::Aliases,
+        owner: Option<(crate::data::Storage, &[String])>,
+    ) -> Result<Self> {
         let parts = if t.name == "|" {
             &t.args[..]
         } else {
@@ -52,7 +73,7 @@ impl Errors {
         let mut errors = Self(0, 0);
         for part in parts {
             if part.name == "FinishError" && part.bound.is_none() {
-                let args = crate::adr_0018_finish::Arguments::from_types(part, aliases)?;
+                let args = crate::adr_0018_finish::Arguments::from_types(part, aliases, owner)?;
                 errors = errors.union(aliases.finish.intern(args, aliases, &part.span)?);
                 continue;
             }
@@ -76,15 +97,15 @@ impl Errors {
     }
 
     pub fn single(self) -> bool {
-        self.0.is_power_of_two()
+        self.members().is_power_of_two()
     }
 
     pub fn except(self, allowed: Self) -> Self {
-        Self(self.0 & !allowed.0, self.1 & !allowed.0)
+        Self(self.0 & !allowed.0, self.1 & !allowed.1)
     }
 
     pub fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
+        self.members() & other.members() == other.members()
     }
 
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {

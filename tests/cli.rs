@@ -1010,3 +1010,23 @@ fn finish_outcomes_require_both_results_and_the_complete_error_set() {
         assert!(diagnostic.contains(expected), "{expected}: {diagnostic}");
     }
 }
+
+#[test]
+fn finish_owned_requires_an_explicit_release_or_transfer_on_every_exit() {
+    let discard = include_str!("programs/finish-discard.alu");
+    let string = include_str!("programs/finish-string.alu");
+    let owned = include_str!("programs/finish-owned.alu");
+    for (i, (source, reason)) in [
+        (discard.to_string(), "cannot discard the cleanup owner"),
+        (discard.replace("Cleanup(_, _)", "Cleanup(unused, _)"), "release the buffer on every path"),
+        (discard.replace("Err(FinishError.Work(_)) => (),\n        Err(FinishError.Cleanup(_, _)) => (),\n        Err(FinishError.Both(_, _))", "Err(_)"), "match FinishError.Cleanup"),
+        (discard.replace("Cleanup(_, _)) => ()", "Cleanup(s, _)) => -> Unit { String.free(move s, alloc); String.free(move s, alloc) }"), "use of a released buffer"),
+        (string.replace("extend(&mut part, alloc)", "-> Bool { String.free(move part, alloc); true }"), "cannot free a borrowed buffer"),
+        (string.replace("match move result", "discard Stdout.line(bytes(before)); match move result"), "invalidate borrowed bytes"),
+        (owned.replace("FinishError<Buffer<A>", "FinishError<String<A>"), "must match the work type and allocator identity"),
+        (owned.replace("let valid = match", "discard move result; let valid = match"), "cannot discard"),
+    ].into_iter().enumerate() {
+        let error = rejection(&format!("finish-owned-{i}"), &source);
+        assert!(error.contains(reason), "{i} expected {reason}: {error}");
+    }
+}

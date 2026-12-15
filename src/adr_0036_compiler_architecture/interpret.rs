@@ -14,15 +14,16 @@ enum Fault {
     Plain(Failure),
     Wrapped(Errors, usize, Failure),
     Pair(Errors, usize, Result<usize, Failure>, Failure),
+    Cleanup(Errors, usize, Failure),
 }
 
 impl Fault {
     fn outer(self) -> Failure {
         match self {
             Self::Plain(error) => error,
-            Self::Wrapped(member, index, _) | Self::Pair(member, index, ..) => {
-                Failure::Variant(member, index)
-            }
+            Self::Wrapped(member, index, _)
+            | Self::Cleanup(member, index, _)
+            | Self::Pair(member, index, ..) => Failure::Variant(member, index),
         }
     }
 }
@@ -40,6 +41,7 @@ enum Value<'a> {
     ResultPair([Result<usize, Fault>; 2]),
     Buffer(Buffer),
     OwnedSuccess(Buffer),
+    OwnedFailure(Buffer, Fault),
     Allocator(usize),
     Slice {
         array: usize,
@@ -83,7 +85,11 @@ impl Value<'_> {
             Self::Slice { array, start, end } => Self::Slice { array, start, end },
             Self::Result(r) => Self::Result(r),
             Self::NestedSuccess(r) => Self::NestedSuccess(r),
-            Self::Array(_) | Self::Allocator(_) | Self::Buffer(_) | Self::OwnedSuccess(_) => {
+            Self::Array(_)
+            | Self::Allocator(_)
+            | Self::Buffer(_)
+            | Self::OwnedSuccess(_)
+            | Self::OwnedFailure(..) => {
                 unreachable!("checked noncopyable resource")
             }
         }
@@ -97,7 +103,8 @@ impl Value<'_> {
     }
 
     fn buffer(&mut self) -> &mut Buffer {
-        let (Self::Buffer(buf) | Self::OwnedSuccess(buf)) = self else {
+        let (Self::Buffer(buf) | Self::OwnedSuccess(buf) | Self::OwnedFailure(buf, _)) = self
+        else {
             unreachable!("checked buffer")
         };
         buf
@@ -113,7 +120,9 @@ impl Value<'_> {
         match self {
             Self::Bytes(x) => x,
             Self::Array(x) => x,
-            Self::Buffer(buffer) | Self::OwnedSuccess(buffer) => buffer.bytes(),
+            Self::Buffer(buffer) | Self::OwnedSuccess(buffer) | Self::OwnedFailure(buffer, _) => {
+                buffer.bytes()
+            }
             Self::Slice { array, start, end } => &stack[*array].bytes(stack)[*start..*end],
             _ => unreachable!("checked bytes"),
         }
@@ -133,6 +142,9 @@ impl Value<'_> {
             Self::Bytes(_) | Self::Slice { .. } | Self::OwnedSuccess(_) | Self::NestedSuccess(_)
         ) {
             return Ok(0);
+        }
+        if let Self::OwnedFailure(_, error) = self {
+            return Err(*error);
         }
         let Self::Result(r) = self else {
             unreachable!("checked Result")
@@ -830,18 +842,33 @@ impl Program {
                         }
                     }
                     Op::PairError([a, b], c) => {
-                        let first = match c.payload.first {
-                            crate::recover::Field::Scalar(_) => Ok(get(*a).scalar()),
-                            crate::recover::Field::Error(_) => {
-                                Err(get(*a).result().unwrap_err().outer())
-                            }
-                        };
+                        use crate::recover::Field;
                         let second = get(*b).result().unwrap_err().outer();
-                        Value::Result(Err(Fault::Pair(c.member, c.index, first, second)))
+                        let pair = |first| {
+                            Value::Result(Err(Fault::Pair(c.member, c.index, first, second)))
+                        };
+                        match c.payload.first {
+                            Field::Scalar(_) => pair(Ok(get(*a).scalar())),
+                            Field::Error(_) => pair(Err(get(*a).result().unwrap_err().outer())),
+                            Field::Owner(_) => Value::OwnedFailure(
+                                std::mem::take(stack[scope.slot(*a)].buffer()),
+                                Fault::Cleanup(c.member, c.index, second),
+                            ),
+                        }
+                    }
+                    Op::UnwrapError(src, 0)
+                        if matches!(body.locals[instr.dest].0, Ty::Buffer(_)) =>
+                    {
+                        let Value::OwnedFailure(buffer, _) = stack[scope.slot(*src)].take_owned()
+                        else {
+                            unreachable!("checked cleanup owner")
+                        };
+                        Value::Buffer(buffer)
                     }
                     Op::UnwrapError(src, index) => match (get(*src).result().unwrap_err(), index) {
                         (Fault::Wrapped(_, _, error), 0)
                         | (Fault::Pair(_, _, Err(error), _), 0)
+                        | (Fault::Cleanup(_, _, error), 1)
                         | (Fault::Pair(_, _, _, error), 1) => Value::plain(Err(error)),
                         (Fault::Pair(_, _, Ok(value), _), 0) => Value::Scalar(value),
                         _ => unreachable!("checked payload pattern"),

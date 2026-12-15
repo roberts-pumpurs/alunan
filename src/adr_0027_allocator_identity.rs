@@ -27,6 +27,19 @@ pub fn parameter(ty: Ty) -> Option<usize> {
     }
 }
 
+pub fn mismatch(expected: Ty, actual: Ty, names: &[String]) -> Option<String> {
+    let want = expected.storage()?;
+    let got = actual.storage()?;
+    (want.view == got.view && want.brand != got.brand).then(|| {
+        format!(
+            "allocator identity mismatch for {}: expected {}, found {}",
+            want.name(),
+            names[want.brand],
+            names[got.brand]
+        )
+    })
+}
+
 // A callee's identity parameters are local to its signature. Infer each
 // substitution from the actual buffer and allocator arguments.
 pub fn instantiate(
@@ -142,5 +155,42 @@ mod tests {
             let err = compile(&s).err().unwrap();
             assert!(err.message.contains(reason), "{err:?} expected {reason}");
         }
+    }
+
+    #[test]
+    fn finish_owned_checks_brands_in_returns_blocks_constructors_and_propagation() {
+        let base = include_str!("../tests/programs/finish-owned.alu");
+        let header = "fn outer<X, Y>(x: &mut Allocator<X>, y: &mut Allocator<Y>)
+        -> Result<Buffer<Y>, FinishError<Buffer<Y>, OutOfMemory, Utf8Error>>
+        needs Alloc<X>, Free<X>, Alloc<Y>, Free<Y> ";
+        for body in [
+            "complete(x, true)",
+            "-> Result<Buffer<Y>, FinishError<Buffer<Y>, OutOfMemory, Utf8Error>> { complete(x, true) }",
+            "match close(true) {
+                Ok(_) => complete(y, false),
+                Err(c) => -> Result<Buffer<Y>, FinishError<Buffer<Y>, OutOfMemory, Utf8Error>> {
+                    let b: Buffer<X> = Buffer.empty();
+                    Err(FinishError.Cleanup(move b, c))
+                },
+            }",
+        ] {
+            let src = format!("{base}{header}{{ {body} }}");
+            let err = compile(&src).err().unwrap();
+            assert!(err.message.contains("expected Y, found X"), "{err:?}");
+        }
+        let source = format!(
+            "{base}{header}{{ let b = complete(x, true)?; Buffer.free(move b, x); complete(y, false) }}"
+        );
+        let err = compile(&source).err().unwrap();
+        assert!(
+            err.message.contains("cannot propagate a cleanup owner"),
+            "{err:?}"
+        );
+        compile(
+            &source
+                .replace("complete(x, true)", "complete(y, true)")
+                .replace("move b, x", "move b, y"),
+        )
+        .unwrap();
     }
 }

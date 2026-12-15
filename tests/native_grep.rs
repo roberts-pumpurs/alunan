@@ -1774,3 +1774,53 @@ fn finish_outcomes_preserve_counts_and_same_type_failures_and_close_exactly_once
     compare_sanitized_program("finish", "");
     compare_sanitized_program("finish-count", "");
 }
+
+#[test]
+fn finish_owned_native_balances_work_cleanup_and_growth_failures() {
+    for (program, size, cases) in [
+        (
+            "finish-owned",
+            "4",
+            &[
+                ("8 0 0 0 1 1 no-pattern", 0, "sent\n"),
+                ("8 1 0 0 1 0 no-pattern", 1, ""),
+                ("8 0 0 0 1 1", 2, "sent\n"),
+                ("8 1 0 0 1 0", 3, ""),
+                ("8 0 0 1 1 1", 2, ""),
+            ][..],
+        ),
+        (
+            "finish-string",
+            "5",
+            &[
+                ("8 0 0 0 2 2", 0, "café\ncafé!\n"),
+                ("8 1 0 0 1 1", 1, "\n"),
+                ("8 2 0 0 2 2", 2, "café\ncafé\n"),
+                ("8 0 0 2 2 2", 0, "café\n"),
+            ][..],
+        ),
+    ] {
+        let exe = executable(program);
+        let source = format!("tests/programs/{program}.alu");
+        sanitized_command(&source, &exe);
+        let reference = Command::new(ALUNAN)
+            .args(["run", &source])
+            .output()
+            .unwrap();
+        assert!(reference.status.success(), "{reference:?}");
+        for &(args, code, expected) in cases {
+            let output = Command::new(&exe)
+                .env("ALUNAN_TEST_FIRST_SIZE", size)
+                .args(args.split_whitespace())
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(code), "{output:?}");
+            assert_eq!(output.stdout, expected.as_bytes());
+            assert!(output.stderr.is_empty());
+            if code == 0 && args.starts_with("8 0 0 0 ") {
+                assert_eq!(output.stdout, reference.stdout);
+            }
+        }
+        fs::remove_file(exe).unwrap();
+    }
+}

@@ -790,3 +790,35 @@ fn finish_outcomes_rebuild_specializations_and_reject_swapped_error_types() {
         }
     }
 }
+
+#[test]
+fn finish_owned_rechecks_cleanup_loans_and_discarded_fields_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/finish-string.alu");
+    for (edit, expected) in [
+        (source.to_owned(), ""),
+        (
+            source.replace(
+                "match move result",
+                "discard Stdout.line(bytes(before)); match move result",
+            ),
+            "invalidate borrowed bytes",
+        ),
+        (
+            include_str!("programs/finish-discard.alu").to_owned(),
+            "discard the cleanup owner",
+        ),
+        (include_str!("programs/finish-owned.alu").to_owned(), ""),
+        (source.to_owned(), ""),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        for verb in ["run", "dump-ir", "dump-c"] {
+            let cached = invoke(dir.path(), &file, verb, &[]);
+            assert_eq!(cached, invoke(clean.path(), &file, verb, &[]));
+            assert_eq!(cached.status.success(), expected.is_empty(), "{cached:?}");
+            assert!(String::from_utf8_lossy(&cached.stderr).contains(expected));
+        }
+    }
+}

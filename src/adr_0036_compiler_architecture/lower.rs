@@ -244,18 +244,23 @@ impl Builder<'_> {
         }
         Ok(id)
     }
+    fn mismatch(&self, site: &Span, expected: Ty, actual: Ty) -> Error {
+        let message = crate::identity::mismatch(expected, actual, &self.function.brands)
+            .unwrap_or_else(|| {
+                format!(
+                    "expected {}, found {}",
+                    expected.name(&self.defs.aliases),
+                    actual.name(&self.defs.aliases)
+                )
+            });
+        Error::new(site.clone(), message)
+    }
+
     fn expect(&mut self, expr: &Expr, ty: Ty) -> Result<LocalId> {
         let id = self.expr_with_type(expr, Some(ty))?;
         let actual = self.ty(id);
         if ty != actual {
-            return Err(Error::new(
-                expr.span.clone(),
-                format!(
-                    "expected {}, found {}",
-                    ty.name(&self.defs.aliases),
-                    actual.name(&self.defs.aliases)
-                ),
-            ));
+            return Err(self.mismatch(&expr.span, ty, actual));
         }
         Ok(id)
     }
@@ -718,15 +723,9 @@ impl Builder<'_> {
                         continue;
                     }
                     if actual != self.function.result {
-                        return Err(Error::new(
-                            expr.span.clone(),
-                            format!(
-                                "expected {}, found {}",
-                                self.function.result.name(&self.defs.aliases),
-                                actual.name(&self.defs.aliases)
-                            ),
-                        )
-                        .related(self.function.span.clone(), "declared return type"));
+                        return Err(self
+                            .mismatch(&expr.span, self.function.result, actual)
+                            .related(self.function.span.clone(), "declared return type"));
                     }
                     if let Some(predicate) = self.function.result_predicate {
                         self.emit(
@@ -841,6 +840,7 @@ impl Builder<'_> {
                     })?;
                     crate::adr_0016_typed_blocks::check(
                         &self.defs.aliases,
+                        &self.function.brands,
                         ty,
                         self.ty(value),
                         site,
@@ -858,6 +858,13 @@ impl Builder<'_> {
                 if matches!(self.ty(id), Ty::Buffer(_)) {
                     let owner = self.moving_buffer(expr)?;
                     return Ok(self.emit(self.ty(owner), Op::MoveBuffer(owner), span));
+                }
+                // Generic code transfers T explicitly even when a scalar
+                // instantiation has no ownership obligation.
+                if self.instance.library
+                    && matches!(Success::from_value(self.ty(id)), Some(Success::Scalar(_)))
+                {
+                    return Ok(self.emit(self.ty(id), Op::Take(id), span));
                 }
                 if matches!(self.ty(id), Ty::SelfRef(_) | Ty::Receiver(..)) {
                     return Err(Error::new(span.clone(), "cannot move a shared receiver"));
@@ -1285,7 +1292,7 @@ impl Builder<'_> {
                 let [arg] = args.as_slice() else {
                     return Err(Error::new(span.clone(), "Err expects one argument"));
                 };
-                let Some(ty @ Ty::Result(_, errors)) = expected else {
+                let Some(ty @ Ty::Result(success, errors)) = expected else {
                     return Err(Error::new(
                         span.clone(),
                         "Err requires an expected Result type",
@@ -1307,7 +1314,7 @@ impl Builder<'_> {
                         _ => {}
                     }
                 }
-                if let Some((member, op)) = self.error_constructor(arg, Some(errors))? {
+                if let Some((member, op)) = self.error_constructor(arg, Some((success, errors)))? {
                     if !errors.contains(member) {
                         return Err(Error::new(
                             arg.span.clone(),

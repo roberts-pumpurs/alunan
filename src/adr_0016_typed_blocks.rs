@@ -36,6 +36,7 @@ impl Attempt {
 
 pub fn check(
     aliases: &crate::aliases::Aliases,
+    brands: &[String],
     expected: Ty,
     actual: Ty,
     site: &Span,
@@ -44,11 +45,13 @@ pub fn check(
     if actual != expected {
         return Err(Error::new(
             site.clone(),
-            format!(
-                "block expects {}, found {}",
-                expected.name(aliases),
-                actual.name(aliases)
-            ),
+            crate::identity::mismatch(expected, actual, brands).unwrap_or_else(|| {
+                format!(
+                    "block expects {}, found {}",
+                    expected.name(aliases),
+                    actual.name(aliases)
+                )
+            }),
         )
         .related(declaration.clone(), "declared block type"));
     }

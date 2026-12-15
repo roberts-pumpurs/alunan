@@ -65,7 +65,7 @@ impl Builder<'_> {
     pub(super) fn error_constructor(
         &mut self,
         arg: &Expr,
-        expected: Option<Errors>,
+        expected: Option<(Success, Errors)>,
     ) -> Result<Option<(Errors, Op)>> {
         let Kind::Method(receiver, variant, values) = &arg.kind else {
             return Ok(None);
@@ -78,7 +78,7 @@ impl Builder<'_> {
             family,
             variant,
             &arg.span,
-            expected,
+            expected.map(|(_, errors)| errors),
         )?;
         if values.len() != c.payload.arity() {
             return Err(Error::new(
@@ -91,13 +91,18 @@ impl Builder<'_> {
         }
         let mut field = |i: usize| {
             let field = c.payload.field(i);
-            self.error_field(&values[i], field).map_err(|error| {
+            let brand = match expected {
+                Some((Success::Buffer(owner), _)) => owner.brand,
+                _ => 0,
+            };
+            let ty = field.ty(brand);
+            self.error_field(&values[i], ty).map_err(|error| {
                 error.related(
                     arg.span.clone(),
                     format!(
                         "{family}.{variant} field {} requires {}",
                         i + 1,
-                        field.ty().name(&self.defs.aliases)
+                        ty.name(&self.defs.aliases)
                     ),
                 )
             })
@@ -112,14 +117,14 @@ impl Builder<'_> {
         Ok(Some((c.member, op)))
     }
 
-    fn error_field(&mut self, value: &Expr, field: recover::Field) -> Result<LocalId> {
-        if let recover::Field::Error(error) = field
+    fn error_field(&mut self, value: &Expr, ty: Ty) -> Result<LocalId> {
+        if let Ty::Error(error) = ty
             && !matches!(&value.kind, Kind::Name(name) if self.names.contains_key(name))
         {
             let failure = recover::failure(&self.defs.aliases, value, error)?;
-            return Ok(self.emit(field.ty(), Op::Failure(failure), &value.span));
+            return Ok(self.emit(ty, Op::Failure(failure), &value.span));
         }
-        self.expect(value, field.ty())
+        self.expect(value, ty)
     }
 }
 
@@ -140,12 +145,17 @@ impl Builder<'_> {
             .aliases
             .finish
             .intern(args, &self.defs.aliases, span)?;
-        let result = Ty::Result(Success::Scalar(args.value), member);
+        let Ty::Result(success, _) = self.ty(work) else {
+            unreachable!()
+        };
+        let result = Ty::Result(success, member);
         let existing = self
             .signatures
             .iter()
             .chain(self.library.iter().map(|(s, _)| s))
-            .position(|s| s.result == result && s.name.starts_with("finish<"));
+            .position(|s| {
+                matches!(s.result, Ty::Result(_, e) if e == member) && s.name.starts_with("finish<")
+            });
         let function = if let Some(id) = existing {
             id
         } else {

@@ -162,6 +162,13 @@ pub(super) fn scoped_signature(
                 owners.insert(params.len(), mutable);
                 Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?)
             }
+            "Result" if matches!(scope, Scope::Library) => {
+                let ty = defs.aliases.result_type(&t, &brands)?;
+                if ty.buffer_result() {
+                    owners.insert(params.len(), false);
+                }
+                ty
+            }
             _ => defs.aliases.ty(&t)?,
         };
         params.push((param, parameter));
@@ -191,7 +198,9 @@ pub(super) fn scoped_signature(
                 format!("duplicate allocator handle for identity `{brand}`"),
             ));
         }
-        if !resources.any(|(_, ty)| identity::parameter(*ty) == Some(i)) {
+        if !resources.any(|(_, ty)| {
+            identity::parameter(*ty) == Some(i) || ty.storage().is_some_and(|s| s.brand == i)
+        }) {
             return Err(Error::new(
                 span,
                 format!("no parameter supplies allocator identity `{brand}`"),

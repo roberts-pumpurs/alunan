@@ -41,13 +41,15 @@ impl ResultPair {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
     Scalar(Scalar),
+    Owner(crate::data::View),
     Error(Errors),
 }
 
 impl Field {
-    pub fn ty(self) -> Ty {
+    pub fn ty(self, brand: usize) -> Ty {
         match self {
             Self::Scalar(s) => s.ty(),
+            Self::Owner(view) => Ty::Buffer(crate::data::Storage { view, brand }),
             Self::Error(e) => Ty::Error(e),
         }
     }
@@ -73,7 +75,7 @@ impl Payload {
     }
 
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
-        let first = self.first.ty().name(aliases);
+        let first = self.first.ty(0).name(aliases);
         match self.second {
             None => first,
             Some(second) => format!("({first}, {})", second.name(aliases)),
@@ -160,6 +162,16 @@ pub fn success_type(
                 ),
             ),
         );
+    }
+    if errors.owns() && result.storage() != boundary.storage() {
+        return Err(Error::new(
+            site,
+            "cannot propagate a cleanup owner to a different allocator identity",
+        )
+        .related(
+            declaration.clone(),
+            "the destination must preserve the work allocator",
+        ));
     }
     Ok(success.ty())
 }

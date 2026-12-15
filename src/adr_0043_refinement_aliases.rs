@@ -220,9 +220,10 @@ impl Aliases {
             && value.bound.is_none()
             && t.bound.is_none()
         {
+            let storage = crate::data::Storage::resolve(value, brands)?;
             return Ok(Ty::Result(
-                Success::Buffer(crate::data::Storage::resolve(value, brands)?),
-                Errors::parse(error, self)?,
+                Success::Buffer(storage),
+                Errors::parse_in(error, self, Some((storage, brands)))?,
             ));
         }
         self.ty(t)

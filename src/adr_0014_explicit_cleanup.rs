@@ -69,7 +69,9 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 Ok(())
             };
             match &inst.op {
-                Op::Take(src)
+                Op::UnwrapError(src, 1) => check_use(*src)?,
+                Op::PairError([src, _], _)
+                | Op::Take(src)
                 | Op::Copy(src)
                 | Op::Payload(src)
                 | Op::Ok(src)

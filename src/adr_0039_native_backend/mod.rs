@@ -39,6 +39,7 @@ fn ty(t: Ty) -> &'static str {
         Ty::Result(Success::Text, _) => "TextResult",
         Ty::Result(Success::Nested(_, e), _) if e.paired() => "WideNestedResult",
         Ty::Result(Success::Nested(..), _) => "NestedResult",
+        Ty::Result(Success::Buffer(_), e) if e.owns() => "WideBufferResult",
         Ty::Result(Success::Buffer(_), _) => "BufferResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) if paired(t) => "WideResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
@@ -114,7 +115,8 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::WrapError(x, c) => {
             let from = body.locals[*x].0;
-            let source = forward(local(*x), from, body.locals[inst.dest].0);
+            let to = body.locals[inst.dest].0;
+            let source = forward(local(*x), from, to);
             let wrap = format!(
                 "{dst}.cause = {dst}.error; {dst}.variant = {}; {dst}.error = {};",
                 c.index + 1,
@@ -129,6 +131,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::PairError([a, b], c) => {
             let (a, b) = (local(*a), local(*b));
             let first = match c.payload.first {
+                crate::recover::Field::Owner(_) => format!(".buffer=*{a}"),
                 crate::recover::Field::Scalar(_) => format!(".value={a}"),
                 crate::recover::Field::Error(_) => format!(".cause={a}.error, .value={a}.value"),
             };
@@ -138,6 +141,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 tag(c.member),
                 c.index + 1
             )
+        }
+        Op::UnwrapError(x, 0) if matches!(body.locals[inst.dest].0, Ty::Buffer(_)) => {
+            format!("&{}.buffer", local(*x))
         }
         Op::UnwrapError(x, 1) => format!(
             "(Result){{.error={}.next_cause, .value={}.second}}",
@@ -314,7 +320,11 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             )
         }
         Op::Ok(x) if body.locals[inst.dest].0.buffer_result() => {
-            format!("(BufferResult){{.error=OK, .buffer=*{}}}", local(*x))
+            format!(
+                "({}){{.error=OK, .buffer=*{}}}",
+                ty(body.locals[inst.dest].0),
+                local(*x)
+            )
         }
         Op::Ok(x) => format!("({}){{.value={}}}", ty(body.locals[inst.dest].0), local(*x)),
         Op::Failure(failure) => {

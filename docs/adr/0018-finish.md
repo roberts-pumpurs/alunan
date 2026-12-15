@@ -107,8 +107,8 @@ explains the limits. Run `cargo test --locked paired_errors` for
 constructors, missing or reversed fields, matches and propagation.
 
 The [buffer program](../../tests/programs/paired-buffer.alu) releases
-the work buffer before returning an error. Carrying a live owner in
-`Cleanup` still needs separate checks.
+the work buffer before returning an error. The owned case below
+keeps that buffer live.
 
 ## Library implementation
 
@@ -124,3 +124,24 @@ simulated closes and propagates the combined error into a union.
 UTF-8 failures. Run `cargo test --locked finish_outcomes` for both
 engines, missing arms, type errors and edits to a previous build.
 Each operation currently needs a single leaf error type.
+
+## Who owns the value after cleanup fails?
+
+In [finish-owned.alu](../../tests/programs/finish-owned.alu), follow
+`finish(move work, move closed)?` through the return type of `complete`.
+The same allocator identity appears in `Ok` and `FinishError.Cleanup`.
+A consuming match must bind and release or transfer the owner in both
+arms. [Discarding it](../../tests/programs/finish-discard.alu) fails
+at the pattern. A borrowed match can ignore the owner.
+
+[finish-string.alu](../../tests/programs/finish-string.alu) reads a
+string through a shared borrow of the error. An exclusive borrow then
+appends `!`. If growth fails, the caller still owns the original string.
+Run `cargo test --locked finish_owned` to check the bytes, allocation
+requests and releases. The [layout probe](../research/error-layout.md#owned-values-on-the-error-path)
+checks that the cleanup error cannot overwrite the buffer length.
+
+The compiler currently requires a matching success type for an owned
+cleanup error. It rejects a transfer through `?` that would change the
+allocator. An error that alone carries the owner still needs separate
+support.
