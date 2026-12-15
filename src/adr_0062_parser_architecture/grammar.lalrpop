@@ -4,6 +4,8 @@ use crate::data::{Binary, Ty};
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
 
 pub Declaration: Declaration = {
+    <l:@L> "type" <name:Name> "=" <ty:Type> ";" <r:@R> =>
+        Declaration::Alias { name, ty, span: l..r },
     <f:Function> => Declaration::Function(f),
     <l:@L> "effect" <name:Name> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
         Declaration::Effect { name, operations, span: l..r },
@@ -34,6 +36,8 @@ ParameterType: TypeName = {
         TypeName { bound: None, name: format!("&mut [{item}]"), args: vec![], span: l..r },
 };
 Type: TypeName = {
+    <l:@L> "&" "[" <item:NamedType> "]" <r:@R> =>
+        TypeName { bound: None, name: "&[]".into(), args: vec![item], span: l..r },
     NamedType,
     <l:@L> <a:NamedType> <rest:("|" <NamedType>)+> <r:@R> =>
         TypeName { bound: None, name: "|".into(), args: std::iter::once(a).chain(rest).collect(), span: l..r },
@@ -137,6 +141,7 @@ extern {
         "number" => Token::Number(<usize>),
         "move" => Token::Fixed("move"),
         "defer" => Token::Fixed("defer"),
+        "type" => Token::Fixed("type"),
         "fn" => Token::Fixed("fn"),
         "effect" => Token::Fixed("effect"),
         "handler" => Token::Fixed("handler"),

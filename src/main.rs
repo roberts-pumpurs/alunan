@@ -72,8 +72,7 @@ mod adr_0040_compiler_distribution {}
 mod adr_0041_indexing_and_arithmetic;
 #[doc = include_str!("../docs/adr/0042-reusable-indices.md")]
 mod adr_0042_reusable_indices {}
-#[doc = include_str!("../docs/adr/0043-refinement-aliases.md")]
-mod adr_0043_refinement_aliases {}
+mod adr_0043_refinement_aliases;
 #[doc = include_str!("../docs/adr/0044-pure-functions.md")]
 mod adr_0044_pure_functions {}
 mod adr_0045_termination;
@@ -122,6 +121,7 @@ use adr_0028_resource_effects as resources;
 use adr_0034_general_refinements as refinements;
 use adr_0036_compiler_architecture as compiler;
 use adr_0041_indexing_and_arithmetic as arithmetic;
+use adr_0043_refinement_aliases as aliases;
 use adr_0045_termination as termination;
 use adr_0052_defer as defer;
 use adr_0057_contract_diagnostics as diagnostic;

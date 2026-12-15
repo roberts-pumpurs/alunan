@@ -1,5 +1,5 @@
 use crate::{
-    data::{Errors, Signature, Span, Success, Ty},
+    data::{Signature, Span, Ty},
     diagnostic::{Error, Result},
     effects::{Definitions, Effect, Handler, Service},
     identity,
@@ -23,40 +23,6 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
         return Err(Error::new(span.clone(), format!("reserved name `{name}`")));
     }
     Ok(())
-}
-
-fn ty(t: &TypeName) -> Result<Ty> {
-    if t.bound.is_some() {
-        return Err(Error::new(
-            t.span.clone(),
-            "expected a read count refinement on the return type",
-        ));
-    }
-    match (t.name.as_str(), t.args.as_slice()) {
-        ("Unit", []) => Ok(Ty::Unit),
-        ("Bool", []) => Ok(Ty::Bool),
-        ("Bytes", []) => Ok(Ty::Bytes),
-        ("u8", []) => Ok(Ty::U8),
-        ("usize", []) => Ok(Ty::Usize),
-        ("Result", [value, err]) => {
-            let success = match ty(value)? {
-                Ty::Unit => Success::Unit,
-                Ty::Bool => Success::Bool,
-                Ty::Usize => Success::Usize,
-                _ => {
-                    return Err(Error::new(
-                        value.span.clone(),
-                        "expected Bool, Unit or usize",
-                    ));
-                }
-            };
-            Ok(Ty::Result(success, Errors::parse(err)?))
-        }
-        _ => Err(Error::new(
-            t.span.clone(),
-            format!("unsupported type `{}`", t.name),
-        )),
-    }
 }
 
 fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> Result<Signature> {
@@ -83,7 +49,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
             "&mut [u8]" => Ty::ByteArray,
             "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
             "&mut Buffer" => Ty::Buffer(identity::brand(&t, &brands)?),
-            _ => ty(&t)?,
+            _ => defs.aliases.ty(&t)?,
         };
         params.push((param, parameter));
     }
@@ -137,7 +103,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         captures: captures.to_vec(),
         name,
         params,
-        result: ty(&result)?,
+        result: defs.aliases.ty(&result)?,
         read_bound,
         needs,
         span,
@@ -271,6 +237,7 @@ impl Resolved {
 pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
     let mut out = Resolved::default();
     let mut names = std::collections::HashMap::new();
+    let mut aliases = Vec::new();
     let mut services = Vec::new();
     let mut functions = Vec::new();
     let mut handlers = Vec::new();
@@ -278,9 +245,9 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
     for declaration in declarations {
         let (name, span) = match &declaration {
             Declaration::Function(f) => (&f.header.name, &f.header.span),
-            Declaration::Effect { name, span, .. } | Declaration::Handler { name, span, .. } => {
-                (name, span)
-            }
+            Declaration::Alias { name, span, .. }
+            | Declaration::Effect { name, span, .. }
+            | Declaration::Handler { name, span, .. } => (name, span),
         };
         if let Some(first) = names.insert(name.clone(), span.clone()) {
             return Err(
@@ -290,6 +257,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
         }
         binding(&out.defs, name, span)?;
         match declaration {
+            Declaration::Alias { name, ty, .. } => aliases.push((name, ty)),
             Declaration::Function(f) => functions.push(f),
             Declaration::Handler {
                 name,
@@ -312,6 +280,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             }
         }
     }
+    out.defs.aliases = crate::aliases::resolve(aliases)?;
     for (id, (span, operations)) in services.into_iter().enumerate() {
         if operations.is_empty() {
             return Err(Error::new(span, "an effect needs at least one operation"));

@@ -1,0 +1,11 @@
+type All = Io | OutOfMemory | ReadError;
+type Io = WriteError | ReadError | WriteError;
+type Line = Bytes;
+type Bytes = &[u8];
+
+fn read() -> Result<Unit, Io> { Err(ReadError.Failed) }
+
+fn main(pattern: Line) -> Result<Bool, All> {
+    read()?;
+    Ok(false)
+}

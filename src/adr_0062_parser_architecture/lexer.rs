@@ -46,7 +46,7 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             let token = match word {
                 "fn" | "let" | "mut" | "return" | "discard" | "true" | "false" | "while" | "if"
                 | "needs" | "loop" | "else" | "effect" | "handler" | "implements" | "handle"
-                | "break" | "with" | "move" | "defer" => Token::Fixed(word),
+                | "type" | "break" | "with" | "move" | "defer" => Token::Fixed(word),
                 _ if first.is_ascii_digit() && word.ends_with("u8") => {
                     match word[..size - 2].parse() {
                         Ok(n) => Token::Byte(n),

@@ -18,7 +18,11 @@ impl Errors {
         ("Full", Self::FULL),
     ];
 
-    pub fn parse(t: &TypeName) -> Result<Self> {
+    pub fn member(name: &str) -> Option<Self> {
+        Self::MEMBERS.iter().find(|(n, _)| *n == name).map(|p| p.1)
+    }
+
+    pub fn parse(t: &TypeName, aliases: &crate::aliases::Aliases) -> Result<Self> {
         let parts = if t.name == "|" {
             &t.args[..]
         } else {
@@ -26,14 +30,12 @@ impl Errors {
         };
         let mut errors = Self(0);
         for part in parts {
-            let Some(&(_, error)) = Self::MEMBERS.iter().find(|(name, _)| {
-                *name == part.name && part.args.is_empty() && part.bound.is_none()
-            }) else {
+            let Some(error) = aliases
+                .errors(&part.name)
+                .filter(|_| part.args.is_empty() && part.bound.is_none())
+            else {
                 return Err(Error::new(part.span.clone(), "expected an error type"));
             };
-            if errors.contains(error) {
-                return Err(Error::new(part.span.clone(), "duplicate error in union"));
-            }
             errors.0 |= error.0;
         }
         Ok(errors)
@@ -49,5 +51,37 @@ impl Errors {
             .filter_map(|(name, error)| self.contains(*error).then_some(*name))
             .collect::<Vec<_>>()
             .join(" | ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{compiler::compile, stream::Failure};
+    use std::io;
+
+    #[test]
+    fn union_members_flatten_across_forward_aliases() {
+        let source = include_str!("../tests/programs/unions.alu");
+        let p = compile(source).unwrap();
+        assert_eq!(
+            p.stream(b"x", &mut io::empty(), &mut Vec::new()),
+            Some(Err(Failure::Read(io::ErrorKind::Other)))
+        );
+        let narrower = source.replace("Io | OutOfMemory", "OutOfMemory");
+        assert!(
+            compile(&narrower)
+                .err()
+                .unwrap()
+                .message
+                .contains("cannot propagate")
+        );
+        let cyclic = include_str!("../tests/programs/cyclic.alu");
+        assert!(
+            compile(cyclic)
+                .err()
+                .unwrap()
+                .message
+                .contains("cyclic type alias")
+        );
     }
 }

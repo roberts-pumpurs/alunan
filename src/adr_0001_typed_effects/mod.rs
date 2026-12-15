@@ -26,6 +26,7 @@ pub struct Handler {
 
 #[derive(Default)]
 pub struct Definitions {
+    pub aliases: crate::aliases::Aliases,
     pub services: Vec<Service>,
     pub handlers: Vec<Handler>,
 }

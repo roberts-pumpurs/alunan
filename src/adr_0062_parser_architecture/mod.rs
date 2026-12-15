@@ -14,6 +14,11 @@ lalrpop_mod!(
 );
 
 pub enum Declaration {
+    Alias {
+        name: String,
+        ty: TypeName,
+        span: Span,
+    },
     Function(Function),
     Effect {
         name: String,
@@ -168,7 +173,7 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
         let mut end = remaining.len();
         for (i, (_, token, _)) in remaining.iter().enumerate().skip(1) {
             match token {
-                Token::Fixed("effect" | "handler") => {
+                Token::Fixed("type" | "effect" | "handler") => {
                     end = i;
                     break;
                 }
