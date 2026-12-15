@@ -1,0 +1,18 @@
+fn stale<A>(alloc: &mut Allocator<A>) -> Unit needs Alloc<A>, Free<A>, Stdout {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    discard appendGrowing(&mut buffer, b"saved", alloc);
+    let mut result = Ok(move buffer);
+    let view = match &result {
+        Ok(data) => data.bytes(),
+        Err(_: OutOfMemory) => b"",
+    };
+    match &mut result {
+        Ok(data) => data.clear(),
+        Err(_: OutOfMemory) => (),
+    };
+    discard Stdout.line(view);
+    match move result {
+        Ok(data) => Buffer.free(move data, alloc),
+        Err(_: OutOfMemory) => (),
+    }
+}

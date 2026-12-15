@@ -19,7 +19,7 @@ fn ty(t: Ty) -> &'static str {
         Ty::Arguments => "Arguments",
         Ty::ByteArray => "Array",
         Ty::Result(Success::Buffer(_), _) => "BufferResult",
-        Ty::Result(..) | Ty::Error(_) => "Result",
+        Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
         Ty::Buffer(_) => "Buffer *",
         Ty::Allocator(_) => "Allocator *",
     }
@@ -420,7 +420,17 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             }
         }
         for (id, l) in body.locals.iter().skip(captures + sig.params.len()) {
-            writeln!(c, "    {} {};", ty(l.0), local(id)).unwrap();
+            if let Some(&result) = body.borrowed_buffers.get(id) {
+                writeln!(
+                    c,
+                    "    Buffer *{} = &{}.buffer;",
+                    local(id),
+                    binding(result, captures)
+                )
+                .unwrap();
+            } else if !matches!(l.0, Ty::BorrowedError(_)) {
+                writeln!(c, "    {} {};", ty(l.0), local(id)).unwrap();
+            }
         }
         let frame = reserve && arrays::frame(body) > 0;
         if frame {

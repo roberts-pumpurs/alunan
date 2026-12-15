@@ -1,0 +1,36 @@
+fn message<A>(alloc: &mut Allocator<A>) -> Result<Buffer<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"one", alloc)?;
+    Ok(move buffer)
+}
+
+fn extend<A>(data: &mut Buffer<A>, alloc: &mut Allocator<A>) -> Bool
+    needs Alloc<A>, Free<A> {
+    match appendGrowing(data, b" two", alloc) {
+        Ok(_) => true,
+        Err(_: OutOfMemory) => false,
+    }
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut result = message(alloc);
+    let before = match &result {
+        Ok(data) => data.bytes(),
+        Err(e: OutOfMemory) => b"empty",
+    };
+    discard Stdout.line(before);
+    let grew = match &mut result {
+        Ok(part) => extend(&mut part, alloc),
+        Err(_: OutOfMemory) => false,
+    };
+    match move result {
+        Ok(final) => -> Int {
+            defer Buffer.free(move final, alloc);
+            discard Stdout.line(final.bytes());
+            match grew { true => 0, false => 2 }
+        },
+        Err(_: OutOfMemory) => 1,
+    }
+}

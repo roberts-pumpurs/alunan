@@ -63,6 +63,7 @@ pub fn lower(
         function,
         names: HashMap::new(),
         body: Body {
+            borrowed_buffers: Default::default(),
             installations: Vec::new(),
             entry,
             locals: Arena::new(),
@@ -278,10 +279,10 @@ impl Builder<'_> {
                         self.initialize_buffer(ty, init, &s.span)?
                     } else {
                         let expected = self.defs.aliases.result_type(ty, &self.function.brands)?;
-                        if *mutable && !matches!(expected, Ty::Usize | Ty::Bool) {
+                        if *mutable && !matches!(expected, Ty::Usize | Ty::Bool | Ty::Result(..)) {
                             return Err(Error::new(
                                 s.span.clone(),
-                                "only counters and Bool can be reassigned",
+                                "this type does not support mutable bindings",
                             ));
                         }
                         let value = self.expect(init, expected)?;
@@ -299,11 +300,14 @@ impl Builder<'_> {
                         Initializer::Value(value) => {
                             let src = self.expr(value)?;
                             if *mutable
-                                && !matches!(self.ty(src), Ty::Usize | Ty::Bool | Ty::Buffer(_))
+                                && !matches!(
+                                    self.ty(src),
+                                    Ty::Usize | Ty::Bool | Ty::Buffer(_) | Ty::Result(..)
+                                )
                             {
                                 return Err(Error::new(
                                     s.span.clone(),
-                                    "only usize counters, Bool and byte arrays may be mutable",
+                                    "expected a mutable counter, Bool, array, buffer or Result",
                                 ));
                             }
                             if matches!(self.ty(src), Ty::Buffer(_)) {
@@ -315,11 +319,14 @@ impl Builder<'_> {
                         Initializer::If(condition, yes, no) => {
                             let id = self.conditional(condition, yes, no, &s.span)?;
                             if *mutable
-                                && !matches!(self.ty(id), Ty::Bool | Ty::Usize | Ty::Buffer(_))
+                                && !matches!(
+                                    self.ty(id),
+                                    Ty::Bool | Ty::Usize | Ty::Buffer(_) | Ty::Result(..)
+                                )
                             {
                                 return Err(Error::new(
                                     s.span.clone(),
-                                    "only counters and Bool can be reassigned",
+                                    "this type does not support mutable bindings",
                                 ));
                             }
                             id
@@ -591,7 +598,7 @@ impl Builder<'_> {
             }
             Kind::Match(input, arms) => return self.match_expression(input, arms, expected, span),
             Kind::Move(name) => {
-                let (id, _) = self.lookup(name, span)?;
+                let (id, _) = self.access(name, span, Access::Exclusive)?;
                 if matches!(self.ty(id), Ty::Buffer(_)) {
                     let owner = self.moving_buffer(expr)?;
                     return Ok(self.emit(self.ty(owner), Op::MoveBuffer(owner), span));
@@ -610,7 +617,7 @@ impl Builder<'_> {
                 self.loans.truncate(start);
                 return result;
             }
-            Kind::Borrow(_) => {
+            Kind::Borrow(_) | Kind::Shared(_) => {
                 return Err(Error::new(
                     span.clone(),
                     "a byte borrow must be a direct call argument",
@@ -713,7 +720,13 @@ impl Builder<'_> {
                 {
                     let (id, mutable) = self.lookup(local, &receiver.span)?;
                     match name.as_str() {
-                        "clear" if mutable => {
+                        "clear" if !mutable => {
+                            return Err(Error::new(
+                                span.clone(),
+                                "clear requires a mutable buffer",
+                            ));
+                        }
+                        "clear" => {
                             self.access(local, span, Access::Exclusive)?;
                             (Ty::Unit, Op::Clear(id))
                         }
@@ -821,10 +834,19 @@ impl Builder<'_> {
                 };
                 if let Kind::Name(name) = &arg.kind
                     && let Some(&(id, _)) = self.names.get(name)
-                    && let Ty::Error(member) = self.ty(id)
-                    && errors.contains(member)
                 {
-                    return Ok(self.emit(ty, Op::Copy(id), span));
+                    match self.ty(id) {
+                        Ty::Error(member) if errors.contains(member) => {
+                            return Ok(self.emit(ty, Op::Copy(id), span));
+                        }
+                        Ty::BorrowedError(_) => {
+                            return Err(Error::new(
+                                arg.span.clone(),
+                                "cannot return a borrowed error by value",
+                            ));
+                        }
+                        _ => {}
+                    }
                 }
                 let failure = recover::failure(arg, errors)?;
                 (ty, Op::Failure(failure))

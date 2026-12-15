@@ -137,3 +137,19 @@ fn check_and_run_reject_an_unprotected_allocation_error() {
     assert!(diagnostic.contains("owner created here"));
     assert!(diagnostic.contains("appendGrowing"));
 }
+
+#[test]
+fn match_ownership_reports_the_origin_exclusive_borrow_and_stale_use() {
+    let message = rejection(
+        "borrow-result",
+        include_str!("programs/borrow-result-stale.alu"),
+    );
+    for text in [
+        "invalidate borrowed bytes",
+        "data.bytes()",
+        "&mut result",
+        "Stdout.line(view)",
+    ] {
+        assert!(message.contains(text), "{message}");
+    }
+}

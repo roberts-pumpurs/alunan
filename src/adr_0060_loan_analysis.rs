@@ -89,13 +89,14 @@ fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) ->
         .related(loan.origin.clone(), "borrow starts here"));
     }
     let ty = body.locals[inst.dest].0;
-    let exclusive = |id: LocalId| matches!(body.locals[id].0, Ty::Buffer(_) | Ty::ByteArray);
+    let exclusive =
+        |id: LocalId| body.locals[id].0.holds_buffer() || body.locals[id].0 == Ty::ByteArray;
     let mut new = Loans::new();
     if let Op::Slice(owner, ..) | Op::BufferView(owner) = inst.op
         && exclusive(owner)
     {
         new.insert(
-            (inst.dest, owner),
+            (inst.dest, body.storage(owner)),
             Loan {
                 origin: inst.span.clone(),
                 when: flow.when.clone(),
@@ -108,7 +109,7 @@ fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) ->
             let owner = args[index];
             if exclusive(owner) {
                 new.insert(
-                    (inst.dest, owner),
+                    (inst.dest, body.storage(owner)),
                     Loan {
                         origin: inst.span.clone(),
                         when: flow.when.clone(),
@@ -122,9 +123,9 @@ fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) ->
         let (reads, writes) = match &inst.op {
             Op::Call(_, args, _) => (
                 args.contains(&view),
-                exclusive(owner) && args.contains(&owner),
+                exclusive(owner) && args.iter().any(|&arg| body.storage(arg) == owner),
             ),
-            Op::Append { buffer, bytes, .. } => (*bytes == view, *buffer == owner),
+            Op::Append { buffer, bytes, .. } => (*bytes == view, body.storage(*buffer) == owner),
             Op::Copy(id)
             | Op::Len(id)
             | Op::Slice(id, ..)
@@ -132,12 +133,13 @@ fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) ->
             | Op::Index(id, _)
             | Op::Write(id)
             | Op::CheckPredicate(id, _) => (*id == view, false),
-            Op::MoveBuffer(id)
+            Op::Take(id)
+            | Op::MoveBuffer(id)
             | Op::Clear(id)
             | Op::Free { buffer: id, .. }
             | Op::Store(id, ..)
             | Op::Read(id)
-            | Op::CheckLive(id) => (false, *id == owner),
+            | Op::CheckLive(id) => (false, body.storage(*id) == owner),
             _ => (false, false),
         };
         if writes {

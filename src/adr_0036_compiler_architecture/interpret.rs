@@ -2,7 +2,7 @@ use super::Program;
 use crate::{
     allocation::{Allocator, Buffer, System},
     data::*,
-    effects::{Call, Effect, HostOutput, HostService, Installation, Provider},
+    effects::{Call, Effect, HostOutput, HostService, Provider},
     stream::Failure,
 };
 use std::io;
@@ -46,7 +46,7 @@ impl Value<'_> {
     }
 
     fn buffer(&mut self) -> &mut Buffer {
-        let Self::Buffer(buf) = self else {
+        let (Self::Buffer(buf) | Self::OwnedSuccess(buf)) = self else {
             unreachable!("checked buffer")
         };
         buf
@@ -62,7 +62,7 @@ impl Value<'_> {
         match self {
             Self::Bytes(x) => x,
             Self::Array(x) => x,
-            Self::Buffer(buffer) => buffer.bytes(),
+            Self::Buffer(buffer) | Self::OwnedSuccess(buffer) => buffer.bytes(),
             Self::Slice { array, start, end } => &stack[*array].bytes(stack)[*start..*end],
             _ => unreachable!("checked bytes"),
         }
@@ -89,14 +89,14 @@ struct Scope<'a> {
     base: usize,
     bindings: &'a [usize],
     providers: &'a [Provider],
-    installations: &'a [Installation],
+    body: &'a Body,
 }
 
 impl Scope<'_> {
     // Captures point into the installer. Arguments point into the caller.
     // Lowering snapshots mutable scalar reads before evaluating later args.
     fn slot(&self, id: LocalId) -> usize {
-        let i = id.into_raw().into_u32() as usize;
+        let i = self.body.storage(id).into_raw().into_u32() as usize;
         self.bindings.get(i).copied().unwrap_or(self.base + i)
     }
 
@@ -109,7 +109,7 @@ impl Scope<'_> {
         loop {
             match provider {
                 Provider::Local(index) => {
-                    let handler = &scope.installations[index];
+                    let handler = &scope.body.installations[index];
                     return Ok((scope, &handler.methods[operation], &handler.captures));
                 }
                 Provider::Parameter(index) => {
@@ -179,7 +179,7 @@ impl Reporter<'_> {
                     base: 0,
                     bindings: &[],
                     providers: &[],
-                    installations: &self.program.bodies[self.entry].installations,
+                    body: &self.program.bodies[self.entry],
                 },
                 &mut vec![Value::Bytes(line), Value::Bytes(pattern)],
                 &mut [],
@@ -217,7 +217,7 @@ impl Program {
             base: 0,
             bindings: &[],
             providers: &[],
-            installations: &self.bodies[entry].installations,
+            body: &self.bodies[entry],
         };
         let result = self.execute(
             entry,
@@ -265,7 +265,7 @@ impl Program {
             base: 0,
             bindings: &[],
             providers: &[],
-            installations: &self.bodies[entry].installations,
+            body: &self.bodies[entry],
         };
         Some(
             self.execute(
@@ -380,7 +380,7 @@ impl Program {
                             Some(i) => dest.append(source, Some(allocators[i])),
                             None => dest.append(source, None),
                         };
-                        stack[slot] = Value::Buffer(dest);
+                        *stack[slot].buffer() = dest;
                         Value::Result(result.map(|()| 0))
                     }
                     Op::CheckPredicate(..)
@@ -495,7 +495,7 @@ impl Program {
                             bindings: &bindings,
                             parent: Some(parent),
                             providers: &call.providers,
-                            installations: &self.bodies[call.function].installations,
+                            body: &self.bodies[call.function],
                         };
                         self.execute(call.function, child, stack, allocators, io)
                     }

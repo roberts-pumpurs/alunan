@@ -420,17 +420,7 @@ fn check_attempts(source: &str, name: &str, three: i32) {
 fn consuming_calls_release_the_transferred_native_owner_once() {
     let source = "tests/programs/move-buffer.alu";
     let exe = executable("transfer");
-    let dump = Command::new(ALUNAN)
-        .args(["dump-c", source])
-        .output()
-        .unwrap();
-    assert!(dump.status.success(), "{dump:?}");
-    let harness = format!(
-        "#define main run_program\n{}\n{}",
-        String::from_utf8(dump.stdout).unwrap(),
-        include_str!("native_host.c")
-    );
-    sanitize(harness.as_bytes(), &exe);
+    sanitized_command(source, &exe);
     for (args, status) in [("8 0 0 0 1 1", 0), ("8 1 0 0 1 0", 1), ("8 0 0 1 1 1", 2)] {
         let native = Command::new(&exe)
             .args(args.split_whitespace())
@@ -450,17 +440,7 @@ fn consuming_calls_release_the_transferred_native_owner_once() {
 fn returned_owners_do_not_point_to_the_callees_stack() {
     let source = "tests/programs/return-owner.alu";
     let exe = executable("returned");
-    let dump = Command::new(ALUNAN)
-        .args(["dump-c", source])
-        .output()
-        .unwrap();
-    assert!(dump.status.success(), "{dump:?}");
-    let harness = format!(
-        "#define main run_program\n{}\n{}",
-        String::from_utf8(dump.stdout).unwrap(),
-        include_str!("native_host.c")
-    );
-    sanitize(harness.as_bytes(), &exe);
+    sanitized_command(source, &exe);
     for (fail, expected) in [
         ("0", &b"moved\nmoved\n"[..]),
         ("1", b"\nmoved\n"),
@@ -485,17 +465,7 @@ fn owned_results_match_the_interpreter_under_allocation_and_output_failures() {
         "tests/programs/owned-result.alu",
         "tests/programs/owned-match.alu",
     ] {
-        let dump = Command::new(ALUNAN)
-            .args(["dump-c", source])
-            .output()
-            .unwrap();
-        assert!(dump.status.success(), "{dump:?}");
-        let harness = format!(
-            "#define main run_program\n{}\n{}",
-            String::from_utf8(dump.stdout).unwrap(),
-            include_str!("native_host.c")
-        );
-        sanitize(harness.as_bytes(), &exe);
+        sanitized_command(source, &exe);
         let write_status = if source.ends_with("owned-match.alu") {
             0
         } else {
@@ -523,17 +493,7 @@ fn owned_results_match_the_interpreter_under_allocation_and_output_failures() {
 #[test]
 fn errdefer_join_releases_once_on_either_branch_or_allocation_failure() {
     let exe = executable("errdefer-join");
-    let dump = Command::new(ALUNAN)
-        .args(["dump-c", "tests/programs/errdefer-join.alu"])
-        .output()
-        .unwrap();
-    assert!(dump.status.success(), "{dump:?}");
-    let harness = format!(
-        "#define main run_program\n{}\n{}",
-        String::from_utf8(dump.stdout).unwrap(),
-        include_str!("native_host.c")
-    );
-    sanitize(harness.as_bytes(), &exe);
+    sanitized_command("tests/programs/errdefer-join.alu", &exe);
     for (args, status, expected) in [
         ("8 0 0 0 1 1", 0, &b"one\n"[..]),
         ("8 0 0 0 2 1 long", 0, b"one two\n"),
@@ -547,6 +507,47 @@ fn errdefer_join_releases_once_on_either_branch_or_allocation_failure() {
         assert_eq!(native.status.code(), Some(status), "{native:?}");
         assert_eq!(native.stdout, expected);
         assert!(native.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
+}
+
+fn sanitized_command(source: &str, exe: &std::path::Path) {
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let harness = format!(
+        "#define main run_program\n{}\n{}",
+        String::from_utf8(dump.stdout).unwrap(),
+        include_str!("native_host.c")
+    );
+    sanitize(harness.as_bytes(), exe);
+}
+
+#[test]
+fn match_ownership_preserves_the_original_on_failed_growth() {
+    let source = "tests/programs/borrow-result.alu";
+    let exe = executable("borrow-result");
+    sanitized_command(source, &exe);
+    let interpreted = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert!(interpreted.status.success(), "{interpreted:?}");
+    for (args, status, expected) in [
+        ("8 0 0 0 2 2", 0, &b"one\none two\n"[..]),
+        ("8 1 0 0 1 1", 1, b"empty\n"),
+        ("8 2 0 0 2 2", 2, b"one\none\n"),
+        ("8 0 0 1 2 2", 0, b"one two\n"),
+    ] {
+        let native = Command::new(&exe)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert_eq!(native.stdout, expected);
+        assert!(native.stderr.is_empty());
+        if args == "8 0 0 0 2 2" {
+            assert_eq!(native, interpreted);
+        }
     }
     fs::remove_file(exe).unwrap();
 }

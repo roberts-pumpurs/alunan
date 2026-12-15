@@ -28,6 +28,7 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
 
 pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
     let message = match ty {
+        Ty::BorrowedError(_) => "cannot take ownership of a borrowed error",
         Ty::Result(..) => "use move to transfer a Result",
         Ty::ByteArray => "cannot copy a byte array implicitly, use `copy` for independent storage",
         Ty::Buffer(_) | Ty::Allocator(_) => "cannot copy a buffer or allocator",
@@ -51,18 +52,21 @@ pub fn moved_owner(expr: &Expr) -> Result<&str> {
 pub fn check(body: &crate::data::Body) -> Result<()> {
     use crate::data::Op;
     use std::collections::BTreeMap;
-    let mut incoming = BTreeMap::from([(body.entry, BTreeMap::new())]);
+    let mut incoming = BTreeMap::from([(body.entry, BTreeMap::<LocalId, Span>::new())]);
     let mut work = vec![body.entry];
     while let Some(id) = work.pop() {
         let block = &body.blocks[id];
         let mut moved = incoming[&id].clone();
         for inst in &block.instructions {
             moved.remove(&inst.dest);
-            if let Op::Take(src) = inst.op
-                && let Some(first) = moved.insert(src, inst.span.clone())
-            {
-                return Err(Error::new(inst.span.clone(), "use of a moved result")
-                    .related(first, "first moved here"));
+            if let Op::Take(src) | Op::IsCase(src, _) = inst.op {
+                if let Some(first) = moved.get(&src) {
+                    return Err(Error::new(inst.span.clone(), "use of a moved result")
+                        .related(first.clone(), "first moved here"));
+                }
+                if matches!(inst.op, Op::Take(_)) {
+                    moved.insert(src, inst.span.clone());
+                }
             }
         }
         for next in block.exit.successors() {

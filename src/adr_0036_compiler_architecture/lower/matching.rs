@@ -12,7 +12,39 @@ impl Builder<'_> {
         expected: Option<Ty>,
         span: &Span,
     ) -> Result<LocalId> {
-        let value = self.expr(input)?;
+        let depth = self.loans.len();
+        let borrow = match &input.kind {
+            Kind::Shared(name) => Some((name, Access::Shared)),
+            Kind::Borrow(name) => Some((name, Access::Exclusive)),
+            _ => None,
+        };
+        let exclusive = matches!(borrow, Some((_, Access::Exclusive)));
+        let value = if let Some((name, mode)) = borrow {
+            let (id, mutable) = self.access(name, &input.span, mode)?;
+            if !matches!(self.ty(id), Ty::Result(..)) {
+                return Err(Error::new(
+                    input.span.clone(),
+                    "borrowed match expects a Result",
+                ));
+            }
+            if exclusive {
+                if !mutable {
+                    return Err(Error::new(
+                        input.span.clone(),
+                        format!("declare `{name}` with let mut to borrow it exclusively"),
+                    ));
+                }
+                self.emit(Ty::Unit, Op::CheckLive(id), &input.span);
+            }
+            self.loans.push(Loan {
+                local: id,
+                access: mode,
+                span: input.span.clone(),
+            });
+            id
+        } else {
+            self.expr(input)?
+        };
         let cases = patterns::coverage(self.ty(value), arms, &self.defs.aliases, span)?;
         let join = self.new_block(span);
         let mut result = None;
@@ -37,6 +69,7 @@ impl Builder<'_> {
             };
             if let Pattern::Binding(name, _) = &arm.pattern
                 && name == "_"
+                && borrow.is_none()
                 && let Test::Result(case, Success::Buffer(_)) = case
             {
                 match case {
@@ -62,15 +95,24 @@ impl Builder<'_> {
                     ));
                 }
                 let id = match case {
+                    Test::Result(Case::Ok(_), success @ Success::Buffer(_)) if borrow.is_some() => {
+                        let id = self.local(success.ty());
+                        self.body.borrowed_buffers.insert(id, value);
+                        id
+                    }
                     Test::Result(Case::Ok(_), success) => {
                         self.emit(success.ty(), Op::Payload(value), &arm.span)
                     }
                     Test::Bool(_) => unreachable!("Boolean literal has no payload"),
+                    Test::Result(Case::Err(e), _) if borrow.is_some() => {
+                        self.local(Ty::BorrowedError(e))
+                    }
                     Test::Result(Case::Err(e), _) => {
                         self.emit(Ty::Error(e), Op::Copy(value), &arm.span)
                     }
                 };
-                self.names.insert(name.clone(), (id, false));
+                let mutable = exclusive && matches!(self.ty(id), Ty::Buffer(_));
+                self.names.insert(name.clone(), (id, mutable));
             }
             let arm_value = self.expr_with_type(&arm.value, expected)?;
             if let Pattern::Binding(name, _) = &arm.pattern
@@ -90,6 +132,7 @@ impl Builder<'_> {
             self.current = next;
         }
         self.current = join;
+        self.loans.truncate(depth);
         Ok(result.expect("coverage requires at least one arm"))
     }
 }

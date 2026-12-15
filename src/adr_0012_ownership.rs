@@ -27,11 +27,10 @@ pub fn check(
     if let Some(first) = loans.iter().find(|loan| {
         loan.local == local && (loan.access == Access::Exclusive || access == Access::Exclusive)
     }) {
-        return Err(Error::new(
-            span.clone(),
-            format!("`{name}` is already borrowed for this call"),
-        )
-        .related(first.span.clone(), "borrowed here"));
+        return Err(
+            Error::new(span.clone(), format!("`{name}` is already borrowed"))
+                .related(first.span.clone(), "borrowed here"),
+        );
     }
     Ok(())
 }

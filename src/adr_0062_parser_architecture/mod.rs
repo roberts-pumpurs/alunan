@@ -110,6 +110,7 @@ pub enum Kind {
     Match(Box<Expr>, Vec<Arm>),
     Name(String),
     Borrow(String),
+    Shared(String),
     Move(String),
     Slice(String, Box<Expr>, Box<Expr>),
     Constant(usize, Ty),

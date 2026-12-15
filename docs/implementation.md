@@ -179,7 +179,12 @@ done
   agree. [Either path](../tests/programs/errdefer-join.alu) can return
   the owner. A failed second allocation must release the first block.
   Run `cargo test --locked errdefer` for both engines and the negative cases.
-- [ ] Borrow Result payloads in shared and exclusive matches.
+- [x] [Inspect, grow and then move a buffer result](../tests/programs/borrow-result.alu).
+  Track the original owner through the borrowed pattern. Reject [a stale
+  view](../tests/programs/borrow-result-stale.alu) in all three commands.
+  Run `cargo test --locked match_ownership` for both engines, failed
+  growth, a borrowed wildcard, scalar reads and invalid transfers.
+- [ ] Use scalar comparisons to exclude impossible loan conflicts.
 
 ### Verification rules
 
@@ -210,7 +215,7 @@ nothing. Update the row when a test lands.
 | [0041](adr/0041-indexing-and-arithmetic.md) | Partial. Explicit checked and wrapping addition and fallible byte reads work. Verify generated guard counts. | 0036, 0061 | [`adr_0041_indexing_and_arithmetic`](../src/adr_0041_indexing_and_arithmetic.rs) | Reject unsafe intermediate sums and reversed slices. Accept empty end slices. Distinguish overflow from out-of-range access and verify no duplicate guard in C. | `cargo test --locked reject_unsafe_edits`, `cargo test --locked checked_offsets` |
 | [0025](adr/0025-bytes-and-text.md) | Partial. Raw bytes and literals work. UTF-8 views remain open. | 0041 | [`adr_0025_bytes_and_text`](../src/adr_0025_bytes_and_text.rs) | Preserve split and invalid bytes. Report invalid and incomplete offsets. Reject text indexing and mutation under a live view. Check slice boundaries without allocating. | `cargo test --locked adr_0025` and future `cargo test --locked utf8_views` |
 | [0017](adr/0017-union-types.md) | Partial. Nested aliases flatten and deduplicate six error types. | 0036, 0062 | [`adr_0017_union_types`](../src/adr_0017_union_types.rs) | Flatten aliases, merge duplicates and preserve payloads on widening. Reject narrowing and implicit branch unions. Support ordinary values. | `cargo test --locked check_and_run_reject_an_unprotected` and `cargo test --locked union_members` |
-| [0020](adr/0020-pattern-matching.md) | Partial. Bool and moved Result patterns cover Boolean cases and individual error members. | 0013, 0017 | [`adr_0020_pattern_matching`](../src/adr_0020_pattern_matching.rs) | Check nested cases and union coverage. Bind moved, shared and exclusive inputs correctly. Reject a wildcard that abandons an owner. | `cargo test --locked adr_0020` and future `cargo test --locked match_ownership` |
+| [0020](adr/0020-pattern-matching.md) | Partial. Result matches can move, inspect or mutate a buffer. Scalar reads copy. Borrowed errors cannot transfer. Nested patterns and struct splits remain open. | 0013, 0017 | [`adr_0020_pattern_matching`](../src/adr_0020_pattern_matching.rs) | Check nested cases and union coverage. Bind moved, shared and exclusive inputs correctly. Reject a wildcard that abandons an owner. | `cargo test --locked adr_0020` and `cargo test --locked match_ownership` |
 | [0045](adr/0045-termination.md) | Partial. Checks lowered loop resets and follows unconditional helper reads. All recursion fails. | 0007, 0036, 0061 | [`adr_0045_termination`](../src/adr_0045_termination.rs) | Prove countdown recursion. Reject a repeated state even with Stall. Distinguish timeout from a cycle. Propagate Stall through callbacks and handlers and exclude it from predicates. | `cargo test --locked require_both_host_permissions`, `cargo test --locked termination_cycles` |
 | [0034](adr/0034-general-refinements.md) | Partial. Read counts and unary byte predicates work. General contracts remain open. | 0036, 0045, 0061 | [`adr_0034_general_refinements`](../src/adr_0034_general_refinements.rs) | Verify pure predicates. Accept guarded arguments and typed bindings after one validation. Reject missing, stale or branch-local facts. Distinguish invalid inputs from an exhausted proof budget. | `cargo test --locked the_read_bound_is_checked`, `cargo test --locked predicate_guards` |
 | [0004](adr/0004-allocation.md) | Partial. Both engines handle failed growth. Callback checks remain. | 0001, 0014 | [`adr_0004_allocation`](../src/adr_0004_allocation.rs) | Count zero requests within capacity. Preserve bytes on failure. Charge helpers, handlers and callbacks to the correct allocator in both engines. | `cargo test --locked adr_0004` and `cargo test --locked sanitized_native_failures` |

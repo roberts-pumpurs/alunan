@@ -198,3 +198,70 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod match_ownership {
+    use crate::compiler::compile;
+    const SOURCE: &str = include_str!("../tests/programs/borrow-result.alu");
+
+    #[test]
+    fn only_a_consuming_pattern_may_transfer_the_buffer() {
+        let src = include_str!("../tests/programs/borrow-result-stale.alu")
+            .replace("discard Stdout.line(view);", "");
+        compile(&src).unwrap();
+        compile(&src.replace("Ok(data) => data.bytes()", "Ok(_) => b\"\"")).unwrap();
+        for (s, reason) in [
+            (src.replace("let mut result", "let result"), "let mut"),
+            (src.replace("match &mut", "match &"), "mutable buffer"),
+            (
+                src.replace("data.clear()", "Buffer.free(move data, alloc)"),
+                "free a borrowed buffer",
+            ),
+            (
+                src.replace("data.clear()", "discarded(move data, alloc)")
+                    + "fn discarded<A>(data: Buffer<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> { Buffer.free(move data, alloc); }",
+                "transfer a borrowed buffer",
+            ),
+            (
+                src.replace("data.clear()", "-> Unit { discard move result; () }"),
+                "already borrowed",
+            ),
+            (
+                src.replace("match &mut", "let other = move result; match &mut"),
+                "moved result",
+            ),
+            (
+                SOURCE.replace(
+                    "match move result",
+                    "let owner = move result; discard Stdout.line(before); match move owner",
+                ),
+                "invalidate borrowed bytes",
+            ),
+            (
+                include_str!("../tests/programs/match.alu")
+                    .replace("match move result", "match &result"),
+                "borrowed error",
+            ),
+        ] {
+            let error = compile(&s).err().unwrap();
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn scalar_payload_can_be_read_before_the_owner_moves() {
+        let src = "fn read(a: usize) -> usize {
+            let result = checkedAdd(a, 1);
+            let n = match &result { Ok(value) => value, Err(_: Overflow) => 0 };
+            match move result { Ok(_) => n, Err(_: Overflow) => 0 }
+        }";
+        compile(src).unwrap();
+        let err = compile(&src.replace("match &result", "match move result"))
+            .err()
+            .unwrap();
+        assert!(err.message.contains("moved result"), "{err:?}");
+    }
+}

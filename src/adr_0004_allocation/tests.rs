@@ -564,3 +564,35 @@ fn errdefer_join_transfers_the_last_allocation_from_either_branch() {
         );
     }
 }
+
+#[test]
+fn match_ownership_releases_the_original_or_replacement_block() {
+    let p = compile(include_str!("../../tests/programs/borrow-result.alu")).unwrap();
+    for (fail_at, status, bytes, requests) in [
+        (None, 0, &b"one\none two\n"[..], &[3, 7][..]),
+        (Some(1), 1, b"empty\n", &[3]),
+        (Some(2), 2, b"one\none\n", &[3, 7]),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut output = Vec::new();
+        assert_eq!(
+            p.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut output,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(status)
+        );
+        assert_eq!(output, bytes);
+        assert_eq!(alloc.requests, requests);
+        assert_eq!(
+            alloc.released.len(),
+            requests.len() - usize::from(fail_at.is_some())
+        );
+    }
+}

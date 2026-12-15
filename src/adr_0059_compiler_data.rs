@@ -8,6 +8,7 @@ pub type Span = Range<usize>;
 pub enum Ty {
     Bool,
     Error(Errors),
+    BorrowedError(Errors),
     Bytes,
     Arguments,
     Int,
@@ -57,6 +58,7 @@ impl Ty {
         match self {
             Self::Bool => "Bool",
             Self::Error(error) => return error.name(),
+            Self::BorrowedError(error) => return format!("&{}", error.name()),
             Self::Bytes => "Bytes",
             Self::Arguments => "&[Bytes]",
             Self::Int => "Int",
@@ -205,8 +207,16 @@ pub struct Block {
 }
 
 pub struct Body {
+    // A borrowed Ok(buffer) points into its Result for the entire arm.
+    pub borrowed_buffers: la_arena::ArenaMap<LocalId, LocalId>,
     pub installations: Vec<Installation>,
     pub entry: BlockId,
     pub locals: Arena<Local>,
     pub blocks: Arena<Block>,
+}
+
+impl Body {
+    pub fn storage(&self, id: LocalId) -> LocalId {
+        self.borrowed_buffers.get(id).copied().unwrap_or(id)
+    }
 }

@@ -129,10 +129,14 @@ Pattern: Pattern = {
     BoolPattern,
     <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),
 };
+MatchInput: Expr = {
+    <l:@L> "&" <name:Name> <r:@R> => Expr { kind: Kind::Shared(name), span: l..r },
+    Expr,
+};
 PostfixKind: Kind = {
     "attempt" "->" <result:Type> <body:Block> => Kind::Block {attempt:true,result,body},
     "->" <result:Type> <body:Block> => Kind::Block {attempt:false,result,body},
-    "match" <input:Expr> "{" <arms:(<Arm> ",")*> <last:Arm?> "}" =>
+    "match" <input:MatchInput> "{" <arms:(<Arm> ",")*> <last:Arm?> "}" =>
         Kind::Match(Box::new(input), arms.into_iter().chain(last).collect()),
     "move" <name:Name> => Kind::Move(name),
     "&" "mut" <name:Name> => Kind::Borrow(name),
