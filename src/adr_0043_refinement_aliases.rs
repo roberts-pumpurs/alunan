@@ -1,3 +1,4 @@
+pub mod limits;
 use crate::{
     data::{Errors, Success, Ty},
     diagnostic::{Error, Result},
@@ -15,6 +16,7 @@ enum Alias {
 #[derive(Default)]
 pub struct Aliases {
     names: BTreeMap<String, Alias>,
+    limits: BTreeMap<String, limits::Definition>,
     enums: Vec<(String, Vec<String>)>,
 }
 
@@ -109,6 +111,7 @@ impl Aliases {
                     || !f.needs.is_empty()
                     || !f.callbacks.is_empty()
                     || !f.predicates.is_empty()
+                    || !f.limits.is_empty()
                 {
                     return Err(Error::new(
                         f.span.clone(),

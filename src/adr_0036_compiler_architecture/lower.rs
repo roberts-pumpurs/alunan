@@ -70,6 +70,7 @@ pub fn lower(
         function,
         names: HashMap::new(),
         body: Body {
+            limit_sites: Default::default(),
             slice_parents: Default::default(),
             permanent_loops: Default::default(),
             borrowed_buffers: Default::default(),
@@ -99,6 +100,20 @@ pub fn lower(
                 )),
             ),
         );
+    }
+    if !function.limits.is_empty() {
+        let params = function
+            .params
+            .iter()
+            .map(|(name, _)| b.names[name].0)
+            .collect::<Vec<_>>();
+        for contract in &function.limits {
+            b.emit(
+                Ty::Unit,
+                Op::AssumeLimit(params[contract.index], contract.bound.bind(&params)),
+                &contract.site.declaration,
+            );
+        }
     }
     let (returned, _) = b.statements(tree, BlockKind::Function)?;
     if !returned && function.result == Ty::Never {
@@ -300,7 +315,25 @@ impl Builder<'_> {
                     if self.names.contains_key(name) || self.callback(name).is_some() {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
-                    let id = if let Some(predicate) = self.defs.aliases.predicate(ty) {
+                    let upper = self.defs.aliases.upper(ty, name, |n| {
+                        let (id, _) = self.lookup(n, &ty.span)?;
+                        Ok((id, self.ty(id)))
+                    })?;
+                    let id = if let Some((mut bound, site)) = upper {
+                        if *mutable {
+                            return Err(Error::new(
+                                ty.span.clone(),
+                                "a refined count must be immutable",
+                            ));
+                        }
+                        if let crate::aliases::limits::Limit::Slot(id) = &mut bound.limit {
+                            *id = self.emit(Ty::Usize, Op::SnapshotLimit(*id), &ty.span);
+                        }
+                        let value = self.expect(init, Ty::Usize)?;
+                        let proof = self.emit(Ty::Unit, Op::CheckLimit(value, bound), &init.span);
+                        self.body.limit_sites.insert(proof, site);
+                        self.emit(Ty::Usize, Op::Copy(value), &s.span)
+                    } else if let Some(predicate) = self.defs.aliases.predicate(ty) {
                         if *mutable {
                             return Err(Error::new(
                                 s.span.clone(),
@@ -625,9 +658,23 @@ impl Builder<'_> {
                         )
                         .related(self.function.span.clone(), "declared return type"));
                     }
-                    if let Some(index) = self.function.read_bound {
-                        let into = self.names[&self.function.params[index].0].0;
-                        self.emit(Ty::Unit, Op::CheckRead(id, into), &expr.span);
+                    if let Some((bound, site)) = &self.function.result_bound {
+                        let params: Vec<_> = self
+                            .function
+                            .params
+                            .iter()
+                            .map(|(name, _)| self.names[name].0)
+                            .collect();
+                        let bound = bound.bind(&params);
+                        let op = if actual == Ty::READ
+                            && matches!(bound.limit, crate::aliases::limits::Limit::Slot(i) if self.ty(i) == Ty::ByteArray)
+                        {
+                            Op::CheckRead(id, bound)
+                        } else {
+                            Op::CheckLimit(id, bound)
+                        };
+                        let proof = self.emit(Ty::Unit, op, &expr.span);
+                        self.body.limit_sites.insert(proof, site.clone());
                     }
                     self.cleanup_result(0, id, &s.span);
                     self.normal_return(id, &s.span)?;
@@ -1115,6 +1162,14 @@ impl Builder<'_> {
                 values.push(self.argument(arg, *ty)?);
             }
         }
+        for contract in &callee.limits {
+            let proof = self.emit(
+                Ty::Unit,
+                Op::CheckLimit(values[contract.index], contract.bound.bind(&values)),
+                &args[callee.argument_position(contract.index)].span,
+            );
+            self.body.limit_sites.insert(proof, contract.site.clone());
+        }
         for &(param, predicate) in &callee.predicates {
             self.emit(
                 Ty::Unit,
@@ -1254,7 +1309,10 @@ impl Builder<'_> {
     ) -> Result<(Ty, Op)> {
         let op = &self.defs.services[id].operations[slot];
         let values = self.arguments(name, op, args, span)?;
-        let bound = op.read_bound.map(|i| values[i]);
+        let bound = op
+            .result_bound
+            .as_ref()
+            .map(|(bound, _)| bound.bind(&values));
         Ok((
             if op.can_raise() {
                 op.outcome()?
@@ -1411,7 +1469,10 @@ impl Builder<'_> {
                 route == Route::Catch,
             )?);
         }
-        let bound = callee.read_bound.map(|i| values[i]);
+        let bound = callee
+            .result_bound
+            .as_ref()
+            .map(|(bound, _)| bound.bind(&values));
         let result = if raising { callee.outcome()? } else { result };
         Ok((
             result,

@@ -36,6 +36,19 @@ fn flag(b: Bool) -> Int {
     b.ite(&Int::from_i64(1), &Int::from_i64(0))
 }
 
+fn satisfies(value: &Int, bound: crate::aliases::limits::Upper<LocalId>, state: &State) -> Bool {
+    use crate::aliases::limits::Limit;
+    let limit = match bound.limit {
+        Limit::Slot(id) => state[id].clone(),
+        Limit::Literal(n) => Int::from_u64(n as u64),
+    };
+    if bound.strict {
+        value.lt(&limit)
+    } else {
+        value.le(&limit)
+    }
+}
+
 fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> Int {
     match &inst.op {
         Op::Array(crate::moves::ArrayInit::Copy(src), _) => state[*src].clone(),
@@ -56,10 +69,17 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::Store(..)
         | Op::CheckPredicate(..)
         | Op::CheckDecrease(_)
+        | Op::AssumeLimit(..)
+        | Op::CheckLimit(..)
         | Op::CheckRead(..) => Int::from_i64(0),
         Op::Bytes(bytes) => Int::from_u64(bytes.len() as u64),
         Op::Constant(n) => Int::from_u64(*n as u64),
-        Op::Take(x) | Op::Payload(x) | Op::Copy(x) | Op::Len(x) | Op::Ok(x) => state[*x].clone(),
+        Op::SnapshotLimit(x)
+        | Op::Take(x)
+        | Op::Payload(x)
+        | Op::Copy(x)
+        | Op::Len(x)
+        | Op::Ok(x) => state[*x].clone(),
         // Preserve the mathematical sum through moves. Only a successful
         // payload extraction establishes that the sum fits the target.
         Op::CheckedAdd(a, b) => &state[*a] + &state[*b],
@@ -193,7 +213,19 @@ fn check_with_budget(
         let mut path = at(&blocks[id], &state, &max);
         let mut valid = Vec::new();
         for inst in &block.instructions {
-            let result = value(inst, &state, &mut vars, &max);
+            // The solver represents an error by -1. Zero is a valid count,
+            // even for an empty slice. Only a successful extraction can
+            // turn a result into a nonnegative scalar.
+            let result = if matches!(inst.op, Op::Failure(_))
+                || matches!(body.locals[inst.dest].0, Ty::Error(_))
+            {
+                Int::from_i64(-1)
+            } else {
+                value(inst, &state, &mut vars, &max)
+            };
+            if let Op::AssumeLimit(value, bound) = inst.op {
+                path = Bool::and(&[path, satisfies(&state[value], bound, &state)]);
+            }
             if let Some(message) = requirement(&inst.op) {
                 let safe = match &inst.op {
                     Op::CheckDecrease(pairs) => {
@@ -205,7 +237,15 @@ fn check_with_budget(
                                 Bool::or(&[state[new].lt(&state[old]), Bool::and(&[equal, rest])])
                             })
                     }
-                    Op::CheckRead(result, into) => state[*result].le(&state[*into]),
+                    Op::CheckLimit(value, bound) | Op::CheckRead(value, bound) => {
+                        let n = &state[*value];
+                        let satisfied = satisfies(n, *bound, &state);
+                        if matches!(body.locals[*value].0, Ty::Result(..)) {
+                            fits(n, &max).implies(&satisfied)
+                        } else {
+                            satisfied
+                        }
+                    }
                     Op::Slice(array, start, end) => Bool::and(&[
                         state[*start].ge(0),
                         state[*start].le(&state[*end]),
@@ -233,33 +273,36 @@ fn check_with_budget(
                     inst.span.clone(),
                     message,
                     matches!(inst.op, Op::CheckRead(..)),
+                    body.limit_sites.get(inst.dest),
                 ));
             }
             if matches!(
                 inst.op,
-                Op::Call(..)
-                    | Op::PanicCode(_)
+                Op::PanicCode(_)
                     | Op::BufferView(_)
                     | Op::Index(..)
                     | Op::LoadByte(_)
                     | Op::GetByte(..)
                     | Op::Write(_)
-                    | Op::Failure(_)
-                    | Op::Read(_)
                     | Op::ForgetCounter
             ) || matches!(inst.op, Op::Payload(_))
                 && !matches!(body.locals[inst.dest].0, Ty::Result(..))
             {
                 path = Bool::and(&[path, fits(&result, &max)]);
             }
-            // The host checks its reader. User methods prove this postcondition
-            // on each return. An error carries no count, so zero models it.
-            match &inst.op {
-                Op::Read(into) | Op::Call(_, _, Some(into)) => {
-                    path = Bool::and(&[path, result.le(&state[*into])]);
+            if matches!(inst.op, Op::Read(_) | Op::Call(..)) {
+                let mut ok = fits(&result, &max);
+                match &inst.op {
+                    Op::Read(into) => ok = Bool::and(&[ok, result.le(&state[*into])]),
+                    Op::Call(_, _, Some(bound)) => {
+                        ok = Bool::and(&[ok, satisfies(&result, *bound, &state)])
+                    }
+                    _ => {}
                 }
-                Op::Failure(_) => path = Bool::and(&[path, result.eq(0)]),
-                _ => {}
+                if matches!(body.locals[inst.dest].0, Ty::Result(..)) {
+                    ok = Bool::or(&[ok, result.eq(-1)]);
+                }
+                path = Bool::and(&[path, ok]);
             }
             state.insert(inst.dest, result);
         }
@@ -286,7 +329,7 @@ fn check_with_budget(
                 // A failed operation can resume at a local attempt. No
                 // success count or other payload survives on that edge.
                 let mut failed = state.clone();
-                failed.insert(result, Int::from_i64(0));
+                failed.insert(result, Int::from_i64(-1));
                 edge(failure, &path, &failed);
                 state.insert(dest, state[result].clone());
                 // Extracting Ok(Err(Overflow)) succeeds. Only a scalar
@@ -338,7 +381,7 @@ fn check_with_budget(
     // right operand. Diagnose inner expressions before their consumers.
     checks.sort_by_key(|(_, _, span, ..)| span.end);
     let mut errors = vec![];
-    for (violation, target, span, message, read_contract) in checks {
+    for (violation, target, span, message, read_contract, limit) in checks {
         if query(&violation, &span, "symbolic")? == SatResult::Unsat {
             continue;
         }
@@ -358,10 +401,16 @@ fn check_with_budget(
                 )
             }
         };
+        if let Some(site) = limit {
+            error = error.related(site.declaration.clone(), site.requirement.clone());
+            if let Some(definition) = &site.definition {
+                error = error.related(definition.clone(), "bound defined here");
+            }
+        }
         if read_contract {
             error = error.related(
                 declaration.clone(),
-                "this declaration promises a count no larger than the destination",
+                "this declaration promises a bound on the read count",
             );
         }
         errors.push(error);

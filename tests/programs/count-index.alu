@@ -1,0 +1,9 @@
+type IndexBelow(limit: usize) = { i: usize | i < limit };
+
+fn byteAt(chunk: Bytes, n: IndexBelow(chunk.len())) -> u8 {
+    chunk[n]
+}
+
+fn pastEnd(line: Bytes) -> u8 {
+    byteAt(line, line.len())
+}

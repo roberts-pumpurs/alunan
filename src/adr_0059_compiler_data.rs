@@ -1,3 +1,4 @@
+use crate::aliases::limits::{self, Upper};
 use crate::effects::{Call, Effect, Installation, Provider};
 use la_arena::{Arena, Idx};
 use std::ops::Range;
@@ -154,7 +155,8 @@ pub struct Signature {
     pub result: Ty,
     pub from: Vec<usize>,
     pub predicates: Vec<(usize, usize)>,
-    pub read_bound: Option<usize>,
+    pub limits: Vec<limits::Parameter>,
+    pub result_bound: Option<(Upper<usize>, limits::Site)>,
     pub needs: Vec<Effect>,
 }
 
@@ -164,7 +166,12 @@ impl Signature {
             && self.owners == op.owners
             && self.from == op.from
             && self.predicates == op.predicates
-            && self.read_bound == op.read_bound
+            && self
+                .limits
+                .iter()
+                .map(|p| (p.index, p.bound))
+                .eq(op.limits.iter().map(|p| (p.index, p.bound)))
+            && self.result_bound.as_ref().map(|p| p.0) == op.result_bound.as_ref().map(|p| p.0)
             && self
                 .params
                 .iter()
@@ -253,10 +260,13 @@ pub enum Op {
     ForgetCounter,
     Not(LocalId),
     Binary(Binary, LocalId, LocalId),
-    Call(Target, Vec<LocalId>, Option<LocalId>),
+    Call(Target, Vec<LocalId>, Option<Upper<LocalId>>),
     Slice(LocalId, LocalId, LocalId),
     Read(LocalId),
-    CheckRead(LocalId, LocalId),
+    CheckRead(LocalId, Upper<LocalId>),
+    SnapshotLimit(LocalId),
+    AssumeLimit(LocalId, Upper<LocalId>),
+    CheckLimit(LocalId, Upper<LocalId>),
     CheckDecrease(Vec<(LocalId, LocalId)>),
     CheckPredicate(LocalId, usize),
     Failure(crate::stream::Failure),
@@ -311,6 +321,7 @@ pub struct Block {
 }
 
 pub struct Body {
+    pub limit_sites: la_arena::ArenaMap<LocalId, limits::Site>,
     // Each exclusive byte view keeps its immediate parent for reborrows.
     pub slice_parents: la_arena::ArenaMap<LocalId, LocalId>,
     // Loop heads with a back edge and no break in a Never function.

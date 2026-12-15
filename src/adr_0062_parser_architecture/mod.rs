@@ -21,6 +21,7 @@ pub enum Declaration {
     },
     Alias {
         name: String,
+        parameter: Option<(String, String)>,
         ty: TypeName,
         span: Span,
     },
@@ -81,14 +82,19 @@ pub enum Bound {
         function: String,
         argument: String,
     },
-    Read(ReadBound),
+    Compare {
+        binder: String,
+        variable: String,
+        strict: bool,
+        limit: LimitExpr,
+    },
+    Apply(LimitExpr),
 }
 
-pub struct ReadBound {
-    pub binder: String,
-    pub variable: String,
-    pub buffer: String,
-    pub method: String,
+pub enum LimitExpr {
+    Literal(usize),
+    Name(String),
+    Length(String, String),
 }
 
 pub struct TypeName {

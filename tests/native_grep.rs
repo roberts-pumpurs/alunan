@@ -989,3 +989,55 @@ fn byte_reference_ptr_keeps_only_the_source_length_guards() {
     assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn refinement_aliases_erase_to_the_same_c_as_inline_bounds() {
+    let file = "tests/programs/count-bounds.alu";
+    let source = fs::read_to_string(file).unwrap();
+    let mut inline = format!("\n\n{}", source.splitn(3, '\n').last().unwrap());
+    for name in ["into.len()", "dst.len()", "n", "0"] {
+        inline = inline.replace(
+            &format!("AtMost({name})"),
+            &format!("{{ v: usize | v <= {name} }}"),
+        );
+    }
+    for name in ["bytes.len()", "length"] {
+        inline = inline.replace(
+            &format!("IndexBelow({name})"),
+            &format!("{{ v: usize | v < {name} }}"),
+        );
+    }
+    let exe = executable("counts");
+    let expanded = exe.with_extension("alu");
+    fs::write(&expanded, inline).unwrap();
+    let dump = |path: &std::path::Path| {
+        let out = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let code = dump(file.as_ref());
+    assert_eq!(code, dump(&expanded));
+    let access = code
+        .split("// byteAt at line")
+        .nth(1)
+        .unwrap()
+        .split("// firstIndex at line")
+        .next()
+        .unwrap();
+    assert!(!access.contains("if ("));
+    sanitize(code.as_bytes(), &exe);
+    let interpreted = Command::new(ALUNAN).args(["run", file]).output().unwrap();
+    assert_eq!(interpreted.stdout, b"full\n");
+    assert!(interpreted.status.success());
+    assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
+    fs::remove_file(exe).unwrap();
+    fs::remove_file(expanded).unwrap();
+}

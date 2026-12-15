@@ -104,7 +104,7 @@ impl HostService {
         let [op] = service.operations.as_slice() else {
             return None;
         };
-        if !op.predicates.is_empty() {
+        if !op.predicates.is_empty() || !op.limits.is_empty() {
             return None;
         }
         match (
@@ -112,9 +112,18 @@ impl HostService {
             op.name.as_str(),
             op.params.as_slice(),
             op.result,
-            op.read_bound,
+            op.result_bound.as_ref().map(|p| p.0),
         ) {
-            ("Input", "read", [(_, Ty::ByteArray)], Ty::READ, Some(0)) => Some(Self::Input),
+            (
+                "Input",
+                "read",
+                [(_, Ty::ByteArray)],
+                Ty::READ,
+                Some(crate::aliases::limits::Upper {
+                    strict: false,
+                    limit: crate::aliases::limits::Limit::Slot(0),
+                }),
+            ) => Some(Self::Input),
             ("Output", "line", [(_, Ty::Bytes)], Ty::WRITE, None) => Some(Self::Output),
             ("Diagnostics", "line", [(_, Ty::Bytes)], Ty::WRITE, None) => Some(Self::Diagnostics),
             _ => None,

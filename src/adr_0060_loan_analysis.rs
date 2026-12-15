@@ -188,9 +188,11 @@ fn transfer(
             Op::GetByte(id, _) | Op::Index(id, _) => (*id == view, *id == owner && mutable),
             Op::Array(crate::moves::ArrayInit::Copy(id), _) => (false, *id == owner && mutable),
             Op::Read(id) => (*id == view, *id == owner),
-            Op::Copy(id) | Op::Len(id) | Op::Write(id) | Op::CheckPredicate(id, _) => {
-                (*id == view, false)
-            }
+            Op::SnapshotLimit(id)
+            | Op::Copy(id)
+            | Op::Len(id)
+            | Op::Write(id)
+            | Op::CheckPredicate(id, _) => (*id == view, false),
             Op::Take(id) | Op::MoveBuffer(id) | Op::Clear(id) | Op::Free { buffer: id, .. } => {
                 (false, body.storage(*id) == owner)
             }

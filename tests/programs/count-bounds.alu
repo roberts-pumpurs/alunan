@@ -1,0 +1,52 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+type IndexBelow(limit: usize) = { i: usize | i < limit };
+
+effect Source {
+    fn read(into: &mut [u8]) -> Result<AtMost(into.len()), ReadError>;
+}
+
+handler FillSource implements Source {
+    fn read(dst: &mut [u8]) -> Result<AtMost(dst.len()), ReadError> {
+        Ok(dst.len())
+    }
+}
+
+fn byteAt(bytes: Bytes, i: IndexBelow(bytes.len())) -> u8 {
+    bytes[i]
+}
+
+fn firstIndex(length: usize) -> Result<IndexBelow(length), BoundsError> {
+    if length == 0 { return Err(BoundsError); }
+    Ok(0)
+}
+
+fn first(bytes: Bytes) -> Result<u8, BoundsError> {
+    let i = firstIndex(bytes.len())?;
+    Ok(byteAt(bytes, i))
+}
+
+fn readAll(dst: &mut [u8]) -> Result<AtMost(dst.len()), ReadError> needs Source {
+    let n = Source.read(&mut dst)?;
+    let saved: AtMost(n) = n;
+    Ok(saved)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut dst = [b'x'; 8192];
+    let result = handle readAll(&mut dst) with FillSource;
+    let full = match move result {
+        Ok(n) => byteAt(&dst[0..8192], 8191) == b'x' && n == 8192 && &dst[0..n].len() == 8192,
+        Err(e: ReadError) => false,
+    };
+    let zero: AtMost(0) = 0;
+    let empty = first(&dst[0..zero]);
+    let rejected = match move empty {
+        Ok(v) => false,
+        Err(e: BoundsError) => true,
+    };
+    if full && rejected {
+        discard Stdout.line(b"full");
+        return 0;
+    }
+    1
+}

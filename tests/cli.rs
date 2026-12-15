@@ -449,3 +449,15 @@ fn byte_reference_ptr_requires_a_nonempty_view_at_the_borrow() {
     );
     assert!(message.contains("input.ptr.*"), "{message}");
 }
+
+#[test]
+fn refinement_aliases_show_the_failed_argument_and_expanded_condition() {
+    let message = rejection("count-index", include_str!("programs/count-index.alu"));
+    for note in [
+        "byteAt(line, line.len())",
+        "IndexBelow(chunk.len()) requires n < chunk.len()",
+        "bound defined here",
+    ] {
+        assert!(message.contains(note), "{message}");
+    }
+}

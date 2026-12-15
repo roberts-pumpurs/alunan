@@ -63,6 +63,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         }
     }
     let mut predicates = Vec::new();
+    let mut limits = Vec::new();
     let mut params = Vec::new();
     let mut owners = std::collections::BTreeMap::new();
     for raw in raw_params {
@@ -85,6 +86,10 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
             return Err(Error::new(span, "duplicate parameter"));
         }
         let parameter = match t.name.as_str() {
+            _ if let Some(constraint) = defs.aliases.parameter_bound(&t, &param, &params)? => {
+                limits.push(constraint);
+                Ty::Usize
+            }
             _ if let Some(predicate) = defs.aliases.predicate(&t) => {
                 predicates.push((params.len(), predicate));
                 Ty::Bytes
@@ -162,7 +167,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         }
         needs.push(effect);
     }
-    let read_bound = crate::refinements::read_bound(&mut result, &params, &defs.aliases)?;
+    let result_bound = defs.aliases.result_bound(&mut result, &params)?;
     let result = defs.aliases.result_type(&result, &brands)?;
     let from = crate::adr_0024_permission_aliases::resolve(&params, &owners, result, &from, &span)?;
     Ok(Signature {
@@ -175,7 +180,8 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         result,
         from,
         predicates,
-        read_bound,
+        limits,
+        result_bound,
         needs,
         span,
     })
@@ -339,6 +345,14 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                 variants,
                 span,
             } => out.defs.aliases.declare_enum(name, variants, span)?,
+            Declaration::Alias {
+                name,
+                parameter: Some(parameter),
+                ty,
+                span,
+            } => {
+                out.defs.aliases.declare_limit(name, parameter, ty, span)?;
+            }
             Declaration::Alias { name, ty, .. } => aliases.push((name, ty)),
             Declaration::Function(f) => functions.push(f),
             Declaration::Handler {

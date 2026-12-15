@@ -58,7 +58,7 @@ pub fn compile_saved(
         .unzip();
     let main = signatures.iter().find(|f| f.name == "main");
     if let Some(main) = main.or_else(|| signatures.iter().find(|f| f.name == "report"))
-        && !main.predicates.is_empty()
+        && (!main.predicates.is_empty() || !main.limits.is_empty())
     {
         return Err(Error::new(
             main.span.clone(),
@@ -127,6 +127,9 @@ pub fn compile_saved(
                     i.op,
                     Op::CheckDecrease(_)
                         | Op::CheckPredicate(..)
+                        | Op::SnapshotLimit(_)
+                        | Op::AssumeLimit(..)
+                        | Op::CheckLimit(..)
                         | Op::CheckRead(..)
                         | Op::CheckEscape(..)
                         | Op::CheckCallbackExit(_)

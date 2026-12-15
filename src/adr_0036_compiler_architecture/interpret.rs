@@ -469,6 +469,9 @@ impl Program {
                     | Op::ReserveRelease(_)
                     | Op::CheckLive(_)
                     | Op::ForgetCounter
+                    | Op::SnapshotLimit(_)
+                    | Op::AssumeLimit(..)
+                    | Op::CheckLimit(..)
                     | Op::CheckRead(..) => continue,
                     Op::Read(into) => {
                         Value::Result(io.request(HostService::Input, scope.slot(*into), stack))

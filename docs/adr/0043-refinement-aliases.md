@@ -106,3 +106,16 @@ what the function promises.
 - Change only `AtMost` to use `<`. A handler returning the full
   length must fail in both a cached build and a clean one. Compare
   generated C for the original aliases and the inline forms.
+
+## Compiler checks
+
+Run `cargo test --locked refinement_aliases`. The [count program](../../tests/programs/count-bounds.alu)
+uses one value parameter per alias. Its handler returns the entire
+destination length. Changing only the comparison in `AtMost` makes
+the handler fail in both cached and clean checks. The native test
+compares the generated C byte for byte with the inline version.
+
+The solver represents an error by a negative number. This lets
+`firstIndex(0)` return `Err(BoundsError)` even though no index fits.
+Only a successful scalar extraction establishes the strict bound.
+The interpreter and native code keep the usual tagged result.

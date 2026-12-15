@@ -228,3 +228,31 @@ fn contract_diagnostics_match_clean_checks_after_a_stronger_parameter() {
     fs::write(&file, weaker).unwrap();
     trace(home, &file);
 }
+
+#[test]
+fn refinement_aliases_invalidate_both_the_handler_and_its_callers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("counts.alu");
+    let source = include_str!("programs/count-bounds.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    assert!(trace(home, &file).contains("reuse arithmetic(readAll)"));
+    fs::write(&file, source.replace("n <= limit", "n < limit")).unwrap();
+    let check = |root: &Path| invoke(root, &file, "check", &[]);
+    let cached = check(home);
+    assert_eq!(cached.status.code(), Some(2));
+    assert_eq!(cached, check(&home.join("clean")));
+    let message = String::from_utf8(cached.stderr).unwrap();
+    assert!(
+        message.contains("AtMost(dst.len()) requires result < dst.len()"),
+        "{message}"
+    );
+    assert!(message.contains("Ok(dst.len())"), "{message}");
+    let out = invoke(home, &file, "check", &["--trace"]);
+    let log = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        log.contains("rerun arithmetic(readAll)") && log.contains("reuse arithmetic(byteAt)"),
+        "{log}"
+    );
+}

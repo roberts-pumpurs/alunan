@@ -5,6 +5,7 @@ pub fn requirement(op: &Op) -> Option<&'static str> {
         Op::CheckDecrease(_) => {
             Some("cannot prove recursive calls decrease the usize arguments in declaration order")
         }
+        Op::CheckLimit(..) => Some("cannot prove the required count bound"),
         Op::CheckRead(..) => Some("cannot prove the read count fits the destination"),
         Op::Slice(..) => Some("cannot prove the slice range is ordered and within the array"),
         Op::ByteRef(_, ByteIndex::First) => {

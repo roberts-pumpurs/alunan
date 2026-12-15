@@ -237,6 +237,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         | Op::CheckLive(_)
         | Op::CheckDecrease(_)
         | Op::CheckRead(..)
+        | Op::SnapshotLimit(_)
+        | Op::AssumeLimit(..)
+        | Op::CheckLimit(..)
         | Op::ForgetCounter
         | Op::CheckPredicate(..) => {
             unreachable!("proof instructions erased")
