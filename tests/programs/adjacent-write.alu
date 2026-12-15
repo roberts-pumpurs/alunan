@@ -1,0 +1,23 @@
+fn update(used: usize, index: usize) -> Unit needs Stdout {
+    let mut data = [b'.'; 5];
+    if used <= index && index < data.len() {
+        let prefix = &data[0..used];
+        data[index] = b'!';
+        discard Stdout.line(prefix);
+    }
+    let middle = &data[1..4];
+    let last = &middle[2..3];
+    let empty = &middle[1..1];
+    data[2] = b'X';
+    data[4] = b'Y';
+    discard Stdout.line(last);
+    discard Stdout.line(empty);
+    data[3] = b'Z';
+    discard Stdout.line(&data[0..5]);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    update(2, 3);
+    update(0, 0);
+    0
+}

@@ -393,3 +393,18 @@ fn callback_bound_points_to_the_argument_the_bound_and_the_escaping_effect() {
     let missing = rejection("missing-bound", &source.replace(": NoRaise", ""));
     assert!(missing.contains("declare `E: NoRaise`"), "{missing}");
 }
+
+#[test]
+fn disjoint_writes_preserve_the_first_conflict_across_a_safe_write() {
+    let source = include_str!("programs/overlapping-write.alu");
+    let message = rejection("overlap", source);
+    for text in [
+        "cannot prove the byte ranges are disjoint",
+        "data[3]",
+        "borrow starts here",
+        "last.len()",
+        "this use still needs the bytes",
+    ] {
+        assert!(message.contains(text), "{message}");
+    }
+}

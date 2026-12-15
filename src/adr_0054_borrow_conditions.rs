@@ -1,6 +1,7 @@
 //! Test only conflicts that survive last use and Boolean path selection.
 use crate::{
     adr_0053_conditional_borrows::Conditions,
+    adr_0055_disjoint_borrows::{Region, Write},
     data::*,
     diagnostic::{Error, Result},
 };
@@ -66,6 +67,7 @@ impl Proofs<'_> {
         &mut self,
         body: &Body,
         conditions: &Conditions,
+        overlap: Option<&(Region, Write)>,
         mut error: Error,
     ) -> Result<()> {
         let start = Instant::now();
@@ -80,12 +82,17 @@ impl Proofs<'_> {
                 guards.push((op, a, b, positive, &inst.span));
             }
         }
-        if guards.is_empty() {
+        if guards.is_empty() && overlap.is_none() {
             return Err(error);
         }
         let solver = Solver::new();
         let mut terms = BTreeMap::new();
         let mut term = |id: LocalId| {
+            // Endpoints from different iterations or assignments may
+            // disagree even if they reuse one slot.
+            if !stable.contains_key(&id) {
+                return Int::fresh_const("unknown_offset");
+            }
             if let Input::Constant(value) = stable[&id] {
                 return Int::from_u64(value as u64);
             }
@@ -112,6 +119,12 @@ impl Proofs<'_> {
             };
             solver.assert(if positive { predicate } else { predicate.not() });
             error = error.related(span.clone(), format!("guard is {positive}"));
+        }
+        if let Some((view, write)) = overlap {
+            solver.assert(write.overlaps(view, term));
+            error
+                .message
+                .push_str(", cannot prove the byte ranges are disjoint");
         }
         let ms = self.remaining.saturating_sub(start.elapsed()).as_millis();
         let result = if ms == 0 {

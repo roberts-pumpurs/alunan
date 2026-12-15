@@ -82,7 +82,7 @@ mod adr_0052_defer;
 mod adr_0053_conditional_borrows;
 mod adr_0054_borrow_conditions;
 #[doc = include_str!("../docs/adr/0055-disjoint-borrows.md")]
-mod adr_0055_disjoint_borrows {}
+mod adr_0055_disjoint_borrows;
 #[doc = include_str!("../docs/adr/0056-slice-results.md")]
 mod adr_0056_slice_results {}
 mod adr_0057_contract_diagnostics;

@@ -1,6 +1,7 @@
 use crate::{
     adr_0053_conditional_borrows::{Conditions, choice},
     adr_0054_borrow_conditions::Proofs,
+    adr_0055_disjoint_borrows::{Region, Write},
     data::*,
     diagnostic::{Error, Result},
 };
@@ -12,7 +13,44 @@ use std::collections::BTreeMap;
 struct Loan {
     origin: Span,
     when: Conditions,
-    conflict: Option<(Span, Conditions)>,
+    region: Option<Region>,
+    conflicts: BTreeMap<(usize, usize), Conflict>,
+}
+
+#[derive(Clone)]
+struct Conflict {
+    when: Conditions,
+    overlap: Option<(Region, Write)>,
+}
+
+impl Loan {
+    fn record(&mut self, site: &Span, conflict: Conflict) -> bool {
+        let key = (site.start, site.end);
+        if let Some(old) = self.conflicts.get_mut(&key) {
+            let changed = old.when.merge(&conflict.when);
+            if old.overlap.is_some() && old.overlap != conflict.overlap {
+                old.overlap = None;
+                return true;
+            }
+            changed
+        } else {
+            self.conflicts.insert(key, conflict);
+            true
+        }
+    }
+
+    fn use_at(&mut self, span: &Span, body: &Body, proofs: &mut Proofs) -> Result<()> {
+        for ((start, end), conflict) in std::mem::take(&mut self.conflicts) {
+            let error = Error::new(
+                start..end,
+                "exclusive access would invalidate borrowed bytes",
+            )
+            .related(self.origin.clone(), "borrow starts here")
+            .related(span.clone(), "this use still needs the bytes");
+            proofs.exclude(body, &conflict.when, conflict.overlap.as_ref(), error)?;
+        }
+        Ok(())
+    }
 }
 type Loans = BTreeMap<(LocalId, LocalId), Loan>;
 
@@ -27,8 +65,8 @@ impl Flow {
         self.when.forget(local);
         for loan in self.loans.values_mut() {
             loan.when.forget(local);
-            if let Some((_, when)) = &mut loan.conflict {
-                when.forget(local);
+            for conflict in loan.conflicts.values_mut() {
+                conflict.when.forget(local);
             }
         }
     }
@@ -38,11 +76,7 @@ impl Flow {
             return false;
         }
         self.loans.retain(|_, loan| {
-            if let Some((_, when)) = &mut loan.conflict
-                && when.get(guard.0) == Some(!guard.1)
-            {
-                loan.conflict = None;
-            }
+            loan.conflicts.retain(|_, c| c.when.assume(guard));
             loan.when.assume(guard)
         });
         true
@@ -63,11 +97,12 @@ fn merge_loan(loans: &mut Loans, key: (LocalId, LocalId), incoming: &Loan) -> bo
         return true;
     };
     let mut changed = old.when.merge(&incoming.when);
-    if let Some((_, when)) = &incoming.conflict {
-        if let Some((_, prior)) = &mut old.conflict {
-            changed |= prior.merge(when);
-        } else {
-            old.conflict = incoming.conflict.clone();
+    if old.region.is_some() && old.region != incoming.region {
+        old.region = None;
+        changed = true;
+    }
+    for (&(start, end), conflict) in &incoming.conflicts {
+        if old.record(&(start..end), conflict.clone()) {
             old.origin = incoming.origin.clone();
             changed = true;
         }
@@ -107,7 +142,11 @@ fn transfer(
             Loan {
                 origin: inst.span.clone(),
                 when: flow.when.clone(),
-                conflict: None,
+                region: match inst.op {
+                    Op::Slice(_, start, end) => Some(Region::new(start, end)),
+                    _ => None,
+                },
+                conflicts: BTreeMap::new(),
             },
         );
     }
@@ -120,7 +159,8 @@ fn transfer(
                     Loan {
                         origin: inst.span.clone(),
                         when: flow.when.clone(),
-                        conflict: None,
+                        region: None,
+                        conflicts: BTreeMap::new(),
                     },
                 );
             }
@@ -150,25 +190,36 @@ fn transfer(
             _ => (false, false),
         };
         if writes {
-            loan.conflict = Some((inst.span.clone(), loan.when.clone()));
+            let overlap = loan.region.clone().map(|view| {
+                let write = match inst.op {
+                    Op::Store(_, i, _) => Write::Byte(i),
+                    _ => Write::Whole,
+                };
+                (view, write)
+            });
+            loan.record(
+                &inst.span,
+                Conflict {
+                    when: loan.when.clone(),
+                    overlap,
+                },
+            );
         }
         if reads {
-            if let Some((conflict, conditions)) = &loan.conflict {
-                let error = Error::new(
-                    conflict.clone(),
-                    "exclusive access would invalidate borrowed bytes",
-                )
-                .related(loan.origin.clone(), "borrow starts here")
-                .related(inst.span.clone(), "this use still needs the bytes");
-                proofs.exclude(body, conditions, error)?;
-                loan.conflict = None;
-            }
+            loan.use_at(&inst.span, body, proofs)?;
             let inherited = match &inst.op {
                 Op::Call(_, args, _) => from.iter().any(|&i| args[i] == view),
                 _ => matches!(ty, Ty::Bytes | Ty::Arguments),
             };
             if inherited {
-                merge_loan(&mut new, (inst.dest, owner), loan);
+                let mut next = loan.clone();
+                next.region = match &inst.op {
+                    Op::Slice(_, a, b) => loan.region.as_ref().map(|r| r.slice(*a, *b)),
+                    // A from clause names an owner, not a byte offset.
+                    Op::Call(..) => None,
+                    _ => next.region,
+                };
+                merge_loan(&mut new, (inst.dest, owner), &next);
             }
         }
     }
@@ -199,7 +250,8 @@ pub fn check(
                 Loan {
                     origin: sig.span.clone(),
                     when: Conditions::default(),
-                    conflict: None,
+                    region: None,
+                    conflicts: BTreeMap::new(),
                 },
             );
         }
@@ -219,17 +271,20 @@ pub fn check(
             };
             transfer(&mut flow, inst, body, from, proofs)?;
         }
-        if let Exit::Return(Some(value)) = block.exit
-            && let Some((_, loan)) = flow.loans.iter().find(|((view, owner), loan)| {
-                *view == value
-                    && (loan.conflict.is_some() || !sig.from.iter().any(|&i| params[i] == *owner))
-            })
-        {
-            return Err(Error::new(
-                block.span.clone(),
-                "borrowed bytes could escape their owner",
-            )
-            .related(loan.origin.clone(), "borrow starts here"));
+        if let Exit::Return(Some(value)) = block.exit {
+            for (&(view, owner), loan) in &mut flow.loans {
+                if view != value {
+                    continue;
+                }
+                if !sig.from.iter().any(|&i| params[i] == owner) {
+                    return Err(Error::new(
+                        block.span.clone(),
+                        "borrowed bytes could escape their owner",
+                    )
+                    .related(loan.origin.clone(), "borrow starts here"));
+                }
+                loan.use_at(&block.span, body, proofs)?;
+            }
         }
         for next in block.exit.successors() {
             let mut out = flow.clone();

@@ -857,3 +857,26 @@ fn handoff_releases_once_before_native_abort() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn disjoint_writes_change_the_original_array_without_runtime_overlap_checks() {
+    let source = "tests/programs/adjacent-write.alu";
+    let exe = executable("disjoint-write");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let code = std::str::from_utf8(&dump.stdout).unwrap();
+    let function = code
+        .split("static ")
+        .find(|s| s.contains("f0(") && s.contains("goto "))
+        .unwrap();
+    assert_eq!(function.matches("if (").count(), 2, "{function}");
+    sanitize(&dump.stdout, &exe);
+    let interpreted = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert_eq!(interpreted.stdout, b"..\n!\n\n..XZY\n\n.\n\n!.XZY\n");
+    assert!(interpreted.status.success());
+    assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
+    fs::remove_file(exe).unwrap();
+}
