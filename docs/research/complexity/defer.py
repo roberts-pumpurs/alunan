@@ -2,12 +2,12 @@
 # requires-python = ">=3.11"
 # dependencies = ["lark==1.3.1", "interegular==0.3.3"]
 # ///
-"""Try a function-level defer in grep. Track one unshadowed owner, pending."""
+"""Test lexical defer in grep and small blocks. Track one unshadowed name, pending."""
 
 from textwrap import dedent, indent
 
 from audit import GRAMMAR, PILOT, functions, strict
-from cleanup import check
+from cleanup import step
 from lark import Tree
 
 parser = strict(
@@ -30,10 +30,9 @@ work, after = body.split(end)
 deferred = before + f"    defer {release}\n" + indent(dedent(work), "    ") + after
 
 
-def analyze(source):
-    search = functions(parser.parse(source))["search"]
+def conflicting_move(block):
     scheduled = False
-    for stmt in search.children[-1].children:
+    for stmt in block.children:
         if not isinstance(stmt, Tree):
             continue
         if scheduled:
@@ -49,7 +48,15 @@ def analyze(source):
             ):
                 raise ValueError("Expected a scheduled move of pending")
             scheduled = True
-    return check(search)
+
+
+def analyze(source):
+    body = functions(parser.parse(source))["search"].children[-1]
+    for block in body.find_data("block"):
+        conflict = conflicting_move(block)
+        if conflict:
+            return conflict
+    return step(body, 0)
 
 
 def probe(name, source, expected):
@@ -93,3 +100,34 @@ probe("move to helper", on_eof("send(move pending)"), "move after defer")
 probe("move into result", on_eof("return Ok(move pending)"), "move after defer")
 probe("manual release", on_eof(release), "move after defer")
 probe("overwrite", on_eof("pending = Buffer.empty()"), "overwrite after defer")
+
+
+def scoped(name, body, expected):
+    source = f"""fn search<A>(n: usize, alloc: &mut Allocator<A>) -> Unit needs Free<A>, Abort {{
+    {body}
+    abort()
+}}
+"""
+    probe(name, source, expected)
+
+
+# Abort after the block distinguishes a release at its closing brace from
+# one incorrectly delayed until function exit.
+local = f"let pending = Buffer.empty()\ndefer {release}"
+scoped(
+    "branch taken or skipped", f"if n > 0 {{\n{local}\n}}", {("abort", 0), ("abort", 1)}
+)
+scoped("break exits loop body", f"loop {{\n{local}\nbreak\n}}", {("abort", 1)})
+scoped(
+    "break before declaration skips cleanup",
+    f"loop {{\nif n == 0 {{ break }}\n{local}\nbreak\n}}",
+    {("abort", 0), ("abort", 1)},
+)
+scoped(
+    "fresh owner per iteration",
+    f"let mut i = 0\nwhile i < n {{\n{local}\ni += 1\n}}",
+    {("abort", 0), ("abort", 1), ("abort", 2)},
+)
+scoped(
+    "nested move", f"if n > 0 {{\n{local}\nsend(move pending)\n}}", "move after defer"
+)

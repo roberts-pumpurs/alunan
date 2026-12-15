@@ -58,6 +58,9 @@ paths reach `Buffer.free`. If the result still borrowed the buffer, the
 
 When several steps can fail, an [`attempt` block](0016-typed-blocks.md) can
 collect the first error and let execution continue at the release.
+For temporary storage, [`defer`](0052-defer.md) reserves the binding's
+final move for release at the end of its declaring scope. The checker
+rejects any competing move once execution reaches the declaration.
 When success transfers the owner to the caller, use
 [`errdefer`](0051-error-cleanup.md) to name an infallible release
 for the failure paths. The scheduled move occurs only on those paths.

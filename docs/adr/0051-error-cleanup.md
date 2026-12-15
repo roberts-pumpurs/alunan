@@ -44,9 +44,10 @@ Success transfers the buffer to the caller.
 
 ### Which exits run the release?
 
-Start with declarations directly inside a function or a typed
+Declare `errdefer` directly inside a function or a typed
 [`attempt`](0016-typed-blocks.md). Each declaration belongs to its
 innermost such body. Only declarations already reached can run.
+[`defer`](0052-defer.md) can also appear in branches and loop bodies.
 
 | Path after the declaration | Run the release? |
 | --- | --- |
@@ -128,10 +129,10 @@ After the method succeeds, an unrelated failure requires another
 cleanup decision. One `errdefer` covers both checks in the same body.
 It also covers the failure of the second allocation in the pair above.
 
-For [grep](../../examples/grep.alu), keep the explicit release after
-`attempt`. The search frees `pending` on success too. An `errdefer`
-alone would leak it on that path. [ADR 0052](0052-defer.md) explores
-an ordinary `defer` that also runs on success.
+[Grep](../../examples/grep.alu) releases `pending` after `attempt`.
+That release also runs on success. An `errdefer` alone would leak
+the buffer on that path. [Ordinary `defer`](0052-defer.md) covers
+both outcomes.
 
 ## Checks for the prototype
 

@@ -1,6 +1,6 @@
 # 0052. Reserve an owner's final move with defer
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -17,13 +17,14 @@ the release. With `defer`, the release appears beside the acquisition.
 The reader still has to find the end of the enclosing body and any
 earlier exits to know when it runs.
 
-## Proposal
+## Decision
 
-Allow an explicit, infallible release on every exit from a function
-or typed `attempt` body. Once execution reaches the declaration, reserve
-the owner's final [move](0013-moves-and-copies.md) for that release.
-Keep the owner available for borrowing. Reject other attempts to
-transfer ownership.
+Allow `defer` in any lexical scope. When execution reaches the
+declaration, reserve the binding's final [move](0013-moves-and-copies.md)
+for an explicit, infallible release. Run it when control leaves the
+innermost enclosing scope. Allow borrows and mutation until then.
+Reject competing transfers at compile time. A move cannot cancel a
+scheduled release.
 
 Here is a short version of `search` with the loop in `scan`.
 
@@ -69,13 +70,51 @@ error: cannot move pending into send
 help: borrow pending, or use errdefer if success transfers ownership
 ```
 
-The guarantee concerns ownership of the buffer. [Growing it](0028-resource-effects.md)
-can replace its backing allocation. The release sees the buffer's
-current contents. A helper that swaps two whole owners through
-`&mut` poses a separate question. A caller's move check alone cannot
-guarantee that the original resource stays in the same binding.
-Decide whether to allow such swaps before promising resource identity
-across a mutable call.
+The release follows the binding. [Growing the buffer](0028-resource-effects.md)
+can replace its backing allocation. A safe swap through exclusive
+borrows can exchange two valid buffers. In both cases the release
+consumes the value in `pending` at scope exit. Every displaced value
+still needs an owner or a release. The replacement must satisfy the
+binding's type, including its [allocator identity](0027-allocator-identity.md).
+
+## Which scope owns the release?
+
+Follow the braces of the innermost executable block. A function,
+an `attempt`, a block expression, an `if` branch, a match arm with a
+block and each iteration of a loop can all have their own releases.
+Only declarations reached on the current path run.
+
+```text
+let mut chunk = [0u8; 8192]
+let mut pending: Buffer<A> = Buffer.empty()
+defer Buffer.free(move pending, alloc)
+
+loop {
+    let n = Input.read(&mut chunk)?
+    if n == 0 {
+        break
+    }
+
+    let mut scratch: Buffer<A> = Buffer.empty()
+    defer Buffer.free(move scratch, alloc)
+    scanChunk(&chunk[0..n], &mut pending, &mut scratch, alloc)?
+}
+Ok(())
+```
+
+In this separate scan, `pending` lives across reads. Each nonempty read gets
+fresh scratch space. A normal iteration frees `scratch` before the
+next read. A zero count breaks before the inner declaration, so that
+iteration has nothing to free. The outer buffer remains available
+after the loop. If `scanChunk` returns an error through `?` from the
+function, free `scratch` first and `pending` second.
+
+A `break` after the inner declaration runs that iteration's release.
+An early return runs every reached release in the scopes it exits.
+A propagated error that stops at an inner `attempt` leaves outer
+releases pending. Exiting a branch consumes any owner scheduled for
+release there, even if its binding was declared outside the branch.
+Reject a later use unless the binding is valid on every incoming path.
 
 ## Which release runs?
 
@@ -85,7 +124,7 @@ storage. Both forms require the release's effects, including `Free<A>`.
 Keep fallible cleanup such as `File.close` explicit with
 [`finish`](0018-finish.md).
 
-| Exit from the declaring body | `defer` | `errdefer` |
+| Exit from the declaring scope | `defer` | `errdefer` |
 | --- | --- | --- |
 | Successful return or fallthrough | Run | Skip |
 | Returned `Err` or propagated result error | Run | Run |
@@ -93,14 +132,15 @@ Keep fallible cleanup such as `File.close` explicit with
 | Inner error handled while the declaring body continues | Wait | Wait |
 | [Process abort](0047-abort.md) | Skip | Skip |
 
-Start with the same placement rules as `errdefer`. A `break` from
-grep's read loop leaves the function active. A suspended task also
-retains its owners. A function that runs forever may never reach the
-release. Task cancellation remains open.
+The placement rule for `errdefer` stays limited to functions and typed
+`attempt` bodies. A suspended task retains its owners. A function that
+runs forever may never reach its outer release, even while each loop
+iteration releases its own resources. Task cancellation remains open.
 
-For different owners, run applicable releases in reverse declaration
-order. A single list in the compiler suffices. For example, a builder
-can return the output while always freeing scratch space.
+Run releases from the innermost exited scope outwards. Within each
+scope, run applicable releases in reverse declaration order across
+both forms. For example, a builder can return the output while always
+freeing scratch space.
 
 ```text
 let output = makeBuffer(alloc)?
@@ -139,8 +179,13 @@ failed searches. The rewrite also releases once on early return,
 panic and raise. A direct abort skips cleanup. An inner error followed
 by abort leaves the outer release unexecuted.
 
-The model rejects five edits involving a second declaration, a move
-to a helper, a move into a result, a manual free and an overwrite.
+The block probes put an abort after the scope so a misplaced
+function-level release would never run. They check a skipped branch,
+a taken branch, a loop exit via `break` and repeated iterations.
+The model counts zero, one or at least two releases.
+
+The model rejects a second declaration, moves to a helper or into a
+result, a manual free, an overwrite and a move inside an `if` branch.
 It tracks one unshadowed name and explicit moves. It does not resolve
 method receivers, verify borrows, check types or model two owners.
 Test the scratch example, a returned view and a consuming method

@@ -66,7 +66,7 @@ and words appearing only in foreign language examples.
 | Other declaration forms | `struct`, `enum`, `trait`, `impl`, `implements`, `self`, `effects` | Named types, methods, conformance, receivers and effect aliases |
 | Handling and binding | `handler`, `handle`, `with`, `as` | Handler selection and fresh identities. `allocator` and `grant` name the two provisional binding forms. |
 | Ownership beyond grep | `copy`, `only`, `without`, `from` | Aggregate duplication, field selection and borrow dependencies |
-| Cleanup added after the audit | [`errdefer`](adr/0051-error-cleanup.md) | Schedule an infallible release on error while retaining ownership on success |
+| Cleanup added after the audit | [`errdefer`](adr/0051-error-cleanup.md), [`defer`](adr/0052-defer.md) | Schedule an infallible release on error or on exit from a lexical scope |
 | Unsettled spellings | `comptime`, `const`, `ensures` | Proposed evaluation, provisional trait constants and a stronger contract experiment |
 
 Other syntax carries substantial meaning too.
@@ -91,7 +91,9 @@ Other syntax carries substantial meaning too.
 `Result`, `Ok`, `Err`, `Option`, `Buffer`, `finish`, `mapErr` and
 `using` are data or library names. `Alloc`, `Free`, `Reset`, `Stall` and
 `Suspend` name effects. None needs its own keyword. Keep `scope`,
-`distinct`, `async`, `await` and `defer` out of this grammar.
+`distinct`, `async` and `await` out of this grammar. The
+[cleanup experiment](research/complexity/defer.py) extends the pilot
+grammar with `defer` and `errdefer`.
 
 ## What the formal checks found
 
