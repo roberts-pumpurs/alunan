@@ -84,8 +84,7 @@ mod adr_0050_explicit_propagation {}
 #[doc = include_str!("../docs/adr/0051-error-cleanup.md")]
 mod adr_0051_error_cleanup {}
 mod adr_0052_defer;
-#[doc = include_str!("../docs/adr/0053-conditional-borrows.md")]
-mod adr_0053_conditional_borrows {}
+mod adr_0053_conditional_borrows;
 #[doc = include_str!("../docs/adr/0054-borrow-conditions.md")]
 mod adr_0054_borrow_conditions {}
 #[doc = include_str!("../docs/adr/0055-disjoint-borrows.md")]

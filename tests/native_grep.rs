@@ -242,3 +242,26 @@ fn native_local_handlers_forward_state_and_return_borrowed_bytes() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn conditional_borrows_read_the_selected_array_on_both_paths() {
+    let source = "tests/programs/conditional-borrow.alu";
+    let exe = executable("conditional");
+    let build = Command::new(ALUNAN)
+        .args(["build", source, "-o"])
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{build:?}");
+    for (args, expected) in [(vec![], b"R\n"), (vec!["left"], b"L\n")] {
+        let interpreted = Command::new(ALUNAN)
+            .args(["run", source])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(interpreted.status.success(), "{interpreted:?}");
+        assert_eq!(interpreted.stdout, expected);
+        assert_eq!(Command::new(&exe).args(args).output().unwrap(), interpreted);
+    }
+    fs::remove_file(exe).unwrap();
+}

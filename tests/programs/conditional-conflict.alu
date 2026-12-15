@@ -1,0 +1,5 @@
+fn output<A>(left: &mut Buffer<A>, right: &mut Buffer<A>, takeLeft: Bool) -> Unit needs Stdout {
+    let line = if takeLeft { left.bytes() } else { right.bytes() };
+    if takeLeft { left.clear(); }
+    discard Stdout.line(line);
+}

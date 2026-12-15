@@ -1,4 +1,5 @@
 use crate::{
+    adr_0053_conditional_borrows::{Conditions, choice},
     data::*,
     diagnostic::{Error, Result},
 };
@@ -9,25 +10,75 @@ use std::collections::BTreeMap;
 #[derive(Clone)]
 struct Loan {
     origin: Span,
-    conflict: Option<Span>,
+    when: Conditions,
+    conflict: Option<(Span, Conditions)>,
 }
 type Loans = BTreeMap<(LocalId, LocalId), Loan>;
 
-fn merge(into: &mut Loans, from: &Loans) -> bool {
-    let mut changed = false;
-    for (&key, loan) in from {
-        if into
-            .get(&key)
-            .is_none_or(|old| old.conflict.is_none() && loan.conflict.is_some())
-        {
-            into.insert(key, loan.clone());
+#[derive(Clone, Default)]
+struct Flow {
+    when: Conditions,
+    loans: Loans,
+}
+
+impl Flow {
+    fn forget(&mut self, local: LocalId) {
+        self.when.forget(local);
+        for loan in self.loans.values_mut() {
+            loan.when.forget(local);
+            if let Some((_, when)) = &mut loan.conflict {
+                when.forget(local);
+            }
+        }
+    }
+
+    fn assume(&mut self, guard: (LocalId, bool)) -> bool {
+        if !self.when.assume(guard) {
+            return false;
+        }
+        self.loans.retain(|_, loan| {
+            if let Some((_, when)) = &mut loan.conflict
+                && !when.assume(guard)
+            {
+                loan.conflict = None;
+            }
+            loan.when.assume(guard)
+        });
+        true
+    }
+
+    fn merge(&mut self, other: &Self) -> bool {
+        let mut changed = self.when.merge(&other.when);
+        for (&key, loan) in &other.loans {
+            changed |= merge_loan(&mut self.loans, key, loan);
+        }
+        changed
+    }
+}
+
+fn merge_loan(loans: &mut Loans, key: (LocalId, LocalId), incoming: &Loan) -> bool {
+    let Some(old) = loans.get_mut(&key) else {
+        loans.insert(key, incoming.clone());
+        return true;
+    };
+    let mut changed = old.when.merge(&incoming.when);
+    if let Some((_, when)) = &incoming.conflict {
+        if let Some((_, prior)) = &mut old.conflict {
+            changed |= prior.merge(when);
+        } else {
+            old.conflict = incoming.conflict.clone();
+            old.origin = incoming.origin.clone();
             changed = true;
         }
     }
     changed
 }
 
-fn transfer(loans: &mut Loans, inst: &Instruction, body: &Body, from: &[usize]) -> Result<()> {
+fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) -> Result<()> {
+    if body.locals[inst.dest].0 == Ty::Bool {
+        flow.forget(inst.dest);
+    }
+    let loans = &mut flow.loans;
     let ty = body.locals[inst.dest].0;
     let exclusive = |id: LocalId| matches!(body.locals[id].0, Ty::Buffer(_) | Ty::ByteArray);
     let mut new = Loans::new();
@@ -36,6 +87,7 @@ fn transfer(loans: &mut Loans, inst: &Instruction, body: &Body, from: &[usize]) 
             (inst.dest, owner),
             Loan {
                 origin: inst.span.clone(),
+                when: flow.when.clone(),
                 conflict: None,
             },
         );
@@ -48,6 +100,7 @@ fn transfer(loans: &mut Loans, inst: &Instruction, body: &Body, from: &[usize]) 
                     (inst.dest, owner),
                     Loan {
                         origin: inst.span.clone(),
+                        when: flow.when.clone(),
                         conflict: None,
                     },
                 );
@@ -73,11 +126,11 @@ fn transfer(loans: &mut Loans, inst: &Instruction, body: &Body, from: &[usize]) 
             | Op::CheckLive(id) => (false, *id == owner),
             _ => (false, false),
         };
-        if writes && loan.conflict.is_none() {
-            loan.conflict = Some(inst.span.clone());
+        if writes {
+            loan.conflict = Some((inst.span.clone(), loan.when.clone()));
         }
         if reads {
-            if let Some(conflict) = &loan.conflict {
+            if let Some((conflict, _)) = &loan.conflict {
                 return Err(Error::new(
                     conflict.clone(),
                     "exclusive access would invalidate borrowed bytes",
@@ -90,7 +143,7 @@ fn transfer(loans: &mut Loans, inst: &Instruction, body: &Body, from: &[usize]) 
                 _ => matches!(ty, Ty::Bytes | Ty::Arguments),
             };
             if inherited {
-                new.insert((inst.dest, owner), loan.clone());
+                merge_loan(&mut new, (inst.dest, owner), loan);
             }
         }
     }
@@ -112,13 +165,14 @@ pub fn check(
         .take(sig.params.len())
         .map(|(id, _)| id)
         .collect::<Vec<_>>();
-    let mut initial = Loans::new();
+    let mut initial = Flow::default();
     for &id in &params {
         if matches!(body.locals[id].0, Ty::Bytes | Ty::Arguments) {
-            initial.insert(
+            initial.loans.insert(
                 (id, id),
                 Loan {
                     origin: sig.span.clone(),
+                    when: Conditions::default(),
                     conflict: None,
                 },
             );
@@ -127,7 +181,7 @@ pub fn check(
     let mut incoming = BTreeMap::from([(body.entry, initial)]);
     let mut work = vec![body.entry];
     while let Some(id) = work.pop() {
-        let mut loans = incoming[&id].clone();
+        let mut flow = incoming[&id].clone();
         let block = &body.blocks[id];
         for inst in &block.instructions {
             let from: &[usize] = match &inst.op {
@@ -137,10 +191,10 @@ pub fn check(
                 }
                 _ => &[],
             };
-            transfer(&mut loans, inst, body, from)?;
+            transfer(&mut flow, inst, body, from)?;
         }
         if let Exit::Return(Some(value)) = block.exit
-            && let Some((_, loan)) = loans.iter().find(|((view, owner), loan)| {
+            && let Some((_, loan)) = flow.loans.iter().find(|((view, owner), loan)| {
                 *view == value
                     && (loan.conflict.is_some() || !sig.from.iter().any(|&i| params[i] == *owner))
             })
@@ -152,12 +206,23 @@ pub fn check(
             .related(loan.origin.clone(), "borrow starts here"));
         }
         for next in block.exit.successors() {
+            let mut out = flow.clone();
+            if let Exit::Propagate { dest, success, .. } = block.exit
+                && success == next
+            {
+                out.forget(dest);
+            }
+            if let Some(guard) = choice(block, next)
+                && !out.assume(guard)
+            {
+                continue;
+            }
             if let Some(old) = incoming.get_mut(&next) {
-                if !merge(old, &loans) {
+                if !old.merge(&out) {
                     continue;
                 }
             } else {
-                incoming.insert(next, loans.clone());
+                incoming.insert(next, out);
             }
             work.push(next);
         }
