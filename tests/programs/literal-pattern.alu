@@ -1,0 +1,29 @@
+type Pattern = { p: Bytes | valid(p) };
+struct Search { pattern: Pattern }
+
+fn display(p: Pattern) -> Unit needs Stdout {
+    discard Stdout.line(p);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let checked: Pattern = b"one";
+    display(checked);
+    let line = b"two";
+    let search = Search { pattern: line };
+    display(search.pattern);
+    display(bytes("three"));
+    0
+}
+
+fn valid(raw: Bytes) -> Bool {
+    raw.len() > 0 && !hasNewline(raw)
+}
+
+fn hasNewline(raw: Bytes) -> Bool {
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'\n' { return true; }
+        i += 1;
+    }
+    false
+}

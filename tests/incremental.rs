@@ -601,3 +601,37 @@ fn map_err_rechecks_payload_types_and_variant_order() {
         }
     }
 }
+
+#[test]
+fn literal_predicates_follow_edits_to_a_transitive_callee() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/literal-pattern.alu");
+    fs::write(&file, source).unwrap();
+    let first = trace(home, &file);
+    assert_eq!(
+        first.matches("evaluate predicate valid").count(),
+        3,
+        "{first}"
+    );
+    assert!(trace(home, &file).contains("reuse arithmetic(hasNewline)"));
+    for (edit, code) in [
+        (source.replace("b'\\n'", "b'w'"), 2),
+        (source.replace("b\"two\"", "b\"tw\\n\""), 2),
+        (source.to_owned(), 0),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let cached = invoke(home, &file, "run", &[]);
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(cached, invoke(clean.path(), &file, "run", &[]));
+        assert_eq!(cached.status.code(), Some(code), "{cached:?}");
+        if code == 0 {
+            assert_eq!(cached.stdout, b"one\ntwo\nthree\n");
+        } else {
+            assert!(
+                String::from_utf8_lossy(&cached.stderr).contains("valid rejects this byte literal")
+            );
+        }
+    }
+}

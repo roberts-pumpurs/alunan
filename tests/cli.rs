@@ -703,10 +703,15 @@ fn library_policies_reject_both_zero_ids_and_unchecked_words() {
     ] {
         assert!(output.contains(label), "{output}");
     }
-    let raw = include_str!("programs/refined-word.alu").replace("if !valid(raw) { return 1; }", "");
+    let raw = include_str!("programs/refined-word.alu")
+        .replace(
+            "if !valid(raw) { return 1; }",
+            "if args.len() < 2 { return 1; }",
+        )
+        .replace("word: raw", "word: args[1]");
     let output = rejection("unchecked-word", &raw);
     assert!(
-        output.contains("cannot prove valid") && output.contains("Pattern { word: raw }"),
+        output.contains("cannot prove valid") && output.contains("Pattern { word: args[1] }"),
         "{output}"
     );
 }
@@ -788,5 +793,42 @@ fn compound_guards_cannot_use_an_alternative_as_a_guarantee() {
     assert!(
         diagnostic.contains("cannot prove the byte index") && diagnostic.contains("args[1].len()"),
         "{diagnostic}"
+    );
+}
+
+#[test]
+fn literal_predicates_distinguish_false_unknown_and_exhausted() {
+    let output = rejection(
+        "literal-invalid",
+        include_str!("programs/literal-invalid.alu"),
+    );
+    assert_eq!(
+        output.matches("valid rejects this byte literal").count(),
+        2,
+        "{output}"
+    );
+    for label in [
+        "predicate declared here",
+        "useIt(raw)",
+        "this use requires the predicate",
+    ] {
+        assert!(output.contains(label), "{output}");
+    }
+    let source = include_str!("programs/literal-pattern.alu");
+    let dynamic = source.replace(
+        "let line = b\"two\";",
+        "let line = if argv.len() > 0 { b\"two\" } else { b\"ab\\n\" };",
+    );
+    let unknown = rejection("literal-choice", &dynamic);
+    assert!(
+        unknown.contains("cannot prove valid") && !unknown.contains("rejects this byte literal"),
+        "{unknown}"
+    );
+    let long = source.replace("b\"one\"", &format!("b\"{}\"", "a".repeat(8192)));
+    let output = rejection("literal-budget", &long);
+    assert!(
+        output.contains("evaluation budget exhausted")
+            && !output.contains("rejects this byte literal"),
+        "{output}"
     );
 }

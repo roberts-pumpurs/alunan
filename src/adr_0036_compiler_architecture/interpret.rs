@@ -493,11 +493,15 @@ impl Program {
             }
             for instr in &code.instructions {
                 // A type argument might not satisfy the input contract.
-                // Attempt only scalar operations safe before that proof.
+                // Bound the work and check arithmetic and indexing here.
                 if BOUNDED
                     && !matches!(
                         instr.op,
                         Op::Constant(_)
+                            | Op::Bytes(_)
+                            | Op::Len(_)
+                            | Op::Index(..)
+                            | Op::Slice(..)
                             | Op::Copy(_)
                             | Op::Not(_)
                             | Op::Binary(..)
@@ -682,6 +686,16 @@ impl Program {
                         Value::ResultPair(parts) => Value::Result(parts[*index]),
                         _ => unreachable!("checked pair"),
                     },
+                    Op::Slice(source, a, b) if BOUNDED => {
+                        let Value::Bytes(bytes) = get(*source) else {
+                            return Err(Aborted);
+                        };
+                        Value::Bytes(
+                            bytes
+                                .get(get(*a).scalar()..get(*b).scalar())
+                                .ok_or(Aborted)?,
+                        )
+                    }
                     Op::Slice(source, ..) | Op::ByteRef(source, _) => {
                         let (start, end) = match instr.op {
                             Op::Slice(_, a, b) => (get(a).scalar(), get(b).scalar()),
@@ -728,6 +742,13 @@ impl Program {
                             .map(usize::from)
                             .ok_or(Failure::BoundsError),
                     ),
+                    Op::Index(bytes, i) if BOUNDED => {
+                        let byte = get(*bytes)
+                            .bytes(stack)
+                            .get(get(*i).scalar())
+                            .ok_or(Aborted)?;
+                        Value::Scalar(usize::from(*byte))
+                    }
                     Op::Index(bytes, i) => match get(*bytes) {
                         Value::TextParts(base, parts) => {
                             let id = parts[get(*i).scalar()];
@@ -880,7 +901,14 @@ impl Program {
 }
 
 impl Program {
-    fn numeric_answer(&self, function: usize, args: Vec<usize>, work: &mut Work) -> Option<usize> {
+    fn bounded_answer<'a>(
+        &'a self,
+        function: usize,
+        mut stack: Vec<Value<'a>>,
+        work: &mut Work,
+    ) -> Option<usize> {
+        work.depth = 32;
+        work.exhausted = false;
         let scope = Scope {
             parent: None,
             base: 0,
@@ -888,7 +916,6 @@ impl Program {
             providers: &[],
             body: &self.bodies[function],
         };
-        let mut stack = args.into_iter().map(Value::Scalar).collect();
         let mut io = Io {
             input: &mut io::empty(),
             output: &mut io::sink(),
@@ -899,6 +926,50 @@ impl Program {
             Ok(Value::Scalar(n)) => Some(n),
             _ => None,
         }
+    }
+
+    pub(super) fn check_literals(
+        &self,
+        checks: Vec<crate::refinements::LiteralCheck>,
+        trace: bool,
+    ) -> crate::diagnostic::Result<()> {
+        use crate::diagnostic::Error;
+        let mut work = Work {
+            steps: 4096,
+            ..Work::default()
+        };
+        Error::collect(checks.into_iter().map(|check| {
+            let f = &self.signatures[check.predicate];
+            let answer =
+                self.bounded_answer(check.predicate, vec![Value::Bytes(&check.bytes)], &mut work);
+            if trace {
+                eprintln!(
+                    "evaluate predicate {} on {} literal bytes: {:?}",
+                    f.name,
+                    check.bytes.len(),
+                    answer.map(|n| n != 0)
+                );
+            }
+            let message = match answer {
+                Some(0) => format!("{} rejects this byte literal", f.name),
+                Some(_) => return Ok(()),
+                None if work.exhausted => format!(
+                    "inconclusive literal check for {}: evaluation budget exhausted",
+                    f.name
+                ),
+                None => format!(
+                    "inconclusive literal check for {}: use an explicit guard",
+                    f.name
+                ),
+            };
+            let mut error = Error::new(check.literal.clone(), message)
+                .related(f.span.clone(), "predicate declared here");
+            if check.literal != check.site {
+                error = error.related(check.site, "this use requires the predicate");
+            }
+            Err(error)
+        }))
+        .map(|_| ())
     }
 
     pub(super) fn evaluate_bounds(
@@ -936,8 +1007,11 @@ impl Program {
                                 .map(read)
                                 .collect::<Option<Vec<_>>>()
                                 .and_then(|values| {
-                                    work.depth = 32;
-                                    let result = self.numeric_answer(*f, values, &mut work);
+                                    let result = self.bounded_answer(
+                                        *f,
+                                        values.into_iter().map(Value::Scalar).collect(),
+                                        &mut work,
+                                    );
                                     if work.exhausted && exhausted.is_none() {
                                         exhausted = Some(inst.span.clone());
                                     }

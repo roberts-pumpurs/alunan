@@ -877,8 +877,8 @@ impl Builder<'_> {
                     .collect::<Result<_>>()?;
                 (Ty::TextParts, Op::TextParts(parts))
             }
-            Kind::Text(text) => (Ty::Text, Op::Bytes(text.as_bytes().to_vec())),
-            Kind::Bytes(bytes) => (Ty::Bytes, Op::Bytes(bytes.clone())),
+            Kind::Text(text) => (Ty::Text, Op::Bytes(text.as_bytes().into())),
+            Kind::Bytes(bytes) => (Ty::Bytes, Op::Bytes(bytes.as_slice().into())),
             Kind::Constant(n, Ty::Usize) if expected == Some(Ty::Int) => {
                 if *n > isize::MAX as usize {
                     return Err(Error::new(span.clone(), "literal does not fit Int"));

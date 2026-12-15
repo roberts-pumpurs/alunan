@@ -1,6 +1,41 @@
-use crate::data::{Body, Exit, LocalId, Op, Signature, Target, Ty};
+use crate::data::{Body, Exit, LocalId, Op, Signature, Span, Target, Ty};
 use crate::diagnostic::{Error, Result};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+pub struct LiteralCheck {
+    pub predicate: usize,
+    pub bytes: std::sync::Arc<[u8]>,
+    pub site: Span,
+    pub literal: Span,
+}
+
+// Only a unique definition can identify a literal. The two sides of an
+// if can assign different bytes to the same slot, even at equal lengths.
+fn literals(body: &Body) -> la_arena::ArenaMap<LocalId, &crate::data::Instruction> {
+    let mut defs = la_arena::ArenaMap::new();
+    for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+        let single = if defs.get(inst.dest).is_none() {
+            Some(inst)
+        } else {
+            None
+        };
+        defs.insert(inst.dest, single);
+    }
+    let mut origins = la_arena::ArenaMap::new();
+    for (id, def) in defs.iter() {
+        let Some(inst) = *def else { continue };
+        match &inst.op {
+            Op::Bytes(_) => {
+                origins.insert(id, inst);
+            }
+            Op::Copy(prev) if let Some(&origin) = origins.get(*prev) => {
+                origins.insert(id, origin);
+            }
+            _ => {}
+        }
+    }
+    origins
+}
 
 // A successful guard establishes a fact about one immutable byte view.
 // Re-executing a definition in a loop replaces that view, even at the same slot.
@@ -9,15 +44,17 @@ pub fn check(
     body: &Body,
     functions: &[Signature],
     aliases: &crate::aliases::Aliases,
-) -> Result<()> {
+) -> Result<Vec<LiteralCheck>> {
     if !body
         .blocks
         .values()
         .flat_map(|b| &b.instructions)
         .any(|i| matches!(i.op, Op::CheckPredicate(..)))
     {
-        return Ok(());
+        return Ok(vec![]);
     }
+    let literals = literals(body);
+    let mut pending = BTreeMap::new();
     let params: Vec<_> = body
         .locals
         .iter()
@@ -41,6 +78,18 @@ pub fn check(
             guards.retain(|test, (arg, _, _)| *test != inst.dest && *arg != inst.dest);
             match &inst.op {
                 Op::CheckPredicate(arg, pred) if !facts.contains(&(*arg, *pred)) => {
+                    if let Some(origin) = literals.get(*arg)
+                        && let Op::Bytes(bytes) = &origin.op
+                    {
+                        pending.entry(inst.dest).or_insert_with(|| LiteralCheck {
+                            predicate: *pred,
+                            bytes: bytes.clone(),
+                            site: inst.span.clone(),
+                            literal: origin.span.clone(),
+                        });
+                        facts.insert((*arg, *pred));
+                        continue;
+                    }
                     let f = &functions[*pred];
                     errors.push(
                         Error::new(
@@ -117,12 +166,46 @@ pub fn check(
             Exit::Diverge | Exit::Return(_) => {}
         }
     }
-    Error::combine(errors).map_or(Ok(()), Err)
+    Error::combine(errors).map_or_else(|| Ok(pending.into_values().collect()), Err)
 }
 
 #[cfg(test)]
 mod tests {
     use crate::compiler::compile;
+
+    #[test]
+    fn literal_predicates_evaluate_the_pilots_actual_match_loop() {
+        let pilot = include_str!("../examples/grep.alu");
+        let mut source = pilot.to_string();
+        for (i, literal) in ["ark", r"\x00\xFF", "a b"].iter().enumerate() {
+            source.push_str(&format!(
+                r#"fn good{i}() -> Unit {{ let p: SearchPattern = b"{literal}"; }}"#
+            ));
+        }
+        compile(&source).unwrap();
+        source.push_str(r#"fn bad() -> Unit { let p: SearchPattern = b"ark\n"; }"#);
+        let err = compile(&source).err().unwrap();
+        assert_eq!(&source[err.span], r#"b"ark\n""#);
+        assert!(
+            err.message
+                .contains("validPattern rejects this byte literal")
+        );
+    }
+
+    #[test]
+    fn literal_predicates_require_explicit_guards_for_unsupported_operations() {
+        let source = r#"
+            type Valid = { x: Bytes | valid(x) };
+            fn valid(x: Bytes) -> Bool {
+                match utf8(x) { Ok(_) => true, Err(_: Utf8Error) => false }
+            }
+            fn useIt(x: Valid) -> Unit {}
+            fn run() -> Unit { let x = b"abc"; useIt(x); }
+        "#;
+        let err = compile(source).err().unwrap();
+        assert!(err.message.contains("use an explicit guard"), "{err:?}");
+        compile(&source.replace("useIt(x);", "if valid(x) { useIt(x); }")).unwrap();
+    }
 
     #[test]
     fn predicate_guards_follow_the_checked_argument_on_every_path() {

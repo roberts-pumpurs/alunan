@@ -306,7 +306,7 @@ pub enum ByteIndex {
 pub enum Op {
     Abort,
     Constant(usize),
-    Bytes(Vec<u8>),
+    Bytes(std::sync::Arc<[u8]>),
     Copy(LocalId),
     Take(LocalId),
     IsCase(LocalId, crate::patterns::Case),

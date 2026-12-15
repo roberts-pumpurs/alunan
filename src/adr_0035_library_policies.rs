@@ -162,7 +162,7 @@ mod tests {
         for (code, reason) in [
             (ids.replace("index(move id)", "index(move order)"), "expected UserId, found OrderId"),
             (ids.replace("if n == 0 { return 1; }", ""), "required count bound"),
-            (word.replace("word: raw", "word: b\"other\""), "cannot prove valid"),
+            (word.replace("word: raw", "word: b\"\""), "valid rejects this byte literal"),
             (word.replace("Header { line: raw", "Header { line: b\"\""), "required count bound"),
             ("struct Pattern { word: { b: Bytes | valid(b) } } fn valid(x: Bytes) -> Bool needs Stdout { true }".into(), "effect-free predicate"),
             (format!("{helper} needs Stdout {{ x }}"), "effect-free usize"),

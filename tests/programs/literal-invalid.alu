@@ -1,0 +1,11 @@
+type Pattern = { p: Bytes | valid(p) };
+fn valid(raw: Bytes) -> Bool {
+    raw.len() > 0 && raw[raw.len() - 1] != b'\n'
+}
+fn useIt(p: Pattern) -> Unit {}
+fn main(argv: &[Bytes]) -> Int {
+    let empty: Pattern = b"";
+    let raw = b"two\n";
+    useIt(raw);
+    0
+}

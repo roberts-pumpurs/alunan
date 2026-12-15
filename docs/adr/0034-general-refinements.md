@@ -154,3 +154,25 @@ on every open. The writer still has to handle insufficient space.
    callers need checking again. Change the predicate and compare
    cached results with a clean check. Force a work limit failure
    and check that the diagnostic reports an inconclusive result.
+
+## Literal inputs
+
+Run `cargo test --locked literal_predicates`. The [literal program](../../tests/programs/literal-pattern.alu)
+uses a typed binding, a struct field and a call on the bytes of a text
+literal. The compiler checks the predicate with the interpreter after
+checking every function body. The native program contains neither the
+predicate nor its helper. A separate test uses the pilot's own
+`validPattern` and `matches` functions.
+
+The compiler follows copies of a single literal. When different branches
+can supply different views, a guard must establish the predicate.
+[Invalid literals](../../tests/programs/literal-invalid.alu) report the
+predicate, the rejected bytes and the use that requires them.
+
+The evaluator allows scalar operations, byte lengths, slices, reads
+and direct calls. It charges for frame slots, blocks and instructions.
+Each caller has 4,096 steps for literal checks and up to 31 active
+frames. A budget failure or an unsupported operation leaves the check
+inconclusive. Use an explicit guard with a failure path in that case.
+The compiler reevaluates literals on every check, including when it
+reuses arithmetic proofs. This catches edits to a predicate's helpers.

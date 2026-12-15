@@ -1608,3 +1608,16 @@ fn compound_guards_check_the_right_operand_only_after_a_false_left_operand() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn literal_predicates_need_no_runtime_validation() {
+    compare_sanitized_program("literal-pattern", "one\ntwo\nthree\n");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", "tests/programs/literal-pattern.alu"])
+        .output()
+        .unwrap();
+    assert!(dump.status.success());
+    let code = String::from_utf8(dump.stdout).unwrap();
+    assert!(code.contains("// display at line"));
+    assert!(!code.contains("// valid at line") && !code.contains("// hasNewline at line"));
+}

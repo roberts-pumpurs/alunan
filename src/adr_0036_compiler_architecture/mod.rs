@@ -119,11 +119,11 @@ pub fn compile_saved(
         aliases: defs.aliases,
     };
     let mut ready = vec![false; program.bodies.len()];
-    Error::collect(order.into_iter().map(|index| {
+    let literals = Error::collect(order.into_iter().map(|index| {
         let signatures = &program.signatures;
         let sig = &signatures[index];
         let body = &mut program.bodies[index];
-        crate::refinements::check(sig, body, signatures, &program.aliases)?;
+        let checks = crate::refinements::check(sig, body, signatures, &program.aliases)?;
         crate::moves::check(body)?;
         crate::cleanup::check(body, sig, signatures)?;
         let mut proofs = crate::adr_0054_borrow_conditions::Proofs {
@@ -149,8 +149,15 @@ pub fn compile_saved(
         })?;
         crate::adr_0032_compile_time_enforcement::erase(body);
         ready[index] = body.callees().all(|(callee, _)| ready[callee]);
-        Ok(())
+        Ok(checks)
     }))?;
+    // Predicate declarations can follow their callers. Only execute
+    // checked, erased bodies, even on a hit in the arithmetic cache.
+    Error::collect(
+        literals
+            .into_iter()
+            .map(|checks| program.check_literals(checks, trace)),
+    )?;
     // After source checks, both engines consume the same tagged returns.
     for sig in program.signatures.iter_mut().chain(
         program
