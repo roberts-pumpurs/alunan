@@ -44,7 +44,7 @@ impl Builder<'_> {
                 "mapErr requires a Result value",
             ));
         };
-        if errors != c.payload {
+        if c.payload.second.is_some() || c.payload.first != recover::Field::Error(errors) {
             return Err(Error::new(
                 constructor.span.clone(),
                 format!(
@@ -57,10 +57,7 @@ impl Builder<'_> {
         Ok((Ty::Result(ok, c.member), Op::WrapError(value, c)))
     }
 
-    pub(super) fn error_constructor(
-        &mut self,
-        arg: &Expr,
-    ) -> Result<Option<(recover::Constructor, LocalId)>> {
+    pub(super) fn error_constructor(&mut self, arg: &Expr) -> Result<Option<(Errors, Op)>> {
         let Kind::Method(receiver, variant, values) = &arg.kind else {
             return Ok(None);
         };
@@ -68,18 +65,45 @@ impl Builder<'_> {
             return Ok(None);
         };
         let c = recover::Constructor::resolve(&self.defs.aliases, family, variant, &arg.span)?;
-        let [payload] = values.as_slice() else {
-            return Err(Error::new(arg.span.clone(), "expected one error payload"));
+        if values.len() != c.payload.arity() {
+            return Err(Error::new(
+                arg.span.clone(),
+                format!(
+                    "{family}.{variant} expects {} payload values",
+                    c.payload.arity()
+                ),
+            ));
+        }
+        let mut field = |i: usize| {
+            let field = c.payload.field(i);
+            self.error_field(&values[i], field).map_err(|error| {
+                error.related(
+                    arg.span.clone(),
+                    format!(
+                        "{family}.{variant} field {} requires {}",
+                        i + 1,
+                        field.ty().name(&self.defs.aliases)
+                    ),
+                )
+            })
         };
-        let ty = Ty::Error(c.payload);
-        let source = if let Kind::Name(name) = &payload.kind
-            && self.names.contains_key(name)
-        {
-            self.expect(payload, ty)?
+        let first = field(0)?;
+        let op = if c.payload.second.is_some() {
+            let second = field(1)?;
+            Op::PairError([first, second], c)
         } else {
-            let failure = recover::failure(&self.defs.aliases, payload, c.payload)?;
-            self.emit(ty, Op::Failure(failure), &payload.span)
+            Op::WrapError(first, c)
         };
-        Ok(Some((c, source)))
+        Ok(Some((c.member, op)))
+    }
+
+    fn error_field(&mut self, value: &Expr, field: recover::Field) -> Result<LocalId> {
+        if let recover::Field::Error(error) = field
+            && !matches!(&value.kind, Kind::Name(name) if self.names.contains_key(name))
+        {
+            let failure = recover::failure(&self.defs.aliases, value, error)?;
+            return Ok(self.emit(field.ty(), Op::Failure(failure), &value.span));
+        }
+        self.expect(value, field.ty())
     }
 }

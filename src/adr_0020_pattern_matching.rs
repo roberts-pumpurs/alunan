@@ -47,7 +47,14 @@ impl Case {
             Self::Ok(Some(b)) => format!("Ok({b})"),
             Self::Ok(None) => "Ok(_)".into(),
             Self::Err(e) => format!("Err(error: {})", e.name(aliases)),
-            Self::Wrapped(c) => format!("Err({}(_))", c.name(aliases)),
+            Self::Wrapped(c) => {
+                let pattern = if c.payload.second.is_some() {
+                    "_, _"
+                } else {
+                    "_"
+                };
+                format!("Err({}({pattern}))", c.name(aliases))
+            }
             Self::Variant(e, index) => {
                 let (_, name, variants) =
                     aliases.enums().find(|(member, _, _)| *member == e).unwrap();
@@ -156,15 +163,30 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         let case = match (arm.variant.as_deref(), &arm.pattern) {
             (Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
             (Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
-            (Some("Err"), Pattern::Variant(family, variant, Some(_))) => Case::Wrapped(
-                crate::recover::Constructor::resolve(aliases, family, variant, &arm.span)?,
-            ),
-            (Some("Err"), Pattern::Variant(family, variant, None)) => {
-                let (member, index) = aliases.variant(family, variant, &arm.span)?;
-                if aliases.payload(member, index).is_some() {
+            (Some("Err"), Pattern::Variant(family, variant, names)) if !names.is_empty() => {
+                let c = crate::recover::Constructor::resolve(aliases, family, variant, &arm.span)?;
+                if names.len() != c.payload.arity() {
                     return Err(Error::new(
                         arm.span.clone(),
-                        format!("bind the payload with {family}.{variant}(_) or a name"),
+                        format!(
+                            "{family}.{variant} expects {} payload bindings",
+                            c.payload.arity()
+                        ),
+                    ));
+                }
+                Case::Wrapped(c)
+            }
+            (Some("Err"), Pattern::Variant(family, variant, _)) => {
+                let (member, index) = aliases.variant(family, variant, &arm.span)?;
+                if let Some(payload) = aliases.payload(member, index) {
+                    let pattern = if payload.second.is_some() {
+                        "_, _"
+                    } else {
+                        "_"
+                    };
+                    return Err(Error::new(
+                        arm.span.clone(),
+                        format!("bind the payload with {family}.{variant}({pattern}) or use names"),
                     ));
                 }
                 Case::Variant(member, index)

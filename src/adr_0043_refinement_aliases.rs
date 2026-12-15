@@ -1,5 +1,6 @@
 pub mod limits;
 use crate::adr_0035_library_policies::Requirement;
+use crate::recover::{Field, Payload};
 use crate::{
     data::{Errors, Success, Ty},
     diagnostic::{Error, Result},
@@ -20,8 +21,8 @@ pub struct Aliases {
     functions: BTreeMap<String, usize>,
     names: BTreeMap<String, Alias>,
     limits: BTreeMap<String, limits::Definition>,
-    enums: Vec<(String, Vec<String>)>,
-    payloads: std::collections::HashMap<(Errors, usize), Errors>,
+    enums: Vec<(Errors, String, Vec<String>)>,
+    payloads: std::collections::HashMap<(Errors, usize), Payload>,
 }
 
 impl Aliases {
@@ -36,7 +37,7 @@ impl Aliases {
         &mut self,
         name: String,
         variants: Vec<crate::syntax::Variant>,
-        pending: &mut Vec<(Errors, usize, TypeName)>,
+        pending: &mut Vec<(Errors, usize, Vec<TypeName>)>,
         span: crate::data::Span,
     ) -> Result<()> {
         if matches!(
@@ -48,7 +49,8 @@ impl Aliases {
         if variants.is_empty() {
             return Err(Error::new(span, "an enum needs at least one variant"));
         }
-        let Some(member) = Errors::declared(self.enums.len()) else {
+        let paired = variants.iter().any(|v| v.payload.len() == 2);
+        let Some(member) = Errors::declared(self.enums.len(), paired) else {
             return Err(Error::new(
                 span,
                 "too many enum types for this compiler's error set",
@@ -63,52 +65,72 @@ impl Aliases {
                     format!("duplicate variant {name}.{}", variant.name),
                 ));
             }
-            if let Some(payload) = variant.payload {
+            if variant.payload.len() > 2 {
+                return Err(Error::new(
+                    variant.span,
+                    "an error variant currently supports at most two payloads",
+                ));
+            }
+            if !variant.payload.is_empty() {
                 if index >= u16::MAX as usize {
                     return Err(Error::new(
                         variant.span,
                         "payload variant index exceeds the native error tag",
                     ));
                 }
-                pending.push((member, index, payload));
+                pending.push((member, index, variant.payload));
             }
             names.push(variant.name);
         }
         self.names.insert(name.clone(), Alias::Errors(member));
-        self.enums.push((name, names));
+        self.enums.push((member, name, names));
         Ok(())
     }
 
-    pub fn resolve_payloads(&mut self, pending: Vec<(Errors, usize, TypeName)>) -> Result<()> {
+    pub fn resolve_payloads(&mut self, pending: Vec<(Errors, usize, Vec<TypeName>)>) -> Result<()> {
         let wrappers = pending
             .iter()
             .map(|(e, _, _)| *e)
             .collect::<std::collections::HashSet<_>>();
-        for (member, index, ty) in pending {
-            let payload = Errors::parse(&ty, self)?;
+        let leaf = |ty: &TypeName| -> Result<Errors> {
+            let payload = Errors::parse(ty, self)?;
             if !payload.single() || wrappers.contains(&payload) {
                 return Err(Error::new(
-                    ty.span,
+                    ty.span.clone(),
                     "expected a single built-in error or fieldless error enum as payload",
                 ));
             }
-            self.payloads.insert((member, index), payload);
+            Ok(payload)
+        };
+        let mut payloads = std::collections::HashMap::new();
+        for (member, index, types) in pending {
+            let first = match types.as_slice() {
+                [ty, _] if self.errors(&ty.name).is_none() && ty.name != "|" => {
+                    let Some(Success::Scalar(s)) = Success::from_value(self.ty(ty)?) else {
+                        return Err(Error::new(
+                            ty.span.clone(),
+                            "expected a scalar or an error as the first field",
+                        ));
+                    };
+                    Field::Scalar(s)
+                }
+                _ => Field::Error(leaf(&types[0])?),
+            };
+            let second = types.get(1).map(leaf).transpose()?;
+            payloads.insert((member, index), Payload { first, second });
         }
+        self.payloads = payloads;
         Ok(())
     }
 
-    pub fn payload(&self, member: Errors, index: usize) -> Option<Errors> {
+    pub fn payload(&self, member: Errors, index: usize) -> Option<Payload> {
         self.payloads.get(&(member, index)).copied()
     }
 
     pub fn enums(&self) -> impl Iterator<Item = (Errors, &str, &[String])> {
-        self.enums.iter().enumerate().map(|(i, (name, variants))| {
-            (
-                Errors::declared(i).unwrap(),
-                name.as_str(),
-                variants.as_slice(),
-            )
-        })
+        self.enums
+            .iter()
+            .map(|(member, name, variants)| (*member, name.as_str(), variants.as_slice()))
     }
 
     pub fn variant(

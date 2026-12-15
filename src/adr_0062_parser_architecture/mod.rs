@@ -143,13 +143,13 @@ pub struct Arm {
 
 pub struct Variant {
     pub name: String,
-    pub payload: Option<TypeName>,
+    pub payload: Vec<TypeName>,
     pub span: Span,
 }
 
 pub enum Pattern {
     Empty,
-    Variant(String, String, Option<String>),
+    Variant(String, String, Vec<String>),
     Bool(bool),
     Binding(String, Option<String>),
 }

@@ -1293,14 +1293,14 @@ impl Builder<'_> {
                         _ => {}
                     }
                 }
-                if let Some((c, source)) = self.error_constructor(arg)? {
-                    if !errors.contains(c.member) {
+                if let Some((member, op)) = self.error_constructor(arg)? {
+                    if !errors.contains(member) {
                         return Err(Error::new(
                             arg.span.clone(),
                             format!("invalid error for {}", errors.name(&self.defs.aliases)),
                         ));
                     }
-                    return Ok(self.emit(ty, Op::WrapError(source, c), span));
+                    return Ok(self.emit(ty, op, span));
                 }
                 let failure = recover::failure(&self.defs.aliases, arg, errors)?;
                 (ty, Op::Failure(failure))

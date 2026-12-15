@@ -9,6 +9,10 @@ use crate::{
 };
 use std::{collections::BTreeSet, fmt::Write};
 
+fn paired(t: Ty) -> bool {
+    matches!(t, Ty::Error(e) | Ty::BorrowedError(e) | Ty::Result(_, e) if e.paired())
+}
+
 fn ty(t: Ty) -> &'static str {
     match t {
         Ty::Record(r) => ty(r.field.ty()),
@@ -24,12 +28,19 @@ fn ty(t: Ty) -> &'static str {
         Ty::Arguments => "Arguments",
         Ty::ByteArray => "Array",
         Ty::SlicePair => "SlicePair",
-        Ty::ResultPair(_) => "ResultPair",
+        Ty::ResultPair(pair) => match pair.types().map(paired) {
+            [false, false] => "ResultPair",
+            [true, false] => "WideLeftPair",
+            [false, true] => "WideRightPair",
+            [true, true] => "WidePair",
+        },
         Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
         Ty::Result(Success::Text, _) => "TextResult",
+        Ty::Result(Success::Nested(_, e), _) if e.paired() => "WideNestedResult",
         Ty::Result(Success::Nested(..), _) => "NestedResult",
         Ty::Result(Success::Buffer(_), _) => "BufferResult",
+        Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) if paired(t) => "WideResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
         Ty::Buffer(_) => "Buffer *",
         Ty::Allocator(_) => "Allocator *",
@@ -71,19 +82,21 @@ fn tag(member: Errors) -> String {
     .into()
 }
 
-// Only error edges can cross different Result layouts.
+// A propagation or match can widen or narrow the error set. Copy a
+// second field only when both layouts can carry a two-field failure.
 fn forward(source: String, from: Ty, to: Ty) -> String {
-    if from.text_result() != to.text_result()
-        || from.buffer_result() != to.buffer_result()
-        || from.nested_result() != to.nested_result()
-    {
-        format!(
-            "({}){{.error = {source}.error, .variant = {source}.variant, .cause = {source}.cause, .value = {source}.value}}",
-            ty(to)
-        )
-    } else {
-        source
+    if !matches!(from, Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_)) || ty(from) == ty(to) {
+        return source;
     }
+    let second = if paired(from) && paired(to) {
+        format!(", .next_cause={source}.next_cause, .second={source}.second")
+    } else {
+        String::new()
+    };
+    format!(
+        "({}){{.error = {source}.error, .variant = {source}.variant, .cause = {source}.cause, .value = {source}.value{second}}}",
+        ty(to)
+    )
 }
 
 fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
@@ -113,11 +126,37 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 format!("{dst} = {source}; if ({dst}.error != OK) {{ {wrap} }}")
             };
         }
-        Op::UnwrapError(x) => format!(
-            "(Result){{.error={}.cause, .value={}.value}}",
+        Op::PairError([a, b], c) => {
+            let (a, b) = (local(*a), local(*b));
+            let first = match c.payload.first {
+                crate::recover::Field::Scalar(_) => format!(".value={a}"),
+                crate::recover::Field::Error(_) => format!(".cause={a}.error, .value={a}.value"),
+            };
+            format!(
+                "({}){{.error={}, .variant={}, {first}, .next_cause={b}.error, .second={b}.value}}",
+                ty(body.locals[inst.dest].0),
+                tag(c.member),
+                c.index + 1
+            )
+        }
+        Op::UnwrapError(x, 1) => format!(
+            "(Result){{.error={}.next_cause, .value={}.second}}",
             local(*x),
             local(*x)
         ),
+        Op::UnwrapError(x, _)
+            if matches!(
+                body.locals[inst.dest].0,
+                Ty::Error(_) | Ty::BorrowedError(_)
+            ) =>
+        {
+            format!(
+                "(Result){{.error={}.cause, .value={}.value}}",
+                local(*x),
+                local(*x)
+            )
+        }
+        Op::UnwrapError(x, _) => format!("{}.value", local(*x)),
         Op::Copy(x) => forward(local(*x), body.locals[*x].0, body.locals[inst.dest].0),
         Op::Take(x) | Op::MoveBuffer(x) => local(*x),
         Op::Payload(x) if body.locals[*x].0.nested_result() => format!("{}.inner", local(*x)),
@@ -181,12 +220,21 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             };
             return format!("{populate}; {dst} = (Array){{storage_{dst}, {n}}};");
         }
+        Op::Pair([a, b]) if matches!(body.locals[inst.dest].0, Ty::ResultPair(_)) => format!(
+            "({}){{.p0={}, .p1={}}}",
+            ty(body.locals[inst.dest].0),
+            local(*a),
+            local(*b)
+        ),
         Op::Pair([a, b]) => format!(
             "({}){{.parts={{{}, {}}}}}",
             ty(body.locals[inst.dest].0),
             local(*a),
             local(*b)
         ),
+        Op::Part(pair, index) if matches!(body.locals[*pair].0, Ty::ResultPair(_)) => {
+            format!("{}.p{index}", local(*pair))
+        }
         Op::Part(pair, index) => format!("{}.parts[{index}]", local(*pair)),
         Op::Slice(x, start, end) => format!(
             "({}){{{}.data + {}, {} - {}}}",
@@ -256,13 +304,19 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Ok(x) if body.locals[inst.dest].0.text_result() => {
             format!("(TextResult){{.error=OK,.text={}}}", local(*x))
         }
-        Op::Ok(x) if body.locals[inst.dest].0.nested_result() => {
-            format!("(NestedResult){{.error=OK, .inner={}}}", local(*x))
+        Op::Ok(x) if let Ty::Result(inner @ Success::Nested(..), _) = body.locals[inst.dest].0 => {
+            // A catch removes the outer error member from the inner result.
+            // That member may have been the only two-field variant.
+            let value = forward(local(*x), body.locals[*x].0, inner.ty());
+            format!(
+                "({}){{.error=OK, .inner={value}}}",
+                ty(body.locals[inst.dest].0)
+            )
         }
         Op::Ok(x) if body.locals[inst.dest].0.buffer_result() => {
             format!("(BufferResult){{.error=OK, .buffer=*{}}}", local(*x))
         }
-        Op::Ok(x) => format!("(Result){{.value={}}}", local(*x)),
+        Op::Ok(x) => format!("({}){{.value={}}}", ty(body.locals[inst.dest].0), local(*x)),
         Op::Failure(failure) => {
             let variant_tag;
             let payload;

@@ -1,0 +1,56 @@
+enum Combined {
+    Work(Utf8Error),
+    Cleanup(Int, Utf8Error),
+    Both(Utf8Error, Utf8Error),
+}
+
+fn count(fail: Bool) -> Result<Int, Utf8Error> {
+    if fail { discard utf8(b"ab\xe2")?; }
+    Ok(7)
+}
+
+fn flush(fail: Bool) -> Result<Unit, Utf8Error> {
+    if fail { discard utf8(b"z\xff")?; }
+    Ok(())
+}
+
+fn combine(work: Result<Int, Utf8Error>, cleanup: Result<Unit, Utf8Error>)
+    -> Result<Int, Combined> {
+    match move work {
+        Ok(n) => match move cleanup {
+            Ok(_) => Ok(n),
+            Err(c: Utf8Error) => Err(Combined.Cleanup(n, c)),
+        },
+        Err(w: Utf8Error) => match move cleanup {
+            Ok(_) => Err(Combined.Work(w)),
+            Err(c: Utf8Error) => Err(Combined.Both(w, c)),
+        },
+    }
+}
+
+fn check(workFails: Bool, cleanupFails: Bool) -> Bool {
+    let a = count(workFails);
+    let b = flush(cleanupFails);
+    let result = combine(move a, move b);
+    let failed = match &result {
+        Ok(_) => false,
+        Err(Combined.Work(w)) => w.offset() == 2,
+        Err(Combined.Cleanup(n, c)) => n == 7 && c.offset() == 1,
+        Err(Combined.Both(w, c)) => w.incomplete() && !c.incomplete(),
+    };
+    if failed != (workFails || cleanupFails) { return false; }
+    match move result {
+        Ok(n) => !workFails && !cleanupFails && n == 7,
+        Err(Combined.Work(w)) => workFails && !cleanupFails && w.incomplete() && w.offset() == 2,
+        Err(Combined.Cleanup(n, c)) => !workFails && cleanupFails && n == 7 && !c.incomplete() && c.offset() == 1,
+        Err(Combined.Both(w, c)) => workFails && cleanupFails && w.offset() == 2 && c.offset() == 1,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !check(false, false) { return 1; }
+    if !check(true, false) { return 2; }
+    if !check(false, true) { return 3; }
+    if !check(true, true) { return 4; }
+    0
+}

@@ -1,0 +1,4 @@
+enum Failed { Cleanup(Int, WriteError) }
+fn wrong(count: Int) -> Result<Int, Failed> {
+    Err(Failed.Cleanup(WriteError.BrokenPipe, count))
+}

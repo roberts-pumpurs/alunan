@@ -18,13 +18,18 @@ typedef struct {
 } Allocator;
 
 enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL, OVERFLOW, BOUNDS_ERROR, PANIC_INFO, UTF8_INVALID, UTF8_INCOMPLETE = 255 };
-// Zero variant denotes a plain error. A wrapper keeps the cause's
-// original tag and full value. Both fields fit in the alignment gap.
-typedef struct { uint32_t error; uint16_t variant, cause; size_t value; } Result;
-typedef struct { Result parts[2]; } ResultPair;
-typedef struct { uint32_t error; uint16_t variant, cause; union { size_t value; Bytes text; }; } TextResult;
-typedef struct { uint32_t error; uint16_t variant, cause; union { size_t value; Result inner; }; } NestedResult;
-typedef struct { uint32_t error; uint16_t variant, cause; union { size_t value; Buffer buffer; }; } BufferResult;
+// A plain error has variant zero. Each leaf error tag fits in one
+// byte, including the incomplete UTF-8 tag. Its value keeps all 64 bits.
+typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; size_t value; } Result;
+typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; size_t value, second; } WideResult;
+typedef struct { Result p0, p1; } ResultPair;
+typedef struct { WideResult p0; Result p1; } WideLeftPair;
+typedef struct { Result p0; WideResult p1; } WideRightPair;
+typedef struct { WideResult p0, p1; } WidePair;
+typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { struct { size_t value, second; }; Bytes text; }; } TextResult;
+typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { struct { size_t value, second; }; Result inner; }; } NestedResult;
+typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { struct { size_t value, second; }; WideResult inner; }; } WideNestedResult;
+typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { struct { size_t value, second; }; Buffer buffer; }; } BufferResult;
 typedef struct { void *context; Result (*call)(void *, Array); } Reader;
 typedef struct { void *context; Result (*call)(void *, Bytes); } Writer;
 

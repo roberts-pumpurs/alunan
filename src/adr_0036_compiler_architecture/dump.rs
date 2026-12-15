@@ -119,7 +119,10 @@ impl Program {
             Op::Take(x) | Op::MoveBuffer(x) => format!("move {}", local(*x)),
             Op::IsCase(x, c) => format!("{} is {}", local(*x), c.name(&self.aliases)),
             Op::WrapError(x, c) => format!("{}.mapErr({})", local(*x), c.name(&self.aliases)),
-            Op::UnwrapError(x) => format!("error payload {}", local(*x)),
+            Op::PairError([a, b], c) => {
+                format!("{}({}, {})", c.name(&self.aliases), local(*a), local(*b))
+            }
+            Op::UnwrapError(x, index) => format!("error payload {}[{index}]", local(*x)),
             Op::Payload(x) => format!("payload {}", local(*x)),
             Op::NoView => "None".into(),
             Op::IsSome(x) => format!("{} is Some", local(*x)),

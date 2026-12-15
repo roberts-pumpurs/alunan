@@ -77,32 +77,41 @@ impl Builder<'_> {
             } else {
                 join
             };
-            let binding = match &arm.pattern {
-                Pattern::Binding(name, _) | Pattern::Variant(_, _, Some(name)) if name != "_" => {
-                    Some(name)
-                }
-                _ => None,
+            let bindings: &[String] = match &arm.pattern {
+                Pattern::Binding(name, _) => std::slice::from_ref(name),
+                Pattern::Variant(_, _, names) => names,
+                _ => &[],
             };
-            if binding.is_none()
-                && borrow.is_none()
-                && let Test::Result(case, Success::Buffer(_)) = case
-            {
+            let error_type = if borrow.is_some() {
+                Ty::BorrowedError
+            } else {
+                Ty::Error
+            };
+            // Consume an owned Result once before projecting several
+            // error fields. A borrowed arm keeps the original owner.
+            let mut input = value;
+            if let Test::Result(case, Success::Buffer(_)) = case {
+                let ignored = bindings.iter().all(|n| n == "_");
                 match case {
-                    Case::Ok(_) => {
+                    Case::Ok(_) if ignored && borrow.is_none() => {
                         return Err(Error::new(
                             arm.span.clone(),
                             "cannot discard a buffer owner in Ok(_), bind and release it",
                         ));
                     }
                     Case::Wrapped(c) => {
-                        self.emit(Ty::Error(c.member), Op::Copy(value), &arm.span);
+                        input = self.emit(error_type(c.member), Op::Copy(value), &arm.span);
                     }
-                    Case::Err(e) | Case::Variant(e, _) => {
+                    Case::Err(e) | Case::Variant(e, _) if ignored && borrow.is_none() => {
                         self.emit(Ty::Error(e), Op::Copy(value), &arm.span);
                     }
+                    _ => {}
                 }
             }
-            if let Some(name) = binding {
+            for (index, name) in bindings.iter().enumerate() {
+                if name == "_" {
+                    continue;
+                }
                 super::super::resolve::binding(self.defs, name, &arm.span)?;
                 if self.names.contains_key(name) || self.callback(name).is_some() {
                     return Err(Error::new(
@@ -110,11 +119,6 @@ impl Builder<'_> {
                         "pattern shadows an existing binding",
                     ));
                 }
-                let error_type = if borrow.is_some() {
-                    Ty::BorrowedError
-                } else {
-                    Ty::Error
-                };
                 let id = match case {
                     Test::Result(Case::Ok(_), success @ Success::Buffer(_)) if borrow.is_some() => {
                         let id = self.local(success.ty());
@@ -129,7 +133,11 @@ impl Builder<'_> {
                         unreachable!("literal pattern has no binding")
                     }
                     Test::Result(Case::Wrapped(c), _) => {
-                        self.emit(error_type(c.payload), Op::UnwrapError(value), &arm.span)
+                        let ty = match c.payload.field(index) {
+                            recover::Field::Error(e) => error_type(e),
+                            recover::Field::Scalar(s) => s.ty(),
+                        };
+                        self.emit(ty, Op::UnwrapError(input, index), &arm.span)
                     }
                     Test::Result(Case::Err(e), _) => {
                         self.emit(error_type(e), Op::Copy(value), &arm.span)
@@ -139,7 +147,7 @@ impl Builder<'_> {
                 self.names.insert(name.clone(), (id, mutable));
             }
             let arm_value = self.expression(&arm.value, expected)?;
-            if let Some(name) = binding {
+            for name in bindings.iter().filter(|n| *n != "_") {
                 self.names.remove(name);
             }
             if self.ty(arm_value) == Ty::Never {

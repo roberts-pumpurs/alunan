@@ -25,10 +25,37 @@ reader follow `cause` and `variant` in generated C without decoding a
 mask. The [runtime](../../src/adr_0039_native_backend/runtime.c) reserves
 variant zero for plain errors. The source declaration index plus one
 identifies a wrapper. An error payload can occupy any of the first
-65,535 positions. The layout supports one wrapper around a built-in
-error or a fieldless enum. It cannot represent two independent causes.
+65,535 positions. The original layout supported one wrapper
+around a built-in error or a fieldless enum. The next experiment tests
+two independent causes.
 
 Run `cargo test --locked map_err` and `cargo test --locked owned_results`
 for the compiler tests. They cover payload recovery across result
 layouts, failed allocation and output, borrowed access and a move after
 the borrow. The C model measures only the two layout choices.
+
+## Two fields
+
+Run `python3 docs/research/pilot/paired_errors.py` on arm64 macOS.
+The [model](pilot/paired_errors.py) compares two complete leaf results
+with a flat pair. It checks all 65,536 ordered pairs of tags, including
+the incomplete UTF-8 tag 255. One value sits near the machine limit.
+The timed loop constructs four million pairs, reads both positions
+and weights the fields differently in the checksum. Ten runs alternate
+the order. Apple Clang 21.0.0 compiled both at `-O2`.
+
+| Representation | Bytes per pair | Executable code bytes | Median CPU ms |
+| --- | ---: | ---: | ---: |
+| Two nested leaves | 40 | 580 | 8.894 |
+| Two flat fields | 24 | 576 | 6.900 |
+
+Choose the flat representation for two leaf fields. The outer error
+and variant take six bytes. Two one-byte tags fill the rest of the
+first word. Each field keeps a full machine word. Plain scalar results
+still occupy 16 bytes. The timings apply to this C loop only.
+
+A result that can carry a two-field failure uses the wider layout.
+A catch can remove the only such failure. The [nested catch](../../tests/programs/paired-catch.alu)
+checks the resulting conversion on success and on each failure.
+Run `cargo test --locked paired_errors` for the interpreter, native
+code under sanitizers, allocator failures and cached edits.

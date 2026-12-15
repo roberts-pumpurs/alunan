@@ -83,7 +83,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::Take(x)
                 | Op::IsCase(x, _)
                 | Op::WrapError(x, _)
-                | Op::UnwrapError(x)
+                | Op::UnwrapError(x, _)
                 | Op::Payload(x)
                 | Op::IsSome(x)
                 | Op::Utf8(x)
@@ -109,6 +109,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::GetByte(x, y)
                 | Op::Binary(_, x, y)
                 | Op::Pair([x, y])
+                | Op::PairError([x, y], _)
                 | Op::ByteRef(x, ByteIndex::At(y))
                 | Op::StoreByte(x, y)
                 | Op::Free {

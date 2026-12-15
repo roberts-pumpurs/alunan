@@ -8,18 +8,21 @@ use crate::{
 };
 use std::io;
 
-// Only a single wrapper around a leaf error is currently admitted.
+// The first field of a pair is either the completed value or the work error.
 #[derive(Clone, Copy, Debug)]
 enum Fault {
     Plain(Failure),
     Wrapped(Errors, usize, Failure),
+    Pair(Errors, usize, Result<usize, Failure>, Failure),
 }
 
 impl Fault {
     fn outer(self) -> Failure {
         match self {
             Self::Plain(error) => error,
-            Self::Wrapped(member, index, _) => Failure::Variant(member, index),
+            Self::Wrapped(member, index, _) | Self::Pair(member, index, ..) => {
+                Failure::Variant(member, index)
+            }
         }
     }
 }
@@ -826,12 +829,23 @@ impl Program {
                             success => success,
                         }
                     }
-                    Op::UnwrapError(src) => {
-                        let Err(Fault::Wrapped(_, _, error)) = get(*src).result() else {
-                            unreachable!("checked payload pattern")
+                    Op::PairError([a, b], c) => {
+                        let first = match c.payload.first {
+                            crate::recover::Field::Scalar(_) => Ok(get(*a).scalar()),
+                            crate::recover::Field::Error(_) => {
+                                Err(get(*a).result().unwrap_err().outer())
+                            }
                         };
-                        Value::plain(Err(error))
+                        let second = get(*b).result().unwrap_err().outer();
+                        Value::Result(Err(Fault::Pair(c.member, c.index, first, second)))
                     }
+                    Op::UnwrapError(src, index) => match (get(*src).result().unwrap_err(), index) {
+                        (Fault::Wrapped(_, _, error), 0)
+                        | (Fault::Pair(_, _, Err(error), _), 0)
+                        | (Fault::Pair(_, _, _, error), 1) => Value::plain(Err(error)),
+                        (Fault::Pair(_, _, Ok(value), _), 0) => Value::Scalar(value),
+                        _ => unreachable!("checked payload pattern"),
+                    },
                     Op::Failure(kind) => Value::plain(Err(*kind)),
                     Op::Ok(value) if body.locals[instr.dest].0.text_result() => get(*value).copy(),
                     Op::Ok(value) if body.locals[instr.dest].0.nested_result() => {

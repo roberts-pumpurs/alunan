@@ -63,10 +63,10 @@ fn arithmetic_key(body: &Body, budget: Duration, checker: &str) -> blake3::Hash 
         body.blocks.len(),
     )
         .hash(&mut hash);
-    // Unwrapping an outer Result supplies no bounds on the inner value.
+    // ADR 0061 selects bounds by local kind. A scalar projection fits
+    // the machine word, while a nested Result can still carry an error.
     for local in body.locals.values() {
-        matches!(local.0, crate::data::Ty::Result(..)).hash(&mut hash);
-        matches!(local.0, crate::data::Ty::Error(_)).hash(&mut hash);
+        std::mem::discriminant(&local.0).hash(&mut hash);
     }
     for (_, block) in body.blocks.iter() {
         block.instructions.len().hash(&mut hash);

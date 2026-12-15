@@ -891,3 +891,25 @@ fn owned_strings_empty_parts_need_no_block_and_still_produce_valid_views() {
     assert_eq!(out, "\né\n".as_bytes());
     assert!(alloc.requests.is_empty() && alloc.released.is_empty());
 }
+
+#[test]
+fn paired_errors_release_once_before_inspecting_a_failed_buffer_result() {
+    let program = compile(include_str!("../../tests/programs/paired-buffer.alu")).unwrap();
+    let args: &[&[u8]] = &[b"program", b"extra"];
+    for (argv, fail_at, status) in [(&args[..1], None, 0), (args, None, 2), (args, Some(1), 1)] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        assert_eq!(
+            program.command(argv, &mut io::empty(), &mut vec![], &mut vec![], &mut alloc),
+            Some(status)
+        );
+        assert_eq!(alloc.requests, [4]);
+        if fail_at.is_some() {
+            assert!(alloc.released.is_empty());
+        } else {
+            assert_eq!(alloc.released, [b"sent"]);
+        }
+    }
+}

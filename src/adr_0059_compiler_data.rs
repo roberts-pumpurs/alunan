@@ -59,7 +59,7 @@ pub enum Success {
     Nested(Scalar, Errors),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Scalar {
     Int,
     Unit,
@@ -391,7 +391,8 @@ pub enum Op {
     CheckDecrease(Vec<(LocalId, LocalId)>),
     CheckPredicate(LocalId, usize, PredicateSite),
     WrapError(LocalId, crate::recover::Constructor),
-    UnwrapError(LocalId),
+    PairError([LocalId; 2], crate::recover::Constructor),
+    UnwrapError(LocalId, usize),
     Failure(crate::stream::Failure),
     Write(LocalId),
     Ok(LocalId),

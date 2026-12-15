@@ -1,0 +1,44 @@
+enum Issue { Other, Two(PanicInfo, PanicInfo), Value(usize, PanicInfo) }
+type Trouble = Issue | ReadError;
+
+fn raisePair() -> Unit needs Raise<Issue> {
+    Raise.raise(Issue.Two(PanicInfo(5), PanicInfo(9)));
+}
+
+fn forward(text: &str) -> Result<&str, Trouble> {
+    let both = handle raisePair() with Catch<Issue>;
+    (move both)?;
+    Ok(text)
+}
+
+fn nest() -> Result<Result<Int, Trouble>, ReadError> {
+    let result = attempt -> Result<Int, Trouble> {
+        discard forward("ok")?;
+        Ok(0)
+    };
+    Ok(move result)
+}
+
+fn split() -> (Result<Int, ReadError>, Result<Int, Trouble>) {
+    let nested = nest();
+    let result = match move nested {
+        Ok(inner) => move inner,
+        Err(e: ReadError) => -> Result<Int, Trouble> { Err(e) },
+    };
+    (Ok(0), move result)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let (a, b) = split();
+    discard move a;
+    match move b {
+        Ok(_) => 1,
+        Err(_: ReadError) => 2,
+        Err(Issue.Other) => 3,
+        Err(Issue.Value(_, _)) => 4,
+        Err(Issue.Two(first, second)) => match first.code() == 5 && second.code() == 9 {
+            true => 0,
+            false => 5,
+        },
+    }
+}

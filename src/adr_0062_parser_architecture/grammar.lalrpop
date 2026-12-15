@@ -105,8 +105,8 @@ NamedType: TypeName = {
         TypeName { bound: Some(Bound::Apply(limit)), name, args: vec![], span: l..r },
 };
 BoundName: (String, crate::data::Span) = <l:@L> <n:Name> <r:@R> => (n, l..r);
-Variant: crate::syntax::Variant = <l:@L> <name:Name> <payload:("(" <Type> ")")?> <r:@R> =>
-    crate::syntax::Variant { name, payload, span:l..r };
+Variant: crate::syntax::Variant = <l:@L> <name:Name> <payload:("(" <List<Type>> ")")?> <r:@R> =>
+    crate::syntax::Variant { name, payload: payload.unwrap_or_default(), span:l..r };
 Name: String = <s:"identifier"> => s.to_owned();
 List<T>: Vec<T> = <first:T> <rest:("," <T>)*> =>
     std::iter::once(first).chain(rest).collect();
@@ -191,7 +191,7 @@ BoolPattern: Pattern = {
 };
 Pattern: Pattern = {
     BoolPattern,
-    <family:Name> "." <variant:Name> <binding:("(" <Name> ")")?> => Pattern::Variant(family, variant, binding),
+    <family:Name> "." <variant:Name> <binding:("(" <List<Name>> ")")?> => Pattern::Variant(family, variant, binding.unwrap_or_default()),
     <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),
 };
 PostfixKind: Kind = {

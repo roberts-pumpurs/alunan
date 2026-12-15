@@ -4,17 +4,19 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Errors(u64);
+// The second mask marks members that can carry two fields. Widen
+// only the native result types that can actually return those cases.
+pub struct Errors(u64, u64);
 
 impl Errors {
-    pub const READ: Self = Self(1);
-    pub const WRITE: Self = Self(2);
-    pub const MEMORY: Self = Self(4);
-    pub const FULL: Self = Self(8);
-    pub const OVERFLOW: Self = Self(16);
-    pub const BOUNDS: Self = Self(32);
-    pub const PANIC: Self = Self(64);
-    pub const UTF8: Self = Self(128);
+    pub const READ: Self = Self(1, 0);
+    pub const WRITE: Self = Self(2, 0);
+    pub const MEMORY: Self = Self(4, 0);
+    pub const FULL: Self = Self(8, 0);
+    pub const OVERFLOW: Self = Self(16, 0);
+    pub const BOUNDS: Self = Self(32, 0);
+    pub const PANIC: Self = Self(64, 0);
+    pub const UTF8: Self = Self(128, 0);
     pub const MEMBERS: [(&'static str, Self); 8] = [
         ("Utf8Error", Self::UTF8),
         ("PanicInfo", Self::PANIC),
@@ -26,9 +28,9 @@ impl Errors {
         ("BoundsError", Self::BOUNDS),
     ];
 
-    pub fn declared(index: usize) -> Option<Self> {
+    pub fn declared(index: usize, paired: bool) -> Option<Self> {
         1u64.checked_shl((Self::MEMBERS.len() + index) as u32)
-            .map(Self)
+            .map(|bit| Self(bit, if paired { bit } else { 0 }))
     }
 
     pub fn tag(self) -> u32 {
@@ -46,7 +48,7 @@ impl Errors {
         } else {
             std::slice::from_ref(t)
         };
-        let mut errors = Self(0);
+        let mut errors = Self(0, 0);
         for part in parts {
             let Some(error) = aliases
                 .errors(&part.name)
@@ -54,13 +56,17 @@ impl Errors {
             else {
                 return Err(Error::new(part.span.clone(), "expected an error type"));
             };
-            errors.0 |= error.0;
+            errors = errors.union(error);
         }
         Ok(errors)
     }
 
     pub fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
+        Self(self.0 | other.0, self.1 | other.1)
+    }
+
+    pub fn paired(self) -> bool {
+        self.1 != 0
     }
 
     pub fn single(self) -> bool {
@@ -68,7 +74,7 @@ impl Errors {
     }
 
     pub fn except(self, allowed: Self) -> Self {
-        Self(self.0 & !allowed.0)
+        Self(self.0 & !allowed.0, self.1 & !allowed.0)
     }
 
     pub fn contains(self, other: Self) -> bool {

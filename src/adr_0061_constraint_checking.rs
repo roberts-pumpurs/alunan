@@ -173,7 +173,6 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::SnapshotLimit(x)
         | Op::Take(x)
         | Op::WrapError(x, _)
-        | Op::UnwrapError(x)
         | Op::Payload(x)
         | Op::Copy(x)
         | Op::Len(x)
@@ -200,8 +199,9 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
             }
         }
         // Independent unknowns overapproximate bytes and call results.
-        Op::NoView => Int::from_i64(-1),
-        Op::Concat(..)
+        Op::NoView | Op::PairError(..) => Int::from_i64(-1),
+        Op::UnwrapError(..)
+        | Op::Concat(..)
         | Op::IsSome(_)
         | Op::SliceText(..)
         | Op::FindText(..)
@@ -405,8 +405,11 @@ fn check_with_budget(
                     | Op::LoadByte(_)
                     | Op::Write(_)
                     | Op::ForgetCounter
-            ) || matches!(inst.op, Op::Payload(_))
-                && !matches!(body.locals[inst.dest].0, Ty::Result(..))
+            ) || matches!(inst.op, Op::Payload(_) | Op::UnwrapError(..))
+                && !matches!(
+                    body.locals[inst.dest].0,
+                    Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_)
+                )
             {
                 path = Bool::and(&[path, fits(&result, &max)]);
             }

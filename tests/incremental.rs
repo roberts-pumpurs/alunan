@@ -731,3 +731,26 @@ fn merged_predicates_recheck_each_possible_origin_after_a_branch_edit() {
         );
     }
 }
+
+#[test]
+fn paired_errors_check_narrowed_and_missing_index_guards_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/paired-buffer.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    assert!(trace(home, &file).contains("reuse arithmetic(main)"));
+    for (edit, code) in [
+        (source.replace("n < 2", "n <= 2"), 2),
+        (source.replace("n < 2 && ", ""), 2),
+        (source.replace("match &result", "match move result"), 2),
+        (source.to_owned(), 0),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let checked = invoke(home, &file, "run", &[]);
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(checked, invoke(clean.path(), &file, "run", &[]));
+        assert_eq!(checked.status.code(), Some(code), "{checked:?}");
+    }
+}

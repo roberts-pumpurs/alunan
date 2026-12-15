@@ -74,7 +74,7 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 | Op::Payload(src)
                 | Op::Ok(src)
                 | Op::WrapError(src, _)
-                | Op::UnwrapError(src)
+                | Op::UnwrapError(src, _)
                     if body.locals[*src].0.holds_buffer() =>
                 {
                     check_use(*src)?;

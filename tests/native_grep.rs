@@ -1742,3 +1742,29 @@ fn work_count_preserves_int_through_attempt_and_result_pair() {
         }
     }
 }
+
+#[test]
+fn paired_errors_keep_both_fields_across_result_shapes_and_nested_catches() {
+    compare_sanitized_program("work-cleanup", "");
+    compare_sanitized_program("paired-forward", "");
+    compare_sanitized_program("paired-catch", "");
+}
+
+#[test]
+fn paired_errors_keep_cleanup_balanced_on_successful_and_failed_allocations() {
+    let exe = executable("paired-buffer");
+    sanitized_command("tests/programs/paired-buffer.alu", &exe);
+    for (args, code) in [
+        ("8 0 0 0 1 0 no-pattern", 0),
+        ("8 0 0 0 1 0", 2),
+        ("8 1 0 0 1 0", 1),
+    ] {
+        let output = Command::new(&exe)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
+}

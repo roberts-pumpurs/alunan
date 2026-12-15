@@ -1,0 +1,27 @@
+enum Issue { Invalid }
+enum Failure { Cleanup(usize, Issue) }
+
+fn work<A>(alloc: &mut Allocator<A>, n: usize) -> Result<Buffer<A>, Failure | OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    Err(Failure.Cleanup(n, Issue.Invalid))
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    let result = work(alloc, argv.len());
+    let saved = match &result {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 0,
+        Err(Failure.Cleanup(n, _)) => n,
+    };
+    match move result {
+        Ok(buffer) => -> Int { Buffer.free(move buffer, alloc); 3 },
+        Err(_: OutOfMemory) => 1,
+        Err(Failure.Cleanup(n, _)) => -> Int {
+            if n < 2 && b"ab"[n] == b'b' && saved == n { return 0; }
+            2
+        },
+    }
+}

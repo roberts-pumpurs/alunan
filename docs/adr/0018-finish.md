@@ -91,3 +91,21 @@ Run `cargo test --locked work_count`. Both engines preserve 7 and
 the largest positive `Int` on the 64-bit target through a typed
 attempt, `?`, a pair and a match. The checker rejects an out-of-range
 literal inside `Ok` and an [implicit conversion from usize](../../tests/programs/work-wrong-count.alu).
+
+## Two-field errors
+
+[work-cleanup.alu](../../tests/programs/work-cleanup.alu) runs all
+four outcomes for an `Int` count. Both failures use `Utf8Error`.
+The work error reports incomplete input at byte 2. Cleanup reports
+an invalid byte at offset 1. The program inspects both errors through
+a borrow and then moves the result. Swapping the fields fails the test.
+
+The compiler accepts a scalar or a leaf error as the first field
+and a leaf error as the second. A leaf is a built-in error or an enum
+without payloads. [The layout experiment](../research/error-layout.md#two-fields)
+explains the limits. Run `cargo test --locked paired_errors` for
+constructors, missing or reversed fields, matches and propagation.
+
+The [buffer program](../../tests/programs/paired-buffer.alu) releases
+the work buffer before returning an error. Carrying a live owner in
+`Cleanup` still needs separate checks.

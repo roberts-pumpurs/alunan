@@ -1,0 +1,24 @@
+enum Issue { Invalid }
+enum Pair { Both(PanicInfo, PanicInfo) }
+
+fn test(n: usize) -> Bool needs Raise<Issue>, Raise<Pair> {
+    if n == 1 { Raise.raise(Pair.Both(PanicInfo(17), PanicInfo(23))); }
+    if n == 2 { Raise.raise(Issue.Invalid); }
+    true
+}
+
+fn verify(n: usize) -> Bool {
+    let both = handle (handle test(n) with Catch<Issue>) with Catch<Pair>;
+    match move both {
+        Err(Pair.Both(x, y)) => n == 1 && x.code() == 17 && y.code() == 23,
+        Ok(inner) => match move inner {
+            Err(Issue.Invalid) => n == 2,
+            Ok(ok) => n == 3 && ok,
+        },
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !verify(1) || !verify(2) || !verify(3) { return 1; }
+    0
+}

@@ -914,3 +914,48 @@ fn work_count_keeps_int_distinct_from_usize_and_checks_its_range() {
         "{overflow}"
     );
 }
+
+#[test]
+fn paired_errors_check_order_arity_ownership_and_index_proofs() {
+    let program = include_str!("programs/work-cleanup.alu");
+    let buffer = include_str!("programs/paired-buffer.alu");
+    for (i, (source, reason)) in [
+        (
+            include_str!("programs/paired-wrong.alu").to_owned(),
+            "Failed.Cleanup field 1 requires Int",
+        ),
+        (
+            program.replace("Both(w, c)) => w.", "Both(w)) => w."),
+            "expects 2 payload bindings",
+        ),
+        (
+            program.replace("Both(w, c)),", "Both(w)),"),
+            "expects 2 payload values",
+        ),
+        (
+            program.replace("Both(w, c)) => w.", "Both(w, w)) => w."),
+            "pattern shadows",
+        ),
+        (
+            program.replace("match move cleanup", "match &cleanup"),
+            "borrowed error",
+        ),
+        (
+            buffer.replace("n < 2 && ", ""),
+            "cannot prove the byte index",
+        ),
+        (
+            buffer.replace(
+                "Ok(buffer) => -> Int { Buffer.free(move buffer, alloc); 3 }",
+                "Ok(_) => 3",
+            ),
+            "cannot discard a buffer owner",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let diagnostic = rejection(&format!("paired-error-{i}"), &source);
+        assert!(diagnostic.contains(reason), "{reason}: {diagnostic}");
+    }
+}

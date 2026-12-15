@@ -1,5 +1,5 @@
 use crate::{
-    data::{Span, Ty},
+    data::{Errors, Scalar, Span, Ty},
     diagnostic::{Error, Result},
 };
 
@@ -39,10 +39,53 @@ impl ResultPair {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Field {
+    Scalar(Scalar),
+    Error(Errors),
+}
+
+impl Field {
+    pub fn ty(self) -> Ty {
+        match self {
+            Self::Scalar(s) => s.ty(),
+            Self::Error(e) => Ty::Error(e),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Payload {
+    pub first: Field,
+    pub second: Option<Errors>,
+}
+
+impl Payload {
+    pub fn field(self, index: usize) -> Field {
+        if index == 0 {
+            self.first
+        } else {
+            Field::Error(self.second.unwrap())
+        }
+    }
+
+    pub fn arity(self) -> usize {
+        if self.second.is_some() { 2 } else { 1 }
+    }
+
+    pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
+        let first = self.first.ty().name(aliases);
+        match self.second {
+            None => first,
+            Some(second) => format!("({first}, {})", second.name(aliases)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Constructor {
     pub member: crate::data::Errors,
     pub index: usize,
-    pub payload: crate::data::Errors,
+    pub payload: Payload,
 }
 
 impl Constructor {
