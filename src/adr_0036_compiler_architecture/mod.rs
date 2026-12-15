@@ -97,6 +97,7 @@ pub fn compile_saved(
                     Op::CheckPredicate(..)
                         | Op::CheckRead(..)
                         | Op::CheckEscape(..)
+                        | Op::ReserveRelease(_)
                         | Op::CheckLive(_)
                         | Op::ForgetCounter
                 )

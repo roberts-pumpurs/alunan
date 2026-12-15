@@ -368,6 +368,7 @@ impl Program {
                     }
                     Op::CheckPredicate(..)
                     | Op::CheckEscape(..)
+                    | Op::ReserveRelease(_)
                     | Op::CheckLive(_)
                     | Op::ForgetCounter
                     | Op::CheckRead(..) => continue,

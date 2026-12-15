@@ -76,6 +76,11 @@ status 0. A plain `-> Bool { ... }` checks the value type and leaves
 the destination of `?` unchanged. An explicit `return` always leaves
 the function.
 
+The [error cleanup program](tests/programs/errdefer.alu) uses
+`errdefer` for two owners. The inner failure releases `part`. Only
+a failure leaving the function releases `outer` through its
+`errdefer`. Both success paths free their own buffers explicitly.
+
 ## Inspect proof reuse
 
 Run `target/debug/alunan check examples/grep.alu --trace` twice.

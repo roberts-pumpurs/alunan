@@ -140,7 +140,7 @@ pub enum Initializer {
 pub enum Statement {
     Let(String, bool, Initializer),
     Annotated(String, bool, TypeName, Expr),
-    Defer(Expr),
+    Defer(crate::defer::Timing, Expr),
     Store(Expr, Expr),
     Increment(String, Expr),
     If(Expr, Vec<Stmt>, Vec<Stmt>),

@@ -179,6 +179,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             format!("(Result){{{kind}, {code}}}")
         }
         Op::CheckEscape(..)
+        | Op::ReserveRelease(_)
         | Op::CheckLive(_)
         | Op::CheckRead(..)
         | Op::ForgetCounter

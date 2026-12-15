@@ -1,0 +1,34 @@
+type WorkError = OutOfMemory | BoundsError;
+
+fn work<A>(count: usize, alloc: &mut Allocator<A>) -> Result<Bool, WorkError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let mut outer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move outer, alloc);
+    appendGrowing(&mut outer, b"outer", alloc)?;
+    let inner = attempt -> Result<Bool, WorkError> {
+        let mut part: Buffer<A> = Buffer.empty();
+        errdefer Buffer.free(move part, alloc);
+        appendGrowing(&mut part, b"inner", alloc)?;
+        if count == 1 { discard getByte(b"", 0)?; }
+        if count == 3 { return Err(BoundsError); }
+        Buffer.free(move part, alloc);
+        Ok(true)
+    };
+    let found = match move inner {
+        Ok(value) => value,
+        Err(e: BoundsError) => false,
+        Err(e: OutOfMemory) => false,
+    };
+    discard Stdout.line(outer.bytes());
+    Buffer.free(move outer, alloc);
+    Ok(found)
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match work(args.len(), alloc) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(e: OutOfMemory) => 2,
+        Err(e: BoundsError) => 3,
+    }
+}

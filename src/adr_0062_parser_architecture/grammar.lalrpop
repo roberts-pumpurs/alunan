@@ -77,7 +77,8 @@ Initializer: Initializer = {
 Simple: Statement = {
     "break" => Statement::Break,
     "let" <m:"mut"?> <name:Name> ":" <ty:NamedType> "=" <rhs:Expr> => Statement::Annotated(name, m.is_some(), ty, rhs),
-    "defer" <e:Expr> => Statement::Defer(e),
+    "defer" <e:Expr> => Statement::Defer(crate::defer::Timing::Always,e),
+    "errdefer" <e:Expr> => Statement::Defer(crate::defer::Timing::OnError,e),
     "let" <m:"mut"?> <name:Name> "=" <value:Initializer> => Statement::Let(name, m.is_some(), value),
     <place:Postfix> "=" <rhs:Expr> => Statement::Store(place, rhs),
     <name:Name> "+=" <step:Expr> => Statement::Increment(name, step),
@@ -166,6 +167,7 @@ extern {
         "move" => Token::Fixed("move"),
         "copy" => Token::Fixed("copy"),
         "defer" => Token::Fixed("defer"),
+        "errdefer" => Token::Fixed("errdefer"),
         "type" => Token::Fixed("type"),
         "attempt" => Token::Fixed("attempt"),
         "match" => Token::Fixed("match"),

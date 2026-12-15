@@ -80,8 +80,7 @@ mod adr_0048_panic_recovery {}
 mod adr_0049_typed_raise {}
 #[doc = include_str!("../docs/adr/0050-explicit-propagation.md")]
 mod adr_0050_explicit_propagation {}
-#[doc = include_str!("../docs/adr/0051-error-cleanup.md")]
-mod adr_0051_error_cleanup {}
+mod adr_0051_error_cleanup;
 mod adr_0052_defer;
 mod adr_0053_conditional_borrows;
 #[doc = include_str!("../docs/adr/0054-borrow-conditions.md")]

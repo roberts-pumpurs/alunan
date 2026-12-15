@@ -156,7 +156,10 @@ done
 - [x] Transfer buffer owners into bindings and consuming calls.
   Run `cargo test --locked consuming_calls` to check leaks, stale views,
   release counts and write failures in [the sender](../tests/programs/move-buffer.alu).
-- [ ] Schedule buffer release on Result failures with errdefer.
+- [x] Schedule buffer release on Result failures with `errdefer`.
+  [Two nested owners](../tests/programs/errdefer.alu) exercise local
+  recovery and function-wide errors. Run `cargo test --locked errdefer`.
+- [ ] Return a buffer owner with its allocator identity.
 
 ### Verification rules
 
@@ -235,7 +238,7 @@ nothing. Update the row when a test lands.
 | [0024](adr/0024-permission-aliases.md) | Partial. Byte results accept one or several sources. Field aliases and named lifetimes remain open. | 0023 | [`adr_0024_permission_aliases`](../src/adr_0024_permission_aliases.rs) | Expand aliases with fresh lifetimes. Keep only the declared sources live. Reject ambiguous results and let a window view outlive its wrapper. | `cargo test --locked result_lifetimes` and future `cargo test --locked permission_aliases` |
 | [0030](adr/0030-generic-scopes.md) | Planned. Scope arguments cannot vary across calls. | 0006, 0029 | `adr_0030_generic_scopes` | Infer policy from handles through helpers, aliases, handlers and callbacks. Reject mixed scopes for one parameter even with identical rules. Accept independent parameters. | Future `cargo test --locked generic_scopes` |
 | [0050](adr/0050-explicit-propagation.md) | Partial. Only `Result` supports `?`. | 0009, 0016, 0049 | `adr_0050_explicit_propagation` | Require `?` for forwarded raises and panics, including open effects. Reject `mixed()?` and `mixed()??`. Catch first and propagate each result separately. | Future `cargo test --locked adr_0050_explicit_propagation` |
-| [0051](adr/0051-error-cleanup.md) | Planned. No `errdefer` syntax or failure cleanup. | 0016, 0049, 0052 | `adr_0051_error_cleanup` | Release reached owners in reverse order on escaping errors, raises and panics. Preserve owners on local recovery or success. Reject fallible releases and double moves. | Future `cargo test --locked adr_0051_error_cleanup` |
+| [0051](adr/0051-error-cleanup.md) | Partial. Result errors run scheduled frees. Raise, panic and owned results remain open. | 0016, 0049, 0052 | [`adr_0051_error_cleanup`](../src/adr_0051_error_cleanup.rs) | Release reached owners in reverse order on escaping errors, raises and panics. Preserve owners on local recovery or success. Reject fallible releases and double moves. | `cargo test --locked errdefer` |
 | [0031](adr/0031-grant-identity.md) | Planned. No fresh grant bindings. | 0027, 0030 | `adr_0031_grant_identity` | Preserve one grant through sibling opens and moves. Reject mixed grants, escaping handles and undeclared handler writes. Emit no grant field or comparison. | Future `cargo test --locked grant_identity` |
 | [0056](adr/0056-slice-results.md) | Planned. No borrowed result pairs. | 0024, 0043, 0055 | `adr_0056_slice_results` | Check separation at each return. Keep the parent reserved through both last uses. Require a guard or length promise for indexing. Split `abcdef` at two into `ab` and `cdef`. | Future `cargo test --locked adr_0056_slice_results` |
 | [0033](adr/0033-checked-paths.md) | Planned. No checked path values. | 0031, 0034, 0035 | `adr_0033_checked_paths` | Keep facts specific to a policy and view. Count zero literal checks and one dynamic check for identical rules. Change one rule and require two checks. Enforce each host open. | Future `cargo test --locked checked_paths` |

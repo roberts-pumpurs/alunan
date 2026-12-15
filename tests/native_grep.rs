@@ -354,8 +354,16 @@ fn checked_offsets_preserve_the_failure_through_propagation() {
 
 #[test]
 fn nested_attempts_release_the_inner_owner_before_resuming() {
-    let source = "tests/programs/attempt.alu";
-    let exe = executable("attempts");
+    check_attempts("tests/programs/attempt.alu", "attempts", 0);
+}
+
+#[test]
+fn errdefer_releases_only_exited_native_error_scopes() {
+    check_attempts("tests/programs/errdefer.alu", "errdefer", 3);
+}
+
+fn check_attempts(source: &str, name: &str, three: i32) {
+    let exe = executable(name);
     let dump = Command::new(ALUNAN)
         .args(["dump-c", source])
         .output()
@@ -369,6 +377,7 @@ fn nested_attempts_release_the_inner_owner_before_resuming() {
     sanitize(harness.as_bytes(), &exe);
     for (args, status) in [
         (["0", "2"], 0),
+        (["0", "3"], three),
         (["0", "1"], 1),
         (["1", "2"], 2),
         (["2", "2"], 1),
@@ -377,7 +386,7 @@ fn nested_attempts_release_the_inner_owner_before_resuming() {
         assert_eq!(native.status.code(), Some(status), "{native:?}");
         assert_eq!(
             native.stdout,
-            if status == 2 { &b""[..] } else { b"outer\n" }
+            if status >= 2 { &b""[..] } else { b"outer\n" }
         );
         assert!(native.stderr.is_empty());
     }

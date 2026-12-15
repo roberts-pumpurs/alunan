@@ -78,7 +78,7 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                     }
                     live.insert(inst.dest);
                 }
-                Op::Free { buffer, .. } => {
+                Op::ReserveRelease(buffer) | Op::Free { buffer, .. } => {
                     if !owners.contains_key(buffer) {
                         return Err(Error::new(
                             inst.span.clone(),
@@ -86,7 +86,9 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                         ));
                     }
                     check_use(*buffer)?;
-                    live.remove(buffer);
+                    if matches!(inst.op, Op::Free { .. }) {
+                        live.remove(buffer);
+                    }
                 }
                 _ => {}
             }

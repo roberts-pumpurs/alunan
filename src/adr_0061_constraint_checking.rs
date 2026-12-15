@@ -42,6 +42,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::Array(crate::moves::ArrayInit::Fill(_), _) => state[inst.dest].clone(),
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
         Op::CheckEscape(..)
+        | Op::ReserveRelease(_)
         | Op::CheckLive(_)
         | Op::MoveBuffer(_)
         | Op::EmptyBuffer

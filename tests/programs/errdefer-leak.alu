@@ -1,0 +1,6 @@
+fn build<A>(alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A> {
+    let mut b: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move b, alloc);
+    appendGrowing(&mut b, b"data", alloc)?;
+    Ok(())
+}

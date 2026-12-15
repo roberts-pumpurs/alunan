@@ -1,3 +1,4 @@
+pub use crate::adr_0051_error_cleanup::Timing;
 use crate::{
     data::{LocalId, Op, Span},
     diagnostic::{Error, Result},
@@ -5,6 +6,7 @@ use crate::{
 
 #[derive(Clone)]
 pub struct Release {
+    pub timing: Timing,
     pub buffer: LocalId,
     pub allocator: LocalId,
     pub span: Span,

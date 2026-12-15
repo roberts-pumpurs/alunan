@@ -412,11 +412,25 @@ fn grep_pilot_reports_failures_after_cleanup_and_stops_writing() {
 
 #[test]
 fn nested_attempts_release_only_the_scopes_they_exit() {
-    let source = include_str!("../../tests/programs/attempt.alu");
+    check_attempts(include_str!("../../tests/programs/attempt.alu"), 0);
+}
+
+#[test]
+fn errdefer_runs_in_reverse_order_on_escaped_errors() {
+    check_attempts(include_str!("../../tests/programs/errdefer.alu"), 3);
+}
+
+fn check_attempts(source: &str, three: u8) {
     let program = compile(source).unwrap();
     let args: &[&[u8]] = &[b"program", b"pattern"];
     for (argv, fail_at, status, blocks) in [
         (args, None, 0, vec![b"inner".to_vec(), b"outer".to_vec()]),
+        (
+            &[b"p".as_slice(), b"a", b"b"][..],
+            None,
+            three,
+            vec![b"inner".to_vec(), b"outer".to_vec()],
+        ),
         (
             &args[..1],
             None,
@@ -435,7 +449,7 @@ fn nested_attempts_release_only_the_scopes_they_exit() {
             program.command(argv, &mut io::empty(), &mut out, &mut vec![], &mut alloc),
             Some(status)
         );
-        assert_eq!(out, if status == 2 { &b""[..] } else { b"outer\n" });
+        assert_eq!(out, if status >= 2 { &b""[..] } else { b"outer\n" });
         assert_eq!(alloc.released, blocks);
         assert_eq!(alloc.requests.len(), if status == 2 { 1 } else { 2 });
     }

@@ -2,7 +2,11 @@ use super::{
     Access, Builder, Effect, Error, Errors, Expr, Kind, Loan, LocalId, Op, Result, Span, Success,
     Ty,
 };
-use crate::{defer::Release, identity};
+use crate::{
+    data::Exit,
+    defer::{Release, Timing},
+    identity,
+};
 
 pub(super) enum Resource {
     Allocator,
@@ -21,13 +25,20 @@ impl Builder<'_> {
         if !matches!(self.ty(id), Ty::Buffer(_)) {
             return Err(Error::new(expr.span.clone(), "expected a buffer owner"));
         }
-        if let Some(release) = self.releases.iter().find(|r| r.buffer == id) {
-            return Err(
-                Error::new(expr.span.clone(), "buffer already reserved by defer")
-                    .related(release.span.clone(), "scheduled release"),
-            );
-        }
+        self.check_reserved(id, &expr.span)?;
         Ok(id)
+    }
+
+    pub(super) fn check_reserved(&self, id: LocalId, span: &Span) -> Result<()> {
+        if let Some(release) = self
+            .releases
+            .iter()
+            .find(|r| r.buffer == id && r.timing == Timing::Always)
+        {
+            return Err(Error::new(span.clone(), "buffer already reserved by defer")
+                .related(release.span.clone(), "scheduled release"));
+        }
+        Ok(())
     }
 
     pub(super) fn initialize_buffer(
@@ -164,7 +175,7 @@ impl Builder<'_> {
         ))
     }
 
-    pub(super) fn release(&mut self, expr: &Expr) -> Result<Release> {
+    pub(super) fn release(&mut self, expr: &Expr, timing: Timing) -> Result<Release> {
         let Kind::Method(receiver, member, args) = &expr.kind else {
             return Err(Error::new(
                 expr.span.clone(),
@@ -192,19 +203,53 @@ impl Builder<'_> {
         let allocator = self.allocator_for(brand, alloc, &owner.span)?;
         self.loans.truncate(start);
         self.require(&[Effect::Free(Some(brand))], &expr.span, "Buffer.free")?;
-        let release = Release {
+        Ok(Release {
+            timing,
             buffer,
             allocator,
             span: expr.span.clone(),
-        };
-        release.check(&self.releases)?;
-        Ok(release)
+        })
     }
 
-    pub(super) fn cleanup(&mut self, start: usize) {
+    pub(super) fn cleanup_result(&mut self, start: usize, result: LocalId, span: &Span) {
+        if !self.releases[start..]
+            .iter()
+            .any(|r| r.timing == Timing::OnError)
+        {
+            self.cleanup(start, false);
+            return;
+        }
+        if let Some(failed) = crate::adr_0051_error_cleanup::failure(
+            &self.body,
+            &self.body.blocks[self.current],
+            result,
+        ) {
+            self.cleanup(start, failed);
+            return;
+        }
+        let test = self.emit(
+            Ty::Bool,
+            Op::IsCase(result, crate::patterns::Case::Ok(None)),
+            span,
+        );
+        let yes = self.new_block(span);
+        let no = self.new_block(span);
+        let join = self.new_block(span);
+        self.exit(Exit::Branch { test, yes, no }, span);
+        for (next, failed) in [(yes, false), (no, true)] {
+            self.current = next;
+            self.cleanup(start, failed);
+            self.exit(Exit::Jump(join), span);
+        }
+        self.current = join;
+    }
+
+    pub(super) fn cleanup(&mut self, start: usize, failed: bool) {
         for i in (start..self.releases.len()).rev() {
             let release = self.releases[i].clone();
-            self.emit(Ty::Unit, release.operation(), &release.span);
+            if failed || release.timing == Timing::Always {
+                self.emit(Ty::Unit, release.operation(), &release.span);
+            }
         }
     }
 

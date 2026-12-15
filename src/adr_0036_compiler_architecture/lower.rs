@@ -1,5 +1,5 @@
 mod buffers;
-use crate::adr_0016_typed_blocks::Attempt;
+use crate::{adr_0016_typed_blocks::Attempt, defer::Timing};
 mod matching;
 use crate::syntax::{Expr, Initializer, Kind, Statement, Stmt};
 use crate::{
@@ -18,6 +18,7 @@ enum BlockKind {
     Function,
     Statement,
     Value(Option<Ty>),
+    Attempt(Ty),
 }
 
 struct Builder<'a> {
@@ -235,8 +236,18 @@ impl Builder<'_> {
                 ));
             }
             match &s.kind {
-                Statement::Defer(expr) => {
-                    let release = self.release(expr)?;
+                Statement::Defer(timing, expr) => {
+                    if *timing == Timing::OnError
+                        && !matches!(kind, BlockKind::Function | BlockKind::Attempt(_))
+                    {
+                        return Err(Error::new(
+                            s.span.clone(),
+                            "errdefer must be directly inside a function or attempt",
+                        ));
+                    }
+                    let release = self.release(expr, *timing)?;
+                    release.check(&self.releases)?;
+                    self.emit(Ty::Unit, Op::ReserveRelease(release.buffer), &s.span);
                     self.releases.push(release);
                 }
                 Statement::Annotated(name, mutable, ty, init) => {
@@ -383,7 +394,7 @@ impl Builder<'_> {
                     let Some((target, scope)) = self.loop_exit else {
                         return Err(Error::new(s.span.clone(), "break outside a loop"));
                     };
-                    self.cleanup(scope);
+                    self.cleanup(scope, false);
                     self.exit(Exit::Jump(target), &s.span);
                     returned = true;
                 }
@@ -459,6 +470,9 @@ impl Builder<'_> {
                     let id = self.expr(expr)?;
                     discard::check_statement(self.ty(id), *discarded, s.span.clone())?;
                 }
+                Statement::Tail(expr) if let BlockKind::Attempt(ty) = kind => {
+                    tail = Some(self.expr_with_type(expr, Some(ty))?);
+                }
                 Statement::Tail(expr) if let BlockKind::Value(expected) = kind => {
                     tail = Some(self.expr_with_type(expr, expected)?);
                 }
@@ -484,14 +498,20 @@ impl Builder<'_> {
                         let into = self.names[&self.function.params[index].0].0;
                         self.emit(Ty::Unit, Op::CheckRead(id, into), &expr.span);
                     }
-                    self.cleanup(0);
+                    self.cleanup_result(0, id, &s.span);
                     self.exit(Exit::Return(Some(id)), &s.span);
                     returned = true;
                 }
             }
         }
         if !returned {
-            self.cleanup(scope_start);
+            if matches!(kind, BlockKind::Attempt(_))
+                && let Some(result) = tail
+            {
+                self.cleanup_result(scope_start, result, &stmts.last().unwrap().span);
+            } else {
+                self.cleanup(scope_start, false);
+            }
         }
         self.releases.truncate(scope_start);
         for name in bindings {
@@ -535,7 +555,12 @@ impl Builder<'_> {
                         self.releases.len(),
                     )?);
                 }
-                let (returned, tail) = self.statements(body, BlockKind::Value(Some(ty)))?;
+                let kind = if *attempt {
+                    BlockKind::Attempt(ty)
+                } else {
+                    BlockKind::Value(Some(ty))
+                };
+                let (returned, tail) = self.statements(body, kind)?;
                 self.attempt = enclosing;
                 if !returned {
                     let site = body.last().map_or(span, |stmt| &stmt.span);
@@ -653,7 +678,9 @@ impl Builder<'_> {
                         "use `let mut owner: Buffer<A> = Buffer.empty();`",
                     ));
                 }
-                (Ty::Unit, self.release(expr)?.operation())
+                let release = self.release(expr, Timing::Always)?;
+                self.check_reserved(release.buffer, span)?;
+                (Ty::Unit, release.operation())
             }
             Kind::Method(receiver, name, args) => {
                 if let Kind::Name(service) = &receiver.kind
@@ -755,11 +782,11 @@ impl Builder<'_> {
                 );
                 self.current = failure;
                 if let Some(attempt) = self.attempt.clone() {
-                    self.cleanup(attempt.scope);
+                    self.cleanup(attempt.scope, true);
                     self.assign(attempt.dest, Op::Copy(result), question);
                     self.exit(Exit::Jump(attempt.join), question);
                 } else {
-                    self.cleanup(0);
+                    self.cleanup(0, true);
                     self.exit(Exit::Return(Some(result)), question);
                 }
                 self.current = success;

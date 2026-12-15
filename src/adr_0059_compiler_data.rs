@@ -124,6 +124,7 @@ pub enum Op {
     EmptyBuffer,
     MoveBuffer(LocalId),
     CheckLive(LocalId),
+    ReserveRelease(LocalId),
     CheckEscape(LocalId, LocalId),
     BufferView(LocalId),
     Clear(LocalId),
