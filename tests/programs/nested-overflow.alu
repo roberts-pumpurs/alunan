@@ -1,0 +1,7 @@
+fn unsafeIndex() -> Result<Unit, BoundsError> {
+    let outer: Result<Result<usize, Overflow>, BoundsError> = Ok(checkedAdd(18446744073709551615, 1));
+    let inner = (move outer)?;
+    discard move inner;
+    discard b""[0];
+    Ok(())
+}

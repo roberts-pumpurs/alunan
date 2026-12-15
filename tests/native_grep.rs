@@ -702,3 +702,35 @@ fn abort_skips_native_release_and_exit_hooks_while_a_read_error_returns() {
     fs::remove_file(exe).unwrap();
     fs::remove_file(path).unwrap();
 }
+
+fn compare_statuses(name: &str, statuses: &[i32]) {
+    let source = format!("tests/programs/{name}.alu");
+    let exe = executable(name);
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", &source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    for (count, &status) in statuses.iter().enumerate() {
+        let args = vec!["x"; count];
+        let interpreted = Command::new(ALUNAN)
+            .args(["run", &source])
+            .args(&args)
+            .output()
+            .unwrap();
+        let native = Command::new(&exe).args(args).output().unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert!(
+            native.stdout.is_empty() && native.stderr.is_empty(),
+            "{native:?}"
+        );
+        assert_eq!(interpreted, native);
+    }
+    fs::remove_file(exe).unwrap();
+}
+
+#[test]
+fn nested_result_preserves_both_errors_of_the_same_type() {
+    compare_statuses("nested-result", &[1, 2, 0]);
+}

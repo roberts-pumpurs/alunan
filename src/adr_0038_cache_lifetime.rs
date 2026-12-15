@@ -63,6 +63,10 @@ fn arithmetic_key(body: &Body, budget: Duration, checker: &str) -> blake3::Hash 
         body.blocks.len(),
     )
         .hash(&mut hash);
+    // Unwrapping an outer Result supplies no bounds on the inner value.
+    for local in body.locals.values() {
+        matches!(local.0, crate::data::Ty::Result(..)).hash(&mut hash);
+    }
     for (_, block) in body.blocks.iter() {
         block.instructions.len().hash(&mut hash);
         for inst in &block.instructions {

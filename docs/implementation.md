@@ -221,6 +221,13 @@ done
   Mac. The local archive measured 10,624,044 bytes with a 26,655,728-byte
   compiler on the [pinned toolchain](../scripts/macos-toolchain.txt).
 - [ ] Repeat on a second arm64 Mac with no developer tools installed.
+- [x] Preserve two [nested scalar results](../tests/programs/nested-result.alu).
+  Run `cargo test --locked nested_result` for two errors of the same
+  type, separate propagation and a missing marker. The first solver
+  model accepted [an invalid index](../tests/programs/nested-overflow.alu)
+  after unpacking `Ok(Err(Overflow))`. It assumed the inner addition fit.
+  Only extracting a scalar proves that bound now. The proof cache includes
+  the distinction. Both `match` and `?` reject the invalid access.
 - [ ] Check read-only validators, panic propagation and cleanup through
   the interpreter and native code.
 
@@ -245,7 +252,7 @@ nothing. Update the row when a test lands.
 | [0036](adr/0036-compiler-architecture.md) | Partial. Checks and interpretation share a graph. No graph dump or general loan tracking. | 0059, 0062 | [`adr_0036_compiler_architecture`](../src/adr_0036_compiler_architecture/mod.rs) | Dump source locations for generated edges. On split-line write failure run one release. Reject skipped cleanup and clearing a buffer before the last read. | `cargo test --locked adr_0036`, future `cargo test --locked graph_cleanup` |
 | [0001](adr/0001-typed-effects.md) | Partial. Named handlers and callback effect parameters work. No closures or generic callback values. | 0036, 0062 | [`adr_0001_typed_effects`](../src/adr_0001_typed_effects/mod.rs) | Forward to the nearest handler. Infer callback effects at each call and reject a printer where a counter is legal. | `cargo test --locked adr_0001` and `cargo test --locked callback_effects` |
 | [0007](adr/0007-explicit-effects.md) | Partial. Helpers and callbacks declare effects. Visibility remains open. | 0001 | [`adr_0007_explicit_effects`](../src/adr_0007_explicit_effects.rs) | Reject hidden writes in public and private helpers and at callback calls, including unreachable paths. | `cargo test --locked require_effect_at_the_request` and `cargo test --locked callback_effects` |
-| [0009](adr/0009-recoverable-errors.md) | Partial. Fixed Result payloads propagate to functions and attempts. | 0036 | [`adr_0009_recoverable_errors`](../src/adr_0009_recoverable_errors.rs) | Preserve errors through `?`. Require explicit `mapErr` for enum wrapping. Verify one write after propagation and two when retaining both results. | `cargo test --locked propagation_skips` and future `cargo test --locked map_err` |
+| [0009](adr/0009-recoverable-errors.md) | Partial. Scalar, nested scalar and owned buffer results propagate to functions and attempts. | 0036 | [`adr_0009_recoverable_errors`](../src/adr_0009_recoverable_errors.rs) | Preserve errors through `?`. Require explicit `mapErr` for enum wrapping. Verify one write after propagation and two when retaining both results. | `cargo test --locked propagation_skips` and future `cargo test --locked map_err` |
 | [0013](adr/0013-moves-and-copies.md) | Partial. Fixed arrays copy explicitly. Buffers move into bindings, calls and returns. Structs remain open. | 0036 | [`adr_0013_moves_and_copies`](../src/adr_0013_moves_and_copies.rs) | Require moves at bindings, calls and returns. Reject reuse. Check explicit array copies, Copy fields and exclusive references. | `cargo test --locked a_release_consumes` and `cargo test --locked aggregate_moves` |
 | [0014](adr/0014-explicit-cleanup.md) | Partial. Tracks buffers through calls, returns and Result. Struct fields remain open. | 0009, 0013 | [`adr_0014_explicit_cleanup`](../src/adr_0014_explicit_cleanup.rs) | Track obligations through structs and errors. Reject leaks and duplicate releases on every recoverable exit. Count one cleanup after a failed scan. | `cargo test --locked adr_0014` and `cargo test --locked consuming_calls` |
 | [0012](adr/0012-ownership.md) | Partial. Local views survive calls. Ambiguous byte results require explicit dependencies. | 0036 | [`adr_0012_ownership`](../src/adr_0012_ownership.rs) | Reject a refill while a hit remains live. Allow unrelated pattern changes and reuse after the last read. Require a declared source for ambiguous results. | `cargo test --locked shared_arguments` and `cargo test --locked view_last_use` |

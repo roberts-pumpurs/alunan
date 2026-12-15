@@ -19,6 +19,7 @@ fn ty(t: Ty) -> &'static str {
         Ty::Bytes => "Bytes",
         Ty::Arguments => "Arguments",
         Ty::ByteArray => "Array",
+        Ty::Result(Success::Nested(..), _) => "NestedResult",
         Ty::Result(Success::Buffer(_), _) => "BufferResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
         Ty::Buffer(_) => "Buffer *",
@@ -72,9 +73,9 @@ fn operator(op: Binary) -> &'static str {
     }
 }
 
-// Only error edges can cross the two Result layouts.
+// Only error edges can cross different Result layouts.
 fn forward(source: String, from: Ty, to: Ty) -> String {
-    if from.buffer_result() != to.buffer_result() {
+    if from.buffer_result() != to.buffer_result() || from.nested_result() != to.nested_result() {
         format!(
             "({}){{.error = {source}.error, .value = {source}.value}}",
             ty(to)
@@ -99,6 +100,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::Copy(x) => forward(local(*x), body.locals[*x].0, body.locals[inst.dest].0),
         Op::Take(x) | Op::MoveBuffer(x) => local(*x),
+        Op::Payload(x) if body.locals[*x].0.nested_result() => format!("{}.inner", local(*x)),
         Op::Payload(x) if body.locals[*x].0.buffer_result() => format!("&{}.buffer", local(*x)),
         Op::Payload(x) => format!("{}.value", local(*x)),
         Op::IsCase(x, case) => {
@@ -183,6 +185,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::Read(x) => format!("input.call(input.context, {})", local(*x)),
         Op::Write(x) => format!("output.call(output.context, {})", local(*x)),
+        Op::Ok(x) if body.locals[inst.dest].0.nested_result() => {
+            format!("(NestedResult){{.error=OK, .inner={}}}", local(*x))
+        }
         Op::Ok(x) if body.locals[inst.dest].0.buffer_result() => {
             format!("(BufferResult){{.error=OK, .buffer=*{}}}", local(*x))
         }
@@ -248,6 +253,8 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
             let x = local(result);
             let payload = if body.locals[result].0.buffer_result() {
                 format!("&{x}.buffer")
+            } else if body.locals[result].0.nested_result() {
+                format!("{x}.inner")
             } else {
                 format!("{x}.value")
             };

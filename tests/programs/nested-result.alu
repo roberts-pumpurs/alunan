@@ -1,0 +1,30 @@
+fn layer(n: usize) -> Result<Result<u8, BoundsError>, BoundsError> {
+    if n == 1 { return Err(BoundsError); }
+    if n == 2 { return Ok(getByte(b"", 0)); }
+    Ok(getByte(b"abc", 2))
+}
+
+fn read(n: usize) -> Result<u8, BoundsError> {
+    let inner = layer(n)?;
+    Ok((move inner)?)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let flat = read(argv.len());
+    match layer(argv.len()) {
+        Err(_: BoundsError) => match move flat {
+            Err(_: BoundsError) => 1,
+            Ok(_) => 4,
+        },
+        Ok(inner) => match move inner {
+            Err(_: BoundsError) => match move flat {
+                Err(_: BoundsError) => 2,
+                Ok(_) => 5,
+            },
+            Ok(value) => match move flat {
+                Ok(other) => match value == other && value == b'c' { true => 0, false => 6 },
+                Err(_: BoundsError) => 7,
+            },
+        },
+    }
+}

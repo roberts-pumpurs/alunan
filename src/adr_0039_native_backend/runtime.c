@@ -17,6 +17,7 @@ typedef struct {
 
 enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL, OVERFLOW, BOUNDS_ERROR };
 typedef struct { enum Error error; size_t value; } Result;
+typedef struct { enum Error error; union { size_t value; Result inner; }; } NestedResult;
 typedef struct { enum Error error; union { size_t value; Buffer buffer; }; } BufferResult;
 typedef struct { void *context; Result (*call)(void *, Array); } Reader;
 typedef struct { void *context; Result (*call)(void *, Bytes); } Writer;

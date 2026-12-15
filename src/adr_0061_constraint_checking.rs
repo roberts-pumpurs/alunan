@@ -219,12 +219,13 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
                     | Op::BufferView(_)
                     | Op::Index(..)
                     | Op::GetByte(..)
-                    | Op::Payload(_)
                     | Op::Write(_)
                     | Op::Failure(_)
                     | Op::Read(_)
                     | Op::ForgetCounter
-            ) {
+            ) || matches!(inst.op, Op::Payload(_))
+                && !matches!(body.locals[inst.dest].0, Ty::Result(..))
+            {
                 path = Bool::and(&[path, fits(&result, &max)]);
             }
             // The host checks its reader. User methods prove this postcondition
@@ -260,7 +261,13 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
                 failed.insert(result, Int::from_i64(0));
                 edge(failure, &path, &failed);
                 state.insert(dest, state[result].clone());
-                let mut ok = Bool::and(&[path, fits(&state[dest], &max)]);
+                // Extracting Ok(Err(Overflow)) succeeds. Only a scalar
+                // payload establishes that the mathematical sum fits.
+                let mut ok = if matches!(body.locals[dest].0, Ty::Result(..)) {
+                    path
+                } else {
+                    Bool::and(&[path, fits(&state[dest], &max)])
+                };
                 if let Some(last) = block.instructions.last()
                     && last.dest == result
                     && let Op::GetByte(bytes, index) = last.op

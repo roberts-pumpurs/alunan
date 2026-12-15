@@ -158,7 +158,7 @@ impl Builder<'_> {
         };
         self.loans.truncate(start);
         Ok((
-            Ty::Result(Success::Unit, errors),
+            Ty::Result(Success::UNIT, errors),
             Op::Append {
                 buffer,
                 bytes,

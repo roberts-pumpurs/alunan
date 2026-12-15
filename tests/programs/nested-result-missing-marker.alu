@@ -1,0 +1,4 @@
+fn read() -> Result<u8, BoundsError> {
+    let outer: Result<Result<u8, BoundsError>, BoundsError> = Ok(getByte(b"", 0));
+    Ok((move outer)?)
+}

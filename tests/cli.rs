@@ -214,3 +214,36 @@ fn abort_permission_is_checked_before_callback_dispatch() {
     assert!(diagnostic.contains("stop requires Abort"));
     assert!(diagnostic.contains("main does not declare Abort"));
 }
+
+#[test]
+fn nested_result_requires_a_second_marker_to_reach_the_scalar() {
+    let message = rejection(
+        "nested-result",
+        include_str!("programs/nested-result-missing-marker.alu"),
+    );
+    assert!(
+        message.contains(
+            "expected Result<u8, BoundsError>, found Result<Result<u8, BoundsError>, BoundsError>"
+        ),
+        "{message}"
+    );
+}
+
+#[test]
+fn nested_result_outer_success_proves_nothing_about_a_checked_sum() {
+    let source = include_str!("programs/nested-overflow.alu");
+    for (case, line) in [
+        ("marker", "let inner = (move outer)?; discard move inner;"),
+        (
+            "pattern",
+            "discard match move outer { Ok(inner) => move inner, Err(_: BoundsError) => checkedAdd(0, 0) };",
+        ),
+    ] {
+        let src = source.replace("let inner = (move outer)?;\n    discard move inner;", line);
+        let message = rejection(case, &src);
+        assert!(
+            message.contains("index") && message.contains("b\"\"[0]"),
+            "{message}"
+        );
+    }
+}

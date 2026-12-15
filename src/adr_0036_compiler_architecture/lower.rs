@@ -1129,7 +1129,7 @@ impl Builder<'_> {
             let second = self.expect(b, Ty::Usize)?;
             return Ok(match name {
                 "checkedAdd" => (
-                    Ty::Result(Success::Usize, Errors::OVERFLOW),
+                    Ty::Result(Success::USIZE, Errors::OVERFLOW),
                     Op::CheckedAdd(first, second),
                 ),
                 "wrappingAdd" => (Ty::Usize, Op::WrappingAdd(first, second)),
@@ -1148,18 +1148,18 @@ impl Builder<'_> {
                 ));
             };
             let value = self.expr(arg)?;
-            let (success, default) = match self.ty(value) {
-                Ty::Unit => (Success::Unit, Errors::WRITE),
-                Ty::Bool => (Success::Bool, Errors::WRITE),
-                Ty::Usize => (Success::Usize, Errors::READ),
-                Ty::U8 => (Success::U8, Errors::BOUNDS),
-                Ty::Buffer(brand) => (Success::Buffer(brand), Errors::MEMORY),
-                _ => {
-                    return Err(Error::new(
-                        span.clone(),
-                        "Ok expects Unit, Bool, u8, usize or an owned Buffer in this subset",
-                    ));
-                }
+            let success = Success::from_value(self.ty(value)).ok_or_else(|| {
+                Error::new(
+                    span.clone(),
+                    "Ok expects a scalar, a scalar Result or an owned Buffer",
+                )
+            })?;
+            let default = match success {
+                Success::UNIT | Success::BOOL => Errors::WRITE,
+                Success::USIZE => Errors::READ,
+                Success::U8 => Errors::BOUNDS,
+                Success::Buffer(_) => Errors::MEMORY,
+                Success::Nested(_, errors) => errors,
             };
             let errors = match expected {
                 Some(Ty::Result(_, errors)) => errors,

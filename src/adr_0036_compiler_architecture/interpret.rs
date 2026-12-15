@@ -24,6 +24,7 @@ enum Value<'a> {
         end: usize,
     },
     Result(Result<usize, Failure>),
+    NestedSuccess(Result<usize, Failure>),
 }
 impl Value<'_> {
     fn copy(&self) -> Self {
@@ -33,6 +34,7 @@ impl Value<'_> {
             Self::Arguments(a) => Self::Arguments(a),
             Self::Slice { array, start, end } => Self::Slice { array, start, end },
             Self::Result(r) => Self::Result(r),
+            Self::NestedSuccess(r) => Self::NestedSuccess(r),
             Self::Array(_) | Self::Allocator(_) | Self::Buffer(_) | Self::OwnedSuccess(_) => {
                 unreachable!("checked noncopyable resource")
             }
@@ -73,7 +75,7 @@ impl Value<'_> {
     }
 
     fn result(&self) -> Result<usize, Failure> {
-        if matches!(self, Self::OwnedSuccess(_)) {
+        if matches!(self, Self::OwnedSuccess(_) | Self::NestedSuccess(_)) {
             return Ok(0);
         }
         let Self::Result(r) = self else {
@@ -299,7 +301,7 @@ impl Program {
                     .iter()
                     .all(|(_, t)| matches!(t, Ty::Allocator(_)))
                 && f.params.len() - 1 <= allocators.len()
-                && matches!(f.result, Ty::Result(Success::Bool, _))
+                && matches!(f.result, Ty::Result(Success::BOOL, _))
         })?;
         let mut stack = vec![Value::Bytes(pattern)];
         stack.extend((0..self.signatures[entry].params.len() - 1).map(Value::Allocator));
@@ -397,6 +399,12 @@ impl Program {
                     }
                     Op::Copy(x) | Op::Take(x) => get(*x).copy(),
                     Op::IsCase(id, case) => Value::Scalar(case.matches(get(*id).result()) as usize),
+                    Op::Payload(id) if body.locals[*id].0.nested_result() => {
+                        let Value::NestedSuccess(inner) = get(*id) else {
+                            unreachable!("checked nested success")
+                        };
+                        Value::Result(*inner)
+                    }
                     Op::Payload(id) if body.locals[*id].0.buffer_result() => {
                         let Value::OwnedSuccess(owner) = stack[scope.slot(*id)].take_owned() else {
                             unreachable!("checked successful buffer")
@@ -558,6 +566,9 @@ impl Program {
                         self.execute(call.function, child, stack, allocators, io)?
                     }
                     Op::Failure(kind) => Value::Result(Err(*kind)),
+                    Op::Ok(value) if body.locals[instr.dest].0.nested_result() => {
+                        Value::NestedSuccess(get(*value).result())
+                    }
                     Op::Ok(value) if matches!(body.locals[*value].0, Ty::Buffer(_)) => {
                         Value::OwnedSuccess(std::mem::take(stack[scope.slot(*value)].buffer()))
                     }
@@ -600,6 +611,8 @@ impl Program {
                                 unreachable!("checked successful buffer")
                             };
                             Value::Buffer(owner)
+                        } else if let Value::NestedSuccess(inner) = get(result) {
+                            Value::Result(*inner)
                         } else {
                             Value::Scalar(n)
                         };

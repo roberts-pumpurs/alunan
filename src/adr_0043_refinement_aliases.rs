@@ -96,18 +96,12 @@ impl Aliases {
             ("u8", []) => Ok(Ty::U8),
             ("usize", []) => Ok(Ty::Usize),
             ("Result", [value, err]) => {
-                let success = match self.ty(value)? {
-                    Ty::Unit => Success::Unit,
-                    Ty::Bool => Success::Bool,
-                    Ty::Usize => Success::Usize,
-                    Ty::U8 => Success::U8,
-                    _ => {
-                        return Err(Error::new(
-                            value.span.clone(),
-                            "expected Bool, Unit, u8 or usize",
-                        ));
-                    }
-                };
+                let success = Success::from_value(self.ty(value)?).ok_or_else(|| {
+                    Error::new(
+                        value.span.clone(),
+                        "expected a scalar or a Result with a scalar payload",
+                    )
+                })?;
                 Ok(Ty::Result(success, Errors::parse(err, self)?))
             }
             _ => Err(Error::new(

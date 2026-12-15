@@ -27,6 +27,12 @@ pub use crate::unions::Errors;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Success {
     Buffer(usize),
+    Scalar(Scalar),
+    Nested(Scalar, Errors),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scalar {
     Unit,
     Bool,
     U8,
@@ -34,9 +40,35 @@ pub enum Success {
 }
 
 impl Success {
+    pub const UNIT: Self = Self::Scalar(Scalar::Unit);
+    pub const BOOL: Self = Self::Scalar(Scalar::Bool);
+    pub const U8: Self = Self::Scalar(Scalar::U8);
+    pub const USIZE: Self = Self::Scalar(Scalar::Usize);
+
+    pub fn from_value(value: Ty) -> Option<Self> {
+        Some(match value {
+            Ty::Unit => Self::UNIT,
+            Ty::Bool => Self::BOOL,
+            Ty::U8 => Self::U8,
+            Ty::Usize => Self::USIZE,
+            Ty::Buffer(brand) => Self::Buffer(brand),
+            Ty::Result(Self::Scalar(s), e) => Self::Nested(s, e),
+            _ => return None,
+        })
+    }
+
     pub fn ty(self) -> Ty {
         match self {
             Self::Buffer(brand) => Ty::Buffer(brand),
+            Self::Nested(s, e) => Ty::Result(Self::Scalar(s), e),
+            Self::Scalar(s) => s.ty(),
+        }
+    }
+}
+
+impl Scalar {
+    fn ty(self) -> Ty {
+        match self {
             Self::Unit => Ty::Unit,
             Self::Bool => Ty::Bool,
             Self::U8 => Ty::U8,
@@ -49,12 +81,15 @@ impl Ty {
     pub fn holds_buffer(self) -> bool {
         matches!(self, Self::Buffer(_) | Self::Result(Success::Buffer(_), _))
     }
+    pub fn nested_result(self) -> bool {
+        matches!(self, Self::Result(Success::Nested(..), _))
+    }
     pub fn buffer_result(self) -> bool {
         matches!(self, Self::Result(Success::Buffer(_), _))
     }
-    pub const READ: Self = Self::Result(Success::Usize, Errors::READ);
-    pub const WRITE: Self = Self::Result(Success::Unit, Errors::WRITE);
-    pub const REPORT: Self = Self::Result(Success::Bool, Errors::WRITE);
+    pub const READ: Self = Self::Result(Success::USIZE, Errors::READ);
+    pub const WRITE: Self = Self::Result(Success::UNIT, Errors::WRITE);
+    pub const REPORT: Self = Self::Result(Success::BOOL, Errors::WRITE);
     pub fn name(self) -> String {
         match self {
             Self::Never => "Never",

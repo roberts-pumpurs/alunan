@@ -79,7 +79,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
     let Ty::Result(success, errors) = ty else {
         return Err(Error::new(span.clone(), "match expects a Bool or Result"));
     };
-    let mut remaining = if success == Success::Bool {
+    let mut remaining = if success == Success::BOOL {
         vec![Case::Ok(Some(true)), Case::Ok(Some(false))]
     } else {
         vec![Case::Ok(None)]
