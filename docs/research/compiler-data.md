@@ -163,12 +163,12 @@ an index can wrap. The experiment uses only three blocks.
   edge. Derive successors from the terminator. [petgraph](https://docs.rs/petgraph/latest/petgraph/algo/index.html)
   offers algorithms for dominators and recursive groups if we need them.
   Storing a second set of branch destinations risks disagreement.
-- **Refinements.** Try the [Z3 Rust bindings](https://docs.rs/z3/latest/z3/)
-  against the [existing arithmetic cases](indexing.md). Ask whether
+- **Refinements.** [ADR 0061](../adr/0061-constraint-checking.md)
+  adopts the [Z3 Rust bindings](https://docs.rs/z3/latest/z3/). Ask whether
   the known facts allow a violation. Only an [unsatisfiable query](https://docs.rs/z3/latest/z3/enum.SatResult.html)
   proves safety under those facts. Keep solver objects out of the
-  body so another solver can consume the same comparisons. Test native
-  packaging and proof limits before committing to this dependency.
+  body. The [Rust prototype](borrow-constraints.md) tests proof limits
+  and documents how it loads the native library.
 - **Ownership.** [Polonius](https://docs.rs/polonius-engine/latest/polonius_engine/struct.AllFacts.html)
   takes facts about loans, points, moves and invalidations. We would
   still have to generate those facts, decide when [byte ranges conflict](../adr/0055-disjoint-borrows.md)

@@ -13,9 +13,9 @@ return and both loop guards. One question concerns the next use of a
 value. The other requires a relationship among four integers.
 
 [ADR 0060](../adr/0060-loan-analysis.md) accepts the loan model.
-I recommend starting with graph traversal and immutable Boolean
-identity, then asking Z3 about unresolved arithmetic. Keep this
-choice experimental until we have timings on the compiler's own graph.
+[ADR 0061](../adr/0061-constraint-checking.md) adopts method 2.
+Check the graph and immutable Boolean choices first, then ask Z3
+about unresolved arithmetic.
 
 ## What other systems solve
 
@@ -107,8 +107,8 @@ parsing, finding candidate loans and producing diagnostics.
 The solver baseline builds a formula for each small graph. Other
 encodings and batching strategies can have different costs. This
 sample deliberately contains two cases the extra comparison rule
-can solve. I would wait for evidence that those cases recur in real
-functions before maintaining that rule in the compiler.
+can solve. Keep the rule experimental until measurements on real
+programs show that these queries slow down compilation.
 
 Two more tests compare 729 three-point graphs against the Boolean
 encoding and 729 sets of comparisons over three variables against

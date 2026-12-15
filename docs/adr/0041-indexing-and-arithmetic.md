@@ -89,6 +89,6 @@ visible to the reader.
   guard and adds no second bounds test.
 - For `readAt`, distinguish `MAX + 1` from a representable sum equal
   to the slice length. Verify both errors reach the correct boundary.
-- Keep signed arithmetic, multiplication, division, shifts, conversions
-  and the compiler's choice of solver open. The pilot needs no new
-  syntax for these checks.
+- Keep signed arithmetic, multiplication, division, shifts and conversions
+  open. [ADR 0061](0061-constraint-checking.md) selects Z3 for unresolved
+  arithmetic. The pilot needs no new syntax for these checks.

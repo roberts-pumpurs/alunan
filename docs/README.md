@@ -86,6 +86,7 @@ checks for parsing and cleanup.
 | [0058. Tooling defaults](adr/0058-tooling-defaults.md) | Accepted | Run required checks by default. Keep the rules consistent across checking, building and running. Justify each new setting with a concrete task. |
 | [0059. Compiler data](adr/0059-compiler-data.md) | Accepted | Use `la-arena`, Rust enums, separate analysis tables and `codespan-reporting`. Keep Salsa queries per function. Evaluate Polonius and the Z3 bindings before adoption. |
 | [0060. Loan analysis](adr/0060-loan-analysis.md) | Accepted | Track loans on the shared graph. Check owner consumption separately. Use Polonius as a reference and measure both implementations before choosing one. |
+| [0061. Constraint checking](adr/0061-constraint-checking.md) | Accepted | Check the graph and immutable Boolean choices first. Use Z3 for unresolved arithmetic. Revisit solver performance when real programs show a bottleneck. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

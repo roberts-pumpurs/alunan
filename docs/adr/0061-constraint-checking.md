@@ -1,0 +1,62 @@
+# 0061. Check the graph first and use Z3 for unresolved arithmetic
+
+Status: Accepted
+
+## Context
+
+Why can grep clear `pending` after the write? Can `start + i` run
+past the last byte?
+
+```sh
+rg -n 'pending\.bytes|report\(line|pending\.clear|pattern.len\(\) >|start <=|i < pattern|start \+ i' examples/grep.alu
+```
+
+Follow the view through `report`. The next iteration replaces it
+before another read. For the offset, follow the early return and
+both loop guards. They establish that the pattern fits at `start`
+and that `i` lies inside the pattern. Together they imply
+`start + i < line.len()`.
+
+## Decision
+
+1. Use the [shared graph](0060-loan-analysis.md) to track live loans,
+   moves and outstanding owners. Check consumption on every required
+   exit, even after the last borrow ends.
+2. Resolve [repeated Boolean choices](0053-conditional-borrows.md)
+   directly. Use the identity of the immutable value. The same
+   spelling can refer to a different value on the next iteration.
+3. Use Z3 through its Rust bindings for unresolved mathematical
+   questions. Ask whether facts established before an operation allow
+   a violation. Only an unsatisfiable query rules out that violation.
+4. Share this reasoning across borrow conflicts, refinements,
+   [indexing](0041-indexing-and-arithmetic.md) and arithmetic used
+   to check [termination](0045-termination.md). Each check defines
+   the property it needs.
+5. Represent expressions, value identities and source sites in
+   Alunan's own data structures. Translate to Z3 at the point of
+   the query. Keep solver objects out of the typed graph.
+6. Reject an unproved safety requirement when the [work limit](0034-general-refinements.md)
+   runs out. Explain which fact is missing. Report a counterexample
+   only when the compiler can establish that it is reachable.
+   Add no hidden runtime check or proof annotation.
+7. Keep this design until measurements on real programs show that
+   solving causes a performance problem. Before adding a specialized
+   algorithm or evaluating another solver, identify the costly
+   queries and measure their share of a complete check.
+
+## Consequences and checks
+
+An agent can find the facts in source but may need to combine several
+guards. Point to those guards and the operation in a diagnostic.
+Keep the checks in [`alunan check`](0058-tooling-defaults.md). Users
+need no solver settings. The compiler distribution must make Z3
+available to the checker. The experiment's local library path is
+specific to the research setup.
+
+Run the [Rust experiment](../research/borrow-constraints.md). The
+graph and Boolean checks resolved seven of fourteen cases directly.
+Following chains of comparisons saved two more queries in that
+sample. The experiment did not measure complete compiler runs.
+Leave that optimization in the experiment. Check that relaxing the
+inner bound to `i <= pattern.len()` exposes an invalid offset and
+that exhausting the solver budget reports an inconclusive proof.

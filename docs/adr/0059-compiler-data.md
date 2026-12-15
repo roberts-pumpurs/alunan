@@ -40,10 +40,11 @@ Use the following choices in the [single Rust crate](0036-compiler-architecture.
    Keep the source locations separate so a line shift can reuse a
    result and still produce a correct diagnostic.
 
-Investigate [Polonius](../research/polonius.md) before implementing
-the borrow analysis. Prototype the Z3 Rust bindings on [grep's
-arithmetic](../research/indexing.md) before choosing a solver. Neither
-experiment commits the compiler to shipping that dependency.
+The [Polonius investigation](../research/polonius.md) led to its
+use as a [reference for tests](0060-loan-analysis.md). The [Rust
+prototype](../research/borrow-constraints.md) tested Z3 on grep's
+arithmetic. [ADR 0061](0061-constraint-checking.md) adopts Z3 for
+unresolved mathematical questions.
 
 ## Costs and checks
 

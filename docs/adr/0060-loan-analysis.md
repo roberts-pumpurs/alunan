@@ -58,6 +58,5 @@ the next iteration. Omit a dependency in the translation deliberately.
 The reference engine can miss the error if both checkers receive
 incomplete facts. Keep source examples with independent expectations.
 
-The [constraint experiment](../research/borrow-constraints.md) tests
-how much work to send to a solver. This decision leaves that choice
-and the production dependencies open.
+[ADR 0061](0061-constraint-checking.md) assigns unresolved mathematical
+questions to Z3. The choice of production loan engine remains open.
