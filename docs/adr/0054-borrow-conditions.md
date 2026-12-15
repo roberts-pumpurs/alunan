@@ -64,8 +64,8 @@ Do not infer that repeated calls see unchanged mutable storage.
 Keep the [declared dependencies](0024-permission-aliases.md) across
 calls. A result declared `from { a, b }` can borrow either input.
 The caller cannot infer which one from a comparison in the callee.
-Proving that two parts of one buffer are disjoint is a
-[separate question](../research/disjoint-borrows.md).
+[ADR 0055](0055-disjoint-borrows.md) applies these comparisons
+to separate parts of one buffer.
 
 ## Diagnostics and checks
 

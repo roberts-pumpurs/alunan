@@ -1,9 +1,11 @@
 # Can two mutable views share one byte buffer?
 
-I recommend allowing direct borrows of separate bytes and contiguous
-ranges in a built-in byte slice. This is a proposal. [ADR 0054](../adr/0054-borrow-conditions.md)
-settles when a branch rules out a conflicting access. Here both
-borrows can be live at once.
+[ADR 0055](../adr/0055-disjoint-borrows.md) allows direct borrows of
+separate bytes and contiguous ranges in a built-in byte array or slice.
+[ADR 0054](../adr/0054-borrow-conditions.md) settles when a branch
+rules out a conflicting access. Here both borrows can be live at once.
+The [split contract experiment](split-contracts.md) follows the views
+across a function call.
 
 ```text
 let n = buffer.len()
@@ -110,7 +112,7 @@ assert!(buf.get_disjoint_mut([0, 4]).is_err());
 
 Rust's [range check](https://doc.rust-lang.org/src/core/slice/mod.rs.html#5796-5806)
 rejects `2..2` inside `0..4` but permits `0..0` and `4..4` beside
-that same range. I recommend a single question for Alunan. Can both
+that same range. Alunan asks a single question. Can both
 views access a common byte? For valid ranges `a..b` and `c..d`,
 overlap requires all four comparisons.
 
@@ -162,8 +164,8 @@ addition is necessary. For each pair with at least one mutable view,
 it asks Z3 whether the guard permits overlap. It accepts a pair only
 when overlap is impossible. The program keeps its explicit guard.
 
-The 14 cases cover seven proofs of separation, one shared pair,
-four conflicts and two bounds failures. They include reassignment
+The 15 cases cover seven proofs of separation, one shared pair,
+four conflicts and three bounds failures. They include reassignment
 of `j` after checking `i != j`. The first borrow keeps its original
 offset. The second uses the current value of `j`. A separate check
 compares the interval formula against actual sets of byte positions

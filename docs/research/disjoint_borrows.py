@@ -107,6 +107,13 @@ def cases():
         "&mut buffer[mid..mid]",
     )
     yield (
+        "empty past end",
+        "bounds",
+        "n < mid",
+        "&mut buffer[0..n]",
+        "&mut buffer[mid..mid]",
+    )
+    yield (
         "empty at end",
         "proved",
         "mid <= n",
