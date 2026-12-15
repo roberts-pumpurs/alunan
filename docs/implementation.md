@@ -317,7 +317,12 @@ for the packaged compiler.
   [refined count](../tests/programs/erased-count.alu) with plain `usize`.
   [Compiled callback comparisons](research/callback-bounds.md) still
   produce identical assembly.
-- [ ] Show the checked control-flow graph with source locations and cleanup edges.
+- [x] Run `target/debug/alunan dump-ir examples/grep.alu`. Follow
+  both `call report` error edges in `search` to a single release each.
+  `cargo test --locked graph_cleanup` checks the current source
+  positions after a line shift, handler dispatch and rejection of
+  invalid programs.
+- [ ] Enforce the read-only catch rule for individual byte references.
 - [ ] Extend propagation through handler methods.
 
 ### Verification rules
@@ -338,7 +343,7 @@ nothing. Update the row when a test lands.
 | [0032](adr/0032-compile-time-enforcement.md) | Principle. Count proofs leave no extra slots or C declarations. Grant checks remain open. | none | `adr_0032_compile_time_enforcement`, `adr_0039_native_backend` | Compare native layouts and instructions with plain equivalents. Validate unchanged data once across two helpers. Reject stale facts and recheck host access on each open. | `cargo test --locked static_erasure` |
 | [0062](adr/0062-parser-architecture.md) | Partial. The grammar accepts conditional initializers and Result matches. | none | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | Parse the unchanged pilot. Preserve byte offsets and the next declaration after damaged statements. Reject syntax errors before execution. Distinguish a tail value from a discarded statement. | `cargo test --locked adr_0062_parser_architecture` |
 | [0059](adr/0059-compiler-data.md) | Partial. Typed arenas exist. Source ranges still live in the graph. | 0062 | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Keep loan and refinement facts outside the graph. Reject a read reached from the wrong guard edge. Reuse unchanged checks after line shifts and render current spans. | `cargo test --locked reject_unsafe_edits_to_the_real_loop` and future `cargo test --locked adr_0059_compiler_data` |
-| [0036](adr/0036-compiler-architecture.md) | Partial. Checks and interpretation share a graph. No graph dump or general loan tracking. | 0059, 0062 | [`adr_0036_compiler_architecture`](../src/adr_0036_compiler_architecture/mod.rs) | Dump source locations for generated edges. On split-line write failure run one release. Reject skipped cleanup and clearing a buffer before the last read. | `cargo test --locked adr_0036`, future `cargo test --locked graph_cleanup` |
+| [0036](adr/0036-compiler-architecture.md) | Partial. Both engines consume the graph shown by `dump-ir`. Field loans remain open. | 0059, 0062 | [`adr_0036_compiler_architecture`](../src/adr_0036_compiler_architecture/mod.rs) | Dump source locations for generated edges. On split-line write failure run one release. Reject skipped cleanup and clearing a buffer before the last read. | `cargo test --locked adr_0036` and `cargo test --locked graph_cleanup` |
 | [0001](adr/0001-typed-effects.md) | Partial. Named handlers and callback effect parameters work. No closures or generic callback values. | 0036, 0062 | [`adr_0001_typed_effects`](../src/adr_0001_typed_effects/mod.rs) | Forward to the nearest handler. Infer callback effects at each call and reject a printer where a counter is legal. | `cargo test --locked adr_0001` and `cargo test --locked callback_effects` |
 | [0007](adr/0007-explicit-effects.md) | Partial. Helpers and callbacks declare effects. Visibility remains open. | 0001 | [`adr_0007_explicit_effects`](../src/adr_0007_explicit_effects.rs) | Reject hidden writes in public and private helpers and at callback calls, including unreachable paths. | `cargo test --locked require_effect_at_the_request` and `cargo test --locked callback_effects` |
 | [0009](adr/0009-recoverable-errors.md) | Partial. Scalar, nested scalar and owned buffer results propagate to functions and attempts. | 0036 | [`adr_0009_recoverable_errors`](../src/adr_0009_recoverable_errors.rs) | Preserve errors through `?`. Require explicit `mapErr` for enum wrapping. Verify one write after propagation and two when retaining both results. | `cargo test --locked propagation_skips` and future `cargo test --locked map_err` |

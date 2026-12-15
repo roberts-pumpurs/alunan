@@ -58,6 +58,21 @@ Search for `appendGrowing` to find where grep can request storage.
 The buffer keeps its capacity between lines. If growth fails, grep
 releases the buffer, reports `grep: out of memory` and exits with status 2.
 
+## Trace cleanup through a failed write
+
+```sh
+target/debug/alunan dump-ir examples/grep.alu > target/grep.ir
+rg -n 'fn search|call report|try |Buffer.free' target/grep.ir
+```
+
+Find `call report` inside `search`. The next instruction names the
+success and error blocks. Follow the `err` block to `Buffer.free`.
+The release points to the deferred call and the return points to
+the `?` that propagated the error. Locations use `@line:column`,
+starting at one. Block and value numbers are local to each function.
+A `p` names a provider parameter and an `h` names a handler installed
+in that function. The dump runs the same checks as `run`.
+
 ## Build a native command
 
 On arm64 macOS, install Apple's Command Line Tools with

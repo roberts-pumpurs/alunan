@@ -6,7 +6,7 @@ use std::{env, fs, path::Path};
 
 pub fn command() -> Result<u8, String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let usage = "usage: alunan check FILE [--trace] | run FILE [ARGS...] | dump-c FILE | build FILE -o OUTPUT [--trace]";
+    let usage = "usage: alunan check FILE [--trace] | run FILE [ARGS...] | dump-ir FILE | dump-c FILE | build FILE -o OUTPUT [--trace]";
     let [cmd, path, rest @ ..] = args.as_slice() else {
         return Err(usage.into());
     };
@@ -29,6 +29,7 @@ pub fn command() -> Result<u8, String> {
                     .collect::<Vec<_>>(),
             );
         }
+        (Some("dump-ir"), []) => print!("{}", program.dump(&source)),
         (Some("dump-c"), []) => print!("{}", native::emit(&program, &source)?),
         (Some("build"), [flag, out, opts @ ..])
             if flag == "-o" && (opts.is_empty() || matches!(opts,[arg] if arg=="--trace")) =>

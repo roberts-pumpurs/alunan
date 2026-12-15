@@ -1,0 +1,256 @@
+//! Text view of the same checked blocks the two execution paths consume.
+use super::Program;
+use crate::{
+    data::*,
+    effects::{Call, Provider},
+    moves::ArrayInit,
+};
+use std::fmt::Write;
+
+fn local(id: LocalId) -> String {
+    format!("v{}", id.into_raw().into_u32())
+}
+
+fn block(id: BlockId) -> String {
+    format!("b{}", id.into_raw().into_u32())
+}
+
+fn provider(p: Provider) -> String {
+    match p {
+        Provider::Local(i) => format!("h{i}"),
+        Provider::Parameter(i) => format!("p{i}"),
+    }
+}
+
+fn locals(ids: &[LocalId]) -> String {
+    ids.iter()
+        .copied()
+        .map(local)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn exit(edge: &Exit) -> String {
+    match *edge {
+        Exit::Diverge => "unreachable".into(),
+        Exit::Return(None) => "return ()".into(),
+        Exit::Return(Some(value)) => format!("return {}", local(value)),
+        Exit::Jump(to) => format!("jump {}", block(to)),
+        Exit::Branch { test, yes, no } => {
+            format!("if {} then {} else {}", local(test), block(yes), block(no))
+        }
+        Exit::Propagate {
+            result,
+            dest,
+            success,
+            failure,
+        } => format!(
+            "try {} -> ok {} in {}, err {}",
+            local(result),
+            local(dest),
+            block(success),
+            block(failure)
+        ),
+    }
+}
+
+impl Program {
+    fn call_name(&self, call: &Call) -> String {
+        let target = &self.signatures[call.function].name;
+        let mut name = format!("{target}#{}", call.function);
+        if !call.providers.is_empty() {
+            let bindings = call
+                .providers
+                .iter()
+                .copied()
+                .map(provider)
+                .collect::<Vec<_>>();
+            write!(name, "[{}]", bindings.join(", ")).unwrap();
+        }
+        name
+    }
+
+    fn operation(&self, op: &Op) -> String {
+        match op {
+            Op::Call(target, args, _) => {
+                let callee = match target {
+                    Target::Function(call) => format!("call {}", self.call_name(call)),
+                    Target::Operation {
+                        service,
+                        slot,
+                        provider: p,
+                    } => {
+                        let interface = &self.interfaces[*service];
+                        format!(
+                            "request {}.{} via {}",
+                            interface.name,
+                            interface.operations[*slot].name,
+                            provider(*p)
+                        )
+                    }
+                };
+                format!("{callee}({})", locals(args))
+            }
+            Op::Constant(n) => n.to_string(),
+            Op::Bytes(bytes) => format!("b\"{}\"", bytes.escape_ascii()),
+            Op::Copy(x) => format!("copy {}", local(*x)),
+            Op::Take(x) | Op::MoveBuffer(x) => format!("move {}", local(*x)),
+            Op::IsCase(x, c) => format!("{} is {}", local(*x), c.name(&self.aliases)),
+            Op::Payload(x) => format!("payload {}", local(*x)),
+            Op::PanicCode(x) => format!("{}.code()", local(*x)),
+            Op::Len(x) => format!("{}.len()", local(*x)),
+            Op::Index(x, i) => format!("{}[{}]", local(*x), local(*i)),
+            Op::ByteRef(x, ByteIndex::First) => format!("{}.ptr", local(*x)),
+            Op::ByteRef(x, ByteIndex::At(i)) => format!("borrow {}[{}]", local(*x), local(*i)),
+            Op::LoadByte(x) => format!("{}.*", local(*x)),
+            Op::StoreByte(x, v) => format!("{}.* = {}", local(*x), local(*v)),
+            Op::Array(ArrayInit::Fill(byte), size) => format!("[{byte}u8; {size}]"),
+            Op::Array(ArrayInit::Copy(x), _) => format!("copy array {}", local(*x)),
+            Op::Store(x, i, v) => format!("{}[{}] = {}", local(*x), local(*i), local(*v)),
+            Op::Slice(x, a, b) => format!("slice {}[{}..{}]", local(*x), local(*a), local(*b)),
+            Op::SlicePair(parts) => format!("({})", locals(parts)),
+            Op::Part(x, i) => format!("{}.{i}", local(*x)),
+            Op::Binary(op, x, y) => format!("{} {} {}", local(*x), op.symbol(), local(*y)),
+            Op::Not(x) => format!("!{}", local(*x)),
+            Op::CheckedAdd(x, y) => format!("checkedAdd({}, {})", local(*x), local(*y)),
+            Op::WrappingAdd(x, y) => format!("wrappingAdd({}, {})", local(*x), local(*y)),
+            Op::GetByte(x, i) => format!("getByte({}, {})", local(*x), local(*i)),
+            Op::EmptyBuffer => "Buffer.empty()".into(),
+            Op::BufferView(x) => format!("{}.bytes()", local(*x)),
+            Op::Clear(x) => format!("{}.clear()", local(*x)),
+            Op::Append {
+                buffer,
+                bytes,
+                allocator: Some(a),
+            } => format!(
+                "appendGrowing({}, {}, {})",
+                local(*buffer),
+                local(*bytes),
+                local(*a)
+            ),
+            Op::Append {
+                buffer,
+                bytes,
+                allocator: None,
+            } => format!(
+                "appendWithinCapacity({}, {})",
+                local(*buffer),
+                local(*bytes)
+            ),
+            Op::Free { buffer, allocator } => format!(
+                "Buffer.free(move {}, {})",
+                local(*buffer),
+                local(*allocator)
+            ),
+            Op::Read(x) => format!("Stdin.read({})", local(*x)),
+            Op::Write(x) => format!("Stdout.line({})", local(*x)),
+            Op::Ok(x) => format!("Ok({})", local(*x)),
+            Op::Failure(crate::stream::Failure::Variant(e, n)) => {
+                crate::patterns::Case::Variant(*e, *n).name(&self.aliases)
+            }
+            Op::Failure(reason) => format!("Err({reason:?})"),
+            Op::Abort => "abort()".into(),
+            Op::CheckDecrease(_)
+            | Op::CheckPredicate(..)
+            | Op::SnapshotLimit(_)
+            | Op::AssumeLimit(..)
+            | Op::CheckLimit(..)
+            | Op::CheckRead(..)
+            | Op::CheckEscape(..)
+            | Op::CheckCallbackExit(_)
+            | Op::ReserveRelease(_)
+            | Op::CheckLive(_)
+            | Op::ForgetCounter => unreachable!("proof instructions erased"),
+        }
+    }
+
+    pub fn dump(&self, source: &str) -> String {
+        let starts: Vec<_> = std::iter::once(0)
+            .chain(source.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        let location = |span: &Span| {
+            let line = starts.partition_point(|&start| start <= span.start);
+            let col = source[starts[line - 1]..span.start].chars().count() + 1;
+            format!("@{line}:{col}")
+        };
+        let mut out = String::new();
+        for (index, (sig, body)) in self.signatures.iter().zip(&self.bodies).enumerate() {
+            let args = sig
+                .captures
+                .iter()
+                .chain(&sig.params)
+                .enumerate()
+                .map(|(i, (name, t))| {
+                    let kind = if i < sig.captures.len() {
+                        "capture "
+                    } else {
+                        ""
+                    };
+                    format!("{kind}v{i} {name}: {}", t.name(&self.aliases))
+                })
+                .collect::<Vec<_>>();
+            writeln!(
+                out,
+                "fn {}#{index}({}) -> {}  {}",
+                sig.name,
+                args.join(", "),
+                sig.result.name(&self.aliases),
+                location(&sig.span)
+            )
+            .unwrap();
+            let services = sig
+                .needs
+                .iter()
+                .filter_map(|effect| match effect {
+                    crate::effects::Effect::User(id) => Some(self.interfaces[*id].name.as_str()),
+                    _ => None,
+                })
+                .chain(sig.callbacks.iter().map(|callback| callback.name.as_str()));
+            for (i, service) in services.enumerate() {
+                writeln!(out, "  p{i} = {service}").unwrap();
+            }
+            for (i, h) in body.installations.iter().enumerate() {
+                let methods = h
+                    .methods
+                    .iter()
+                    .map(|m| self.call_name(m))
+                    .collect::<Vec<_>>();
+                writeln!(
+                    out,
+                    "  h{i} = {}({}) with {}  {}",
+                    self.interfaces[h.service].name,
+                    locals(&h.captures),
+                    methods.join(", "),
+                    location(&h.span)
+                )
+                .unwrap();
+            }
+            for (view, owner) in body.borrowed_buffers.iter() {
+                writeln!(
+                    out,
+                    "  {} borrows payload of {}",
+                    local(view),
+                    local(*owner)
+                )
+                .unwrap();
+            }
+            for (id, b) in body.blocks.iter() {
+                writeln!(out, "{}:", block(id)).unwrap();
+                for inst in &b.instructions {
+                    writeln!(
+                        out,
+                        "  {}: {} = {}  {}",
+                        local(inst.dest),
+                        body.locals[inst.dest].0.name(&self.aliases),
+                        self.operation(&inst.op),
+                        location(&inst.span)
+                    )
+                    .unwrap();
+                }
+                writeln!(out, "  {}  {}", exit(&b.exit), location(&b.span)).unwrap();
+            }
+            out.push('\n');
+        }
+        out
+    }
+}

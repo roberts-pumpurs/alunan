@@ -37,18 +37,6 @@ impl Conditions<usize> {
     }
 }
 
-pub fn symbol(op: Binary) -> &'static str {
-    match op {
-        Binary::Eq => "==",
-        Binary::Ne => "!=",
-        Binary::Lt => "<",
-        Binary::Le => "<=",
-        Binary::Gt => ">",
-        Binary::Ge => ">=",
-        Binary::Add | Binary::Sub => unreachable!(),
-    }
-}
-
 pub fn reverse(op: Binary) -> Binary {
     match op {
         Binary::Eq | Binary::Ne => op,

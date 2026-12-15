@@ -37,7 +37,7 @@ impl Case {
         }
     }
 
-    fn name(self, aliases: &Aliases) -> String {
+    pub fn name(self, aliases: &Aliases) -> String {
         match self {
             Self::Ok(Some(b)) => format!("Ok({b})"),
             Self::Ok(None) => "Ok(_)".into(),

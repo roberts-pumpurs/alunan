@@ -490,3 +490,31 @@ fn slice_results_diagnose_an_unused_overlapping_return_before_execution() {
         assert!(message.contains(note), "{message}");
     }
 }
+
+#[test]
+fn graph_cleanup_names_forwarding_handlers_and_rejects_unchecked_graphs() {
+    let invoke = |command: &str, path: &str| {
+        Command::new(env!("CARGO_BIN_EXE_alunan"))
+            .args([command, path])
+            .output()
+            .unwrap()
+    };
+    let out = invoke("dump-ir", "tests/programs/native-handler.alu");
+    assert!(out.status.success());
+    let dump = String::from_utf8(out.stdout).unwrap();
+    for site in [
+        "p0 = Record",
+        "request Record.emit via p0",
+        "call twice#",
+        "with Sink.emit#",
+        "with Forward.emit#",
+        "capture v0 count: usize",
+    ] {
+        assert!(dump.contains(site), "{dump}");
+    }
+    let path = "tests/programs/refill-index.alu";
+    let bad = invoke("dump-ir", path);
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(bad.stdout.is_empty());
+    assert_eq!(bad, invoke("check", path));
+}

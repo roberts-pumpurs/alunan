@@ -305,3 +305,66 @@ fn slice_results_recheck_the_caller_when_a_length_promise_is_removed() {
             .contains("left[1]")
     );
 }
+
+#[test]
+fn graph_cleanup_tracks_both_report_failures_to_the_current_defer_site() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    for shift in ["", "// prefix\n// café\n"] {
+        let source = format!("{shift}{PILOT}");
+        fs::write(&file, &source).unwrap();
+        let log = trace(home, &file);
+        if !shift.is_empty() {
+            assert!(log.contains("reuse arithmetic(search)"));
+        }
+        let cached = invoke(home, &file, "dump-ir", &[]);
+        assert!(cached.status.success());
+        assert_eq!(cached, invoke(&home.join("clean"), &file, "dump-ir", &[]));
+        let dump = String::from_utf8(cached.stdout).unwrap();
+        let search = dump
+            .split("fn search#")
+            .nth(1)
+            .unwrap()
+            .split("\n\n")
+            .next()
+            .unwrap();
+        let release = source
+            .lines()
+            .position(|line| line.contains("defer Buffer.free"))
+            .unwrap()
+            + 1;
+        let mut lines = search.lines();
+        let mut failures = 0;
+        while let Some(call) = lines.next() {
+            if !call.contains("call report#") {
+                continue;
+            }
+            let result = call.trim().split_once(':').unwrap().0;
+            let edge = lines.next().unwrap();
+            assert!(edge.contains(&format!("try {result} -> ok ")), "{edge}");
+            let destination = edge
+                .split_once(", err ")
+                .unwrap()
+                .1
+                .split_whitespace()
+                .next()
+                .unwrap();
+            let block = search.split_once(&format!("\n{destination}:\n")).unwrap().1;
+            let mut steps = block.lines();
+            let free = steps.next().unwrap();
+            assert!(
+                free.contains("Buffer.free(move ") && free.contains(&format!("@{release}:")),
+                "{free}"
+            );
+            let exit = steps.next().unwrap();
+            assert!(exit.contains(&format!("return {result} ")), "{exit}");
+            assert_eq!(
+                exit.split_once('@').unwrap().1,
+                edge.split_once('@').unwrap().1
+            );
+            failures += 1;
+        }
+        assert_eq!(failures, 2);
+    }
+}

@@ -65,19 +65,6 @@ fn tag(member: Errors) -> String {
     .into()
 }
 
-fn operator(op: Binary) -> &'static str {
-    match op {
-        Binary::Add => "+",
-        Binary::Sub => "-",
-        Binary::Lt => "<",
-        Binary::Le => "<=",
-        Binary::Gt => ">",
-        Binary::Ge => ">=",
-        Binary::Eq => "==",
-        Binary::Ne => "!=",
-    }
-}
-
 // Only error edges can cross different Result layouts.
 fn forward(source: String, from: Ty, to: Ty) -> String {
     if from.buffer_result() != to.buffer_result() || from.nested_result() != to.nested_result() {
@@ -177,7 +164,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             local(*bytes),
             allocator.map(local).unwrap_or_else(|| "NULL".into())
         ),
-        Op::Binary(op, x, y) => format!("{} {} {}", local(*x), operator(*op), local(*y)),
+        Op::Binary(op, x, y) => format!("{} {} {}", local(*x), op.symbol(), local(*y)),
         Op::Not(x) => format!("!{}", local(*x)),
         Op::Call(Target::Function(call), args, _) => {
             let mut values = args.iter().copied().map(local).collect::<Vec<_>>();

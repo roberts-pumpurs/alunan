@@ -204,6 +204,21 @@ pub enum Binary {
     Ne,
 }
 
+impl Binary {
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Binary::Add => "+",
+            Binary::Sub => "-",
+            Binary::Lt => "<",
+            Binary::Le => "<=",
+            Binary::Gt => ">",
+            Binary::Ge => ">=",
+            Binary::Eq => "==",
+            Binary::Ne => "!=",
+        }
+    }
+}
+
 pub type LocalId = Idx<Local>;
 pub struct Local(pub Ty);
 pub type BlockId = Idx<Block>;

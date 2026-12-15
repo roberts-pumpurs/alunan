@@ -2,7 +2,7 @@
 //! and constants enter the proof graph. Source names stay in diagnostics.
 use super::Aliases;
 use crate::{
-    adr_0042_reusable_indices::{Conditions, Limit, reverse, symbol},
+    adr_0042_reusable_indices::{Conditions, Limit, reverse},
     data::{Binary, Span, Ty},
     diagnostic::{Error, Result},
     syntax::{Bound, LimitExpr, TypeName},
@@ -185,7 +185,7 @@ impl Aliases {
                 let mut constraints = Vec::new();
                 for (op, arg) in clauses(tests, binder, base(ty), &ty.span)? {
                     let (limit, label) = argument(arg, &ty.span, &lookup)?;
-                    terms.push(format!("{subject} {} {label}", symbol(op)));
+                    terms.push(format!("{subject} {} {label}", op.symbol()));
                     constraints.push((op, limit));
                 }
                 Conditions { terms: constraints }
@@ -222,7 +222,7 @@ impl Aliases {
                         Limit::Literal(n) => n.to_string(),
                         Limit::Slot(i) => labels[i].clone(),
                     };
-                    terms.push(format!("{value} {} {label}", symbol(op)));
+                    terms.push(format!("{value} {} {label}", op.symbol()));
                 }
                 let suffix = if labels.is_empty() {
                     String::new()

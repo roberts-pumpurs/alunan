@@ -1,3 +1,4 @@
+mod dump;
 mod interpret;
 mod lower;
 mod resolve;
@@ -9,6 +10,7 @@ use crate::{
 };
 
 pub struct Program {
+    aliases: crate::aliases::Aliases,
     pub signatures: Vec<Signature>,
     pub bodies: Vec<Body>,
     pub command: Option<usize>,
@@ -142,6 +144,7 @@ pub fn compile_saved(
         command,
         services,
         interfaces: defs.services,
+        aliases: defs.aliases,
     })
 }
 
