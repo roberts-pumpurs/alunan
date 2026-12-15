@@ -80,6 +80,7 @@ checks for parsing and cleanup.
 | [0054. Borrow conditions](adr/0054-borrow-conditions.md) | Accepted | Use established scalar comparisons to rule out conflicts. Reject a write if the checker cannot exclude a live borrow. |
 | [0055. Disjoint byte borrows](adr/0055-disjoint-borrows.md) | Accepted | Allow simultaneous borrows of separate bytes or ranges. Prove separation whenever either view is mutable. |
 | [0056. Mutable slice results](adr/0056-slice-results.md) | Accepted | Use ordinary mutable results for separation. Add length refinements when callers need them. Postpone exact ranges in `from`. |
+| [0057. Contract diagnostics](adr/0057-contract-diagnostics.md) | Accepted | Check each body against its declaration. Show a proved stronger result when a caller needs it. Never suggest weakening a contract to fix a body. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -126,6 +127,10 @@ Can a private helper save its callers a bounds check without repeating
 its implementation in the signature? The [refinement inference
 experiment](research/refinement-inference.md) changes `splitAt` and
 checks which reads each policy can prove safe.
+
+Can a contract get weaker while every caller still passes? The
+[contract comparison experiment](research/contract-diff.md) checks
+slice lengths and compares effects across two revisions of grep.
 
 Can grep match a line that contains invalid UTF-8? The
 [strings and bytes research](research/strings-and-bytes.md) traces a

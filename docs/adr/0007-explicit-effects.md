@@ -22,8 +22,9 @@ fn report(line: Bytes, pattern: Bytes) -> Result<Unit, WriteError> needs Output
 
 The compiler computes the effects required by the body and checks them
 against the declaration. If `matches` calls `report` without handling
-`Output`, reject the call and identify the missing effect. The compiler
-can suggest a declaration. Only a source edit can change the contract.
+`Output`, reject the call and identify the missing effect. Follow
+[ADR 0057](0057-contract-diagnostics.md) when explaining the error.
+Only a source edit can change the contract.
 
 A function can still [handle a service locally](0001-typed-effects.md).
 For example, a test with no `needs` clause can run `report` with the

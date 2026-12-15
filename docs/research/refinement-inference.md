@@ -123,7 +123,7 @@ caller passed. The second emitted `boolean` and the caller failed
 with TS18048. Both helpers compute the same Boolean. Only the first gives the
 caller the information it needs for the method call.
 
-## What to try in Alunan
+## What Alunan checks
 
 Keep automatic inference inside every function. When a caller lacks
 a fact, try to prove a small result contract before suggesting it.
@@ -137,11 +137,9 @@ help: check left.len() > 0 here
 help: splitAt also satisfies { left: &mut [u8] | left.len() == mid }
 ```
 
-I would keep private callers on declared contracts for the first
-compiler. As an experiment, let nonrecursive private helpers expose
-proved result lengths within one file. Keep input requirements,
-effects, lifetimes and public guarantees explicit. Never infer a
-stricter input requirement to make an invalid implementation pass.
+[ADR 0057](../adr/0057-contract-diagnostics.md) keeps private callers
+on declared contracts. The alternative tested above would expose proved
+result lengths from nonrecursive private helpers within one file.
 
 Under [incremental compilation](../adr/0037-incremental-compilation.md),
 a caller using an inferred fact would depend on the helper's proved
