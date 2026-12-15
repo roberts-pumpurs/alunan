@@ -1,5 +1,6 @@
 use crate::{
     adr_0053_conditional_borrows::{Conditions, choice},
+    adr_0054_borrow_conditions::Proofs,
     data::*,
     diagnostic::{Error, Result},
 };
@@ -38,7 +39,7 @@ impl Flow {
         }
         self.loans.retain(|_, loan| {
             if let Some((_, when)) = &mut loan.conflict
-                && !when.assume(guard)
+                && when.get(guard.0) == Some(!guard.1)
             {
                 loan.conflict = None;
             }
@@ -74,7 +75,13 @@ fn merge_loan(loans: &mut Loans, key: (LocalId, LocalId), incoming: &Loan) -> bo
     changed
 }
 
-fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) -> Result<()> {
+fn transfer(
+    flow: &mut Flow,
+    inst: &Instruction,
+    body: &Body,
+    from: &[usize],
+    proofs: &mut Proofs,
+) -> Result<()> {
     if body.locals[inst.dest].0 == Ty::Bool {
         flow.forget(inst.dest);
     }
@@ -146,13 +153,15 @@ fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) ->
             loan.conflict = Some((inst.span.clone(), loan.when.clone()));
         }
         if reads {
-            if let Some((conflict, _)) = &loan.conflict {
-                return Err(Error::new(
+            if let Some((conflict, conditions)) = &loan.conflict {
+                let error = Error::new(
                     conflict.clone(),
                     "exclusive access would invalidate borrowed bytes",
                 )
                 .related(loan.origin.clone(), "borrow starts here")
-                .related(inst.span.clone(), "this use still needs the bytes"));
+                .related(inst.span.clone(), "this use still needs the bytes");
+                proofs.exclude(body, conditions, error)?;
+                loan.conflict = None;
             }
             let inherited = match &inst.op {
                 Op::Call(_, args, _) => from.iter().any(|&i| args[i] == view),
@@ -170,10 +179,11 @@ fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) ->
 
 pub fn check(
     body: &Body,
-    sig: &Signature,
+    proofs: &mut Proofs,
     functions: &[Signature],
     defs: &crate::effects::Definitions,
 ) -> Result<()> {
+    let sig = proofs.signature;
     let params = body
         .locals
         .iter()
@@ -207,7 +217,7 @@ pub fn check(
                 }
                 _ => &[],
             };
-            transfer(&mut flow, inst, body, from)?;
+            transfer(&mut flow, inst, body, from, proofs)?;
         }
         if let Exit::Return(Some(value)) = block.exit
             && let Some((_, loan)) = flow.loans.iter().find(|((view, owner), loan)| {

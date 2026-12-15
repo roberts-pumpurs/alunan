@@ -88,8 +88,18 @@ pub fn compile_saved(
         crate::refinements::check(sig, body, &signatures)?;
         crate::moves::check(body)?;
         crate::cleanup::check(body, sig, &signatures)?;
-        crate::adr_0060_loan_analysis::check(body, sig, &signatures, &defs)?;
-        crate::constraints::check(body, trace.then_some(sig.name.as_str()), cache)?;
+        let mut proofs = crate::adr_0054_borrow_conditions::Proofs {
+            signature: sig,
+            remaining: crate::constraints::BUDGET,
+            trace,
+        };
+        crate::adr_0060_loan_analysis::check(body, &mut proofs, &signatures, &defs)?;
+        crate::constraints::check(
+            body,
+            trace.then_some(sig.name.as_str()),
+            cache,
+            proofs.remaining,
+        )?;
         for block in body.blocks.values_mut() {
             block.instructions.retain(|i| {
                 !matches!(

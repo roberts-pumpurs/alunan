@@ -184,7 +184,12 @@ done
   view](../tests/programs/borrow-result-stale.alu) in all three commands.
   Run `cargo test --locked match_ownership` for both engines, failed
   growth, a borrowed wildcard, scalar reads and invalid transfers.
-- [ ] Use scalar comparisons to exclude impossible loan conflicts.
+- [x] Prove complementary and transitive comparisons on immutable inputs.
+  [Measure query counts and edit times](research/refinement-borrows.md#compiler-measurements).
+  Check all 36 comparison pairs, equality, early exits and a zero budget
+  with `cargo test --locked adr_0054_borrow_conditions`. Run
+  `cargo test --locked guarded_view` for both engines and emitted branches.
+- [ ] Track possible suspension through helpers, handlers and callbacks.
 
 ### Verification rules
 
@@ -247,7 +252,7 @@ nothing. Update the row when a test lands.
 | [0042](adr/0042-reusable-indices.md) | Planned. No reusable refined index result. | 0034, 0041 | `adr_0042_reusable_indices` | Check the requested index once across ordered lengths. Reject substituted zero, unrelated lengths and reuse after a shorter refill. Emit a single integer. | Future `cargo test --locked reusable_indices` |
 | [0043](adr/0043-refinement-aliases.md) | Partial. Aliases accept types. Value parameters remain open. | 0034, 0041 | [`adr_0043_refinement_aliases`](../src/adr_0043_refinement_aliases.rs) | Resolve binders before substitution. Distinguish an 8192-byte count from index 8191. Preserve old limits across assignment. Compare inline and alias C and invalidate edited contracts. | Future `cargo test --locked refinement_aliases` |
 | [0046](adr/0046-never.md) | Planned. The resolver rejects `Never`. | 0045 | `adr_0046_never` | Accept a nonreturning event loop. Reject fallthrough, reachable returns and a stalled inner scan. Require `Stall` on a wrapper that can also return. | Future `cargo test --locked adr_0046_never` |
-| [0054](adr/0054-borrow-conditions.md) | Planned. Numeric guards cannot rule out loan conflicts. | 0053, 0061 | `adr_0054_borrow_conditions` | Accept complementary and transitive guards. Reject equality overlap, a missing comparison, reassignment and exhausted proofs. Emit no extra native guard. | Future `cargo test --locked adr_0054_borrow_conditions` |
+| [0054](adr/0054-borrow-conditions.md) | Partial. Numeric guards cover stable inputs. Later local definitions and loop-carried relationships remain conservative. | 0053, 0061 | [`adr_0054_borrow_conditions`](../src/adr_0054_borrow_conditions.rs) | Accept complementary and transitive guards. Reject equality overlap, a missing comparison, reassignment and exhausted proofs. Emit no extra native guard. | `cargo test --locked adr_0054_borrow_conditions`, `cargo test --locked guarded_view` |
 | [0057](adr/0057-contract-diagnostics.md) | Partial. Diagnostics show multiple related spans. Semantic checks stop at the first error. | 0034, 0059 | [`adr_0057_contract_diagnostics`](../src/adr_0057_contract_diagnostics.rs) | Mark the return and declaration for a broken promise. Mark every failing caller for a weakened promise, including unused helpers. Distinguish unknown facts from proven violations. | `cargo test --locked both_commands_show_the_conflict` and future `cargo test --locked adr_0057_contract_diagnostics` |
 | [0019](adr/0019-cleanup-ownership.md) | Planned. No fallible consuming cleanup. | 0014, 0018 | `adr_0019_cleanup_ownership` | Simulate descriptor reuse after close fails. Never retry a consumed file. Allow only operations on the returned owner and reject dropping a pending close. | Future `cargo test --locked failed_close` |
 | [0022](adr/0022-receiver-fields.md) | Planned. No receiver field permissions. | 0012, 0021 | `adr_0022_receiver_fields` | Permit `hits` on a remainder with count. Reject missing fields, undeclared helper access and conflicts on the listed fields. | Future `cargo test --locked receiver_fields` |

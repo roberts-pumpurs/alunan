@@ -153,3 +153,21 @@ fn match_ownership_reports_the_origin_exclusive_borrow_and_stale_use() {
         assert!(message.contains(text), "{message}");
     }
 }
+
+#[test]
+fn overlapping_guards_show_the_numeric_witness_and_last_use() {
+    let message = rejection(
+        "numeric-guards",
+        include_str!("programs/overlapping-guards.alu"),
+    );
+    for text in [
+        "guards overlap",
+        "index = ",
+        "mid = ",
+        "lower = ",
+        "guard is true",
+        "Stdout.line(part)",
+    ] {
+        assert!(message.contains(text), "{message}");
+    }
+}

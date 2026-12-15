@@ -7,6 +7,10 @@ use std::collections::BTreeMap;
 pub struct Conditions(BTreeMap<LocalId, bool>);
 
 impl Conditions {
+    pub fn get(&self, id: LocalId) -> Option<bool> {
+        self.0.get(&id).copied()
+    }
+
     pub fn forget(&mut self, local: LocalId) {
         self.0.remove(&local);
     }

@@ -551,3 +551,33 @@ fn match_ownership_preserves_the_original_on_failed_growth() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn guarded_view_keeps_only_the_three_source_branches() {
+    let source = "tests/programs/guarded-view.alu";
+    let exe = executable("guarded-view");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let c = std::str::from_utf8(&dump.stdout)
+        .unwrap()
+        .split_once("// choose at line")
+        .unwrap()
+        .1;
+    assert_eq!(c.matches("if (").count(), 3);
+    sanitize(&dump.stdout, &exe);
+    for (args, expected) in [(0, b"L\n"), (1, b"R\n"), (2, b"R\n")] {
+        let args = vec!["x"; args];
+        let run = Command::new(ALUNAN)
+            .args(["run", source])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(run.stdout, expected);
+        assert_eq!(Command::new(&exe).args(args).output().unwrap(), run);
+    }
+    fs::remove_file(exe).unwrap();
+}

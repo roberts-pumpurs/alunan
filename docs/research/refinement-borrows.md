@@ -108,3 +108,44 @@ loops carrying views across iterations, reborrowing through calls or
 overlapping slices of one allocation. The [disjoint borrow
 experiment](disjoint-borrows.md) tests the last case separately.
 Measure extra queries and edit times in the pilot and a second program.
+
+## Compiler measurements
+
+The [loan checker](../../src/adr_0060_loan_analysis.rs) records the guards
+that hold at a possible invalidation. It asks [Z3](../../src/adr_0054_borrow_conditions.rs)
+about those comparisons only when a read still needs the bytes. A later
+comparison cannot establish a numeric fact for an earlier write.
+Queries share the function's five seconds with arithmetic checks.
+
+Run these commands from the repository root.
+
+```sh
+cargo build --locked --release
+python3 docs/research/pilot/guards.py
+target/release/alunan check tests/programs/guarded-view.alu --trace
+target/release/alunan check tests/programs/overlapping-guards.alu
+cargo test --locked adr_0054_borrow_conditions
+cargo test --locked guarded_view
+```
+
+[The script](pilot/guards.py) launches a compiler process per check.
+Each of seven sequences starts with a new cache directory on the M4 Pro.
+The table reports median wall time including startup. The edit changes
+grep to prefix matching or replaces the transitive comparison with
+`mid <= index`. Counts cover numeric borrow queries only.
+
+| Program | Empty cache, ms | Unchanged, ms | Edited, ms | Queries per invocation |
+| --- | ---: | ---: | ---: | ---: |
+| [grep](../../examples/grep.alu) | 410.74 | 6.05 | 71.95 | 0 |
+| [Derived view](../../tests/programs/guarded-view.alu) | 45.72 | 9.02 | 41.76 | 1 |
+
+Keep the graph check first. Grep resolves its loans without a solver
+query. A repeated check of the smaller program still makes one query
+because the cache stores only arithmetic proofs. The native test counts
+three conditional branches in the emitted C, one for each source test.
+
+The compiler relates parameters, literals and single assignments in
+the entry block. Treat later snapshots and loop-carried values as
+independent until the checker can prove that they agree. A diagnostic
+can show inputs that satisfy the displayed comparisons. Other conditions
+may still prevent execution from reaching that code.

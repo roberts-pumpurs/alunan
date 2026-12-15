@@ -99,6 +99,7 @@ pub fn check(
     body: &Body,
     trace: Option<&str>,
     cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
+    remaining: Duration,
 ) -> Result<()> {
     if !body
         .blocks
@@ -117,7 +118,7 @@ pub fn check(
     if let Some(name) = trace {
         eprintln!("rerun arithmetic({name}) no matching proof");
     }
-    check_with_budget(body, trace, BUDGET)?;
+    check_with_budget(body, trace, remaining)?;
     if let Some(proof) = proof
         && let Err(error) = proof.publish()
         && let Some(name) = trace
