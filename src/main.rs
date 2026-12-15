@@ -112,6 +112,8 @@ mod adr_0059_compiler_data;
 #[doc = include_str!("../docs/adr/0060-loan-analysis.md")]
 mod adr_0060_loan_analysis {}
 mod adr_0061_constraint_checking;
+#[doc = include_str!("../docs/adr/0062-parser-architecture.md")]
+mod adr_0062_parser_architecture {}
 
 use adr_0001_typed_effects as effects;
 use adr_0007_explicit_effects as explicit;

@@ -1,0 +1,11 @@
+[package]
+name = "alunan-parser-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+lalrpop = "=0.23.2"
+
+[dev-dependencies]
+lalrpop-util = { version = "=0.23.2", features = ["lexer"] }

@@ -124,3 +124,4 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0059. Compiler data](adr/0059-compiler-data.md) | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Typed arenas for locals and blocks, instructions and source spans. No query cache yet. |
 | [0060. Loan analysis](adr/0060-loan-analysis.md) | `adr_0060_loan_analysis` | Planned |
 | [0061. Constraint checking](adr/0061-constraint-checking.md) | [`adr_0061_constraint_checking`](../src/adr_0061_constraint_checking.rs) | Z3 proves arithmetic on the graph. Unproved obligations fail. Loans remain open. |
+| [0062. Parser architecture](adr/0062-parser-architecture.md) | `adr_0062_parser_architecture` | Proposed. [Research tests](research/parser/tests/pilot.rs) only. The compiler uses the [handwritten parser](../src/adr_0036_compiler_architecture/parse.rs). |

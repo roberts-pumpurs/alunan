@@ -89,6 +89,7 @@ checks for parsing and cleanup.
 | [0059. Compiler data](adr/0059-compiler-data.md) | Accepted | Use `la-arena`, Rust enums, separate analysis tables and `codespan-reporting`. Keep Salsa queries per function. Evaluate Polonius and the Z3 bindings before adoption. |
 | [0060. Loan analysis](adr/0060-loan-analysis.md) | Accepted | Track loans on the shared graph. Check owner consumption separately. Use Polonius as a reference and measure both implementations before choosing one. |
 | [0061. Constraint checking](adr/0061-constraint-checking.md) | Accepted | Check the graph and immutable Boolean choices first. Use Z3 for unresolved arithmetic. Revisit solver performance when real programs show a bottleneck. |
+| [0062. Parser architecture](adr/0062-parser-architecture.md) | Proposed | Generate a parser from one grammar, preserve source ranges and reject files with recovered errors. |
 
 Treat examples in the ADRs as design sketches. The checklist identifies
 the subset the compiler accepts.
@@ -184,6 +185,10 @@ Where does a failed write go? The
 [compiler architecture research](research/compiler-architecture.md)
 traces Mojo's lifetime checks and compares two error paths in Rust MIR.
 It also examines how to pass handlers and which edits invalidate a check.
+
+Where does one statement end? The [parser experiment](research/parser-architecture.md)
+compares the current compiler with a generated Rust parser on the grep
+draft, two damaged statements and conflicting grammar rules.
 
 Which Rust crates can store blocks and explain an error in the original
 source? The [compiler data experiment](research/compiler-data.md) tests
