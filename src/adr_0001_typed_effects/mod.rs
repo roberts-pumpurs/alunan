@@ -1,4 +1,4 @@
-use crate::data::{Signature, Span};
+use crate::data::{LocalId, Signature, Span, Ty};
 use std::io::{self, Write};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +14,7 @@ pub struct Service {
 }
 
 pub struct Handler {
+    pub captures: Vec<(String, Ty)>,
     pub name: String,
     pub effect: Effect,
     // Function indices in the order of the effect's operations.
@@ -62,6 +63,7 @@ pub struct Call {
 }
 
 pub struct Installation {
+    pub captures: Vec<LocalId>,
     pub methods: Vec<Call>,
     pub span: Span,
 }

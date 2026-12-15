@@ -2,7 +2,9 @@ use crate::data::{Binary, Op};
 
 pub fn requirement(op: &Op) -> Option<&'static str> {
     match op {
-        Op::Index(..) => Some("cannot prove the byte index is below the slice length"),
+        Op::Index(..) | Op::Store(..) => {
+            Some("cannot prove the byte index is below the slice length")
+        }
         Op::Binary(Binary::Add, ..) => Some("cannot prove the sum fits usize"),
         Op::Binary(Binary::Sub, ..) => Some("cannot prove the subtraction stays nonnegative"),
         _ => None,

@@ -5,8 +5,9 @@ use crate::{
 };
 use std::collections::HashMap;
 
-// Only += can change an existing local. A positive unconditional step on a
-// bounded outer local guarantees progress once arithmetic has been checked.
+// Only += can change an existing counter, including through a handler.
+// A positive unconditional step on a bounded outer local guarantees
+// progress once arithmetic has been checked.
 pub fn progress(body: &[Stmt], outer: &HashMap<String, (LocalId, bool)>, span: Span) -> Result<()> {
     for s in body {
         if let Statement::Increment(name, value) = &s.kind

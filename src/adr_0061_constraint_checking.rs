@@ -35,8 +35,10 @@ fn flag(b: Bool) -> Int {
     b.ite(&Int::from_i64(1), &Int::from_i64(0))
 }
 
-fn value(op: &Op, state: &State, vars: &mut Vec<Int>) -> Int {
-    match op {
+fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
+    match &inst.op {
+        Op::Array(..) => state[inst.dest].clone(),
+        Op::Store(..) => Int::from_i64(0),
         Op::Constant(n) => Int::from_u64(*n as u64),
         Op::Copy(x) | Op::Len(x) | Op::Ok(x) => state[*x].clone(),
         Op::Not(x) => flag(state[*x].eq(0)),
@@ -54,7 +56,7 @@ fn value(op: &Op, state: &State, vars: &mut Vec<Int>) -> Int {
             }
         }
         // Independent unknowns overapproximate bytes and call results.
-        Op::Index(..) | Op::Call(..) | Op::BrokenPipe | Op::Write(_) => {
+        Op::Index(..) | Op::Call(..) | Op::WriteError(_) | Op::ForgetCounter | Op::Write(_) => {
             let var = Int::fresh_const("unknown");
             vars.push(var.clone());
             var
@@ -106,16 +108,26 @@ pub fn check(body: &Body) -> Result<()> {
         &at(&blocks[body.entry], &initial, &max),
     );
 
+    // Keep each fixed array's length symbolic too. With a concrete capacity,
+    // Spacer can unroll a copy loop thousands of times instead of proving
+    // i < input.len() < capacity. The target query uses the actual sizes.
+    let mut target_bounds = vec![max.eq(Int::from_u64(usize::MAX as u64))];
+    for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+        if let Op::Array(_, n) = inst.op {
+            target_bounds.push(initial[inst.dest].eq(Int::from_u64(n as u64)));
+        }
+    }
+    let target_bounds = Bool::and(&target_bounds);
     let mut checks = Vec::new();
     for (id, block) in body.blocks.iter() {
         let mut state = initial.clone();
         let mut vars = locals.clone();
         let mut path = at(&blocks[id], &state, &max);
         for inst in &block.instructions {
-            let result = value(&inst.op, &state, &mut vars);
+            let result = value(inst, &state, &mut vars);
             if let Some(message) = requirement(&inst.op) {
                 let safe = match &inst.op {
-                    Op::Index(bytes, i) => {
+                    Op::Index(bytes, i) | Op::Store(bytes, i, _) => {
                         Bool::and(&[state[*i].ge(0), state[*i].lt(&state[*bytes])])
                     }
                     _ => fits(&result, &max),
@@ -126,17 +138,12 @@ pub fn check(body: &Body) -> Result<()> {
                 fp.register_relation(&target.decl());
                 let bad = Bool::and(&[&path, &safe.not()]);
                 rule(&fp, &vars, &bad, &violation);
-                rule(
-                    &fp,
-                    &vars,
-                    &Bool::and(&[bad, max.eq(Int::from_u64(usize::MAX as u64))]),
-                    &target,
-                );
+                rule(&fp, &vars, &Bool::and(&[&bad, &target_bounds]), &target);
                 checks.push((violation, target, inst.span.clone(), message));
             }
             if matches!(
                 inst.op,
-                Op::Call(..) | Op::Index(..) | Op::Write(_) | Op::BrokenPipe
+                Op::Call(..) | Op::Index(..) | Op::Write(_) | Op::WriteError(_) | Op::ForgetCounter
             ) {
                 path = Bool::and(&[path, fits(&result, &max)]);
             }

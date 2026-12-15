@@ -22,6 +22,7 @@ pub enum Declaration {
     },
     Handler {
         name: String,
+        captures: Vec<(String, TypeName)>,
         effect: String,
         methods: Vec<Function>,
         span: Span,
@@ -52,13 +53,18 @@ pub struct Expr {
     pub span: Span,
 }
 
+pub struct StateArg {
+    pub name: String,
+    pub span: Span,
+}
+
 pub enum Kind {
     Name(String),
     Constant(usize, Ty),
     Not(Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     And(Box<Expr>, Box<Expr>),
-    Handle(Box<Expr>, String, Span),
+    Handle(Box<Expr>, String, Vec<StateArg>, Span),
     Member(Box<Expr>, String),
     Method(Box<Expr>, String, Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
@@ -71,8 +77,14 @@ pub struct Stmt {
     pub span: Span,
 }
 
+pub enum Initializer {
+    Value(Expr),
+    Array(u8, usize),
+}
+
 pub enum Statement {
-    Let(String, bool, Expr),
+    Let(String, bool, Initializer),
+    Store(Expr, Expr),
     Increment(String, Expr),
     If(Expr, Vec<Stmt>),
     While(Expr, Vec<Stmt>),

@@ -1,10 +1,10 @@
-use crate::syntax::{Expr, Kind, Statement, Stmt};
+use crate::syntax::{Expr, Initializer, Kind, Statement, Stmt};
 use crate::{
     data::*,
     diagnostic::{Error, Result},
     discard,
     effects::{Call, Definitions, Effect, Installation, Provider},
-    explicit, recover,
+    explicit, recover, stateful,
 };
 use la_arena::Arena;
 use std::collections::HashMap;
@@ -46,6 +46,10 @@ pub fn lower(
         },
         current: entry,
     };
+    for (name, ty) in &function.captures {
+        let local = b.local(*ty);
+        b.names.insert(name.clone(), (local, true));
+    }
     for (name, ty) in &function.params {
         let local = b.local(*ty);
         b.names.insert(name.clone(), (local, false));
@@ -94,10 +98,22 @@ impl Builder<'_> {
         id
     }
     fn lookup(&self, name: &str, span: &Span) -> Result<(LocalId, bool)> {
-        self.names
+        let binding = self
+            .names
             .get(name)
             .copied()
-            .ok_or_else(|| Error::new(span.clone(), format!("unknown variable `{name}`")))
+            .ok_or_else(|| Error::new(span.clone(), format!("unknown variable `{name}`")))?;
+        stateful::check_access(&self.body, &self.active, binding.0, name, span)?;
+        Ok(binding)
+    }
+    fn bytes(&mut self, expr: &Expr) -> Result<LocalId> {
+        if let Kind::Name(name) = &expr.kind {
+            let (id, _) = self.lookup(name, &expr.span)?;
+            if self.ty(id) == Ty::ByteArray {
+                return Ok(id);
+            }
+        }
+        self.expect(expr, Ty::Bytes)
     }
     fn expect(&mut self, expr: &Expr, ty: Ty) -> Result<LocalId> {
         let id = self.expr_with_type(expr, Some(ty))?;
@@ -118,21 +134,58 @@ impl Builder<'_> {
                 return Err(Error::new(s.span.clone(), "unreachable after return"));
             }
             match &s.kind {
-                Statement::Let(name, mutable, value) => {
+                Statement::Let(name, mutable, init) => {
                     super::resolve::binding(self.defs, name, &s.span)?;
                     if self.names.contains_key(name) {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
-                    let src = self.expr(value)?;
-                    if *mutable && self.ty(src) != Ty::Usize {
-                        return Err(Error::new(
-                            s.span.clone(),
-                            "only usize counters may be mutable",
-                        ));
-                    }
-                    let dest = self.emit(self.ty(src), Op::Copy(src), &s.span);
+                    let dest = match init {
+                        Initializer::Value(value) => {
+                            let src = self.expr(value)?;
+                            if *mutable && self.ty(src) != Ty::Usize {
+                                return Err(Error::new(
+                                    s.span.clone(),
+                                    "only usize counters and byte arrays may be mutable",
+                                ));
+                            }
+                            self.emit(self.ty(src), Op::Copy(src), &s.span)
+                        }
+                        Initializer::Array(byte, size) => {
+                            if *size > 1024 * 1024 {
+                                return Err(Error::new(
+                                    s.span.clone(),
+                                    "interpreter supports local arrays up to 1 MiB",
+                                ));
+                            }
+                            self.emit(Ty::ByteArray, Op::Array(*byte, *size), &s.span)
+                        }
+                    };
                     self.names.insert(name.clone(), (dest, *mutable));
                     bindings.push(name);
+                }
+                Statement::Store(place, rhs) => {
+                    let Kind::Index(array, index) = &place.kind else {
+                        return Err(Error::new(
+                            place.span.clone(),
+                            "expected an indexed byte array",
+                        ));
+                    };
+                    let Kind::Name(name) = &array.kind else {
+                        return Err(Error::new(
+                            array.span.clone(),
+                            "expected a local byte array",
+                        ));
+                    };
+                    let (id, mutable) = self.lookup(name, &array.span)?;
+                    if !mutable || self.ty(id) != Ty::ByteArray {
+                        return Err(Error::new(
+                            array.span.clone(),
+                            "expected a mutable byte array",
+                        ));
+                    }
+                    let index = self.expect(index, Ty::Usize)?;
+                    let value = self.expect(rhs, Ty::U8)?;
+                    self.emit(Ty::Unit, Op::Store(id, index, value), &place.span);
                 }
                 Statement::Increment(name, expr) => {
                     let (dest, mutable) = self.lookup(name, &s.span)?;
@@ -141,6 +194,9 @@ impl Builder<'_> {
                             s.span.clone(),
                             "cannot increment an immutable binding",
                         ));
+                    }
+                    if self.ty(dest) != Ty::Usize {
+                        return Err(Error::new(s.span.clone(), "expected a usize counter"));
                     }
                     let step = self.expect(expr, Ty::Usize)?;
                     self.assign(dest, Op::Binary(Binary::Add, dest, step), &s.span);
@@ -209,14 +265,30 @@ impl Builder<'_> {
         let span = &expr.span;
         let (ty, op) = match &expr.kind {
             Kind::Constant(value, ty) => (*ty, Op::Constant(*value)),
-            Kind::Name(name) => return Ok(self.lookup(name, span)?.0),
-            Kind::Handle(inner, handler, site) => {
+            Kind::Name(name) => {
+                let (id, mutable) = self.lookup(name, span)?;
+                if self.ty(id) == Ty::ByteArray {
+                    return Err(Error::new(
+                        span.clone(),
+                        "cannot copy a byte array, index it or borrow it as handler state",
+                    ));
+                }
+                // A later argument can install a handler that changes this counter.
+                if !mutable {
+                    return Ok(id);
+                }
+                (self.ty(id), Op::Copy(id))
+            }
+            Kind::Handle(inner, handler, args, site) => {
                 let Some(h) = self.defs.handlers.iter().find(|h| h.name == *handler) else {
                     return Err(Error::new(
                         site.clone(),
                         format!("unknown handler `{handler}`"),
                     ));
                 };
+                let captures = stateful::bind(h, args, site, &self.body, |name, span| {
+                    self.lookup(name, span)
+                })?;
                 // Methods use the enclosing providers, before this installation.
                 let methods = h
                     .methods
@@ -232,12 +304,18 @@ impl Builder<'_> {
                     .collect::<Result<_>>()?;
                 let slot = self.body.installations.len();
                 self.body.installations.push(Installation {
+                    captures: captures.clone(),
                     methods,
                     span: site.clone(),
                 });
                 self.active.push((h.effect, slot));
                 let result = self.expr_with_type(inner, expected);
                 self.active.pop();
+                for id in captures {
+                    if self.ty(id) == Ty::Usize {
+                        self.assign(id, Op::ForgetCounter, site);
+                    }
+                }
                 return result;
             }
             Kind::Method(receiver, name, args) => {
@@ -246,7 +324,7 @@ impl Builder<'_> {
                 {
                     self.request(effect, name, args, span)?
                 } else if name == "len" && args.is_empty() {
-                    (Ty::Usize, Op::Len(self.expect(receiver, Ty::Bytes)?))
+                    (Ty::Usize, Op::Len(self.bytes(receiver)?))
                 } else {
                     return Err(Error::new(span.clone(), format!("unknown method `{name}`")));
                 }
@@ -254,10 +332,7 @@ impl Builder<'_> {
             Kind::Member(..) => return Err(Error::new(span.clone(), "expected an operation call")),
             Kind::Index(bytes, index) => (
                 Ty::U8,
-                Op::Index(
-                    self.expect(bytes, Ty::Bytes)?,
-                    self.expect(index, Ty::Usize)?,
-                ),
+                Op::Index(self.bytes(bytes)?, self.expect(index, Ty::Usize)?),
             ),
             Kind::Not(value) => (Ty::Bool, Op::Not(self.expect(value, Ty::Bool)?)),
             Kind::Binary(op, a, b) => {
@@ -316,16 +391,23 @@ impl Builder<'_> {
                         "Err requires an expected Result type",
                     ));
                 };
-                if !matches!(&arg.kind, Kind::Member(receiver, variant)
-                    if matches!(&receiver.kind, Kind::Name(n) if n == "WriteError")
-                        && variant == "BrokenPipe")
-                {
-                    return Err(Error::new(
-                        arg.span.clone(),
-                        "expected WriteError.BrokenPipe",
-                    ));
-                }
-                (ty, Op::BrokenPipe)
+                let variant = match &arg.kind {
+                    Kind::Member(receiver, variant) if matches!(&receiver.kind, Kind::Name(n) if n == "WriteError") => {
+                        variant.as_str()
+                    }
+                    _ => "",
+                };
+                let kind = match variant {
+                    "BrokenPipe" => std::io::ErrorKind::BrokenPipe,
+                    "Full" => std::io::ErrorKind::StorageFull,
+                    _ => {
+                        return Err(Error::new(
+                            arg.span.clone(),
+                            "expected WriteError.BrokenPipe or WriteError.Full",
+                        ));
+                    }
+                };
+                (ty, Op::WriteError(kind))
             }
             Kind::Call(name, args) => self.call(name, args, span)?,
         };

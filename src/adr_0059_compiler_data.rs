@@ -8,6 +8,7 @@ pub type Span = Range<usize>;
 pub enum Ty {
     Bool,
     Bytes,
+    ByteArray,
     U8,
     Usize,
     Unit,
@@ -20,6 +21,7 @@ impl Ty {
         match self {
             Self::Bool => "Bool",
             Self::Bytes => "Bytes",
+            Self::ByteArray => "[u8]",
             Self::U8 => "u8",
             Self::Usize => "usize",
             Self::Unit => "Unit",
@@ -32,6 +34,7 @@ impl Ty {
 pub struct Signature {
     pub name: String,
     pub span: Span,
+    pub captures: Vec<(String, Ty)>,
     pub params: Vec<(String, Ty)>,
     pub result: Ty,
     pub needs: Vec<Effect>,
@@ -63,10 +66,13 @@ pub enum Op {
     Copy(LocalId),
     Len(LocalId),
     Index(LocalId, LocalId),
+    Array(u8, usize),
+    Store(LocalId, LocalId, LocalId),
+    ForgetCounter,
     Not(LocalId),
     Binary(Binary, LocalId, LocalId),
     Call(Target, Vec<LocalId>),
-    BrokenPipe,
+    WriteError(std::io::ErrorKind),
     Write(LocalId),
     Ok(LocalId),
 }

@@ -11,6 +11,9 @@ and you have uv, prefix the Cargo command with `uv run --no-project --with cmake
 - [x] Define `Output`, `Terminal` and `BrokenPipe` in Alunan. [Test handler
       selection](../src/adr_0001_typed_effects/tests.rs) through helpers, nested
       scopes and multiple operations. Check every method and its requirements.
+- [x] [Capture output in Alunan](../examples/capture.alu) with a borrowed byte
+      array and counter. [Check](../src/adr_0063_stateful_handlers/tests.rs)
+      nested requests, exclusive access, capacity errors and stale index bounds.
 - [x] Generate the parser with LALRPOP. [Test semicolons, tail expressions
       and recovery](../src/adr_0062_parser_architecture/tests.rs). Reject
       the whole file if the lexer or parser recorded an error.
@@ -44,7 +47,7 @@ a match, 1 for no match and 2 for an error.
 ## Next milestones
 
 - [ ] Check a callback with and without an `Output` requirement.
-- [ ] Support handler state and type parameters on effects.
+- [ ] Support type parameters on effects.
 - [ ] Read into a fixed buffer through `Input`. Test a pattern split across reads.
 - [ ] Track borrows, moves and outstanding owners on the graph. Reject a
       buffer clear while a later write still needs its bytes.
@@ -73,7 +76,7 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | Decision | Rust module | Coverage |
 | --- | --- | --- |
 | [0000. First compiler](adr/0000-first-compiler.md) | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Rust host runs the line matcher. Streaming remains in Rust. |
-| [0001. Typed effects](adr/0001-typed-effects.md) | [`adr_0001_typed_effects`](../src/adr_0001_typed_effects/mod.rs) | Source effects, stateless handlers and `handle … with`. Generic callbacks remain open. |
+| [0001. Typed effects](adr/0001-typed-effects.md) | [`adr_0001_typed_effects`](../src/adr_0001_typed_effects/mod.rs) | Source effects, named handlers and `handle … with`. Generic callbacks remain open. |
 | [0002. Definition identity](adr/0002-definition-identity.md) | `adr_0002_definition_identity` | Proposed |
 | [0003. Compile-time evaluation](adr/0003-compile-time-evaluation.md) | `adr_0003_compile_time_evaluation` | Proposed |
 | [0004. Allocation](adr/0004-allocation.md) | [`adr_0004_allocation`](../src/adr_0004_allocation.rs) | [Call checks](../src/adr_0007_explicit_effects.rs) tested with bare `Alloc`. |
@@ -113,7 +116,7 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0038. Cache lifetime](adr/0038-cache-lifetime.md) | `adr_0038_cache_lifetime` | Planned |
 | [0039. Native backend](adr/0039-native-backend.md) | `adr_0039_native_backend` | Planned |
 | [0040. Compiler distribution](adr/0040-compiler-distribution.md) | `adr_0040_compiler_distribution` | Planned |
-| [0041. Indexing and arithmetic](adr/0041-indexing-and-arithmetic.md) | [`adr_0041_indexing_and_arithmetic`](../src/adr_0041_indexing_and_arithmetic.rs) | Checks byte indices and unsigned addition and subtraction. |
+| [0041. Indexing and arithmetic](adr/0041-indexing-and-arithmetic.md) | [`adr_0041_indexing_and_arithmetic`](../src/adr_0041_indexing_and_arithmetic.rs) | Checks indices for reads and writes, unsigned addition and subtraction. |
 | [0042. Reusable indices](adr/0042-reusable-indices.md) | `adr_0042_reusable_indices` | Planned |
 | [0043. Refinement aliases](adr/0043-refinement-aliases.md) | `adr_0043_refinement_aliases` | Planned |
 | [0044. Pure functions in types](adr/0044-pure-functions.md) | `adr_0044_pure_functions` | Planned |
@@ -133,5 +136,6 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0058. Tooling defaults](adr/0058-tooling-defaults.md) | [`adr_0058_tooling_defaults`](../src/adr_0058_tooling_defaults.rs) | Both `check` and `run` require the same checks. No native build command yet. |
 | [0059. Compiler data](adr/0059-compiler-data.md) | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Typed arenas for locals and blocks, instructions and source spans. No query cache yet. |
 | [0060. Loan analysis](adr/0060-loan-analysis.md) | `adr_0060_loan_analysis` | Planned |
-| [0061. Constraint checking](adr/0061-constraint-checking.md) | [`adr_0061_constraint_checking`](../src/adr_0061_constraint_checking.rs) | Z3 proves arithmetic on the graph. Unproved obligations fail. Loans remain open. |
+| [0061. Constraint checking](adr/0061-constraint-checking.md) | [`adr_0061_constraint_checking`](../src/adr_0061_constraint_checking.rs) | Z3 checks arithmetic and fixed array bounds. A borrowed counter loses its old bounds after `handle`. |
 | [0062. Parser architecture](adr/0062-parser-architecture.md) | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | [Grammar](../src/adr_0062_parser_architecture/grammar.lalrpop) for the runnable matcher, byte offsets and error recovery. Streaming syntax remains open. |
+| [0063. Stateful handlers](adr/0063-stateful-handlers.md) | [`adr_0063_stateful_handlers`](../src/adr_0063_stateful_handlers/mod.rs) | Checks exclusive handler borrows of counters and fixed byte arrays. General loan analysis remains open. |

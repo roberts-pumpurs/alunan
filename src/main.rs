@@ -113,6 +113,7 @@ mod adr_0059_compiler_data;
 mod adr_0060_loan_analysis {}
 mod adr_0061_constraint_checking;
 mod adr_0062_parser_architecture;
+mod adr_0063_stateful_handlers;
 
 use adr_0001_typed_effects as effects;
 use adr_0007_explicit_effects as explicit;
@@ -125,6 +126,7 @@ use adr_0057_contract_diagnostics as diagnostic;
 use adr_0059_compiler_data as data;
 use adr_0061_constraint_checking as constraints;
 use adr_0062_parser_architecture as syntax;
+use adr_0063_stateful_handlers as stateful;
 
 fn main() -> std::process::ExitCode {
     match adr_0058_tooling_defaults::command() {

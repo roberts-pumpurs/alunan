@@ -1,0 +1,75 @@
+effect Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError>;
+}
+
+handler Capture(out: &mut [u8], used: &mut usize) implements Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError> {
+        if used > out.len() {
+            return Err(WriteError.Full);
+        }
+        // Reserve one byte for the newline before writing anything.
+        if bytes.len() >= out.len() - used {
+            return Err(WriteError.Full);
+        }
+
+        let mut i = 0;
+        while i < bytes.len() {
+            out[used + i] = bytes[i];
+            i += 1;
+        }
+        used += bytes.len();
+        out[used] = 10u8;
+        used += 1;
+        Ok(())
+    }
+}
+
+fn main(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> {
+    let mut buffer = [0u8; 8192];
+    let mut n = 0;
+    let found = (handle report(line, pattern) with Capture(&mut buffer, &mut n))?;
+    if !found {
+        return Ok(false);
+    }
+
+    // Check the captured line byte for byte, including its final newline.
+    if line.len() >= buffer.len() {
+        return Ok(false);
+    }
+    let mut i = 0;
+    while i < line.len() {
+        if buffer[i] != line[i] {
+            return Ok(false);
+        }
+        i += 1;
+    }
+    Ok(n == line.len() + 1 && buffer[line.len()] == 10u8)
+}
+
+fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Output {
+    if !matches(line, pattern) {
+        return Ok(false);
+    }
+
+    Output.line(line)?;
+    Ok(true)
+}
+
+fn matches(line: Bytes, pattern: Bytes) -> Bool {
+    if pattern.len() > line.len() {
+        return false;
+    }
+
+    let mut start = 0;
+    while start <= line.len() - pattern.len() {
+        let mut i = 0;
+        while i < pattern.len() && line[start + i] == pattern[i] {
+            i += 1;
+        }
+        if i == pattern.len() {
+            return true;
+        }
+        start += 1;
+    }
+    false
+}

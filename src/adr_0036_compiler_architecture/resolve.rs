@@ -63,6 +63,7 @@ fn signature(defs: &Definitions, header: Header) -> Result<Signature> {
         needs.push(effect);
     }
     Ok(Signature {
+        captures: Vec::new(),
         name,
         params,
         result: ty(&result)?,
@@ -89,6 +90,7 @@ impl Resolved {
     fn handler(
         &mut self,
         name: String,
+        raw_captures: Vec<(String, TypeName)>,
         effect: String,
         methods: Vec<Function>,
         span: Span,
@@ -99,6 +101,22 @@ impl Resolved {
                 format!("expected a user-defined effect, found `{effect}`"),
             ));
         };
+        let mut captures = Vec::new();
+        for (binding_name, t) in raw_captures {
+            binding(&self.defs, &binding_name, &t.span)?;
+            if captures.iter().any(|(n, _)| *n == binding_name) {
+                return Err(Error::new(
+                    t.span,
+                    format!("duplicate handler capture `{binding_name}`"),
+                ));
+            }
+            let ty = match (t.name.as_str(), t.args.as_slice()) {
+                ("[u8]", []) => Ty::ByteArray,
+                ("usize", []) => Ty::Usize,
+                _ => return Err(Error::new(t.span, "expected &mut usize or &mut [u8]")),
+            };
+            captures.push((binding_name, ty));
+        }
         let mut slots = vec![None; self.defs.services[id].operations.len()];
         for method in methods {
             let mut sig = signature(&self.defs, method.header)?;
@@ -129,6 +147,15 @@ impl Resolved {
                 )
                 .related(op.span.clone(), "operation declared here"));
             }
+            for (param, _) in &sig.params {
+                if captures.iter().any(|(n, _)| n == param) {
+                    return Err(Error::new(
+                        sig.span,
+                        format!("parameter shadows handler capture `{param}`"),
+                    ));
+                }
+            }
+            sig.captures = captures.clone();
             sig.name = format!("{name}.{}", sig.name);
             slots[slot] = Some(self.add(sig, method.body));
         }
@@ -147,6 +174,7 @@ impl Resolved {
             })
             .collect::<Result<_>>()?;
         self.defs.handlers.push(Handler {
+            captures,
             name,
             effect: Effect::User(id),
             methods,
@@ -180,10 +208,11 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             Declaration::Function(f) => functions.push(f),
             Declaration::Handler {
                 name,
+                captures,
                 effect,
                 methods,
                 span,
-            } => handlers.push((name, effect, methods, span)),
+            } => handlers.push((name, captures, effect, methods, span)),
             Declaration::Effect {
                 name,
                 operations,
@@ -223,8 +252,8 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
         let sig = signature(&out.defs, f.header)?;
         out.add(sig, f.body);
     }
-    for (name, effect, methods, span) in handlers {
-        out.handler(name, effect, methods, span)?;
+    for (name, captures, effect, methods, span) in handlers {
+        out.handler(name, captures, effect, methods, span)?;
     }
     Ok(out)
 }

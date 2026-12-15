@@ -5,6 +5,7 @@ pub enum Token<'a> {
     Fixed(&'a str),
     Name(&'a str),
     Number(usize),
+    Byte(u8),
 }
 
 pub type Spanned<'a> = (usize, Token<'a>, usize);
@@ -33,6 +34,19 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
                 | "needs" | "else" | "effect" | "handler" | "implements" | "handle" | "with" => {
                     Token::Fixed(word)
                 }
+                _ if first.is_ascii_digit() && word.ends_with("u8") => {
+                    match word[..size - 2].parse() {
+                        Ok(n) => Token::Byte(n),
+                        Err(_) => {
+                            errors.push(Error::new(
+                                start..start + size,
+                                "expected a decimal byte in 0..=255",
+                            ));
+                            rest = &rest[size..];
+                            continue;
+                        }
+                    }
+                }
                 _ if first.is_ascii_digit() => match word.parse() {
                     Ok(n) => Token::Number(n),
                     Err(_) => {
@@ -52,7 +66,7 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             Some("->" | "==" | "!=" | "+=" | "<=" | ">=" | "&&")
         ) {
             (Token::Fixed(&rest[..2]), 2)
-        } else if b"(){}[],.:;!?+-=<>".contains(&first) {
+        } else if b"(){}[],.:;!?+-=<>&".contains(&first) {
             (Token::Fixed(&rest[..1]), 1)
         } else {
             let c = rest.chars().next().unwrap();

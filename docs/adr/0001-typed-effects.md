@@ -89,8 +89,9 @@ or process-wide handler registry is needed.
 ## Prototype scope
 
 The [first implementation](../../src/adr_0001_typed_effects/mod.rs)
-supports named, stateless handlers that return once. It accepts the
-matcher's existing types. `Stdout.line` is the host write operation.
+supports named handlers that return once. A handler can
+[borrow caller state](0063-stateful-handlers.md) for one expression.
+`Stdout.line` is the host write operation.
 `Stdout` and `Alloc` are reserved. Neither can be implemented in source.
 The [tests](../../src/adr_0001_typed_effects/tests.rs) cover method
 signatures, forwarding, nested scopes and errors. The termination check

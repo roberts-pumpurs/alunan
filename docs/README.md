@@ -90,6 +90,7 @@ checks for parsing and cleanup.
 | [0060. Loan analysis](adr/0060-loan-analysis.md) | Accepted | Track loans on the shared graph. Check owner consumption separately. Use Polonius as a reference and measure both implementations before choosing one. |
 | [0061. Constraint checking](adr/0061-constraint-checking.md) | Accepted | Check the graph and immutable Boolean choices first. Use Z3 for unresolved arithmetic. Revisit solver performance when real programs show a bottleneck. |
 | [0062. Parser architecture](adr/0062-parser-architecture.md) | Accepted | Generate a parser with LALRPOP, terminate simple statements with semicolons and reject files with recovered errors. |
+| [0063. Stateful handlers](adr/0063-stateful-handlers.md) | Accepted for the prototype | Borrow counters and byte arrays for one handled expression. Check exclusive access at compile time. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
@@ -265,7 +266,8 @@ checks propagation of a declared `Alloc` requirement.
 
 The [handler tests](../src/adr_0001_typed_effects/tests.rs) run the
 matcher with a failure supplied in Alunan. They also verify that nested
-handlers preserve the effects their methods need.
+handlers preserve the effects their methods need. The [collector](../examples/capture.alu)
+borrows a buffer and a counter, then checks every captured byte in Alunan.
 
 Next, try a callback that counts or prints matches. This tests whether one search
 loop can preserve the effect guarantees of different callers. Use a callback

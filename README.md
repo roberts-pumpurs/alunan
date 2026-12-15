@@ -36,6 +36,22 @@ from `main`. Switch back to `Terminal` with that permission still absent
 and `alunan check` points to the handler that requires it.
 See the [effect rules](docs/adr/0001-typed-effects.md) for nested calls.
 
+## Capture output in memory
+
+The [collector](examples/capture.alu) installs a [stateful handler](docs/adr/0063-stateful-handlers.md)
+with `Capture(&mut buffer, &mut n)`. After the call, Alunan compares the
+captured bytes and newline with the input. The command prints nothing.
+
+```sh
+target/debug/alunan check examples/capture.alu
+printf 'bark\n' | target/debug/alunan run examples/capture.alu ark
+echo $?
+```
+
+Expect 0 for a verified match and 1 for a miss. Each input line gets a
+fresh 8192-byte buffer. A matching line longer than 8191 bytes leaves
+no room for the newline and returns a write error with status 2.
+
 The [full grep pilot](examples/grep.alu) still needs streaming input,
 ownership checks and explicit allocation.
 

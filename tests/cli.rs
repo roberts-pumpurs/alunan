@@ -78,3 +78,22 @@ fn both_commands_report_all_recovered_errors() {
         assert!(diagnostic.contains(&format!(".alu:{line}:")));
     }
 }
+
+#[test]
+fn both_commands_show_the_conflict_and_the_handler_borrow() {
+    let source = "
+        effect Read { fn at(i: usize) -> usize; }
+        handler Table(size: &mut usize) implements Read {
+            fn at(i: usize) -> usize { size }
+        }
+        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
+            let mut n = 0;
+            let x = handle Read.at(n)
+                with Table(&mut n);
+            Ok(x == 0)
+        }";
+    let diagnostic = rejection("borrow", source);
+    assert!(diagnostic.contains("`n` is already mutably borrowed"));
+    assert!(diagnostic.contains("Read.at(n)"));
+    assert!(diagnostic.contains("Table(&mut n)"));
+}

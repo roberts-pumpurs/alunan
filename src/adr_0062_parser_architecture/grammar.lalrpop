@@ -1,4 +1,4 @@
-use super::{binary, Declaration, Expr, Function, Header, Issue, Kind, Statement, Stmt, Token, TypeName};
+use super::{binary, Declaration, Expr, Function, Header, Initializer, Issue, Kind, StateArg, Statement, Stmt, Token, TypeName};
 use crate::data::{Binary, Ty};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
@@ -7,8 +7,8 @@ pub Declaration: Declaration = {
     <f:Function> => Declaration::Function(f),
     <l:@L> "effect" <name:Name> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
         Declaration::Effect { name, operations, span: l..r },
-    <l:@L> "handler" <name:Name> "implements" <effect:Name> <r:@R> "{" <methods:Function*> "}" =>
-        Declaration::Handler { name, effect, methods, span: l..r },
+    <l:@L> "handler" <name:Name> <captures:("(" <List<Capture>> ")")?> "implements" <effect:Name> <r:@R> "{" <methods:Function*> "}" =>
+        Declaration::Handler { name, captures: captures.unwrap_or_default(), effect, methods, span: l..r },
 };
 Function: Function = <header:Header> <body:Block> => Function { header, body };
 Header: Header = {
@@ -17,6 +17,14 @@ Header: Header = {
         Header { name, params: params.unwrap_or_default(), result,
             needs: needs.unwrap_or_default(), span: start..end },
 };
+Capture: (String, TypeName) = <Name> ":" "&" "mut" <CaptureType>;
+CaptureType: TypeName = {
+    Type,
+    <l:@L> "[" <item:Name> "]" <r:@R> =>
+        TypeName { name: format!("[{item}]"), args: vec![], span: l..r },
+};
+Borrow: StateArg =
+    <l:@L> "&" "mut" <name:Name> <r:@R> => StateArg { name, span: l..r };
 Param: (String, TypeName) = <Name> ":" <Type>;
 Type: TypeName = <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <r:@R> =>
     TypeName { name, args: args.unwrap_or_default(), span: l..r };
@@ -37,8 +45,13 @@ Item: Option<Stmt> = {
     <l:@L> <kind:Control> <r:@R> => Some(Stmt { kind, span: l..r }),
     <issue:!> ";" => { issues.push(issue.error); None },
 };
+Initializer: Initializer = {
+    <e:Expr> => Initializer::Value(e),
+    "[" <byte:"byte"> ";" <size:"number"> "]" => Initializer::Array(byte, size),
+};
 Simple: Statement = {
-    "let" <m:"mut"?> <name:Name> "=" <value:Expr> => Statement::Let(name, m.is_some(), value),
+    "let" <m:"mut"?> <name:Name> "=" <value:Initializer> => Statement::Let(name, m.is_some(), value),
+    <place:Postfix> "=" <rhs:Expr> => Statement::Store(place, rhs),
     <name:Name> "+=" <step:Expr> => Statement::Increment(name, step),
     "return" <e:Expr> => Statement::Return(e),
     <discard:"discard"?> <e:Expr> => Statement::Eval(e, discard.is_some()),
@@ -73,7 +86,8 @@ Unary: Expr = {
 };
 Postfix: Expr = <l:@L> <kind:PostfixKind> <r:@R> => Expr { kind, span: l..r };
 PostfixKind: Kind = {
-    "handle" <e:Expr> "with" <l:@L> <handler:Name> <r:@R> => Kind::Handle(Box::new(e), handler, l..r),
+    "handle" <e:Expr> "with" <l:@L> <handler:Name> <args:("(" <List<Borrow>> ")")?> <r:@R> =>
+        Kind::Handle(Box::new(e), handler, args.unwrap_or_default(), l..r),
     <e:Postfix> <l:@L> "?" <r:@R> => Kind::Try(Box::new(e), l..r),
     <e:Postfix> "[" <i:Expr> "]" => Kind::Index(Box::new(e), Box::new(i)),
     <e:Postfix> "." <name:Name> <args:Arguments> => Kind::Method(Box::new(e), name, args),
@@ -84,6 +98,7 @@ PostfixKind: Kind = {
     "(" ")" => Kind::Constant(0, Ty::Unit),
     "true" => Kind::Constant(1, Ty::Bool),
     "false" => Kind::Constant(0, Ty::Bool),
+    <n:"byte"> => Kind::Constant(n.into(), Ty::U8),
     <n:"number"> => Kind::Constant(n, Ty::Usize),
 };
 Arguments: Vec<Expr> = "(" <args:List<Expr>?> ")" => args.unwrap_or_default();
@@ -93,6 +108,8 @@ extern {
     type Error = &'static str;
     enum Token<'input> {
         "identifier" => Token::Name(<&'input str>),
+        "byte" => Token::Byte(<u8>),
+        "&" => Token::Fixed("&"),
         "number" => Token::Number(<usize>),
         "fn" => Token::Fixed("fn"),
         "effect" => Token::Fixed("effect"),

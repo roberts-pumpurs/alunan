@@ -3,35 +3,36 @@ use crate::{
     data::*,
     effects::{Call, Effect, HostOutput, Installation, Provider},
 };
-use la_arena::ArenaMap;
 use std::io;
 
 // Booleans and bytes use the same scalar slots as offsets. The checker
 // establishes their types before the interpreter sees a program.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Value<'a> {
     Scalar(usize),
     Bytes(&'a [u8]),
+    Array(Box<[u8]>),
     Result(Result<usize, io::ErrorKind>),
 }
-impl<'a> Value<'a> {
-    fn scalar(self) -> usize {
+impl Value<'_> {
+    fn scalar(&self) -> usize {
         let Self::Scalar(x) = self else {
             unreachable!("checked scalar")
         };
-        x
+        *x
     }
-    fn bytes(self) -> &'a [u8] {
-        let Self::Bytes(x) = self else {
-            unreachable!("checked bytes")
-        };
-        x
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Bytes(x) => x,
+            Self::Array(x) => x,
+            _ => unreachable!("checked bytes"),
+        }
     }
-    fn result(self) -> Result<usize, io::ErrorKind> {
+    fn result(&self) -> Result<usize, io::ErrorKind> {
         let Self::Result(r) = self else {
             unreachable!("checked Result")
         };
-        r
+        *r
     }
 }
 
@@ -39,17 +40,27 @@ impl<'a> Value<'a> {
 // frame back to the installation. A method runs in that enclosing scope.
 struct Scope<'a> {
     parent: Option<&'a Scope<'a>>,
+    base: usize,
+    captures: &'a [usize],
     providers: &'a [Provider],
     installations: &'a [Installation],
 }
 
 impl Scope<'_> {
-    fn method(&self, mut provider: Provider, operation: usize) -> (&Self, &Call) {
+    // Captures are the first locals in a method. They refer directly to the
+    // installer's stack slots, even across a forwarded operation or early exit.
+    fn slot(&self, id: LocalId) -> usize {
+        let i = id.into_raw().into_u32() as usize;
+        self.captures.get(i).copied().unwrap_or(self.base + i)
+    }
+
+    fn method(&self, mut provider: Provider, operation: usize) -> (&Self, &Call, &[LocalId]) {
         let mut scope = self;
         loop {
             match provider {
                 Provider::Local(index) => {
-                    return (scope, &scope.installations[index].methods[operation]);
+                    let handler = &scope.installations[index];
+                    return (scope, &handler.methods[operation], &handler.captures);
                 }
                 Provider::Parameter(index) => {
                     provider = scope.providers[index];
@@ -79,10 +90,13 @@ impl Reporter<'_> {
                 self.entry,
                 Scope {
                     parent: None,
+                    base: 0,
+                    captures: &[],
                     providers: &[],
                     installations: &self.program.bodies[self.entry].installations,
                 },
                 &[Value::Bytes(line), Value::Bytes(pattern)],
+                &mut Vec::new(),
                 output,
             )
             .result()
@@ -122,21 +136,32 @@ impl Program {
         index: usize,
         scope: Scope<'_>,
         params: &[Value<'a>],
+        stack: &mut Vec<Value<'a>>,
         output: &mut dyn HostOutput,
     ) -> Value<'a> {
         let body = &self.bodies[index];
-        let mut frame = ArenaMap::with_capacity(body.locals.len());
-        for ((id, _), &arg) in body.locals.iter().zip(params) {
-            frame.insert(id, arg);
-        }
+        stack.resize(scope.base + body.locals.len(), Value::Scalar(0));
+        let start = scope.base + scope.captures.len();
+        stack[start..start + params.len()].clone_from_slice(params);
         let mut block = body.entry;
-        loop {
+        let result = 'run: loop {
             let code = &body.blocks[block];
             for instr in &code.instructions {
-                let get = |id: LocalId| frame[id];
+                let get = |id: LocalId| &stack[scope.slot(id)];
                 let value = match &instr.op {
                     Op::Constant(n) => Value::Scalar(*n),
-                    Op::Copy(x) => get(*x),
+                    Op::Copy(x) => get(*x).clone(),
+                    Op::ForgetCounter => continue,
+                    Op::Array(byte, size) => Value::Array(vec![*byte; *size].into_boxed_slice()),
+                    Op::Store(array, index, value) => {
+                        let i = get(*index).scalar();
+                        let byte = get(*value).scalar() as u8;
+                        let Value::Array(buffer) = &mut stack[scope.slot(*array)] else {
+                            unreachable!("checked byte array")
+                        };
+                        buffer[i] = byte;
+                        Value::Scalar(0)
+                    }
                     Op::Len(x) => Value::Scalar(get(*x).bytes().len()),
                     Op::Index(bytes, i) => {
                         Value::Scalar(get(*bytes).bytes()[get(*i).scalar()] as usize)
@@ -156,19 +181,22 @@ impl Program {
                         })
                     }
                     Op::Call(target, args) => {
-                        let (parent, call) = match target {
-                            Target::Function(call) => (&scope, call),
+                        let (parent, call, state) = match target {
+                            Target::Function(call) => (&scope, call, &[][..]),
                             Target::Operation { provider, slot } => scope.method(*provider, *slot),
                         };
+                        let captures = state.iter().map(|&id| parent.slot(id)).collect::<Vec<_>>();
                         let child = Scope {
+                            base: stack.len(),
+                            captures: &captures,
                             parent: Some(parent),
                             providers: &call.providers,
                             installations: &self.bodies[call.function].installations,
                         };
-                        let inputs = args.iter().copied().map(get).collect::<Vec<_>>();
-                        self.execute(call.function, child, &inputs, output)
+                        let inputs = args.iter().copied().map(get).cloned().collect::<Vec<_>>();
+                        self.execute(call.function, child, &inputs, stack, output)
                     }
-                    Op::BrokenPipe => Value::Result(Err(io::ErrorKind::BrokenPipe)),
+                    Op::WriteError(kind) => Value::Result(Err(*kind)),
                     Op::Ok(value) => Value::Result(Ok(get(*value).scalar())),
                     Op::Write(line) => Value::Result(
                         output
@@ -177,11 +205,13 @@ impl Program {
                             .map_err(|e| e.kind()),
                     ),
                 };
-                frame.insert(instr.dest, value);
+                stack[scope.slot(instr.dest)] = value;
             }
-            let get = |id: LocalId| frame[id];
+            let get = |id: LocalId| &stack[scope.slot(id)];
             block = match code.exit {
-                Exit::Return(value) => return value.map_or(Value::Scalar(0), get),
+                Exit::Return(value) => {
+                    break 'run value.map_or(Value::Scalar(0), |id| get(id).clone());
+                }
                 Exit::Jump(target) => target,
                 Exit::Branch { test, yes, no } => {
                     if get(test).scalar() != 0 {
@@ -196,12 +226,14 @@ impl Program {
                     success,
                 } => match get(result).result() {
                     Ok(n) => {
-                        frame.insert(dest, Value::Scalar(n));
+                        stack[scope.slot(dest)] = Value::Scalar(n);
                         success
                     }
-                    Err(e) => return Value::Result(Err(e)),
+                    Err(e) => break 'run Value::Result(Err(e)),
                 },
             };
-        }
+        };
+        stack.truncate(scope.base);
+        result
     }
 }
