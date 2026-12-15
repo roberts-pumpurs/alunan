@@ -1,0 +1,22 @@
+effect Next { fn enter() -> Unit; }
+handler Stop implements Next {
+    fn enter() -> Unit {}
+}
+handler Again implements Next {
+    fn enter() -> Unit needs Stdout {
+        handle visit(b'B') with Stop;
+    }
+}
+fn visit(ch: u8) -> Unit needs Next, Stdout {
+    let mut pad = [b'.'; 1];
+    let mut buf = [b'x'; 1048576];
+    buf[0] = ch;
+    let line = &buf[0..1];
+    Next.enter();
+    discard Stdout.line(line);
+}
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    handle visit(b'A') with Again;
+    handle visit(b'A') with Again;
+    0
+}

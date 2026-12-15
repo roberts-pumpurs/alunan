@@ -202,6 +202,28 @@ fn large_fixed_arrays_remain_distinct_without_exhausting_the_stack() {
 }
 
 #[test]
+fn reentrant_arrays_restore_storage_after_each_return() {
+    let exe = executable("reentrant");
+    let path = exe.with_extension("alu");
+    let source = include_str!("programs/reentrant.alu");
+    for length in [524287, 524288, 1048576] {
+        fs::write(&path, source.replace("1048576", &length.to_string())).unwrap();
+        let dump = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        sanitize(&dump.stdout, &exe);
+        let result = Command::new(&exe).output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result.stdout, b"B\nA\nB\nA\n");
+    }
+    fs::remove_file(exe).unwrap();
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn native_local_handlers_forward_state_and_return_borrowed_bytes() {
     let exe = executable("local");
     for (source, expected) in [
@@ -209,6 +231,7 @@ fn native_local_handlers_forward_state_and_return_borrowed_bytes() {
         ("tests/programs/return-view.alu", b"aa\n"),
         ("tests/programs/aliases.alu", b""),
         ("tests/programs/copy-array.alu", b"ac\ndb\nab\n"),
+        ("tests/programs/reentrant.alu", b"B\nA\nB\nA\n"),
     ] {
         let run = Command::new(ALUNAN).args(["run", source]).output().unwrap();
         assert!(run.status.success(), "{run:?}");

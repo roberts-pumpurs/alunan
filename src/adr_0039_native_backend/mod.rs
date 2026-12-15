@@ -1,3 +1,5 @@
+mod arrays;
+
 use crate::{
     compiler::Program,
     data::*,
@@ -375,27 +377,16 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             }
         }
     }
-    // The current call graph is acyclic and execution is single-threaded.
-    // Large sets of fixed arrays can therefore reuse static slots without
-    // introducing a heap request or exhausting the main thread's stack.
-    let array_bytes: usize = used
-        .iter()
-        .flat_map(|&i| program.bodies[i].blocks.values())
-        .flat_map(|block| &block.instructions)
-        .filter_map(|inst| {
-            if let Op::Array(_, n) = inst.op {
-                Some(n.max(1))
-            } else {
-                None
-            }
-        })
-        .sum();
-    let storage = if array_bytes > 1024 * 1024 {
-        "static "
-    } else {
-        ""
-    };
     let mut c = String::from(include_str!("runtime.c"));
+    let peak = arrays::peak(program, entry);
+    let reserve = peak > 1024 * 1024;
+    if reserve {
+        writeln!(
+            c,
+            "static uint8_t arrays[{peak}];\nstatic uint8_t *next_frame = arrays;"
+        )
+        .unwrap();
+    }
     interfaces(&mut c, program, &methods);
     let lines = source
         .match_indices('\n')
@@ -431,15 +422,25 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         for (id, l) in body.locals.iter().skip(captures + sig.params.len()) {
             writeln!(c, "    {} {};", ty(l.0), local(id)).unwrap();
         }
+        let frame = reserve && arrays::frame(body) > 0;
+        if frame {
+            c.push_str("    uint8_t *frame = next_frame;\n");
+        }
+        let mut offset = 0;
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
             match inst.op {
-                Op::Array(_, n) => writeln!(
-                    c,
-                    "    {storage}uint8_t storage_{}[{}];",
-                    local(inst.dest),
-                    n.max(1)
-                )
-                .unwrap(),
+                Op::Array(_, n) if frame => {
+                    writeln!(
+                        c,
+                        "    uint8_t *storage_{} = frame + {offset};",
+                        local(inst.dest)
+                    )
+                    .unwrap();
+                    offset += n.max(1);
+                }
+                Op::Array(_, n) => {
+                    writeln!(c, "    uint8_t storage_{}[{}];", local(inst.dest), n.max(1)).unwrap()
+                }
                 Op::EmptyBuffer | Op::Call(..)
                     if matches!(body.locals[inst.dest].0, Ty::Buffer(_)) =>
                 {
@@ -447,6 +448,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 }
                 _ => {}
             }
+        }
+        if frame {
+            writeln!(c, "    next_frame = frame + {offset};").unwrap();
         }
         installations(&mut c, body, captures);
         writeln!(c, "    goto {};", label(body.entry)).unwrap();
@@ -460,6 +464,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                     line(&inst.span)
                 )
                 .unwrap();
+            }
+            if frame && matches!(block.exit, Exit::Return(_)) {
+                c.push_str("    next_frame = frame;\n");
             }
             writeln!(
                 c,
