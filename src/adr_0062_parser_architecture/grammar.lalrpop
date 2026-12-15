@@ -128,6 +128,8 @@ Pattern: Pattern = {
     <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),
 };
 PostfixKind: Kind = {
+    "attempt" "->" <result:Type> <body:Block> => Kind::Block {attempt:true,result,body},
+    "->" <result:Type> <body:Block> => Kind::Block {attempt:false,result,body},
     "match" <input:Expr> "{" <arms:(<Arm> ",")*> <last:Arm?> "}" =>
         Kind::Match(Box::new(input), arms.into_iter().chain(last).collect()),
     "move" <name:Name> => Kind::Move(name),
@@ -163,6 +165,7 @@ extern {
         "move" => Token::Fixed("move"),
         "defer" => Token::Fixed("defer"),
         "type" => Token::Fixed("type"),
+        "attempt" => Token::Fixed("attempt"),
         "match" => Token::Fixed("match"),
         "=>" => Token::Fixed("=>"),
         "from" => Token::Fixed("from"),

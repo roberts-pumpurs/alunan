@@ -1,0 +1,6 @@
+fn lookup(bytes: Bytes) -> Result<u8, BoundsError | Overflow> {
+    let inner = attempt -> Result<u8, Overflow> {
+        Ok(getByte(bytes, 0)?)
+    };
+    Ok((move inner)?)
+}

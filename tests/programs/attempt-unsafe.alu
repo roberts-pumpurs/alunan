@@ -1,0 +1,8 @@
+fn lookup(bytes: Bytes) -> u8 {
+    let result = attempt -> Result<u8, BoundsError> {
+        let first = getByte(bytes, 0)?;
+        return first;
+    };
+    discard move result;
+    bytes[0]
+}

@@ -1,0 +1,29 @@
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut outer: Buffer<A> = Buffer.empty();
+    let result = attempt -> Result<Bool, OutOfMemory> {
+        appendGrowing(&mut outer, b"outer", alloc)?;
+        let inner = attempt -> Result<Bool, BoundsError | OutOfMemory> {
+            let mut work: Buffer<A> = Buffer.empty();
+            defer Buffer.free(move work, alloc);
+            appendGrowing(&mut work, b"inner", alloc)?;
+            let empty = -> Bool { args.len() == 1 };
+            if empty {
+                discard getByte(b"", 0)?;
+            }
+            Ok(true)
+        };
+        let found = match move inner {
+            Ok(b) => b,
+            Err(e: BoundsError) => false,
+            Err(e: OutOfMemory) => false,
+        };
+        discard Stdout.line(outer.bytes());
+        Ok(found)
+    };
+    Buffer.free(move outer, alloc);
+    match move result {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(e: OutOfMemory) => 2,
+    }
+}

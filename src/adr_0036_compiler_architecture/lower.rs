@@ -1,4 +1,5 @@
 mod buffers;
+use crate::adr_0016_typed_blocks::Attempt;
 mod matching;
 use crate::syntax::{Expr, Initializer, Kind, Statement, Stmt};
 use crate::{
@@ -16,7 +17,7 @@ use std::collections::HashMap;
 enum BlockKind {
     Function,
     Statement,
-    Value,
+    Value(Option<Ty>),
 }
 
 struct Builder<'a> {
@@ -29,6 +30,7 @@ struct Builder<'a> {
     names: HashMap<String, (LocalId, bool)>,
     body: Body,
     current: BlockId,
+    attempt: Option<Attempt>,
     loop_exit: Option<(BlockId, usize)>,
     stream_loops: Vec<(BlockId, Span)>,
 }
@@ -66,6 +68,7 @@ pub fn lower(
             blocks,
         },
         current: entry,
+        attempt: None,
         loop_exit: None,
         stream_loops: vec![],
     };
@@ -195,7 +198,7 @@ impl Builder<'_> {
         let mut dest = None;
         for (start, branch) in [(then_block, yes), (else_block, no)] {
             self.current = start;
-            let (returned, value) = self.statements(branch, BlockKind::Value)?;
+            let (returned, value) = self.statements(branch, BlockKind::Value(None))?;
             if returned {
                 continue;
             }
@@ -436,8 +439,8 @@ impl Builder<'_> {
                     let id = self.expr(expr)?;
                     discard::check_statement(self.ty(id), *discarded, s.span.clone())?;
                 }
-                Statement::Tail(expr) if matches!(kind, BlockKind::Value) => {
-                    tail = Some(self.expr(expr)?);
+                Statement::Tail(expr) if let BlockKind::Value(expected) = kind => {
+                    tail = Some(self.expr_with_type(expr, expected)?);
                 }
                 Statement::Tail(expr) if matches!(kind, BlockKind::Statement) => {
                     let id = self.expr(expr)?;
@@ -494,6 +497,41 @@ impl Builder<'_> {
     fn expr_with_type(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
         let span = &expr.span;
         let (ty, op) = match &expr.kind {
+            Kind::Block {
+                attempt,
+                result,
+                body,
+            } => {
+                let ty = self.defs.aliases.ty(result)?;
+                let dest = self.local(ty);
+                let join = self.new_block(span);
+                let enclosing = self.attempt.clone();
+                if *attempt {
+                    self.attempt = Some(Attempt::new(
+                        ty,
+                        &result.span,
+                        dest,
+                        join,
+                        self.releases.len(),
+                    )?);
+                }
+                let (returned, tail) = self.statements(body, BlockKind::Value(Some(ty)))?;
+                self.attempt = enclosing;
+                if !returned {
+                    let site = body.last().map_or(span, |stmt| &stmt.span);
+                    let value = tail.ok_or_else(|| {
+                        Error::new(
+                            site.clone(),
+                            format!("expected a final expression of type {}", ty.name()),
+                        )
+                    })?;
+                    crate::adr_0016_typed_blocks::check(ty, self.ty(value), site, &result.span)?;
+                    self.assign(dest, Op::Copy(value), site);
+                    self.exit(Exit::Jump(join), site);
+                }
+                self.current = join;
+                return Ok(dest);
+            }
             Kind::Match(input, arms) => return self.match_expression(input, arms, expected, span),
             Kind::Move(name) => {
                 let (id, _) = self.lookup(name, span)?;
@@ -547,6 +585,10 @@ impl Builder<'_> {
                 for &id in &captures {
                     if matches!(self.ty(id), Ty::Buffer(_) | Ty::ByteArray) {
                         self.emit(Ty::Unit, Op::CheckLive(id), site);
+                    } else if self.ty(id) == Ty::Usize {
+                        // A local attempt can resume after ? exits the handle
+                        // before its normal continuation. Invalidate at entry.
+                        self.assign(id, Op::ForgetCounter, site);
                     }
                 }
                 // Methods use the enclosing providers, before this installation.
@@ -574,18 +616,13 @@ impl Builder<'_> {
                 };
                 self.body.installations.push(Installation {
                     service,
-                    captures: captures.clone(),
+                    captures,
                     methods,
                     span: site.clone(),
                 });
                 self.active.push((h.effect, slot));
                 let result = self.expr_with_type(inner, expected);
                 self.active.pop();
-                for id in captures {
-                    if self.ty(id) == Ty::Usize {
-                        self.assign(id, Op::ForgetCounter, site);
-                    }
-                }
                 return result;
             }
             Kind::Method(receiver, name, args) if matches!(&receiver.kind, Kind::Name(n) if n == "Buffer") =>
@@ -677,7 +714,13 @@ impl Builder<'_> {
             }
             Kind::Try(inner, question) => {
                 let result = self.expr(inner)?;
-                let ty = recover::success_type(self.ty(result), self.function, question.clone())?;
+                let (boundary, decl) = self
+                    .attempt
+                    .as_ref()
+                    .map_or((self.function.result, &self.function.span), |a| {
+                        (self.ty(a.dest), &a.declaration)
+                    });
+                let ty = recover::success_type(self.ty(result), boundary, decl, question.clone())?;
                 let dest = self.local(ty);
                 let success = self.new_block(span);
                 let failure = self.new_block(question);
@@ -691,8 +734,14 @@ impl Builder<'_> {
                     question,
                 );
                 self.current = failure;
-                self.cleanup(0);
-                self.exit(Exit::Return(Some(result)), question);
+                if let Some(attempt) = self.attempt.clone() {
+                    self.cleanup(attempt.scope);
+                    self.assign(attempt.dest, Op::Copy(result), question);
+                    self.exit(Exit::Jump(attempt.join), question);
+                } else {
+                    self.cleanup(0);
+                    self.exit(Exit::Return(Some(result)), question);
+                }
                 self.current = success;
                 return Ok(dest);
             }

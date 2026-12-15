@@ -409,3 +409,34 @@ fn grep_pilot_reports_failures_after_cleanup_and_stops_writing() {
         assert_eq!(out.0, if writes > 0 { &b"ark\n"[..] } else { b"" });
     }
 }
+
+#[test]
+fn nested_attempts_release_only_the_scopes_they_exit() {
+    let source = include_str!("../../tests/programs/attempt.alu");
+    let program = compile(source).unwrap();
+    let args: &[&[u8]] = &[b"program", b"pattern"];
+    for (argv, fail_at, status, blocks) in [
+        (args, None, 0, vec![b"inner".to_vec(), b"outer".to_vec()]),
+        (
+            &args[..1],
+            None,
+            1,
+            vec![b"inner".to_vec(), b"outer".to_vec()],
+        ),
+        (args, Some(1), 2, vec![]),
+        (args, Some(2), 1, vec![b"outer".to_vec()]),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            program.command(argv, &mut io::empty(), &mut out, &mut vec![], &mut alloc),
+            Some(status)
+        );
+        assert_eq!(out, if status == 2 { &b""[..] } else { b"outer\n" });
+        assert_eq!(alloc.released, blocks);
+        assert_eq!(alloc.requests.len(), if status == 2 { 1 } else { 2 });
+    }
+}

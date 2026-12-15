@@ -66,6 +66,16 @@ word size. It gives no proof that an index fits. These operations
 currently use the provisional names in [ADR 0041](docs/adr/0041-indexing-and-arithmetic.md)
 and have built-in implementations.
 
+## Recover locally with attempt
+
+In the [nested attempt program](tests/programs/attempt.alu), a failed
+lookup exits the inner `attempt` and releases its work buffer. The
+outer buffer remains available for printing. Run the program without
+arguments to see `outer` and exit status 1. Supply an argument for
+status 0. A plain `-> Bool { ... }` checks the value type and leaves
+the destination of `?` unchanged. An explicit `return` always leaves
+the function.
+
 ## Inspect proof reuse
 
 Run `target/debug/alunan check examples/grep.alu --trace` twice.

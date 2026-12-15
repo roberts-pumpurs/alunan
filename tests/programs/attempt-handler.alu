@@ -1,0 +1,21 @@
+effect Count { fn tick() -> Unit; }
+handler Counter(n: &mut usize) implements Count {
+    fn tick() -> Unit {
+        if n < 1 { n += 1; }
+    }
+}
+
+fn read() -> u8 {
+    let mut n = 0;
+    let buf = [0u8; 1];
+    let result = attempt -> Result<Unit, BoundsError> {
+        handle -> Unit {
+            Count.tick();
+            discard getByte(b"", 0)?;
+            ()
+        } with Counter(&mut n);
+        Ok(())
+    };
+    discard move result;
+    buf[n]
+}

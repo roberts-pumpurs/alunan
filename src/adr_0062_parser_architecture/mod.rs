@@ -96,6 +96,11 @@ pub enum Pattern {
 }
 
 pub enum Kind {
+    Block {
+        attempt: bool,
+        result: TypeName,
+        body: Vec<Stmt>,
+    },
     Match(Box<Expr>, Vec<Arm>),
     Name(String),
     Borrow(String),

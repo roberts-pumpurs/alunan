@@ -237,8 +237,13 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
                 result,
                 dest,
                 success,
-                ..
+                failure,
             } => {
+                // A failed operation can resume at a local attempt. No
+                // success count or other payload survives on that edge.
+                let mut failed = state.clone();
+                failed.insert(result, Int::from_i64(0));
+                edge(failure, &path, &failed);
                 state.insert(dest, state[result].clone());
                 let mut ok = Bool::and(&[path, fits(&state[dest], &max)]);
                 if let Some(last) = block.instructions.last()

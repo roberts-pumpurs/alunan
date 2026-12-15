@@ -350,3 +350,35 @@ fn checked_offsets_preserve_the_failure_through_propagation() {
     assert_eq!(native, interpreted);
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn nested_attempts_release_the_inner_owner_before_resuming() {
+    let source = "tests/programs/attempt.alu";
+    let exe = executable("attempts");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let harness = format!(
+        "#define main run_program\n{}\n{}",
+        String::from_utf8(dump.stdout).unwrap(),
+        include_str!("attempt_host.c")
+    );
+    sanitize(harness.as_bytes(), &exe);
+    for (args, status) in [
+        (["0", "2"], 0),
+        (["0", "1"], 1),
+        (["1", "2"], 2),
+        (["2", "2"], 1),
+    ] {
+        let native = Command::new(&exe).args(args).output().unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert_eq!(
+            native.stdout,
+            if status == 2 { &b""[..] } else { b"outer\n" }
+        );
+        assert!(native.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
+}

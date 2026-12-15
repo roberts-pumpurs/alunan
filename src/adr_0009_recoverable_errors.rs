@@ -1,22 +1,22 @@
 use crate::{
-    data::{Signature, Span, Ty},
+    data::{Span, Ty},
     diagnostic::{Error, Result},
 };
 
-pub fn success_type(result: Ty, caller: &Signature, site: Span) -> Result<Ty> {
+pub fn success_type(result: Ty, boundary: Ty, declaration: &Span, site: Span) -> Result<Ty> {
     let Ty::Result(success, errors) = result else {
         return Err(Error::new(site, "`?` requires a Result value"));
     };
-    if !matches!(caller.result, Ty::Result(_, allowed) if allowed.contains(errors)) {
-        let errors = match caller.result {
+    if !matches!(boundary, Ty::Result(_, allowed) if allowed.contains(errors)) {
+        let errors = match boundary {
             Ty::Result(_, allowed) => errors.except(allowed),
             _ => errors,
         }
         .name();
         return Err(
             Error::new(site, format!("cannot propagate {errors} here")).related(
-                caller.span.clone(),
-                format!("this function cannot return {errors}"),
+                declaration.clone(),
+                format!("this boundary cannot return {errors}"),
             ),
         );
     }
