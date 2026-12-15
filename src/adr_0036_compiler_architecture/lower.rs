@@ -362,6 +362,7 @@ impl Builder<'_> {
                     "a byte borrow must be a direct call argument",
                 ));
             }
+            Kind::Bytes(bytes) => (Ty::Bytes, Op::Bytes(bytes.clone())),
             Kind::Constant(value, ty) => (*ty, Op::Constant(*value)),
             Kind::Name(name) => {
                 let (id, mutable) = self.lookup(name, span)?;

@@ -92,6 +92,7 @@ pub enum Target {
 
 pub enum Op {
     Constant(usize),
+    Bytes(Vec<u8>),
     Copy(LocalId),
     Len(LocalId),
     Index(LocalId, LocalId),

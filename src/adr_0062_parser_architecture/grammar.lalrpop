@@ -119,6 +119,7 @@ PostfixKind: Kind = {
     "(" ")" => Kind::Constant(0, Ty::Unit),
     "true" => Kind::Constant(1, Ty::Bool),
     "false" => Kind::Constant(0, Ty::Bool),
+    <s:"bytes"> => Kind::Bytes(s),
     <n:"byte"> => Kind::Constant(n.into(), Ty::U8),
     <n:"number"> => Kind::Constant(n, Ty::Usize),
 };
@@ -129,6 +130,7 @@ extern {
     type Error = &'static str;
     enum Token<'input> {
         "identifier" => Token::Name(<&'input str>),
+        "bytes" => Token::Bytes(<Vec<u8>>),
         "byte" => Token::Byte(<u8>),
         "&" => Token::Fixed("&"),
         "number" => Token::Number(<usize>),

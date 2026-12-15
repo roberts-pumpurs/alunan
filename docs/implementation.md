@@ -120,7 +120,7 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0022. Receiver fields](adr/0022-receiver-fields.md) | `adr_0022_receiver_fields` | Planned |
 | [0023. Mixed field borrows](adr/0023-mixed-field-borrows.md) | `adr_0023_mixed_field_borrows` | Planned |
 | [0024. Permission aliases and lifetimes](adr/0024-permission-aliases.md) | `adr_0024_permission_aliases` | Planned |
-| [0025. Bytes and text](adr/0025-bytes-and-text.md) | [`adr_0025_bytes_and_text`](../src/adr_0025_bytes_and_text.rs) | Raw line bytes, lengths, indexing and array slices. No text conversion yet. |
+| [0025. Bytes and text](adr/0025-bytes-and-text.md) | [`adr_0025_bytes_and_text`](../src/adr_0025_bytes_and_text.rs) | Byte literals, raw lines, lengths, indexing and array slices. No text conversion yet. |
 | [0026. Owned strings](adr/0026-owned-strings.md) | `adr_0026_owned_strings` | Planned |
 | [0027. Allocator identity](adr/0027-allocator-identity.md) | [`adr_0027_allocator_identity`](../src/adr_0027_allocator_identity.rs) | Infers allocator identities at calls and handler installations. Local arenas remain open. |
 | [0028. Resource effects](adr/0028-resource-effects.md) | [`adr_0028_resource_effects`](../src/adr_0028_resource_effects.rs) | Checks bare and indexed Alloc and Free. Reset remains open. |

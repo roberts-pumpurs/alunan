@@ -146,7 +146,8 @@ uv run --script docs/research/complexity/defer.py
 - The draft uses [byte slices and literals](adr/0025-bytes-and-text.md),
   `usize` lengths, half-open ranges, checked indexing and short-circuit
   boolean operators. The prototype accepts fixed byte arrays, stream
-  loops and allocator arguments. It still uses `10u8` for line feed.
+  loops and allocator arguments. Both `b'\n'` and `10u8` denote line feed. [Literal tests](../tests/programs/bytes.alu)
+  exercise zero bytes, escapes and compile-time bounds.
 
 ## Failure cases
 

@@ -221,7 +221,7 @@ impl Program {
     }
 
     fn execute<'a>(
-        &self,
+        &'a self,
         index: usize,
         scope: Scope<'_>,
         stack: &mut Vec<Value<'a>>,
@@ -237,6 +237,7 @@ impl Program {
             for instr in &code.instructions {
                 let get = |id: LocalId| &stack[scope.slot(id)];
                 let value = match &instr.op {
+                    Op::Bytes(bytes) => Value::Bytes(bytes),
                     Op::Constant(n) => Value::Scalar(*n),
                     Op::Copy(x) => get(*x).copy(),
                     Op::EmptyBuffer => Value::Buffer(Buffer::default()),

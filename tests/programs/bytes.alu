@@ -1,0 +1,5 @@
+fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Stdout {
+    let bytes = b"//\0\xff\n\"\\";
+    Stdout.line(bytes)?;
+    Ok(bytes[4] == b'\n' && bytes[3] == b'\xFF' && b"".len() == 0)
+}

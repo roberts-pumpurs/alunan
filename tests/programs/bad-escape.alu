@@ -1,0 +1,1 @@
+fn bad() -> Bytes { b"\xF" }

@@ -74,6 +74,7 @@ pub enum Kind {
     Move(String),
     Slice(String, Box<Expr>, Box<Expr>),
     Constant(usize, Ty),
+    Bytes(Vec<u8>),
     Not(Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     And(Box<Expr>, Box<Expr>),
@@ -164,7 +165,7 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
         let group = matches!(remaining[0].1, Token::Fixed("effect" | "handler"));
         let mut depth = 0usize;
         let mut end = remaining.len();
-        for (i, &(_, token, _)) in remaining.iter().enumerate().skip(1) {
+        for (i, (_, token, _)) in remaining.iter().enumerate().skip(1) {
             match token {
                 Token::Fixed("effect" | "handler") => {
                     end = i;
@@ -181,7 +182,7 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
         }
         let (chunk, rest) = remaining.split_at(end);
         let mut issues = Vec::new();
-        match parser.parse(&mut issues, chunk.iter().copied().map(Ok)) {
+        match parser.parse(&mut issues, chunk.iter().cloned().map(Ok)) {
             Ok(declaration) => declarations.push(declaration),
             Err(issue) => issues.push(issue),
         }

@@ -46,6 +46,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
         | Op::Append { .. }
         | Op::Store(..)
         | Op::CheckRead(..) => Int::from_i64(0),
+        Op::Bytes(bytes) => Int::from_u64(bytes.len() as u64),
         Op::Constant(n) => Int::from_u64(*n as u64),
         Op::Copy(x) | Op::Len(x) | Op::Ok(x) => state[*x].clone(),
         Op::Not(x) => flag(state[*x].eq(0)),
