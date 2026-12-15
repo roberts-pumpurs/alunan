@@ -34,8 +34,7 @@ pub fn compile_saved(
         trees,
         mut defs,
     } = resolve::resolve(crate::syntax::parse(source)?)?;
-    let mut instances = resolve::instances::resolve(&mut defs, &mut signatures, &trees)?;
-    resolve::instances::specialize(&mut defs, &mut signatures, &mut instances);
+    let instances = resolve::instances::resolve(&mut defs, &mut signatures, &trees)?;
     for sig in &signatures {
         if sig.can_raise() {
             if sig.name == "main"
@@ -53,12 +52,10 @@ pub fn compile_saved(
         }
     }
     let (mut bodies, stream_loops): (Vec<_>, Vec<_>) =
-        Error::collect(instances.iter().enumerate().map(|(i, instance)| {
-            lower::lower(&defs, &signatures, i, &trees[instance.source], instance)
-        }))?
-        .into_iter()
-        .map(|l| (l.body, l.stream_loops))
-        .unzip();
+        resolve::instances::lower_all(&defs, &mut signatures, &trees, instances)?
+            .into_iter()
+            .map(|l| (l.body, l.stream_loops))
+            .unzip();
     let main = signatures.iter().find(|f| f.name == "main");
     if let Some(main) = main.or_else(|| signatures.iter().find(|f| f.name == "report"))
         && (!main.predicates.is_empty() || !main.limits.is_empty())

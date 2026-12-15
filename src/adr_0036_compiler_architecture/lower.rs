@@ -1682,12 +1682,6 @@ impl Builder<'_> {
             crate::adr_0050_explicit_propagation::check(&self.defs.aliases, callee, span, &route)?;
         }
         let values = self.arguments(name, callee, args, span)?;
-        let mut function = function;
-        for (&value, (_, formal)) in values.iter().zip(&callee.params) {
-            if let (Ty::Receiver(..), Ty::Receiver(_, Some(record))) = (formal, self.ty(value)) {
-                function = self.defs.specializations[&(function, record.id)];
-            }
-        }
         let (result, mut providers) = if route == Route::Catch {
             let effects = callee
                 .needs

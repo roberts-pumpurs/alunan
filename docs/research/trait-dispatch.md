@@ -45,3 +45,41 @@ predict the match. The first run printed `aa` and the second printed
 nothing. Its code occupied 292 bytes with zero `blr` instructions.
 The whole executable occupied 33,568 bytes. This check covers the
 generated call shape. The timing table measures the C model.
+
+## Which helpers need concrete copies?
+
+The first implementation at `f68f4f2` specialized every generic helper
+for every implementation of its bound. The [scaling test](pilot/trait_instances.py)
+generates N helpers and N implementations, then calls one helper with
+one receiver type. Each helper and method still needs checking.
+Only one concrete helper needs code.
+
+Run the following on macOS with the Rust toolchain from the main build.
+The script checks execution, counts functions in `dump-ir` and takes
+the median of seven separate `check` invocations. Elapsed time includes
+launch of `/usr/bin/time -l`. Peak RSS comes from that command.
+
+```sh
+old=$(mktemp -d)
+git archive f68f4f2 | tar -xf - -C "$old"
+(cd "$old" && uv run --no-project --with cmake cargo build --locked --release)
+cargo build --locked --release
+python3 docs/research/pilot/trait_instances.py "$old/target/release/alunan" target/release/alunan
+```
+
+| N | Strategy | Functions | Median ms | Peak RSS bytes |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | Every pair | 4 | 4.92 | 12,288,000 |
+| 1 | Called pairs | 4 | 4.86 | 12,173,312 |
+| 16 | Every pair | 289 | 5.19 | 13,467,648 |
+| 16 | Called pairs | 34 | 5.20 | 12,795,904 |
+| 64 | Every pair | 4,225 | 9.09 | 22,740,992 |
+| 64 | Called pairs | 130 | 5.27 | 13,565,952 |
+| 128 | Every pair | 16,641 | 20.80 | 49,266,688 |
+| 128 | Called pairs | 258 | 5.84 | 14,303,232 |
+
+Queue a specialization when lowering finds a call with a concrete
+receiver. Forwarding through another helper adds the next pair to the
+queue. Repeated calls reuse the same copy. This keeps checks for unused
+methods and removes the quadratic cost in this sparse workload. If the
+program uses every combination, it can still require N squared copies.

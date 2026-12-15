@@ -200,6 +200,25 @@ mod tests {
     }
 
     #[test]
+    fn matcher_and_emit_only_specialize_the_pairs_used_by_the_source() {
+        let src = include_str!("../tests/programs/matcher.alu").replace("visit(&b,", "visit(&a,");
+        let p = compile(&src).unwrap();
+        let names = p
+            .signatures
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(names.iter().filter(|&&n| n == "visit<Prefix>").count(), 1);
+        assert!(names.contains(&"check<Prefix>"));
+        assert!(!names.contains(&"check<Suffix>") && !names.contains(&"visit<Suffix>"));
+        // Unused implementations still have to prove their array accesses.
+        reject(
+            &src.replace("line.len() > 0 && line[line.len()", "line[line.len()"),
+            "byte index",
+        );
+    }
+
+    #[test]
     fn matcher_and_emit_recompute_loan_sources_for_each_instance() {
         let src = include_str!("../tests/programs/echo-text.alu");
         let explicit = src.replace("Echo.echo(value)", "Echo<&str>.echo(value)");

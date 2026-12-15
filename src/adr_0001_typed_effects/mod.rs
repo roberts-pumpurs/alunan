@@ -32,7 +32,6 @@ pub struct Handler {
 #[derive(Default)]
 pub struct Definitions {
     pub traits: Vec<crate::adr_0006_traits_and_effects::Trait>,
-    pub specializations: std::collections::BTreeMap<(usize, usize), usize>,
     pub families: crate::adr_0006_traits_and_effects::Families,
     pub aliases: crate::aliases::Aliases,
     pub services: Vec<Service>,

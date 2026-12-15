@@ -237,32 +237,55 @@ pub fn resolve(
     Ok(instances)
 }
 
-// Keep the abstract helper for checking even if no type implements its
-// bound. Only the concrete copies can be reached from a program entry.
-pub fn specialize(
-    defs: &mut Definitions,
+// Check every source body, including generic helpers with no callers.
+// Lowering fixes the receiver type even through a forwarding helper.
+// Queue each concrete (helper, record) once, before checking recursion.
+pub fn lower_all(
+    defs: &Definitions,
     signatures: &mut Vec<Signature>,
-    instances: &mut Vec<Instance>,
-) {
-    for base in 0..signatures.len() {
-        let Some((position, (_, Ty::Receiver(bound, None)))) = signatures[base]
-            .params
-            .iter()
-            .enumerate()
-            .find(|(_, (_, t))| matches!(t, Ty::Receiver(..)))
-        else {
-            continue;
-        };
-        let bound = *bound;
-        for implementation in &defs.traits[bound].implementations {
-            let record = implementation.record;
-            let mut sig = signatures[base].clone();
-            sig.params[position].1 = Ty::Receiver(bound, Some(record));
-            sig.name = format!("{}<{}>", sig.name, defs.aliases.records[record.id].name);
-            defs.specializations
-                .insert((base, record.id), signatures.len());
-            signatures.push(sig);
-            instances.push(instances[base].clone());
+    trees: &[Vec<Stmt>],
+    mut instances: Vec<Instance>,
+) -> Result<Vec<super::super::lower::Lowered>> {
+    use crate::data::{Op, Target};
+    let mut variants = HashMap::new();
+    let mut results = Vec::with_capacity(instances.len());
+    while results.len() < instances.len() {
+        let i = results.len();
+        let instance = &instances[i];
+        let mut result =
+            super::super::lower::lower(defs, signatures, i, &trees[instance.source], instance);
+        if let Ok(lowered) = &mut result
+            && !defs.traits.is_empty()
+        {
+            let body = &mut lowered.body;
+            for inst in body.blocks.values_mut().flat_map(|b| &mut b.instructions) {
+                let Op::Call(Target::Function(call), args, _) = &mut inst.op else {
+                    continue;
+                };
+                let base = call.function;
+                let Some(position) = signatures[base]
+                    .params
+                    .iter()
+                    .position(|(_, ty)| matches!(ty, Ty::Receiver(_, None)))
+                else {
+                    continue;
+                };
+                let Ty::Receiver(bound, Some(record)) = body.locals[args[position]].0 else {
+                    // A call between two still-abstract helpers.
+                    continue;
+                };
+                call.function = *variants.entry((base, record.id)).or_insert_with(|| {
+                    let mut sig = signatures[base].clone();
+                    sig.params[position].1 = Ty::Receiver(bound, Some(record));
+                    sig.name = format!("{}<{}>", sig.name, defs.aliases.records[record.id].name);
+                    let id = signatures.len();
+                    signatures.push(sig);
+                    instances.push(instances[base].clone());
+                    id
+                });
+            }
         }
+        results.push(result);
     }
+    Error::collect(results)
 }

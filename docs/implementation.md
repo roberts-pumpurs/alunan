@@ -364,7 +364,10 @@ for the packaged compiler.
 - [x] Dispatch [shared matcher methods](../tests/programs/matcher.alu)
   by type. Run `cargo test --locked matcher_and_emit` and the
   [dispatch comparison](research/trait-dispatch.md).
-- [ ] Limit specialization to the receiver types used by each helper.
+- [x] Limit specialization to the receiver types used by each helper.
+  Run `cargo test --locked matcher_and_emit` and the
+  [scaling test](research/trait-dispatch.md#which-helpers-need-concrete-copies).
+- [ ] Enforce refinements at struct construction and reuse field guarantees.
 
 ### Verification rules
 
