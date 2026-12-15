@@ -1,0 +1,12 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn take(limit: usize, n: AtMost(limit)) -> AtMost(limit) {
+    let saved: AtMost(limit) = n;
+    saved
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let count: AtMost(8) = take(8, 3);
+    if count == 3 { return 0; }
+    1
+}

@@ -312,7 +312,12 @@ for the packaged compiler.
   borrow. Run `cargo test --locked slice_results` for both engines,
   [overlap diagnostics](../tests/programs/split-result-overlap.alu)
   and removal of a result length promise.
-- [ ] Remove proof-only interpreter slots and generated C declarations.
+- [x] Remove proof-only interpreter slots and generated C declarations.
+  Run `cargo test --locked static_erasure` to compare a
+  [refined count](../tests/programs/erased-count.alu) with plain `usize`.
+  [Compiled callback comparisons](research/callback-bounds.md) still
+  produce identical assembly.
+- [ ] Show the checked control-flow graph with source locations and cleanup edges.
 - [ ] Extend propagation through handler methods.
 
 ### Verification rules
@@ -330,7 +335,7 @@ nothing. Update the row when a test lands.
 | ADR | Status and gap | Requires | Rust module | Acceptance criteria | Verification |
 | --- | --- | --- | --- | --- | --- |
 | [0008](adr/0008-source-readability.md) | Principle. Two readers passed three local edits each. Cross-file discovery remains open. | none | `adr_0008_source_readability` | Trace an allocation to its caller. Record searches, declarations followed, edit accuracy and remaining runtime dependencies for each design. | `rg -n -e Alloc -e appendGrowing -e pending examples/grep.alu` |
-| [0032](adr/0032-compile-time-enforcement.md) | Principle. Static bounds work. Native erasure remains unverified. | none | `adr_0032_compile_time_enforcement`, `adr_0039_native_backend` | Compare native layouts and instructions with plain equivalents. Validate unchanged data once across two helpers. Reject stale facts and recheck host access on each open. | Future `cargo test --locked static_erasure` |
+| [0032](adr/0032-compile-time-enforcement.md) | Principle. Count proofs leave no extra slots or C declarations. Grant checks remain open. | none | `adr_0032_compile_time_enforcement`, `adr_0039_native_backend` | Compare native layouts and instructions with plain equivalents. Validate unchanged data once across two helpers. Reject stale facts and recheck host access on each open. | `cargo test --locked static_erasure` |
 | [0062](adr/0062-parser-architecture.md) | Partial. The grammar accepts conditional initializers and Result matches. | none | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | Parse the unchanged pilot. Preserve byte offsets and the next declaration after damaged statements. Reject syntax errors before execution. Distinguish a tail value from a discarded statement. | `cargo test --locked adr_0062_parser_architecture` |
 | [0059](adr/0059-compiler-data.md) | Partial. Typed arenas exist. Source ranges still live in the graph. | 0062 | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Keep loan and refinement facts outside the graph. Reject a read reached from the wrong guard edge. Reuse unchanged checks after line shifts and render current spans. | `cargo test --locked reject_unsafe_edits_to_the_real_loop` and future `cargo test --locked adr_0059_compiler_data` |
 | [0036](adr/0036-compiler-architecture.md) | Partial. Checks and interpretation share a graph. No graph dump or general loan tracking. | 0059, 0062 | [`adr_0036_compiler_architecture`](../src/adr_0036_compiler_architecture/mod.rs) | Dump source locations for generated edges. On split-line write failure run one release. Reject skipped cleanup and clearing a buffer before the last read. | `cargo test --locked adr_0036`, future `cargo test --locked graph_cleanup` |

@@ -60,3 +60,28 @@ remains a separate proposal for running ordinary code during a build.
    Reject mutation of its source before the final use.
 4. Open the same checked name twice under different host restrictions.
    The second open must still be able to fail.
+
+## Erase proof storage
+
+The compiler used to remove proof instructions but kept one slot
+per proof in the interpreter frame and one unused declaration in C.
+After checking, [compaction](../../src/adr_0032_compile_time_enforcement.rs)
+renumbers locals once. It preserves the counter when the checker
+forgets its old value at a handler installation.
+
+Run `cargo test --locked static_erasure`. Replacing the count contracts
+with plain `usize` leaves the interpreter frame sizes and generated C
+unchanged. To compare the [larger program](../../tests/programs/count-bounds.alu)
+before and after compaction, run these commands at `19066d2` and again
+with the current compiler.
+
+```sh
+cargo build --locked --release
+target/release/alunan dump-c tests/programs/count-bounds.alu > target/counts.c
+wc -c target/counts.c
+grep -Ec '^    [A-Za-z0-9_]+ v[0-9]+;' target/counts.c
+```
+
+On arm64 macOS the count fell from 83 local declarations to 73.
+Generated C shrank from 9,102 to 8,941 bytes. These measurements
+describe the C source. They say nothing about executable size.

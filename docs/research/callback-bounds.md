@@ -44,11 +44,18 @@ python3 docs/research/pilot/callbacks.py "$old/target/release/alunan"
 
 The previous compiler inferred the restriction for each individual
 Result callback. Removing `: NoRaise` was the only source change for
-that compiler. On the arm64 Mac, the two compilers emitted identical C
-for the terminal writer, 5,235 bytes, and the captured allocator,
-6,306 bytes. The interpreter printed two lines and `one two` respectively
-with both compilers. This measures the generated source for those two
-programs. The fixed lists above are a model only.
+that compiler. The original comparison at `7abf47a` produced identical C
+for the two programs. Adding the slice pair declaration and removing
+proof slots later changed the generated source. The script now reports
+both sizes and compares the assembly from Clang with `-O2`.
+
+| Program | C bytes at `87baba0` | C bytes after slot removal | Optimized arm64 assembly |
+| --- | ---: | ---: | --- |
+| Terminal writer | 5,235 | 5,281 | Identical |
+| Captured allocator | 6,306 | 6,314 | Identical |
+
+Both interpreters printed two lines for the terminal writer and
+`one two` for the captured allocator. The fixed lists above are a model only.
 
 Run `cargo test --locked callback` for the failure cases. The tests
 include the first and second writes failing, allocation failure,

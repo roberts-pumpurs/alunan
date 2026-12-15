@@ -474,7 +474,7 @@ impl Program {
                     | Op::SnapshotLimit(_)
                     | Op::AssumeLimit(..)
                     | Op::CheckLimit(..)
-                    | Op::CheckRead(..) => continue,
+                    | Op::CheckRead(..) => unreachable!("proof instructions erased"),
                     Op::Read(into) => {
                         Value::Result(io.request(HostService::Input, scope.slot(*into), stack))
                     }

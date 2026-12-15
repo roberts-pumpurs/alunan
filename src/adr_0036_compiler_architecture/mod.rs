@@ -121,24 +121,7 @@ pub fn compile_saved(
             cache,
             proofs.remaining,
         )?;
-        for block in body.blocks.values_mut() {
-            block.instructions.retain(|i| {
-                !matches!(
-                    i.op,
-                    Op::CheckDecrease(_)
-                        | Op::CheckPredicate(..)
-                        | Op::SnapshotLimit(_)
-                        | Op::AssumeLimit(..)
-                        | Op::CheckLimit(..)
-                        | Op::CheckRead(..)
-                        | Op::CheckEscape(..)
-                        | Op::CheckCallbackExit(_)
-                        | Op::ReserveRelease(_)
-                        | Op::CheckLive(_)
-                        | Op::ForgetCounter
-                )
-            });
-        }
+        crate::adr_0032_compile_time_enforcement::erase(body);
         Ok(())
     }))?;
     // After source checks, both engines consume the same tagged returns.

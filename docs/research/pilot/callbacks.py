@@ -35,6 +35,13 @@ def compile_with(compiler, action, path):
     return subprocess.run([compiler, action, path], capture_output=True, check=True).stdout
 
 
+def assembly(code):
+    return subprocess.run(
+        ["xcrun", "clang", "-O2", "-std=c11", "-x", "c", "-", "-S", "-o", "-"],
+        input=code, stdout=subprocess.PIPE, check=True,
+    ).stdout
+
+
 # Compare the two real compilers on the same calls, including a handler
 # that borrows storage. The former syntax omits just the new bound.
 current = "target/release/alunan"
@@ -51,6 +58,8 @@ with tempfile.TemporaryDirectory() as tmp:
         missing = subprocess.run([current, "check", path], capture_output=True)
         assert missing.returncode == 2 and b"E: NoRaise" in missing.stderr
         if len(sys.argv) == 2:
-            assert code == compile_with(sys.argv[1], "dump-c", path)
+            previous = compile_with(sys.argv[1], "dump-c", path)
+            print("87baba0", len(previous), "C bytes", "identical C", previous == code)
+            assert assembly(code) == assembly(previous)
             assert output == compile_with(sys.argv[1], "run", path)
-            print("identical C and interpreter output at 87baba0")
+            print("identical optimized assembly and interpreter output at 87baba0")

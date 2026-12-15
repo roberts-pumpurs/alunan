@@ -1,0 +1,164 @@
+//! Compact the checked graph once, before either execution path receives
+//! it. No execution-time lookup table translates proof slots to frame slots.
+use crate::{data::*, moves::ArrayInit};
+use la_arena::ArenaMap;
+
+pub fn erase(body: &mut Body) {
+    body.limit_sites = ArenaMap::new();
+    body.slice_parents = ArenaMap::new();
+    body.permanent_loops = ArenaMap::new();
+    let mut removed = ArenaMap::new();
+    for block in body.blocks.values_mut() {
+        block.instructions.retain_mut(|inst| match &mut inst.op {
+            // Invalidation writes an existing counter, which remains live.
+            Op::ForgetCounter => false,
+            Op::CheckDecrease(_)
+            | Op::CheckPredicate(..)
+            | Op::SnapshotLimit(_)
+            | Op::AssumeLimit(..)
+            | Op::CheckLimit(..)
+            | Op::CheckRead(..)
+            | Op::CheckEscape(..)
+            | Op::CheckCallbackExit(_)
+            | Op::ReserveRelease(_)
+            | Op::CheckLive(_) => {
+                removed.insert(inst.dest, ());
+                false
+            }
+            Op::Call(_, _, bound) => {
+                *bound = None;
+                true
+            }
+            _ => true,
+        });
+    }
+    if removed.iter().next().is_none() {
+        return;
+    }
+
+    // Parameters and captures are the first locals. Their positions stay
+    // fixed. Reindex all later uses, including handler environments.
+    let mut remap = ArenaMap::new();
+    for (old, local) in std::mem::take(&mut body.locals).iter() {
+        if removed.get(old).is_none() {
+            remap.insert(old, body.locals.alloc(Local(local.0)));
+        }
+    }
+    let rename = |id: &mut LocalId| *id = remap[*id];
+    for (view, &owner) in std::mem::take(&mut body.borrowed_buffers).iter() {
+        body.borrowed_buffers.insert(remap[view], remap[owner]);
+    }
+    for installation in &mut body.installations {
+        installation.captures.iter_mut().for_each(rename);
+    }
+    for block in body.blocks.values_mut() {
+        for inst in &mut block.instructions {
+            rename(&mut inst.dest);
+            match &mut inst.op {
+                Op::Abort
+                | Op::Constant(_)
+                | Op::Bytes(_)
+                | Op::Failure(_)
+                | Op::EmptyBuffer
+                | Op::Array(ArrayInit::Fill(_), _) => {}
+                Op::Array(ArrayInit::Copy(x), _)
+                | Op::Copy(x)
+                | Op::Take(x)
+                | Op::IsCase(x, _)
+                | Op::Payload(x)
+                | Op::PanicCode(x)
+                | Op::Len(x)
+                | Op::MoveBuffer(x)
+                | Op::BufferView(x)
+                | Op::Clear(x)
+                | Op::Not(x)
+                | Op::Read(x)
+                | Op::Write(x)
+                | Op::Ok(x)
+                | Op::Part(x, _)
+                | Op::ByteRef(x, ByteIndex::First)
+                | Op::LoadByte(x) => rename(x),
+                Op::Index(x, y)
+                | Op::CheckedAdd(x, y)
+                | Op::WrappingAdd(x, y)
+                | Op::GetByte(x, y)
+                | Op::Binary(_, x, y)
+                | Op::SlicePair([x, y])
+                | Op::ByteRef(x, ByteIndex::At(y))
+                | Op::StoreByte(x, y)
+                | Op::Free {
+                    buffer: x,
+                    allocator: y,
+                } => {
+                    rename(x);
+                    rename(y);
+                }
+                Op::Slice(x, y, z) | Op::Store(x, y, z) => {
+                    rename(x);
+                    rename(y);
+                    rename(z);
+                }
+                Op::Append {
+                    buffer,
+                    bytes,
+                    allocator,
+                } => {
+                    rename(buffer);
+                    rename(bytes);
+                    allocator.iter_mut().for_each(rename);
+                }
+                Op::Call(_, args, _) => args.iter_mut().for_each(rename),
+                Op::CheckDecrease(_)
+                | Op::CheckPredicate(..)
+                | Op::SnapshotLimit(_)
+                | Op::AssumeLimit(..)
+                | Op::CheckLimit(..)
+                | Op::CheckRead(..)
+                | Op::CheckEscape(..)
+                | Op::CheckCallbackExit(_)
+                | Op::ReserveRelease(_)
+                | Op::CheckLive(_)
+                | Op::ForgetCounter => unreachable!("erased before compaction"),
+            }
+        }
+        match &mut block.exit {
+            Exit::Return(Some(x)) | Exit::Branch { test: x, .. } => rename(x),
+            Exit::Propagate { result, dest, .. } => {
+                rename(result);
+                rename(dest);
+            }
+            Exit::Diverge | Exit::Jump(_) | Exit::Return(None) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::compiler::compile;
+
+    #[test]
+    fn static_erasure_keeps_the_same_frames_and_c_with_or_without_count_proofs() {
+        let refined = include_str!("../tests/programs/erased-count.alu");
+        let plain = refined
+            .replacen(refined.lines().next().unwrap(), "", 1)
+            .replace("AtMost(limit)", "usize")
+            .replace("AtMost(8)", "usize");
+        let checked = compile(refined).unwrap();
+        let original = compile(&plain).unwrap();
+        for (a, b) in checked.bodies.iter().zip(&original.bodies) {
+            assert_eq!(a.locals.len(), b.locals.len());
+        }
+        assert_eq!(
+            crate::adr_0039_native_backend::emit(&checked, refined).unwrap(),
+            crate::adr_0039_native_backend::emit(&original, &plain).unwrap()
+        );
+        let invalid = refined.replace("take(8", "take(2");
+        assert!(
+            compile(&invalid)
+                .err()
+                .unwrap()
+                .message
+                .contains("count bound")
+        );
+    }
+}
