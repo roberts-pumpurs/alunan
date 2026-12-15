@@ -199,7 +199,11 @@ fn transfer(
             Op::GetByte(id, _) | Op::Index(id, _) => (*id == view, *id == owner && mutable),
             Op::Array(crate::moves::ArrayInit::Copy(id), _) => (false, *id == owner && mutable),
             Op::Read(id) => (*id == view, *id == owner),
-            Op::SnapshotLimit(id)
+            Op::Take(id) if body.locals[*id].0.text_result() => (*id == view, false),
+            Op::Utf8(id)
+            | Op::Ok(id)
+            | Op::Payload(id)
+            | Op::SnapshotLimit(id)
             | Op::Copy(id)
             | Op::Len(id)
             | Op::Write(id)
@@ -234,15 +238,10 @@ fn transfer(
             loan.use_at(&inst.span, body, proofs)?;
             let inherited = match &inst.op {
                 Op::Call(_, args, _) => from.iter().any(|&i| args[i] == view),
-                _ => matches!(
-                    ty,
-                    Ty::Text
-                        | Ty::Bytes
-                        | Ty::Arguments
-                        | Ty::ByteArray
-                        | Ty::SlicePair
-                        | Ty::ByteRef(_)
-                ),
+                _ => {
+                    ty.borrowed_view()
+                        || matches!(ty, Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(_))
+                }
             };
             if inherited {
                 let mut next = loan.clone();
@@ -278,7 +277,7 @@ pub fn check(
         .collect::<Vec<_>>();
     let mut initial = Flow::default();
     for &id in &params {
-        if matches!(body.locals[id].0, Ty::Text | Ty::Bytes | Ty::Arguments) {
+        if body.locals[id].0.borrowed_view() {
             initial.loans.insert(
                 (id, id),
                 Loan {
@@ -324,10 +323,27 @@ pub fn check(
         }
         for next in block.exit.successors() {
             let mut out = flow.clone();
-            if let Exit::Propagate { dest, success, .. } = block.exit
-                && success == next
+            if let Exit::Propagate {
+                result,
+                dest,
+                success,
+                ..
+            } = block.exit
             {
-                out.forget(dest);
+                if success == next {
+                    out.forget(dest);
+                    if body.locals[result].0.text_result() {
+                        out.loans.retain(|(view, _), _| *view != dest);
+                        for (&(view, owner), loan) in &flow.loans {
+                            if view == result {
+                                out.loans.insert((dest, owner), loan.clone());
+                            }
+                        }
+                    }
+                } else if body.locals[result].0.text_result() {
+                    // A propagated error carries only an offset and a tag.
+                    out.loans.retain(|(view, _), _| *view != result);
+                }
             }
             if let Some(guard) = choice(block, next)
                 && !out.assume(guard)

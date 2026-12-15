@@ -20,7 +20,7 @@ pub fn resolve(
         }
         return Ok(sources);
     }
-    if !matches!(result, Ty::Text | Ty::Bytes | Ty::Arguments) {
+    if !result.borrowed_view() {
         return if names.is_empty() {
             Ok(vec![])
         } else {
@@ -32,10 +32,7 @@ pub fn resolve(
         .enumerate()
         .filter_map(|(i, (_, ty))| {
             (!owners.contains_key(&i)
-                && matches!(
-                    ty,
-                    Ty::Text | Ty::Bytes | Ty::ByteArray | Ty::Buffer(_) | Ty::Arguments
-                ))
+                && (ty.borrowed_view() || matches!(ty, Ty::ByteArray | Ty::Buffer(_))))
             .then_some(i)
         })
         .collect::<Vec<_>>();

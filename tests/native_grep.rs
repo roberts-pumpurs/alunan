@@ -1274,3 +1274,115 @@ fn utf8_views_preserve_nul_combining_marks_and_multibyte_literals() {
     assert_eq!(run(&mut Command::new(&exe), b""), interpreted);
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn utf8_views_return_the_prefix_offset_and_distinguish_incomplete_input() {
+    let source = "tests/programs/utf8.alu";
+    let exe = executable("utf8");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    for (input, status) in [
+        (&b"caf\xC3\xA9"[..], 0),
+        (b"", 0),
+        (b"\x00\xF4\x8F\xBF\xBF", 0),
+        (b"\xA9", 1),
+        (b"ark\xFF\n", 2),
+        (b"caf\xC3", 3),
+        (b"\xE1\x80", 4),
+        (b"\xED\xA0", 1),
+        (b"\xF4\x90", 1),
+        (b"x\xC0\x80", 2),
+    ] {
+        let interpreted = run(Command::new(ALUNAN).args(["run", source]), input);
+        assert_eq!(interpreted.status.code(), Some(status), "{interpreted:?}");
+        assert_eq!(
+            interpreted.stdout,
+            if status == 0 {
+                [input, b"\n"].concat()
+            } else {
+                vec![]
+            }
+        );
+        assert!(interpreted.stderr.is_empty());
+        assert_eq!(run(&mut Command::new(&exe), input), interpreted);
+    }
+    fs::remove_file(exe).unwrap();
+}
+
+#[test]
+fn utf8_views_native_validator_agrees_with_rust_on_pairs_and_multibyte_boundaries() {
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", "tests/programs/utf8.alu"])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let harness = format!(
+        "#define main guest\n{}\n{}",
+        String::from_utf8(dump.stdout).unwrap(),
+        r#"
+#undef main
+#include <stdio.h>
+#include <assert.h>
+int main(void) {
+    int len;
+    uint8_t data[8];
+    while ((len = getchar()) != EOF) {
+        assert(len <= 8 && fread(data,1,len,stdin)==(size_t)len);
+        TextResult r = validate_utf8((Bytes){data,len});
+        if (r.error == OK) {
+            assert(r.text.data == data && r.text.len == (size_t)len);
+            putchar(0);
+        } else {
+            assert(r.error == UTF8_INVALID || r.error == UTF8_INCOMPLETE);
+            putchar(1 + r.value + (r.error == UTF8_INCOMPLETE ? 64 : 0));
+        }
+    }
+}
+"#
+    );
+    let exe = executable("utf8-boundaries");
+    sanitize(harness.as_bytes(), &exe);
+    let mut cases = vec![];
+    let mut expected = vec![];
+    let mut add = |bytes: &[u8]| {
+        cases.push(bytes.len() as u8);
+        cases.extend(bytes);
+        expected.push(std::str::from_utf8(bytes).map_or_else(
+            |e| 1 + e.valid_up_to() as u8 + 64 * u8::from(e.error_len().is_none()),
+            |_| 0,
+        ));
+    };
+    add(b"");
+    for a in 0..=255 {
+        add(&[a]);
+        for b in 0..=255 {
+            add(&[a, b]);
+        }
+    }
+    let edges = [0, 0x7f, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0, 0xff];
+    for lead in 0xc0..=0xf5 {
+        for a in edges {
+            for b in edges {
+                add(&[b'x', lead, a, b]);
+                for c in edges {
+                    add(&[b'x', lead, a, b, c]);
+                }
+            }
+        }
+    }
+    let out = run(&mut Command::new(&exe), &cases);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout.len(), expected.len());
+    for (i, (a, b)) in out.stdout.iter().zip(expected).enumerate() {
+        assert_eq!(*a, b, "case {i}");
+    }
+    fs::remove_file(exe).unwrap();
+}

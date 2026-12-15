@@ -48,6 +48,10 @@ pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
             Failure::Full => "buffer full".to_owned(),
             Failure::Overflow => "offset overflow".to_owned(),
             Failure::Variant(_, _) => "unhandled enum error in streaming entry".into(),
+            Failure::Utf8 { offset, incomplete } => format!(
+                "{} UTF-8 at byte {offset}",
+                if incomplete { "incomplete" } else { "invalid" }
+            ),
             Failure::Panic(code) => format!("panic code {code}"),
             Failure::BoundsError => "byte index out of bounds".to_owned(),
             Failure::LineTooLong => "read failed: line too long".to_owned(),

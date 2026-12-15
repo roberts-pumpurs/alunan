@@ -1,0 +1,26 @@
+fn validate(source: Bytes) -> Result<&str, Utf8Error> from source {
+    let text = utf8(source)?;
+    Ok(text)
+}
+
+fn report(source: Bytes) -> Result<Unit, Utf8Error | WriteError> needs Stdout {
+    let text = validate(source)?;
+    Ok(Stdout.line(bytes(text))?)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout {
+    let mut buffer = [0u8; 128];
+    let count = match Stdin.read(&mut buffer) {
+        Ok(n) => n,
+        Err(_: ReadError) => 0,
+    };
+    let result = report(&buffer[0..count]);
+    match move result {
+        Ok(_) => 0,
+        Err(error: Utf8Error) => match error.incomplete() {
+            true => match error.offset() == 3 { true => 3, false => 4 },
+            false => match error.offset() == 0 { true => 1, false => 2 },
+        },
+        Err(_: WriteError) => 5,
+    }
+}

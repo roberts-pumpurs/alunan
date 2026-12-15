@@ -26,6 +26,7 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "wrappingAdd"
             | "getByte"
             | "Overflow"
+            | "Utf8Error"
             | "BoundsError"
             | "Full"
             | "WriteError"
@@ -345,8 +346,13 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             );
         }
         binding(&out.defs, name, span)?;
-        if name == "bytes" && matches!(declaration, Declaration::Function(_)) {
-            return Err(Error::new(span.clone(), "reserved text conversion `bytes`"));
+        if matches!(name.as_str(), "bytes" | "utf8")
+            && matches!(declaration, Declaration::Function(_))
+        {
+            return Err(Error::new(
+                span.clone(),
+                format!("reserved text conversion `{name}`"),
+            ));
         }
         match declaration {
             Declaration::Enum {

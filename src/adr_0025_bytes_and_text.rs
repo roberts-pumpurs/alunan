@@ -106,3 +106,103 @@ mod text {
         }
     }
 }
+
+#[cfg(test)]
+mod validation {
+    use crate::compiler::compile;
+    const BAD: &str = include_str!("../tests/programs/utf8-refill.alu");
+    const VALIDATE: &str = include_str!("../tests/programs/utf8.alu");
+
+    fn invalid(text: &str, reason: &str) {
+        let error = compile(text)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {text}"));
+        assert!(
+            error.message.contains(reason),
+            "{error:?} expected {reason}"
+        );
+    }
+
+    #[test]
+    fn utf8_views_follow_the_original_range_through_results_and_question_marks() {
+        invalid(BAD, "borrowed bytes");
+        compile(&BAD.replace("0..5", "0..3")).unwrap();
+        let checked = BAD.replace("utf8(", "validate(");
+        let helper = VALIDATE.split("fn report").next().unwrap();
+        invalid(&format!("{helper}{checked}"), "borrowed bytes");
+        let refill = BAD
+            .replace("needs Stdout", "needs Stdout, Stdin")
+            .replace("buffer[3] = b'\\xFF';", "discard Stdin.read(&mut buffer);");
+        invalid(&refill, "borrowed bytes");
+        let consumed = BAD.replace("    buffer[3] = b'\\xFF';\n", "").replace(
+            "Ok(Stdout.line(bytes(text))?)",
+            "Stdout.line(bytes(text))?; buffer[3] = b'\\xFF'; Ok(())",
+        );
+        compile(&consumed).unwrap();
+    }
+
+    #[test]
+    fn utf8_views_keep_the_source_live_through_a_moved_or_borrowed_match() {
+        let source = r#"fn show() -> Unit needs Stdout {
+            let mut input = [b'a'; 3];
+            let checked = utf8(&input[0..3]);
+            let text = match move checked { Ok(s) => s, Err(_: Utf8Error) => "" };
+            input[1] = 0u8;
+            discard Stdout.line(bytes(text));
+        }"#;
+        for prefix in ["move checked", "&checked"] {
+            let program = source.replace("move checked", prefix);
+            invalid(&program, "borrowed bytes");
+            compile(&program.replace("input[1] = 0u8;", "")).unwrap();
+        }
+        let stale = source
+            .replace("input[1] = 0u8;", "")
+            .replace("let text =", "input[1] = 0u8; let text =");
+        invalid(&stale, "borrowed bytes");
+    }
+
+    #[test]
+    fn utf8_views_cannot_escape_a_stack_array_or_a_freed_buffer() {
+        invalid(
+            "fn leak() -> Result<&str, Utf8Error> {let a = [0u8; 3]; utf8(&a[0..3])}",
+            "escape",
+        );
+        invalid(
+            "fn leak() -> Result<&str, Utf8Error> {let a = [0u8; 3]; Ok(utf8(&a[0..3])?)}",
+            "escape",
+        );
+        invalid(
+            "fn mix(a: Bytes,b:Bytes) -> Result<&str,Utf8Error> from a { utf8(b) }",
+            "escape",
+        );
+        invalid("fn leak<A>(data: Buffer<A>, alloc: &mut Allocator<A>) -> Result<&str,Utf8Error> needs Free<A> {
+             defer Buffer.free(move data,alloc);
+             utf8(data.bytes())
+        }","escape");
+        let from = "fn borrow(a: Bytes, b: Bytes) -> Result<&str, Utf8Error> from a { utf8(a) }
+            fn test() -> Result<Unit, Utf8Error | WriteError> needs Stdout {
+                let mut a = [b'x'; 2]; let mut b = [b'y'; 2];
+                let s = borrow(&a[0..2], &b[0..2])?;
+                b[0] = 0u8;
+                Ok(Stdout.line(bytes(s))?)
+            }";
+        compile(from).unwrap();
+        invalid(&from.replace("b[0] = 0", "a[0] = 0"), "borrowed bytes");
+    }
+
+    #[test]
+    fn utf8_views_preserve_success_length_without_assuming_the_input_is_valid() {
+        let source = r#"fn get() -> Result<u8,Utf8Error> {
+              let text = utf8(b"caf\xC3\xA9")?;
+              Ok(bytes(text)[4])
+        }"#;
+        compile(source).unwrap();
+        invalid(&source.replace("[4]", "[5]"), "byte index");
+        invalid(
+            r#"fn bad() -> u8 {
+            match utf8(b"\xFF") { Ok(_) => 0u8, Err(_: Utf8Error) => b""[0] }
+        }"#,
+            "byte index",
+        );
+    }
+}

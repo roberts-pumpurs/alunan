@@ -1,0 +1,6 @@
+fn print() -> Result<Unit, Utf8Error | WriteError> needs Stdout {
+    let mut buffer = [b'a'; 5];
+    let text = utf8(&buffer[0..5])?;
+    buffer[3] = b'\xFF';
+    Ok(Stdout.line(bytes(text))?)
+}

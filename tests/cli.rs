@@ -601,3 +601,16 @@ fn utf8_views_suggest_the_explicit_byte_conversion() {
         "{output}"
     );
 }
+
+#[test]
+fn utf8_views_report_the_borrow_mutation_and_final_use() {
+    let output = rejection("utf8-refill", include_str!("programs/utf8-refill.alu"));
+    for label in [
+        "borrow starts here",
+        "buffer[3]",
+        "bytes(text)",
+        "still needs the bytes",
+    ] {
+        assert!(output.contains(label), "{output}");
+    }
+}

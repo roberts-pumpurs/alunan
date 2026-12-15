@@ -29,6 +29,7 @@ impl Case {
                         Failure::Full => Errors::FULL,
                         Failure::Overflow => Errors::OVERFLOW,
                         Failure::Panic(_) => Errors::PANIC,
+                        Failure::Utf8 { .. } => Errors::UTF8,
                         Failure::Variant(actual, _) => actual,
                         Failure::BoundsError => Errors::BOUNDS,
                     }

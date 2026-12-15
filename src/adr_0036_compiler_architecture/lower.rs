@@ -728,7 +728,7 @@ impl Builder<'_> {
         for name in bindings {
             let (owner, _) = self.names.remove(name).unwrap();
             if let Some(view) = tail
-                && matches!(self.ty(view), Ty::Bytes | Ty::Text)
+                && self.ty(view).borrowed_view()
                 && self.ty(owner) == Ty::ByteArray
                 && self.body.slice_parents.get(owner).is_none()
             {
@@ -944,6 +944,13 @@ impl Builder<'_> {
                     && let Some(effect) = self.defs.effect(service)
                 {
                     self.request(effect, name, args, span)?
+                } else if matches!(name.as_str(), "offset" | "incomplete") && args.is_empty() {
+                    let info = self.expect(receiver, Ty::Error(Errors::UTF8))?;
+                    if name == "offset" {
+                        (Ty::Usize, Op::Utf8Offset(info))
+                    } else {
+                        (Ty::Bool, Op::Utf8Incomplete(info))
+                    }
                 } else if name == "code" && args.is_empty() {
                     let info = self.expect(receiver, Ty::Error(Errors::PANIC))?;
                     (Ty::Usize, Op::PanicCode(info))
@@ -1415,6 +1422,15 @@ impl Builder<'_> {
         span: &Span,
         expected: Option<Ty>,
     ) -> Result<(Ty, Op)> {
+        if name == "utf8" {
+            let [source] = args else {
+                return Err(Error::new(span.clone(), "utf8 expects one byte view"));
+            };
+            return Ok((
+                Ty::Result(Success::Text, Errors::UTF8),
+                Op::Utf8(self.expect(source, Ty::Bytes)?),
+            ));
+        }
         if name == "bytes" {
             let [text] = args else {
                 return Err(Error::new(span.clone(), "bytes expects one &str"));
@@ -1487,6 +1503,7 @@ impl Builder<'_> {
                 Success::UNIT | Success::BOOL => Errors::WRITE,
                 Success::USIZE => Errors::READ,
                 Success::U8 => Errors::BOUNDS,
+                Success::Text => Errors::UTF8,
                 Success::Buffer(_) => Errors::MEMORY,
                 Success::Nested(_, errors) => errors,
             };

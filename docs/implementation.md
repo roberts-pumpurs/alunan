@@ -248,7 +248,7 @@ for the packaged compiler.
   identically named variants. Run `cargo test --locked enum_error` for
   both engines, narrowing, duplicates and a [missing arm](../tests/programs/enum-missing.alu).
   This first implementation supports fieldless variants in errors. A
-  64-bit set holds seven built-in members and up to 57 declared enums.
+  64-bit set holds eight built-in members and up to 56 declared enums.
   The checker rejects an extra declaration before assigning it a tag.
 - [x] Forward [two typed raises](../tests/programs/raise.alu) and catch
   the nearest exact type. Run `cargo test --locked typed_raise` and
@@ -344,8 +344,11 @@ for the packaged compiler.
   after a transitive edit and fallback after exhausting the interpreter budget.
 - [x] Validate [text literals](../tests/programs/text-literal.alu) and
   preserve loans through `bytes(text)`. Run `cargo test --locked utf8_views`.
-- [ ] Validate borrowed bytes at runtime and keep the source live through
-  the last use of a successful view.
+- [x] Validate [borrowed bytes](../tests/programs/utf8.alu) and reject
+  [writes during a live view](../tests/programs/utf8-refill.alu). Run
+  `cargo test --locked utf8_views` for loan checks, failure offsets and
+  125,193 native comparisons with Rust.
+- [ ] Add checked slicing and search for borrowed text.
 
 ### Verification rules
 
@@ -374,7 +377,7 @@ nothing. Update the row when a test lands.
 | [0012](adr/0012-ownership.md) | Partial. Local views survive calls. Ambiguous byte results require explicit dependencies. | 0036 | [`adr_0012_ownership`](../src/adr_0012_ownership.rs) | Reject a refill while a hit remains live. Allow unrelated pattern changes and reuse after the last read. Require a declared source for ambiguous results. | `cargo test --locked shared_arguments` and `cargo test --locked view_last_use` |
 | [0061](adr/0061-constraint-checking.md) | Partial. Z3 checks arithmetic and read bounds with a five-second budget per function. | 0059 | [`adr_0061_constraint_checking`](../src/adr_0061_constraint_checking.rs) | Solve graph and Boolean cases first. Share unresolved proofs across loans, bounds and termination. Reject the weakened matcher bound and report exhausted function budgets as inconclusive. | `cargo test --locked reject_unsafe_edits_to_the_real_loop` and `cargo test --locked adr_0061_constraint_checking` |
 | [0041](adr/0041-indexing-and-arithmetic.md) | Partial. Explicit checked and wrapping addition and fallible byte reads work. Verify generated guard counts. | 0036, 0061 | [`adr_0041_indexing_and_arithmetic`](../src/adr_0041_indexing_and_arithmetic.rs) | Reject unsafe intermediate sums and reversed slices. Accept empty end slices. Distinguish overflow from out-of-range access and verify no duplicate guard in C. | `cargo test --locked reject_unsafe_edits`, `cargo test --locked checked_offsets` |
-| [0025](adr/0025-bytes-and-text.md) | Partial. Checked text literals and explicit conversion to bytes work. Dynamic validation remains open. | 0041 | [`adr_0025_bytes_and_text`](../src/adr_0025_bytes_and_text.rs) | Preserve split and invalid bytes. Report invalid and incomplete offsets. Reject text indexing and mutation under a live view. Check slice boundaries without allocating. | `cargo test --locked adr_0025` and `cargo test --locked utf8_views` |
+| [0025](adr/0025-bytes-and-text.md) | Partial. Checked text literals, UTF-8 validation and explicit byte views work. Slicing and search remain open. | 0041 | [`adr_0025_bytes_and_text`](../src/adr_0025_bytes_and_text.rs) | Preserve split and invalid bytes. Report invalid and incomplete offsets. Reject text indexing and mutation under a live view. Check slice boundaries without allocating. | `cargo test --locked adr_0025` and `cargo test --locked utf8_views` |
 | [0017](adr/0017-union-types.md) | Partial. Nested aliases flatten and deduplicate built-in and declared error types. | 0036, 0062 | [`adr_0017_union_types`](../src/adr_0017_union_types.rs) | Flatten aliases, merge duplicates and preserve payloads on widening. Reject narrowing and implicit branch unions. Support ordinary values. | `cargo test --locked check_and_run_reject_an_unprotected` and `cargo test --locked union_members` |
 | [0020](adr/0020-pattern-matching.md) | Partial. Result matches can move, inspect or mutate a buffer. Scalar reads copy. Borrowed errors cannot transfer. Fieldless Err variants work. Payload patterns and struct splits remain open. | 0013, 0017 | [`adr_0020_pattern_matching`](../src/adr_0020_pattern_matching.rs) | Check nested cases and union coverage. Bind moved, shared and exclusive inputs correctly. Reject a wildcard that abandons an owner. | `cargo test --locked adr_0020`, `cargo test --locked enum_error` and `cargo test --locked match_ownership` |
 | [0045](adr/0045-termination.md) | Partial. Scalar tail calls can decrease a tuple of usize parameters. Mutual and non-tail recursion still fail. | 0007, 0036, 0061 | [`adr_0045_termination`](../src/adr_0045_termination.rs) | Prove countdown recursion. Reject a repeated state even with Stall. Distinguish timeout from a cycle. Propagate Stall through callbacks and handlers and exclude it from predicates. | `cargo test --locked require_both_host_permissions`, `cargo test --locked termination_cycles`, `cargo test --locked countdown` |

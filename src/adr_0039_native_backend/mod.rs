@@ -22,6 +22,7 @@ fn ty(t: Ty) -> &'static str {
         Ty::SlicePair => "SlicePair",
         Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
+        Ty::Result(Success::Text, _) => "TextResult",
         Ty::Result(Success::Nested(..), _) => "NestedResult",
         Ty::Result(Success::Buffer(_), _) => "BufferResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
@@ -67,7 +68,10 @@ fn tag(member: Errors) -> String {
 
 // Only error edges can cross different Result layouts.
 fn forward(source: String, from: Ty, to: Ty) -> String {
-    if from.buffer_result() != to.buffer_result() || from.nested_result() != to.nested_result() {
+    if from.text_result() != to.text_result()
+        || from.buffer_result() != to.buffer_result()
+        || from.nested_result() != to.nested_result()
+    {
         format!(
             "({}){{.error = {source}.error, .value = {source}.value}}",
             ty(to)
@@ -94,7 +98,10 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Take(x) | Op::MoveBuffer(x) => local(*x),
         Op::Payload(x) if body.locals[*x].0.nested_result() => format!("{}.inner", local(*x)),
         Op::Payload(x) if body.locals[*x].0.buffer_result() => format!("&{}.buffer", local(*x)),
-        Op::PanicCode(x) | Op::Payload(x) => format!("{}.value", local(*x)),
+        Op::Payload(x) if body.locals[*x].0.text_result() => format!("{}.text", local(*x)),
+        Op::Utf8(x) => format!("validate_utf8({})", local(*x)),
+        Op::Utf8Incomplete(x) => format!("{}.error == UTF8_INCOMPLETE", local(*x)),
+        Op::Utf8Offset(x) | Op::PanicCode(x) | Op::Payload(x) => format!("{}.value", local(*x)),
         Op::IsCase(x, case) => {
             let x = local(*x);
             match case {
@@ -102,6 +109,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 Case::Ok(Some(b)) => format!("{x}.error == OK && {x}.value == {}", *b as u8),
                 Case::Variant(e, index) => {
                     format!("{x}.error == {} && {x}.value == {index}", tag(*e))
+                }
+                Case::Err(Errors::UTF8) => {
+                    format!("({x}.error == UTF8_INVALID || {x}.error == UTF8_INCOMPLETE)")
                 }
                 Case::Err(e) => format!("{x}.error == {}", tag(*e)),
             }
@@ -187,6 +197,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::Read(x) => format!("input.call(input.context, {})", local(*x)),
         Op::Write(x) => format!("output.call(output.context, {})", local(*x)),
+        Op::Ok(x) if body.locals[inst.dest].0.text_result() => {
+            format!("(TextResult){{.error=OK,.text={}}}", local(*x))
+        }
         Op::Ok(x) if body.locals[inst.dest].0.nested_result() => {
             format!("(NestedResult){{.error=OK, .inner={}}}", local(*x))
         }
@@ -198,6 +211,17 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             let variant_tag;
             let payload;
             let (kind, code) = match failure {
+                Failure::Utf8 { offset, incomplete } => {
+                    payload = offset.to_string();
+                    (
+                        if *incomplete {
+                            "UTF8_INCOMPLETE"
+                        } else {
+                            "UTF8_INVALID"
+                        },
+                        payload.as_str(),
+                    )
+                }
                 Failure::Panic(code) => {
                     payload = code.to_string();
                     ("PANIC_INFO", payload.as_str())
@@ -270,7 +294,9 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
             failure,
         } => {
             let x = local(result);
-            let payload = if body.locals[result].0.buffer_result() {
+            let payload = if body.locals[result].0.text_result() {
+                format!("{x}.text")
+            } else if body.locals[result].0.buffer_result() {
                 format!("&{x}.buffer")
             } else if body.locals[result].0.nested_result() {
                 format!("{x}.inner")
@@ -411,6 +437,15 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         }
     }
     let mut c = String::from(include_str!("runtime.c"));
+    if used.iter().any(|&i| {
+        program.bodies[i]
+            .blocks
+            .values()
+            .flat_map(|b| &b.instructions)
+            .any(|i| matches!(i.op, Op::Utf8(_)))
+    }) {
+        c.push_str(include_str!("utf8.c"));
+    }
     let peak = arrays::peak(program, entry);
     let reserve = peak > 1024 * 1024;
     if reserve {

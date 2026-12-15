@@ -197,8 +197,11 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
             }
         }
         // Independent unknowns overapproximate bytes and call results.
-        Op::Part(..)
+        Op::Utf8(_)
+        | Op::Part(..)
         | Op::IsCase(..)
+        | Op::Utf8Offset(_)
+        | Op::Utf8Incomplete(_)
         | Op::PanicCode(_)
         | Op::BufferView(_)
         | Op::GetByte(..)
@@ -387,6 +390,8 @@ fn check_with_budget(
             if matches!(
                 inst.op,
                 Op::Part(..)
+                    | Op::Utf8Offset(_)
+                    | Op::Utf8Incomplete(_)
                     | Op::PanicCode(_)
                     | Op::BufferView(_)
                     | Op::Index(..)
@@ -399,9 +404,13 @@ fn check_with_budget(
             {
                 path = Bool::and(&[path, fits(&result, &max)]);
             }
-            if matches!(inst.op, Op::Read(_) | Op::BoundCall(..) | Op::Call(..)) {
+            if matches!(
+                inst.op,
+                Op::Read(_) | Op::Utf8(_) | Op::BoundCall(..) | Op::Call(..)
+            ) {
                 let mut ok = fits(&result, &max);
                 match &inst.op {
+                    Op::Utf8(bytes) => ok = Bool::and(&[ok, result.eq(&state[*bytes])]),
                     Op::Read(into) => ok = Bool::and(&[ok, result.le(&state[*into])]),
                     Op::Call(_, _, Some(bound)) => {
                         ok = Bool::and(&[ok, satisfies(&result, bound, &state)])

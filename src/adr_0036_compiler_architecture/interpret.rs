@@ -77,7 +77,11 @@ impl Value<'_> {
     }
 
     fn result(&self) -> Result<usize, Failure> {
-        if matches!(self, Self::OwnedSuccess(_) | Self::NestedSuccess(_)) {
+        // Bytes and slices in a Result slot are successful text views.
+        if matches!(
+            self,
+            Self::Bytes(_) | Self::Slice { .. } | Self::OwnedSuccess(_) | Self::NestedSuccess(_)
+        ) {
             return Ok(0);
         }
         let Self::Result(r) = self else {
@@ -473,6 +477,24 @@ impl Program {
                         };
                         Value::Buffer(owner)
                     }
+                    Op::Utf8(id) => match std::str::from_utf8(get(*id).bytes(stack)) {
+                        Ok(_) => get(*id).copy(),
+                        Err(error) => Value::Result(Err(Failure::Utf8 {
+                            offset: error.valid_up_to(),
+                            incomplete: error.error_len().is_none(),
+                        })),
+                    },
+                    Op::Utf8Offset(id) | Op::Utf8Incomplete(id) => {
+                        let Err(Failure::Utf8 { offset, incomplete }) = get(*id).result() else {
+                            unreachable!("checked Utf8Error")
+                        };
+                        Value::Scalar(if matches!(instr.op, Op::Utf8Offset(_)) {
+                            offset
+                        } else {
+                            usize::from(incomplete)
+                        })
+                    }
+                    Op::Payload(id) if body.locals[*id].0.text_result() => get(*id).copy(),
                     Op::PanicCode(id) => {
                         let Err(Failure::Panic(code)) = get(*id).result() else {
                             unreachable!("checked PanicInfo")
@@ -673,6 +695,7 @@ impl Program {
                         )?
                     }
                     Op::Failure(kind) => Value::Result(Err(*kind)),
+                    Op::Ok(value) if body.locals[instr.dest].0.text_result() => get(*value).copy(),
                     Op::Ok(value) if body.locals[instr.dest].0.nested_result() => {
                         Value::NestedSuccess(get(*value).result())
                     }
@@ -712,7 +735,9 @@ impl Program {
                     failure,
                 } => match get(result).result() {
                     Ok(n) => {
-                        stack[scope.slot(dest)] = if body.locals[result].0.buffer_result() {
+                        stack[scope.slot(dest)] = if body.locals[result].0.text_result() {
+                            get(result).copy()
+                        } else if body.locals[result].0.buffer_result() {
                             let Value::OwnedSuccess(owner) = stack[scope.slot(result)].take_owned()
                             else {
                                 unreachable!("checked successful buffer")

@@ -14,7 +14,9 @@ impl Errors {
     pub const OVERFLOW: Self = Self(16);
     pub const BOUNDS: Self = Self(32);
     pub const PANIC: Self = Self(64);
-    pub const MEMBERS: [(&'static str, Self); 7] = [
+    pub const UTF8: Self = Self(128);
+    pub const MEMBERS: [(&'static str, Self); 8] = [
+        ("Utf8Error", Self::UTF8),
         ("PanicInfo", Self::PANIC),
         ("ReadError", Self::READ),
         ("WriteError", Self::WRITE),

@@ -31,8 +31,11 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             continue;
         };
         binding(defs, &name, &span)?;
-        if name == "bytes" {
-            return Err(Error::new(span, "reserved text conversion `bytes`"));
+        if matches!(name.as_str(), "bytes" | "utf8") {
+            return Err(Error::new(
+                span,
+                format!("reserved text conversion `{name}`"),
+            ));
         }
         if header.name == "main" {
             return Err(Error::new(span, "main has no host callback arguments"));

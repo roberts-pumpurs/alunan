@@ -115,3 +115,36 @@ The graph distinguishes `&str` and `Bytes`. Both have the same native
 pointer and length. `bytes(text)` preserves the loan and byte length
 without scanning the text. A direct [text index](../../tests/programs/text-index.alu)
 reports how to request a byte instead.
+
+## Runtime validation
+
+Can a refill invalidate a label before the program prints it?
+
+```sh
+rg -n 'utf8\(|from source|bytes\(text\)|Utf8Error' tests/programs/utf8*.alu
+target/debug/alunan check tests/programs/utf8-refill.alu
+cargo test --locked utf8_views
+```
+
+[The validator](../../tests/programs/utf8.alu) returns
+`Result<&str, Utf8Error> from source`. The current grammar places
+`from` after the whole result. The success arm borrows the input.
+An error keeps the prefix offset and whether the last sequence
+was incomplete. Use `error.offset()` and `error.incomplete()` on
+the bound error. These provisional method names mirror the two
+questions a streaming caller must answer.
+
+The [loan checker](../../src/adr_0060_loan_analysis.rs) follows the
+source through a moved or borrowed match, a returned result and the
+success edge of `?`. The failure edge carries no borrowed text.
+[This write](../../tests/programs/utf8-refill.alu) fails at the assignment
+because a later print still needs the validated bytes.
+
+The interpreter uses Rust's UTF-8 check. The [native validator](../../src/adr_0039_native_backend/utf8.c)
+checks each available continuation byte before classifying a short
+sequence. For example, `ED A0` is already invalid. Appending another
+byte cannot repair it. The native test compares 125,193 inputs against
+Rust under AddressSanitizer and UndefinedBehaviorSanitizer. It covers
+every sequence of zero, one or two bytes and 59,400 longer boundary
+cases. Each success keeps the original address and length. The C
+backend includes this routine only for programs that request validation.

@@ -30,6 +30,7 @@ pub use crate::unions::Errors;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Success {
+    Text,
     Buffer(usize),
     Scalar(Scalar),
     Nested(Scalar, Errors),
@@ -51,6 +52,7 @@ impl Success {
 
     pub fn from_value(value: Ty) -> Option<Self> {
         Some(match value {
+            Ty::Text => Self::Text,
             Ty::Unit => Self::UNIT,
             Ty::Bool => Self::BOOL,
             Ty::U8 => Self::U8,
@@ -63,6 +65,7 @@ impl Success {
 
     pub fn ty(self) -> Ty {
         match self {
+            Self::Text => Ty::Text,
             Self::Buffer(brand) => Ty::Buffer(brand),
             Self::Nested(s, e) => Ty::Result(Self::Scalar(s), e),
             Self::Scalar(s) => s.ty(),
@@ -82,6 +85,12 @@ impl Scalar {
 }
 
 impl Ty {
+    pub fn text_result(self) -> bool {
+        matches!(self, Self::Result(Success::Text, _))
+    }
+    pub fn borrowed_view(self) -> bool {
+        matches!(self, Self::Text | Self::Bytes | Self::Arguments) || self.text_result()
+    }
     pub fn holds_buffer(self) -> bool {
         matches!(self, Self::Buffer(_) | Self::Result(Success::Buffer(_), _))
     }
@@ -251,6 +260,9 @@ pub enum Op {
     IsCase(LocalId, crate::patterns::Case),
     Payload(LocalId),
     PanicCode(LocalId),
+    Utf8(LocalId),
+    Utf8Offset(LocalId),
+    Utf8Incomplete(LocalId),
     Len(LocalId),
     Index(LocalId, LocalId),
     ByteRef(LocalId, ByteIndex),
