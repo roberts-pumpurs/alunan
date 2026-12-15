@@ -51,6 +51,8 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::Free { .. }
         | Op::Clear(_)
         | Op::Append { .. }
+        | Op::ByteRef(..)
+        | Op::StoreByte(..)
         | Op::Store(..)
         | Op::CheckPredicate(..)
         | Op::CheckDecrease(_)
@@ -85,6 +87,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::BufferView(_)
         | Op::GetByte(..)
         | Op::Index(..)
+        | Op::LoadByte(_)
         | Op::Call(..)
         | Op::Failure(_)
         | Op::Read(_)
@@ -208,7 +211,10 @@ fn check_with_budget(
                         state[*start].le(&state[*end]),
                         state[*end].le(&state[*array]),
                     ]),
-                    Op::Index(bytes, i) | Op::Store(bytes, i, _) => {
+                    Op::ByteRef(bytes, ByteIndex::First) => state[*bytes].gt(0),
+                    Op::Index(bytes, i)
+                    | Op::ByteRef(bytes, ByteIndex::At(i))
+                    | Op::Store(bytes, i, _) => {
                         Bool::and(&[state[*i].ge(0), state[*i].lt(&state[*bytes])])
                     }
                     _ => fits(&result, &max),
@@ -235,6 +241,7 @@ fn check_with_budget(
                     | Op::PanicCode(_)
                     | Op::BufferView(_)
                     | Op::Index(..)
+                    | Op::LoadByte(_)
                     | Op::GetByte(..)
                     | Op::Write(_)
                     | Op::Failure(_)

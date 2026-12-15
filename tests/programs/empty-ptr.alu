@@ -1,0 +1,3 @@
+fn first(input: Bytes) -> u8 {
+    input.ptr.*
+}

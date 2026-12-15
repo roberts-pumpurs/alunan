@@ -61,6 +61,39 @@ Adjacent ranges are separate. An empty view covers no bytes, even
 inside another view. It still depends on live, stable storage. Keep
 the owner alive and prevent reallocation until the view's last use.
 
+## Borrow and access a byte
+
+Which bytes can [the swap](../../tests/programs/byte-swap.alu)
+change? Find its writes, then follow both arguments to the index
+guard. The [first-byte example](../../tests/programs/first-byte.alu)
+uses the same operations on the start of a slice.
+
+```sh
+rg -n -F -e '.*' -e '.ptr' -e 'swap(' -e '&mut data[' tests/programs/{byte-swap,first-byte}.alu
+```
+
+```alunan
+fn swap(a: &mut u8, b: &mut u8) -> Unit {
+    let old = a.*;
+    a.* = b.*;
+    b.* = old;
+}
+```
+
+Use `&data[i]` for a shared reference and `&mut data[i]` for an
+exclusive one. For a proven nonempty byte array or slice, `data.ptr`
+borrows its first byte. A writable array or mutable slice gives
+`&mut u8`. A shared view or immutable array gives `&u8`. This reserves
+only byte zero of the view. A caller can still write outside it.
+The compiler must prove the bound when the borrow begins, even if
+the reference is never read. The reference has no pointer arithmetic.
+
+Passing `a` passes the reference. Reading `a.*` copies the byte.
+Writing `a.* = value` requires `&mut u8`. An assignment to `a` alone
+cannot change the byte. The compiler never follows a reference to
+find a method. The [syntax comparison](../research/byte-access.md)
+covers the alternatives and the generated code.
+
 ## What the checker must preserve
 
 - Check each new access against every conflicting [live borrow](0012-ownership.md).

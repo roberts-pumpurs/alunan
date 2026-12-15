@@ -933,3 +933,59 @@ fn mutable_slices_change_only_the_requested_bytes_in_both_engines() {
     assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn byte_references_pass_one_pointer_and_swap_without_runtime_checks() {
+    let source = "tests/programs/byte-swap.alu";
+    let exe = executable("byte-swap");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let code = std::str::from_utf8(&dump.stdout).unwrap();
+    let swap = code
+        .split("// swap at line")
+        .nth(1)
+        .unwrap()
+        .split("// equal at line")
+        .next()
+        .unwrap();
+    assert_eq!(swap.matches("uint8_t *").count(), 2, "{swap}");
+    assert_eq!(swap.matches(" = *").count(), 2, "{swap}");
+    assert_eq!(swap.matches("    *").count(), 2, "{swap}");
+    assert!(!swap.contains("if (") && !swap.contains(".len"), "{swap}");
+    sanitize(&dump.stdout, &exe);
+    let interpreted = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert_eq!(interpreted.stdout, b".R.L.\n.L.R.\n");
+    assert!(interpreted.status.success());
+    assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
+    fs::remove_file(exe).unwrap();
+}
+
+#[test]
+fn byte_reference_ptr_keeps_only_the_source_length_guards() {
+    let source = "tests/programs/first-byte.alu";
+    let exe = executable("first-byte");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let code = std::str::from_utf8(&dump.stdout).unwrap();
+    let copy = code
+        .split("// copyFirst at line")
+        .nth(1)
+        .unwrap()
+        .split("// replace at line")
+        .next()
+        .unwrap();
+    assert_eq!(copy.matches("if (").count(), 2, "{copy}");
+    assert_eq!(copy.matches(".data;").count(), 2, "{copy}");
+    sanitize(&dump.stdout, &exe);
+    let interpreted = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert_eq!(interpreted.stdout, b"BaCDC\n");
+    assert!(interpreted.status.success());
+    assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
+    fs::remove_file(exe).unwrap();
+}

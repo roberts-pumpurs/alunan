@@ -14,6 +14,7 @@ pub enum Ty {
     Arguments,
     Int,
     ByteArray,
+    ByteRef(crate::ownership::Access),
     U8,
     Usize,
     Unit,
@@ -100,6 +101,8 @@ impl Ty {
             Self::Arguments => "&[Bytes]",
             Self::Int => "Int",
             Self::ByteArray => "[u8]",
+            Self::ByteRef(crate::ownership::Access::Shared) => "&u8",
+            Self::ByteRef(crate::ownership::Access::Exclusive) => "&mut u8",
             Self::U8 => "u8",
             Self::Usize => "usize",
             Self::Unit => "Unit",
@@ -204,6 +207,12 @@ pub enum Target {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ByteIndex {
+    First,
+    At(LocalId),
+}
+
 #[derive(Hash)]
 pub enum Op {
     Abort,
@@ -216,6 +225,9 @@ pub enum Op {
     PanicCode(LocalId),
     Len(LocalId),
     Index(LocalId, LocalId),
+    ByteRef(LocalId, ByteIndex),
+    LoadByte(LocalId),
+    StoreByte(LocalId, LocalId),
     CheckedAdd(LocalId, LocalId),
     WrappingAdd(LocalId, LocalId),
     GetByte(LocalId, LocalId),

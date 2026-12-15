@@ -136,6 +136,7 @@ pub enum Kind {
     Range(Box<Expr>, Box<Expr>, Box<Expr>),
     Constant(usize, Ty),
     Bytes(Vec<u8>),
+    Deref(Box<Expr>),
     Not(Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     And(Box<Expr>, Box<Expr>),

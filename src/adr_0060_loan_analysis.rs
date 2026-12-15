@@ -134,7 +134,7 @@ fn transfer(
     let exclusive =
         |id: LocalId| body.locals[id].0.holds_buffer() || body.locals[id].0 == Ty::ByteArray;
     let mut new = Loans::new();
-    if let Op::Slice(owner, ..) | Op::BufferView(owner) = inst.op
+    if let Op::Slice(owner, ..) | Op::ByteRef(owner, _) | Op::BufferView(owner) = inst.op
         && exclusive(owner)
     {
         new.insert(
@@ -144,6 +144,7 @@ fn transfer(
                 when: flow.when.clone(),
                 region: match inst.op {
                     Op::Slice(_, start, end) => Some(Region::new(start, end)),
+                    Op::ByteRef(_, index) => Some(Region::byte(index)),
                     _ => None,
                 },
                 conflicts: BTreeMap::new(),
@@ -167,17 +168,23 @@ fn transfer(
         }
     }
     for (&(view, owner), loan) in loans.iter_mut() {
-        let mutable = body.locals[view].0 == Ty::ByteArray;
+        let writable = |ty| {
+            matches!(
+                ty,
+                Ty::ByteArray | Ty::ByteRef(crate::ownership::Access::Exclusive)
+            )
+        };
+        let mutable = writable(body.locals[view].0);
         let (reads, writes) = match &inst.op {
             Op::Call(_, args, _) => (
                 args.contains(&view),
                 exclusive(owner) && args.iter().any(|&arg| body.storage(arg) == owner),
             ),
             Op::Append { buffer, bytes, .. } => (*bytes == view, body.storage(*buffer) == owner),
-            Op::Slice(id, ..) => (
-                *id == view,
-                *id == owner && (mutable || ty == Ty::ByteArray),
-            ),
+            Op::Slice(id, ..) | Op::ByteRef(id, _) => {
+                (*id == view, *id == owner && (mutable || writable(ty)))
+            }
+            Op::LoadByte(id) | Op::StoreByte(id, _) => (*id == view, false),
             Op::GetByte(id, _) | Op::Index(id, _) => (*id == view, *id == owner && mutable),
             Op::Array(crate::moves::ArrayInit::Copy(id), _) => (false, *id == owner && mutable),
             Op::Read(id) => (*id == view, *id == owner),
@@ -193,7 +200,10 @@ fn transfer(
         if writes {
             let overlap = loan.region.clone().map(|view| {
                 let write = match inst.op {
-                    Op::Store(_, i, _) | Op::Index(_, i) | Op::GetByte(_, i) => Write::Byte(i),
+                    Op::ByteRef(_, i) => Write::Byte(i),
+                    Op::Store(_, i, _) | Op::Index(_, i) | Op::GetByte(_, i) => {
+                        Write::Byte(ByteIndex::At(i))
+                    }
                     Op::Slice(_, a, b) => Write::Slice(Region::new(a, b)),
                     _ => Write::Whole,
                 };
@@ -211,12 +221,16 @@ fn transfer(
             loan.use_at(&inst.span, body, proofs)?;
             let inherited = match &inst.op {
                 Op::Call(_, args, _) => from.iter().any(|&i| args[i] == view),
-                _ => matches!(ty, Ty::Bytes | Ty::Arguments | Ty::ByteArray),
+                _ => matches!(
+                    ty,
+                    Ty::Bytes | Ty::Arguments | Ty::ByteArray | Ty::ByteRef(_)
+                ),
             };
             if inherited {
                 let mut next = loan.clone();
                 next.region = match &inst.op {
                     Op::Slice(_, a, b) => loan.region.as_ref().map(|r| r.slice(*a, *b)),
+                    Op::ByteRef(_, i) => loan.region.as_ref().map(|r| r.element(*i)),
                     Op::Call(..) => next.region.map(Region::returned),
                     _ => next.region,
                 };

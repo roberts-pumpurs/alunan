@@ -1,4 +1,5 @@
 mod buffers;
+mod bytes;
 mod callbacks;
 mod raises;
 use crate::adr_0050_explicit_propagation::Route;
@@ -331,6 +332,9 @@ impl Builder<'_> {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
                     let dest = match init {
+                        Initializer::Value(value) if bytes::projection(value) => {
+                            self.byte_reference(value, Access::Shared)?
+                        }
                         Initializer::Value(value) if matches!(value.kind, Kind::Range(..)) => {
                             self.argument(value, Ty::ByteArray)?
                         }
@@ -387,13 +391,41 @@ impl Builder<'_> {
                             )
                         }
                     };
-                    let writable = *mutable || self.body.slice_parents.get(dest).is_some();
+                    let writable = *mutable
+                        || self.ty(dest) == Ty::ByteArray
+                            && self.body.slice_parents.get(dest).is_some();
                     self.names.insert(name.clone(), (dest, writable));
                     bindings.push(name);
                 }
                 Statement::Store(place, rhs) => {
+                    if matches!(&place.kind, Kind::Member(_, field) if field == "ptr") {
+                        return Err(Error::new(
+                            place.span.clone(),
+                            "use `.ptr.* = value` to write the first byte",
+                        ));
+                    }
+                    if let Kind::Deref(reference) = &place.kind {
+                        let id = self.byte_reference(reference, Access::Exclusive)?;
+                        if self.ty(id) != Ty::ByteRef(Access::Exclusive) {
+                            return Err(Error::new(
+                                place.span.clone(),
+                                "writing through `.*` requires an exclusive byte reference (`&mut u8`)",
+                            ));
+                        }
+                        let byte = self.expect(rhs, Ty::U8)?;
+                        self.emit(Ty::Unit, Op::StoreByte(id, byte), &place.span);
+                        continue;
+                    }
                     if let Kind::Name(name) = &place.kind {
                         let (id, mutable) = self.lookup(name, &place.span)?;
+                        if let Ty::ByteRef(access) = self.ty(id) {
+                            let message = if access == Access::Exclusive {
+                                format!("use `{name}.* = value` to write the borrowed byte")
+                            } else {
+                                "cannot write through a shared byte reference".into()
+                            };
+                            return Err(Error::new(place.span.clone(), message));
+                        }
                         if !mutable
                             || !matches!(self.ty(id), Ty::Bool | Ty::Usize)
                             || self.function.captures.iter().any(|(n, _)| name == n)
@@ -862,6 +894,16 @@ impl Builder<'_> {
                     return Err(Error::new(span.clone(), format!("unknown method `{name}`")));
                 }
             }
+            Kind::Deref(reference) => {
+                let id = self.byte_reference(reference, Access::Shared)?;
+                (Ty::U8, Op::LoadByte(id))
+            }
+            Kind::Member(_, field) if field == "ptr" => {
+                return Err(Error::new(
+                    span.clone(),
+                    "bind or pass the reference, or use `.ptr.*` to read its byte",
+                ));
+            }
             Kind::Member(..) => return Err(Error::new(span.clone(), "expected an operation call")),
             Kind::Index(bytes, index) => {
                 let seq = self.bytes(bytes)?;
@@ -1087,6 +1129,7 @@ impl Builder<'_> {
     fn argument(&mut self, arg: &Expr, ty: Ty) -> Result<LocalId> {
         let span = &arg.span;
         match (&arg.kind, ty) {
+            (_, Ty::ByteRef(mode)) => self.element_argument(arg, mode),
             (_, Ty::Allocator(_)) => Ok(self.resource(arg, buffers::Resource::Allocator)?.0),
             (_, Ty::Buffer(_)) => Ok(self.resource(arg, buffers::Resource::Buffer)?.0),
             (Kind::Method(receiver, name, args), Ty::Bytes)

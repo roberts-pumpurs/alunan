@@ -90,6 +90,8 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
                 Ty::Bytes
             }
             "&mut [u8]" => Ty::ByteArray,
+            "&mut u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Exclusive),
+            "&u8" => Ty::ByteRef(crate::ownership::Access::Shared),
             "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
             "&mut Buffer" => Ty::Buffer(identity::brand(&t, &brands)?),
             "Buffer" => {

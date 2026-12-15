@@ -473,8 +473,22 @@ impl Program {
                     Op::Read(into) => {
                         Value::Result(io.request(HostService::Input, scope.slot(*into), stack))
                     }
-                    Op::Slice(source, start, end) => {
-                        let (start, end) = (get(*start).scalar(), get(*end).scalar());
+                    Op::LoadByte(id) => Value::Scalar(get(*id).bytes(stack)[0] as usize),
+                    Op::StoreByte(id, value) => {
+                        let byte = get(*value).scalar() as u8;
+                        writable(stack, scope.slot(*id))[0] = byte;
+                        Value::Scalar(0)
+                    }
+                    Op::Slice(source, ..) | Op::ByteRef(source, _) => {
+                        let (start, end) = match instr.op {
+                            Op::Slice(_, a, b) => (get(a).scalar(), get(b).scalar()),
+                            Op::ByteRef(_, ByteIndex::First) => (0, 1),
+                            Op::ByteRef(_, ByteIndex::At(i)) => {
+                                let start = get(i).scalar();
+                                (start, start + 1)
+                            }
+                            _ => unreachable!(),
+                        };
                         // A returned view may outlive local aliases in this frame.
                         // Store its range relative to the original owner.
                         match *get(*source) {

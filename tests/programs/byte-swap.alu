@@ -1,0 +1,30 @@
+fn swap(a: &mut u8, b: &mut u8) -> Unit {
+    let old = a.*;
+    a.* = b.*;
+    b.* = old;
+}
+
+fn equal(a: &u8, b: &u8) -> Bool {
+    a.* == b.*
+}
+
+fn swapAt(data: &mut [u8], i: usize, j: usize) -> Unit {
+    if i < data.len() && j < data.len() && i != j {
+        let a = &mut data[i];
+        let b = &mut data[j];
+        swap(a, b);
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut data = [b'.'; 5];
+    data[1] = b'L';
+    data[3] = b'R';
+    let middle = &mut data[1..4];
+    swapAt(middle, 0, 2);
+    discard Stdout.line(&data[0..5]);
+    swap(&mut data[3], &mut data[1]);
+    discard Stdout.line(&data[0..5]);
+    if equal(&data[1], &data[1]) { return 0; }
+    1
+}

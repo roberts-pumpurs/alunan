@@ -1,4 +1,4 @@
-use crate::data::{Binary, Op};
+use crate::data::{Binary, ByteIndex, Op};
 
 pub fn requirement(op: &Op) -> Option<&'static str> {
     match op {
@@ -7,7 +7,10 @@ pub fn requirement(op: &Op) -> Option<&'static str> {
         }
         Op::CheckRead(..) => Some("cannot prove the read count fits the destination"),
         Op::Slice(..) => Some("cannot prove the slice range is ordered and within the array"),
-        Op::Index(..) | Op::Store(..) => {
+        Op::ByteRef(_, ByteIndex::First) => {
+            Some("cannot prove the view is nonempty for `.ptr`, guard the borrow with `.len() > 0`")
+        }
+        Op::Index(..) | Op::ByteRef(..) | Op::Store(..) => {
             Some("cannot prove the byte index is below the slice length")
         }
         Op::Binary(Binary::Add, ..) => Some("cannot prove the sum fits usize"),

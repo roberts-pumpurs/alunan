@@ -76,6 +76,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
             }
         }
         Kind::Try(e, _)
+        | Kind::Deref(e)
         | Kind::Not(e)
         | Kind::Member(e, _)
         | Kind::Handle(e, ..)

@@ -30,6 +30,7 @@ pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
     let message = match ty {
         Ty::BorrowedError(_) => "cannot take ownership of a borrowed error",
         Ty::Result(..) => "use move to transfer a Result",
+        Ty::ByteRef(_) => "pass the reference directly or use `.*` to copy its byte",
         Ty::ByteArray => "cannot copy a byte array implicitly, use `copy` for independent storage",
         Ty::Buffer(_) | Ty::Allocator(_) => "cannot copy a buffer or allocator",
         _ => return Ok(()),

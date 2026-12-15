@@ -19,6 +19,8 @@ fn ty(t: Ty) -> &'static str {
         Ty::Bytes => "Bytes",
         Ty::Arguments => "Arguments",
         Ty::ByteArray => "Array",
+        Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
+        Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
         Ty::Result(Success::Nested(..), _) => "NestedResult",
         Ty::Result(Success::Buffer(_), _) => "BufferResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
@@ -124,6 +126,10 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             format!("argument({}, {})", local(*x), local(*i))
         }
         Op::Index(x, i) => format!("{}.data[{}]", local(*x), local(*i)),
+        Op::ByteRef(x, ByteIndex::First) => format!("{}.data", local(*x)),
+        Op::ByteRef(x, ByteIndex::At(i)) => format!("{}.data + {}", local(*x), local(*i)),
+        Op::LoadByte(x) => format!("*{}", local(*x)),
+        Op::StoreByte(x, byte) => return format!("*{} = {};", local(*x), local(*byte)),
         Op::Store(x, i, b) => {
             return format!("{}.data[{}] = {};", local(*x), local(*i), local(*b));
         }

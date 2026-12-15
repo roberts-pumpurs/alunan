@@ -423,3 +423,29 @@ fn mutable_slices_report_both_ranges_and_the_call() {
         assert!(message.contains(text), "{message}");
     }
 }
+
+#[test]
+fn byte_reference_conflict_marks_both_borrows_and_the_call() {
+    let source = include_str!("programs/byte-alias.alu");
+    let message = rejection("byte-alias", source);
+    for text in [
+        "&mut data[i]",
+        "&data[j]",
+        "borrow starts here",
+        "replace(a, b)",
+        "ranges are disjoint",
+    ] {
+        assert!(message.contains(text), "{message}");
+    }
+}
+
+#[test]
+fn byte_reference_ptr_requires_a_nonempty_view_at_the_borrow() {
+    let source = include_str!("programs/empty-ptr.alu");
+    let message = rejection("empty-ptr", source);
+    assert!(
+        message.contains("nonempty") && message.contains(".len() > 0"),
+        "{message}"
+    );
+    assert!(message.contains("input.ptr.*"), "{message}");
+}

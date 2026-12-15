@@ -37,6 +37,10 @@ Param: Parameter = {
         Parameter::Callback { name, params: params.unwrap_or_default(), result, variable, span: l..r },
 };
 ParameterType: TypeName = {
+    <l:@L> "&" "mut" <name:Name> <r:@R> =>
+        TypeName { bound: None, name: format!("&mut {name}"), args: vec![], span: l..r },
+    <l:@L> "&" <name:Name> <r:@R> =>
+        TypeName { bound: None, name: format!("&{name}"), args: vec![], span: l..r },
     <l:@L> "&" "mut" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
         TypeName { bound: None, name: format!("&mut {name}"), args: vec![brand], span: l..r },
     Type,
@@ -149,6 +153,8 @@ PostfixKind: Kind = {
         Kind::Match(Box::new(input), arms.into_iter().chain(last).collect()),
     "move" <name:Name> => Kind::Move(name),
     "&" "mut" <name:Name> => Kind::Borrow(name),
+    <l:@L> "&" <name:Name> <r:@R> "[" <i:Expr> "]" =>
+        Kind::Index(Box::new(Expr {kind: Kind::Shared(name), span: l..r}), Box::new(i)),
     "&" <name:Name> "[" <start:Expr> ".." <end:Expr> "]" => Kind::Slice(name, Box::new(start), Box::new(end)),
     "handle" <e:Expr> "with" "CatchPanic" => Kind::Catch(Box::new(e), None),
     "handle" <e:Expr> "with" "Catch" "<" <t:Type> ">" => Kind::Catch(Box::new(e), Some(t)),
@@ -158,6 +164,7 @@ PostfixKind: Kind = {
     <e:Postfix> "[" <a:Expr> ".." <b:Expr> "]" => Kind::Range(Box::new(e), Box::new(a), Box::new(b)),
     <e:Postfix> "[" <i:Expr> "]" => Kind::Index(Box::new(e), Box::new(i)),
     <e:Postfix> "." <name:Name> <args:Arguments> => Kind::Method(Box::new(e), name, args),
+    <e:Postfix> "." "*" => Kind::Deref(Box::new(e)),
     <e:Postfix> "." <name:Name> => Kind::Member(Box::new(e), name),
     <name:Name> <args:Arguments> => Kind::Call(name, args),
     <name:Name> => Kind::Name(name),
@@ -233,6 +240,7 @@ extern {
         ";" => Token::Fixed(";"),
         "!" => Token::Fixed("!"),
         "?" => Token::Fixed("?"),
+        "*" => Token::Fixed("*"),
         "+" => Token::Fixed("+"),
         "-" => Token::Fixed("-"),
         "=" => Token::Fixed("="),

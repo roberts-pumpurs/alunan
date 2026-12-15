@@ -1,0 +1,11 @@
+fn replace(a: &mut u8, b: &u8) -> Unit {
+    a.* = b.*;
+}
+
+fn invalid(data: &mut [u8], i: usize, j: usize) -> Unit {
+    if i < data.len() && j < data.len() {
+        let a = &mut data[i];
+        let b = &data[j];
+        replace(a, b);
+    }
+}

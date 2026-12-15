@@ -1,4 +1,4 @@
-use crate::data::LocalId;
+use crate::data::{ByteIndex, LocalId};
 use z3::ast::{Bool, Int};
 
 // Offsets are relative to the original array. Keep the individual
@@ -7,8 +7,8 @@ use z3::ast::{Bool, Int};
 pub struct Region {
     exact: bool,
     offsets: Vec<LocalId>,
-    start: LocalId,
-    end: LocalId,
+    start: ByteIndex,
+    end: Option<LocalId>,
 }
 
 impl Region {
@@ -16,9 +16,25 @@ impl Region {
         Self {
             exact: true,
             offsets: Vec::new(),
-            start,
-            end,
+            start: ByteIndex::At(start),
+            end: Some(end),
         }
+    }
+
+    pub fn byte(index: ByteIndex) -> Self {
+        Self {
+            exact: true,
+            offsets: vec![],
+            start: index,
+            end: None,
+        }
+    }
+
+    pub fn element(&self, index: ByteIndex) -> Self {
+        if !self.exact {
+            return self.clone();
+        }
+        self.child(Self::byte(index))
     }
 
     // A return contract gives the enclosing argument but no particular
@@ -32,14 +48,15 @@ impl Region {
         if !self.exact {
             return self.clone();
         }
-        let mut offsets = self.offsets.clone();
-        offsets.push(self.start);
-        Self {
-            exact: true,
-            offsets,
-            start,
-            end,
+        self.child(Self::new(start, end))
+    }
+
+    fn child(&self, mut region: Self) -> Self {
+        region.offsets = self.offsets.clone();
+        if let ByteIndex::At(start) = self.start {
+            region.offsets.push(start);
         }
+        region
     }
 
     fn bounds(&self, term: &mut impl FnMut(LocalId) -> Int) -> (Int, Int) {
@@ -47,15 +64,27 @@ impl Region {
             .offsets
             .iter()
             .fold(Int::from_i64(0), |sum, &id| sum + term(id));
-        (&offset + term(self.start), offset + term(self.end))
+        let start = &offset + position(self.start, term);
+        let end = match self.end {
+            Some(id) => offset + term(id),
+            None => &start + 1,
+        };
+        (start, end)
     }
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Write {
-    Byte(LocalId),
+    Byte(ByteIndex),
     Slice(Region),
     Whole,
+}
+
+fn position(index: ByteIndex, term: &mut impl FnMut(LocalId) -> Int) -> Int {
+    match index {
+        ByteIndex::First => Int::from_i64(0),
+        ByteIndex::At(i) => term(i),
+    }
 }
 
 impl Write {
@@ -63,7 +92,7 @@ impl Write {
         let (a, b) = region.bounds(&mut term);
         match self {
             Self::Byte(id) => {
-                let i = term(*id);
+                let i = position(*id, &mut term);
                 Bool::and(&[a.le(&i), i.lt(&b)])
             }
             Self::Slice(other) => {
@@ -347,5 +376,115 @@ mod named {
             &one[0..1]
         }";
         assert!(compile(escape).err().unwrap().message.contains("escape"));
+    }
+}
+
+#[cfg(test)]
+mod elements {
+    use crate::compiler::compile;
+
+    #[test]
+    fn byte_reference_checks_each_borrow_and_all_uses_of_the_parent() {
+        let good = include_str!("../tests/programs/byte-swap.alu");
+        compile(good).unwrap();
+        let bad = include_str!("../tests/programs/byte-alias.alu");
+        compile(&bad.replace("j < data.len()", "j < data.len() && i != j")).unwrap();
+        for (src, reason) in [
+            (bad.to_string(), "ranges are disjoint"),
+            (good.replace(" && i != j", ""), "ranges are disjoint"),
+            (
+                good.replace("i < data.len()", "i <= data.len()"),
+                "byte index",
+            ),
+            (
+                good.replace("swap(a, b);", "swap(a, a);"),
+                "already borrowed",
+            ),
+            (
+                good.replace("swap(a, b);", "data[i] = b'x'; swap(a, b);"),
+                "invalidate borrowed bytes",
+            ),
+            (
+                good.replace("swap(a, b);", "discard data[i]; swap(a, b);"),
+                "invalidate borrowed bytes",
+            ),
+            (
+                "fn bad() -> Unit { let data = [0u8; 1]; let first = &mut data[0]; }".into(),
+                "requires a mutable byte array",
+            ),
+            (good.replace("let old = a.*", "let old = a"), "use `.*`"),
+            (good.replace("a.* = b.*", "a = b.*"), "use `a.* = value`"),
+            (good.replace("a.* = b.*", "a.* = 999"), "expected u8"),
+            (
+                good.replace("a.* == b.*", "a.* = 1u8; true"),
+                "requires an exclusive",
+            ),
+            (
+                good.replace("swap(&mut data[3]", "swap(&data[3]"),
+                "expected &mut u8, found &u8",
+            ),
+        ] {
+            let error = compile(&src)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {src}"));
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn byte_references_track_offsets_through_aliases_and_buffer_views() {
+        let src = "fn f() -> u8 {
+            let mut array = [0u8; 4];
+            let sub = &mut array[1..4];
+            let byte = &mut sub[1];
+            array[1] = b'x';
+            byte.* = 0u8;
+            byte.*
+        }";
+        compile(src).unwrap();
+        let err = compile(&src.replace("array[1] =", "array[2] ="))
+            .err()
+            .unwrap();
+        assert!(err.message.contains("ranges are disjoint"), "{err:?}");
+        let stale = "fn f<A>(b: &mut Buffer<A>) -> Unit {
+            let line = b.bytes();
+            if line.len() > 0 {
+                let first = &line[0];
+                b.clear();
+                discard first.*;
+            }
+        }";
+        let err = compile(stale).err().unwrap();
+        assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
+    }
+}
+
+#[cfg(test)]
+mod first_byte {
+    use crate::compiler::compile;
+
+    #[test]
+    fn byte_reference_ptr_preserves_access_length_and_original_offset() {
+        let good = include_str!("../tests/programs/first-byte.alu");
+        compile(good).unwrap();
+        for (src, reason) in [
+            (good.replace(" && src.len() > 0", ""), "nonempty"),
+            (good.replace("dst.len() > 0 && ", ""), "nonempty"),
+            (good.replace("p.* = q.*", "q.* = p.*"), "requires an exclusive"),
+            (good.replace("data[3] = b'D'", "data[2] = b'D'"), "ranges are disjoint"),
+            (good.replace("data[3] = b'D'", "tail[0] = b'D'"), "ranges are disjoint"),
+            (good.replace("let saved = tail.ptr", "let saved = tail.ptr.*"), "expected a byte reference"),
+            (good.replace("tail.ptr.* = b'C'", "tail.ptr = b'C'"), "use `.ptr.* = value`"),
+            (good.replace("data[4] = saved.*", "data[4] = saved"), "use `.*`"),
+            ("fn f() -> u8 { b\"\".ptr.* }".into(), "nonempty"),
+            ("fn f() -> Unit { let a = [0u8; 1]; a.ptr.* = b'x'; }".into(), "requires an exclusive"),
+            ("fn f() -> u8 { let a = [0u8; 1]; let empty = &a[1..1]; let unused = empty.ptr; 0u8 }".into(), "nonempty"),
+        ] {
+            let error = compile(&src).err().unwrap_or_else(|| panic!("accepted {src}"));
+            assert!(error.message.contains(reason), "{error:?} expected {reason}");
+        }
     }
 }
