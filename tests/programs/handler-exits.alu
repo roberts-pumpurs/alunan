@@ -1,0 +1,42 @@
+enum Issue { Invalid }
+
+effect Verify {
+    fn check(n: usize) -> Bool needs Panic, Raise<Issue>;
+}
+
+handler Strict implements Verify {
+    fn check(n: usize) -> Bool needs Raise<Issue>, Panic {
+        if n == 1 { panic(PanicInfo(7)); }
+        if n == 2 { Raise.raise(Issue.Invalid); }
+        n == 3
+    }
+}
+
+handler Forward implements Verify {
+    fn check(n: usize) -> Bool needs Verify, Panic, Raise<Issue> {
+        Verify.check(n)?
+    }
+}
+
+fn visit(n: usize) -> Bool needs Verify, Panic, Raise<Issue> {
+    let checked = attempt -> Result<Bool, Issue> {
+        Ok(Verify.check(n)?)
+    };
+    match move checked {
+        Ok(ok) => ok,
+        Err(_: Issue) => false,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let outcome = handle (handle (handle (handle visit(argv.len()) with CatchPanic)
+        with Catch<Issue>) with Forward) with Strict;
+    match move outcome {
+        Err(Issue.Invalid) => 2,
+        Ok(inner) => match move inner {
+            Err(info: PanicInfo) => match info.code() == 7 { true => 1, false => 5 },
+            Ok(true) => 0,
+            Ok(false) => 3,
+        },
+    }
+}

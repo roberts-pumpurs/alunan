@@ -470,6 +470,7 @@ fn owned_results_match_the_interpreter_under_allocation_and_output_failures() {
         "tests/programs/panic.alu",
         "tests/programs/raise-owned.alu",
         "tests/programs/callback-owned.alu",
+        "tests/programs/handler-owned.alu",
     ] {
         sanitized_command(source, &exe);
         let write_status = if source.ends_with("owned-match.alu") {
@@ -1137,5 +1138,33 @@ fn byte_catch_releases_a_shared_borrow_after_panic_and_success() {
     assert!(interpreted.status.success());
     assert_eq!(interpreted.stdout, b"a\n");
     assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
+    fs::remove_file(exe).unwrap();
+}
+
+#[test]
+fn handler_exits_preserve_exact_catches_and_nested_result_tags() {
+    let exe = executable("handler-exits");
+    for (file, statuses) in [
+        ("tests/programs/handler-exits.alu", [1, 2, 0, 3]),
+        ("tests/programs/handler-mixed.alu", [1, 2, 0, 0]),
+    ] {
+        let dump = Command::new(ALUNAN)
+            .args(["dump-c", file])
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        sanitize(&dump.stdout, &exe);
+        for (n, status) in statuses.into_iter().enumerate() {
+            let args = vec!["x"; n];
+            let interpreted = Command::new(ALUNAN)
+                .args(["run", file])
+                .args(&args)
+                .output()
+                .unwrap();
+            assert_eq!(interpreted.status.code(), Some(status), "{interpreted:?}");
+            assert!(interpreted.stdout.is_empty() && interpreted.stderr.is_empty());
+            assert_eq!(Command::new(&exe).args(args).output().unwrap(), interpreted);
+        }
+    }
     fs::remove_file(exe).unwrap();
 }

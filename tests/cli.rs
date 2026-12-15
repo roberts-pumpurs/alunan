@@ -541,3 +541,19 @@ fn byte_catch_rejects_an_exclusive_argument_on_both_control_paths() {
         );
     }
 }
+
+#[test]
+fn handler_exits_point_to_the_owner_request_and_skipped_release() {
+    let message = rejection(
+        "handler-leak",
+        include_str!("programs/handler-skips-free.alu"),
+    );
+    for note in [
+        "owner created here",
+        "Validate.check(buffer.bytes())?",
+        "this exit can skip the later release",
+        "Buffer.free(move buffer, alloc)",
+    ] {
+        assert!(message.contains(note), "{message}");
+    }
+}

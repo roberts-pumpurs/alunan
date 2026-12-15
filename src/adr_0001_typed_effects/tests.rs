@@ -411,3 +411,76 @@ fn callback_effects_do_not_turn_a_constant_return_into_an_input_request() {
         loop { discard get()?; }
     }", "unconditional read");
 }
+
+#[test]
+fn handler_exits_must_agree_at_the_declaration_method_and_forwarding_call() {
+    let source = include_str!("../../tests/programs/handler-exits.alu");
+    for (old, new, reason) in [
+        (
+            "needs Panic, Raise<Issue>;",
+            "needs Panic;",
+            "control effects must match",
+        ),
+        (
+            "needs Raise<Issue>, Panic",
+            "needs Raise<Issue>",
+            "control effects must match",
+        ),
+        (
+            "needs Panic, Raise<Issue>;",
+            "needs Stdout;",
+            "handler requirements",
+        ),
+        ("Verify.check(n)?", "Verify.check(n)", "add `?`"),
+        (
+            "fn visit(n: usize) -> Bool needs Verify, Panic, Raise<Issue>",
+            "fn visit(n: usize) -> Bool needs Verify, Panic",
+            "Verify.check requires Raise<Issue>",
+        ),
+        (
+            "with Catch<Issue>",
+            "with CatchPanic",
+            "requires Catch<Issue>",
+        ),
+    ] {
+        reject(&source.replacen(old, new, 1), reason);
+    }
+    let leak = include_str!("../../tests/programs/handler-skips-free.alu");
+    reject(leak, "without Buffer.free");
+    compile(&leak.replace(
+        "Validate.check(buffer.bytes())?;",
+        "errdefer Buffer.free(move buffer, alloc); Validate.check(buffer.bytes())?;",
+    ))
+    .unwrap();
+}
+
+#[test]
+fn handler_exits_follow_each_installed_provider_before_allowing_a_catch() {
+    let source = include_str!("../../tests/programs/handler-exits.alu");
+    let stateful = source
+        .replace("Strict implements", "Strict(count: &mut usize) implements")
+        .replace("if n == 1", "if count < 10 { count += 1; } if n == 1")
+        .replace("let outcome =", "let mut count = 0; let outcome =")
+        .replace("with Strict;", "with Strict(&mut count);");
+    reject(&stateful, "read-only validator");
+    let writes = source
+        .replace(
+            "needs Raise<Issue>, Panic",
+            "needs Stdout, Raise<Issue>, Panic",
+        )
+        .replace("-> Int {", "-> Int needs Stdout {");
+    reject(&writes, "read-only validator");
+    let unknown = "effect Inspect { fn check() -> Unit needs Panic; }
+        fn run() -> Unit needs Inspect { discard handle Inspect.check() with CatchPanic; }";
+    reject(unknown, "install a known handler");
+    let mixed = include_str!("../../tests/programs/handler-mixed.alu");
+    reject(
+        &mixed.replace(
+            "handle Read.count(argv.len()) with CatchPanic",
+            "Read.count(argv.len())?",
+        ),
+        "catch it with CatchPanic",
+    );
+    reject("effect Input { fn read(into: &mut [u8]) -> Result<{n: usize | n <= into.len()}, ReadError> needs Panic; }
+        fn main(argv: &[Bytes]) -> Int needs Input { 0 }", "requires a handler for Input");
+}

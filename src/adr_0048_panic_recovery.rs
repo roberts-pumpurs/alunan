@@ -34,7 +34,7 @@ pub fn check_catch(sig: &Signature, site: &Span) -> Result<()> {
         || sig.needs.iter().any(|e| {
             !matches!(
                 e,
-                Effect::Panic | Effect::Raise(_) | Effect::Abort | Effect::Stall
+                Effect::Panic | Effect::Raise(_) | Effect::Abort | Effect::Stall | Effect::User(_)
             )
         })
     {

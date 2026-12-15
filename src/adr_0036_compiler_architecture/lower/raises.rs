@@ -24,6 +24,54 @@ impl Builder<'_> {
         Some((function, args))
     }
 
+    pub(super) fn raising_operation<'e>(
+        &self,
+        expr: &'e Expr,
+    ) -> Option<(usize, usize, &'e [Expr])> {
+        let Kind::Method(receiver, member, args) = &expr.kind else {
+            return None;
+        };
+        let Kind::Name(service) = &receiver.kind else {
+            return None;
+        };
+        let Effect::User(id) = self.defs.effect(service)? else {
+            return None;
+        };
+        let slot = self.defs.services[id]
+            .operations
+            .iter()
+            .position(|op| op.name == *member && op.can_raise())?;
+        Some((id, slot, args))
+    }
+
+    // Follow the providers fixed at installation. A parameter supplied by
+    // an unknown caller could mutate state even if the operation cannot.
+    pub(super) fn check_providers(&self, providers: &[Provider], site: &Span) -> Result<()> {
+        let mut pending = providers.to_vec();
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(p) = pending.pop() {
+            let Provider::Local(index) = p else {
+                return Err(Error::new(
+                    site.clone(),
+                    "catch requires a read-only validator, install a known handler around the catch",
+                ));
+            };
+            if !seen.insert(index) {
+                continue;
+            }
+            let installation = &self.body.installations[index];
+            for method in &installation.methods {
+                crate::adr_0048_panic_recovery::check_catch(
+                    &self.signatures[method.function],
+                    site,
+                )
+                .map_err(|e| e.related(installation.span.clone(), "handler installed here"))?;
+                pending.extend(&method.providers);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn normal_return(&mut self, mut value: LocalId, site: &Span) -> Result<()> {
         if self.function.can_raise() {
             // A returned Err from ? can have a different success layout.
@@ -95,13 +143,18 @@ impl Builder<'_> {
             catches.push(effect);
             inner = next;
         }
-        let Some((function, args)) = self.raising_call(inner) else {
+        let (callee, ty, op) = if let Some((function, args)) = self.raising_call(inner) {
+            let (ty, op) = self.function_call(function, args, &inner.span, Route::Catch)?;
+            (&self.signatures[function], ty, op)
+        } else if let Some((id, slot, args)) = self.raising_operation(inner) {
+            let (ty, op) = self.service_request(id, slot, args, &inner.span, Route::Catch)?;
+            (&self.defs.services[id].operations[slot], ty, op)
+        } else {
             return Err(Error::new(
                 inner.span.clone(),
                 "expected a direct call that declares Panic or Raise",
             ));
         };
-        let callee = &self.signatures[function];
         for effect in callee.escaping() {
             if !catches.contains(&effect) {
                 let name = effect.catch_name(&self.defs.aliases);
@@ -112,7 +165,6 @@ impl Builder<'_> {
                 .related(callee.span.clone(), "this effect can escape the call"));
             }
         }
-        let (ty, op) = self.function_call(function, args, &inner.span, Route::Catch)?;
         let raw = self.emit(ty, op, &inner.span);
         if catches.len() == 1 {
             return Ok(raw);

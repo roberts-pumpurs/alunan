@@ -32,6 +32,11 @@ impl Builder<'_> {
     // An open callback needs a marker even when the chosen implementation
     // returns normally. In that case the marker emits only an ordinary call.
     pub(super) fn marked_call(&mut self, expr: &Expr) -> Result<Option<(Ty, Op)>> {
+        if let Some((id, slot, args)) = self.raising_operation(expr) {
+            return self
+                .service_request(id, slot, args, &expr.span, Route::Forward)
+                .map(Some);
+        }
         let Kind::Call(name, args) = &expr.kind else {
             return Ok(None);
         };
@@ -150,6 +155,9 @@ impl Builder<'_> {
             .filter(|e| e.raised().is_none())
             .collect::<Vec<_>>();
         let providers = self.require(&services, &arg.span, name)?;
+        if caught {
+            self.check_providers(&providers, &arg.span)?;
+        }
         let slot = self.body.installations.len();
         self.body.installations.push(Installation {
             service: formal.service,

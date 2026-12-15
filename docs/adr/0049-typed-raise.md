@@ -159,4 +159,5 @@ result. It checks all escaping effects against the catches before
 generating code. It rejects a union as a catch selector. `Panic` and
 `Raise<PanicInfo>` use separate catches and cannot yet appear together
 in one signature. A [named callback](../../tests/programs/callback-raise.alu) can forward
-its raise. Handler methods must recover locally.
+its raise. A [handler method](0001-typed-effects.md) can forward
+the exit when its operation declares it.

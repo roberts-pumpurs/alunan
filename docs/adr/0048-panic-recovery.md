@@ -151,7 +151,8 @@ A validator can return Unit, Bool, u8, usize or a Result with one of
 those payloads. A [mixed call](../../tests/programs/panic-mixed.alu)
 keeps the returned error separate from a panic. The [native comparison](../research/panic-recovery.md#three-calls-in-the-compiler)
 covers three levels of forwarding. A [named callback](../../tests/programs/callback-raise.alu) can
-forward its panic. Handler methods must recover locally.
+forward its panic. A [handler method](0001-typed-effects.md) can forward
+the exit when its operation declares it.
 
 [This program](../../tests/programs/panic-mut-byte.alu) exposed a
 missing check at `9a84fb6`. The caller caught a panic and printed

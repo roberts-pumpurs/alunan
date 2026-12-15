@@ -61,7 +61,7 @@ its own `needs`. Check the method body like any other function.
 `handle expression with H` supplies the nearest implementation of one
 effect throughout that expression, including calls made by helpers.
 The expression keeps its result type. The caller must supply the
-requirements of every method in `H` at the installation site. An outer
+ordinary service requirements of every method in `H` at the installation site. An outer
 handler can supply another user-defined effect. The method itself uses
 the handlers visible where `H` was installed, before that installation.
 This lets a method forward a request to an outer implementation.
@@ -74,6 +74,31 @@ to a local handler or a position in the caller's `needs` list.
 The [interpreter](../../src/adr_0036_compiler_architecture/interpret.rs)
 follows those positions through call frames. No runtime name lookup
 or process-wide handler registry is needed.
+
+### Which requests can skip the next statement?
+
+```sh
+rg -n 'needs|Verify.check|with |fn check' tests/programs/handler-exits.alu
+```
+
+The operation declares `needs Panic, Raise<Issue>`. Each implementation
+must declare the same control effects, in either order. Otherwise changing
+the installed handler could introduce a path around a caller's release.
+A method that recovers internally can implement an operation without
+those effects. Keep ordinary services such as `Stdout` on the method.
+
+In [the validator](../../tests/programs/handler-exits.alu), the `?` on
+`Verify.check(n)?` forwards both exits past the local `attempt`.
+Follow `with Forward` to the outer `Strict` handler. The caller catches
+each exit separately. When an operation can also return an error,
+[catch it first](../../tests/programs/handler-mixed.alu) to distinguish
+a returned error from a raised one with the same payload.
+
+The compiler checks every method of each installed handler reachable
+from the catch, including providers used by forwarding methods.
+It rejects writable captures, output and unknown providers. This can
+reject a read-only request if a different method can write. Install a
+known read-only handler around the catch or recover inside the method.
 
 ## First checks
 

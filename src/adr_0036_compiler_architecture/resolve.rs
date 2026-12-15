@@ -260,12 +260,6 @@ impl Resolved {
                 })
                 .collect();
             let mut sig = signature(&self.defs, method.header, &captures)?;
-            if sig.can_raise() {
-                return Err(Error::new(
-                    sig.span,
-                    "catch Panic or Raise inside the handler before returning to its caller",
-                ));
-            }
             let ops = &self.defs.services[id].operations;
             let Some(slot) = ops.iter().position(|op| op.name == sig.name) else {
                 return Err(Error::new(
@@ -280,6 +274,12 @@ impl Resolved {
                 ));
             }
             let op = &ops[slot];
+            if sig.escaping().any(|e| !op.needs.contains(&e))
+                || op.escaping().any(|e| !sig.needs.contains(&e))
+            {
+                return Err(Error::new(sig.span, format!("control effects must match {effect}.{}, catch undeclared exits inside the handler", op.name))
+                    .related(op.span.clone(), "declare the same Panic and Raise effects here and on the method"));
+            }
             if !sig.matches_operation(op) {
                 return Err(Error::new(
                     sig.span,
@@ -401,19 +401,23 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                     "generic operations are unsupported",
                 ));
             }
-            if !header.needs.is_empty() {
-                return Err(Error::new(
-                    header.span,
-                    "declare handler requirements on the implementation",
-                ));
-            }
             if ops.iter().any(|op| op.name == header.name) {
                 return Err(Error::new(
                     header.span,
                     format!("duplicate operation `{}`", header.name),
                 ));
             }
-            ops.push(signature(&out.defs, header, &[])?);
+            let op = signature(&out.defs, header, &[])?;
+            if op.needs.iter().any(|e| e.raised().is_none()) {
+                return Err(Error::new(
+                    op.span,
+                    "declare handler requirements on the implementation, only Panic and Raise change operation exits",
+                ));
+            }
+            if op.can_raise() {
+                op.outcome()?;
+            }
+            ops.push(op);
         }
         out.defs.services[id].operations = ops;
     }

@@ -873,8 +873,11 @@ impl Builder<'_> {
                             .zip(args)
                             .map(|(&id, arg)| (self.ty(id), &arg.span))
                             .collect::<Vec<_>>();
-                        let (_, effects) =
+                        let (_, mut effects) =
                             crate::identity::instantiate(method, self.function, &types)?;
+                        // Check control effects where the request is made.
+                        // Ordinary services come from the installer.
+                        effects.retain(|e| e.raised().is_none());
                         let providers = self.require(&effects, site, &method.name)?;
                         Ok(Call {
                             function,
@@ -1318,7 +1321,29 @@ impl Builder<'_> {
                 format!("unknown operation `{name}`"),
             ));
         };
-        let provider = self.require(&[effect], span, &name)?[0];
+        self.service_request(id, slot, args, span, Route::Bare)
+    }
+
+    fn service_request(
+        &mut self,
+        id: usize,
+        slot: usize,
+        args: &[Expr],
+        span: &Span,
+        route: Route,
+    ) -> Result<(Ty, Op)> {
+        let service = &self.defs.services[id];
+        let op = &service.operations[slot];
+        let name = format!("{}.{}", service.name, op.name);
+        let provider = self.require(&[Effect::User(id)], span, &name)?[0];
+        if op.can_raise() {
+            crate::adr_0050_explicit_propagation::check(&self.defs.aliases, op, span, &route)?;
+            if route == Route::Catch {
+                self.check_providers(&[provider], span)?;
+            } else {
+                self.require(&op.needs, span, &name)?;
+            }
+        }
         self.operation(id, slot, provider, &name, args, span)
     }
 
@@ -1474,7 +1499,9 @@ impl Builder<'_> {
                 .copied()
                 .filter(|e| e.raised().is_none())
                 .collect::<Vec<_>>();
-            (callee.result, self.require(&effects, span, name)?)
+            let providers = self.require(&effects, span, name)?;
+            self.check_providers(&providers, span)?;
+            (callee.result, providers)
         } else if callee.brands.is_empty() {
             (callee.result, self.require(&callee.needs, span, name)?)
         } else {

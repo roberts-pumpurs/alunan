@@ -1,0 +1,22 @@
+effect Read {
+    fn count(n: usize) -> Result<usize, PanicInfo> needs Panic;
+}
+
+handler Validate implements Read {
+    fn count(n: usize) -> Result<usize, PanicInfo> needs Panic {
+        if n == 1 { panic(PanicInfo(7)); }
+        if n == 2 { return Err(PanicInfo(7)); }
+        Ok(n)
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let both = handle (handle Read.count(argv.len()) with CatchPanic) with Validate;
+    match move both {
+        Err(raised: PanicInfo) => match raised.code() == 7 { true => 1, false => 4 },
+        Ok(inner) => match move inner {
+            Err(returned: PanicInfo) => match returned.code() == 7 { true => 2, false => 5 },
+            Ok(n) => match n == argv.len() { true => 0, false => 6 },
+        },
+    }
+}

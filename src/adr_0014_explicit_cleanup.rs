@@ -124,16 +124,7 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                     {
                         let mut error = Error::new(inst.span.clone(), "a callback can raise before Buffer.free, schedule cleanup before the call")
                             .related(owners[buffer].clone(), "owner acquired here");
-                        if let Some(release) = body
-                            .blocks
-                            .values()
-                            .flat_map(|b| &b.instructions)
-                            .filter(|i| {
-                                i.span.start > inst.span.start
-                                    && matches!(i.op, Op::Free { buffer: b, .. } if b == *buffer)
-                            })
-                            .min_by_key(|i| i.span.start)
-                        {
+                        if let Some(release) = later_release(body, *buffer, &inst.span) {
                             error =
                                 error.related(release.span.clone(), "a raise skips this release");
                         }
@@ -211,16 +202,31 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
             Exit::Diverge => {}
             Exit::Return(_) => {
                 if let Some(id) = live.iter().min_by_key(|i| i.into_raw()) {
-                    return Err(Error::new(
+                    let mut error = Error::new(
                         block.span.clone(),
                         "buffer may leave scope without Buffer.free",
                     )
-                    .related(owners[id].clone(), "owner created here"));
+                    .related(owners[id].clone(), "owner created here");
+                    if let Some(release) = later_release(body, *id, &block.span) {
+                        error = error
+                            .related(release.span.clone(), "this exit can skip the later release");
+                    }
+                    return Err(error);
                 }
             }
         }
     }
     Ok(())
+}
+
+fn later_release<'a>(body: &'a Body, buffer: LocalId, site: &Span) -> Option<&'a Instruction> {
+    body.blocks
+        .values()
+        .flat_map(|b| &b.instructions)
+        .filter(|i| {
+            i.span.start > site.start && matches!(i.op, Op::Free { buffer: b, .. } if b == buffer)
+        })
+        .min_by_key(|i| i.span.start)
 }
 
 #[cfg(test)]

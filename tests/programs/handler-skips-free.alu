@@ -1,0 +1,9 @@
+effect Validate {
+    fn check(bytes: Bytes) -> Unit needs Panic;
+}
+
+fn visit<A>(alloc: &mut Allocator<A>) -> Unit needs Validate, Panic, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    Validate.check(buffer.bytes())?;
+    Buffer.free(move buffer, alloc);
+}
