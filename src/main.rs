@@ -32,8 +32,7 @@ mod adr_0017_union_types;
 mod adr_0018_finish {}
 #[doc = include_str!("../docs/adr/0019-cleanup-ownership.md")]
 mod adr_0019_cleanup_ownership {}
-#[doc = include_str!("../docs/adr/0020-pattern-matching.md")]
-mod adr_0020_pattern_matching {}
+mod adr_0020_pattern_matching;
 #[doc = include_str!("../docs/adr/0021-typed-remainders.md")]
 mod adr_0021_typed_remainders {}
 #[doc = include_str!("../docs/adr/0022-receiver-fields.md")]
@@ -115,6 +114,7 @@ use adr_0012_ownership as ownership;
 use adr_0013_moves_and_copies as moves;
 use adr_0014_explicit_cleanup as cleanup;
 use adr_0017_union_types as unions;
+use adr_0020_pattern_matching as patterns;
 use adr_0027_allocator_identity as identity;
 use adr_0028_resource_effects as resources;
 use adr_0034_general_refinements as refinements;

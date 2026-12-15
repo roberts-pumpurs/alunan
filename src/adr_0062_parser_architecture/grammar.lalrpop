@@ -1,4 +1,4 @@
-use super::{binary, Bound, Declaration, Expr, Function, Header, Initializer, Issue, Kind, ReadBound, StateArg, Statement, Stmt, Token, TypeName};
+use super::{binary, Arm, Pattern, Bound, Declaration, Expr, Function, Header, Initializer, Issue, Kind, ReadBound, StateArg, Statement, Stmt, Token, TypeName};
 use crate::data::{Binary, Ty};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
@@ -112,7 +112,16 @@ Unary: Expr = {
     Postfix,
 };
 Postfix: Expr = <l:@L> <kind:PostfixKind> <r:@R> => Expr { kind, span: l..r };
+Arm: Arm = <l:@L> <variant:Name> "(" <pattern:Pattern> ")" <r:@R> "=>" <value:Expr> =>
+    Arm { variant, pattern, value, span: l..r };
+Pattern: Pattern = {
+    "true" => Pattern::Bool(true),
+    "false" => Pattern::Bool(false),
+    <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),
+};
 PostfixKind: Kind = {
+    "match" <input:Expr> "{" <arms:(<Arm> ",")*> <last:Arm?> "}" =>
+        Kind::Match(Box::new(input), arms.into_iter().chain(last).collect()),
     "move" <name:Name> => Kind::Move(name),
     "&" "mut" <name:Name> => Kind::Borrow(name),
     "&" <name:Name> "[" <start:Expr> ".." <end:Expr> "]" => Kind::Slice(name, Box::new(start), Box::new(end)),
@@ -146,6 +155,8 @@ extern {
         "move" => Token::Fixed("move"),
         "defer" => Token::Fixed("defer"),
         "type" => Token::Fixed("type"),
+        "match" => Token::Fixed("match"),
+        "=>" => Token::Fixed("=>"),
         "fn" => Token::Fixed("fn"),
         "effect" => Token::Fixed("effect"),
         "handler" => Token::Fixed("handler"),

@@ -82,7 +82,20 @@ pub struct StateArg {
     pub span: Span,
 }
 
+pub struct Arm {
+    pub variant: String,
+    pub pattern: Pattern,
+    pub value: Expr,
+    pub span: Span,
+}
+
+pub enum Pattern {
+    Bool(bool),
+    Binding(String, Option<String>),
+}
+
 pub enum Kind {
+    Match(Box<Expr>, Vec<Arm>),
     Name(String),
     Borrow(String),
     Move(String),

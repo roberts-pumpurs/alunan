@@ -1,0 +1,6 @@
+fn incomplete(x: Result<Bool, ReadError | WriteError>) -> Bool {
+    match move x {
+        Ok(flag) => flag,
+        Err(e: ReadError) => false,
+    }
+}

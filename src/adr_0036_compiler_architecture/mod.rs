@@ -44,6 +44,7 @@ pub fn compile(source: &str) -> Result<Program> {
     crate::termination::check_calls(&bodies)?;
     for (sig, body) in signatures.iter().zip(&mut bodies) {
         crate::refinements::check(sig, body, &signatures)?;
+        crate::moves::check(body)?;
         crate::cleanup::check(body)?;
         crate::adr_0060_loan_analysis::check(body)?;
         crate::constraints::check(body)?;

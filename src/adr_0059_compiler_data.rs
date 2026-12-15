@@ -7,6 +7,7 @@ pub type Span = Range<usize>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ty {
     Bool,
+    Error(Errors),
     Bytes,
     ByteArray,
     U8,
@@ -43,6 +44,7 @@ impl Ty {
     pub fn name(self) -> String {
         match self {
             Self::Bool => "Bool",
+            Self::Error(error) => return error.name(),
             Self::Bytes => "Bytes",
             Self::ByteArray => "[u8]",
             Self::U8 => "u8",
@@ -95,6 +97,9 @@ pub enum Op {
     Constant(usize),
     Bytes(Vec<u8>),
     Copy(LocalId),
+    Take(LocalId),
+    IsCase(LocalId, crate::patterns::Case),
+    Payload(LocalId),
     Len(LocalId),
     Index(LocalId, LocalId),
     Array(u8, usize),

@@ -11,7 +11,7 @@ impl Errors {
     pub const WRITE: Self = Self(2);
     pub const MEMORY: Self = Self(4);
     pub const FULL: Self = Self(8);
-    const MEMBERS: [(&'static str, Self); 4] = [
+    pub const MEMBERS: [(&'static str, Self); 4] = [
         ("ReadError", Self::READ),
         ("WriteError", Self::WRITE),
         ("OutOfMemory", Self::MEMORY),

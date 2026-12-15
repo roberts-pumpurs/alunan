@@ -1,4 +1,5 @@
 mod buffers;
+mod matching;
 use crate::syntax::{Expr, Initializer, Kind, Statement, Stmt};
 use crate::{
     data::*,
@@ -452,11 +453,16 @@ impl Builder<'_> {
     fn expr_with_type(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
         let span = &expr.span;
         let (ty, op) = match &expr.kind {
-            Kind::Move(_) => {
-                return Err(Error::new(
-                    span.clone(),
-                    "only Buffer.free can consume a buffer in this subset",
-                ));
+            Kind::Match(input, arms) => return self.match_result(input, arms, expected, span),
+            Kind::Move(name) => {
+                let (id, _) = self.lookup(name, span)?;
+                if !matches!(self.ty(id), Ty::Result(..)) {
+                    return Err(Error::new(
+                        span.clone(),
+                        "expected a Result or a buffer consumed by Buffer.free",
+                    ));
+                }
+                (self.ty(id), Op::Take(id))
             }
             Kind::Slice(..) => {
                 let start = self.loans.len();
@@ -644,6 +650,13 @@ impl Builder<'_> {
                         "Err requires an expected Result type",
                     ));
                 };
+                if let Kind::Name(name) = &arg.kind
+                    && let Some(&(id, _)) = self.names.get(name)
+                    && let Ty::Error(member) = self.ty(id)
+                    && errors.contains(member)
+                {
+                    return Ok(self.emit(ty, Op::Copy(id), span));
+                }
                 let failure = recover::failure(arg, errors)?;
                 (ty, Op::Failure(failure))
             }

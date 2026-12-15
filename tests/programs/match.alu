@@ -1,0 +1,15 @@
+fn choose(x: Bytes) -> Result<Bool, ReadError | WriteError> {
+    if x.len() == 0 { return Err(ReadError.Failed); }
+    if x.len() == 1 { return Err(WriteError.BrokenPipe); }
+    Ok(x.len() == 2)
+}
+
+fn main(x: Bytes) -> Result<Bool, WriteError> {
+    let result = choose(x);
+    match move result {
+        Ok(true) => Ok(false),
+        Ok(false) => Ok(true),
+        Err(e: WriteError) => Err(e),
+        Err(e: ReadError) => Ok(true),
+    }
+}

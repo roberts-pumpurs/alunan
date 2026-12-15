@@ -49,7 +49,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
         | Op::CheckRead(..) => Int::from_i64(0),
         Op::Bytes(bytes) => Int::from_u64(bytes.len() as u64),
         Op::Constant(n) => Int::from_u64(*n as u64),
-        Op::Copy(x) | Op::Len(x) | Op::Ok(x) => state[*x].clone(),
+        Op::Take(x) | Op::Payload(x) | Op::Copy(x) | Op::Len(x) | Op::Ok(x) => state[*x].clone(),
         Op::Not(x) => flag(state[*x].eq(0)),
         Op::Binary(op, a, b) => {
             let (x, y) = (&state[*a], &state[*b]);
@@ -65,7 +65,8 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
             }
         }
         // Independent unknowns overapproximate bytes and call results.
-        Op::BufferView(_)
+        Op::IsCase(..)
+        | Op::BufferView(_)
         | Op::Index(..)
         | Op::Call(..)
         | Op::Failure(_)

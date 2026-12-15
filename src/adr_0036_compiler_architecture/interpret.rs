@@ -239,7 +239,11 @@ impl Program {
                 let value = match &instr.op {
                     Op::Bytes(bytes) => Value::Bytes(bytes),
                     Op::Constant(n) => Value::Scalar(*n),
-                    Op::Copy(x) => get(*x).copy(),
+                    Op::Copy(x) | Op::Take(x) => get(*x).copy(),
+                    Op::IsCase(id, case) => Value::Scalar(case.matches(get(*id).result()) as usize),
+                    Op::Payload(id) => {
+                        Value::Scalar(get(*id).result().expect("checked success arm"))
+                    }
                     Op::EmptyBuffer => Value::Buffer(Buffer::default()),
                     Op::BufferView(id) => Value::Slice {
                         array: scope.slot(*id),
