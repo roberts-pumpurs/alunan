@@ -96,7 +96,7 @@ pub fn compile_saved(
             }
         }
     }
-    crate::adr_0044_pure_functions::validate(&signatures, &bodies, &defs.services)?;
+    let order = crate::adr_0044_pure_functions::validate(&signatures, &bodies, &defs.services)?;
     for (index, body) in bodies.iter_mut().enumerate() {
         crate::termination::tail_calls(index, &signatures[index], body);
     }
@@ -107,32 +107,54 @@ pub fn compile_saved(
             crate::termination::stream_loop(body, head, &bodies, &defs.services, &span)?;
         }
     }
-    Error::collect(signatures.iter().zip(&mut bodies).map(|(sig, body)| {
-        crate::refinements::check(sig, body, &signatures)?;
+    let mut program = Program {
+        signatures,
+        bodies,
+        command,
+        services,
+        interfaces: defs.services,
+        aliases: defs.aliases,
+    };
+    let mut ready = vec![false; program.bodies.len()];
+    Error::collect(order.into_iter().map(|index| {
+        let signatures = &program.signatures;
+        let sig = &signatures[index];
+        let body = &mut program.bodies[index];
+        crate::refinements::check(sig, body, signatures)?;
         crate::moves::check(body)?;
-        crate::cleanup::check(body, sig, &signatures)?;
+        crate::cleanup::check(body, sig, signatures)?;
         let mut proofs = crate::adr_0054_borrow_conditions::Proofs {
             signature: sig,
             remaining: crate::constraints::BUDGET,
             trace,
         };
-        crate::adr_0060_loan_analysis::check(body, &mut proofs, &signatures, &defs)?;
-        crate::adr_0044_pure_functions::expand(body, &signatures)?;
+        crate::adr_0060_loan_analysis::check(body, &mut proofs, signatures, &program.interfaces)?;
+        crate::adr_0044_pure_functions::expand(body, signatures)?;
+        let remaining = proofs.remaining;
+        let exhausted = program.evaluate_bounds(index, &ready, trace);
+        let sig = &program.signatures[index];
+        let body = &mut program.bodies[index];
         crate::constraints::check(
             body,
             &sig.span,
             trace.then_some(sig.name.as_str()),
             cache,
-            proofs.remaining,
-        )?;
+            remaining,
+        ).map_err(|error| match exhausted {
+            Some(site) => error.related(site, "inconclusive literal evaluation, work limit reached here, used the helper contract"),
+            None => error,
+        })?;
         crate::adr_0032_compile_time_enforcement::erase(body);
+        ready[index] = body.callees().all(|(callee, _)| ready[callee]);
         Ok(())
     }))?;
     // After source checks, both engines consume the same tagged returns.
-    for sig in signatures
-        .iter_mut()
-        .chain(defs.services.iter_mut().flat_map(|s| &mut s.operations))
-    {
+    for sig in program.signatures.iter_mut().chain(
+        program
+            .interfaces
+            .iter_mut()
+            .flat_map(|s| &mut s.operations),
+    ) {
         if sig.can_raise() {
             sig.result = sig.outcome()?;
         }
@@ -140,14 +162,7 @@ pub fn compile_saved(
     if trace {
         eprintln!("checked program in {:?}", start.elapsed());
     }
-    Ok(Program {
-        signatures,
-        bodies,
-        command,
-        services,
-        interfaces: defs.services,
-        aliases: defs.aliases,
-    })
+    Ok(program)
 }
 
 #[cfg(test)]

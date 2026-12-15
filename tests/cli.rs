@@ -580,3 +580,15 @@ fn pure_bounds_report_the_failed_call_and_the_declared_requirement() {
         }
     }
 }
+
+#[test]
+fn literal_bounds_reject_underflow_before_entering_the_guest() {
+    let text = rejection(
+        "literal-underflow",
+        include_str!("programs/literal-underflow.alu"),
+    );
+    assert!(
+        text.contains("Positive requires length > 0") && text.contains("AtMost(last(0))"),
+        "{text}"
+    );
+}

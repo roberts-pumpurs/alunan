@@ -339,7 +339,10 @@ for the packaged compiler.
   [copy bounds](../tests/programs/pure-bounds.alu). Run
   `cargo test --locked pure_bounds` to compare both guards, verify
   the erased graph and native calls, and recheck edits against a clean cache.
-- [ ] Evaluate literal helper calls within a work limit.
+- [x] Run `cargo test --locked literal_bounds` for [known arguments](../tests/programs/literal-bound.alu),
+  [underflow](../tests/programs/literal-underflow.alu), stale proofs
+  after a transitive edit and fallback after exhausting the interpreter budget.
+- [ ] Check UTF-8 literals and borrowed views under ADR 0025.
 
 ### Verification rules
 
@@ -408,7 +411,7 @@ nothing. Update the row when a test lands.
 | [0022](adr/0022-receiver-fields.md) | Planned. No receiver field permissions. | 0012, 0021 | `adr_0022_receiver_fields` | Permit `hits` on a remainder with count. Reject missing fields, undeclared helper access and conflicts on the listed fields. | Future `cargo test --locked receiver_fields` |
 | [0035](adr/0035-library-policies.md) | Planned. No nominal policy types or library traits. | 0006, 0034 | `adr_0035_library_policies` | Accept aliases and reject lookalike structs and zero IDs. Define path and topic policies in libraries. Require a separate issuer capability and effect for each operation. | Future `cargo test --locked library_policies` |
 | [0038](adr/0038-cache-lifetime.md) | Partial. Versioned arithmetic proofs persist. Other checks rerun. | 0037 | [`adr_0038_cache_lifetime`](../src/adr_0038_cache_lifetime.rs) | Validate versioned entries per worktree. Compare clean results after branch switches, same-size edits, upgrades, concurrent or interrupted writes, deletion and read-only access. | `cargo test --locked disk_cache` |
-| [0044](adr/0044-pure-functions.md) | Partial. Numeric alias arguments use checked helper contracts and equal inputs. Literal evaluation remains open. | 0043, 0045 | [`adr_0044_pure_functions`](../src/adr_0044_pure_functions.rs) | Verify both guards for a copy bounded by min. Weaken its contract and reject the indirect proof. Reject effectful, partial or cyclic helpers. Emit no type-only call. | `cargo test --locked pure_bounds` |
+| [0044](adr/0044-pure-functions.md) | Prototype verified for numeric alias arguments. Concrete evaluation covers scalar code and block-local constants. | 0043, 0045 | [`adr_0044_pure_functions`](../src/adr_0044_pure_functions.rs) | Verify both guards for a copy bounded by min. Weaken its contract and reject the indirect proof. Reject effectful, partial or cyclic helpers. Emit no type-only call. | `cargo test --locked pure_bounds` and `cargo test --locked literal_bounds` |
 | [0047](adr/0047-abort.md) | Prototype verified. Abort skips guest cleanup and native exit hooks. | 0007, 0046 | [`adr_0047_abort`](../src/adr_0047_abort.rs) | Reject hidden or handled `Abort`. End only the guest in the interpreter. Verify zero releases on abort in a native child and one on read failure. | `cargo test --locked abort` |
 | [0048](adr/0048-panic-recovery.md) | Partial. Read-only calls, named callbacks and known handler chains support recovery. | 0001, 0014, 0046 | [`adr_0048_panic_recovery`](../src/adr_0048_panic_recovery.rs) | Catch a read-only validator panic once, preserve nested results and reject a lost owner or partial mutation. Compare native branches and size with explicit errors. | `cargo test --locked panic`, `cargo test --locked owned_results` |
 | [0055](adr/0055-disjoint-borrows.md) | Partial. Direct mutable ranges, shared views and writes use original offsets. Named views and individual byte references work. Handler captures still reserve the backing array. | 0041, 0054 | [`adr_0055_disjoint_borrows`](../src/adr_0055_disjoint_borrows.rs) | Prove separation in the original storage. Accept adjacent slices, distinct indices and empty views. Reject overlap, out-of-bounds endpoints and early reallocation. | `cargo test --locked adr_0055` and `cargo test --locked byte_reference` |

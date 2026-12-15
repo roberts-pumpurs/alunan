@@ -421,3 +421,36 @@ fn pure_bounds_recheck_eligibility_and_invalidate_only_dependent_contracts() {
         );
     }
 }
+
+#[test]
+fn literal_bounds_track_the_interpreted_answer_after_a_transitive_body_edit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/literal-bound.alu");
+    fs::write(&file, source).unwrap();
+    assert!(trace(home, &file).contains("evaluate bound room = 3"));
+    let equivalent = source.replace("a <= b", "a < b");
+    fs::write(&file, &equivalent).unwrap();
+    let check = trace(home, &file);
+    assert!(
+        check.contains("evaluate bound room = 3") && check.contains("reuse arithmetic(main)"),
+        "{check}"
+    );
+    let changed = source.replace("n - 1", "0");
+    fs::write(&file, &changed).unwrap();
+    let stale = invoke(home, &file, "check", &["--trace"]);
+    let text = String::from_utf8_lossy(&stale.stderr);
+    assert!(
+        text.contains("evaluate bound room = 0") && text.contains("rerun arithmetic(main)"),
+        "{text}"
+    );
+    assert_eq!(stale.status.code(), Some(2));
+    let clean = tempfile::tempdir().unwrap();
+    assert_eq!(
+        invoke(home, &file, "check", &[]),
+        invoke(clean.path(), &file, "check", &[])
+    );
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]).stdout, b"abc\n");
+}

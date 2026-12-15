@@ -1,0 +1,11 @@
+type Positive = { n: usize | n > 0 };
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn last(length: Positive) -> usize {
+    length - 1
+}
+
+fn example() -> usize {
+    let count: AtMost(last(0)) = 0;
+    count
+}

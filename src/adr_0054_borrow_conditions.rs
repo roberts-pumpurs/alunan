@@ -297,7 +297,7 @@ mod tests {
             &program.bodies[0],
             &mut proofs,
             &program.signatures,
-            &Default::default(),
+            &[],
         )
         .unwrap_err();
         assert_eq!(&SAFE[error.span.clone()], "left[0]");

@@ -1225,3 +1225,32 @@ fn pure_bounds_emit_only_the_call_written_in_the_guard() {
         }
     }
 }
+
+#[test]
+fn literal_bounds_match_the_ordinary_call_and_erase_the_proof_call() {
+    let source = "tests/programs/literal-bound.alu";
+    let dump = Command::new(ALUNAN)
+        .args(["dump-ir", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    assert_eq!(
+        String::from_utf8(dump.stdout)
+            .unwrap()
+            .matches("call room#")
+            .count(),
+        1
+    );
+    let exe = executable("literal");
+    let build = Command::new(ALUNAN)
+        .args(["build", source, "-o"])
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{build:?}");
+    let interpreted = run(Command::new(ALUNAN).args(["run", source]), b"");
+    assert!(interpreted.status.success());
+    assert_eq!(interpreted.stdout, b"abc\n");
+    assert_eq!(run(&mut Command::new(&exe), b""), interpreted);
+    fs::remove_file(exe).unwrap();
+}

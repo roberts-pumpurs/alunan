@@ -20,6 +20,7 @@ fn contract(op: &mut Op) -> Option<&mut Conditions<LocalId>> {
 struct Eligibility<'a> {
     signatures: &'a [Signature],
     bodies: &'a [Body],
+    order: Vec<usize>,
     active: Vec<bool>,
     checked: Vec<bool>,
 }
@@ -116,6 +117,7 @@ impl Eligibility<'_> {
         }
         self.active[index] = false;
         self.checked[index] = true;
+        self.order.push(index);
         Ok(())
     }
 }
@@ -147,10 +149,15 @@ fn has_cycle(body: &Body) -> bool {
     remaining != 0
 }
 
-pub fn validate(signatures: &[Signature], bodies: &[Body], services: &[Service]) -> Result<()> {
+pub fn validate(
+    signatures: &[Signature],
+    bodies: &[Body],
+    services: &[Service],
+) -> Result<Vec<usize>> {
     let mut check = Eligibility {
         signatures,
         bodies,
+        order: Vec::new(),
         active: vec![false; bodies.len()],
         checked: vec![false; bodies.len()],
     };
@@ -162,7 +169,11 @@ pub fn validate(signatures: &[Signature], bodies: &[Body], services: &[Service])
             check.signature(op)?;
         }
     }
-    Ok(())
+    // Check and erase every helper before a dependent type can evaluate it.
+    check
+        .order
+        .extend((0..bodies.len()).filter(|&i| !check.checked[i]));
+    Ok(check.order)
 }
 
 struct Expansion<'a> {
@@ -220,7 +231,11 @@ impl Expansion<'_> {
             );
             self.body.limit_sites.insert(proof, param.site.clone());
         }
-        let result = self.emit(Ty::Usize, Op::BoundCall(function, inputs.clone()), span);
+        let result = self.emit(
+            Ty::Usize,
+            Op::BoundCall(function, inputs.clone(), None),
+            span,
+        );
         if let Some((bound, _)) = &sig.result_bound {
             let mut promised = bound.bind(&inputs);
             self.conditions(&mut promised, span)?;
@@ -424,5 +439,54 @@ mod tests {
         ] {
             reject(&check(src), reason);
         }
+    }
+}
+
+#[cfg(test)]
+mod evaluation {
+    use crate::compiler::compile;
+
+    #[test]
+    fn literal_bounds_distinguish_dynamic_arguments_and_preserve_known_lengths() {
+        let src = include_str!("../tests/programs/literal-bound.alu");
+        for arg in ["room(room(8))", "room(argv.len())", "room(0)"] {
+            let bad = src.replace("AtMost(room(8))", &format!("AtMost({arg})"));
+            assert!(compile(&bad).err().unwrap().message.contains("count bound"));
+        }
+        let fixed = src
+            .replace("let count:", "let value = b\"abcd\"; let count:")
+            .replace("AtMost(room(8))", "AtMost(room(value.len()))");
+        compile(&fixed).unwrap();
+        let fallback = "type AtMost(x: usize) = { i: usize | i <= x };
+            fn selected(n: usize) -> { m: usize | m == n } { let a = [0u8; 8]; n }
+            fn useIt() -> usize { let i: AtMost(selected(4)) = 4; i }";
+        compile(fallback).unwrap();
+    }
+
+    #[test]
+    fn literal_bounds_stop_expanding_calls_and_fall_back_to_the_contract() {
+        let mut source = String::from(
+            "type AtMost(x: usize) = { i: usize | i <= x };
+            fn f0(n: usize) -> { r: usize | r == n } { n }",
+        );
+        for i in 1..=15 {
+            let prev = i - 1;
+            source.push_str(&format!(
+                "fn f{i}(n: usize) -> {{ r: usize | r == n }} {{ f{prev}(f{prev}(n)) }}"
+            ));
+        }
+        source.push_str("fn caller() -> usize { let saved: AtMost(f15(5)) = 5; saved }");
+        compile(&source).unwrap();
+        let weaker = source.replace(
+            "fn f15(n: usize) -> { r: usize | r == n }",
+            "fn f15(n: usize) -> usize",
+        );
+        let error = compile(&weaker).err().unwrap();
+        assert!(error.message.contains("count bound"));
+        assert!(
+            error
+                .render("bounds.alu", &weaker)
+                .contains("inconclusive literal evaluation")
+        );
     }
 }

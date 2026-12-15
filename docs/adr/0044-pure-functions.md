@@ -164,3 +164,31 @@ One function can expand at most 4,096 helper calls in its contracts.
 This provisional limit bounds repeated expansion of nested contracts
 even when the dependency graph has no cycles. The compiler reports an
 inconclusive check if it runs out.
+
+### Known inputs
+
+```sh
+target/debug/alunan check tests/programs/literal-bound.alu --trace
+cargo test --locked literal_bounds
+```
+
+The [example](../../tests/programs/literal-bound.alu) uses `room(8)`
+twice. The compiler checks the helpers in dependency order. A bounded
+run of the [interpreter](../../src/adr_0036_compiler_architecture/interpret.rs)
+computes 3 for the type. The other call stays in executable code.
+Editing `oneLess` to return zero changes the answer and invalidates the
+proof in `main`. Both a clean check and a warm check reject the count.
+The compiler recomputes concrete answers before looking up proofs.
+
+The compiler follows constants and known lengths within one basic block.
+It attempts scalar operations and direct calls with checked arithmetic.
+It still proves each input requirement, including the positive length
+in [this rejected call](../../tests/programs/literal-underflow.alu).
+It cannot access host services or allocate guest storage.
+
+Each caller has a provisional allowance of 4,096 steps. The interpreter
+charges one per frame slot, instruction and block exit. It limits call
+depth to 31 active helper frames. These limits bound work
+on acyclic graphs where each function calls its predecessor twice.
+If evaluation stops, the solver can still use the contract. If that
+proof fails, the diagnostic identifies an exhausted evaluation budget.

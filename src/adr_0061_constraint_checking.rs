@@ -19,7 +19,7 @@ type State = ArenaMap<LocalId, Int>;
 // stored inputs still describe the earlier call, even if a local changed.
 fn numeric_call(op: &Op) -> Option<(usize, &[LocalId])> {
     match op {
-        Op::BoundCall(f, args) => Some((*f, args)),
+        Op::BoundCall(f, args, _) => Some((*f, args)),
         Op::Call(Target::Function(call), args, _) => Some((call.function, args)),
         _ => None,
     }
@@ -36,7 +36,7 @@ impl Observations {
         let mut history = Self::default();
         let instructions = || body.blocks.values().flat_map(|b| &b.instructions);
         for inst in instructions() {
-            if let Op::BoundCall(f, _) = inst.op {
+            if let Op::BoundCall(f, _, _) = inst.op {
                 history.sites.entry(f).or_default();
             }
         }
@@ -166,7 +166,9 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::CheckLimit(..)
         | Op::CheckRead(..) => Int::from_i64(0),
         Op::Bytes(bytes) => Int::from_u64(bytes.len() as u64),
-        Op::BoundLiteral(n) | Op::Constant(n) => Int::from_u64(*n as u64),
+        Op::BoundCall(_, _, Some(n)) | Op::BoundLiteral(n) | Op::Constant(n) => {
+            Int::from_u64(*n as u64)
+        }
         Op::SnapshotLimit(x)
         | Op::Take(x)
         | Op::Payload(x)

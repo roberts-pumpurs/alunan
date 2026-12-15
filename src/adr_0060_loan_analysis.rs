@@ -261,7 +261,7 @@ pub fn check(
     body: &Body,
     proofs: &mut Proofs,
     functions: &[Signature],
-    defs: &crate::effects::Definitions,
+    services: &[crate::effects::Service],
 ) -> Result<()> {
     let sig = proofs.signature;
     let params = body
@@ -295,7 +295,7 @@ pub fn check(
             let from: &[usize] = match &inst.op {
                 Op::Call(Target::Function(call), ..) => &functions[call.function].from,
                 Op::Call(Target::Operation { service, slot, .. }, ..) => {
-                    &defs.services[*service].operations[*slot].from
+                    &services[*service].operations[*slot].from
                 }
                 _ => &[],
             };

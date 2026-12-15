@@ -222,6 +222,24 @@ impl Reporter<'_> {
     }
 }
 
+#[derive(Default)]
+struct Work {
+    steps: usize,
+    depth: usize,
+    exhausted: bool,
+}
+
+impl Work {
+    fn charge(&mut self, n: usize) -> Result<(), Aborted> {
+        if n > self.steps || self.depth == 0 {
+            self.exhausted = true;
+            return Err(Aborted);
+        }
+        self.steps -= n;
+        Ok(())
+    }
+}
+
 impl Program {
     #[cfg(test)]
     pub fn command(
@@ -375,12 +393,28 @@ impl Program {
     fn execute<'a>(
         &'a self,
         index: usize,
-        mut scope: Scope<'_>,
+        scope: Scope<'_>,
         stack: &mut Vec<Value<'a>>,
         allocators: &mut [&mut dyn Allocator],
         io: &mut Io<'_>,
     ) -> Result<Value<'a>, Aborted> {
+        self.interpret::<false>(index, scope, stack, allocators, io, &mut Work::default())
+    }
+
+    fn interpret<'a, const BOUNDED: bool>(
+        &'a self,
+        index: usize,
+        mut scope: Scope<'_>,
+        stack: &mut Vec<Value<'a>>,
+        allocators: &mut [&mut dyn Allocator],
+        io: &mut Io<'_>,
+        work: &mut Work,
+    ) -> Result<Value<'a>, Aborted> {
         let body = &self.bodies[index];
+        if BOUNDED {
+            work.charge(body.locals.len())?;
+            work.depth -= 1;
+        }
         stack.resize_with(scope.base + body.locals.len(), || Value::Scalar(0));
         // A tail call can replace scalar parameters. They belong to this
         // frame, even when two arguments came from one slot in the caller.
@@ -398,7 +432,25 @@ impl Program {
         let mut block = body.entry;
         let result = 'run: loop {
             let code = &body.blocks[block];
+            if BOUNDED {
+                work.charge(1 + code.instructions.len())?;
+            }
             for instr in &code.instructions {
+                // A type argument might not satisfy the input contract.
+                // Attempt only scalar operations safe before that proof.
+                if BOUNDED
+                    && !matches!(
+                        instr.op,
+                        Op::Constant(_)
+                            | Op::Copy(_)
+                            | Op::Not(_)
+                            | Op::Binary(..)
+                            | Op::WrappingAdd(..)
+                            | Op::Call(Target::Function(_), ..)
+                    )
+                {
+                    return Err(Aborted);
+                }
                 let get = |id: LocalId| &stack[scope.slot(id)];
                 let value = match &instr.op {
                     Op::Abort => return Err(Aborted),
@@ -569,6 +621,8 @@ impl Program {
                     Op::Binary(op, a, b) => {
                         let (x, y) = (get(*a).scalar(), get(*b).scalar());
                         Value::Scalar(match op {
+                            Binary::Add if BOUNDED => x.checked_add(y).ok_or(Aborted)?,
+                            Binary::Sub if BOUNDED => x.checked_sub(y).ok_or(Aborted)?,
                             Binary::Add => x + y,
                             Binary::Sub => x - y,
                             Binary::Lt => (x < y) as usize,
@@ -609,7 +663,14 @@ impl Program {
                             providers: &call.providers,
                             body: &self.bodies[call.function],
                         };
-                        self.execute(call.function, child, stack, allocators, io)?
+                        self.interpret::<BOUNDED>(
+                            call.function,
+                            child,
+                            stack,
+                            allocators,
+                            io,
+                            work,
+                        )?
                     }
                     Op::Failure(kind) => Value::Result(Err(*kind)),
                     Op::Ok(value) if body.locals[instr.dest].0.nested_result() => {
@@ -668,7 +729,106 @@ impl Program {
                 },
             };
         };
+        if BOUNDED {
+            work.depth += 1;
+        }
         stack.truncate(scope.base);
         Ok(result)
+    }
+}
+
+impl Program {
+    fn numeric_answer(&self, function: usize, args: Vec<usize>, work: &mut Work) -> Option<usize> {
+        let scope = Scope {
+            parent: None,
+            base: 0,
+            bindings: vec![],
+            providers: &[],
+            body: &self.bodies[function],
+        };
+        let mut stack = args.into_iter().map(Value::Scalar).collect();
+        let mut io = Io {
+            input: &mut io::empty(),
+            output: &mut io::sink(),
+            diagnostics: &mut io::sink(),
+        };
+        let result = self.interpret::<true>(function, scope, &mut stack, &mut [], &mut io, work);
+        match result {
+            Ok(Value::Scalar(n)) => Some(n),
+            _ => None,
+        }
+    }
+
+    pub(super) fn evaluate_bounds(
+        &mut self,
+        index: usize,
+        ready: &[bool],
+        trace: bool,
+    ) -> Option<Span> {
+        let mut exhausted = None;
+        let mut answers = vec![];
+        let mut work = Work {
+            steps: 4096,
+            ..Work::default()
+        };
+        for (block, code) in self.bodies[index].blocks.iter() {
+            if !code
+                .instructions
+                .iter()
+                .any(|i| matches!(i.op, Op::BoundCall(..)))
+            {
+                continue;
+            }
+            // Block-local constants only. Neither arm of a join can lend
+            // its answer to the other, or to the next trip round a loop.
+            let mut known = la_arena::ArenaMap::<LocalId, Option<usize>>::new();
+            for (position, inst) in code.instructions.iter().enumerate() {
+                let read = |id: &LocalId| known.get(*id).copied().flatten();
+                let value = match &inst.op {
+                    Op::BoundLiteral(n) | Op::Constant(n) | Op::Array(_, n) => Some(*n),
+                    Op::Bytes(bytes) => Some(bytes.len()),
+                    Op::SnapshotLimit(x) | Op::Len(x) | Op::Copy(x) => read(x),
+                    Op::BoundCall(f, args, _) if ready[*f] => {
+                        let result =
+                            args.iter()
+                                .map(read)
+                                .collect::<Option<Vec<_>>>()
+                                .and_then(|values| {
+                                    work.depth = 32;
+                                    let result = self.numeric_answer(*f, values, &mut work);
+                                    if work.exhausted && exhausted.is_none() {
+                                        exhausted = Some(inst.span.clone());
+                                    }
+                                    if trace {
+                                        let name = &self.signatures[*f].name;
+                                        match result {
+                                            Some(n) => eprintln!("evaluate bound {name} = {n}"),
+                                            None => eprintln!(
+                                                "use contract for {name} after bounded evaluation"
+                                            ),
+                                        }
+                                    }
+                                    result
+                                });
+                        if let Some(n) = result {
+                            answers.push((block, position, n));
+                        }
+                        result
+                    }
+                    _ => None,
+                };
+                known.insert(inst.dest, value);
+            }
+        }
+        // The proof key hashes the answer. Re-evaluate concrete inputs
+        // before any cache lookup, including after a body-only edit.
+        for (block, position, n) in answers {
+            let inst = &mut self.bodies[index].blocks[block].instructions[position];
+            let Op::BoundCall(_, _, answer) = &mut inst.op else {
+                unreachable!()
+            };
+            *answer = Some(n);
+        }
+        exhausted
     }
 }

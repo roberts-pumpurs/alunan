@@ -1,0 +1,23 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn cap(a: usize, b: usize) -> usize {
+    if a <= b { a } else { b }
+}
+
+fn oneLess(n: usize) -> usize {
+    if n > 0 { n - 1 } else { 0 }
+}
+
+fn room(n: usize) -> usize {
+    oneLess(cap(n, 4))
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let count: AtMost(room(8)) = 3;
+    if count == room(8) {
+        let bytes = b"abc";
+        discard Stdout.line(&bytes[0..count]);
+        return 0;
+    }
+    1
+}
