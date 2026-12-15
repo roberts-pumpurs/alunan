@@ -29,6 +29,18 @@ Returning the last `n` bytes would also satisfy the length promise.
 
 ## Decision
 
+Run one command locally and in CI.
+
+```sh
+alunan check
+```
+
+Apply the [compiler's checks](0036-compiler-architecture.md) to the
+saved program. Include types, effects, ownership, borrowing, cleanup,
+termination and refinements by default. Check every function in the project,
+including helpers without callers. A failed or unproved requirement
+makes the command fail. No flags or Git history are required.
+
 Treat the declaration in source as the contract for public and
 private calls. Infer facts inside the body. Under every input the
 signature permits, each return must satisfy the declared result.
@@ -70,12 +82,22 @@ This rule costs a declaration when several callers need the same
 inferred fact. It keeps their dependency searchable and prevents
 a private body edit from silently changing what callers can prove.
 
-### Intentional changes
+### When the signature changes
 
-Edit the declaration in source to change the contract. Check the
-body and affected callers against the new declaration. Report each
-failing use and the fact it needs. A comparison with an earlier
-revision can also identify the lost promise. Ordinary checking must
-give the same answer [with an empty cache](0038-cache-lifetime.md).
-The [comparison experiment](../research/contract-diff.md) explores
-how to report changes even when every caller still checks.
+Check the body and every affected use against the current declaration.
+Report each failing use and the fact it needs. [Reuse valid checks](0037-incremental-compilation.md)
+so an edit to one helper need not repeat unrelated work. Deleting the
+[cache](0038-cache-lifetime.md) must leave diagnostics and exit status
+unchanged.
+
+If the body, declaration and callers all agree, the check passes.
+The compiler cannot recover an earlier promise that no longer appears
+in the program. A caller that needs exactly four bytes can state that
+requirement in an ordinary binding.
+
+```text
+let bytes: { b: &[u8] | b.len() == 4 } = prefix(buffer, 4)
+```
+
+The [contract experiment](../research/contract-check.md) shows why
+this binding catches a mistake that `bytes[3]` alone would miss.
