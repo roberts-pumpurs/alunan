@@ -287,7 +287,7 @@ pub type LocalId = Idx<Local>;
 pub struct Local(pub Ty);
 pub type BlockId = Idx<Block>;
 
-#[derive(Hash)]
+#[derive(PartialEq, Eq, Hash)]
 pub enum Target {
     Abstract(String),
     Function(Call),
@@ -318,13 +318,13 @@ impl Target {
     }
 }
 
-#[derive(Hash, Clone, Copy)]
+#[derive(PartialEq, Eq, Hash, Clone, Copy)]
 pub enum PredicateSite {
     Value,
     Return,
 }
 
-#[derive(Hash)]
+#[derive(PartialEq, Eq, Hash)]
 pub enum Op {
     Abort,
     Constant(usize),
@@ -399,7 +399,7 @@ pub struct Instruction {
     pub span: Span,
 }
 
-#[derive(Hash)]
+#[derive(PartialEq, Eq, Hash)]
 pub enum Exit {
     Diverge,
     Return(Option<LocalId>),

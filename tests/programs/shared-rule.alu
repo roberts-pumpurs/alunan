@@ -1,0 +1,21 @@
+type Logs = { p: Bytes | logName(p) };
+type Audit = { p: Bytes | auditName(p) };
+
+fn startsWith(name: Bytes, first: u8) -> Bool {
+    name.len() > 0 && name[0] == first
+}
+fn logName(name: Bytes) -> Bool { startsWith(name, b'a') }
+fn auditName(raw: Bytes) -> Bool { startsWith(raw, b'a') }
+
+fn record(log: Logs, audit: Audit) -> Unit needs Stdout {
+    discard Stdout.line(log);
+    discard Stdout.line(audit);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    if argv.len() != 2 { return 2; }
+    let raw = argv[1];
+    if !logName(raw) || !auditName(raw) { return 1; }
+    record(raw, raw);
+    0
+}

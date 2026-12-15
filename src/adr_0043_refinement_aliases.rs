@@ -147,7 +147,7 @@ impl Aliases {
         None
     }
 
-    pub fn validate(&self, signatures: &[crate::data::Signature]) -> Result<()> {
+    pub fn predicates(&self) -> impl Iterator<Item = usize> {
         let aliases = self.names.values().filter_map(|alias| match alias {
             Alias::Predicate(i) => Some(*i),
             _ => None,
@@ -156,7 +156,11 @@ impl Aliases {
             Some(Requirement::Predicate(i)) => Some(i),
             _ => None,
         });
-        for index in aliases.chain(fields) {
+        aliases.chain(fields)
+    }
+
+    pub fn validate(&self, signatures: &[crate::data::Signature]) -> Result<()> {
+        for index in self.predicates() {
             let f = &signatures[index];
             if !matches!(f.params.as_slice(), [(_, Ty::Bytes)])
                 || f.result != Ty::Bool

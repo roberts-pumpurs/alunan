@@ -1,0 +1,8 @@
+type Logs = { p: Bytes | logName(p) };
+type Audit = { p: Bytes | auditName(p) };
+fn logName(name: Bytes) -> Bool { name.len() > 0 }
+fn auditName(name: Bytes) -> Bool { name.len() > 0 }
+fn record(log: Logs, audit: Audit) -> Unit {}
+fn check(raw: Bytes) -> Unit {
+    if logName(raw) { record(raw, raw); }
+}

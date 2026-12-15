@@ -2,6 +2,12 @@ use crate::data::{Body, Exit, LocalId, Op, PredicateSite, Signature, Span, Targe
 use crate::diagnostic::{Error, Result};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+#[derive(Default)]
+pub struct Checks {
+    pub literals: Vec<LiteralCheck>,
+    pub redundant: HashSet<LocalId>,
+}
+
 pub struct LiteralCheck {
     pub predicate: usize,
     pub bytes: std::sync::Arc<[u8]>,
@@ -45,15 +51,21 @@ pub fn check(
     functions: &[Signature],
     services: &[crate::effects::Service],
     aliases: &crate::aliases::Aliases,
-) -> Result<Vec<LiteralCheck>> {
+    rules: &crate::adr_0033_checked_paths::Rules,
+) -> Result<Checks> {
     if !body
         .blocks
         .values()
         .flat_map(|b| &b.instructions)
-        .any(|i| matches!(i.op, Op::CheckPredicate(..)))
+        .any(|i| match &i.op {
+            Op::CheckPredicate(..) => true,
+            Op::Call(Target::Function(call), ..) => rules.contains(call.function),
+            _ => false,
+        })
     {
-        return Ok(vec![]);
+        return Ok(Checks::default());
     }
+    let mut redundant = HashSet::new();
     let literals = literals(body);
     let mut pending = BTreeMap::new();
     let params: Vec<_> = body
@@ -124,9 +136,17 @@ pub fn check(
                         facts.insert((inst.dest, predicate));
                     }
                 }
-                Op::Call(Target::Function(call), args, _)
-                    if args.len() == 1 && body.locals[inst.dest].0 == Ty::Bool =>
-                {
+                Op::Call(Target::Function(call), args, _) if rules.contains(call.function) => {
+                    // Reconsider the call on every visit. Another incoming
+                    // edge may have removed a previously established fact.
+                    if facts
+                        .iter()
+                        .any(|&(v, p)| v == args[0] && rules.same(p, call.function))
+                    {
+                        redundant.insert(inst.dest);
+                    } else {
+                        redundant.remove(&inst.dest);
+                    }
                     guards.insert(inst.dest, (args[0], call.function, true));
                 }
                 Op::Not(src) => {
@@ -191,7 +211,15 @@ pub fn check(
             Exit::Diverge | Exit::Return(_) => {}
         }
     }
-    Error::combine(errors).map_or_else(|| Ok(pending.into_values().collect()), Err)
+    Error::combine(errors).map_or_else(
+        || {
+            Ok(Checks {
+                literals: pending.into_values().collect(),
+                redundant,
+            })
+        },
+        Err,
+    )
 }
 
 #[cfg(test)]

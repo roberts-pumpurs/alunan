@@ -665,3 +665,43 @@ fn returned_predicates_recheck_callers_after_a_weaker_promise() {
         }
     }
 }
+
+#[test]
+fn checked_paths_invalidate_shared_checks_when_one_rule_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/shared-rule.alu");
+    for (edit, code) in [
+        (source.to_owned(), 0),
+        (
+            source.replace("startsWith(raw, b'a')", "startsWith(raw, b's')"),
+            1,
+        ),
+        (source.replace(" || !auditName(raw)", ""), 2),
+        (source.to_owned(), 0),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        for (verb, args) in [
+            ("run", &["api/hits.log"][..]),
+            ("dump-ir", &[]),
+            ("dump-c", &[]),
+        ] {
+            let output = invoke(home, &file, verb, args);
+            assert_eq!(output, invoke(clean.path(), &file, verb, args));
+            if verb == "run" {
+                assert_eq!(output.status.code(), Some(code));
+            } else if code == 2 {
+                assert!(String::from_utf8_lossy(&output.stderr).contains("cannot prove auditName"));
+            } else if verb == "dump-ir" {
+                let graph = String::from_utf8(output.stdout).unwrap();
+                assert_eq!(graph.matches("call logName#").count(), 1);
+                assert_eq!(
+                    graph.matches("call auditName#").count(),
+                    usize::from(code == 1)
+                );
+            }
+        }
+    }
+}

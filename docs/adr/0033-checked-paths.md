@@ -197,3 +197,33 @@ allows either input to pass. It cannot establish that the first did.
 Run `cargo test --locked compound_guards`. The output test also checks
 that `&&` binds more tightly than `||`. The example does not exercise
 generic policy identities, shared matching rules or directory authority.
+
+## Reusing a successful check
+
+Run `cargo test --locked checked_paths`. The [two declarations](../../tests/programs/shared-rule.alu)
+use the same first-byte rule. They model the spelling check only.
+[Omitting the second guard](../../tests/programs/missing-rule.alu)
+fails at the argument that needs `auditName`.
+
+For each declared byte predicate, the compiler compares the typed
+instructions, local types, call targets and control flow. A hash
+selects candidates. Equality checks the whole rule and ignores names
+of local variables and source positions. Functions with their own
+handler installations keep separate identities.
+
+The checker tracks the two predicates separately through joins.
+After loan and arithmetic checks, the compiler removes a repeated
+test if every incoming path established the same rule on that view.
+A different slice needs its own check. An intervening write through
+the backing array fails even when the second test could be removed.
+
+On `api/hits.log`, the native test counts one call to `startsWith`
+and two output lines. Changing only the audit rule to require an
+initial `s` gives two calls and no output. A failed first check skips
+the second. The test inserts the counter in generated C and runs it
+under the address and undefined behavior sanitizers. The interpreter
+must agree on output and status. Cached and clean builds must agree
+on the checked graph and generated C after each edit.
+
+The example uses plain byte predicates. Generic path policies, grants
+and host opens still need independent tests.

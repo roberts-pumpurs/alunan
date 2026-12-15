@@ -118,12 +118,13 @@ pub fn compile_saved(
         interfaces: defs.services,
         aliases: defs.aliases,
     };
+    let rules = crate::adr_0033_checked_paths::Rules::classify(&program.aliases, &program.bodies);
     let mut ready = vec![false; program.bodies.len()];
     let literals = Error::collect(order.into_iter().map(|index| {
         let signatures = &program.signatures;
         let sig = &signatures[index];
         let body = &mut program.bodies[index];
-        let checks = crate::refinements::check(sig, body, signatures, &program.interfaces, &program.aliases)?;
+        let checks = crate::refinements::check(sig, body, signatures, &program.interfaces, &program.aliases, &rules)?;
         crate::moves::check(body)?;
         crate::cleanup::check(body, sig, signatures)?;
         let mut proofs = crate::adr_0054_borrow_conditions::Proofs {
@@ -147,9 +148,9 @@ pub fn compile_saved(
             Some(site) => error.related(site, "inconclusive literal evaluation, work limit reached here, used the helper contract"),
             None => error,
         })?;
-        crate::adr_0032_compile_time_enforcement::erase(body);
+        crate::adr_0032_compile_time_enforcement::erase(body, &checks.redundant);
         ready[index] = body.callees().all(|(callee, _)| ready[callee]);
-        Ok(checks)
+        Ok(checks.literals)
     }))?;
     // Predicate declarations can follow their callers. Only execute
     // checked, erased bodies, even on a hit in the arithmetic cache.

@@ -862,3 +862,27 @@ fn returned_predicates_require_evidence_on_every_return_and_at_each_provider() {
         assert!(diagnostic.contains(message), "{message}: {diagnostic}");
     }
 }
+
+#[test]
+fn checked_paths_require_both_guard_names_and_keep_the_original_loan() {
+    let bad = rejection("missing-rule", include_str!("programs/missing-rule.alu"));
+    assert!(
+        bad.contains("cannot prove auditName") && bad.contains("record(raw, raw)"),
+        "{bad}"
+    );
+    let source = include_str!("programs/shared-rule.alu")
+        .replace(
+            "let raw = argv[1];",
+            "let mut data = [b'a'; 1]; let raw = &data[0..1];",
+        )
+        .replace(
+            "if !logName(raw) || !auditName(raw)",
+            "if !logName(raw) { return 1; } data[0] = b'b'; if !auditName(raw)",
+        )
+        .replace("record(raw, raw);", "");
+    let conflict = rejection("stale-rule", &source);
+    assert!(
+        conflict.contains("borrowed bytes") && conflict.contains("auditName(raw)"),
+        "{conflict}"
+    );
+}

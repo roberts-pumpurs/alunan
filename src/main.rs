@@ -52,7 +52,7 @@ mod adr_0031_grant_identity {}
 #[doc = include_str!("../docs/adr/0032-compile-time-enforcement.md")]
 mod adr_0032_compile_time_enforcement;
 #[doc = include_str!("../docs/adr/0033-checked-paths.md")]
-mod adr_0033_checked_paths {}
+mod adr_0033_checked_paths;
 mod adr_0034_general_refinements;
 #[doc = include_str!("../docs/adr/0035-library-policies.md")]
 mod adr_0035_library_policies;

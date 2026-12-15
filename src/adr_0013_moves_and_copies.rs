@@ -4,7 +4,7 @@ use crate::{
     syntax::{Expr, Kind},
 };
 
-#[derive(Clone, Copy, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ArrayInit {
     Fill(u8),
     Copy(LocalId),

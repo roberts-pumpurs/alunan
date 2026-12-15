@@ -3,12 +3,22 @@
 use crate::{data::*, moves::ArrayInit};
 use la_arena::ArenaMap;
 
-pub fn erase(body: &mut Body) {
+pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
     body.limit_sites = ArenaMap::new();
     body.slice_parents = ArenaMap::new();
     body.permanent_loops = ArenaMap::new();
     let mut removed = ArenaMap::new();
     for block in body.blocks.values_mut() {
+        // A direct guard ends in a fresh, unnamed call temporary. Its
+        // only use is this branch. Saved Booleans still need their value.
+        if let Exit::Branch { test, yes, .. } = block.exit
+            && redundant.contains(&test)
+            && block.instructions.last().is_some_and(|i| i.dest == test)
+        {
+            block.exit = Exit::Jump(yes);
+            block.instructions.pop();
+            removed.insert(test, ());
+        }
         block.instructions.retain_mut(|inst| match &mut inst.op {
             // Invalidation writes an existing counter, which remains live.
             Op::ForgetCounter => false,
@@ -26,6 +36,10 @@ pub fn erase(body: &mut Body) {
             | Op::CheckLive(_) => {
                 removed.insert(inst.dest, ());
                 false
+            }
+            Op::Call(..) if redundant.contains(&inst.dest) => {
+                inst.op = Op::Constant(1);
+                true
             }
             Op::Call(_, _, bound) => {
                 *bound = None;

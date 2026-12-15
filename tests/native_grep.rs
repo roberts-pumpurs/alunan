@@ -1626,3 +1626,60 @@ fn literal_predicates_need_no_runtime_validation() {
 fn returned_predicates_preserve_a_guard_or_fallback_across_handlers_and_callbacks() {
     compare_sanitized_program("returned-pattern", "aa\nfallback\n");
 }
+
+#[test]
+fn checked_paths_count_dynamic_matches_before_and_after_a_rule_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("rule.alu");
+    let exe = dir.path().join("rule");
+    let source = include_str!("programs/shared-rule.alu");
+    for (program, same) in [
+        (source.to_owned(), true),
+        (
+            source.replace("startsWith(raw, b'a')", "startsWith(raw, b's')"),
+            false,
+        ),
+    ] {
+        fs::write(&src, program).unwrap();
+        let dump = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(&src)
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        let c = String::from_utf8(dump.stdout).unwrap();
+        let (before, matcher) = c.split_once("// startsWith at line").unwrap();
+        let counted = format!(
+            "#include <stdio.h>\n{before}// startsWith at line{}",
+            matcher.replacen('{', "{ fputc('M', stderr);", 1)
+        );
+        sanitize(counted.as_bytes(), &exe);
+        for arg in ["api/hits.log", "security/hits.log", ""] {
+            let reference = Command::new(ALUNAN)
+                .arg("run")
+                .arg(&src)
+                .arg(arg)
+                .output()
+                .unwrap();
+            let first = arg.starts_with('a');
+            let accepted = first && same;
+            assert_eq!(reference.status.code(), Some(if accepted { 0 } else { 1 }));
+            assert_eq!(
+                reference.stdout,
+                if accepted {
+                    &b"api/hits.log\napi/hits.log\n"[..]
+                } else {
+                    b""
+                }
+            );
+            assert!(reference.stderr.is_empty());
+            let actual = Command::new(&exe).arg(arg).output().unwrap();
+            assert_eq!(actual.status, reference.status);
+            assert_eq!(actual.stdout, reference.stdout);
+            assert_eq!(
+                actual.stderr,
+                if first && !same { &b"MM"[..] } else { b"M" }
+            );
+        }
+    }
+}

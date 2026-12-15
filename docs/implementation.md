@@ -388,8 +388,11 @@ for the packaged compiler.
   through helpers, callbacks and handler requests. Run
   `cargo test --locked returned_predicates` for weakened contracts,
   stale views, provider mismatches and both execution paths.
-- [ ] Share repeated dynamic checks on unchanged bytes while keeping
-  separate policy declarations distinct in the type checker.
+- [x] Share [identical byte checks](../tests/programs/shared-rule.alu)
+  after checking both guards. Run `cargo test --locked checked_paths`
+  for native call counts, cache edits and distinct declarations.
+- [ ] Check each possible literal after a branch joins a guarded view
+  and a literal fallback. Keep unguarded dynamic inputs unknown.
 
 ### Verification rules
 
@@ -471,7 +474,7 @@ nothing. Update the row when a test lands.
 | [0051](adr/0051-error-cleanup.md) | Partial. Result errors, panics and typed raises run scheduled frees. Includes forwarded handler exits. | 0016, 0049, 0052 | [`adr_0051_error_cleanup`](../src/adr_0051_error_cleanup.rs) | Release reached owners in reverse order on escaping errors, raises and panics. Preserve owners on local recovery or success. Reject fallible releases and double moves. | `cargo test --locked errdefer` |
 | [0031](adr/0031-grant-identity.md) | Planned. No fresh grant bindings. | 0027, 0030 | `adr_0031_grant_identity` | Preserve one grant through sibling opens and moves. Reject mixed grants, escaping handles and undeclared handler writes. Emit no grant field or comparison. | Future `cargo test --locked grant_identity` |
 | [0056](adr/0056-slice-results.md) | Partial. Direct slice pairs and length promises work in one file. Separate compilation remains open. | 0024, 0043, 0055 | [`adr_0056_slice_results`](../src/adr_0056_slice_results.rs) | Check separation at each return. Keep the parent reserved through both last uses. Require a guard or length promise for indexing. Split `abcdef` at two into `ab` and `cdef`. | `cargo test --locked slice_results` |
-| [0033](adr/0033-checked-paths.md) | Planned. No checked path values. | 0031, 0034, 0035 | `adr_0033_checked_paths` | Keep facts specific to a policy and view. Count zero literal checks and one dynamic check for identical rules. Change one rule and require two checks. Enforce each host open. | Future `cargo test --locked checked_paths` |
+| [0033](adr/0033-checked-paths.md) | Partial. Equal byte rules share an evaluation. Generic policies and grants remain open. | 0031, 0034, 0035 | [`adr_0033_checked_paths`](../src/adr_0033_checked_paths.rs) | Keep facts specific to a policy and view. Count zero literal checks and one dynamic check for identical rules. Change one rule and require two checks. Enforce each host open. | `cargo test --locked checked_paths` for byte predicates. Host opens still need tests. |
 
 ### Proposals awaiting decisions
 

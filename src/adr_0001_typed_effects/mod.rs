@@ -75,13 +75,13 @@ impl Definitions {
 
 // The callee receives user services in declaration order, then callbacks.
 // Host permissions such as Alloc require no handler slot.
-#[derive(Clone, Copy, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Provider {
     Parameter(usize),
     Local(usize),
 }
 
-#[derive(Hash)]
+#[derive(PartialEq, Eq, Hash)]
 pub struct Call {
     pub function: usize,
     pub providers: Vec<Provider>,
