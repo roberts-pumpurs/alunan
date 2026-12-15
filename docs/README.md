@@ -61,7 +61,7 @@ checks for parsing and cleanup.
 | [0033. Checked paths](adr/0033-checked-paths.md) | Accepted | Use the scope as a path predicate and an effect parameter. Keep equal globs distinct while sharing a spelling check. |
 | [0034. General refinements](adr/0034-general-refinements.md) | Accepted | Check refinements automatically. Use a narrowed value directly or give it an explicit typed binding. |
 | [0035. Library policies](adr/0035-library-policies.md) | Accepted | Define policies in libraries with the same types, traits and effects available to applications. |
-| [0036. Compiler architecture](adr/0036-compiler-architecture.md) | Accepted | Use a typed control-flow graph in Rust for both checking and interpretation. |
+| [0036. Compiler architecture](adr/0036-compiler-architecture.md) | Accepted | Start with one Rust crate. Use the same typed control-flow graph for checking and interpretation. |
 | [0037. Incremental compilation](adr/0037-incremental-compilation.md) | Accepted | Start with Salsa queries per function. Separate reuse from content addresses and explain decisions in text. |
 | [0038. Cache lifetime](adr/0038-cache-lifetime.md) | Accepted | Each command reads the saved checkout, reuses a disposable disk cache and exits. |
 | [0039. Native backend](adr/0039-native-backend.md) | Accepted | Emit inspectable C11 and use Clang for the first native grep on arm64 macOS. |
@@ -171,6 +171,10 @@ Where does a failed write go? The
 [compiler architecture research](research/compiler-architecture.md)
 traces Mojo's lifetime checks and compares two error paths in Rust MIR.
 It also examines how to pass handlers and which edits invalidate a check.
+
+Which Rust crates can store blocks and explain an error in the original
+source? The [compiler data experiment](research/compiler-data.md) tests
+typed indices, branch facts and diagnostic labels on the grep pilot.
 
 Does editing the matcher require checking its callers again? The
 [incremental compilation experiment](research/incremental-compilation.md)

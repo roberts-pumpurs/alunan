@@ -1,0 +1,13 @@
+[package]
+name = "alunan-data-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "probe.rs"
+
+[dev-dependencies]
+codespan-reporting = { version = "=0.13.1", default-features = false, features = ["std"] }
+cranelift-entity = "=0.136.7"
+la-arena = "=0.3.1"

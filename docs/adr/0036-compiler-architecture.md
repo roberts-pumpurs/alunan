@@ -19,7 +19,13 @@ to the declaration and the exit even after the compiler has replaced
 
 ## Decision
 
-Start with one Rust crate. Build the syntax trees for `matches` and
+Start with one Rust crate for the compiler and its command line.
+Use private modules for the graph, checks, interpreter and diagnostics.
+Split out a crate when a second consumer needs an independent interface
+or measurements justify a separate build. The [data structure experiment](../research/compiler-data.md)
+tests libraries for storing blocks and reporting errors.
+
+Build the syntax trees for `matches` and
 `report` in Rust as planned in the [complexity audit](../complexity-audit.md#smallest-implementation-sequence).
 Use the same tree format when the parser reads Alunan files. Keep the
 source location of each operation and the origin of each generated branch.
