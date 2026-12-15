@@ -1,0 +1,18 @@
+type Nonempty = { data: Bytes | present(data) };
+fn present(data: Bytes) -> Bool { data.len() > 0 }
+fn useIt(data: Nonempty) -> Unit {}
+
+fn pair(left: Bytes, right: Bytes) -> Unit {
+    useIt(left);
+    useIt(right);
+}
+
+fn unused(other: Bytes) -> Unit {
+    useIt(other);
+}
+
+fn guarded(data: Bytes) -> Unit {
+    if present(data) { useIt(data); }
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

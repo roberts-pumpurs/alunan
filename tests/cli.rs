@@ -305,3 +305,30 @@ fn callback_exit_checks_the_generic_body_before_any_instantiation() {
         assert!(diagnostic.contains(note), "{diagnostic}");
     }
 }
+
+#[test]
+fn contract_diagnostics_cover_each_unused_caller_and_each_failed_return() {
+    let source = include_str!("programs/contract-returns.alu");
+    let message = rejection("contract-returns", source);
+    assert_eq!(
+        message.matches("cannot prove the read count").count(),
+        2,
+        "{message}"
+    );
+    assert_eq!(message.matches("this declaration promises").count(), 2);
+    assert_eq!(message.matches("cannot prove the byte index").count(), 2);
+    let mut last = 0;
+    for site in ["Ok(1)", "Ok(2)", "line[0]", "line[1]"] {
+        let start = message.find(site).unwrap();
+        assert!(start > last);
+        last = start;
+    }
+    let missing = "fn changed() -> Unit needs Stdout {}
+        fn first() -> Unit { changed(); }
+        fn second() -> Unit { changed(); }";
+    let message = rejection("contract-effect", missing);
+    assert_eq!(message.matches("changed requires Stdout").count(), 2);
+    for caller in ["first", "second"] {
+        assert!(message.contains(&format!("{caller} does not declare Stdout")));
+    }
+}

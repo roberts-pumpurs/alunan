@@ -58,6 +58,7 @@ pub fn check(sig: &Signature, body: &Body, functions: &[Signature]) -> Result<()
         .collect();
     let guards = HashMap::<LocalId, (LocalId, usize, bool)>::new();
     let mut incoming = HashMap::from([(body.entry, (facts, guards))]);
+    let mut errors = vec![];
     let mut work = vec![body.entry];
     while let Some(id) = work.pop() {
         let block = &body.blocks[id];
@@ -68,11 +69,13 @@ pub fn check(sig: &Signature, body: &Body, functions: &[Signature]) -> Result<()
             match &inst.op {
                 Op::CheckPredicate(arg, pred) if !facts.contains(&(*arg, *pred)) => {
                     let f = &functions[*pred];
-                    return Err(Error::new(
-                        inst.span.clone(),
-                        format!("cannot prove {} for this argument on every path", f.name),
-                    )
-                    .related(f.span.clone(), "check this predicate before the call"));
+                    errors.push(
+                        Error::new(
+                            inst.span.clone(),
+                            format!("cannot prove {} for this argument on every path", f.name),
+                        )
+                        .related(f.span.clone(), "check this predicate before the call"),
+                    );
                 }
                 Op::Call(Target::Function(call), args, _)
                     if args.len() == 1 && body.locals[inst.dest].0 == Ty::Bool =>
@@ -134,7 +137,7 @@ pub fn check(sig: &Signature, body: &Body, functions: &[Signature]) -> Result<()
             Exit::Diverge | Exit::Return(_) => {}
         }
     }
-    Ok(())
+    Error::combine(errors).map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

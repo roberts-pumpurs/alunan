@@ -101,3 +101,21 @@ let bytes: { b: &[u8] | b.len() == 4 } = prefix(buffer, 4)
 
 The [contract experiment](../research/contract-check.md) shows why
 this binding catches a mistake that `bytes[3]` alone would miss.
+
+## Checks in the compiler
+
+Run `cargo test --locked contract_diagnostics` and
+`cargo test --locked incremental_edits_reject`. The latter changes
+`i < pattern.len()` to `i <= pattern.len()` in the matcher. Both indices
+can reach the end. The next increment runs only after both reads succeed.
+
+Without those facts on outgoing edges, the solver spent 4.88 seconds
+on the increment and exhausted the five-second function budget. With
+them, it proved the increment safe in 10 ms on the same Mac. Both
+index errors still appeared. To repeat the check, run the following
+commands after `cargo build --locked`.
+
+```sh
+sed 's/i < pattern.len()/i <= pattern.len()/' examples/grep.alu > target/bad-index.alu
+target/debug/alunan check target/bad-index.alu --trace
+```

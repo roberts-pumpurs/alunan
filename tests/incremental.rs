@@ -88,6 +88,15 @@ fn incremental_edits_reject_unsafe_code_despite_unchanged_timestamps() {
         let out = check(home);
         assert_eq!(out.status.code(), Some(2), "{out:?}");
         assert_eq!(out, check(&home.join("clean")));
+        if expected == "cannot prove" {
+            let text = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(
+                text.matches("cannot prove the byte index").count(),
+                2,
+                "{text}"
+            );
+            assert!(!text.contains("inconclusive"), "{text}");
+        }
         assert!(
             String::from_utf8_lossy(&out.stderr).contains(expected),
             "{out:?}"
@@ -189,4 +198,33 @@ fn incremental_edits_relink_the_current_native_implementation() {
     assert!(result.status.success());
     assert_eq!(result.stdout, b"ark\n");
     assert_eq!(result, invoke(&home.join("clean"), &file, "run", &["ark"]));
+}
+
+#[test]
+fn contract_diagnostics_match_clean_checks_after_a_stronger_parameter() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/contract-callers.alu");
+    let weaker = source.replace("useIt(data: Nonempty)", "useIt(data: Bytes)");
+    fs::write(&file, &weaker).unwrap();
+    trace(home, &file);
+    for prefix in ["", "// moved by one line\n"] {
+        fs::write(&file, format!("{prefix}{source}")).unwrap();
+        let checked = invoke(home, &file, "check", &[]);
+        assert_eq!(checked.status.code(), Some(2));
+        assert_eq!(checked, invoke(&home.join("clean"), &file, "check", &[]));
+        assert_eq!(checked, invoke(home, &file, "run", &[]));
+        assert_eq!(checked, invoke(home, &file, "build", &["-o", "unused"]));
+        let message = String::from_utf8(checked.stderr).unwrap();
+        assert_eq!(message.matches("cannot prove present").count(), 3);
+        for name in ["left", "right", "other"] {
+            assert!(message.contains(&format!("useIt({name})")));
+        }
+        assert!(!message.contains("useIt(data)"));
+        let first = if prefix.is_empty() { 6 } else { 7 };
+        assert!(message.contains(&format!("source.alu:{first}:11")));
+    }
+    fs::write(&file, weaker).unwrap();
+    trace(home, &file);
 }

@@ -5,7 +5,7 @@ use codespan_reporting::{
     term,
 };
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Error {
     pub span: Span,
     pub message: String,
@@ -30,8 +30,30 @@ impl Error {
         self
     }
 
+    // Finish independent checks even after one fails. A failed stage
+    // never passes an incomplete list of functions to the next stage.
+    pub fn collect<T>(items: impl IntoIterator<Item = Result<T>>) -> Result<Vec<T>> {
+        let mut values = Vec::new();
+        let mut errors = Vec::new();
+        for item in items {
+            match item {
+                Ok(value) => values.push(value),
+                Err(error) => errors.push(error),
+            }
+        }
+        Self::combine(errors).map_or(Ok(values), Err)
+    }
+
     pub fn combine(mut errors: Vec<Error>) -> Option<Self> {
-        errors.sort_by_key(|e| e.span.start);
+        let mut more = Vec::new();
+        for error in &mut errors {
+            more.append(&mut error.additional);
+        }
+        errors.append(&mut more);
+        errors.sort_by(|a, b| {
+            (a.span.start, a.span.end, &a.message).cmp(&(b.span.start, b.span.end, &b.message))
+        });
+        errors.dedup();
         let mut errors = errors.into_iter();
         let mut first = errors.next()?;
         first.additional = errors.collect();

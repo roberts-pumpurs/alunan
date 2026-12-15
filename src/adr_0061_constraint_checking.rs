@@ -101,6 +101,7 @@ pub const BUDGET: Duration = Duration::from_secs(5);
 
 pub fn check(
     body: &Body,
+    declaration: &Span,
     trace: Option<&str>,
     cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
     remaining: Duration,
@@ -122,7 +123,7 @@ pub fn check(
     if let Some(name) = trace {
         eprintln!("rerun arithmetic({name}) no matching proof");
     }
-    check_with_budget(body, trace, remaining)?;
+    check_with_budget(body, declaration, trace, remaining)?;
     if let Some(proof) = proof
         && let Err(error) = proof.publish()
         && let Some(name) = trace
@@ -132,7 +133,12 @@ pub fn check(
     Ok(())
 }
 
-fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Result<()> {
+fn check_with_budget(
+    body: &Body,
+    declaration: &Span,
+    trace: Option<&str>,
+    budget: Duration,
+) -> Result<()> {
     let started = Instant::now();
     let fp = Fixedpoint::new();
     let mut params = Params::new();
@@ -182,6 +188,7 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
         let mut state = initial.clone();
         let mut vars = locals.clone();
         let mut path = at(&blocks[id], &state, &max);
+        let mut valid = Vec::new();
         for inst in &block.instructions {
             let result = value(inst, &state, &mut vars, &max);
             if let Some(message) = requirement(&inst.op) {
@@ -213,7 +220,14 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
                 let bad = Bool::and(&[&path, &safe.not()]);
                 rule(&fp, &vars, &bad, &violation);
                 rule(&fp, &vars, &Bool::and(&[&bad, &target_bounds]), &target);
-                checks.push((violation, target, inst.span.clone(), message));
+                valid.push(safe);
+                checks.push((
+                    violation,
+                    target,
+                    inst.span.clone(),
+                    message,
+                    matches!(inst.op, Op::CheckRead(..)),
+                ));
             }
             if matches!(
                 inst.op,
@@ -242,6 +256,10 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
             }
             state.insert(inst.dest, result);
         }
+        // Diagnose independent sites together. A successor can only
+        // execute after every operation in this block succeeded.
+        valid.push(path);
+        let path = Bool::and(&valid);
         let edge = |target: BlockId, guard: &Bool, values: &State| {
             rule(&fp, &vars, guard, &at(&blocks[target], values, &max));
         };
@@ -304,35 +322,47 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
     // Prove all sites at once on success. A possible violation needs
     // individual queries to recover its precise span and target bound.
     if checks.len() > 1 {
-        let any = Bool::or(&checks.iter().map(|(v, _, _, _)| v).collect::<Vec<_>>());
+        let any = Bool::or(&checks.iter().map(|(v, ..)| v).collect::<Vec<_>>());
         if query(&any, &body.blocks[body.entry].span, "combined")? == SatResult::Unsat {
             return Ok(());
         }
     }
     // A loop body can have an earlier block number than its guard's
     // right operand. Diagnose inner expressions before their consumers.
-    checks.sort_by_key(|(_, _, span, _)| span.end);
-    for (violation, target, span, message) in checks {
+    checks.sort_by_key(|(_, _, span, ..)| span.end);
+    let mut errors = vec![];
+    for (violation, target, span, message, read_contract) in checks {
         if query(&violation, &span, "symbolic")? == SatResult::Unsat {
             continue;
         }
-        match query(&target, &span, "target")? {
-            SatResult::Unsat => {}
-            SatResult::Sat => return Err(Error::new(span, message)),
+        let result = query(&target, &span, "target")?;
+        let mut error = match result {
+            SatResult::Unsat => continue,
+            SatResult::Sat => Error::new(span, message),
             SatResult::Unknown => {
                 let reason = if budget.saturating_sub(started.elapsed()).as_millis() == 0 {
                     "function proof budget exhausted"
                 } else {
                     "solver returned unknown"
                 };
-                return Err(Error::new(
+                Error::new(
                     span,
                     format!("inconclusive safety check ({reason}): {message}"),
-                ));
+                )
             }
+        };
+        if read_contract {
+            error = error.related(
+                declaration.clone(),
+                "this declaration promises a count no larger than the destination",
+            );
+        }
+        errors.push(error);
+        if result == SatResult::Unknown {
+            break;
         }
     }
-    Ok(())
+    Error::combine(errors).map_or(Ok(()), Err)
 }
 
 #[cfg(test)]
@@ -343,7 +373,13 @@ mod tests {
     fn exhausted_budget_identifies_the_unproved_operation() {
         let source = "fn sum() -> usize { 1 + 2 + 3 }";
         let program = crate::compiler::compile(source).unwrap();
-        let error = check_with_budget(&program.bodies[0], None, Duration::ZERO).unwrap_err();
+        let error = check_with_budget(
+            &program.bodies[0],
+            &program.signatures[0].span,
+            None,
+            Duration::ZERO,
+        )
+        .unwrap_err();
         assert_eq!(&source[error.span], "1 + 2");
         assert!(error.message.contains("inconclusive safety check"));
         assert!(error.message.contains("function proof budget exhausted"));

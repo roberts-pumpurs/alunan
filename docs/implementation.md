@@ -250,7 +250,13 @@ done
   check a missing marker, a skipped release in an unused function and
   zero propagation branches for pure callbacks. Run `cargo test --locked owned_results`
   for [allocation and validation failures](../tests/programs/callback-owned.alu).
-- [ ] Check all independent callers after a contract changes.
+- [x] Report [three missing facts](../tests/programs/contract-callers.alu)
+  after a parameter changes, including two calls in one helper. Label
+  both the return and the declaration for [two broken read promises](../tests/programs/contract-returns.alu).
+  Run `cargo test --locked contract_diagnostics` for line shifts, clean
+  and cached checks, unused callers and agreement across commands.
+  Each function still stops at its first lowering error or failed pass.
+- [ ] Check handoffs into nonreturning calls and event loops.
 - [ ] Extend propagation through handler methods. ADR 0050 leaves the
   restriction on fallible callbacks open. The compiler currently
   rejects callbacks that can both raise and return a Result.
@@ -317,7 +323,7 @@ nothing. Update the row when a test lands.
 | [0043](adr/0043-refinement-aliases.md) | Partial. Aliases accept types. Value parameters remain open. | 0034, 0041 | [`adr_0043_refinement_aliases`](../src/adr_0043_refinement_aliases.rs) | Resolve binders before substitution. Distinguish an 8192-byte count from index 8191. Preserve old limits across assignment. Compare inline and alias C and invalidate edited contracts. | Future `cargo test --locked refinement_aliases` |
 | [0046](adr/0046-never.md) | Partial. Event loops and mixed paths work. Permanent handoff remains open. | 0045 | [`adr_0046_never`](../src/adr_0046_never.rs) | Accept a nonreturning event loop. Reject fallthrough, reachable returns and a stalled inner scan. Require `Stall` on a wrapper that can also return. | `cargo test --locked adr_0046_never` |
 | [0054](adr/0054-borrow-conditions.md) | Partial. Numeric guards cover stable inputs. Later local definitions and loop-carried relationships remain conservative. | 0053, 0061 | [`adr_0054_borrow_conditions`](../src/adr_0054_borrow_conditions.rs) | Accept complementary and transitive guards. Reject equality overlap, a missing comparison, reassignment and exhausted proofs. Emit no extra native guard. | `cargo test --locked adr_0054_borrow_conditions`, `cargo test --locked guarded_view` |
-| [0057](adr/0057-contract-diagnostics.md) | Partial. Diagnostics show multiple related spans. Semantic checks stop at the first error. | 0034, 0059 | [`adr_0057_contract_diagnostics`](../src/adr_0057_contract_diagnostics.rs) | Mark the return and declaration for a broken promise. Mark every failing caller for a weakened promise, including unused helpers. Distinguish unknown facts from proven violations. | `cargo test --locked both_commands_show_the_conflict` and future `cargo test --locked adr_0057_contract_diagnostics` |
+| [0057](adr/0057-contract-diagnostics.md) | Partial. Collect missing predicates, unsafe arithmetic sites and independent body errors. Resolution still stops at the first error. | 0034, 0059 | [`adr_0057_contract_diagnostics`](../src/adr_0057_contract_diagnostics.rs) | Mark the return and declaration for a broken promise. Mark every failing caller for a weakened promise, including unused helpers. Distinguish unknown facts from proven violations. | `cargo test --locked both_commands_show_the_conflict` and `cargo test --locked contract_diagnostics` |
 | [0019](adr/0019-cleanup-ownership.md) | Planned. No fallible consuming cleanup. | 0014, 0018 | `adr_0019_cleanup_ownership` | Simulate descriptor reuse after close fails. Never retry a consumed file. Allow only operations on the returned owner and reject dropping a pending close. | Future `cargo test --locked failed_close` |
 | [0022](adr/0022-receiver-fields.md) | Planned. No receiver field permissions. | 0012, 0021 | `adr_0022_receiver_fields` | Permit `hits` on a remainder with count. Reject missing fields, undeclared helper access and conflicts on the listed fields. | Future `cargo test --locked receiver_fields` |
 | [0035](adr/0035-library-policies.md) | Planned. No nominal policy types or library traits. | 0006, 0034 | `adr_0035_library_policies` | Accept aliases and reject lookalike structs and zero IDs. Define path and topic policies in libraries. Require a separate issuer capability and effect for each operation. | Future `cargo test --locked library_policies` |

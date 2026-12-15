@@ -49,11 +49,10 @@ pub fn compile_saved(
             sig.outcome()?;
         }
     }
-    let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = instances
-        .iter()
-        .enumerate()
-        .map(|(i, instance)| lower::lower(&defs, &signatures, i, &trees[instance.source], instance))
-        .collect::<Result<Vec<_>>>()?
+    let (mut bodies, stream_loops): (Vec<_>, Vec<_>) =
+        Error::collect(instances.iter().enumerate().map(|(i, instance)| {
+            lower::lower(&defs, &signatures, i, &trees[instance.source], instance)
+        }))?
         .into_iter()
         .map(|l| (l.body, l.stream_loops))
         .unzip();
@@ -105,7 +104,7 @@ pub fn compile_saved(
             crate::termination::stream_loop(body, head, &bodies, &defs.services, &span)?;
         }
     }
-    for (sig, body) in signatures.iter().zip(&mut bodies) {
+    Error::collect(signatures.iter().zip(&mut bodies).map(|(sig, body)| {
         crate::refinements::check(sig, body, &signatures)?;
         crate::moves::check(body)?;
         crate::cleanup::check(body, sig, &signatures)?;
@@ -117,6 +116,7 @@ pub fn compile_saved(
         crate::adr_0060_loan_analysis::check(body, &mut proofs, &signatures, &defs)?;
         crate::constraints::check(
             body,
+            &sig.span,
             trace.then_some(sig.name.as_str()),
             cache,
             proofs.remaining,
@@ -136,7 +136,8 @@ pub fn compile_saved(
                 )
             });
         }
-    }
+        Ok(())
+    }))?;
     // After source checks, both engines consume the same tagged returns.
     for sig in signatures
         .iter_mut()
