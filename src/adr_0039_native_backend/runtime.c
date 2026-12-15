@@ -1,0 +1,84 @@
+#include <errno.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+typedef struct { const uint8_t *data; size_t len; } Bytes;
+typedef struct { char **data; size_t len; } Arguments;
+typedef struct { uint8_t *data; size_t len; } Array;
+typedef struct { uint8_t *data; size_t len, capacity; } Buffer;
+typedef struct {
+    void *context;
+    uint8_t *(*allocate)(void *, size_t);
+    void (*release)(void *, uint8_t *);
+} Allocator;
+
+enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL };
+typedef struct { enum Error error; size_t value; } Result;
+typedef struct { void *context; Result (*call)(void *, Array); } Reader;
+typedef struct { void *context; Result (*call)(void *, Bytes); } Writer;
+
+static Bytes argument(Arguments argv, size_t i) {
+    return (Bytes){(const uint8_t *)argv.data[i], strlen(argv.data[i])};
+}
+
+static Result read_input(void *context, Array dest) {
+    ssize_t n;
+    do {
+        n = read(*(int *)context, dest.data, dest.len);
+    } while (n < 0 && errno == EINTR);
+    if (n < 0) return (Result){READ_ERROR, errno};
+    return (Result){OK, (size_t)n};
+}
+
+static int write_all(int fd, const uint8_t *data, size_t len) {
+    while (len) {
+        ssize_t n = write(fd, data, len);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return n == 0 ? EIO : errno;
+        data += n;
+        len -= (size_t)n;
+    }
+    return 0;
+}
+
+static Result write_line(void *context, Bytes bytes) {
+    int fd = *(int *)context;
+    int error = write_all(fd, bytes.data, bytes.len);
+    if (!error) error = write_all(fd, (const uint8_t *)"\n", 1);
+    return (Result){error ? WRITE_ERROR : OK, error};
+}
+
+static int input_fd = STDIN_FILENO, output_fd = STDOUT_FILENO, diagnostics_fd = STDERR_FILENO;
+static Reader input = {&input_fd, read_input};
+static Writer output = {&output_fd, write_line};
+static Writer diagnostics = {&diagnostics_fd, write_line};
+
+static uint8_t *system_allocate(void *context, size_t size) { return malloc(size); }
+static void system_release(void *context, uint8_t *block) { free(block); }
+static Allocator system_allocator = {NULL, system_allocate, system_release};
+
+static void release(Buffer *b, Allocator *a) {
+    if (b->data) a->release(a->context, b->data);
+    *b = (Buffer){0};
+}
+
+static Result append(Buffer *b, Bytes bytes, Allocator *a) {
+    if (bytes.len > b->capacity - b->len) {
+        if (!a) return (Result){FULL, 0};
+        if (bytes.len > SIZE_MAX - b->len) return (Result){OUT_OF_MEMORY, 0};
+        size_t capacity = b->capacity > SIZE_MAX / 2 ? SIZE_MAX : b->capacity * 2;
+        if (capacity < b->len + bytes.len) capacity = b->len + bytes.len;
+        uint8_t *next = a->allocate(a->context, capacity);
+        if (!next) return (Result){OUT_OF_MEMORY, 0};
+        if (b->len) memcpy(next, b->data, b->len);
+        if (b->data) a->release(a->context, b->data);
+        b->data = next;
+        b->capacity = capacity;
+    }
+    if (bytes.len) memcpy(b->data + b->len, bytes.data, bytes.len);
+    b->len += bytes.len;
+    return (Result){OK, 0};
+}

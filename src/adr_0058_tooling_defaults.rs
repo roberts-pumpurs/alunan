@@ -1,24 +1,41 @@
-use crate::{adr_0000_first_compiler, compiler};
+use crate::{
+    adr_0000_first_compiler, adr_0039_native_backend as native,
+    adr_0040_compiler_distribution as distribution, compiler,
+};
 use std::{env, fs, path::Path};
 
 pub fn command() -> Result<u8, String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let (path, argv) = match args.as_slice() {
-        [cmd, path] if cmd == "check" => (path, None),
-        [cmd, path, ..] if cmd == "run" => (path, Some(&args[1..])),
-        _ => return Err("usage: alunan check FILE | alunan run FILE [ARGS...]".into()),
+    let usage = "usage: alunan check FILE | run FILE [ARGS...] | dump-c FILE | build FILE -o OUTPUT [--trace]";
+    let [cmd, path, rest @ ..] = args.as_slice() else {
+        return Err(usage.into());
     };
-    let name = Path::new(path).to_string_lossy();
+    let path = Path::new(path);
+    let name = path.to_string_lossy();
     let source = fs::read_to_string(path).map_err(|e| format!("{name}: {e}"))?;
     let program = compiler::compile(&source).map_err(|e| e.render(&name, &source))?;
-    match argv {
-        None => Ok(0),
-        Some(args) => adr_0000_first_compiler::run(
-            &program,
-            &args
-                .iter()
-                .map(|arg| arg.as_encoded_bytes())
-                .collect::<Vec<_>>(),
-        ),
+    match (cmd.to_str(), rest) {
+        (Some("check"), []) => {}
+        (Some("run"), _) => {
+            return adr_0000_first_compiler::run(
+                &program,
+                &args[1..]
+                    .iter()
+                    .map(|arg| arg.as_encoded_bytes())
+                    .collect::<Vec<_>>(),
+            );
+        }
+        (Some("dump-c"), []) => print!("{}", native::emit(&program, &source)?),
+        (Some("build"), [flag, out, opts @ ..])
+            if flag == "-o" && (opts.is_empty() || matches!(opts,[arg] if arg=="--trace")) =>
+        {
+            let out = Path::new(out);
+            if out.exists() && fs::canonicalize(out).ok() == fs::canonicalize(path).ok() {
+                return Err("build output cannot replace the source file".into());
+            }
+            distribution::build(&native::emit(&program, &source)?, out, !opts.is_empty())?;
+        }
+        _ => return Err(usage.into()),
     }
+    Ok(0)
 }

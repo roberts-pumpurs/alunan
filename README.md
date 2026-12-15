@@ -36,6 +36,23 @@ Search for `appendGrowing` to find where grep can request storage.
 The buffer keeps its capacity between lines. If growth fails, grep
 releases the buffer, reports `grep: out of memory` and exits with status 2.
 
+## Build a native command
+
+On arm64 macOS, install Apple's Command Line Tools with
+`xcode-select --install` if needed. Build and run the same source.
+
+```sh
+target/debug/alunan build examples/grep.alu -o target/alu-grep --trace
+printf 'bark\noak\n' | target/alu-grep ark
+target/debug/alunan dump-c examples/grep.alu > target/alu-grep.c
+```
+
+The executable prints `bark` and exits with status 0. The trace names
+Clang and the SDK. Search the C dump for `// search at line` and
+`release(` to follow the checked cleanup paths. The first native
+backend accepts an argument slice, an optional allocator and an
+`Int` result. Local handler installations still require the interpreter.
+
 ## Try a different handler
 
 `report` requires `Output`. The [matcher](examples/line.alu) defines two

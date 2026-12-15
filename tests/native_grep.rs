@@ -1,0 +1,222 @@
+#![cfg(all(target_os = "macos", target_arch = "aarch64"))]
+
+use std::{
+    fs,
+    io::Write,
+    path::PathBuf,
+    process::{Command, Output, Stdio},
+};
+
+const ALUNAN: &str = env!("CARGO_BIN_EXE_alunan");
+const PILOT: &str = "examples/grep.alu";
+
+fn run(command: &mut Command, input: &[u8]) -> Output {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(move || stdin.write_all(input).unwrap());
+        child.wait_with_output().unwrap()
+    })
+}
+
+fn executable(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("native-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    dir.join(name)
+}
+
+#[test]
+fn native_grep_matches_the_reference_and_interpreter() {
+    let exe = executable("grep");
+    let build = Command::new(ALUNAN)
+        .args(["build", PILOT, "-o"])
+        .arg(&exe)
+        .arg("--trace")
+        .output()
+        .unwrap();
+    let trace = String::from_utf8_lossy(&build.stderr);
+    assert!(build.status.success(), "{trace}");
+    assert!(trace.contains("clang") && trace.contains("macOS SDK"));
+    for input in [
+        &b""[..],
+        b"quiet\n",
+        b"bark\nark ark\noak\n",
+        b"bark",
+        b"ark\r\n",
+        b"ark\0\n",
+        b"ark\nark\n",
+        b"ark\nbark",
+        b"xxxxxxxarkyyyyyyy\n",
+        b"ark\n\n\nark\xff\n",
+        &[vec![b'x'; 8191], b"ark\n".to_vec()].concat(),
+        &[vec![b'x'; 1_000_000], b"ark\n".to_vec()].concat(),
+        &[vec![b'x'; 1_000_000], b"oak\n".to_vec()].concat(),
+        &[vec![b'x'; 2_097_153], b"ark\n".to_vec()].concat(),
+    ] {
+        let reference = run(
+            Command::new("grep")
+                .env("LC_ALL", "C")
+                .args(["-a", "-F", "ark"]),
+            input,
+        );
+        let native = run(Command::new(&exe).arg("ark"), input);
+        assert_eq!(native, reference, "input length {}", input.len());
+    }
+    for args in [&[][..], &["x", "y"], &[""], &["ark\n"], &["-"], &["ark"]] {
+        let input: &[u8] = if args == ["-"] || args == ["ark"] {
+            b"-\nark\0\xff\nbark"
+        } else {
+            b""
+        };
+        let interpreted = run(Command::new(ALUNAN).args(["run", PILOT]).args(args), input);
+        let native = run(Command::new(&exe).args(args), input);
+        assert_eq!(native, interpreted, "{args:?}");
+    }
+    fs::remove_file(exe).unwrap();
+}
+
+#[test]
+fn sanitized_native_failures_release_before_diagnostics() {
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", PILOT])
+        .output()
+        .unwrap();
+    assert!(dump.status.success());
+    let source = String::from_utf8(dump.stdout).unwrap();
+    let write = include_str!("../examples/grep.alu")
+        .lines()
+        .position(|line| line.contains("Output.line(line)?"))
+        .unwrap()
+        + 1;
+    assert!(
+        source
+            .lines()
+            .any(|line| line.contains(".call(") && line.ends_with(&format!("// line {write}")))
+    );
+    let exe = executable("instrumented");
+    let harness = format!(
+        "#define main run_program\n{source}\n{}",
+        include_str!("native_host.c")
+    );
+    let build = run(
+        Command::new("xcrun")
+            .args([
+                "clang",
+                "-std=c11",
+                "-O1",
+                "-fsanitize=address,undefined",
+                "-fno-sanitize-recover=all",
+                "-x",
+                "c",
+                "-",
+                "-o",
+            ])
+            .arg(&exe),
+        harness.as_bytes(),
+    );
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    // Read limit, failing request, failing read, failing write, requests, writes.
+    for (args, input, out, err) in [
+        ("8 1 0 0 0 1", "ark\n", "ark\n", ""),
+        ("1 1 0 0 1 0", "ark\n", "", "grep: out of memory\n"),
+        ("1 2 0 0 2 0", "ark\n", "", "grep: out of memory\n"),
+        ("8 0 2 0 1 0", "ark", "", "grep: read failed\n"),
+        (
+            "1 0 0 2 3 2",
+            "ark\nark\nark\n",
+            "ark\n",
+            "grep: write failed\n",
+        ),
+        ("8 0 0 2 1 2", "ark\nbark", "ark\n", "grep: write failed\n"),
+        (
+            "8 0 0 0 3 1",
+            "xxxxxxxarkyyyyyyy\n",
+            "xxxxxxxarkyyyyyyy\n",
+            "",
+        ),
+    ] {
+        let result = run(
+            Command::new(&exe).args(args.split_whitespace()),
+            input.as_bytes(),
+        );
+        assert_eq!(
+            result.status.code(),
+            Some(if err.is_empty() { 0 } else { 2 }),
+            "{args} {result:?}"
+        );
+        assert_eq!(result.stdout, out.as_bytes());
+        assert_eq!(result.stderr, err.as_bytes());
+    }
+    fs::remove_file(exe).unwrap();
+}
+
+#[test]
+fn short_reads_do_not_consume_the_next_request() {
+    use std::{fs::File, io::Seek};
+    let exe = executable("read-count");
+    let source = "tests/programs/read-count.alu";
+    let path = exe.with_extension("input");
+    fs::write(&path, vec![42u8; 10_000]).unwrap();
+    assert!(
+        Command::new(ALUNAN)
+            .args(["build", source, "-o"])
+            .arg(&exe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut interpreted = Command::new(ALUNAN);
+    interpreted.args(["run", source]);
+    for mut cmd in [interpreted, Command::new(&exe)] {
+        let mut file = File::open(&path).unwrap();
+        let result = cmd.stdin(file.try_clone().unwrap()).output().unwrap();
+        assert_eq!(result.status.code(), Some(0), "{result:?}");
+        assert_eq!(file.stream_position().unwrap(), 8193);
+    }
+    fs::remove_file(exe).unwrap();
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn large_fixed_arrays_remain_distinct_without_exhausting_the_stack() {
+    let exe = executable("arrays");
+    let path = exe.with_extension("alu");
+    let mut source = String::from("fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout {");
+    for i in 0..9 {
+        source.push_str(&format!(
+            "let mut a{i} = [{i}u8; 1048576]; discard Stdin.read(&mut a{i});"
+        ));
+    }
+    for i in 0..9 {
+        source.push_str(&format!("discard Stdout.line(&a{i}[0..1]);"));
+    }
+    source.push_str("0 }");
+    fs::write(&path, source).unwrap();
+    let result = Command::new(ALUNAN)
+        .arg("build")
+        .arg(&path)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let result = Command::new(&exe).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        result.stdout,
+        (0..9).flat_map(|i| [i, b'\n']).collect::<Vec<_>>()
+    );
+    fs::remove_file(exe).unwrap();
+    fs::remove_file(path).unwrap();
+}

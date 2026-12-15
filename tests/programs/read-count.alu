@@ -1,0 +1,13 @@
+fn main(argv: &[Bytes]) -> Int needs Stdin {
+    let mut first = [0u8; 1];
+    let mut second = [0u8; 8192];
+    discard Stdin.read(&mut first);
+    match Stdin.read(&mut second) {
+        Ok(n) => status(n),
+        Err(e: ReadError) => 2,
+    }
+}
+fn status(count: usize) -> Int {
+    if count == 8192 { return 0; }
+    1
+}

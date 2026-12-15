@@ -9,10 +9,11 @@ use crate::{
 };
 
 pub struct Program {
-    signatures: Vec<Signature>,
-    bodies: Vec<Body>,
-    command: Option<usize>,
-    services: Vec<HostService>,
+    pub signatures: Vec<Signature>,
+    pub bodies: Vec<Body>,
+    pub command: Option<usize>,
+    pub services: Vec<HostService>,
+    pub interfaces: Vec<Option<HostService>>,
 }
 
 pub fn compile(source: &str) -> Result<Program> {
@@ -88,6 +89,7 @@ pub fn compile(source: &str) -> Result<Program> {
         bodies,
         command,
         services,
+        interfaces: defs.services.iter().map(HostService::bind).collect(),
     })
 }
 

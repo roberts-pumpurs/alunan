@@ -1,9 +1,20 @@
 use crate::{adr_0025_bytes_and_text::read_line, compiler::Program};
-use std::io::{self, Write};
+use std::{
+    fs::File,
+    io::{self, BufReader, Write},
+    os::fd::AsFd,
+};
 
 // Select the input protocol from the checked entry signature.
 pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
-    let mut input = io::stdin().lock();
+    // StdinLock reads ahead. A one-byte read must leave the next byte
+    // available to the following request, even across a process boundary.
+    let mut input = File::from(
+        io::stdin()
+            .as_fd()
+            .try_clone_to_owned()
+            .map_err(|e| format!("stdin: {e}"))?,
+    );
     let mut output = io::stdout().lock();
     if let Some(status) = program.command(
         argv,
@@ -31,6 +42,7 @@ pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
         })?
     } else {
         let reporter = program.reporter()?;
+        let mut input = BufReader::new(input);
         let mut line = Vec::new();
         let mut found = false;
         while read_line(&mut input, &mut line).map_err(|e| format!("read failed: {e}"))? {

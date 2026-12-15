@@ -64,10 +64,8 @@ mod adr_0036_compiler_architecture;
 mod adr_0037_incremental_compilation {}
 #[doc = include_str!("../docs/adr/0038-cache-lifetime.md")]
 mod adr_0038_cache_lifetime {}
-#[doc = include_str!("../docs/adr/0039-native-backend.md")]
-mod adr_0039_native_backend {}
-#[doc = include_str!("../docs/adr/0040-compiler-distribution.md")]
-mod adr_0040_compiler_distribution {}
+mod adr_0039_native_backend;
+mod adr_0040_compiler_distribution;
 mod adr_0041_indexing_and_arithmetic;
 #[doc = include_str!("../docs/adr/0042-reusable-indices.md")]
 mod adr_0042_reusable_indices {}

@@ -38,16 +38,21 @@ fn rejection(case: &str, source: &str) -> String {
         if verb == "run" {
             cmd.arg("ark");
         }
+        if verb == "build" {
+            cmd.arg("-o").arg(path.with_extension("exe"));
+        }
         cmd.output().unwrap()
     };
     let check = invoke("check");
     let run = invoke("run");
+    let build = invoke("build");
     std::fs::remove_file(path).unwrap();
-    for result in [&check, &run] {
+    for result in [&check, &run, &build] {
         assert_eq!(result.status.code(), Some(2));
         assert!(result.stdout.is_empty());
     }
     assert_eq!(check.stderr, run.stderr);
+    assert_eq!(check.stderr, build.stderr);
     String::from_utf8(check.stderr).unwrap()
 }
 
