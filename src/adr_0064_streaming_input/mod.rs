@@ -9,6 +9,7 @@ pub enum Failure {
     Overflow,
     BoundsError,
     Panic(u8),
+    Variant(crate::data::Errors, usize),
     Write(io::ErrorKind),
 }
 

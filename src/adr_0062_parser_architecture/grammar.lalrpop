@@ -4,6 +4,8 @@ use crate::data::{Binary, Ty};
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
 
 pub Declaration: Declaration = {
+    <l:@L> "enum" <name:Name> "{" <variants:(<Variant> ",")*> <last:Variant?> "}" <r:@R> =>
+        Declaration::Enum { name, variants: variants.into_iter().chain(last).collect(), span: l..r },
     <l:@L> "type" <name:Name> "=" <ty:Type> ";" <r:@R> =>
         Declaration::Alias { name, ty, span: l..r },
     <f:Function> => Declaration::Function(f),
@@ -55,6 +57,7 @@ Type: TypeName = {
 };
 NamedType: TypeName = <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <r:@R> =>
     TypeName { bound: None, name, args: args.unwrap_or_default(), span: l..r };
+Variant: (String, crate::data::Span) = <l:@L> <n:Name> <r:@R> => (n, l..r);
 Name: String = <s:"identifier"> => s.to_owned();
 List<T>: Vec<T> = <first:T> <rest:("," <T>)*> =>
     std::iter::once(first).chain(rest).collect();
@@ -131,6 +134,7 @@ BoolPattern: Pattern = {
 };
 Pattern: Pattern = {
     BoolPattern,
+    <family:Name> "." <variant:Name> => Pattern::Variant(family, variant),
     <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),
 };
 MatchInput: Expr = {
@@ -181,6 +185,7 @@ extern {
         "match" => Token::Fixed("match"),
         "=>" => Token::Fixed("=>"),
         "from" => Token::Fixed("from"),
+        "enum" => Token::Fixed("enum"),
         "fn" => Token::Fixed("fn"),
         "effect" => Token::Fixed("effect"),
         "handler" => Token::Fixed("handler"),

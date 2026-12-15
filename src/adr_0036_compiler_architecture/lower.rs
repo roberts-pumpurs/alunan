@@ -107,7 +107,11 @@ pub fn lower(
     if !returned && function.result != Ty::Unit {
         return Err(Error::new(
             function.span.clone(),
-            format!("{} must return {}", function.name, function.result.name()),
+            format!(
+                "{} must return {}",
+                function.name,
+                function.result.name(&defs.aliases)
+            ),
         ));
     }
     if !returned && function.needs.contains(&Effect::Panic) {
@@ -190,7 +194,11 @@ impl Builder<'_> {
         if ty != actual {
             return Err(Error::new(
                 expr.span.clone(),
-                format!("expected {}, found {}", ty.name(), actual.name()),
+                format!(
+                    "expected {}, found {}",
+                    ty.name(&self.defs.aliases),
+                    actual.name(&self.defs.aliases)
+                ),
             ));
         }
         Ok(id)
@@ -518,7 +526,12 @@ impl Builder<'_> {
                         }
                         returned = true;
                     } else {
-                        discard::check_statement(self.ty(id), *discarded, s.span.clone())?;
+                        discard::check_statement(
+                            &self.defs.aliases,
+                            self.ty(id),
+                            *discarded,
+                            s.span.clone(),
+                        )?;
                     }
                 }
                 Statement::Tail(expr) if let BlockKind::Attempt(ty) = kind => {
@@ -536,7 +549,12 @@ impl Builder<'_> {
                     if self.ty(id) == Ty::Never {
                         returned = true;
                     } else {
-                        discard::check_statement(self.ty(id), false, expr.span.clone())?;
+                        discard::check_statement(
+                            &self.defs.aliases,
+                            self.ty(id),
+                            false,
+                            expr.span.clone(),
+                        )?;
                     }
                 }
                 Statement::Return(expr) | Statement::Tail(expr) => {
@@ -551,8 +569,8 @@ impl Builder<'_> {
                             expr.span.clone(),
                             format!(
                                 "expected {}, found {}",
-                                self.function.result.name(),
-                                actual.name()
+                                self.function.result.name(&self.defs.aliases),
+                                actual.name(&self.defs.aliases)
                             ),
                         )
                         .related(self.function.span.clone(), "declared return type"));
@@ -640,10 +658,19 @@ impl Builder<'_> {
                     let value = tail.ok_or_else(|| {
                         Error::new(
                             site.clone(),
-                            format!("expected a final expression of type {}", ty.name()),
+                            format!(
+                                "expected a final expression of type {}",
+                                ty.name(&self.defs.aliases)
+                            ),
                         )
                     })?;
-                    crate::adr_0016_typed_blocks::check(ty, self.ty(value), site, &result.span)?;
+                    crate::adr_0016_typed_blocks::check(
+                        &self.defs.aliases,
+                        ty,
+                        self.ty(value),
+                        site,
+                        &result.span,
+                    )?;
                     self.bind_result(dest, value, site);
                     self.exit(Exit::Jump(join), site);
                 }
@@ -713,9 +740,14 @@ impl Builder<'_> {
                         format!("unknown handler `{handler}`"),
                     ));
                 };
-                let captures = stateful::bind(h, args, site, &self.body, |name, span| {
-                    self.access(name, span, Access::Exclusive)
-                })?;
+                let captures = stateful::bind(
+                    &self.defs.aliases,
+                    h,
+                    args,
+                    site,
+                    &self.body,
+                    |name, span| self.access(name, span, Access::Exclusive),
+                )?;
                 for &id in &captures {
                     if matches!(self.ty(id), Ty::Buffer(_) | Ty::ByteArray) {
                         self.emit(Ty::Unit, Op::CheckLive(id), site);
@@ -838,7 +870,10 @@ impl Builder<'_> {
                     _ => {
                         return Err(Error::new(
                             span.clone(),
-                            format!("operator does not accept {}", input.name()),
+                            format!(
+                                "operator does not accept {}",
+                                input.name(&self.defs.aliases)
+                            ),
                         ));
                     }
                 };
@@ -876,7 +911,13 @@ impl Builder<'_> {
                 let ty = if let Some((function, _)) = forwarded {
                     self.signatures[function].result
                 } else {
-                    recover::success_type(self.ty(result), boundary, decl, question.clone())?
+                    recover::success_type(
+                        &self.defs.aliases,
+                        self.ty(result),
+                        boundary,
+                        decl,
+                        question.clone(),
+                    )?
                 };
                 let dest = self.local(ty);
                 let success = self.new_block(span);
@@ -948,7 +989,7 @@ impl Builder<'_> {
                         _ => {}
                     }
                 }
-                let failure = recover::failure(arg, errors)?;
+                let failure = recover::failure(&self.defs.aliases, arg, errors)?;
                 (ty, Op::Failure(failure))
             }
             Kind::Call(name, args) => self.call(name, args, span, expected)?,

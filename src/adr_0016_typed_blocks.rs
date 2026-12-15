@@ -34,11 +34,21 @@ impl Attempt {
     }
 }
 
-pub fn check(expected: Ty, actual: Ty, site: &Span, declaration: &Span) -> Result<()> {
+pub fn check(
+    aliases: &crate::aliases::Aliases,
+    expected: Ty,
+    actual: Ty,
+    site: &Span,
+    declaration: &Span,
+) -> Result<()> {
     if actual != expected {
         return Err(Error::new(
             site.clone(),
-            format!("block expects {}, found {}", expected.name(), actual.name()),
+            format!(
+                "block expects {}, found {}",
+                expected.name(aliases),
+                actual.name(aliases)
+            ),
         )
         .related(declaration.clone(), "declared block type"));
     }

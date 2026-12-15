@@ -747,3 +747,8 @@ fn panic_and_result_report_the_same_failing_depth() {
         compare_statuses(case, &[1, 2, 3, 0]);
     }
 }
+
+#[test]
+fn enum_error_members_preserve_variants_across_widening() {
+    compare_statuses("enum-error", &[1, 2, 3, 4, 0]);
+}

@@ -3,7 +3,13 @@ use crate::{
     diagnostic::{Error, Result},
 };
 
-pub fn success_type(result: Ty, boundary: Ty, declaration: &Span, site: Span) -> Result<Ty> {
+pub fn success_type(
+    aliases: &crate::aliases::Aliases,
+    result: Ty,
+    boundary: Ty,
+    declaration: &Span,
+    site: Span,
+) -> Result<Ty> {
     let Ty::Result(success, errors) = result else {
         return Err(Error::new(site, "`?` requires a Result value"));
     };
@@ -12,7 +18,7 @@ pub fn success_type(result: Ty, boundary: Ty, declaration: &Span, site: Span) ->
             Ty::Result(_, allowed) => errors.except(allowed),
             _ => errors,
         }
-        .name();
+        .name(aliases);
         return Err(
             Error::new(site, format!("cannot propagate {errors} here")).related(
                 declaration.clone(),
@@ -24,6 +30,7 @@ pub fn success_type(result: Ty, boundary: Ty, declaration: &Span, site: Span) ->
 }
 
 pub fn failure(
+    aliases: &crate::aliases::Aliases,
     arg: &crate::syntax::Expr,
     errors: crate::data::Errors,
 ) -> Result<crate::stream::Failure> {
@@ -40,6 +47,12 @@ pub fn failure(
         Kind::Name(name) => (name.as_str(), ""),
         _ => ("", ""),
     };
+    if !variant.is_empty() && aliases.enums().any(|(_, name, _)| name == family) {
+        let (member, index) = aliases.variant(family, variant, &arg.span)?;
+        if errors.contains(member) {
+            return Ok(Failure::Variant(member, index));
+        }
+    }
     match (family, variant) {
         ("WriteError", "BrokenPipe") if errors.contains(Errors::WRITE) => {
             Ok(Failure::Write(ErrorKind::BrokenPipe))
@@ -57,7 +70,7 @@ pub fn failure(
         ("BoundsError", "") if errors.contains(Errors::BOUNDS) => Ok(Failure::BoundsError),
         _ => Err(Error::new(
             arg.span.clone(),
-            format!("invalid error for {}", errors.name()),
+            format!("invalid error for {}", errors.name(aliases)),
         )),
     }
 }

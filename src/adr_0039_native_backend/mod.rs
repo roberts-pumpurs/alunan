@@ -48,7 +48,7 @@ fn binding(id: LocalId, captures: usize) -> String {
     }
 }
 
-fn tag(member: Errors) -> &'static str {
+fn tag(member: Errors) -> String {
     match member {
         Errors::READ => "READ_ERROR",
         Errors::WRITE => "WRITE_ERROR",
@@ -57,8 +57,9 @@ fn tag(member: Errors) -> &'static str {
         Errors::OVERFLOW => "OVERFLOW",
         Errors::PANIC => "PANIC_INFO",
         Errors::BOUNDS => "BOUNDS_ERROR",
-        _ => unreachable!("checked single error member"),
+        _ => return member.tag().to_string(),
     }
+    .into()
 }
 
 fn operator(op: Binary) -> &'static str {
@@ -109,6 +110,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             match case {
                 Case::Ok(None) => format!("{x}.error == OK"),
                 Case::Ok(Some(b)) => format!("{x}.error == OK && {x}.value == {}", *b as u8),
+                Case::Variant(e, index) => {
+                    format!("{x}.error == {} && {x}.value == {index}", tag(*e))
+                }
                 Case::Err(e) => format!("{x}.error == {}", tag(*e)),
             }
         }
@@ -194,11 +198,17 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::Ok(x) => format!("(Result){{OK, {}}}", local(*x)),
         Op::Failure(failure) => {
-            let panic_code;
+            let variant_tag;
+            let payload;
             let (kind, code) = match failure {
                 Failure::Panic(code) => {
-                    panic_code = code.to_string();
-                    ("PANIC_INFO", panic_code.as_str())
+                    payload = code.to_string();
+                    ("PANIC_INFO", payload.as_str())
+                }
+                Failure::Variant(member, index) => {
+                    variant_tag = tag(*member);
+                    payload = index.to_string();
+                    (variant_tag.as_str(), payload.as_str())
                 }
                 Failure::Read(_) => ("READ_ERROR", "EIO"),
                 Failure::LineTooLong => ("READ_ERROR", "EOVERFLOW"),

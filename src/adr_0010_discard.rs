@@ -3,7 +3,12 @@ use crate::{
     diagnostic::{Error, Result},
 };
 
-pub fn check_statement(ty: Ty, discarded: bool, span: Span) -> Result<()> {
+pub fn check_statement(
+    aliases: &crate::aliases::Aliases,
+    ty: Ty,
+    discarded: bool,
+    span: Span,
+) -> Result<()> {
     if ty.holds_buffer() {
         return Err(Error::new(
             span,
@@ -15,7 +20,7 @@ pub fn check_statement(ty: Ty, discarded: bool, span: Span) -> Result<()> {
             span,
             format!(
                 "unused {} value, use it or explicitly discard it",
-                ty.name()
+                ty.name(aliases)
             ),
         ));
     }

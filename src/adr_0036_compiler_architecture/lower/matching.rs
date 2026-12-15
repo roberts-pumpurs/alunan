@@ -67,8 +67,7 @@ impl Builder<'_> {
             } else {
                 join
             };
-            if let Pattern::Binding(name, _) = &arm.pattern
-                && name == "_"
+            if !matches!(&arm.pattern, Pattern::Binding(name, _) if name != "_")
                 && borrow.is_none()
                 && let Test::Result(case, Success::Buffer(_)) = case
             {
@@ -79,7 +78,7 @@ impl Builder<'_> {
                             "cannot discard a buffer owner in Ok(_), bind and release it",
                         ));
                     }
-                    Case::Err(e) => {
+                    Case::Err(e) | Case::Variant(e, _) => {
                         self.emit(Ty::Error(e), Op::Copy(value), &arm.span);
                     }
                 }
@@ -103,7 +102,9 @@ impl Builder<'_> {
                     Test::Result(Case::Ok(_), success) => {
                         self.emit(success.ty(), Op::Payload(value), &arm.span)
                     }
-                    Test::Bool(_) => unreachable!("Boolean literal has no payload"),
+                    Test::Bool(_) | Test::Result(Case::Variant(..), _) => {
+                        unreachable!("literal pattern has no binding")
+                    }
                     Test::Result(Case::Err(e), _) if borrow.is_some() => {
                         self.local(Ty::BorrowedError(e))
                     }

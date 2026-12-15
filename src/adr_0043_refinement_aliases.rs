@@ -13,11 +13,78 @@ enum Alias {
 }
 
 #[derive(Default)]
-pub struct Aliases(BTreeMap<String, Alias>);
+pub struct Aliases {
+    names: BTreeMap<String, Alias>,
+    enums: Vec<(String, Vec<String>)>,
+}
 
 impl Aliases {
+    pub fn declare_enum(
+        &mut self,
+        name: String,
+        variants: Vec<(String, crate::data::Span)>,
+        span: crate::data::Span,
+    ) -> Result<()> {
+        if matches!(
+            name.as_str(),
+            "Unit" | "Bool" | "u8" | "usize" | "Int" | "Result" | "Bytes"
+        ) {
+            return Err(Error::new(span, format!("cannot redefine {name}")));
+        }
+        if variants.is_empty() {
+            return Err(Error::new(span, "an enum needs at least one variant"));
+        }
+        let Some(member) = Errors::declared(self.enums.len()) else {
+            return Err(Error::new(
+                span,
+                "too many enum types for this compiler's error set",
+            ));
+        };
+        let mut seen = BTreeSet::new();
+        for (variant, site) in &variants {
+            if !seen.insert(variant) {
+                return Err(Error::new(
+                    site.clone(),
+                    format!("duplicate variant {name}.{variant}"),
+                ));
+            }
+        }
+        self.names.insert(name.clone(), Alias::Errors(member));
+        self.enums
+            .push((name, variants.into_iter().map(|(n, _)| n).collect()));
+        Ok(())
+    }
+
+    pub fn enums(&self) -> impl Iterator<Item = (Errors, &str, &[String])> {
+        self.enums.iter().enumerate().map(|(i, (name, variants))| {
+            (
+                Errors::declared(i).unwrap(),
+                name.as_str(),
+                variants.as_slice(),
+            )
+        })
+    }
+
+    pub fn variant(
+        &self,
+        family: &str,
+        variant: &str,
+        site: &crate::data::Span,
+    ) -> Result<(Errors, usize)> {
+        let found =
+            self.enums()
+                .find(|(_, name, _)| *name == family)
+                .and_then(|(member, _, variants)| {
+                    variants
+                        .iter()
+                        .position(|v| v == variant)
+                        .map(|id| (member, id))
+                });
+        found.ok_or_else(|| Error::new(site.clone(), format!("unknown variant {family}.{variant}")))
+    }
+
     pub fn errors(&self, name: &str) -> Option<Errors> {
-        match self.0.get(name) {
+        match self.names.get(name) {
             Some(Alias::Errors(e)) => Some(*e),
             _ => Errors::member(name),
         }
@@ -26,7 +93,7 @@ impl Aliases {
     pub fn predicate(&self, t: &TypeName) -> Option<usize> {
         if t.args.is_empty()
             && t.bound.is_none()
-            && let Some(Alias::Predicate(index)) = self.0.get(&t.name)
+            && let Some(Alias::Predicate(index)) = self.names.get(&t.name)
         {
             return Some(*index);
         }
@@ -34,7 +101,7 @@ impl Aliases {
     }
 
     pub fn validate(&self, signatures: &[crate::data::Signature]) -> Result<()> {
-        for alias in self.0.values() {
+        for alias in self.names.values() {
             if let Alias::Predicate(index) = alias {
                 let f = &signatures[*index];
                 if !matches!(f.params.as_slice(), [(_, Ty::Bytes)])
@@ -82,7 +149,7 @@ impl Aliases {
             ));
         }
         if t.args.is_empty()
-            && let Some(Alias::Value(ty)) = self.0.get(&t.name)
+            && let Some(Alias::Value(ty)) = self.names.get(&t.name)
         {
             return Ok(*ty);
         }
@@ -120,8 +187,11 @@ fn dependency<'a>(t: &'a TypeName, pending: &BTreeMap<String, TypeName>) -> Opti
     }
 }
 
-pub fn resolve(declarations: Vec<(String, TypeName)>, functions: &[Function]) -> Result<Aliases> {
-    let mut aliases = Aliases::default();
+pub fn resolve(
+    aliases: &mut Aliases,
+    declarations: Vec<(String, TypeName)>,
+    functions: &[Function],
+) -> Result<()> {
     let mut pending = declarations.into_iter().collect::<BTreeMap<_, _>>();
     let mut path = Vec::new();
     let mut visiting = BTreeSet::new();
@@ -167,7 +237,7 @@ pub fn resolve(declarations: Vec<(String, TypeName)>, functions: &[Function]) ->
         } else if let Some(index) = aliases.predicate(&t) {
             Alias::Predicate(index)
         } else if t.name == "|" || aliases.errors(&t.name).is_some() {
-            Alias::Errors(Errors::parse(&t, &aliases)?)
+            Alias::Errors(Errors::parse(&t, aliases)?)
         } else {
             Alias::Value(aliases.ty(&t)?)
         };
@@ -178,9 +248,9 @@ pub fn resolve(declarations: Vec<(String, TypeName)>, functions: &[Function]) ->
         {
             return Err(Error::new(t.span, format!("cannot redefine {name}")));
         }
-        aliases.0.insert(name, alias);
+        aliases.names.insert(name, alias);
     }
-    Ok(aliases)
+    Ok(())
 }
 
 #[cfg(test)]

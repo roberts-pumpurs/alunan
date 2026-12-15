@@ -14,6 +14,11 @@ lalrpop_mod!(
 );
 
 pub enum Declaration {
+    Enum {
+        name: String,
+        variants: Vec<(String, Span)>,
+        span: Span,
+    },
     Alias {
         name: String,
         ty: TypeName,
@@ -106,6 +111,7 @@ pub struct Arm {
 }
 
 pub enum Pattern {
+    Variant(String, String),
     Bool(bool),
     Binding(String, Option<String>),
 }
@@ -219,7 +225,7 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
         let mut end = remaining.len();
         for (i, (_, token, _)) in remaining.iter().enumerate().skip(1) {
             match token {
-                Token::Fixed("type" | "effect" | "handler") => {
+                Token::Fixed("enum" | "type" | "effect" | "handler") => {
                     end = i;
                     break;
                 }

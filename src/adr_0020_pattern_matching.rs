@@ -10,12 +10,16 @@ use crate::{
 pub enum Case {
     Ok(Option<bool>),
     Err(Errors),
+    Variant(Errors, usize),
 }
 
 impl Case {
     pub fn matches(self, result: std::result::Result<usize, Failure>) -> bool {
         match (self, result) {
             (Self::Ok(value), Ok(n)) => value.is_none_or(|b| b == (n != 0)),
+            (Self::Variant(member, index), Err(Failure::Variant(actual, i))) => {
+                member == actual && index == i
+            }
             (Self::Err(member), Err(error)) => {
                 member
                     == match error {
@@ -25,6 +29,7 @@ impl Case {
                         Failure::Full => Errors::FULL,
                         Failure::Overflow => Errors::OVERFLOW,
                         Failure::Panic(_) => Errors::PANIC,
+                        Failure::Variant(actual, _) => actual,
                         Failure::BoundsError => Errors::BOUNDS,
                     }
             }
@@ -32,11 +37,16 @@ impl Case {
         }
     }
 
-    fn name(self) -> String {
+    fn name(self, aliases: &Aliases) -> String {
         match self {
             Self::Ok(Some(b)) => format!("Ok({b})"),
             Self::Ok(None) => "Ok(_)".into(),
-            Self::Err(e) => format!("Err(error: {})", e.name()),
+            Self::Err(e) => format!("Err(error: {})", e.name(aliases)),
+            Self::Variant(e, index) => {
+                let (_, name, variants) =
+                    aliases.enums().find(|(member, _, _)| *member == e).unwrap();
+                format!("Err({name}.{})", variants[index])
+            }
         }
     }
 }
@@ -91,11 +101,20 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             .filter(|(_, e)| errors.contains(*e))
             .map(|(_, e)| Case::Err(*e)),
     );
+    for (member, _, variants) in aliases.enums() {
+        if errors.contains(member) {
+            remaining.extend((0..variants.len()).map(|i| Case::Variant(member, i)));
+        }
+    }
     let mut cases = vec![];
     for arm in arms {
         let case = match (arm.variant.as_deref(), &arm.pattern) {
             (Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
             (Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
+            (Some("Err"), Pattern::Variant(family, variant)) => {
+                let (member, index) = aliases.variant(family, variant, &arm.span)?;
+                Case::Variant(member, index)
+            }
             (Some("Err"), Pattern::Binding(_, Some(name))) => Case::Err(
                 aliases
                     .errors(name)
@@ -109,7 +128,11 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             }
         };
         let before = remaining.len();
-        remaining.retain(|c| *c != case && !(case == Case::Ok(None) && matches!(c, Case::Ok(_))));
+        remaining.retain(|c| match (case, *c) {
+            (Case::Ok(None), Case::Ok(_)) => false,
+            (Case::Err(member), Case::Variant(e, _)) => member != e,
+            _ => *c != case,
+        });
         if remaining.len() == before {
             return Err(Error::new(
                 arm.span.clone(),
@@ -121,7 +144,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
     if let Some(missing) = remaining.first() {
         return Err(Error::new(
             span.clone(),
-            format!("missing match arm for {}", missing.name()),
+            format!("missing match arm for {}", missing.name(aliases)),
         ));
     }
     Ok(cases)
@@ -131,6 +154,61 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
 mod tests {
     use crate::{compiler::compile, stream::Failure};
     use std::io;
+
+    #[test]
+    fn enum_error_patterns_cover_a_variant_or_a_whole_member() {
+        let src = include_str!("../tests/programs/enum-error.alu");
+        compile(&src.replace("Err(PatternError.Empty) => 1", "Err(_: PatternError) => 1")).unwrap();
+        for (src, reason) in [
+            (
+                src.replace("Err(PatternError.Newline) =>", "Err(_: PatternError) =>"),
+                "unreachable",
+            ),
+            (
+                src.replace("Empty, Newline", "Empty, Empty"),
+                "duplicate variant PatternError.Empty",
+            ),
+            (
+                src.replace("Err(ConfigError.Empty) =>", "Err(ConfigError.Newline) =>"),
+                "unknown variant ConfigError.Newline",
+            ),
+            (
+                src.replace("Empty, Newline", "Empty, Newline, Other"),
+                "missing match arm for Err(PatternError.Other)",
+            ),
+            (
+                src.replace(
+                    "return Err(PatternError.Empty)",
+                    "return Err(ConfigError.Empty)",
+                ),
+                "invalid error for PatternError",
+            ),
+            ("enum Empty {}".to_owned(), "at least one variant"),
+        ] {
+            let error = compile(&src).err().unwrap();
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn enum_error_set_diagnoses_capacity_instead_of_reusing_a_tag() {
+        let mut src = String::new();
+        for i in 0..(u64::BITS as usize - crate::data::Errors::MEMBERS.len()) {
+            src.push_str(&format!("enum E{i} {{ X }} "));
+        }
+        compile(&src).unwrap();
+        src.push_str("enum Extra { Y }");
+        assert!(
+            compile(&src)
+                .err()
+                .unwrap()
+                .message
+                .contains("too many enum types")
+        );
+    }
 
     const SOURCE: &str = include_str!("../tests/programs/match.alu");
 
@@ -203,6 +281,61 @@ mod tests {
 #[cfg(test)]
 mod match_ownership {
     use crate::compiler::compile;
+    #[test]
+    fn enum_error_patterns_cover_a_variant_or_a_whole_member() {
+        let src = include_str!("../tests/programs/enum-error.alu");
+        compile(&src.replace("Err(PatternError.Empty) => 1", "Err(_: PatternError) => 1")).unwrap();
+        for (src, reason) in [
+            (
+                src.replace("Err(PatternError.Newline) =>", "Err(_: PatternError) =>"),
+                "unreachable",
+            ),
+            (
+                src.replace("Empty, Newline", "Empty, Empty"),
+                "duplicate variant PatternError.Empty",
+            ),
+            (
+                src.replace("Err(ConfigError.Empty) =>", "Err(ConfigError.Newline) =>"),
+                "unknown variant ConfigError.Newline",
+            ),
+            (
+                src.replace("Empty, Newline", "Empty, Newline, Other"),
+                "missing match arm for Err(PatternError.Other)",
+            ),
+            (
+                src.replace(
+                    "return Err(PatternError.Empty)",
+                    "return Err(ConfigError.Empty)",
+                ),
+                "invalid error for PatternError",
+            ),
+            ("enum Empty {}".to_owned(), "at least one variant"),
+        ] {
+            let error = compile(&src).err().unwrap();
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn enum_error_set_diagnoses_capacity_instead_of_reusing_a_tag() {
+        let mut src = String::new();
+        for i in 0..(u64::BITS as usize - crate::data::Errors::MEMBERS.len()) {
+            src.push_str(&format!("enum E{i} {{ X }} "));
+        }
+        compile(&src).unwrap();
+        src.push_str("enum Extra { Y }");
+        assert!(
+            compile(&src)
+                .err()
+                .unwrap()
+                .message
+                .contains("too many enum types")
+        );
+    }
+
     const SOURCE: &str = include_str!("../tests/programs/borrow-result.alu");
 
     #[test]

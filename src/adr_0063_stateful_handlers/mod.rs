@@ -30,6 +30,7 @@ pub fn check_access(
 }
 
 pub fn bind(
+    aliases: &crate::aliases::Aliases,
     handler: &Handler,
     args: &[StateArg],
     site: &Span,
@@ -66,8 +67,8 @@ pub fn bind(
                 span.clone(),
                 format!(
                     "expected &mut {}, found &mut {}",
-                    expected.name(),
-                    actual.name()
+                    expected.name(aliases),
+                    actual.name(aliases)
                 ),
             ));
         }

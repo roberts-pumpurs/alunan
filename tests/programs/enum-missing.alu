@@ -1,0 +1,25 @@
+type ScanError = PatternError | ConfigError | BoundsError;
+enum PatternError { Empty, Newline, }
+enum ConfigError { Empty, }
+
+fn checkPattern(n: usize) -> Result<Unit, PatternError> {
+    if n == 1 { return Err(PatternError.Empty); }
+    if n == 2 { return Err(PatternError.Newline); }
+    Ok(())
+}
+
+fn scan(n: usize) -> Result<Unit, ScanError> {
+    checkPattern(n)?;
+    if n == 3 { return Err(ConfigError.Empty); }
+    if n == 4 { discard getByte(b"", 0)?; }
+    Ok(())
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    match scan(argv.len()) {
+        Err(ConfigError.Empty) => 3,
+        Err(PatternError.Empty) => 1,
+        Err(_: BoundsError) => 4,
+        Ok(_) => 0,
+    }
+}

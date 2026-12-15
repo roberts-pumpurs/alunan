@@ -90,12 +90,12 @@ impl Ty {
     pub const READ: Self = Self::Result(Success::USIZE, Errors::READ);
     pub const WRITE: Self = Self::Result(Success::UNIT, Errors::WRITE);
     pub const REPORT: Self = Self::Result(Success::BOOL, Errors::WRITE);
-    pub fn name(self) -> String {
+    pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
         match self {
             Self::Never => "Never",
             Self::Bool => "Bool",
-            Self::Error(error) => return error.name(),
-            Self::BorrowedError(error) => return format!("&{}", error.name()),
+            Self::Error(error) => return error.name(aliases),
+            Self::BorrowedError(error) => return format!("&{}", error.name(aliases)),
             Self::Bytes => "Bytes",
             Self::Arguments => "&[Bytes]",
             Self::Int => "Int",
@@ -106,7 +106,11 @@ impl Ty {
             Self::Allocator(_) => "Allocator",
             Self::Buffer(_) => "Buffer",
             Self::Result(ok, errors) => {
-                return format!("Result<{}, {}>", ok.ty().name(), errors.name());
+                return format!(
+                    "Result<{}, {}>",
+                    ok.ty().name(aliases),
+                    errors.name(aliases)
+                );
             }
         }
         .into()

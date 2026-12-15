@@ -263,3 +263,19 @@ fn panic_recovery_identifies_the_call_and_the_owner_it_would_lose() {
         assert!(missing.contains(text), "{missing}");
     }
 }
+
+#[test]
+fn enum_error_diagnostics_identify_the_uncovered_variant() {
+    let source = include_str!("programs/enum-missing.alu");
+    let message = rejection("enum-missing", source);
+    assert!(
+        message.contains("missing match arm for Err(PatternError.Newline)"),
+        "{message}"
+    );
+    let narrow = source.replace("PatternError | ConfigError", "ConfigError");
+    let message = rejection("enum-narrow", &narrow);
+    assert!(
+        message.contains("cannot propagate PatternError"),
+        "{message}"
+    );
+}

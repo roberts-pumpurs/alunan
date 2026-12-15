@@ -286,7 +286,8 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
     for declaration in declarations {
         let (name, span) = match &declaration {
             Declaration::Function(f) => (&f.header.name, &f.header.span),
-            Declaration::Alias { name, span, .. }
+            Declaration::Enum { name, span, .. }
+            | Declaration::Alias { name, span, .. }
             | Declaration::Effect { name, span, .. }
             | Declaration::Handler { name, span, .. } => (name, span),
         };
@@ -298,6 +299,11 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
         }
         binding(&out.defs, name, span)?;
         match declaration {
+            Declaration::Enum {
+                name,
+                variants,
+                span,
+            } => out.defs.aliases.declare_enum(name, variants, span)?,
             Declaration::Alias { name, ty, .. } => aliases.push((name, ty)),
             Declaration::Function(f) => functions.push(f),
             Declaration::Handler {
@@ -322,7 +328,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             }
         }
     }
-    out.defs.aliases = crate::aliases::resolve(aliases, &functions)?;
+    crate::aliases::resolve(&mut out.defs.aliases, aliases, &functions)?;
     for (id, (span, operations)) in services.into_iter().enumerate() {
         if operations.is_empty() {
             return Err(Error::new(span, "an effect needs at least one operation"));

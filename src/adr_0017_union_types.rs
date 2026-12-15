@@ -4,7 +4,7 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Errors(u8);
+pub struct Errors(u64);
 
 impl Errors {
     pub const READ: Self = Self(1);
@@ -23,6 +23,16 @@ impl Errors {
         ("Overflow", Self::OVERFLOW),
         ("BoundsError", Self::BOUNDS),
     ];
+
+    pub fn declared(index: usize) -> Option<Self> {
+        1u64.checked_shl((Self::MEMBERS.len() + index) as u32)
+            .map(Self)
+    }
+
+    pub fn tag(self) -> u32 {
+        debug_assert!(self.0.is_power_of_two());
+        self.0.trailing_zeros() + 1
+    }
 
     pub fn member(name: &str) -> Option<Self> {
         Self::MEMBERS.iter().find(|(n, _)| *n == name).map(|p| p.1)
@@ -55,10 +65,15 @@ impl Errors {
         self.0 & other.0 == other.0
     }
 
-    pub fn name(self) -> String {
+    pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
         Self::MEMBERS
             .iter()
             .filter_map(|(name, error)| self.contains(*error).then_some(*name))
+            .chain(
+                aliases
+                    .enums()
+                    .filter_map(|(member, name, _)| self.contains(member).then_some(name)),
+            )
             .collect::<Vec<_>>()
             .join(" | ")
     }
