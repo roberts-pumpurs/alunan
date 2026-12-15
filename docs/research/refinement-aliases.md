@@ -1,6 +1,6 @@
 # Can an alias refer to a runtime length?
 
-The [grep pilot](../../examples/grep.alu) already has a type that depends
+The [audited grep pilot](complexity/grep-before-semicolons.txt) already has a type that depends
 on a value. A successful read returns `{ n: usize | n <= into.len() }`.
 The compiler can check the relationship for any slice length. The
 [decision](../adr/0043-refinement-aliases.md) gives that condition a name,

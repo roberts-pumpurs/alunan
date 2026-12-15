@@ -1,43 +1,43 @@
-type Bytes = &[u8]
-type SearchPattern = { p: Bytes | validPattern(p) }
-type SearchError = ReadError | WriteError | OutOfMemory
+type Bytes = &[u8];
+type SearchPattern = { p: Bytes | validPattern(p) };
+type SearchError = ReadError | WriteError | OutOfMemory;
 
 effect Input {
     fn read(into: &mut [u8])
-        -> Result<{ n: usize | n <= into.len() }, ReadError>
+        -> Result<{ n: usize | n <= into.len() }, ReadError>;
 }
 
 effect Output {
-    fn line(bytes: Bytes) -> Result<Unit, WriteError>
+    fn line(bytes: Bytes) -> Result<Unit, WriteError>;
 }
 
 effect Diagnostics {
-    fn line(bytes: Bytes) -> Result<Unit, WriteError>
+    fn line(bytes: Bytes) -> Result<Unit, WriteError>;
 }
 
 fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
     needs Input, Output, Diagnostics, Alloc<A>, Free<A>, Stall {
     if argv.len() != 2 {
-        return fail(b"usage: grep PATTERN")
+        return fail(b"usage: grep PATTERN");
     }
 
-    let pattern = argv[1]
+    let pattern = argv[1];
     if !validPattern(pattern) {
-        return fail(b"grep: expected a nonempty pattern without a newline")
+        return fail(b"grep: expected a nonempty pattern without a newline");
     }
 
-    let result = search(pattern, alloc)
+    let result = search(pattern, alloc);
     match move result {
-        Ok(true) => 0
-        Ok(false) => 1
-        Err(error: ReadError) => fail(b"grep: read failed")
-        Err(error: WriteError) => fail(b"grep: write failed")
-        Err(error: OutOfMemory) => fail(b"grep: out of memory")
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(error: ReadError) => fail(b"grep: read failed"),
+        Err(error: WriteError) => fail(b"grep: write failed"),
+        Err(error: OutOfMemory) => fail(b"grep: out of memory"),
     }
 }
 
 fn fail(message: Bytes) -> Int needs Diagnostics {
-    discard Diagnostics.line(message)
+    discard Diagnostics.line(message);
     2
 }
 
@@ -47,74 +47,74 @@ fn validPattern(p: Bytes) -> Bool {
 
 fn search<A>(pattern: SearchPattern, alloc: &mut Allocator<A>)
     -> Result<Bool, SearchError> needs Input, Output, Alloc<A>, Free<A>, Stall {
-    let mut chunk = [0u8; 8192]
-    let mut pending: Buffer<A> = Buffer.empty()
-    defer Buffer.free(move pending, alloc)
+    let mut chunk = [0u8; 8192];
+    let mut pending: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move pending, alloc);
 
-    let mut found = false
+    let mut found = false;
     loop {
-        let n = Input.read(&mut chunk)?
+        let n = Input.read(&mut chunk)?;
         if n == 0 {
-            break
+            break;
         }
 
         // pending holds the unfinished line from earlier reads.
-        let mut start = 0
-        let mut end = 0
+        let mut start = 0;
+        let mut end = 0;
         while end < n {
             if chunk[end] == b'\n' {
-                let part = &chunk[start..end]
+                let part = &chunk[start..end];
                 let line = if pending.len() == 0 {
                     part
                 } else {
-                    appendGrowing(&mut pending, part, alloc)?
+                    appendGrowing(&mut pending, part, alloc)?;
                     pending.bytes()
-                }
+                };
 
                 if report(line, pattern)? {
-                    found = true
+                    found = true;
                 }
-                pending.clear()
-                start = end + 1
+                pending.clear();
+                start = end + 1;
             }
-            end += 1
+            end += 1;
         }
 
         if start < n {
-            appendGrowing(&mut pending, &chunk[start..n], alloc)?
+            appendGrowing(&mut pending, &chunk[start..n], alloc)?;
         }
     }
 
     if pending.len() > 0 && report(pending.bytes(), pattern)? {
-        found = true
+        found = true;
     }
     Ok(found)
 }
 
 fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Output {
     if !matches(line, pattern) {
-        return Ok(false)
+        return Ok(false);
     }
 
-    Output.line(line)?
+    Output.line(line)?;
     Ok(true)
 }
 
 fn matches(line: Bytes, pattern: Bytes) -> Bool {
     if pattern.len() > line.len() {
-        return false
+        return false;
     }
 
-    let mut start = 0
+    let mut start = 0;
     while start <= line.len() - pattern.len() {
-        let mut i = 0
+        let mut i = 0;
         while i < pattern.len() && line[start + i] == pattern[i] {
-            i += 1
+            i += 1;
         }
         if i == pattern.len() {
-            return true
+            return true;
         }
-        start += 1
+        start += 1;
     }
     false
 }

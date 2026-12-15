@@ -1,6 +1,6 @@
 # Can the compiler prove grep's byte reads are safe?
 
-Yes for the [current matcher](../../examples/grep.alu). A small
+Yes for the [audited matcher](complexity/grep-before-semicolons.txt). A small
 [checker](indexing.py) proved all six arithmetic and indexing
 requirements without changing the source. It also accepted a version
 that misses the last match. Safe reads and correct answers need

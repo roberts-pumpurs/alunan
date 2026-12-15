@@ -1,0 +1,122 @@
+use super::{binary, Expr, Function, Issue, Kind, Statement, Stmt, Token, TypeName};
+use crate::data::{Binary, Ty};
+
+grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
+
+pub Function: Function = {
+    <start:@L> "fn" <name:Name> "(" <params:List<Param>?> ")" "->"
+    <result:Type> <needs:("needs" <List<Type>>)?> <end:@R> <body:Block> =>
+        Function { name, params: params.unwrap_or_default(), result,
+            needs: needs.unwrap_or_default(), span: start..end, body },
+};
+Param: (String, TypeName) = <Name> ":" <Type>;
+Type: TypeName = <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <r:@R> =>
+    TypeName { name, args: args.unwrap_or_default(), span: l..r };
+Name: String = <s:"identifier"> => s.to_owned();
+List<T>: Vec<T> = <first:T> <rest:("," <T>)*> =>
+    std::iter::once(first).chain(rest).collect();
+
+Block: Vec<Stmt> = "{" <items:Item*> <tail:Expr?> "}" => {
+    let mut body: Vec<_> = items.into_iter().flatten().collect();
+    if let Some(expr) = tail {
+        body.push(Stmt { span: expr.span.clone(), kind: Statement::Tail(expr) });
+    }
+    body
+};
+
+Item: Option<Stmt> = {
+    <l:@L> <kind:Simple> <r:@R> ";" => Some(Stmt { kind, span: l..r }),
+    <l:@L> <kind:Control> <r:@R> => Some(Stmt { kind, span: l..r }),
+    <issue:!> ";" => { issues.push(issue.error); None },
+};
+Simple: Statement = {
+    "let" <m:"mut"?> <name:Name> "=" <value:Expr> => Statement::Let(name, m.is_some(), value),
+    <name:Name> "+=" <step:Expr> => Statement::Increment(name, step),
+    "return" <e:Expr> => Statement::Return(e),
+    <discard:"discard"?> <e:Expr> => Statement::Eval(e, discard.is_some()),
+};
+Control: Statement = {
+    "if" <Expr> <Block> => Statement::If(<>),
+    "while" <Expr> <Block> => Statement::While(<>),
+};
+
+Expr: Expr = {
+    <left:Expr> "&&" <right:Compare> => Expr {
+        span: left.span.start..right.span.end, kind: Kind::And(Box::new(left), Box::new(right)),
+    },
+    Compare,
+};
+Compare: Expr = {
+    <left:Compare> <op:Comparison> <right:Sum> => binary(left, op, right),
+    Sum,
+};
+Comparison: Binary = {
+    "==" => Binary::Eq, "!=" => Binary::Ne, "<" => Binary::Lt,
+    "<=" => Binary::Le, ">" => Binary::Gt, ">=" => Binary::Ge,
+};
+Sum: Expr = {
+    <a:Sum> "+" <b:Unary> => binary(a, Binary::Add, b),
+    <a:Sum> "-" <b:Unary> => binary(a, Binary::Sub, b),
+    Unary,
+};
+Unary: Expr = {
+    <l:@L> "!" <e:Unary> <r:@R> => Expr { kind: Kind::Not(Box::new(e)), span: l..r },
+    Postfix,
+};
+Postfix: Expr = <l:@L> <kind:PostfixKind> <r:@R> => Expr { kind, span: l..r };
+PostfixKind: Kind = {
+    <e:Postfix> <l:@L> "?" <r:@R> => Kind::Try(Box::new(e), l..r),
+    <e:Postfix> "[" <i:Expr> "]" => Kind::Index(Box::new(e), Box::new(i)),
+    <e:Postfix> "." <name:Name> <args:Arguments> => Kind::Method(Box::new(e), name, args),
+    <name:Name> <args:Arguments> => Kind::Call(name, args),
+    <name:Name> => Kind::Name(name),
+    "(" <e:Expr> ")" => e.kind,
+    "(" ")" => Kind::Constant(0, Ty::Unit),
+    "true" => Kind::Constant(1, Ty::Bool),
+    "false" => Kind::Constant(0, Ty::Bool),
+    <n:"number"> => Kind::Constant(n, Ty::Usize),
+};
+Arguments: Vec<Expr> = "(" <args:List<Expr>?> ")" => args.unwrap_or_default();
+
+extern {
+    type Location = usize;
+    type Error = &'static str;
+    enum Token<'input> {
+        "identifier" => Token::Name(<&'input str>),
+        "number" => Token::Number(<usize>),
+        "fn" => Token::Fixed("fn"),
+        "needs" => Token::Fixed("needs"),
+        "let" => Token::Fixed("let"),
+        "mut" => Token::Fixed("mut"),
+        "return" => Token::Fixed("return"),
+        "discard" => Token::Fixed("discard"),
+        "if" => Token::Fixed("if"),
+        "while" => Token::Fixed("while"),
+        "true" => Token::Fixed("true"),
+        "false" => Token::Fixed("false"),
+        "->" => Token::Fixed("->"),
+        "+=" => Token::Fixed("+="),
+        "==" => Token::Fixed("=="),
+        "!=" => Token::Fixed("!="),
+        "<" => Token::Fixed("<"),
+        "<=" => Token::Fixed("<="),
+        ">" => Token::Fixed(">"),
+        ">=" => Token::Fixed(">="),
+        "&&" => Token::Fixed("&&"),
+        "(" => Token::Fixed("("),
+        ")" => Token::Fixed(")"),
+        "{" => Token::Fixed("{"),
+        "}" => Token::Fixed("}"),
+        "[" => Token::Fixed("["),
+        "]" => Token::Fixed("]"),
+        "," => Token::Fixed(","),
+        "." => Token::Fixed("."),
+        ":" => Token::Fixed(":"),
+        ";" => Token::Fixed(";"),
+        "!" => Token::Fixed("!"),
+        "?" => Token::Fixed("?"),
+        "+" => Token::Fixed("+"),
+        "-" => Token::Fixed("-"),
+        "=" => Token::Fixed("="),
+    }
+}

@@ -8,6 +8,9 @@ and you have uv, prefix the Cargo command with `uv run --no-project --with cmake
 
 - [x] Parse [the two functions](../examples/line.alu) directly from source.
       A test checks that they still match the end of [the pilot](../examples/grep.alu).
+- [x] Generate the parser with LALRPOP. [Test semicolons, tail expressions
+      and recovery](../src/adr_0062_parser_architecture/tests.rs). Reject
+      the whole file if the lexer or parser recorded an error.
 - [x] Check function arguments, return values and declared effects before execution.
       Reject an undeclared write even in a helper or an unreachable branch.
 - [x] Check `Alloc` across [three functions](../src/adr_0004_allocation.rs).
@@ -20,8 +23,10 @@ and you have uv, prefix the Cargo command with `uv run --no-project --with cmake
       and [command tests](../tests/cli.rs) in debug and release builds.
 
 Both commands call [compile](../src/adr_0036_compiler_architecture/mod.rs).
-The [parser](../src/adr_0036_compiler_architecture/parse.rs) collects signatures
-and bodies. [Lowering](../src/adr_0036_compiler_architecture/lower.rs) checks
+The [lexer](../src/adr_0062_parser_architecture/lexer.rs) supplies tokens
+to the [generated parser](../src/adr_0062_parser_architecture/grammar.lalrpop).
+[Signature resolution](../src/adr_0036_compiler_architecture/resolve.rs)
+checks type and effect names. [Lowering](../src/adr_0036_compiler_architecture/lower.rs) checks
 types and effects and builds a control-flow graph for each function.
 The arithmetic checker and [interpreter](../src/adr_0036_compiler_architecture/interpret.rs)
 read that same graph.
@@ -124,4 +129,4 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0059. Compiler data](adr/0059-compiler-data.md) | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Typed arenas for locals and blocks, instructions and source spans. No query cache yet. |
 | [0060. Loan analysis](adr/0060-loan-analysis.md) | `adr_0060_loan_analysis` | Planned |
 | [0061. Constraint checking](adr/0061-constraint-checking.md) | [`adr_0061_constraint_checking`](../src/adr_0061_constraint_checking.rs) | Z3 proves arithmetic on the graph. Unproved obligations fail. Loans remain open. |
-| [0062. Parser architecture](adr/0062-parser-architecture.md) | `adr_0062_parser_architecture` | Proposed. [Research tests](research/parser/tests/pilot.rs) only. The compiler uses the [handwritten parser](../src/adr_0036_compiler_architecture/parse.rs). |
+| [0062. Parser architecture](adr/0062-parser-architecture.md) | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | [Grammar](../src/adr_0062_parser_architecture/grammar.lalrpop) for the runnable matcher, byte offsets and error recovery. Streaming syntax remains open. |

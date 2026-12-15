@@ -1,0 +1,93 @@
+use super::{parse, recover};
+use crate::compiler::compile;
+
+#[test]
+fn a_semicolon_ends_a_statement_without_discarding_its_value() {
+    compile("fn f() -> Bool { let x = true; x }").unwrap();
+    compile("fn f() -> Bool { return true; }").unwrap();
+    compile("fn f() -> Unit { discard true; }").unwrap();
+    let Err(err) = compile("fn f() -> Bool { true; }") else {
+        panic!("silently returned or discarded a terminated expression")
+    };
+    assert!(err.message.contains("unused Bool"));
+}
+
+#[test]
+fn line_breaks_do_not_terminate_statements() {
+    compile(
+        "fn f(b: Bytes) -> Result<Bool, WriteError> needs Output {
+        Output.line(
+            b
+        )
+        ?; Ok(true)
+    }",
+    )
+    .unwrap();
+    for body in [
+        "let x = true\nx",
+        "return true",
+        "discard true",
+        "let mut n = 0; n += 1",
+        "f()\ntrue",
+    ] {
+        let source = format!("fn f() -> Bool {{ {body} }}");
+        let Err(err) = parse(&source) else {
+            panic!("missed separator in {body}")
+        };
+        assert!(err.message.contains("expected `;`"), "{body}: {err:?}");
+    }
+}
+
+#[test]
+fn recover_at_each_semicolon_then_read_the_next_function() {
+    let source = "fn f() -> Bool { let a = ; let b = ; false } fn g() -> Bool { true }";
+    let (functions, errors) = recover(source);
+    assert_eq!(functions.len(), 2);
+    assert_eq!(functions[1].name, "g");
+    assert_eq!(errors.len(), 2);
+    for (err, (offset, _)) in errors.iter().zip(source.match_indices(';')) {
+        assert_eq!(err.span, offset..offset + 1);
+        assert!(err.message.contains("expression"));
+    }
+    assert!(compile(source).is_err());
+}
+
+#[test]
+fn recover_after_an_unknown_character_or_missing_brace() {
+    for (bad, expected) in [
+        ("fn f() -> Bool { true ☃ }", "unsupported character"),
+        ("fn f() -> Bool { true", "expected `}`"),
+    ] {
+        let source = format!("{bad}\nfn g() -> Bool {{ true }}");
+        let (functions, errors) = recover(&source);
+        assert_eq!(functions.last().unwrap().name, "g");
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].message.contains(expected));
+        if bad.contains('☃') {
+            assert_eq!(&source[errors[0].span.clone()], "☃");
+        }
+        assert!(compile(&source).is_err());
+    }
+}
+
+#[test]
+fn effect_names_are_resolved_after_parsing() {
+    let source = "fn f() -> Unit needs Diagnostics {}";
+    parse(source).unwrap();
+    let Err(err) = compile(source) else {
+        panic!("unknown effect accepted")
+    };
+    assert_eq!(&source[err.span], "Diagnostics");
+    assert!(err.message.contains("unsupported effect"));
+}
+
+#[test]
+fn missing_semicolon_points_before_the_trailing_comment() {
+    let source = "fn f() -> Bool { let x = true // keep this\n x }";
+    let Err(err) = parse(source) else {
+        panic!("missed semicolon")
+    };
+    let end = source.find(" //").unwrap();
+    assert_eq!(err.span, end..end);
+    assert!(err.message.contains("expected `;`"));
+}

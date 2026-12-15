@@ -12,7 +12,7 @@ from lark import Lark
 from lark.exceptions import GrammarError, UnexpectedInput
 
 HERE = Path(__file__).resolve().parent
-PILOT = (HERE.parents[2] / "examples/grep.alu").read_text()
+PILOT = (HERE / "grep-before-semicolons.txt").read_text()
 GRAMMAR = (HERE / "pilot.lark").read_text()
 
 

@@ -1,27 +1,27 @@
 fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Output {
     if !matches(line, pattern) {
-        return Ok(false)
+        return Ok(false);
     }
 
-    Output.line(line)?
+    Output.line(line)?;
     Ok(true)
 }
 
 fn matches(line: Bytes, pattern: Bytes) -> Bool {
     if pattern.len() > line.len() {
-        return false
+        return false;
     }
 
-    let mut start = 0
+    let mut start = 0;
     while start <= line.len() - pattern.len() {
-        let mut i = 0
+        let mut i = 0;
         while i < pattern.len() && line[start + i] == pattern[i] {
-            i += 1
+            i += 1;
         }
         if i == pattern.len() {
-            return true
+            return true;
         }
-        start += 1
+        start += 1;
     }
     false
 }

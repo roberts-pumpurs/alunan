@@ -10,6 +10,7 @@ pub struct Error {
     pub span: Span,
     pub message: String,
     related: Option<(Span, String)>,
+    additional: Vec<Error>,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -20,6 +21,7 @@ impl Error {
             span,
             message: message.into(),
             related: None,
+            additional: Vec::new(),
         }
     }
 
@@ -28,14 +30,33 @@ impl Error {
         self
     }
 
+    pub fn combine(mut errors: Vec<Error>) -> Option<Self> {
+        errors.sort_by_key(|e| e.span.start);
+        let mut errors = errors.into_iter();
+        let mut first = errors.next()?;
+        first.additional = errors.collect();
+        Some(first)
+    }
+
     pub fn render(self, path: &str, source: &str) -> String {
         let file = SimpleFile::new(path, source);
-        let mut diag = Diagnostic::error()
-            .with_message(&self.message)
-            .with_label(Label::primary((), self.span));
-        if let Some((span, note)) = self.related {
-            diag = diag.with_label(Label::secondary((), span).with_message(note));
+        let mut text = String::new();
+        let config = term::Config::default();
+        for error in std::iter::once(&self).chain(&self.additional) {
+            let mut diag = Diagnostic::error()
+                .with_message(&error.message)
+                .with_label(Label::primary((), error.span.clone()));
+            if let Some((span, note)) = &error.related {
+                diag = diag.with_label(Label::secondary((), span.clone()).with_message(note));
+            }
+            match term::emit_into_string(&config, &file, &diag) {
+                Ok(rendered) => text.push_str(&rendered),
+                Err(_) => {
+                    text.push_str(&error.message);
+                    text.push('\n');
+                }
+            }
         }
-        term::emit_into_string(&term::Config::default(), &file, &diag).unwrap_or(self.message)
+        text
     }
 }

@@ -12,7 +12,7 @@ import z3
 from lark import Lark, Token, Tree
 
 HERE = Path(__file__).resolve().parent
-PILOT = (HERE.parents[1] / "examples/grep.alu").read_text()
+PILOT = (HERE / "complexity/grep-before-semicolons.txt").read_text()
 PARSER = Lark(
     (HERE / "complexity/pilot.lark").read_text(),
     parser="lalr",

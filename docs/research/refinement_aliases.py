@@ -72,7 +72,7 @@ def compare(source, edits, aliases=ALIASES):
 if __name__ == "__main__":
     for example in re.findall(r"```text\n(.*?)```", ALIAS_ADR, re.DOTALL):
         PARSER.parse(example)
-    pilot = (HERE.parents[1] / "examples/grep.alu").read_text()
+    pilot = (HERE / "complexity/grep-before-semicolons.txt").read_text()
     adr = (HERE.parent / "adr/0042-reusable-indices.md").read_text()
     helpers = re.search(r"```text\n(.*?)```", adr, re.DOTALL)[1]
     read = [("{ n: usize | n <= into.len() }", "AtMost(into.len())")]

@@ -14,7 +14,8 @@ a new programmer has to learn.
 
 ## What a reader actually has to follow
 
-Start with the [120-line draft](../examples/grep.alu). These are manual
+This audit uses the [120-line draft](research/complexity/grep-before-semicolons.txt)
+that preceded [ADR 0062](adr/0062-parser-architecture.md). These are manual
 source traces a new contributor or agent can repeat. The line numbers
 refer to the audited version.
 

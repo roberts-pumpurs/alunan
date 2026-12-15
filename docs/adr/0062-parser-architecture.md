@@ -1,73 +1,81 @@
-# 0062. Generate the parser from a checked-in grammar
+# 0062. Generate the parser from a checked-in grammar and require semicolons
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
-Does the `?` in `Output.line(line)?` apply to the call or to its argument?
-Could it appear on the next line?
+Does `Output.line(line)?;` return a value from `report`? What happens
+if the writer fails?
 
 ```sh
-rg -n 'Output\.line|needs Output' examples/line.alu
-rg -n 'Postfix|questions|Line:' docs/research/parser/src/pilot.lalrpop
-rg -n 'Kind::Try|Exit::Propagate' src/adr_0036_compiler_architecture/lower.rs
+rg -n 'Output\.line|Ok\(true\)' examples/line.alu
+rg -n 'Block:|Item:|Simple:|PostfixKind:' src/adr_0062_parser_architecture/grammar.lalrpop
+rg -n 'Kind::Try|Statement::Tail|Exit::Propagate' src/adr_0036_compiler_architecture/lower.rs
 ```
 
-The [experimental grammar](../research/parser/src/pilot.lalrpop) attaches
-`?` to the completed call. Follow the [lowering code](../../src/adr_0036_compiler_architecture/lower.rs)
-to see when failure returns from the function. The [current parser](../../src/adr_0036_compiler_architecture/parse.rs)
-accepts a newline before `?`. The experiment rejects it. A reader needs
-one place to look up that rule.
+The `?` applies to the completed call. Follow [lowering](../../src/adr_0036_compiler_architecture/lower.rs)
+to see the two exits. A failed write returns its error immediately.
+On success the statement produces `Unit` and execution reaches `Ok(true)`.
 
-## Proposal
+## Decision
 
-1. Keep one authoritative grammar in the compiler's Rust module for this
-   ADR. Generate the parser with LALRPOP during the Cargo build. Review
-   grammar changes and Rust actions in Git. Leave generated tables in
-   Cargo's build directory.
-2. Keep the lexer in Rust. Give tokens byte ranges and preserve line
-   breaks so the grammar can decide where a statement ends. Report an
-   invalid character at its original range and advance past it.
-3. Build a syntax tree with names and source ranges. Resolve types,
-   effects and calls after parsing. For example, the grammar accepts
-   `needs Output` and `needs Diagnostics` by the same rule. Resolution
-   checks whether the effect exists. Keep [the typed graph](0036-compiler-architecture.md)
-   independent of LALRPOP.
-4. Recover at explicit boundaries such as a statement end or the next
-   declaration. Use partial trees to report more errors. Any lexical
-   or syntax error must stop [both commands](0058-tooling-defaults.md)
-   before execution, even if recovery produced a tree.
+End simple statements with `;`. A final expression without a semicolon
+supplies the block's value. Newlines are whitespace. A line comment
+ends at a newline.
+
+```alunan
+fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Output {
+    if !matches(line, pattern) {
+        return Ok(false);
+    }
+
+    Output.line(line)?;
+    Ok(true)
+}
+```
+
+- Terminate bindings, assignments, explicit returns, `discard` and
+  expression statements. The [streaming draft](../../examples/grep.alu)
+  also terminates `break`, scheduled cleanup, aliases and bodyless effect
+  operations.
+- A standalone `if` or loop ends at its closing brace. A binding whose
+  initializer is an `if` still ends in `;`.
+- A semicolon grants no permission to ignore a result. The
+  [unused value check](0010-discard.md) rejects `Output.line(line);`.
+  Propagate, consume or explicitly discard the result.
+
+## Parser architecture
+
+1. Generate the parser with LALRPOP during the [Cargo build](../../build.rs).
+   Keep [one grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop)
+   for the compiler in Git. Cargo owns the generated tables.
+2. Keep the [lexer](../../src/adr_0062_parser_architecture/lexer.rs) in
+   Rust. Give tokens byte ranges. Diagnose unknown characters at their
+   original positions and advance past them.
+3. Build a syntax tree with names and source ranges. [Resolve signatures](../../src/adr_0036_compiler_architecture/resolve.rs)
+   after parsing. The same grammar recognizes `needs Output` and
+   `needs Diagnostics`. Resolution checks whether each effect exists.
+   Keep [the typed graph](0036-compiler-architecture.md) independent of LALRPOP.
+4. Recover at a semicolon or the next function declaration. Use partial
+   trees to report more errors. Any lexical or syntax error stops
+   [both commands](0058-tooling-defaults.md) before execution.
 5. Start with [whole-file parsing](0037-incremental-compilation.md).
-   Defer a separate editor grammar until an editor needs one. If we
-   add one, run both parsers against shared examples.
+   Defer a separate editor grammar until an editor needs one. Run any
+   future editor parser against the compiler's valid and invalid examples.
 
-## Open syntax question
+## Tradeoffs and checks
 
-I recommend one statement per line in a block. Allow a final expression
-before `}`, multiline signatures and line breaks inside a call's argument
-list. Keep a postfix `?` on the same line as the value it applies to.
-With these rules, a reviewer can search for `\)[ \t]*\?` to find propagation
-from calls even when the arguments span lines.
+Semicolons let a reader find the end of a multiline statement. A search
+for `)?` alone misses calls with whitespace before `?`. Follow the
+expression back to the preceding call when the operator starts a line.
 
-This would change some [one-line test programs](../../src/adr_0036_compiler_architecture/tests.rs).
-Decide the separator rule explicitly before changing them. The generator
-does not require this choice.
+A grammar change appears in one place. Tracing a recovery decision
+through generated tables takes more work. The [comparison](../research/parser-architecture.md)
+also found higher parsing and rebuild costs for the matcher.
 
-## Checks before switching
-
-The [experiment](../research/parser-architecture.md) recognizes the full
-grep draft. The production parser still has to build the tree consumed by
-the compiler. Compare both parsers on the runnable matcher, including
-the order of operations in `i < pattern.len() && line[start + i] == pattern[i]`.
-Preserve the five failing safety checks and their source ranges.
-
-Damage two adjacent statements in `report`. Point to both errors, find
-`matches` and reject the file without writing a byte. Repeat with an
-unknown character and a missing brace. Check that the normal command
-reports a helpful expectation instead of a list of possible tokens.
-
-A handwritten parser keeps recovery decisions next to the code that
-makes them. Generated tables make those decisions harder to trace and
-add a build step. Compare clean builds, grammar edits and parsing time
-with equivalent trees before switching. Remove the superseded parser
-once the replacement passes the agreed cases.
+The [parser tests](../../src/adr_0062_parser_architecture/tests.rs)
+damage adjacent statements, insert an unknown character and omit a
+closing brace. Each case must preserve the next function. The
+[command tests](../../tests/cli.rs) require identical errors and no
+output from either command. The five unsafe matcher edits still fail
+at the original operations.

@@ -29,10 +29,9 @@ fn host_preserves_bytes_and_reports_match_status() {
     }
 }
 
-#[test]
-fn check_and_run_reject_the_same_write_before_execution() {
-    let path = std::env::temp_dir().join(format!("alunan-{}-undeclared.alu", std::process::id()));
-    std::fs::write(&path, "// café\nfn report(a: Bytes,b: Bytes) -> Result<Bool,WriteError> { Output.line(a)? Ok(true) }").unwrap();
+fn rejection(case: &str, source: &str) -> String {
+    let path = std::env::temp_dir().join(format!("alunan-{}-{case}.alu", std::process::id()));
+    std::fs::write(&path, source).unwrap();
     let invoke = |verb: &str| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_alunan"));
         cmd.arg(verb).arg(&path);
@@ -49,8 +48,33 @@ fn check_and_run_reject_the_same_write_before_execution() {
         assert!(result.stdout.is_empty());
     }
     assert_eq!(check.stderr, run.stderr);
-    let diagnostic = String::from_utf8(check.stderr).unwrap();
+    String::from_utf8(check.stderr).unwrap()
+}
+
+#[test]
+fn check_and_run_reject_the_same_write_before_execution() {
+    let diagnostic = rejection(
+        "undeclared",
+        "// café\nfn report(a: Bytes,b: Bytes) -> Result<Bool,WriteError> { Output.line(a)?; Ok(true) }",
+    );
     assert!(diagnostic.contains("Output.line requires Output"));
     assert!(diagnostic.contains("report does not declare Output"));
     assert!(diagnostic.contains(".alu:2:"));
+}
+
+#[test]
+fn both_commands_report_all_recovered_errors() {
+    let source = "fn report(a: Bytes, b: Bytes) -> Result<Bool, WriteError> needs Output {
+        let n = ;
+        let m = ;
+        Output.line(a)?;
+        Ok(true)
+    }
+    fn helper() -> Bool { true ☃ }";
+    let diagnostic = rejection("recovery", source);
+    assert_eq!(diagnostic.matches("expected an expression").count(), 2);
+    assert!(diagnostic.contains("unsupported character `☃`"));
+    for line in [2, 3, 7] {
+        assert!(diagnostic.contains(&format!(".alu:{line}:")));
+    }
 }

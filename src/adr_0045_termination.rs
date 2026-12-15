@@ -1,7 +1,7 @@
 use crate::{
-    compiler::parse::{Kind, Statement, Stmt},
     data::{Body, LocalId, Op, Span, Ty},
     diagnostic::{Error, Result},
+    syntax::{Kind, Statement, Stmt},
 };
 use std::collections::HashMap;
 

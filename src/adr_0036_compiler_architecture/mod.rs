@@ -1,6 +1,6 @@
 mod interpret;
 mod lower;
-pub(crate) mod parse;
+mod resolve;
 
 use crate::{data::*, diagnostic::Result};
 
@@ -10,7 +10,7 @@ pub struct Program {
 }
 
 pub fn compile(source: &str) -> Result<Program> {
-    let (signatures, trees) = parse::parse(source)?;
+    let (signatures, trees) = resolve::signatures(crate::syntax::parse(source)?)?;
     let bodies = trees
         .iter()
         .enumerate()

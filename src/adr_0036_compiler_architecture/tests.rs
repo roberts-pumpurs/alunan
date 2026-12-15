@@ -46,14 +46,14 @@ fn require_effect_at_the_request_and_at_the_call() {
         "requires Output",
         "Output.line(line)",
     );
-    let helper = "fn print(b: Bytes) -> Unit needs Output { discard Output.line(b) }";
+    let helper = "fn print(b: Bytes) -> Unit needs Output { discard Output.line(b); }";
     rejects(
         &format!("fn hidden(b: Bytes) -> Unit {{ print(b) }} {helper}"),
         "print requires Output",
         "print(b)",
     );
     rejects(
-        "fn unused(b: Bytes) -> Unit { if false { discard Output.line(b) } }",
+        "fn unused(b: Bytes) -> Unit { if false { discard Output.line(b); } }",
         "requires Output",
         "Output.line(b)",
     );
@@ -83,7 +83,7 @@ fn check_signature_before_execution() {
         "?",
     );
     rejects(
-        "fn f(x: Bytes) -> Bool needs Output { Output.line(x) false }",
+        "fn f(x: Bytes) -> Bool needs Output { Output.line(x); false }",
         "unused Result",
         "Output.line(x)",
     );
@@ -104,8 +104,8 @@ fn propagation_skips_the_next_request_but_discard_does_not() {
     for (first, count) in [("Output.line(a)?", 1), ("discard Output.line(a)", 2)] {
         let source = format!(
             "fn report(a: Bytes,b: Bytes) -> Result<Bool,WriteError> needs Output {{
-            {first}
-            Output.line(b)?
+            {first};
+            Output.line(b)?;
             Ok(true)
         }}"
         );
@@ -121,7 +121,7 @@ fn propagation_skips_the_next_request_but_discard_does_not() {
 fn short_circuit_skips_a_fallible_helper() {
     let p = compile(
         "fn noisy(s: Bytes) -> Result<Bool, WriteError> needs Output {
-        Output.line(s)?
+        Output.line(s)?;
         Ok(true)
     }
     fn report(a: Bytes,b: Bytes) -> Result<Bool, WriteError> needs Output {
@@ -141,7 +141,7 @@ fn short_circuit_skips_a_fallible_helper() {
 fn reject_unsafe_edits_to_the_real_loop() {
     for (old, new, message, site) in [
         (
-            "if pattern.len() > line.len() {\n        return false\n    }",
+            "if pattern.len() > line.len() {\n        return false;\n    }",
             "",
             "subtraction",
             "line.len() - pattern.len()",
@@ -165,7 +165,7 @@ fn reject_unsafe_edits_to_the_real_loop() {
             "line[start + i]",
         ),
         (
-            "if i == pattern.len() {\n            return true\n        }",
+            "if i == pattern.len() {\n            return true;\n        }",
             "",
             "sum",
             "start += 1",
@@ -178,7 +178,7 @@ fn reject_unsafe_edits_to_the_real_loop() {
 #[test]
 fn a_loop_cannot_count_a_fresh_local_as_progress() {
     rejects(
-        "fn f() -> Unit { while true { let mut n = 0 n += 1 } }",
+        "fn f() -> Unit { while true { let mut n = 0; n += 1; } }",
         "loop progress",
         "true",
     );

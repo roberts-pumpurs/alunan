@@ -1,4 +1,4 @@
-// A syntax experiment for examples/grep.alu, not the language specification.
+// Historical syntax experiment for grep-before-semicolons.txt.
 start: (_NL | declaration _NL)+
 ?declaration: alias | effect | function
 alias: "type" NAME "=" ty

@@ -1,4 +1,4 @@
-use super::parse::{Expr, Kind, Statement, Stmt};
+use crate::syntax::{Expr, Kind, Statement, Stmt};
 use crate::{
     data::*,
     diagnostic::{Error, Result},
@@ -103,12 +103,13 @@ impl Builder<'_> {
     fn statements(&mut self, stmts: &[Stmt], top: bool) -> Result<bool> {
         let mut bindings = Vec::new();
         let mut returned = false;
-        for (i, s) in stmts.iter().enumerate() {
+        for s in stmts {
             if returned {
                 return Err(Error::new(s.span.clone(), "unreachable after return"));
             }
             match &s.kind {
                 Statement::Let(name, mutable, value) => {
+                    super::resolve::binding(name, &s.span)?;
                     if self.names.contains_key(name) {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
@@ -157,11 +158,15 @@ impl Builder<'_> {
                     }
                     self.current = no;
                 }
-                Statement::Eval(expr, discarded) if *discarded || !top || i + 1 != stmts.len() => {
+                Statement::Eval(expr, discarded) => {
                     let id = self.expr(expr)?;
                     discard::check_statement(self.ty(id), *discarded, s.span.clone())?;
                 }
-                Statement::Return(expr) | Statement::Eval(expr, _) => {
+                Statement::Tail(expr) if !top => {
+                    let id = self.expr(expr)?;
+                    discard::check_statement(self.ty(id), false, expr.span.clone())?;
+                }
+                Statement::Return(expr) | Statement::Tail(expr) => {
                     let id = self.expr(expr)?;
                     let actual = self.ty(id);
                     if actual != self.function.result {
@@ -191,7 +196,16 @@ impl Builder<'_> {
         let (ty, op) = match &expr.kind {
             Kind::Constant(value, ty) => (*ty, Op::Constant(*value)),
             Kind::Name(name) => return Ok(self.lookup(name, span)?.0),
-            Kind::Len(bytes) => (Ty::Usize, Op::Len(self.expect(bytes, Ty::Bytes)?)),
+            Kind::Method(receiver, name, args) => {
+                if name == "len" && args.is_empty() {
+                    (Ty::Usize, Op::Len(self.expect(receiver, Ty::Bytes)?))
+                } else if name == "line" && matches!(&receiver.kind, Kind::Name(n) if n == "Output")
+                {
+                    self.call("Output.line", args, span)?
+                } else {
+                    return Err(Error::new(span.clone(), format!("unknown method `{name}`")));
+                }
+            }
             Kind::Index(bytes, index) => (
                 Ty::U8,
                 Op::Index(

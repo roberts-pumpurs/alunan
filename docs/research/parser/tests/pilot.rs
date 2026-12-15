@@ -12,8 +12,11 @@ struct Events<'a> {
     errors: Vec<Error<'a>>,
 }
 
-const GREP: &str = include_str!("../../../../examples/grep.alu");
-const LINE: &str = include_str!("../../../../examples/line.alu");
+const GREP: &str = include_str!("../../complexity/grep-before-semicolons.txt");
+
+fn matcher() -> &'static str {
+    &GREP[GREP.find("fn report(").unwrap()..]
+}
 
 fn parse(source: &str) -> Result<Events<'_>, Error<'_>> {
     let mut events = Events::default();
@@ -43,7 +46,7 @@ fn locate_functions_and_propagation_in_both_examples() {
                 "matches",
             ][..],
         ),
-        (LINE, &["report", "matches"]),
+        (matcher(), &["report", "matches"]),
     ] {
         let events = parse(source).unwrap();
         assert!(events.errors.is_empty(), "{:?}", events.errors);
@@ -62,7 +65,7 @@ fn locate_functions_and_propagation_in_both_examples() {
 
 #[test]
 fn keep_the_next_function_after_two_broken_statements() {
-    let source = LINE.replace("Output.line(line)?", "let n =\n    Output.line(line?");
+    let source = matcher().replace("Output.line(line)?", "let n =\n    Output.line(line?");
     let events = parse(&source).unwrap();
     assert_eq!(names(&source, &events), ["report", "matches"]);
     assert_eq!(events.errors.len(), 2);
@@ -85,7 +88,7 @@ fn line_breaks_separate_statements_in_the_probe() {
         "Output.line(line)\n    ?\n    Ok(true)",
         "Output.line(line)? Ok(true)",
     ] {
-        let source = LINE.replace("Output.line(line)?\n    Ok(true)", edit);
+        let source = matcher().replace("Output.line(line)?\n    Ok(true)", edit);
         let events = parse(&source).unwrap();
         assert_eq!(events.errors.len(), 1);
     }
@@ -93,7 +96,7 @@ fn line_breaks_separate_statements_in_the_probe() {
 
 #[test]
 fn an_unknown_character_stops_the_builtin_lexer() {
-    let source = LINE.replace("Output.line(line)?", "Output.line(line)@");
+    let source = matcher().replace("Output.line(line)?", "Output.line(line)@");
     assert!(
         matches!(parse(&source), Err(ParseError::InvalidToken { location }) if source[location..].starts_with('@'))
     );
