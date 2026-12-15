@@ -1,4 +1,4 @@
-use super::{binary, Arm, Pattern, Bound, Declaration, Expr, Function, Header, Initializer, Issue, Kind, ReadBound, StateArg, Statement, Stmt, Token, TypeName};
+use super::{binary, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Header, Initializer, Issue, Kind, ReadBound, StateArg, Statement, Stmt, Token, TypeName};
 use crate::data::{Binary, Ty};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
@@ -28,7 +28,7 @@ CaptureType: TypeName = {
 };
 Borrow: StateArg =
     <l:@L> "&" "mut" <name:Name> <r:@R> => StateArg { name, span: l..r };
-Param: (String, TypeName) = <Name> ":" <ParameterType>;
+Param: Parameter = <m:"mut"?> <name:Name> ":" <ty:ParameterType> => Parameter { mutable:m.is_some(), name, ty };
 ParameterType: TypeName = {
     <l:@L> "&" "mut" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
         TypeName { bound: None, name: format!("&mut {name}"), args: vec![brand], span: l..r },

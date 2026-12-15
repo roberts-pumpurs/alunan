@@ -5,6 +5,7 @@ use crate::{
 
 pub fn resolve(
     params: &[(String, Ty)],
+    owners: &std::collections::BTreeMap<usize, bool>,
     result: Ty,
     names: &[String],
     span: &Span,
@@ -20,10 +21,11 @@ pub fn resolve(
         .iter()
         .enumerate()
         .filter_map(|(i, (_, ty))| {
-            matches!(
-                ty,
-                Ty::Bytes | Ty::ByteArray | Ty::Buffer(_) | Ty::Arguments
-            )
+            (!owners.contains_key(&i)
+                && matches!(
+                    ty,
+                    Ty::Bytes | Ty::ByteArray | Ty::Buffer(_) | Ty::Arguments
+                ))
             .then_some(i)
         })
         .collect::<Vec<_>>();

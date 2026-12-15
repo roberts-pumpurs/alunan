@@ -87,7 +87,7 @@ pub fn compile_saved(
     for (sig, body) in signatures.iter().zip(&mut bodies) {
         crate::refinements::check(sig, body, &signatures)?;
         crate::moves::check(body)?;
-        crate::cleanup::check(body)?;
+        crate::cleanup::check(body, sig, &signatures)?;
         crate::adr_0060_loan_analysis::check(body, sig, &signatures, &defs)?;
         crate::constraints::check(body, trace.then_some(sig.name.as_str()), cache)?;
         for block in body.blocks.values_mut() {

@@ -43,6 +43,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
         Op::CheckEscape(..)
         | Op::CheckLive(_)
+        | Op::MoveBuffer(_)
         | Op::EmptyBuffer
         | Op::Free { .. }
         | Op::Clear(_)

@@ -47,7 +47,19 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
     }
     let mut predicates = Vec::new();
     let mut params = Vec::new();
-    for (param, t) in raw_params {
+    let mut owners = std::collections::BTreeMap::new();
+    for crate::syntax::Parameter {
+        mutable,
+        name: param,
+        ty: t,
+    } in raw_params
+    {
+        if mutable && t.name != "Buffer" {
+            return Err(Error::new(
+                t.span,
+                "mut parameters currently require an owned Buffer",
+            ));
+        }
         binding(defs, &param, &span)?;
         if params.iter().any(|(n, _)| *n == param) {
             return Err(Error::new(span, "duplicate parameter"));
@@ -60,6 +72,10 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
             "&mut [u8]" => Ty::ByteArray,
             "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
             "&mut Buffer" => Ty::Buffer(identity::brand(&t, &brands)?),
+            "Buffer" => {
+                owners.insert(params.len(), mutable);
+                Ty::Buffer(identity::brand(&t, &brands)?)
+            }
             _ => defs.aliases.ty(&t)?,
         };
         params.push((param, parameter));
@@ -110,12 +126,13 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
     }
     let read_bound = crate::refinements::read_bound(&mut result, &params, &defs.aliases)?;
     let result = defs.aliases.ty(&result)?;
-    let from = crate::adr_0024_permission_aliases::resolve(&params, result, &from, &span)?;
+    let from = crate::adr_0024_permission_aliases::resolve(&params, &owners, result, &from, &span)?;
     Ok(Signature {
         brands,
         captures: captures.to_vec(),
         name,
         params,
+        owners,
         result,
         from,
         predicates,
@@ -201,6 +218,7 @@ impl Resolved {
             }
             let op = &ops[slot];
             if sig.result != op.result
+                || sig.owners != op.owners
                 || sig.from != op.from
                 || sig.predicates != op.predicates
                 || sig.read_bound != op.read_bound

@@ -333,6 +333,9 @@ impl Program {
                         Value::Scalar(get(*id).result().expect("checked success arm"))
                     }
                     Op::EmptyBuffer => Value::Buffer(Buffer::default()),
+                    Op::MoveBuffer(id) => {
+                        Value::Buffer(std::mem::take(stack[scope.slot(*id)].buffer()))
+                    }
                     Op::BufferView(id) => Value::Slice {
                         array: scope.slot(*id),
                         start: 0,

@@ -10,12 +10,43 @@ pub(super) enum Resource {
 }
 
 impl Builder<'_> {
-    pub(super) fn empty(
+    pub(super) fn moving_buffer(&self, expr: &Expr) -> Result<LocalId> {
+        let Kind::Move(name) = &expr.kind else {
+            return Err(Error::new(
+                expr.span.clone(),
+                "use move to transfer an owned Buffer",
+            ));
+        };
+        let (id, _) = self.access(name, &expr.span, Access::Exclusive)?;
+        if !matches!(self.ty(id), Ty::Buffer(_)) {
+            return Err(Error::new(expr.span.clone(), "expected a buffer owner"));
+        }
+        if let Some(release) = self.releases.iter().find(|r| r.buffer == id) {
+            return Err(
+                Error::new(expr.span.clone(), "buffer already reserved by defer")
+                    .related(release.span.clone(), "scheduled release"),
+            );
+        }
+        Ok(id)
+    }
+
+    pub(super) fn initialize_buffer(
         &mut self,
         ty: &crate::syntax::TypeName,
         init: &Expr,
         span: &Span,
     ) -> Result<LocalId> {
+        if let Kind::Move(_) = init.kind {
+            let id = self.moving_buffer(init)?;
+            let brand = identity::brand(ty, &self.function.brands)?;
+            if self.ty(id) != Ty::Buffer(brand) {
+                return Err(Error::new(
+                    init.span.clone(),
+                    "allocator identity mismatch on move",
+                ));
+            }
+            return Ok(self.emit(Ty::Buffer(brand), Op::MoveBuffer(id), &init.span));
+        }
         if ty.name != "Buffer"
             || !matches!(&init.kind, Kind::Method(receiver, member, args)
             if matches!(&receiver.kind, Kind::Name(n) if n == "Buffer") && member == "empty" && args.is_empty())
@@ -48,8 +79,9 @@ impl Builder<'_> {
                         .function
                         .params
                         .iter()
-                        .chain(&self.function.captures)
-                        .any(|(n, _)| n == name)
+                        .enumerate()
+                        .any(|(i, (n, _))| n == name && !self.function.owners.contains_key(&i))
+                    && !self.function.captures.iter().any(|(n, _)| n == name)
                 {
                     return Err(Error::new(
                         arg.span.clone(),

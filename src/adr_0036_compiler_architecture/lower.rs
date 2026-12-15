@@ -76,13 +76,16 @@ pub fn lower(
         let local = b.local(*ty);
         b.names.insert(name.clone(), (local, true));
     }
-    for (name, ty) in &function.params {
+    for (i, (name, ty)) in function.params.iter().enumerate() {
         let local = b.local(*ty);
         b.names.insert(
             name.clone(),
             (
                 local,
-                matches!(ty, Ty::ByteArray | Ty::Buffer(_) | Ty::Allocator(_)),
+                function.owners.get(&i).copied().unwrap_or(matches!(
+                    ty,
+                    Ty::ByteArray | Ty::Buffer(_) | Ty::Allocator(_)
+                )),
             ),
         );
     }
@@ -252,7 +255,7 @@ impl Builder<'_> {
                         self.emit(Ty::Unit, Op::CheckPredicate(value, predicate), &init.span);
                         self.emit(Ty::Bytes, Op::Copy(value), &s.span)
                     } else if ty.name == "Buffer" {
-                        self.empty(ty, init, &s.span)?
+                        self.initialize_buffer(ty, init, &s.span)?
                     } else {
                         let expected = self.defs.aliases.ty(ty)?;
                         if *mutable && !matches!(expected, Ty::Usize | Ty::Bool) {
@@ -273,6 +276,14 @@ impl Builder<'_> {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
                     let dest = match init {
+                        Initializer::Value(value)
+                            if let Kind::Move(source) = &value.kind
+                                && let (id, _) = self.lookup(source, &value.span)?
+                                && matches!(self.ty(id), Ty::Buffer(_)) =>
+                        {
+                            let owner = self.moving_buffer(value)?;
+                            self.emit(self.ty(owner), Op::MoveBuffer(owner), &value.span)
+                        }
                         Initializer::Value(value) => {
                             let src = self.expr(value)?;
                             if *mutable && !matches!(self.ty(src), Ty::Usize | Ty::Bool) {
@@ -807,8 +818,18 @@ impl Builder<'_> {
         }
         let start = self.loans.len();
         let mut values = Vec::new();
-        for (arg, (_, ty)) in args.iter().zip(&callee.params) {
-            values.push(self.argument(arg, *ty)?);
+        for (index, (arg, (_, ty))) in args.iter().zip(&callee.params).enumerate() {
+            if callee.owners.contains_key(&index) {
+                let owner = self.moving_buffer(arg)?;
+                self.loans.push(Loan {
+                    local: owner,
+                    access: Access::Exclusive,
+                    span: arg.span.clone(),
+                });
+                values.push(owner);
+            } else {
+                values.push(self.argument(arg, *ty)?);
+            }
         }
         for &(param, predicate) in &callee.predicates {
             self.emit(

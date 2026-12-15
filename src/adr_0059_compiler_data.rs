@@ -72,6 +72,8 @@ pub struct Signature {
     pub span: Span,
     pub captures: Vec<(String, Ty)>,
     pub params: Vec<(String, Ty)>,
+    // Positions of consuming parameters and whether each binding is mutable.
+    pub owners: std::collections::BTreeMap<usize, bool>,
     pub result: Ty,
     pub from: Vec<usize>,
     pub predicates: Vec<(usize, usize)>,
@@ -120,6 +122,7 @@ pub enum Op {
     GetByte(LocalId, LocalId),
     Array(crate::moves::ArrayInit, usize),
     EmptyBuffer,
+    MoveBuffer(LocalId),
     CheckLive(LocalId),
     CheckEscape(LocalId, LocalId),
     BufferView(LocalId),

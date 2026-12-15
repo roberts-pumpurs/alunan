@@ -132,7 +132,8 @@ fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) ->
             | Op::Index(id, _)
             | Op::Write(id)
             | Op::CheckPredicate(id, _) => (*id == view, false),
-            Op::Clear(id)
+            Op::MoveBuffer(id)
+            | Op::Clear(id)
             | Op::Free { buffer: id, .. }
             | Op::Store(id, ..)
             | Op::Read(id)

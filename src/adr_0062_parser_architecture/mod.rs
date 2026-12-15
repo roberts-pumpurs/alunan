@@ -40,10 +40,16 @@ pub struct Function {
     pub body: Vec<Stmt>,
 }
 
+pub struct Parameter {
+    pub mutable: bool,
+    pub name: String,
+    pub ty: TypeName,
+}
+
 pub struct Header {
     pub brands: Vec<String>,
     pub name: String,
-    pub params: Vec<(String, TypeName)>,
+    pub params: Vec<Parameter>,
     pub result: TypeName,
     pub from: Vec<String>,
     pub needs: Vec<TypeName>,

@@ -4,17 +4,30 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 
-// A local owner is live between Buffer.empty and its unique release.
+// An owner arrives as a parameter, a fresh allocation or a move.
 // Require the same owners on every incoming edge, including loop back edges.
-pub fn check(body: &Body) -> Result<()> {
-    let owners: HashMap<_, _> = body
+pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<()> {
+    let mut owners: HashMap<_, _> = body
         .blocks
         .values()
         .flat_map(|b| &b.instructions)
-        .filter(|inst| matches!(inst.op, Op::EmptyBuffer))
+        .filter(|inst| matches!(inst.op, Op::EmptyBuffer | Op::MoveBuffer(_)))
         .map(|inst| (inst.dest, inst.span.clone()))
         .collect();
-    let mut incoming = HashMap::from([(body.entry, HashSet::new())]);
+    let mut parameters = HashSet::new();
+    for (i, (id, _)) in body
+        .locals
+        .iter()
+        .skip(sig.captures.len())
+        .take(sig.params.len())
+        .enumerate()
+    {
+        if sig.owners.contains_key(&i) {
+            parameters.insert(id);
+            owners.insert(id, sig.span.clone());
+        }
+    }
+    let mut incoming = HashMap::from([(body.entry, parameters)]);
     let mut pending = vec![body.entry];
     while let Some(id) = pending.pop() {
         let block = &body.blocks[id];
@@ -24,8 +37,11 @@ pub fn check(body: &Body) -> Result<()> {
                 if let Some(origin) = owners.get(&buffer)
                     && !live.contains(&buffer)
                 {
-                    return Err(Error::new(inst.span.clone(), "use of a released buffer")
-                        .related(origin.clone(), "buffer created here"));
+                    return Err(Error::new(
+                        inst.span.clone(),
+                        "use of a released buffer or moved buffer",
+                    )
+                    .related(origin.clone(), "ownership acquired here"));
                 }
                 Ok(())
             };
@@ -37,10 +53,30 @@ pub fn check(body: &Body) -> Result<()> {
                 | Op::Append { buffer, .. }
                 | Op::BufferView(buffer)
                 | Op::Clear(buffer) => check_use(*buffer)?,
-                Op::Call(_, args, _) => {
+                Op::Call(target, args, _) => {
                     for &arg in args {
                         check_use(arg)?;
                     }
+                    if let Target::Function(call) = target {
+                        for i in signatures[call.function].owners.keys() {
+                            if !live.remove(&args[*i]) {
+                                return Err(Error::new(
+                                    inst.span.clone(),
+                                    "cannot transfer a borrowed buffer",
+                                ));
+                            }
+                        }
+                    }
+                }
+                Op::MoveBuffer(src) => {
+                    check_use(*src)?;
+                    if !live.remove(src) {
+                        return Err(Error::new(
+                            inst.span.clone(),
+                            "cannot transfer a borrowed buffer",
+                        ));
+                    }
+                    live.insert(inst.dest);
                 }
                 Op::Free { buffer, .. } => {
                     if !owners.contains_key(buffer) {
@@ -186,5 +222,67 @@ mod tests {
             + "fn useBoth(part: Bytes, value: Unit) -> Unit {}";
         let err = compile(&source).err().unwrap();
         assert!(err.message.contains("already borrowed"));
+    }
+}
+
+#[cfg(test)]
+mod consuming_calls {
+    use crate::compiler::compile;
+
+    #[test]
+    fn caller_and_callee_must_each_account_for_the_owner() {
+        let src = include_str!("../tests/programs/move-buffer.alu");
+        compile(&src.replace("let message =", "let message: Buffer<A> =")).unwrap();
+        for (bad, reason) in [
+            (
+                include_str!("../tests/programs/move-borrowed.alu").to_owned(),
+                "transfer a borrowed buffer",
+            ),
+            (src.replace("send(move message", "send(message"), "use move"),
+            (
+                src.replace(
+                    "send(move message",
+                    "discard source.len(); send(move message",
+                ),
+                "moved buffer",
+            ),
+            (
+                src.replace(
+                    "send(move message, alloc)?;",
+                    "send(move message, alloc)?; discard message.len();",
+                ),
+                "moved buffer",
+            ),
+            (
+                src.replace("defer Buffer.free(move message, alloc);", ""),
+                "without Buffer.free",
+            ),
+            (
+                src.replace(
+                    "let message =",
+                    "defer Buffer.free(move source, alloc); let message =",
+                ),
+                "reserved by defer",
+            ),
+            (
+                src.replace("let message =", "let old = source.bytes(); let message =")
+                    .replace("send(move message", "discard old.len(); send(move message"),
+                "invalidate borrowed bytes",
+            ),
+            (
+                src.replace(
+                    "send(move message",
+                    "let old = message.bytes(); send(move message",
+                )
+                .replace(
+                    "send(move message, alloc)?;",
+                    "send(move message, alloc)?; discard old.len();",
+                ),
+                "invalidate borrowed bytes",
+            ),
+        ] {
+            let err = compile(&bad).err().unwrap();
+            assert!(err.message.contains(reason), "{err:?} expected {reason}");
+        }
     }
 }

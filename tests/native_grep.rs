@@ -383,3 +383,33 @@ fn nested_attempts_release_the_inner_owner_before_resuming() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn consuming_calls_release_the_transferred_native_owner_once() {
+    let source = "tests/programs/move-buffer.alu";
+    let exe = executable("transfer");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let harness = format!(
+        "#define main run_program\n{}\n{}",
+        String::from_utf8(dump.stdout).unwrap(),
+        include_str!("native_host.c")
+    );
+    sanitize(harness.as_bytes(), &exe);
+    for (args, status) in [("8 0 0 0 1 1", 0), ("8 1 0 0 1 0", 1), ("8 0 0 1 1 1", 2)] {
+        let native = Command::new(&exe)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert_eq!(
+            native.stdout,
+            if status == 0 { &b"sent\n"[..] } else { b"" }
+        );
+        assert!(native.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
+}

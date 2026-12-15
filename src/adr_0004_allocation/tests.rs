@@ -440,3 +440,31 @@ fn nested_attempts_release_only_the_scopes_they_exit() {
         assert_eq!(alloc.requests.len(), if status == 2 { 1 } else { 2 });
     }
 }
+
+#[test]
+fn consuming_calls_release_once_on_success_or_write_failure() {
+    let source = include_str!("../../tests/programs/move-buffer.alu");
+    let program = compile(source).unwrap();
+    for (fail_at, broken, status) in [(None, false, 0), (None, true, 2), (Some(1), false, 1)] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        let mut sink = &mut [][..];
+        let writer: &mut dyn crate::effects::HostOutput = if broken { &mut sink } else { &mut out };
+        assert_eq!(
+            program.command(
+                &[b"test"],
+                &mut io::empty(),
+                writer,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(status)
+        );
+        assert_eq!(alloc.requests, [4]);
+        assert_eq!(alloc.released.len(), usize::from(fail_at.is_none()));
+        assert_eq!(out, if status == 0 { &b"sent\n"[..] } else { b"" });
+    }
+}

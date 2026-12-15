@@ -1,0 +1,7 @@
+fn take<A>(data: Buffer<A>, a: &mut Allocator<A>) -> Unit needs Free<A> {
+    Buffer.free(move data, a);
+}
+
+fn bad<A>(data: &mut Buffer<A>, a: &mut Allocator<A>) -> Unit needs Free<A> {
+    take(move data, a);
+}

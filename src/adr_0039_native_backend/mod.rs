@@ -80,7 +80,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 .collect::<String>();
             format!("(Bytes){{(const uint8_t *)\"{data}\", {}}}", bytes.len())
         }
-        Op::Copy(x) | Op::Take(x) => local(*x),
+        Op::Copy(x) | Op::Take(x) | Op::MoveBuffer(x) => local(*x),
         Op::Payload(x) => format!("{}.value", local(*x)),
         Op::IsCase(x, case) => {
             let x = local(*x);
