@@ -171,3 +171,17 @@ fn overlapping_guards_show_the_numeric_witness_and_last_use() {
         assert!(message.contains(text), "{message}");
     }
 }
+
+#[test]
+fn suspension_effects_follow_the_installed_handler_to_its_contract() {
+    let diagnostic = rejection("suspension", include_str!("programs/hidden-suspension.alu"));
+    for note in [
+        "main does not declare Suspend",
+        "Writer.record requires Suspend",
+        "helper requires Suspend here",
+        "write requires Suspend here",
+        "this signature allows suspension",
+    ] {
+        assert!(diagnostic.contains(note), "{diagnostic}");
+    }
+}

@@ -1,0 +1,22 @@
+effect Log {
+    fn record() -> Unit;
+}
+
+fn write() -> Unit needs Stdout, Suspend {
+    discard Stdout.line(b"ready");
+}
+
+fn helper() -> Unit needs Stdout, Suspend {
+    write();
+}
+
+handler Writer implements Log {
+    fn record() -> Unit needs Stdout, Suspend {
+        helper();
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    handle Log.record() with Writer;
+    0
+}

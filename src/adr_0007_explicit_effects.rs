@@ -14,6 +14,11 @@ pub fn require(
 ) -> Result<Vec<Provider>> {
     let mut providers = Vec::new();
     for &effect in effects {
+        // ADR 0005 checks the complete call graph so a missing permission
+        // can point through helpers to the suspending declaration.
+        if effect == Effect::Suspend {
+            continue;
+        }
         if let Some(&(_, slot)) = active.iter().rev().find(|(e, _)| *e == effect) {
             providers.push(Provider::Local(slot));
         } else if !crate::resources::allowed(&caller.needs, effect) {

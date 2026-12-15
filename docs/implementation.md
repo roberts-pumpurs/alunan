@@ -189,7 +189,13 @@ done
   Check all 36 comparison pairs, equality, early exits and a zero budget
   with `cargo test --locked adr_0054_borrow_conditions`. Run
   `cargo test --locked guarded_view` for both engines and emitted branches.
-- [ ] Track possible suspension through helpers, handlers and callbacks.
+- [x] Require `Suspend` at calls and handler installations. Trace
+  [a missing declaration](../tests/programs/hidden-suspension.alu) through
+  the handler and helper to the signature. Run
+  `cargo test --locked suspension_effects` and `cargo test --locked native_local_handlers`.
+  The prototype uses the ADR's provisional spelling. It can declare
+  possible suspension. It has no scheduler or saved continuations.
+- [ ] Pass a named callback and its declared effects through helpers.
 
 ### Verification rules
 
@@ -240,7 +246,7 @@ nothing. Update the row when a test lands.
 
 | ADR | Status and gap | Requires | Rust module | Acceptance criteria | Verification |
 | --- | --- | --- | --- | --- | --- |
-| [0005](adr/0005-suspension.md) | Planned. Suspension has no signature rule. | 0001, 0007 | `adr_0005_suspension` | Reject a suspending helper, callback or handler under a non-suspending signature. Accept a blocking reader. | Future `cargo test --locked suspension_effects` |
+| [0005](adr/0005-suspension.md) | Partial. Signatures constrain direct calls and handlers. Callback checks remain open. | 0001, 0007 | [`adr_0005_suspension`](../src/adr_0005_suspension.rs) | Reject a suspending helper, callback or handler under a non-suspending signature. Accept a blocking reader. | `cargo test --locked suspension_effects` |
 | [0006](adr/0006-traits-and-effects.md) | Planned. Type parameters only identify allocators. | 0001, 0036 | `adr_0006_traits_and_effects` | Dispatch a matcher by type and an emitter by handler. Distinguish missing trait implementations from wrong effect arguments. | Future `cargo test --locked matcher_and_emit` |
 | [0010](adr/0010-discard.md) | Partial. Rejects discarding buffers and results that may own buffers. Other aggregates remain open. | 0009, 0014 | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Reject unused non-unit results and discarded owners. Evaluate `discard` once and propagate only when `?` is present. | `cargo test --locked propagation_skips` and `cargo test --locked owned_results` |
 | [0011](adr/0011-memory-safety.md) | Partial. Bounds and local frees checked. Escaping loans and races remain. | 0012, 0014, 0041 | `adr_0011_memory_safety`, `adr_0060_loan_analysis` | Reject dangling views, invalidating resets, uninitialized reads, races and duplicate releases. Run valid native cases under sanitizers without a collector. | `cargo test --locked reject_unsafe_edits` and future `cargo test --locked memory_safety` |

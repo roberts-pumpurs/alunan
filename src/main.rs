@@ -9,8 +9,7 @@ mod adr_0002_definition_identity {}
 #[doc = include_str!("../docs/adr/0003-compile-time-evaluation.md")]
 mod adr_0003_compile_time_evaluation {}
 mod adr_0004_allocation;
-#[doc = include_str!("../docs/adr/0005-suspension.md")]
-mod adr_0005_suspension {}
+mod adr_0005_suspension;
 #[doc = include_str!("../docs/adr/0006-traits-and-effects.md")]
 mod adr_0006_traits_and_effects {}
 mod adr_0007_explicit_effects;

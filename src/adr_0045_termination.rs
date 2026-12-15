@@ -77,24 +77,7 @@ pub fn check_calls(bodies: &[Body]) -> Result<()> {
             return Ok(());
         }
         active[i] = true;
-        let body = &bodies[i];
-        let calls = body
-            .blocks
-            .values()
-            .flat_map(|b| &b.instructions)
-            .filter_map(|inst| {
-                if let Op::Call(Target::Function(call), ..) = &inst.op {
-                    Some((call.function, &inst.span))
-                } else {
-                    None
-                }
-            });
-        // An installed handler can call back into the installer through a helper.
-        let methods = body
-            .installations
-            .iter()
-            .flat_map(|h| h.methods.iter().map(|method| (method.function, &h.span)));
-        for (callee, site) in calls.chain(methods) {
+        for (callee, site) in bodies[i].callees() {
             if active[callee] {
                 return Err(Error::new(site.clone(), "recursive calls are unsupported"));
             }

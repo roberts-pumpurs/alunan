@@ -8,6 +8,7 @@ pub enum Effect {
     Stdout,
     Stdin,
     Stall,
+    Suspend,
     User(usize),
 }
 
@@ -36,6 +37,7 @@ impl Definitions {
         match name {
             "Stdin" => Some(Effect::Stdin),
             "Stall" => Some(Effect::Stall),
+            "Suspend" => Some(Effect::Suspend),
             "Stdout" => Some(Effect::Stdout),
             "Alloc" => Some(Effect::Alloc(None)),
             "Free" => Some(Effect::Free(None)),
@@ -53,6 +55,7 @@ impl Definitions {
             Effect::Free(_) => "Free",
             Effect::Stdin => "Stdin",
             Effect::Stall => "Stall",
+            Effect::Suspend => "Suspend",
             Effect::Stdout => "Stdout",
             Effect::User(index) => &self.services[index].name,
         }

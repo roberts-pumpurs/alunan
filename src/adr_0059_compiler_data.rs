@@ -216,6 +216,26 @@ pub struct Body {
 }
 
 impl Body {
+    pub fn callees(&self) -> impl Iterator<Item = (usize, &Span)> {
+        let calls = self
+            .blocks
+            .values()
+            .flat_map(|b| &b.instructions)
+            .filter_map(|inst| {
+                if let Op::Call(Target::Function(call), ..) = &inst.op {
+                    Some((call.function, &inst.span))
+                } else {
+                    None
+                }
+            });
+        // An installed handler can call back into the installer through a helper.
+        let methods = self
+            .installations
+            .iter()
+            .flat_map(|h| h.methods.iter().map(|method| (method.function, &h.span)));
+        calls.chain(methods)
+    }
+
     pub fn storage(&self, id: LocalId) -> LocalId {
         self.borrowed_buffers.get(id).copied().unwrap_or(id)
     }

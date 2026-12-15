@@ -79,6 +79,7 @@ pub fn compile_saved(
         }
     }
     crate::termination::check_calls(&bodies)?;
+    crate::adr_0005_suspension::check(&signatures, &bodies)?;
     for (body, loops) in bodies.iter().zip(stream_loops) {
         for (head, span) in loops {
             crate::termination::stream_loop(body, head, &bodies, &span)?;
