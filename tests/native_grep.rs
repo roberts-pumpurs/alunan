@@ -1490,3 +1490,22 @@ fn owned_strings_match_the_interpreter_and_clean_up_on_native_failures() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn matcher_and_emit_use_separate_typed_providers_and_forward_text_loans() {
+    for (name, expected) in [("emit", "found\n"), ("echo-text", "aa\n")] {
+        let src = format!("tests/programs/{name}.alu");
+        let exe = executable(name);
+        let dump = Command::new(ALUNAN)
+            .args(["dump-c", &src])
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        sanitize(&dump.stdout, &exe);
+        let reference = run(Command::new(ALUNAN).args(["run", &src]), b"");
+        assert!(reference.status.success(), "{reference:?}");
+        assert_eq!(reference.stdout, expected.as_bytes());
+        assert_eq!(run(&mut Command::new(&exe), b""), reference);
+        fs::remove_file(exe).unwrap();
+    }
+}

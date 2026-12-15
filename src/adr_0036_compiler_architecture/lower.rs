@@ -973,10 +973,14 @@ impl Builder<'_> {
                     ));
                 }
             }
+            Kind::Applied(_) => {
+                return Err(Error::new(
+                    span.clone(),
+                    "expected an operation on this effect",
+                ));
+            }
             Kind::Method(receiver, name, args) => {
-                if let Kind::Name(service) = &receiver.kind
-                    && let Some(effect) = self.defs.effect(service)
-                {
+                if let Some(effect) = self.request_effect(receiver)? {
                     self.request(effect, name, args, span)?
                 } else if matches!(name.as_str(), "appendGrowing" | "appendWithinCapacity") {
                     self.append(Some(receiver), name, args, span)?
@@ -1287,7 +1291,7 @@ impl Builder<'_> {
                 if name == "bytes"
                     && args.is_empty()
                     && let Kind::Name(n) = &receiver.kind
-                    && self.defs.effect(n).is_none() =>
+                    && self.request_effect(receiver)?.is_none() =>
             {
                 self.view(n, span)
             }
@@ -1342,6 +1346,21 @@ impl Builder<'_> {
                 Ok(self.emit(Ty::Bytes, Op::Slice(array, start, end), span))
             }
             _ => self.expect(arg, ty),
+        }
+    }
+
+    fn request_effect(&self, receiver: &Expr) -> Result<Option<Effect>> {
+        match &receiver.kind {
+            Kind::Applied(t) => {
+                crate::adr_0006_traits_and_effects::Families::applied(self.defs, t).map(Some)
+            }
+            Kind::Name(n) if self.defs.families.contains(n) => self
+                .defs
+                .families
+                .visible(n, &receiver.span, &self.active, &self.function.needs)
+                .map(Some),
+            Kind::Name(n) => Ok(self.defs.effect(n)),
+            _ => Ok(None),
         }
     }
 

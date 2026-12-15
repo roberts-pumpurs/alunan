@@ -27,21 +27,18 @@ impl Builder<'_> {
     pub(super) fn raising_operation<'e>(
         &self,
         expr: &'e Expr,
-    ) -> Option<(usize, usize, &'e [Expr])> {
+    ) -> Result<Option<(usize, usize, &'e [Expr])>> {
         let Kind::Method(receiver, member, args) = &expr.kind else {
-            return None;
+            return Ok(None);
         };
-        let Kind::Name(service) = &receiver.kind else {
-            return None;
+        let Some(Effect::User(id)) = self.request_effect(receiver)? else {
+            return Ok(None);
         };
-        let Effect::User(id) = self.defs.effect(service)? else {
-            return None;
-        };
-        let slot = self.defs.services[id]
+        Ok(self.defs.services[id]
             .operations
             .iter()
-            .position(|op| op.name == *member && op.can_raise())?;
-        Some((id, slot, args))
+            .position(|op| op.name == *member && op.can_raise())
+            .map(|slot| (id, slot, args.as_slice())))
     }
 
     // Follow the providers fixed at installation. A parameter supplied by
@@ -146,7 +143,7 @@ impl Builder<'_> {
         let (callee, ty, op) = if let Some((function, args)) = self.raising_call(inner) {
             let (ty, op) = self.function_call(function, args, &inner.span, Route::Catch)?;
             (&self.signatures[function], ty, op)
-        } else if let Some((id, slot, args)) = self.raising_operation(inner) {
+        } else if let Some((id, slot, args)) = self.raising_operation(inner)? {
             let (ty, op) = self.service_request(id, slot, args, &inner.span, Route::Catch)?;
             (&self.defs.services[id].operations[slot], ty, op)
         } else {

@@ -3,6 +3,7 @@ use crate::diagnostic::Error;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Token<'a> {
     Fixed(&'a str),
+    TypeOpen,
     Name(&'a str),
     Number(usize),
     Byte(u8),
@@ -96,6 +97,23 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
         };
         tokens.push((start, token, start + size));
         rest = &rest[size..];
+    }
+    // A closing angle followed by a member selects a type receiver.
+    // Mark its opening angle so ordinary comparisons stay unambiguous.
+    let mut angles = Vec::new();
+    for i in 0..tokens.len() {
+        match tokens[i].1 {
+            Token::Fixed("<") => angles.push(i),
+            Token::Fixed(">") => {
+                if let Some(open) = angles.pop()
+                    && matches!(tokens.get(i + 1), Some((_, Token::Fixed("."), _)))
+                {
+                    tokens[open].1 = Token::TypeOpen;
+                }
+            }
+            Token::Fixed(";" | "{" | "}") => angles.clear(),
+            _ => {}
+        }
     }
     tokens
 }

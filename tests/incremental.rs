@@ -478,3 +478,38 @@ fn text_search_rechecks_return_dependencies_after_a_lifetime_edit() {
         "{err}"
     );
 }
+
+#[test]
+fn matcher_and_emit_rebind_handlers_after_an_effect_argument_edit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/emit.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    for edit in [
+        source.replace("Emit<usize>.emit(2)", "Emit<Bytes>.emit(2)"),
+        source.replace("Emit<Count>", "Emit<usize>"),
+        source.replace("b\"found\"", "b\"changed\""),
+    ] {
+        fs::write(&file, &edit).unwrap();
+        let run = |root: &Path| invoke(root, &file, "run", &[]);
+        let cached = run(home);
+        assert_eq!(cached, run(&home.join("fresh")));
+        if edit.contains("Emit<Bytes>.emit(2)") {
+            assert!(
+                String::from_utf8_lossy(&cached.stderr).contains("expected Bytes, found usize")
+            );
+        } else {
+            assert!(cached.status.success(), "{cached:?}");
+            assert_eq!(
+                cached.stdout,
+                if edit.contains("changed") {
+                    &b"changed\n"[..]
+                } else {
+                    b"found\n"
+                }
+            );
+        }
+    }
+}

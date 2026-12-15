@@ -55,3 +55,27 @@ implementation on a type or a handler in the surrounding code.
 | Supply an `Emit<LineNumber>` handler that compares each number with a fixed expected sequence | Accept the test without terminal I/O. |
 
 This decision leaves the syntax and dispatch strategy open.
+
+## Parameterized effects in the compiler
+
+Search for `needs Emit` and `implements Emit` in the
+[two-handler program](../../tests/programs/emit.alu). The checker
+resolves `Count` to `usize`, so both spellings select the same
+interface. The `Bytes` handler receives the line. The counter checks
+the order of two numbers, including a request made through a callback.
+
+Use `Emit.emit(value)` when the declared effects and installed handlers
+supply one distinct `Emit` type. With more than one, write
+`Emit<usize>.emit(value)`. Nesting handlers for the same type still
+selects the innermost handler. This rule lets a reader identify the
+handler without inferring the type of the argument expression.
+
+The compiler currently substitutes one type parameter in direct
+operation inputs and results. Each distinct application gets a typed
+handler interface. The generated code passes no type tag. An operation
+returning borrowed data keeps its source loans through the handler.
+See [Echo](../../tests/programs/echo-text.alu).
+
+Run `cargo test --locked matcher_and_emit` for both engines and the
+[wrong handler](../../tests/programs/emit-wrong.alu). The tests also
+compare clean and cached results after changing an effect argument.

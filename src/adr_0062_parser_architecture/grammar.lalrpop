@@ -9,9 +9,9 @@ pub Declaration: Declaration = {
     <l:@L> "type" <name:Name> <parameter:("(" <List<AliasParam>> ")")?> "=" <ty:Type> ";" <r:@R> =>
         Declaration::Alias { name, parameter, ty, span: l..r },
     <f:Function> => Declaration::Function(f),
-    <l:@L> "effect" <name:Name> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
-        Declaration::Effect { name, operations, span: l..r },
-    <l:@L> "handler" <name:Name> <brands:("<" <List<Name>> ">")?> <captures:("(" <List<Capture>> ")")?> "implements" <effect:Name> <r:@R> "{" <methods:Function*> "}" =>
+    <l:@L> "effect" <name:Name> <parameter:("<" <Name> ">")?> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
+        Declaration::Effect { name, parameter, operations, span: l..r },
+    <l:@L> "handler" <name:Name> <brands:("<" <List<Name>> ">")?> <captures:("(" <List<Capture>> ")")?> "implements" <effect:NamedType> <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Handler { name, brands: brands.unwrap_or_default(), captures: captures.unwrap_or_default(), effect, methods, span: l..r },
 };
 Function: Function = <header:Header> <body:Block> => Function { header, body };
@@ -181,6 +181,8 @@ MatchInput: Expr = {
     Expr,
 };
 PostfixKind: Kind = {
+    <l:@L> <name:Name> "type-open" <arg:Type> ">" <r:@R> =>
+        Kind::Applied(TypeName { name, args:vec![arg], bound:None,span:l..r }),
     "&" "[" <items:List<Expr>?> "]" => Kind::TextParts(items.unwrap_or_default()),
     "attempt" "->" <result:Type> <body:Block> => Kind::Block {attempt:true,result,body},
     "->" <result:Type> <body:Block> => Kind::Block {attempt:false,result,body},
@@ -219,6 +221,7 @@ extern {
     type Location = usize;
     type Error = &'static str;
     enum Token<'input> {
+        "type-open" => Token::TypeOpen,
         "identifier" => Token::Name(<&'input str>),
         "text" => Token::Text(<String>),
         "bytes" => Token::Bytes(<Vec<u8>>),

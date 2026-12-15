@@ -1,0 +1,16 @@
+effect Emit<T> {
+    fn emit(value: T) -> Unit;
+}
+
+handler Lines implements Emit<Bytes> {
+    fn emit(value: Bytes) -> Unit {}
+}
+
+fn report(number: usize) -> Unit needs Emit<usize> {
+    Emit.emit(number);
+}
+
+fn main(args: &[Bytes]) -> Int {
+    handle report(7) with Lines;
+    0
+}

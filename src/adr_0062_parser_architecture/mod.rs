@@ -28,6 +28,7 @@ pub enum Declaration {
     Function(Function),
     Effect {
         name: String,
+        parameter: Option<String>,
         operations: Vec<Header>,
         span: Span,
     },
@@ -35,7 +36,7 @@ pub enum Declaration {
         name: String,
         brands: Vec<String>,
         captures: Vec<(String, TypeName)>,
-        effect: String,
+        effect: TypeName,
         methods: Vec<Function>,
         span: Span,
     },
@@ -130,6 +131,7 @@ pub enum Pattern {
 }
 
 pub enum Kind {
+    Applied(TypeName),
     TextParts(Vec<Expr>),
     Pair(Box<Expr>, Box<Expr>),
     Block {

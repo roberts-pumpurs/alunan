@@ -7,6 +7,7 @@ pub type Span = Range<usize>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ty {
+    Variable,
     Never,
     Bool,
     Error(Errors),
@@ -132,6 +133,7 @@ impl Ty {
     pub const REPORT: Self = Self::Result(Success::BOOL, Errors::WRITE);
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
         match self {
+            Self::Variable => "type parameter",
             Self::Never => "Never",
             Self::Bool => "Bool",
             Self::Error(error) => return error.name(aliases),

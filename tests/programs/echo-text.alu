@@ -1,0 +1,26 @@
+effect Echo<T> {
+    fn echo(value: T) -> T;
+}
+
+handler Identity implements Echo<&str> {
+    fn echo(value: &str) -> &str { value }
+}
+
+fn echo(value: &str) -> &str needs Echo<&str> {
+    Echo.echo(value)
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let mut data = [b'a'; 2];
+    let status = attempt -> Result<Unit, Utf8Error | WriteError> {
+        let saved = handle echo(utf8(&data[0..2])?) with Identity;
+        Stdout.line(bytes(saved))?;
+        data[0] = b'b';
+        Ok(())
+    };
+    match move status {
+        Ok(_) => 0,
+        Err(_: Utf8Error) => 1,
+        Err(_: WriteError) => 2,
+    }
+}

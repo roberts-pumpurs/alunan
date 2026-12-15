@@ -8,7 +8,8 @@ use crate::{
 fn read_only(ty: Ty) -> bool {
     use crate::ownership::Access;
     match ty {
-        Ty::ByteArray
+        Ty::Variable
+        | Ty::ByteArray
         | Ty::ByteRef(Access::Exclusive)
         | Ty::SlicePair
         | Ty::Allocator(_)

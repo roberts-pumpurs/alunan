@@ -100,7 +100,8 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
             expression(a, sites);
             expression(b, sites);
         }
-        Kind::Name(_)
+        Kind::Applied(_)
+        | Kind::Name(_)
         | Kind::Borrow(_)
         | Kind::Shared(_)
         | Kind::Move(_)

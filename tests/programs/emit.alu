@@ -1,0 +1,38 @@
+type Count = usize;
+
+effect Emit<T> {
+    fn emit(value: T) -> Unit;
+}
+
+handler Numbers(total: &mut usize) implements Emit<usize> {
+    fn emit(value: Count) -> Unit {
+        if total == 0 && value == 2 { total += 2; return (); }
+        if total == 2 && value == 7 { total += 7; }
+    }
+}
+
+handler Lines implements Emit<Bytes> {
+    fn emit(value: Bytes) -> Unit needs Stdout {
+        discard Stdout.line(value);
+    }
+}
+
+fn report(n: Count) -> Unit needs Emit<Count> {
+    Emit.emit(n);
+}
+
+fn forward<E>(callback: fn(usize) needs E) -> Unit needs E {
+    callback(7)?;
+}
+
+fn both(line: Bytes) -> Unit needs Emit<Bytes>, Emit<Count> {
+    Emit<usize>.emit(2);
+    Emit<Bytes>.emit(line);
+    forward(report);
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let mut total = 0;
+    handle (handle both(b"found") with Lines) with Numbers(&mut total);
+    if total == 9 { 0 } else { 1 }
+}

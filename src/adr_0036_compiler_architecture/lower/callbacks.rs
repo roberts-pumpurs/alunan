@@ -32,7 +32,7 @@ impl Builder<'_> {
     // An open callback needs a marker even when the chosen implementation
     // returns normally. In that case the marker emits only an ordinary call.
     pub(super) fn marked_call(&mut self, expr: &Expr) -> Result<Option<(Ty, Op)>> {
-        if let Some((id, slot, args)) = self.raising_operation(expr) {
+        if let Some((id, slot, args)) = self.raising_operation(expr)? {
             return self
                 .service_request(id, slot, args, &expr.span, Route::Forward)
                 .map(Some);

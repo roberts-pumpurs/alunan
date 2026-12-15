@@ -644,3 +644,15 @@ fn owned_strings_diagnose_raw_writes_and_live_text_in_all_commands() {
         assert!(output.contains(label), "{output}");
     }
 }
+
+#[test]
+fn matcher_and_emit_report_the_missing_type_through_every_command() {
+    let output = rejection("emit-wrong", include_str!("programs/emit-wrong.alu"));
+    for label in [
+        "report requires Emit<usize>",
+        "report(7)",
+        "main does not declare Emit<usize>",
+    ] {
+        assert!(output.contains(label), "{output}");
+    }
+}

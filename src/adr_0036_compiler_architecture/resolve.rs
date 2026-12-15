@@ -1,4 +1,5 @@
 mod callbacks;
+use crate::adr_0006_traits_and_effects::Families;
 pub(super) mod instances;
 use crate::{
     data::{Signature, Span, Ty},
@@ -38,6 +39,7 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "WriteError"
             | "ReadError"
     ) || defs.effect(name).is_some()
+        || defs.families.contains(name)
     {
         return Err(Error::new(span.clone(), format!("reserved name `{name}`")));
     }
@@ -45,6 +47,17 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
 }
 
 fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> Result<Signature> {
+    signature_with_parameter(defs, header, captures, None)
+}
+
+fn signature_with_parameter(
+    defs: &Definitions,
+    header: Header,
+    captures: &[(String, Ty)],
+    variable: Option<&str>,
+) -> Result<Signature> {
+    let is_variable =
+        |t: &TypeName| variable == Some(&t.name) && t.args.is_empty() && t.bound.is_none();
     let Header {
         generics,
         name,
@@ -93,6 +106,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
             return Err(Error::new(span, "duplicate parameter"));
         }
         let parameter = match t.name.as_str() {
+            _ if is_variable(&t) => Ty::Variable,
             _ if let Some(constraint) = defs.aliases.parameter_bound(&t, &param, &params)? => {
                 limits.push(constraint);
                 crate::aliases::limits::base(&t)
@@ -143,6 +157,8 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
                 return Err(Error::new(t.span, "Raise requires one error type"));
             };
             crate::adr_0049_typed_raise::effect(&defs.aliases, arg)?
+        } else if defs.families.contains(&t.name) {
+            Families::applied(defs, &t)?
         } else if let Some(effect) = defs.effect(&t.name).filter(|_| t.bound.is_none()) {
             effect
         } else {
@@ -152,6 +168,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
             ));
         };
         let effect = match effect {
+            Effect::User(_) if defs.families.contains(&t.name) => effect,
             Effect::Raise(_) => effect,
             _ if t.args.is_empty() => effect,
             Effect::Alloc(_) => Effect::Alloc(Some(identity::brand(&t, &brands)?)),
@@ -177,13 +194,28 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         needs.push(effect);
     }
     let slices = crate::adr_0056_slice_results::resolve(&defs.aliases, &result, &params)?;
-    let (result, result_bound) = if slices.is_some() {
+    let (result, result_bound) = if is_variable(&result) {
+        (Ty::Variable, None)
+    } else if slices.is_some() {
         (Ty::SlicePair, None)
     } else {
         let bound = defs.aliases.result_bound(&mut result, &params)?;
         (defs.aliases.result_type(&result, &brands)?, bound)
     };
-    let from = crate::adr_0024_permission_aliases::resolve(&params, &owners, result, &from, &span)?;
+    let from = if variable.is_some() {
+        // The actual argument decides which parameters contain loans.
+        for name in &from {
+            if !params.iter().any(|(n, _)| n == name) {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("unknown borrow source {name}"),
+                ));
+            }
+        }
+        vec![]
+    } else {
+        crate::adr_0024_permission_aliases::resolve(&params, &owners, result, &from, &span)?
+    };
     Ok(Signature {
         callbacks: vec![],
         brands,
@@ -222,16 +254,27 @@ impl Resolved {
         name: String,
         brands: Vec<String>,
         raw_captures: Vec<(String, TypeName)>,
-        effect: String,
+        effect: TypeName,
         methods: Vec<Function>,
         span: Span,
     ) -> Result<()> {
-        let Some(Effect::User(id)) = self.defs.effect(&effect) else {
+        let id = if self.defs.families.contains(&effect.name) {
+            let Effect::User(id) = Families::applied(&self.defs, &effect)? else {
+                unreachable!()
+            };
+            id
+        } else if let Some(Effect::User(id)) = self.defs.effect(&effect.name)
+            && effect.args.is_empty()
+            && effect.bound.is_none()
+        {
+            id
+        } else {
             return Err(Error::new(
-                span,
-                format!("expected a user-defined effect, found `{effect}`"),
+                effect.span,
+                format!("expected a user-defined effect, found `{}`", effect.name),
             ));
         };
+        let effect = self.defs.services[id].name.clone();
         let mut captures = Vec::new();
         for (binding_name, t) in raw_captures {
             binding(&self.defs, &binding_name, &t.span)?;
@@ -393,20 +436,30 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             } => handlers.push((name, brands, captures, effect, methods, span)),
             Declaration::Effect {
                 name,
+                parameter,
                 operations,
                 span,
             } => {
-                out.defs.services.push(Service {
-                    callback: false,
-                    name,
-                    operations: Vec::new(),
-                });
-                services.push((span, operations));
+                let id = if parameter.is_some() {
+                    out.defs.families.declare(&name);
+                    None
+                } else {
+                    let id = out.defs.services.len();
+                    out.defs.services.push(Service {
+                        callback: false,
+                        name: name.clone(),
+                        operations: Vec::new(),
+                    });
+                    Some(id)
+                };
+                services.push((span, name, parameter, id, operations));
             }
         }
     }
     crate::aliases::resolve(&mut out.defs.aliases, aliases, &functions)?;
-    for (id, (span, operations)) in services.into_iter().enumerate() {
+    let mut templates = std::collections::BTreeMap::new();
+    for (span, name, parameter, id, operations) in services {
+        let mut sources = vec![];
         if operations.is_empty() {
             return Err(Error::new(span, "an effect needs at least one operation"));
         }
@@ -424,19 +477,33 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                     format!("duplicate operation `{}`", header.name),
                 ));
             }
-            let op = signature(&out.defs, header, &[])?;
+            sources.push(header.from.clone());
+            let op = signature_with_parameter(&out.defs, header, &[], parameter.as_deref())?;
             if op.needs.iter().any(|e| e.raised().is_none()) {
                 return Err(Error::new(
                     op.span,
                     "declare handler requirements on the implementation, only Panic and Raise change operation exits",
                 ));
             }
-            if op.can_raise() {
+            if op.can_raise() && op.result != Ty::Variable {
                 op.outcome()?;
             }
             ops.push(op);
         }
-        out.defs.services[id].operations = ops;
+        if let Some(id) = id {
+            out.defs.services[id].operations = ops;
+        } else {
+            templates.insert(name, ops.into_iter().zip(sources).collect());
+        }
+    }
+    for (_, _, _, effect, methods, _) in &handlers {
+        Families::register(&mut out.defs, effect, &templates)?;
+        for need in methods.iter().flat_map(|f| &f.header.needs) {
+            Families::register(&mut out.defs, need, &templates)?;
+        }
+    }
+    for need in functions.iter().flat_map(|f| &f.header.needs) {
+        Families::register(&mut out.defs, need, &templates)?;
     }
     for f in functions {
         let sig = callbacks::resolve(&mut out.defs, f.header)?;

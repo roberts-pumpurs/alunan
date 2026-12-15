@@ -356,7 +356,10 @@ for the packaged compiler.
   Run `cargo test --locked owned_strings` for exact requests, atomic
   [appends](../tests/programs/string-capacity.alu), stale views, raw
   writes, failed output and cleanup in both engines.
-- [ ] Resolve parameterized effects and trait dispatch under ADR 0006.
+- [x] Resolve [parameterized effects](../tests/programs/emit.alu) across
+  callbacks and handlers. Run `cargo test --locked matcher_and_emit`.
+- [ ] Give single-field structs nominal identity and explicit copy rules.
+- [ ] Dispatch trait methods under ADR 0006.
 
 ### Verification rules
 
@@ -408,7 +411,7 @@ nothing. Update the row when a test lands.
 | ADR | Status and gap | Requires | Rust module | Acceptance criteria | Verification |
 | --- | --- | --- | --- | --- | --- |
 | [0005](adr/0005-suspension.md) | Partial. Signatures constrain calls, callbacks and handlers. No scheduler or editor support. | 0001, 0007 | [`adr_0005_suspension`](../src/adr_0005_suspension.rs) | Reject a suspending helper, callback or handler under a non-suspending signature. Accept a blocking reader. | `cargo test --locked suspension_effects` and `cargo test --locked callback_effects` |
-| [0006](adr/0006-traits-and-effects.md) | Planned. Type parameters only identify allocators. | 0001, 0036 | `adr_0006_traits_and_effects` | Dispatch a matcher by type and an emitter by handler. Distinguish missing trait implementations from wrong effect arguments. | Future `cargo test --locked matcher_and_emit` |
+| [0006](adr/0006-traits-and-effects.md) | Partial. One type argument on an effect. Trait dispatch remains open. | 0001, 0036 | [`adr_0006_traits_and_effects`](../src/adr_0006_traits_and_effects.rs) | Dispatch a matcher by type and an emitter by handler. Distinguish missing trait implementations from wrong effect arguments. | `cargo test --locked matcher_and_emit` |
 | [0010](adr/0010-discard.md) | Partial. Rejects discarding buffers and results that may own buffers. Other aggregates remain open. | 0009, 0014 | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Reject unused non-unit results and discarded owners. Evaluate `discard` once and propagate only when `?` is present. | `cargo test --locked propagation_skips` and `cargo test --locked owned_results` |
 | [0011](adr/0011-memory-safety.md) | Partial. Bounds and local frees checked. Escaping loans and races remain. | 0012, 0014, 0041 | `adr_0011_memory_safety`, `adr_0060_loan_analysis` | Reject dangling views, invalidating resets, uninitialized reads, races and duplicate releases. Run valid native cases under sanitizers without a collector. | `cargo test --locked reject_unsafe_edits` and future `cargo test --locked memory_safety` |
 | [0016](adr/0016-typed-blocks.md) | Partial. Typed blocks and nested attempts handle Result. Raises and panic exits remain open. | 0009, 0014, 0017 | [`adr_0016_typed_blocks`](../src/adr_0016_typed_blocks.rs) | Send `?` to the nearest typed attempt. Keep return function-wide. Reject bare success, omitted result types and incompatible inner errors. | `cargo test --locked nested_attempts` |

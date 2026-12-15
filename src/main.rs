@@ -11,7 +11,7 @@ mod adr_0003_compile_time_evaluation {}
 mod adr_0004_allocation;
 mod adr_0005_suspension;
 #[doc = include_str!("../docs/adr/0006-traits-and-effects.md")]
-mod adr_0006_traits_and_effects {}
+mod adr_0006_traits_and_effects;
 mod adr_0007_explicit_effects;
 #[doc = include_str!("../docs/adr/0008-source-readability.md")]
 mod adr_0008_source_readability {}

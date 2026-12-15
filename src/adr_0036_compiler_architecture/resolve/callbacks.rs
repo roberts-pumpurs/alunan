@@ -41,11 +41,9 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             return Err(Error::new(span, "main has no host callback arguments"));
         }
         let effects = if let Some(var) = &variable {
-            let Some(generic) = header
-                .generics
-                .iter()
-                .find(|g| g.name == *var && defs.effect(var).is_none())
-            else {
+            let Some(generic) = header.generics.iter().find(|g| {
+                g.name == *var && defs.effect(var).is_none() && !defs.families.contains(var)
+            }) else {
                 return Err(Error::new(
                     span,
                     format!(
