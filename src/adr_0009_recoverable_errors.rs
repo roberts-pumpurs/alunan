@@ -8,7 +8,11 @@ pub fn success_type(result: Ty, caller: &Signature, site: Span) -> Result<Ty> {
         return Err(Error::new(site, "`?` requires a Result value"));
     };
     if !matches!(caller.result, Ty::Result(_, allowed) if allowed.contains(errors)) {
-        let errors = errors.name();
+        let errors = match caller.result {
+            Ty::Result(_, allowed) => errors.except(allowed),
+            _ => errors,
+        }
+        .name();
         return Err(
             Error::new(site, format!("cannot propagate {errors} here")).related(
                 caller.span.clone(),
@@ -46,6 +50,8 @@ pub fn failure(
         ("ReadError", "LineTooLong") if errors.contains(Errors::READ) => Ok(Failure::LineTooLong),
         ("OutOfMemory", "") if errors.contains(Errors::MEMORY) => Ok(Failure::OutOfMemory),
         ("Full", "") if errors.contains(Errors::FULL) => Ok(Failure::Full),
+        ("Overflow", "") if errors.contains(Errors::OVERFLOW) => Ok(Failure::Overflow),
+        ("BoundsError", "") if errors.contains(Errors::BOUNDS) => Ok(Failure::BoundsError),
         _ => Err(Error::new(
             arg.span.clone(),
             format!("invalid error for {}", errors.name()),

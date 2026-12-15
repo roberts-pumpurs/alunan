@@ -56,6 +56,16 @@ backend accepts an argument slice, an optional allocator and an
 `Int` result. See [the forwarding handler](tests/programs/native-handler.alu) for a
 local handler that counts calls and forwards them to an outer handler.
 
+## Read at an offset
+
+The [checked offsets program](tests/programs/checked-offsets.alu)
+uses `checkedAdd(base, offset)?` and `getByte(bytes, i)?`. The first
+can return `Overflow`. The second returns `BoundsError` when the sum
+fits but lies outside the slice. `wrappingAdd` wraps at the target
+word size. It gives no proof that an index fits. These operations
+currently use the provisional names in [ADR 0041](docs/adr/0041-indexing-and-arithmetic.md)
+and have built-in implementations.
+
 ## Inspect proof reuse
 
 Run `target/debug/alunan check examples/grep.alu --trace` twice.

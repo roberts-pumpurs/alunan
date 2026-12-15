@@ -49,6 +49,8 @@ fn tag(member: Errors) -> &'static str {
         Errors::WRITE => "WRITE_ERROR",
         Errors::MEMORY => "OUT_OF_MEMORY",
         Errors::FULL => "FULL",
+        Errors::OVERFLOW => "OVERFLOW",
+        Errors::BOUNDS => "BOUNDS_ERROR",
         _ => unreachable!("checked single error member"),
     }
 }
@@ -88,6 +90,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 Case::Err(e) => format!("{x}.error == {}", tag(*e)),
             }
         }
+        Op::CheckedAdd(a, b) => format!("checked_add({}, {})", local(*a), local(*b)),
+        Op::WrappingAdd(a, b) => format!("{} + {}", local(*a), local(*b)),
+        Op::GetByte(bytes, i) => format!("get_byte({}, {})", local(*bytes), local(*i)),
         Op::Len(x) => format!("{}.len", local(*x)),
         Op::Index(x, i) if body.locals[*x].0 == Ty::Arguments => {
             format!("argument({}, {})", local(*x), local(*i))
@@ -162,6 +167,8 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 Failure::Write(_) => ("WRITE_ERROR", "ENOSPC"),
                 Failure::OutOfMemory => ("OUT_OF_MEMORY", "0"),
                 Failure::Full => ("FULL", "0"),
+                Failure::Overflow => ("OVERFLOW", "0"),
+                Failure::BoundsError => ("BOUNDS_ERROR", "0"),
             };
             format!("(Result){{{kind}, {code}}}")
         }

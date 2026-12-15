@@ -879,6 +879,35 @@ impl Builder<'_> {
         if matches!(name, "appendGrowing" | "appendWithinCapacity") {
             return self.append(name, args, span);
         }
+        if matches!(name, "checkedAdd" | "wrappingAdd" | "getByte") {
+            let [a, b] = args else {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("{name} expects two arguments"),
+                ));
+            };
+            let first = self.expect(
+                a,
+                if name == "getByte" {
+                    Ty::Bytes
+                } else {
+                    Ty::Usize
+                },
+            )?;
+            let second = self.expect(b, Ty::Usize)?;
+            return Ok(match name {
+                "checkedAdd" => (
+                    Ty::Result(Success::Usize, Errors::OVERFLOW),
+                    Op::CheckedAdd(first, second),
+                ),
+                "wrappingAdd" => (Ty::Usize, Op::WrappingAdd(first, second)),
+                "getByte" => (
+                    Ty::Result(Success::U8, Errors::BOUNDS),
+                    Op::GetByte(first, second),
+                ),
+                _ => unreachable!(),
+            });
+        }
         if name == "Ok" {
             let [arg] = args else {
                 return Err(Error::new(
@@ -891,10 +920,11 @@ impl Builder<'_> {
                 Ty::Unit => (Success::Unit, Errors::WRITE),
                 Ty::Bool => (Success::Bool, Errors::WRITE),
                 Ty::Usize => (Success::Usize, Errors::READ),
+                Ty::U8 => (Success::U8, Errors::BOUNDS),
                 _ => {
                     return Err(Error::new(
                         span.clone(),
-                        "Ok expects Unit, Bool or usize in this subset",
+                        "Ok expects Unit, Bool, u8 or usize in this subset",
                     ));
                 }
             };

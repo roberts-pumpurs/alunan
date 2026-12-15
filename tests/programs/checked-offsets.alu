@@ -1,0 +1,27 @@
+type LookupError = Overflow | BoundsError;
+
+fn readAt(bytes: Bytes, base: usize, offset: usize) -> Result<u8, LookupError> {
+    let i = checkedAdd(base, offset)?;
+    let byte = getByte(bytes, i)?;
+    Ok(byte)
+}
+
+fn show(bytes: Bytes, base: usize, offset: usize) -> Unit needs Stdout {
+    let result = readAt(bytes, base, offset);
+    let output = match move result {
+        Ok(byte) => match byte == b'k' { true => b"last", false => b"other" },
+        Err(e: Overflow) => b"overflow",
+        Err(e: BoundsError) => b"bounds",
+    };
+    discard Stdout.line(output);
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    show(b"ark", 1, 1);
+    show(b"ark", 1, 2);
+    show(b"", 0, 0);
+    show(b"ark", 18446744073709551615, 1);
+    show(b"ark", 18446744073709551615, 0);
+    show(b"ark", wrappingAdd(18446744073709551615, 1), 0);
+    0
+}

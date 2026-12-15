@@ -15,10 +15,20 @@ typedef struct {
     void (*release)(void *, uint8_t *);
 } Allocator;
 
-enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL };
+enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL, OVERFLOW, BOUNDS_ERROR };
 typedef struct { enum Error error; size_t value; } Result;
 typedef struct { void *context; Result (*call)(void *, Array); } Reader;
 typedef struct { void *context; Result (*call)(void *, Bytes); } Writer;
+
+static Result checked_add(size_t a, size_t b) {
+    if (b > SIZE_MAX - a) return (Result){OVERFLOW, 0};
+    return (Result){OK, a + b};
+}
+
+static Result get_byte(Bytes bytes, size_t index) {
+    if (index >= bytes.len) return (Result){BOUNDS_ERROR, 0};
+    return (Result){OK, bytes.data[index]};
+}
 
 static Bytes argument(Arguments argv, size_t i) {
     return (Bytes){(const uint8_t *)argv.data[i], strlen(argv.data[i])};

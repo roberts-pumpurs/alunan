@@ -23,6 +23,8 @@ impl Case {
                         Failure::Write(_) => Errors::WRITE,
                         Failure::OutOfMemory => Errors::MEMORY,
                         Failure::Full => Errors::FULL,
+                        Failure::Overflow => Errors::OVERFLOW,
+                        Failure::BoundsError => Errors::BOUNDS,
                     }
             }
             _ => false,

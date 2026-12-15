@@ -1,0 +1,4 @@
+fn get(bytes: Bytes, base: usize, offset: usize) -> Result<u8, Overflow> {
+    let i = checkedAdd(base, offset)?;
+    Ok(bytes[i])
+}

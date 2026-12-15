@@ -406,6 +406,23 @@ impl Program {
                         Value::Arguments(argv) => argv.len(),
                         other => other.bytes(stack).len(),
                     }),
+                    Op::CheckedAdd(a, b) => Value::Result(
+                        get(*a)
+                            .scalar()
+                            .checked_add(get(*b).scalar())
+                            .ok_or(Failure::Overflow),
+                    ),
+                    Op::WrappingAdd(a, b) => {
+                        Value::Scalar(get(*a).scalar().wrapping_add(get(*b).scalar()))
+                    }
+                    Op::GetByte(bytes, i) => Value::Result(
+                        get(*bytes)
+                            .bytes(stack)
+                            .get(get(*i).scalar())
+                            .copied()
+                            .map(usize::from)
+                            .ok_or(Failure::BoundsError),
+                    ),
                     Op::Index(bytes, i) => match get(*bytes) {
                         Value::Arguments(argv) => Value::Bytes(argv[get(*i).scalar()]),
                         other => Value::Scalar(other.bytes(stack)[get(*i).scalar()] as usize),

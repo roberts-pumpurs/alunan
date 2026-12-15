@@ -11,11 +11,15 @@ impl Errors {
     pub const WRITE: Self = Self(2);
     pub const MEMORY: Self = Self(4);
     pub const FULL: Self = Self(8);
-    pub const MEMBERS: [(&'static str, Self); 4] = [
+    pub const OVERFLOW: Self = Self(16);
+    pub const BOUNDS: Self = Self(32);
+    pub const MEMBERS: [(&'static str, Self); 6] = [
         ("ReadError", Self::READ),
         ("WriteError", Self::WRITE),
         ("OutOfMemory", Self::MEMORY),
         ("Full", Self::FULL),
+        ("Overflow", Self::OVERFLOW),
+        ("BoundsError", Self::BOUNDS),
     ];
 
     pub fn member(name: &str) -> Option<Self> {
@@ -39,6 +43,10 @@ impl Errors {
             errors.0 |= error.0;
         }
         Ok(errors)
+    }
+
+    pub fn except(self, allowed: Self) -> Self {
+        Self(self.0 & !allowed.0)
     }
 
     pub fn contains(self, other: Self) -> bool {

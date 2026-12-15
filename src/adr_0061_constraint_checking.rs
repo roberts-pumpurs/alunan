@@ -36,7 +36,7 @@ fn flag(b: Bool) -> Int {
     b.ite(&Int::from_i64(1), &Int::from_i64(0))
 }
 
-fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
+fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> Int {
     match &inst.op {
         Op::Array(..) => state[inst.dest].clone(),
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
@@ -52,6 +52,13 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
         Op::Bytes(bytes) => Int::from_u64(bytes.len() as u64),
         Op::Constant(n) => Int::from_u64(*n as u64),
         Op::Take(x) | Op::Payload(x) | Op::Copy(x) | Op::Len(x) | Op::Ok(x) => state[*x].clone(),
+        // Preserve the mathematical sum through moves. Only a successful
+        // payload extraction establishes that the sum fits the target.
+        Op::CheckedAdd(a, b) => &state[*a] + &state[*b],
+        Op::WrappingAdd(a, b) => {
+            let sum = &state[*a] + &state[*b];
+            sum.le(max).ite(&sum, &(&sum - max - 1))
+        }
         Op::Not(x) => flag(state[*x].eq(0)),
         Op::Binary(op, a, b) => {
             let (x, y) = (&state[*a], &state[*b]);
@@ -69,6 +76,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
         // Independent unknowns overapproximate bytes and call results.
         Op::IsCase(..)
         | Op::BufferView(_)
+        | Op::GetByte(..)
         | Op::Index(..)
         | Op::Call(..)
         | Op::Failure(_)
@@ -167,7 +175,7 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
         let mut vars = locals.clone();
         let mut path = at(&blocks[id], &state, &max);
         for inst in &block.instructions {
-            let result = value(inst, &state, &mut vars);
+            let result = value(inst, &state, &mut vars, &max);
             if let Some(message) = requirement(&inst.op) {
                 let safe = match &inst.op {
                     Op::CheckRead(result, into) => state[*result].le(&state[*into]),
@@ -195,6 +203,8 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
                 Op::Call(..)
                     | Op::BufferView(_)
                     | Op::Index(..)
+                    | Op::GetByte(..)
+                    | Op::Payload(_)
                     | Op::Write(_)
                     | Op::Failure(_)
                     | Op::Read(_)
@@ -230,7 +240,14 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
                 ..
             } => {
                 state.insert(dest, state[result].clone());
-                edge(success, &path, &state);
+                let mut ok = Bool::and(&[path, fits(&state[dest], &max)]);
+                if let Some(last) = block.instructions.last()
+                    && last.dest == result
+                    && let Op::GetByte(bytes, index) = last.op
+                {
+                    ok = Bool::and(&[ok, state[index].lt(&state[bytes])]);
+                }
+                edge(success, &ok, &state);
             }
             Exit::Return(_) => {}
         }

@@ -38,6 +38,8 @@ pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
             Failure::Write(kind) => format!("write failed: {kind}"),
             Failure::OutOfMemory => "out of memory".to_owned(),
             Failure::Full => "buffer full".to_owned(),
+            Failure::Overflow => "offset overflow".to_owned(),
+            Failure::BoundsError => "byte index out of bounds".to_owned(),
             Failure::LineTooLong => "read failed: line too long".to_owned(),
         })?
     } else {

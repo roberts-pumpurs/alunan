@@ -6,6 +6,8 @@ pub enum Failure {
     LineTooLong,
     OutOfMemory,
     Full,
+    Overflow,
+    BoundsError,
     Write(io::ErrorKind),
 }
 

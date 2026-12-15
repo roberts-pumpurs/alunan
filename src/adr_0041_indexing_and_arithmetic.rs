@@ -25,3 +25,69 @@ mod tests {
         assert!(compile(&format!("fn overflows() -> usize {{ {max} + 1 }}")).is_err());
     }
 }
+
+#[cfg(test)]
+mod checked_offsets {
+    use crate::compiler::compile;
+
+    #[test]
+    fn success_establishes_only_the_condition_that_was_checked() {
+        let unsafe_index = include_str!("../tests/programs/unchecked-offset.alu");
+        let err = compile(unsafe_index).err().unwrap();
+        assert_eq!(&unsafe_index[err.span], "bytes[i]");
+        assert!(err.message.contains("byte index"));
+        compile(
+            "fn sum(a: usize, b: usize) -> Result<usize, Overflow> {
+            discard checkedAdd(a,b)?;
+            Ok(a + b)
+        }",
+        )
+        .unwrap();
+        compile(
+            "fn get(x: Bytes, i: usize) -> Result<u8, BoundsError> {
+            discard getByte(x,i)?;
+            Ok(x[i])
+        }",
+        )
+        .unwrap();
+        for src in [
+            "fn get(x: Bytes, y: Bytes, i: usize) -> Result<u8, BoundsError> {
+                discard getByte(x,i)?;
+                Ok(y[i])
+            }",
+            "fn get(x: Bytes, i: usize) -> Result<u8, BoundsError> {
+                discard getByte(x,i);
+                Ok(x[i])
+            }",
+            "fn get(x: Bytes, i: usize) -> u8 { x[wrappingAdd(i,1)] }",
+        ] {
+            let err = compile(src).err().unwrap();
+            assert!(err.message.contains("byte index"), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn propagation_names_the_missing_member_of_the_union() {
+        let src = include_str!("../tests/programs/checked-offsets.alu");
+        compile(src).unwrap();
+        let bad = format!(
+            "{src}
+            fn bad(x: Bytes) -> Result<u8, Overflow> {{ Ok(readAt(x, 0, 0)?) }}"
+        );
+        let err = compile(&bad).err().unwrap();
+        assert_eq!(&bad[err.span], "?");
+        assert_eq!(err.message, "cannot propagate BoundsError here");
+    }
+
+    #[test]
+    fn fallible_access_cannot_read_invalidated_storage() {
+        let bad = "fn read<A>(b: &mut Buffer<A>) -> Result<u8, BoundsError> {
+            let view = b.bytes();
+            b.clear();
+            getByte(view,0)
+        }";
+        let err = compile(bad).err().unwrap();
+        assert_eq!(&bad[err.span], "b.clear()");
+        assert!(err.message.contains("invalidate borrowed bytes"));
+    }
+}

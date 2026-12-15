@@ -26,6 +26,7 @@ pub use crate::unions::Errors;
 pub enum Success {
     Unit,
     Bool,
+    U8,
     Usize,
 }
 
@@ -34,6 +35,7 @@ impl Success {
         match self {
             Self::Unit => Ty::Unit,
             Self::Bool => Ty::Bool,
+            Self::U8 => Ty::U8,
             Self::Usize => Ty::Usize,
         }
     }
@@ -113,6 +115,9 @@ pub enum Op {
     Payload(LocalId),
     Len(LocalId),
     Index(LocalId, LocalId),
+    CheckedAdd(LocalId, LocalId),
+    WrappingAdd(LocalId, LocalId),
+    GetByte(LocalId, LocalId),
     Array(u8, usize),
     EmptyBuffer,
     CheckLive(LocalId),

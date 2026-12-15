@@ -328,3 +328,25 @@ fn subslices_of_empty_buffers_literals_arguments_and_stack_arrays() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn checked_offsets_preserve_the_failure_through_propagation() {
+    let source = "tests/programs/checked-offsets.alu";
+    let exe = executable("checked-offsets");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    let native = Command::new(&exe).output().unwrap();
+    let interpreted = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert!(native.status.success(), "{native:?}");
+    assert_eq!(
+        native.stdout,
+        b"last\nbounds\nbounds\noverflow\nbounds\nother\n"
+    );
+    assert!(native.stderr.is_empty());
+    assert_eq!(native, interpreted);
+    fs::remove_file(exe).unwrap();
+}

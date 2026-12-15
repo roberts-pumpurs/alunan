@@ -128,6 +128,7 @@ fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) ->
             Op::Copy(id)
             | Op::Len(id)
             | Op::Slice(id, ..)
+            | Op::GetByte(id, _)
             | Op::Index(id, _)
             | Op::Write(id)
             | Op::CheckPredicate(id, _) => (*id == view, false),

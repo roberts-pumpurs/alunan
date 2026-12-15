@@ -78,10 +78,11 @@ impl Aliases {
                     Ty::Unit => Success::Unit,
                     Ty::Bool => Success::Bool,
                     Ty::Usize => Success::Usize,
+                    Ty::U8 => Success::U8,
                     _ => {
                         return Err(Error::new(
                             value.span.clone(),
-                            "expected Bool, Unit or usize",
+                            "expected Bool, Unit, u8 or usize",
                         ));
                     }
                 };
