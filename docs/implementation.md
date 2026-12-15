@@ -94,6 +94,11 @@ for f in examples/*.alu; do
 done
 ```
 
+A separate checkout at `e4d1e5a` passed 204 tests in each profile,
+all examples, and 14 system grep comparisons plus six argument cases
+per engine. See [the distribution checks](../scripts/build-macos.sh)
+for the packaged compiler.
+
 ### Pilot work log
 
 - [x] Decode byte literals once. Reject bad escapes and out-of-range
@@ -278,7 +283,14 @@ done
   in three bytes, nested arguments and [two single-byte slices](../tests/programs/split-indices.alu).
   Each write reaches the original array. The native caller retains the
   three index guards and adds no overlap branch.
-- [ ] Track named mutable slices and borrows derived from them.
+- [x] Track [named mutable slices](../tests/programs/named-slices.alu)
+  through two levels of reborrowing and a returned view. Run
+  `cargo test --locked named_slices` and `cargo test --locked native_local_handlers`.
+  Reject [an overlapping write](../tests/programs/named-slice-conflict.alu)
+  through the original array. Handler captures still reserve the
+  entire backing array.
+- [ ] Check individual mutable byte references. ADR 0055 shows their
+  creation. The spelling of a write through one remains open.
 - [ ] Extend propagation through handler methods.
 
 ### Verification rules
@@ -351,7 +363,7 @@ nothing. Update the row when a test lands.
 | [0044](adr/0044-pure-functions.md) | Planned. Numeric calls in types are missing. | 0043, 0045 | `adr_0044_pure_functions` | Verify both guards for a copy bounded by min. Weaken its contract and reject the indirect proof. Reject effectful, partial or cyclic helpers. Emit no type-only call. | Future `cargo test --locked pure_bounds` |
 | [0047](adr/0047-abort.md) | Prototype verified. Abort skips guest cleanup and native exit hooks. | 0007, 0046 | [`adr_0047_abort`](../src/adr_0047_abort.rs) | Reject hidden or handled `Abort`. End only the guest in the interpreter. Verify zero releases on abort in a native child and one on read failure. | `cargo test --locked abort` |
 | [0048](adr/0048-panic-recovery.md) | Partial. Read-only calls and named callbacks can panic. Handler methods must recover locally. | 0001, 0014, 0046 | [`adr_0048_panic_recovery`](../src/adr_0048_panic_recovery.rs) | Catch a read-only validator panic once, preserve nested results and reject a lost owner or partial mutation. Compare native branches and size with explicit errors. | `cargo test --locked panic`, `cargo test --locked owned_results` |
-| [0055](adr/0055-disjoint-borrows.md) | Partial. Direct mutable ranges, shared views and writes use original offsets. Named mutable views remain open. | 0041, 0054 | [`adr_0055_disjoint_borrows`](../src/adr_0055_disjoint_borrows.rs) | Prove separation in the original storage. Accept adjacent slices, distinct indices and empty views. Reject overlap, out-of-bounds endpoints and early reallocation. | `cargo test --locked disjoint_writes` and `cargo test --locked mutable_slices` |
+| [0055](adr/0055-disjoint-borrows.md) | Partial. Direct mutable ranges, shared views and writes use original offsets. Named views work. Individual byte references remain open. | 0041, 0054 | [`adr_0055_disjoint_borrows`](../src/adr_0055_disjoint_borrows.rs) | Prove separation in the original storage. Accept adjacent slices, distinct indices and empty views. Reject overlap, out-of-bounds endpoints and early reallocation. | `cargo test --locked disjoint_writes` and `cargo test --locked mutable_slices` |
 | [0023](adr/0023-mixed-field-borrows.md) | Planned. No mixed field parameters. | 0022 | `adr_0023_mixed_field_borrows` | Run all six held-borrow cases for methods and free functions. Distinguish direct field loans from borrowing the whole value first. | Future `cargo test --locked mixed_field_borrows` |
 | [0029](adr/0029-scoped-io.md) | Planned. No scoped file operations or effect aliases. | 0018, 0019, 0035 | `adr_0029_scoped_io` | Require capabilities and effects after alias expansion. Reject alias cycles, invalid literals, symlinks, mount crossings and nonregular targets. Preserve existing bytes and both append and close errors. | Future `cargo test --locked scoped_io` |
 | [0049](adr/0049-typed-raise.md) | Partial. Exact catches on direct calls and named callbacks. At most two result layers. | 0006, 0048 | [`adr_0049_typed_raise`](../src/adr_0049_typed_raise.rs) | Select the nearest catch with the exact error type. Distinguish returned and raised errors of the same type. Reject skipped frees through callbacks. | `cargo test --locked typed_raise` and `cargo test --locked owned_results` |

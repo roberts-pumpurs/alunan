@@ -226,4 +226,8 @@ For the swap, the solver uses `i != j` and the mathematical endpoints
 An arithmetic expression in an untaken branch cannot establish a fact
 about a parameter elsewhere. The compiler loses precision if a join
 merges different offsets or a function returns a view with an unknown
-start. It reserves the parent in those cases.
+start. After a join it can reserve the whole parent. For a returned
+view it reserves the argument range. The [named views](../../tests/programs/named-slices.alu)
+let the caller write byte zero while `last(right)` stays live. The
+signature permits the result to cover any part of `right`, so a
+write to either byte of `right` fails before the final use.

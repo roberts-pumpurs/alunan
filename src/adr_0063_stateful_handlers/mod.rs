@@ -5,7 +5,8 @@ use crate::{
     syntax::StateArg,
 };
 
-// Only whole locals can be borrowed. Every loan ends with its handle expression.
+// Reserve the backing array for the whole handled expression, including
+// while evaluating arguments. A handler can use its capture at any call.
 pub fn check_access(
     body: &Body,
     active: &[(Effect, usize)],
@@ -15,7 +16,11 @@ pub fn check_access(
 ) -> Result<()> {
     for &(_, slot) in active {
         let installation = &body.installations[slot];
-        if installation.captures.contains(&id) {
+        if installation
+            .captures
+            .iter()
+            .any(|&other| body.array_owner(other) == body.array_owner(id))
+        {
             return Err(Error::new(
                 span.clone(),
                 format!("`{name}` is already mutably borrowed"),
@@ -72,7 +77,10 @@ pub fn bind(
                 ),
             ));
         }
-        if let Some(first) = ids.iter().position(|&other| other == id) {
+        if let Some(first) = ids
+            .iter()
+            .position(|&other| body.array_owner(other) == body.array_owner(id))
+        {
             return Err(
                 Error::new(span.clone(), format!("cannot borrow `{name}` twice"))
                     .related(args[first].span.clone(), "first mutable borrow"),

@@ -5,6 +5,7 @@ use z3::ast::{Bool, Int};
 // terms so nested views never require a runtime address comparison.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Region {
+    exact: bool,
     offsets: Vec<LocalId>,
     start: LocalId,
     end: LocalId,
@@ -13,16 +14,28 @@ pub struct Region {
 impl Region {
     pub fn new(start: LocalId, end: LocalId) -> Self {
         Self {
+            exact: true,
             offsets: Vec::new(),
             start,
             end,
         }
     }
 
+    // A return contract gives the enclosing argument but no particular
+    // offset inside it. Subslice indices cannot narrow this reservation.
+    pub fn returned(mut self) -> Self {
+        self.exact = false;
+        self
+    }
+
     pub fn slice(&self, start: LocalId, end: LocalId) -> Self {
+        if !self.exact {
+            return self.clone();
+        }
         let mut offsets = self.offsets.clone();
         offsets.push(self.start);
         Self {
+            exact: true,
             offsets,
             start,
             end,
@@ -263,5 +276,76 @@ mod mutable {
             Some(2)
         );
         assert_eq!(output, b".L.R....\n.R.R....\n");
+    }
+}
+
+#[cfg(test)]
+mod named {
+    use crate::compiler::compile;
+
+    #[test]
+    fn named_slices_preserve_parent_and_grandparent_permissions() {
+        let source = include_str!("../tests/programs/named-slices.alu");
+        compile(source).unwrap();
+        for bad in [
+            include_str!("../tests/programs/named-slice-conflict.alu").to_owned(),
+            source.replace("data[2] =", "data[1] ="),
+            source.replace("data[2] =", "middle[0] ="),
+            source.replace("data[0] =", "right[1] ="),
+            source.replace("data[0] =", "middle[3] ="),
+            source.replace("data[0] =", "data[3] ="),
+            source.replace("data[0] =", "data[4] ="),
+            source
+                .replace(
+                    "data[0] =",
+                    "let derived = &result[0..result.len()]; data[4] =",
+                )
+                .replace("line(result)", "line(derived)"),
+            source.replace(
+                "right[1] =",
+                "let mut extra = [0u8; 1]; mark(middle, &mut extra); right[1] =",
+            ),
+        ] {
+            let error = compile(&bad)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {bad}"));
+            assert!(
+                error.message.contains("invalidate borrowed bytes"),
+                "{error:?}"
+            );
+        }
+        let twice = source.replace("mark(left, right)", "mark(left, left)");
+        assert!(
+            compile(&twice)
+                .err()
+                .unwrap()
+                .message
+                .contains("already borrowed")
+        );
+    }
+
+    #[test]
+    fn named_slices_cannot_hide_a_handler_capture_or_escape_a_local_array() {
+        let capture = "effect Write { fn put(x: u8) -> Unit; }
+            handler Save(dst: &mut [u8]) implements Write {
+                fn put(x: u8) -> Unit { if dst.len() > 0 { dst[0] = x; } }
+            }
+            fn test() -> Unit {
+                let mut data = [0u8; 3];
+                let mid = &mut data[1..2];
+                handle Write.put(data[1]) with Save(&mut mid);
+            }";
+        let error = compile(capture).err().unwrap();
+        assert!(
+            error.message.contains("already mutably borrowed"),
+            "{error:?}"
+        );
+        compile(&capture.replace("put(data[1])", "put(b'x')")).unwrap();
+        let escape = "fn bad() -> Bytes {
+            let mut local = [0u8; 1];
+            let one = &mut local[0..1];
+            &one[0..1]
+        }";
+        assert!(compile(escape).err().unwrap().message.contains("escape"));
     }
 }

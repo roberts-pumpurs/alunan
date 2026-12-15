@@ -153,7 +153,7 @@ fn transfer(
     if let Op::Call(_, args, _) = &inst.op {
         for &index in from {
             let owner = args[index];
-            if exclusive(owner) && !loans.keys().any(|&(view, _)| view == owner) {
+            if exclusive(owner) {
                 new.insert(
                     (inst.dest, body.storage(owner)),
                     Loan {
@@ -184,12 +184,10 @@ fn transfer(
             Op::Copy(id) | Op::Len(id) | Op::Write(id) | Op::CheckPredicate(id, _) => {
                 (*id == view, false)
             }
-            Op::Take(id)
-            | Op::MoveBuffer(id)
-            | Op::Clear(id)
-            | Op::Free { buffer: id, .. }
-            | Op::Store(id, ..)
-            | Op::CheckLive(id) => (false, body.storage(*id) == owner),
+            Op::Take(id) | Op::MoveBuffer(id) | Op::Clear(id) | Op::Free { buffer: id, .. } => {
+                (false, body.storage(*id) == owner)
+            }
+            Op::Store(id, ..) | Op::CheckLive(id) => (*id == view, body.storage(*id) == owner),
             _ => (false, false),
         };
         if writes {
@@ -213,14 +211,13 @@ fn transfer(
             loan.use_at(&inst.span, body, proofs)?;
             let inherited = match &inst.op {
                 Op::Call(_, args, _) => from.iter().any(|&i| args[i] == view),
-                _ => matches!(ty, Ty::Bytes | Ty::Arguments),
+                _ => matches!(ty, Ty::Bytes | Ty::Arguments | Ty::ByteArray),
             };
             if inherited {
                 let mut next = loan.clone();
                 next.region = match &inst.op {
                     Op::Slice(_, a, b) => loan.region.as_ref().map(|r| r.slice(*a, *b)),
-                    // A from clause names an owner, not a byte offset.
-                    Op::Call(..) => None,
+                    Op::Call(..) => next.region.map(Region::returned),
                     _ => next.region,
                 };
                 merge_loan(&mut new, (inst.dest, owner), &next);
@@ -280,7 +277,8 @@ pub fn check(
                 if view != value {
                     continue;
                 }
-                if !sig.from.iter().any(|&i| params[i] == owner) {
+                let source = body.array_owner(owner);
+                if !sig.from.iter().any(|&i| params[i] == source) {
                     return Err(Error::new(
                         block.span.clone(),
                         "borrowed bytes could escape their owner",

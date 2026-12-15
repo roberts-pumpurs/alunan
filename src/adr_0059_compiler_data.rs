@@ -299,6 +299,8 @@ pub struct Block {
 }
 
 pub struct Body {
+    // Each exclusive byte view keeps its immediate parent for reborrows.
+    pub slice_parents: la_arena::ArenaMap<LocalId, LocalId>,
     // Loop heads with a back edge and no break in a Never function.
     pub permanent_loops: la_arena::ArenaMap<BlockId, Span>,
     // A borrowed Ok(buffer) points into its Result for the entire arm.
@@ -328,6 +330,13 @@ impl Body {
             .iter()
             .flat_map(|h| h.methods.iter().map(|method| (method.function, &h.span)));
         calls.chain(methods)
+    }
+
+    pub fn array_owner(&self, mut id: LocalId) -> LocalId {
+        while let Some(&parent) = self.slice_parents.get(id) {
+            id = parent;
+        }
+        id
     }
 
     pub fn storage(&self, id: LocalId) -> LocalId {

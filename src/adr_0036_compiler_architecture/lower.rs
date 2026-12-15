@@ -69,6 +69,7 @@ pub fn lower(
         function,
         names: HashMap::new(),
         body: Body {
+            slice_parents: Default::default(),
             permanent_loops: Default::default(),
             borrowed_buffers: Default::default(),
             installations: Vec::new(),
@@ -180,6 +181,11 @@ impl Builder<'_> {
             .copied()
             .ok_or_else(|| Error::new(span.clone(), format!("unknown variable `{name}`")))?;
         crate::ownership::check(&self.loans, binding.0, access, name, span)?;
+        let mut current = binding.0;
+        while let Some(&parent) = self.body.slice_parents.get(current) {
+            crate::ownership::check(&self.loans, parent, Access::Shared, name, span)?;
+            current = parent;
+        }
         stateful::check_access(&self.body, &self.active, binding.0, name, span)?;
         Ok(binding)
     }
@@ -325,6 +331,9 @@ impl Builder<'_> {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
                     let dest = match init {
+                        Initializer::Value(value) if matches!(value.kind, Kind::Range(..)) => {
+                            self.argument(value, Ty::ByteArray)?
+                        }
                         Initializer::Value(value) => {
                             let src = self.expr(value)?;
                             if *mutable
@@ -378,7 +387,8 @@ impl Builder<'_> {
                             )
                         }
                     };
-                    self.names.insert(name.clone(), (dest, *mutable));
+                    let writable = *mutable || self.body.slice_parents.get(dest).is_some();
+                    self.names.insert(name.clone(), (dest, writable));
                     bindings.push(name);
                 }
                 Statement::Store(place, rhs) => {
@@ -608,6 +618,7 @@ impl Builder<'_> {
             if let Some(view) = tail
                 && self.ty(view) == Ty::Bytes
                 && self.ty(owner) == Ty::ByteArray
+                && self.body.slice_parents.get(owner).is_none()
             {
                 self.emit(
                     Ty::Unit,
@@ -1102,10 +1113,15 @@ impl Builder<'_> {
                 }
                 let start = self.expect(start, Ty::Usize)?;
                 let end = self.expect(end, Ty::Usize)?;
-                Ok(self.emit(Ty::ByteArray, Op::Slice(array, start, end), span))
+                let view = self.emit(Ty::ByteArray, Op::Slice(array, start, end), span);
+                self.body.slice_parents.insert(view, array);
+                Ok(view)
             }
-            (Kind::Borrow(name), Ty::ByteArray) => {
+            (Kind::Borrow(name) | Kind::Name(name), Ty::ByteArray) => {
                 let (id, mutable) = self.access(name, span, Access::Exclusive)?;
+                if matches!(arg.kind, Kind::Name(_)) && self.body.slice_parents.get(id).is_none() {
+                    return Err(Error::new(span.clone(), "expected `&mut` and a byte array"));
+                }
                 if !mutable || self.ty(id) != Ty::ByteArray {
                     return Err(Error::new(span.clone(), "expected a mutable byte array"));
                 }

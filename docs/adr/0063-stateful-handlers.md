@@ -44,11 +44,14 @@ if the line will not fit. Other handlers can choose a different policy.
 ## Implementation and limits
 
 The [borrow check](../../src/adr_0063_stateful_handlers/mod.rs) compares
-whole locals during lowering. References cannot escape. The
+backing arrays during lowering. A named mutable slice can supply
+a capture. Its parent and siblings stay reserved for the whole
+expression. The
 [interpreter](../../src/adr_0036_compiler_architecture/interpret.rs)
 resolves each capture to the installing frame's slot. It needs no
-runtime borrow flags. Derived views, disjoint slices and suspension
-still need [loan analysis](0060-loan-analysis.md).
+runtime borrow flags. [Loan analysis](0060-loan-analysis.md) checks
+uses before and after the installation. The compiler still rejects
+two captures of disjoint ranges in the same array.
 
 Handlers can borrow `usize` counters, fixed byte arrays and
 [buffers with their allocators](0004-allocation.md#runnable-prototype).

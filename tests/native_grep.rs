@@ -232,6 +232,7 @@ fn native_local_handlers_forward_state_and_return_borrowed_bytes() {
         ("tests/programs/aliases.alu", b""),
         ("tests/programs/suspension.alu", b"ready\n"),
         ("tests/programs/never.alu", b""),
+        ("tests/programs/named-slices.alu", b"L\n!\nALXRY.\n"),
         ("tests/programs/copy-array.alu", b"ac\ndb\nab\n"),
         ("tests/programs/reentrant.alu", b"B\nA\nB\nA\n"),
     ] {

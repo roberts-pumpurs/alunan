@@ -1,0 +1,7 @@
+fn bad() -> Unit {
+    let mut data = [0u8; 6];
+    let middle = &mut data[1..5];
+    let right = &mut middle[2..4];
+    data[3] = b'X';
+    right[0] = b'Y';
+}

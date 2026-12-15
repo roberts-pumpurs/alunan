@@ -1,0 +1,28 @@
+fn mark(left: &mut [u8], right: &mut [u8]) -> Unit {
+    if left.len() > 0 { left[0] = b'L'; }
+    if right.len() > 0 { right[0] = b'R'; }
+}
+
+fn last(data: &mut [u8]) -> Bytes from data {
+    let tail = &mut data[0..data.len()];
+    if tail.len() == 0 { return &tail[0..0]; }
+    &tail[tail.len()-1..tail.len()]
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut data = [b'.'; 6];
+    let middle = &mut data[1..5];
+    let left = &mut middle[0..2];
+    let right = &mut middle[2..4];
+    mark(left, right);
+    let prefix = &left[0..1];
+    data[2] = b'X';
+    right[1] = b'!';
+    discard Stdout.line(prefix);
+    let result = last(right);
+    data[0] = b'A';
+    discard Stdout.line(result);
+    data[4] = b'Y';
+    discard Stdout.line(&data[0..6]);
+    0
+}
