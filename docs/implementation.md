@@ -224,6 +224,11 @@ nothing. Update the row when a test lands.
 
 ### Measurements and open questions
 
+[The first pilot measurements](research/pilot-baseline.md) cover build
+and execution time, peak runtime memory, artifact sizes and allocation
+counts. Repeat builds with the proof cache once it lands. Measure
+agent edits and peak compiler memory separately.
+
 For each baseline record the commit, machine, tool versions, flags,
 input bytes and repetition count. Use the same literal search and byte
 fixtures for Alunan, Rust, Go, Zig and system grep where supported.
