@@ -85,6 +85,7 @@ checks for parsing and cleanup.
 | [0057. Contract diagnostics](adr/0057-contract-diagnostics.md) | Accepted | Run `alunan check` on the saved program. Check every body and caller against current declarations. Never suggest weakening a contract to fix a body. |
 | [0058. Tooling defaults](adr/0058-tooling-defaults.md) | Accepted | Run required checks by default. Keep the rules consistent across checking, building and running. Justify each new setting with a concrete task. |
 | [0059. Compiler data](adr/0059-compiler-data.md) | Accepted | Use `la-arena`, Rust enums, separate analysis tables and `codespan-reporting`. Keep Salsa queries per function. Evaluate Polonius and the Z3 bindings before adoption. |
+| [0060. Loan analysis](adr/0060-loan-analysis.md) | Accepted | Track loans on the shared graph. Check owner consumption separately. Use Polonius as a reference and measure both implementations before choosing one. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -118,6 +119,10 @@ Polonius.
 How much of the borrow checker can we reuse? The [Polonius
 experiment](research/polonius.md) sends facts directly to the Rust
 crate and tests which conflicts Alunan must identify itself.
+
+How often does borrow checking need a general solver? The
+[Rust constraint experiment](research/borrow-constraints.md) compares
+three ways to check the same loans and grep offsets.
 
 Can two different comparisons prove that a write is safe? The
 [refinement experiment](research/refinement-borrows.md) checks

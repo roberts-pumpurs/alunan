@@ -11,8 +11,9 @@ still reads `pending`. A clear before the call could invalidate that
 view. After the call, the view has no further use. Follow the `?`
 separately to see how the error path releases the owner.
 
-**Recommendation.** Keep `polonius-engine` as a reference for tests
-while we build the first Rust graph. Use its model of loans and uses.
+[ADR 0060](../adr/0060-loan-analysis.md) keeps `polonius-engine` as a
+reference for tests while we build the first Rust graph. Use its model
+of loans and uses.
 Decide whether to ship the engine after we can generate its inputs
 from the actual graph. The one-line matcher only reads borrowed
 arguments. The streaming loop is the first useful integration test.

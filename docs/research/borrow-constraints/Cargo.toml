@@ -1,0 +1,12 @@
+[package]
+name = "alunan-borrow-constraints"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "borrow-constraints"
+path = "probe.rs"
+
+[dependencies]
+z3 = "=0.25.0"
