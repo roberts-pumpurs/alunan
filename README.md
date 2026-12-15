@@ -10,6 +10,27 @@ and make necessary runtime checks explicit.
 Our [tooling principle](docs/adr/0058-tooling-defaults.md) is that
 correctness checks run by default.
 
+## Package the compiler for arm64 macOS
+
+Contributors can build a local archive with the [recorded tool versions](scripts/macos-toolchain.txt),
+CMake, Python 3 and the Rust documentation component.
+
+```sh
+scripts/build-macos.sh
+cd target
+shasum -a 256 -c alunan-arm64-macos.tar.gz.sha256
+tar -xzf alunan-arm64-macos.tar.gz
+cd alunan-arm64-macos
+bin/alunan check examples/grep.alu
+printf 'bark\noak\n' | bin/alunan run examples/grep.alu ark
+```
+
+The [packager](scripts/package-macos.py) tests the extracted archive before
+publishing it under `target/`. The compiler includes Z3 and the current
+built-in library. The [installed commands](scripts/installed.md) need
+Apple's tools only for native builds. This local archive has no Developer
+ID signature or notarization.
+
 ## Run the grep matcher
 
 Install stable Rust, CMake, Python 3 and a C++ toolchain. Cargo builds

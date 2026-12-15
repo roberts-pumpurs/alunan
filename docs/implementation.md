@@ -213,7 +213,16 @@ done
   return. The CLI and native executable use status 134 for `abort()`.
   That status is provisional. The ownership rule for a permanent handoff
   remains undecided. The checker currently allows owners to stay live.
-- [ ] Verify the arm64 macOS package outside the checkout.
+- [x] Run `scripts/build-macos.sh` to verify the extracted arm64 macOS
+  package outside the checkout. Compare stdout, stderr and status with
+  system grep for 14 inputs and check six argument cases in each engine.
+  Run `cargo test --locked --test distribution` for missing tools and
+  an executable copied away from the compiler. Both tests use the same
+  Mac. The local archive measured 10,624,044 bytes with a 26,655,728-byte
+  compiler on the [pinned toolchain](../scripts/macos-toolchain.txt).
+- [ ] Repeat on a second arm64 Mac with no developer tools installed.
+- [ ] Check read-only validators, panic propagation and cleanup through
+  the interpreter and native code.
 
 ### Verification rules
 
@@ -258,7 +267,7 @@ nothing. Update the row when a test lands.
 | [0000](adr/0000-first-compiler.md) | Partial. Both engines pass the pilot in a fresh clone. | 0020, 0025, 0034, 0053, 0064 | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Run unchanged grep from a clean checkout in both engines. Compare bytes, diagnostics, status and failure cleanup with docs/grep.md. | `cargo test --locked --test cli` and `cargo test --locked grep_pilot` |
 | [0039](adr/0039-native-backend.md) | Partial. C11 supports command entries, host services and borrowed handler state. Legacy entry protocols remain interpreted. | 0000, 0036 | [`adr_0039_native_backend`](../src/adr_0039_native_backend/mod.rs) | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | `cargo test --locked --test native_grep` |
 | [0058](adr/0058-tooling-defaults.md) | Partial. Check, run and build share the compiler. Proof reuse works across commands. Optimization comparisons remain open. | 0036, 0039 | [`adr_0058_tooling_defaults`](../src/adr_0058_tooling_defaults.rs) | Reject a hidden write before check, run or build can succeed. Compare diagnostics after cache deletion, optimization changes and a line shift. | `cargo test --locked --test cli` |
-| [0040](adr/0040-compiler-distribution.md) | Partial. xcrun locates Clang and the SDK. Packaging remains open. | 0039 | [`adr_0040_compiler_distribution`](../src/adr_0040_compiler_distribution.rs) | Package compiler and library for arm64 macOS. Check and interpret without developer tools. Trace Clang and SDK versions via xcrun. Diagnose missing tools. Run the standalone executable on a clean Mac. | Future `cargo test --locked --test distribution` and clean Mac run |
+| [0040](adr/0040-compiler-distribution.md) | Partial. [Local archive](../scripts/build-macos.sh) verified on one Mac. | 0039 | [`adr_0040_compiler_distribution`](../src/adr_0040_compiler_distribution.rs) | Package compiler and library for arm64 macOS. Check and interpret without developer tools. Trace Clang and SDK versions via xcrun. Diagnose missing tools. Run the standalone executable on a clean Mac. | `cargo test --locked --test distribution`, `scripts/build-macos.sh` and clean Mac run |
 
 ### Remaining accepted contracts
 
