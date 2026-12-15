@@ -18,6 +18,7 @@ enum Value<'a> {
     Arguments(&'a [&'a [u8]]),
     Array(Box<[u8]>),
     SlicePair([(usize, usize, usize); 2]),
+    ResultPair([Result<usize, Failure>; 2]),
     Buffer(Buffer),
     OwnedSuccess(Buffer),
     Allocator(usize),
@@ -56,6 +57,7 @@ impl Value<'_> {
             Self::NoView => Self::NoView,
             Self::Scalar(n) => Self::Scalar(n),
             Self::SlicePair(parts) => Self::SlicePair(parts),
+            Self::ResultPair(parts) => Self::ResultPair(parts),
             Self::Bytes(b) => Self::Bytes(b),
             Self::TextParts(base, parts) => Self::TextParts(base, parts),
             Self::Arguments(a) => Self::Arguments(a),
@@ -635,19 +637,23 @@ impl Program {
                         writable(stack, scope.slot(*id))[0] = byte;
                         Value::Scalar(0)
                     }
-                    Op::SlicePair(parts) => Value::SlicePair(parts.map(|id| {
+                    Op::Pair(parts) if matches!(body.locals[instr.dest].0, Ty::ResultPair(_)) => {
+                        Value::ResultPair(parts.map(|id| get(id).result()))
+                    }
+                    Op::Pair(parts) => Value::SlicePair(parts.map(|id| {
                         let Value::Slice { array, start, end } = *get(id) else {
                             unreachable!("checked slice return")
                         };
                         (array, start, end)
                     })),
-                    Op::Part(id, index) => {
-                        let Value::SlicePair(parts) = *get(*id) else {
-                            unreachable!("checked pair")
-                        };
-                        let (array, start, end) = parts[*index];
-                        Value::Slice { array, start, end }
-                    }
+                    Op::Part(id, index) => match *get(*id) {
+                        Value::SlicePair(parts) => {
+                            let (array, start, end) = parts[*index];
+                            Value::Slice { array, start, end }
+                        }
+                        Value::ResultPair(parts) => Value::Result(parts[*index]),
+                        _ => unreachable!("checked pair"),
+                    },
                     Op::Slice(source, ..) | Op::ByteRef(source, _) => {
                         let (start, end) = match instr.op {
                             Op::Slice(_, a, b) => (get(a).scalar(), get(b).scalar()),

@@ -201,7 +201,7 @@ fn transfer(
         let (reads, writes) = match &inst.op {
             Op::TextParts(parts) => (parts.contains(&view), false),
             Op::Concat(parts, _) => (*parts == view, false),
-            Op::SlicePair(parts) => (parts.contains(&view), false),
+            Op::Pair(parts) => (parts.contains(&view), false),
             Op::Part(pair, _) => (*pair == view, false),
             Op::Call(_, args, _) => (
                 args.contains(&view),

@@ -30,6 +30,8 @@ Header: Header = {
 };
 ReturnType: TypeName = {
     Type,
+    <l:@L> "(" <a:Type> "," <b:Type> ")" <r:@R> =>
+        TypeName { name: "(,)".into(), args: vec![a,b], bound: None, span: l..r },
     <l:@L> "(" <a:SliceResult> "," <b:SliceResult> ")" <r:@R> =>
         TypeName { name: "(,)".into(), args: vec![a,b], bound: None, span: l..r },
 };

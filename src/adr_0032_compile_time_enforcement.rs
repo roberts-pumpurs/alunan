@@ -92,7 +92,7 @@ pub fn erase(body: &mut Body) {
                 | Op::FindText(x, y)
                 | Op::GetByte(x, y)
                 | Op::Binary(_, x, y)
-                | Op::SlicePair([x, y])
+                | Op::Pair([x, y])
                 | Op::ByteRef(x, ByteIndex::At(y))
                 | Op::StoreByte(x, y)
                 | Op::Free {

@@ -710,3 +710,16 @@ fn library_policies_reject_both_zero_ids_and_unchecked_words() {
         "{output}"
     );
 }
+
+#[test]
+fn result_pairs_cannot_be_destructured_twice() {
+    let diagnostic = rejection("pair-reuse", include_str!("programs/pair-reuse.alu"));
+    for label in [
+        "use of a moved result",
+        "first moved here",
+        "(one, two)",
+        "(three, four)",
+    ] {
+        assert!(diagnostic.contains(label), "{diagnostic}");
+    }
+}

@@ -24,7 +24,7 @@ pub fn resolve(
     ty: &TypeName,
     params: &[(String, Ty)],
 ) -> Result<Option<Contract>> {
-    if ty.name != "(,)" {
+    if ty.name != "(,)" || !ty.args[0].name.starts_with("&mut [") {
         return Ok(None);
     }
     let field = |i: usize, name: &str| {

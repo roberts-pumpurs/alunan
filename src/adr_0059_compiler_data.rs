@@ -22,6 +22,7 @@ pub enum Ty {
     Int,
     ByteArray,
     SlicePair,
+    ResultPair(crate::recover::ResultPair),
     ByteRef(crate::ownership::Access),
     U8,
     Usize,
@@ -159,6 +160,10 @@ impl Ty {
             Self::Arguments => "&[Bytes]",
             Self::TextParts => "&[&str]",
             Self::Int => "Int",
+            Self::ResultPair(pair) => {
+                let [a, b] = pair.types();
+                return format!("({}, {})", a.name(aliases), b.name(aliases));
+            }
             Self::SlicePair => "(&mut [u8], &mut [u8])",
             Self::ByteArray => "[u8]",
             Self::ByteRef(crate::ownership::Access::Shared) => "&u8",
@@ -348,7 +353,7 @@ pub enum Op {
     Binary(Binary, LocalId, LocalId),
     Call(Target, Vec<LocalId>, Option<Conditions<LocalId>>),
     Slice(LocalId, LocalId, LocalId),
-    SlicePair([LocalId; 2]),
+    Pair([LocalId; 2]),
     Part(LocalId, usize),
     Read(LocalId),
     CheckRead(LocalId, Conditions<LocalId>),

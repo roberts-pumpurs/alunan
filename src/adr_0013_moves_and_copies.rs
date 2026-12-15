@@ -35,6 +35,7 @@ pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
         Ty::Record(_) => "use move to transfer a struct or copy to duplicate a Copy value",
         Ty::BorrowedError(_) => "cannot take ownership of a borrowed error",
         Ty::Optional(_) => "use move to transfer an Option",
+        Ty::ResultPair(_) => "use move to transfer a pair of results",
         Ty::Result(..) => "use move to transfer a Result",
         Ty::ByteRef(_) => "pass the reference directly or use `.*` to copy its byte",
         Ty::ByteArray => "cannot copy a byte array implicitly, use `copy` for independent storage",

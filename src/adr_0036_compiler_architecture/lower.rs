@@ -312,7 +312,7 @@ impl Builder<'_> {
             }
             match &s.kind {
                 Statement::Unpack(names, expr) => {
-                    self.unpack_slices(names, expr, &s.span)?;
+                    self.unpack_pair(names, expr, &s.span)?;
                     bindings.extend(names);
                 }
                 Statement::Defer(timing, expr) => {
@@ -834,7 +834,7 @@ impl Builder<'_> {
                 }
                 if !matches!(
                     self.ty(id),
-                    Ty::Result(..) | Ty::Optional(_) | Ty::Record(_)
+                    Ty::Result(..) | Ty::ResultPair(_) | Ty::Optional(_) | Ty::Record(_)
                 ) {
                     return Err(Error::new(
                         span.clone(),
@@ -849,11 +849,15 @@ impl Builder<'_> {
                 self.loans.truncate(start);
                 return result;
             }
-            Kind::Pair(..) => {
-                return Err(Error::new(
-                    span.clone(),
-                    "return the two mutable slices directly",
-                ));
+            Kind::Pair(left, right) => {
+                let parts = if let Some(Ty::ResultPair(pair)) = expected {
+                    let [a, b] = pair.types();
+                    [self.expect(left, a)?, self.expect(right, b)?]
+                } else {
+                    [self.expr(left)?, self.expr(right)?]
+                };
+                let pair = recover::ResultPair::new(parts.map(|id| self.ty(id)), span)?;
+                (Ty::ResultPair(pair), Op::Pair(parts))
             }
             Kind::Range(..) | Kind::Borrow(_) | Kind::Shared(_) => {
                 return Err(Error::new(

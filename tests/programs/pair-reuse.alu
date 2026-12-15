@@ -1,0 +1,9 @@
+fn split() -> (Result<usize, Overflow>, Result<u8, BoundsError>) {
+    (checkedAdd(1, 2), getByte(b"abc", 2))
+}
+
+fn twice() -> Unit {
+    let pair = split();
+    let (one, two) = move pair;
+    let (three, four) = move pair;
+}

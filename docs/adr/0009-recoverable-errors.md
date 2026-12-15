@@ -111,3 +111,17 @@ the compiler selected.
    report that the call returns `WriteError` while `search` expects `SearchError`.
 3. Fail the read with `e`. Return `Err(SearchError.Read(e))` without attempting a write.
 4. Read successfully and fail the write with `e`. Return `Err(SearchError.Write(e))`.
+
+## Keeping both results
+
+Run `cargo test --locked result_pairs`. In the [two-write program](../../tests/programs/try-both.alu),
+each call starts with a fresh `FailFirst` counter. The handler returns
+`WriteError.BrokenPipe` on request one and forwards later requests to
+standard output. The program checks one request for `printPair` and two
+for `tryBoth`. Only the line `two` reaches standard output.
+
+A [second program](../../tests/programs/pair-values.alu) checks different
+payloads in the two positions and exercises both failures. The compiler
+accepts pairs of results with scalar success values. It rejects a
+[second move](../../tests/programs/pair-reuse.alu) of the same pair.
+Borrowing a pair and returning owners in a pair still need implementation.

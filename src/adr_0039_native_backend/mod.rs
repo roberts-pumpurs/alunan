@@ -24,6 +24,7 @@ fn ty(t: Ty) -> &'static str {
         Ty::Arguments => "Arguments",
         Ty::ByteArray => "Array",
         Ty::SlicePair => "SlicePair",
+        Ty::ResultPair(_) => "ResultPair",
         Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
         Ty::Result(Success::Text, _) => "TextResult",
@@ -153,7 +154,12 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             };
             return format!("{populate}; {dst} = (Array){{storage_{dst}, {n}}};");
         }
-        Op::SlicePair([a, b]) => format!("(SlicePair){{.parts={{{}, {}}}}}", local(*a), local(*b)),
+        Op::Pair([a, b]) => format!(
+            "({}){{.parts={{{}, {}}}}}",
+            ty(body.locals[inst.dest].0),
+            local(*a),
+            local(*b)
+        ),
         Op::Part(pair, index) => format!("{}.parts[{index}]", local(*pair)),
         Op::Slice(x, start, end) => format!(
             "({}){{{}.data + {}, {} - {}}}",

@@ -34,58 +34,59 @@ impl Builder<'_> {
             Ok(id)
         };
         let parts = [part(left, 0)?, part(right, 1)?];
-        Ok(self.emit(Ty::SlicePair, Op::SlicePair(parts), &expr.span))
+        Ok(self.emit(Ty::SlicePair, Op::Pair(parts), &expr.span))
     }
 
-    pub(super) fn unpack_slices(
+    pub(super) fn unpack_pair(
         &mut self,
         names: &[String; 2],
         expr: &Expr,
         span: &Span,
     ) -> Result<()> {
-        let Kind::Call(name, args) = &expr.kind else {
-            return Err(Error::new(
-                expr.span.clone(),
-                "expected a call returning two mutable byte slices",
-            ));
-        };
-        let index = self
-            .target(name, &expr.span)
-            .filter(|_| self.callback(name).is_none())
-            .ok_or_else(|| {
-                Error::new(
-                    expr.span.clone(),
-                    "expected a named function returning two mutable slices",
-                )
-            })?;
-        let callee = &self.signatures[index];
-        let Some(contract) = &callee.slices else {
-            return Err(Error::new(
-                expr.span.clone(),
-                format!("{name} does not return two mutable slices"),
-            ));
-        };
-        let (ty, op) = self.function_call(index, args, &expr.span, Route::Bare)?;
-        let Op::Call(_, values, _) = &op else {
-            unreachable!()
-        };
-        let source = values[callee.from[0]];
-        let bounds = contract.bounds().map(|bound| bound.map(|b| b.bind(values)));
-        let pair = self.emit(ty, op, &expr.span);
-        for (i, (name, bound)) in names.iter().zip(bounds).enumerate() {
+        for name in names {
             super::super::resolve::binding(self.defs, name, span)?;
-            if self.names.contains_key(name) || self.callback(name).is_some() {
+            if self.names.contains_key(name)
+                || self.callback(name).is_some()
+                || names[0] == names[1]
+            {
                 return Err(Error::new(
                     span.clone(),
                     format!("duplicate binding `{name}`"),
                 ));
             }
-            let view = self.emit(Ty::ByteArray, Op::Part(pair, i), span);
-            self.body.slice_parents.insert(view, source);
-            if let Some(bound) = bound {
-                self.emit(Ty::Unit, Op::AssumeLimit(view, bound), span);
+        }
+        if let Kind::Call(name, args) = &expr.kind
+            && self.callback(name).is_none()
+            && let Some(index) = self.target(name, &expr.span)
+            && let Some(contract) = &self.signatures[index].slices
+        {
+            let (ty, op) = self.function_call(index, args, &expr.span, Route::Bare)?;
+            let Op::Call(_, values, _) = &op else {
+                unreachable!()
+            };
+            let source = values[self.signatures[index].from[0]];
+            let bounds = contract.bounds().map(|bound| bound.map(|b| b.bind(values)));
+            let pair = self.emit(ty, op, &expr.span);
+            for (i, (name, bound)) in names.iter().zip(bounds).enumerate() {
+                let view = self.emit(Ty::ByteArray, Op::Part(pair, i), span);
+                self.body.slice_parents.insert(view, source);
+                if let Some(bound) = bound {
+                    self.emit(Ty::Unit, Op::AssumeLimit(view, bound), span);
+                }
+                self.names.insert(name.clone(), (view, true));
             }
-            self.names.insert(name.clone(), (view, true));
+            return Ok(());
+        }
+        let pair = self.expr(expr)?;
+        let Ty::ResultPair(parts) = self.ty(pair) else {
+            return Err(Error::new(
+                expr.span.clone(),
+                "expected a pair of results or mutable slices",
+            ));
+        };
+        for (i, (name, ty)) in names.iter().zip(parts.types()).enumerate() {
+            let value = self.emit(ty, Op::Part(pair, i), span);
+            self.names.insert(name.clone(), (value, false));
         }
         Ok(())
     }

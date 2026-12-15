@@ -1,0 +1,44 @@
+effect Output {
+    fn line(data: Bytes) -> Result<Unit, WriteError>;
+}
+
+handler FailFirst(calls: &mut usize) implements Output {
+    fn line(data: Bytes) -> Result<Unit, WriteError> needs Stdout {
+        if calls < 3 { calls += 1; }
+        if calls == 1 { return Err(WriteError.BrokenPipe); }
+        Stdout.line(data)
+    }
+}
+
+fn printPair(first: Bytes, second: Bytes) -> Result<Unit, WriteError> needs Output {
+    Output.line(first)?;
+    Output.line(second)
+}
+
+fn tryBoth(first: Bytes, second: Bytes)
+    -> (Result<Unit, WriteError>, Result<Unit, WriteError>) needs Output {
+    let a = Output.line(first);
+    let b = Output.line(second);
+    (move a, move b)
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let mut stopped = 0;
+    let result = handle printPair(b"one", b"skipped") with FailFirst(&mut stopped);
+    let failed = match move result {
+        Err(_: WriteError) => true,
+        Ok(_) => false,
+    };
+    if !failed { return 1; }
+    if stopped != 1 { return 5; }
+    let mut calls = 0;
+    let (a, b) = handle tryBoth(b"one", b"two") with FailFirst(&mut calls);
+    if calls != 2 { return 2; }
+    match move a {
+        Ok(_) => 3,
+        Err(_: WriteError) => match move b {
+            Ok(_) => 0,
+            Err(_: WriteError) => 4,
+        },
+    }
+}

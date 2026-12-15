@@ -146,7 +146,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::Array(crate::moves::ArrayInit::Copy(src), _) => state[*src].clone(),
         Op::Array(crate::moves::ArrayInit::Fill(_), _) => state[inst.dest].clone(),
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
-        Op::SlicePair(_)
+        Op::Pair(_)
         | Op::Abort
         | Op::CheckEscape(..)
         | Op::CheckCallbackExit(_)
@@ -395,8 +395,7 @@ fn check_with_budget(
             }
             if matches!(
                 inst.op,
-                Op::Part(..)
-                    | Op::Utf8Offset(_)
+                Op::Utf8Offset(_)
                     | Op::Utf8Incomplete(_)
                     | Op::PanicCode(_)
                     | Op::BufferView(_)
@@ -413,6 +412,7 @@ fn check_with_budget(
             if matches!(
                 inst.op,
                 Op::Read(_)
+                    | Op::Part(..)
                     | Op::FindText(..)
                     | Op::SliceText(..)
                     | Op::Utf8(_)

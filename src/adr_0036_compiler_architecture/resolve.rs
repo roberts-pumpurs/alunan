@@ -233,6 +233,10 @@ fn signature_with_parameter(
         (Ty::Variable, None)
     } else if slices.is_some() {
         (Ty::SlicePair, None)
+    } else if result.name == "(,)" {
+        let field = |i: usize| defs.aliases.result_type(&result.args[i], &brands);
+        let pair = crate::recover::ResultPair::new([field(0)?, field(1)?], &result.span)?;
+        (Ty::ResultPair(pair), None)
     } else {
         let bound = defs.aliases.result_bound(&mut result, &params)?;
         (defs.aliases.result_type(&result, &brands)?, bound)

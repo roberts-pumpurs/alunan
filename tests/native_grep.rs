@@ -1544,3 +1544,9 @@ fn library_policies_use_the_field_proof_in_functions_and_trait_methods() {
     compare_sanitized_program("positive-id", "");
     compare_sanitized_program("refined-word", "ark\n");
 }
+
+#[test]
+fn result_pairs_keep_both_writes_and_both_typed_payloads() {
+    compare_sanitized_program("try-both", "two\n");
+    compare_sanitized_program("pair-values", "");
+}

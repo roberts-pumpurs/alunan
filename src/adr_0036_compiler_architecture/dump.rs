@@ -139,7 +139,7 @@ impl Program {
             Op::Array(ArrayInit::Copy(x), _) => format!("copy array {}", local(*x)),
             Op::Store(x, i, v) => format!("{}[{}] = {}", local(*x), local(*i), local(*v)),
             Op::Slice(x, a, b) => format!("slice {}[{}..{}]", local(*x), local(*a), local(*b)),
-            Op::SlicePair(parts) => format!("({})", locals(parts)),
+            Op::Pair(parts) => format!("({})", locals(parts)),
             Op::Part(x, i) => format!("{}.{i}", local(*x)),
             Op::Binary(op, x, y) => format!("{} {} {}", local(*x), op.symbol(), local(*y)),
             Op::Not(x) => format!("!{}", local(*x)),

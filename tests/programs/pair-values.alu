@@ -1,0 +1,26 @@
+fn test(n: usize) -> (Result<usize, Overflow>, Result<u8, BoundsError>) {
+    (checkedAdd(n, 1), getByte(b"abc", n))
+}
+
+fn main(args: &[Bytes]) -> Int {
+    let pair = test(2);
+    let (size, last) = move pair;
+    let valid = match move size {
+        Ok(n) => n == 3,
+        Err(_: Overflow) => false,
+    };
+    if !valid { return 1; }
+    let byte = match move last {
+        Ok(b) => b == b'c',
+        Err(_: BoundsError) => false,
+    };
+    if !byte { return 2; }
+    let (sum, beyond) = test(18446744073709551615);
+    match move sum {
+        Ok(_) => 3,
+        Err(_: Overflow) => match move beyond {
+            Ok(_) => 4,
+            Err(_: BoundsError) => 0,
+        },
+    }
+}
