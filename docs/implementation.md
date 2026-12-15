@@ -28,7 +28,7 @@ and you have uv, prefix the Cargo command with `uv run --no-project --with cmake
 - [x] Run the [compiler tests](../src/adr_0036_compiler_architecture/tests.rs)
       and [command tests](../tests/cli.rs) in debug and release builds.
 
-Both commands call [compile](../src/adr_0036_compiler_architecture/mod.rs).
+Check and run call [compile](../src/adr_0036_compiler_architecture/mod.rs).
 The [lexer](../src/adr_0062_parser_architecture/lexer.rs) supplies tokens
 to the [generated parser](../src/adr_0062_parser_architecture/grammar.lalrpop).
 [Signature resolution](../src/adr_0036_compiler_architecture/resolve.rs)
@@ -67,96 +67,151 @@ effect checks. Exit status is 0 for a match, 1 for no match and 2 for an error.
       at block exits, returns and `?`. Reject leaked and double-freed owners.
       Count releases after read, allocation and write failures.
 
-## Next milestones
+## Execution order and evidence
 
-- [ ] Check a callback with and without an `Output` requirement.
-- [ ] Support type parameters on effects.
-- [ ] Track borrows, moves and outstanding owners on the graph. Reject a
-      buffer clear while a later write still needs its bytes.
-- [ ] Run [the complete pilot](../examples/grep.alu) against the
-      [grep cases](grep.md), including the million-byte prefix.
-- [ ] Compare incremental and clean checks after the same edit.
-- [ ] Emit C11 and compare native output and exit status with the interpreter.
+At `65e506e`, all 58 unit tests and six CLI tests passed in debug and
+release. Formatting and Clippy passed. With `bark\noak\n` and pattern
+`ark`, line and stream printed `bark`. Capture retained the bytes.
+The [full pilot](../examples/grep.alu) failed at its first type alias.
+The [experiments](research/) include handwritten backends, a Salsa edit
+model and separate loan and solver probes. Their results do not establish
+compiler coverage. The [syntax audit](complexity-audit.md) uses a preserved
+draft from before semicolons.
 
-## Find a decision in Rust
+Repeat the baseline from the repository root.
 
-Search for the ADR number, for example `rg -n 'adr_0041' src`.
-[main.rs](../src/main.rs) declares one module per record and gives frequently
-used modules short names. Follow the alias to find callers.
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo test --locked --release
+cargo build --locked --release
+for f in examples/*.alu; do
+    target/release/alunan check "$f" &&
+        printf 'bark\noak\n' | target/release/alunan run "$f" ark
+done
+```
 
-A linked module has code or tests. Its row names the subset covered.
-An inline module holds the ADR text only. **Planned** means the decision
-is accepted and awaits implementation. **Proposed** means the design is
-still open. **Principle** identifies a rule that guides other modules.
+### Pilot work log
 
-When adding an ADR, add its module and row together. When implementing it,
-move the inline module to its own file or directory, link it here and
-add a behavior test. Check off only the behavior the test demonstrates.
+- [x] Decode byte literals once. Reject bad escapes and out-of-range
+  indices. Run `cargo test --locked adr_0025`.
+- [x] Lower nested `break` to the nearest loop exit. Release only inner
+  owners. Run `cargo test --locked break_releases`.
+- [ ] Resolve aliases and flatten error unions. Check predicate guards
+  against the exact argument on every incoming path.
+- [ ] Check exhaustive `match move` arms and reject reuse of the input.
+- [ ] Join branch values. Trace loans through local views. Reject moving
+  `pending.clear()` above `report`.
+- [ ] Pass raw arguments and checked host services to Alunan. Execute the
+  [byte and failure cases](grep.md) with one-byte and eight-byte reads,
+  full reads, failing writers and a counting allocator.
+- [ ] Generate C11 from the same checked graph. Compare both engines,
+  including injected failures and sanitizer runs. Repeat from a clean checkout.
 
-| Decision | Rust module | Coverage |
-| --- | --- | --- |
-| [0000. First compiler](adr/0000-first-compiler.md) | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Selects the stream or line entry point by signature. |
-| [0001. Typed effects](adr/0001-typed-effects.md) | [`adr_0001_typed_effects`](../src/adr_0001_typed_effects/mod.rs) | Source effects, named handlers and `handle … with`. Generic callbacks remain open. |
-| [0002. Definition identity](adr/0002-definition-identity.md) | `adr_0002_definition_identity` | Proposed |
-| [0003. Compile-time evaluation](adr/0003-compile-time-evaluation.md) | `adr_0003_compile_time_evaluation` | Proposed |
-| [0004. Allocation](adr/0004-allocation.md) | [`adr_0004_allocation`](../src/adr_0004_allocation.rs) | Fallible growth, capacity reuse and a host allocator. |
-| [0005. Suspension](adr/0005-suspension.md) | `adr_0005_suspension` | Planned |
-| [0006. Traits and effects](adr/0006-traits-and-effects.md) | `adr_0006_traits_and_effects` | Planned |
-| [0007. Explicit effects](adr/0007-explicit-effects.md) | [`adr_0007_explicit_effects`](../src/adr_0007_explicit_effects.rs) | Checks effect requirements on requests, calls and handler installations. |
-| [0008. Source readability](adr/0008-source-readability.md) | `adr_0008_source_readability` | Principle. Search the module names and source declarations. |
-| [0009. Recoverable errors](adr/0009-recoverable-errors.md) | [`adr_0009_recoverable_errors`](../src/adr_0009_recoverable_errors.rs) | Checks error inclusion at each `?`. |
-| [0010. Unused return values](adr/0010-discard.md) | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Requires explicit discard for unused non-unit expression statements. |
-| [0011. Memory safety](adr/0011-memory-safety.md) | `adr_0011_memory_safety` | Planned |
-| [0012. Ownership](adr/0012-ownership.md) | [`adr_0012_ownership`](../src/adr_0012_ownership.rs) | Checks shared and exclusive byte arguments for the duration of a call. |
-| [0013. Moves and copies](adr/0013-moves-and-copies.md) | [`adr_0013_moves_and_copies`](../src/adr_0013_moves_and_copies.rs) | Requires `move` for buffer release. General ownership transfers remain open. |
-| [0014. Explicit cleanup](adr/0014-explicit-cleanup.md) | [`adr_0014_explicit_cleanup`](../src/adr_0014_explicit_cleanup.rs) | Checks local buffer owners on every control-flow edge. |
-| [0015. Chained cleanup](adr/0015-chained-cleanup.md) | `adr_0015_chained_cleanup` | Proposed |
-| [0016. Typed blocks](adr/0016-typed-blocks.md) | `adr_0016_typed_blocks` | Planned |
-| [0017. Union types](adr/0017-union-types.md) | [`adr_0017_union_types`](../src/adr_0017_union_types.rs) | Unions of ReadError, WriteError, OutOfMemory and Full. |
-| [0018. Work and cleanup results](adr/0018-finish.md) | `adr_0018_finish` | Planned |
-| [0019. Ownership after cleanup](adr/0019-cleanup-ownership.md) | `adr_0019_cleanup_ownership` | Planned |
-| [0020. Pattern matching](adr/0020-pattern-matching.md) | `adr_0020_pattern_matching` | Planned |
-| [0021. Typed remainders](adr/0021-typed-remainders.md) | `adr_0021_typed_remainders` | Planned |
-| [0022. Receiver fields](adr/0022-receiver-fields.md) | `adr_0022_receiver_fields` | Planned |
-| [0023. Mixed field borrows](adr/0023-mixed-field-borrows.md) | `adr_0023_mixed_field_borrows` | Planned |
-| [0024. Permission aliases and lifetimes](adr/0024-permission-aliases.md) | `adr_0024_permission_aliases` | Planned |
-| [0025. Bytes and text](adr/0025-bytes-and-text.md) | [`adr_0025_bytes_and_text`](../src/adr_0025_bytes_and_text.rs) | Byte literals, raw lines, lengths, indexing and array slices. No text conversion yet. |
-| [0026. Owned strings](adr/0026-owned-strings.md) | `adr_0026_owned_strings` | Planned |
-| [0027. Allocator identity](adr/0027-allocator-identity.md) | [`adr_0027_allocator_identity`](../src/adr_0027_allocator_identity.rs) | Infers allocator identities at calls and handler installations. Local arenas remain open. |
-| [0028. Resource effects](adr/0028-resource-effects.md) | [`adr_0028_resource_effects`](../src/adr_0028_resource_effects.rs) | Checks bare and indexed Alloc and Free. Reset remains open. |
-| [0029. Scoped file I/O](adr/0029-scoped-io.md) | `adr_0029_scoped_io` | Planned |
-| [0030. Generic scopes](adr/0030-generic-scopes.md) | `adr_0030_generic_scopes` | Planned |
-| [0031. Grant identity](adr/0031-grant-identity.md) | `adr_0031_grant_identity` | Planned |
-| [0032. Compile-time enforcement](adr/0032-compile-time-enforcement.md) | `adr_0032_compile_time_enforcement` | Principle. See the [static index checks](../src/adr_0041_indexing_and_arithmetic.rs). |
-| [0033. Checked paths](adr/0033-checked-paths.md) | `adr_0033_checked_paths` | Planned |
-| [0034. General refinements](adr/0034-general-refinements.md) | [`adr_0034_general_refinements`](../src/adr_0034_general_refinements.rs) | Resolves the [read bound](adr/0064-streaming-input.md) by parameter position. General predicates remain open. |
-| [0035. Library policies](adr/0035-library-policies.md) | `adr_0035_library_policies` | Principle. Library APIs still need a compiler implementation. |
-| [0036. Compiler architecture](adr/0036-compiler-architecture.md) | [`adr_0036_compiler_architecture`](../src/adr_0036_compiler_architecture/mod.rs) | Parses source, checks it and interprets the typed graph. |
-| [0037. Incremental compilation](adr/0037-incremental-compilation.md) | `adr_0037_incremental_compilation` | Planned |
-| [0038. Cache lifetime](adr/0038-cache-lifetime.md) | `adr_0038_cache_lifetime` | Planned |
-| [0039. Native backend](adr/0039-native-backend.md) | `adr_0039_native_backend` | Planned |
-| [0040. Compiler distribution](adr/0040-compiler-distribution.md) | `adr_0040_compiler_distribution` | Planned |
-| [0041. Indexing and arithmetic](adr/0041-indexing-and-arithmetic.md) | [`adr_0041_indexing_and_arithmetic`](../src/adr_0041_indexing_and_arithmetic.rs) | Checks indices for reads and writes, unsigned addition and subtraction. |
-| [0042. Reusable indices](adr/0042-reusable-indices.md) | `adr_0042_reusable_indices` | Planned |
-| [0043. Refinement aliases](adr/0043-refinement-aliases.md) | `adr_0043_refinement_aliases` | Planned |
-| [0044. Pure functions in types](adr/0044-pure-functions.md) | `adr_0044_pure_functions` | Planned |
-| [0045. Termination](adr/0045-termination.md) | [`adr_0045_termination`](../src/adr_0045_termination.rs) | Checks bounded counters and requires `Stall` on stream loops. Rejects recursion. |
-| [0046. No normal return](adr/0046-never.md) | `adr_0046_never` | Planned |
-| [0047. Process termination](adr/0047-abort.md) | `adr_0047_abort` | Planned |
-| [0048. Panic recovery](adr/0048-panic-recovery.md) | `adr_0048_panic_recovery` | Planned |
-| [0049. Typed raises](adr/0049-typed-raise.md) | `adr_0049_typed_raise` | Planned |
-| [0050. Explicit propagation](adr/0050-explicit-propagation.md) | `adr_0050_explicit_propagation` | Planned |
-| [0051. Cleanup on failure](adr/0051-error-cleanup.md) | `adr_0051_error_cleanup` | Planned |
-| [0052. Cleanup on scope exit](adr/0052-defer.md) | [`adr_0052_defer`](../src/adr_0052_defer.rs) | Reserves the final move for Buffer.free at lexical scope exit. |
-| [0053. Conditional borrows](adr/0053-conditional-borrows.md) | `adr_0053_conditional_borrows` | Planned |
-| [0054. Borrow conditions](adr/0054-borrow-conditions.md) | `adr_0054_borrow_conditions` | Planned |
-| [0055. Disjoint byte borrows](adr/0055-disjoint-borrows.md) | `adr_0055_disjoint_borrows` | Planned |
-| [0056. Mutable slice results](adr/0056-slice-results.md) | `adr_0056_slice_results` | Planned |
-| [0057. Contract diagnostics](adr/0057-contract-diagnostics.md) | [`adr_0057_contract_diagnostics`](../src/adr_0057_contract_diagnostics.rs) | Source spans for errors and related declarations. No inferred contracts yet. |
-| [0058. Tooling defaults](adr/0058-tooling-defaults.md) | [`adr_0058_tooling_defaults`](../src/adr_0058_tooling_defaults.rs) | Both `check` and `run` require the same checks. No native build command yet. |
-| [0059. Compiler data](adr/0059-compiler-data.md) | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Typed arenas for locals and blocks, instructions and source spans. No query cache yet. |
-| [0060. Loan analysis](adr/0060-loan-analysis.md) | `adr_0060_loan_analysis` | Planned |
-| [0061. Constraint checking](adr/0061-constraint-checking.md) | [`adr_0061_constraint_checking`](../src/adr_0061_constraint_checking.rs) | Z3 checks arithmetic and fixed array bounds. A borrowed counter loses its old bounds after `handle`. |
-| [0062. Parser architecture](adr/0062-parser-architecture.md) | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | [Grammar](../src/adr_0062_parser_architecture/grammar.lalrpop) for the runnable matchers, byte offsets and error recovery. |
-| [0063. Stateful handlers](adr/0063-stateful-handlers.md) | [`adr_0063_stateful_handlers`](../src/adr_0063_stateful_handlers/mod.rs) | Checks exclusive handler borrows of counters, arrays, buffers and allocators. General loan analysis remains open. |
-| [0064. Streaming input](adr/0064-streaming-input.md) | [`adr_0064_streaming_input`](../src/adr_0064_streaming_input/mod.rs) | Host reads, error reporting and [stream tests](../src/adr_0064_streaming_input/tests.rs). Split lines now use the growable buffer. |
+### Verification rules
+
+Read the rows in order. Prerequisites identify the subset needed to
+start each item. For example, byte literals can ship before UTF-8 views
+acquire return lifetimes. Finish the pilot first, then close the remaining
+contracts in the same order. Search [main.rs](../src/main.rs) for each
+module. An inline module holds only the design. Commands marked **future**
+name tests still to write. A test filter that selects zero tests proves
+nothing. Update the row when a test lands.
+
+### Pilot and toolchain
+
+| ADR | Status and gap | Requires | Rust module | Acceptance criteria | Verification |
+| --- | --- | --- | --- | --- | --- |
+| [0008](adr/0008-source-readability.md) | Principle. Editing accuracy has no baseline. | none | `adr_0008_source_readability` | Trace an allocation to its caller. Record searches, declarations followed, edit accuracy and remaining runtime dependencies for each design. | `rg -n -e Alloc -e appendGrowing -e pending examples/grep.alu` |
+| [0032](adr/0032-compile-time-enforcement.md) | Principle. Static bounds work. Native erasure remains unverified. | none | `adr_0032_compile_time_enforcement`, `adr_0039_native_backend` | Compare native layouts and instructions with plain equivalents. Validate unchanged data once across two helpers. Reject stale facts and recheck host access on each open. | Future `cargo test --locked static_erasure` |
+| [0062](adr/0062-parser-architecture.md) | Partial. The grammar lacks aliases, value-producing branches and `match`. | none | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | Parse the unchanged pilot. Preserve byte offsets and the next declaration after damaged statements. Reject syntax errors before execution. Distinguish a tail value from a discarded statement. | `cargo test --locked adr_0062_parser_architecture` |
+| [0059](adr/0059-compiler-data.md) | Partial. Typed arenas exist. Source ranges still live in the graph. | 0062 | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Keep loan and refinement facts outside the graph. Reject a read reached from the wrong guard edge. Reuse unchanged checks after line shifts and render current spans. | `cargo test --locked reject_unsafe_edits_to_the_real_loop` and future `cargo test --locked adr_0059_compiler_data` |
+| [0036](adr/0036-compiler-architecture.md) | Partial. Checks and interpretation share a graph. No graph dump or general loan tracking. | 0059, 0062 | [`adr_0036_compiler_architecture`](../src/adr_0036_compiler_architecture/mod.rs) | Dump source locations for generated edges. On split-line write failure run one release. Reject skipped cleanup and clearing a buffer before the last read. | `cargo test --locked adr_0036`, future `cargo test --locked graph_cleanup` |
+| [0001](adr/0001-typed-effects.md) | Partial. Named synchronous handlers work. Callback effects are missing. | 0036, 0062 | [`adr_0001_typed_effects`](../src/adr_0001_typed_effects/mod.rs) | Forward to the nearest handler. Infer callback effects at each call and reject a printer where a counter is legal. | `cargo test --locked adr_0001` and future `cargo test --locked callback_effects` |
+| [0007](adr/0007-explicit-effects.md) | Partial. Ordinary functions declare effects. Visibility and callback checks remain. | 0001 | [`adr_0007_explicit_effects`](../src/adr_0007_explicit_effects.rs) | Reject hidden writes in public and private helpers and at callback calls, including unreachable paths. | `cargo test --locked require_effect_at_the_request` and future `cargo test --locked callback_effects` |
+| [0009](adr/0009-recoverable-errors.md) | Partial. Fixed Result payloads and function-level propagation only. | 0036 | [`adr_0009_recoverable_errors`](../src/adr_0009_recoverable_errors.rs) | Preserve errors through `?`. Require explicit `mapErr` for enum wrapping. Verify one write after propagation and two when retaining both results. | `cargo test --locked propagation_skips` and future `cargo test --locked map_err` |
+| [0013](adr/0013-moves-and-copies.md) | Partial. Only release consumes a buffer. Results copy implicitly. | 0036 | [`adr_0013_moves_and_copies`](../src/adr_0013_moves_and_copies.rs) | Require moves at bindings, calls and returns. Reject reuse. Check explicit array copies, Copy fields and exclusive references. | `cargo test --locked a_release_consumes` and future `cargo test --locked aggregate_moves` |
+| [0014](adr/0014-explicit-cleanup.md) | Partial. Tracks local buffers only. | 0009, 0013 | [`adr_0014_explicit_cleanup`](../src/adr_0014_explicit_cleanup.rs) | Track obligations through structs and errors. Reject leaks and duplicate releases on every recoverable exit. Count one cleanup after a failed scan. | `cargo test --locked adr_0014` and future `cargo test --locked aggregate_cleanup` |
+| [0012](adr/0012-ownership.md) | Partial. Loans end at calls. Ambiguous borrowed results pass. | 0036 | [`adr_0012_ownership`](../src/adr_0012_ownership.rs) | Reject a refill while a hit remains live. Allow unrelated pattern changes and reuse after the last read. Require a declared source for ambiguous results. | `cargo test --locked shared_arguments` and future `cargo test --locked view_last_use` |
+| [0061](adr/0061-constraint-checking.md) | Partial. Z3 checks arithmetic and read bounds with a five-second timeout per query. | 0059 | [`adr_0061_constraint_checking`](../src/adr_0061_constraint_checking.rs) | Solve graph and Boolean cases first. Share unresolved proofs across loans, bounds and termination. Reject the weakened matcher bound and report exhausted function budgets as inconclusive. | `cargo test --locked reject_unsafe_edits_to_the_real_loop` and future `cargo test --locked adr_0061_constraint_checking` |
+| [0041](adr/0041-indexing-and-arithmetic.md) | Partial. Unsigned arithmetic and array bounds work. Fallible operations and native checks remain. | 0036, 0061 | [`adr_0041_indexing_and_arithmetic`](../src/adr_0041_indexing_and_arithmetic.rs) | Reject unsafe intermediate sums and reversed slices. Accept empty end slices. Distinguish overflow from out-of-range access and verify no duplicate guard in C. | `cargo test --locked reject_unsafe_edits`, future `cargo test --locked checked_offsets` |
+| [0025](adr/0025-bytes-and-text.md) | Partial. Raw bytes and literals work. UTF-8 views remain open. | 0041 | [`adr_0025_bytes_and_text`](../src/adr_0025_bytes_and_text.rs) | Preserve split and invalid bytes. Report invalid and incomplete offsets. Reject text indexing and mutation under a live view. Check slice boundaries without allocating. | `cargo test --locked adr_0025` and future `cargo test --locked utf8_views` |
+| [0017](adr/0017-union-types.md) | Partial. Four error types only. Duplicate members currently fail. | 0036, 0062 | [`adr_0017_union_types`](../src/adr_0017_union_types.rs) | Flatten aliases, merge duplicates and preserve payloads on widening. Reject narrowing and implicit branch unions. Support ordinary values. | `cargo test --locked check_and_run_reject_an_unprotected` and future `cargo test --locked union_members` |
+| [0020](adr/0020-pattern-matching.md) | Planned. No match or destructuring. | 0013, 0017 | `adr_0020_pattern_matching` | Check nested cases and union coverage. Bind moved, shared and exclusive inputs correctly. Reject a wildcard that abandons an owner. | Future `cargo test --locked match_ownership` |
+| [0045](adr/0045-termination.md) | Partial. Counter loops and streaming Stall work. All recursion fails. | 0007, 0036, 0061 | [`adr_0045_termination`](../src/adr_0045_termination.rs) | Prove countdown recursion. Reject a repeated state even with Stall. Distinguish timeout from a cycle. Propagate Stall through callbacks and handlers and exclude it from predicates. | `cargo test --locked require_both_host_permissions`, future `cargo test --locked termination_cycles` |
+| [0034](adr/0034-general-refinements.md) | Partial. Only the read-count result carries a bound. | 0036, 0045, 0061 | [`adr_0034_general_refinements`](../src/adr_0034_general_refinements.rs) | Verify pure predicates. Accept guarded arguments and typed bindings after one validation. Reject missing, stale or branch-local facts. Distinguish invalid inputs from an exhausted proof budget. | `cargo test --locked the_read_bound_is_checked`, future `cargo test --locked predicate_guards` |
+| [0004](adr/0004-allocation.md) | Partial. Buffer growth works. Callback and native allocation checks remain. | 0001, 0014 | [`adr_0004_allocation`](../src/adr_0004_allocation.rs) | Count zero requests within capacity. Preserve bytes on failure. Charge helpers, handlers and callbacks to the correct allocator in both engines. | `cargo test --locked adr_0004` and future `cargo test --locked native_allocations` |
+| [0027](adr/0027-allocator-identity.md) | Partial. Helpers and handlers preserve identities. Local arenas and callbacks are missing. | 0004, 0012, 0014 | [`adr_0027_allocator_identity`](../src/adr_0027_allocator_identity.rs) | Give each scope a fresh identity. Reject cross-arena growth, release, early reset and escape through errors or callbacks. Charge local requests to the caller. | `cargo test --locked helper_substitution_connects`, future `cargo test --locked local_arenas` |
+| [0028](adr/0028-resource-effects.md) | Partial. The checker distinguishes allocation and release. No reset. | 0027 | [`adr_0028_resource_effects`](../src/adr_0028_resource_effects.rs) | Allow release alone. Require both effects for replacement. Check captured releases through callbacks. Reset once on read failure and reject reset inside a live scope. | `cargo test --locked growth_requires_an_explicit`, future `cargo test --locked arena_reset` |
+| [0052](adr/0052-defer.md) | Partial. Only `Buffer.free` can be deferred. | 0013, 0014, 0028 | [`adr_0052_defer`](../src/adr_0052_defer.rs) | Check reverse order on fallthrough, return, `?`, loop exit, panic and raise. Skip abort. Reject a competing move or a returned view into freed storage. | `cargo test --locked deferred_releases_run_in_reverse_order` and future `cargo test --locked adr_0052_defer` |
+| [0063](adr/0063-stateful-handlers.md) | Prototype verified for whole locals. Derived views need loan analysis. | 0001, 0012 | [`adr_0063_stateful_handlers`](../src/adr_0063_stateful_handlers/mod.rs) | Keep captures exclusive through argument evaluation. Preserve writes across errors, permit nested reborrows, forget stale bounds and reject overflow at 8192 bytes plus a newline. | `cargo test --locked adr_0063_stateful_handlers` |
+| [0064](adr/0064-streaming-input.md) | Prototype verified. Rust still validates the pattern and maps exit status. | 0034, 0045, 0063 | [`adr_0064_streaming_input`](../src/adr_0064_streaming_input/mod.rs) | Run once per stream. Check the count against the named destination. Retry interruption, reject impossible counts, preserve split lines and stop after failed reads or writes. | `cargo test --locked adr_0064_streaming_input` |
+| [0060](adr/0060-loan-analysis.md) | Planned. Call-local checks stop at expression boundaries. | 0012, 0059 | `adr_0060_loan_analysis` | Track origins across derived views, joins, back edges and error exits. Mark borrow, conflict and last use. Compare loan and access with Polonius. Measure both engines on clean and edited functions. | Future `cargo test --locked adr_0060_loan_analysis` |
+| [0053](adr/0053-conditional-borrows.md) | Planned. Views must be direct call arguments. | 0060 | `adr_0053_conditional_borrows` | Accept grep's joined view. Reject an early clear through a derived view. Distinguish the same immutable Boolean from another binding or iteration in both `if` and `match`. | Future `cargo test --locked adr_0053_conditional_borrows` |
+| [0000](adr/0000-first-compiler.md) | Partial. Rust still validates the pattern and sets status. | 0020, 0025, 0034, 0053, 0064 | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Run unchanged grep from a clean checkout in both engines. Compare bytes, diagnostics, status and failure cleanup with docs/grep.md. | `cargo test --locked --test cli` and future `cargo test --locked --test grep` |
+| [0039](adr/0039-native-backend.md) | Planned. Handwritten C models only. | 0000, 0036 | `adr_0039_native_backend` | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | Future `cargo test --locked --test native_grep` |
+| [0058](adr/0058-tooling-defaults.md) | Partial. Check and run share the compiler. Build is absent. | 0036, 0039 | [`adr_0058_tooling_defaults`](../src/adr_0058_tooling_defaults.rs) | Reject a hidden write before check, run or build can succeed. Compare diagnostics after cache deletion, optimization changes and a line shift. | `cargo test --locked --test cli` |
+| [0040](adr/0040-compiler-distribution.md) | Planned. No release package or tool discovery. | 0039 | `adr_0040_compiler_distribution` | Package compiler and library for arm64 macOS. Check and interpret without developer tools. Trace Clang and SDK versions via xcrun. Diagnose missing tools. Run the standalone executable on a clean Mac. | Future `cargo test --locked --test distribution` and clean Mac run |
+
+### Remaining accepted contracts
+
+| ADR | Status and gap | Requires | Rust module | Acceptance criteria | Verification |
+| --- | --- | --- | --- | --- | --- |
+| [0005](adr/0005-suspension.md) | Planned. Suspension has no signature rule. | 0001, 0007 | `adr_0005_suspension` | Reject a suspending helper, callback or handler under a non-suspending signature. Accept a blocking reader. | Future `cargo test --locked suspension_effects` |
+| [0006](adr/0006-traits-and-effects.md) | Planned. Type parameters only identify allocators. | 0001, 0036 | `adr_0006_traits_and_effects` | Dispatch a matcher by type and an emitter by handler. Distinguish missing trait implementations from wrong effect arguments. | Future `cargo test --locked matcher_and_emit` |
+| [0010](adr/0010-discard.md) | Partial. Statement checks work. Owned results remain. | 0009, 0014 | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Reject unused non-unit results and discarded owners. Evaluate `discard` once and propagate only when `?` is present. | `cargo test --locked propagation_skips` and future `cargo test --locked discard_owner` |
+| [0011](adr/0011-memory-safety.md) | Partial. Bounds and local frees checked. Escaping loans and races remain. | 0012, 0014, 0041 | `adr_0011_memory_safety`, `adr_0060_loan_analysis` | Reject dangling views, invalidating resets, uninitialized reads, races and duplicate releases. Run valid native cases under sanitizers without a collector. | `cargo test --locked reject_unsafe_edits` and future `cargo test --locked memory_safety` |
+| [0016](adr/0016-typed-blocks.md) | Planned. No typed blocks or local error boundaries. | 0009, 0014, 0017 | `adr_0016_typed_blocks` | Send `?` to the nearest typed attempt. Keep return function-wide. Reject bare success, omitted result types and incompatible inner errors. | Future `cargo test --locked nested_attempts` |
+| [0018](adr/0018-finish.md) | Planned. No generic finish function. | 0014, 0020 | `adr_0018_finish` | Test all four work and cleanup outcomes. Keep same-type errors ordered and preserve the owner after successful work and failed cleanup. | Future `cargo test --locked finish_outcomes` |
+| [0021](adr/0021-typed-remainders.md) | Planned. No derived field sets. | 0014, 0020 | `adr_0021_typed_remainders` | Split a struct twice. Reject unknown or removed fields, partial moves and implicit projection. Keep new owners in the remainder. | Future `cargo test --locked typed_remainders` |
+| [0026](adr/0026-owned-strings.md) | Planned. No owned string. | 0014, 0025, 0027, 0028 | `adr_0026_owned_strings` | Concatenate "grep: café" in one 11-byte request. Preserve text on full capacity and failed growth. Reject edits with a live view. Release once on write failure. | Future `cargo test --locked owned_strings` |
+| [0037](adr/0037-incremental-compilation.md) | Planned. Salsa runs only in the research model. | 0036, 0059 | `adr_0037_incremental_compilation` | Trace per-function reuse. Match fresh checks, spans and execution after body, contract, name, predicate and budget edits. Reused callers must execute the new implementation. | Future `cargo test --locked incremental_edits` |
+| [0042](adr/0042-reusable-indices.md) | Planned. No reusable refined index result. | 0034, 0041 | `adr_0042_reusable_indices` | Check the requested index once across ordered lengths. Reject substituted zero, unrelated lengths and reuse after a shorter refill. Emit a single integer. | Future `cargo test --locked reusable_indices` |
+| [0043](adr/0043-refinement-aliases.md) | Planned. No value parameters on aliases. | 0034, 0041 | `adr_0043_refinement_aliases` | Resolve binders before substitution. Distinguish an 8192-byte count from index 8191. Preserve old limits across assignment. Compare inline and alias C and invalidate edited contracts. | Future `cargo test --locked refinement_aliases` |
+| [0046](adr/0046-never.md) | Planned. The resolver rejects `Never`. | 0045 | `adr_0046_never` | Accept a nonreturning event loop. Reject fallthrough, reachable returns and a stalled inner scan. Require `Stall` on a wrapper that can also return. | Future `cargo test --locked adr_0046_never` |
+| [0054](adr/0054-borrow-conditions.md) | Planned. Numeric guards cannot rule out loan conflicts. | 0053, 0061 | `adr_0054_borrow_conditions` | Accept complementary and transitive guards. Reject equality overlap, a missing comparison, reassignment and exhausted proofs. Emit no extra native guard. | Future `cargo test --locked adr_0054_borrow_conditions` |
+| [0057](adr/0057-contract-diagnostics.md) | Partial. Diagnostics carry one related span. Semantic checks stop at the first error. | 0034, 0059 | [`adr_0057_contract_diagnostics`](../src/adr_0057_contract_diagnostics.rs) | Mark the return and declaration for a broken promise. Mark every failing caller for a weakened promise, including unused helpers. Distinguish unknown facts from proven violations. | `cargo test --locked both_commands_show_the_conflict` and future `cargo test --locked adr_0057_contract_diagnostics` |
+| [0019](adr/0019-cleanup-ownership.md) | Planned. No fallible consuming cleanup. | 0014, 0018 | `adr_0019_cleanup_ownership` | Simulate descriptor reuse after close fails. Never retry a consumed file. Allow only operations on the returned owner and reject dropping a pending close. | Future `cargo test --locked failed_close` |
+| [0022](adr/0022-receiver-fields.md) | Planned. No receiver field permissions. | 0012, 0021 | `adr_0022_receiver_fields` | Permit `hits` on a remainder with count. Reject missing fields, undeclared helper access and conflicts on the listed fields. | Future `cargo test --locked receiver_fields` |
+| [0035](adr/0035-library-policies.md) | Planned. No nominal policy types or library traits. | 0006, 0034 | `adr_0035_library_policies` | Accept aliases and reject lookalike structs and zero IDs. Define path and topic policies in libraries. Require a separate issuer capability and effect for each operation. | Future `cargo test --locked library_policies` |
+| [0038](adr/0038-cache-lifetime.md) | Planned. No persistent query results. | 0037 | `adr_0038_cache_lifetime` | Validate versioned entries per worktree. Compare clean results after branch switches, same-size edits, upgrades, concurrent or interrupted writes, deletion and read-only access. | Future `cargo test --locked disk_cache` |
+| [0044](adr/0044-pure-functions.md) | Planned. Numeric calls in types are missing. | 0043, 0045 | `adr_0044_pure_functions` | Verify both guards for a copy bounded by min. Weaken its contract and reject the indirect proof. Reject effectful, partial or cyclic helpers. Emit no type-only call. | Future `cargo test --locked pure_bounds` |
+| [0047](adr/0047-abort.md) | Planned. The graph lacks a process exit. | 0007, 0046 | `adr_0047_abort` | Reject hidden or handled `Abort`. End only the guest in the interpreter. Verify zero releases on abort in a native child and one on read failure. | Future `cargo test --locked adr_0047_abort` |
+| [0048](adr/0048-panic-recovery.md) | Planned. Handlers cannot change the result type. | 0001, 0014, 0046 | `adr_0048_panic_recovery` | Catch a read-only validator panic once, preserve nested results and reject a lost owner or partial mutation. Compare native branches and size with explicit errors. | Future `cargo test --locked adr_0048_panic_recovery` |
+| [0055](adr/0055-disjoint-borrows.md) | Planned. Exclusive access covers the whole array. | 0041, 0054 | `adr_0055_disjoint_borrows` | Prove separation in the original storage. Accept adjacent slices, distinct indices and empty views. Reject overlap, out-of-bounds endpoints and early reallocation. | Future `cargo test --locked adr_0055_disjoint_borrows` |
+| [0023](adr/0023-mixed-field-borrows.md) | Planned. No mixed field parameters. | 0022 | `adr_0023_mixed_field_borrows` | Run all six held-borrow cases for methods and free functions. Distinguish direct field loans from borrowing the whole value first. | Future `cargo test --locked mixed_field_borrows` |
+| [0029](adr/0029-scoped-io.md) | Planned. No scoped file operations or effect aliases. | 0018, 0019, 0035 | `adr_0029_scoped_io` | Require capabilities and effects after alias expansion. Reject alias cycles, invalid literals, symlinks, mount crossings and nonregular targets. Preserve existing bytes and both append and close errors. | Future `cargo test --locked scoped_io` |
+| [0049](adr/0049-typed-raise.md) | Planned. Operations can only return to their caller. | 0006, 0048 | `adr_0049_typed_raise` | Select the nearest catch with the exact error type. Distinguish returned and raised errors of the same type. Reject skipped frees through callbacks. | Future `cargo test --locked adr_0049_typed_raise` |
+| [0024](adr/0024-permission-aliases.md) | Planned. No permission aliases or named lifetimes. | 0023 | `adr_0024_permission_aliases` | Expand aliases with fresh lifetimes. Keep only the declared sources live. Reject ambiguous results and let a window view outlive its wrapper. | Future `cargo test --locked permission_aliases` |
+| [0030](adr/0030-generic-scopes.md) | Planned. Scope arguments cannot vary across calls. | 0006, 0029 | `adr_0030_generic_scopes` | Infer policy from handles through helpers, aliases, handlers and callbacks. Reject mixed scopes for one parameter even with identical rules. Accept independent parameters. | Future `cargo test --locked generic_scopes` |
+| [0050](adr/0050-explicit-propagation.md) | Partial. Only `Result` supports `?`. | 0009, 0016, 0049 | `adr_0050_explicit_propagation` | Require `?` for forwarded raises and panics, including open effects. Reject `mixed()?` and `mixed()??`. Catch first and propagate each result separately. | Future `cargo test --locked adr_0050_explicit_propagation` |
+| [0051](adr/0051-error-cleanup.md) | Planned. No `errdefer` syntax or failure cleanup. | 0016, 0049, 0052 | `adr_0051_error_cleanup` | Release reached owners in reverse order on escaping errors, raises and panics. Preserve owners on local recovery or success. Reject fallible releases and double moves. | Future `cargo test --locked adr_0051_error_cleanup` |
+| [0031](adr/0031-grant-identity.md) | Planned. No fresh grant bindings. | 0027, 0030 | `adr_0031_grant_identity` | Preserve one grant through sibling opens and moves. Reject mixed grants, escaping handles and undeclared handler writes. Emit no grant field or comparison. | Future `cargo test --locked grant_identity` |
+| [0056](adr/0056-slice-results.md) | Planned. No borrowed result pairs. | 0024, 0043, 0055 | `adr_0056_slice_results` | Check separation at each return. Keep the parent reserved through both last uses. Require a guard or length promise for indexing. Split `abcdef` at two into `ab` and `cdef`. | Future `cargo test --locked adr_0056_slice_results` |
+| [0033](adr/0033-checked-paths.md) | Planned. No checked path values. | 0031, 0034, 0035 | `adr_0033_checked_paths` | Keep facts specific to a policy and view. Count zero literal checks and one dynamic check for identical rules. Change one rule and require two checks. Enforce each host open. | Future `cargo test --locked checked_paths` |
+
+### Proposals awaiting decisions
+
+| ADR | Status and gap | Requires | Rust module | Acceptance criteria | Verification |
+| --- | --- | --- | --- | --- | --- |
+| [0002](adr/0002-definition-identity.md) | Proposed. Recursive groups and address format remain open. | 0036 | `adr_0002_definition_identity` | Experiment with nonrecursive definitions. Preserve addresses across renames, change transitive callers after a body edit and recover the same addresses on rebuild. | Future `cargo test --locked definition_addresses` |
+| [0003](adr/0003-compile-time-evaluation.md) | Proposed. No compile-time evaluator. | 0002, 0007, 0036 | `adr_0003_compile_time_evaluation` | Compare embedded and runtime matches. Reject runtime inputs, effects and excess steps. Invalidate results after helper edits. | Future `cargo test --locked comptime_matches` |
+| [0015](adr/0015-chained-cleanup.md) | Proposed. Callback and chained release forms remain open. | 0001, 0012, 0014 | `adr_0015_chained_cleanup` | Compare two-buffer uses. Count one release on success and failure. Reject escaping references and callbacks that bypass release. | Future `cargo test --locked chained_cleanup` |
+
+### Measurements and open questions
+
+For each baseline record the commit, machine, tool versions, flags,
+input bytes and repetition count. Use the same literal search and byte
+fixtures for Alunan, Rust, Go, Zig and system grep where supported.
+Measure clean builds and single-body edits separately. Record wall time,
+peak RSS, requests, bytes released, stripped binary size and compiler size.
+Use `/usr/bin/time -l` on macOS and `wc -c` for artifact sizes.
+For readability, give independent readers the same edits to a guard,
+handler and release. Record searches, files visited and first-pass test
+results. Keep targets separate from measurements.
+
+The production loan engine needs a comparison on compiler graphs.
+The syntax for excluding raises from open effects and the ownership
+rules for permanent handoff remain open. The three proposals above
+need decisions before they can define release requirements.
