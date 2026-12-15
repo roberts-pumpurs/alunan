@@ -207,3 +207,10 @@ fn countdown_rejects_an_unchanged_recursive_argument_even_with_stall() {
     assert!(message.contains("recursive calls decrease"), "{message}");
     assert!(message.contains("spin(n)"), "{message}");
 }
+
+#[test]
+fn abort_permission_is_checked_before_callback_dispatch() {
+    let diagnostic = rejection("hidden-abort", include_str!("programs/hidden-abort.alu"));
+    assert!(diagnostic.contains("stop requires Abort"));
+    assert!(diagnostic.contains("main does not declare Abort"));
+}

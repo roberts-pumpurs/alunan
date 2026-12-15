@@ -51,7 +51,7 @@ pub fn compile_saved(
     }
     let command = signatures.iter().position(|f| {
         f.name == "main"
-            && f.result == Ty::Int
+            && matches!(f.result, Ty::Int | Ty::Never)
             && matches!(
                 f.params.as_slice(),
                 [(_, Ty::Arguments)] | [(_, Ty::Arguments), (_, Ty::Allocator(_))]

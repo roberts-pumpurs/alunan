@@ -631,3 +631,40 @@ fn callback_effects_charge_growth_and_release_to_the_captured_allocator() {
         "Growing.write requires Alloc<A>",
     );
 }
+
+#[test]
+fn abort_skips_a_live_release_but_read_failure_executes_it() {
+    let source = include_str!("../../tests/programs/abort.alu");
+    for (exit, fail_at, releases, returned) in [
+        ("abort();", None, 0, None),
+        ("return Err(ReadError.Failed);", None, 1, Some(2)),
+        ("abort();", Some(1), 0, Some(1)),
+    ] {
+        let program = compile(&source.replace("abort();", exit)).unwrap();
+        let mut allocator = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        let outcome = program
+            .command_outcome(
+                &[b"test"],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut allocator,
+            )
+            .unwrap();
+        assert_eq!(outcome.ok(), returned);
+        assert_eq!(allocator.requests, [2]);
+        assert_eq!(allocator.released.len(), releases);
+        assert_eq!(
+            out,
+            if returned.is_none() {
+                &b""[..]
+            } else {
+                b"returned\n"
+            }
+        );
+    }
+}

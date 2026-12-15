@@ -11,6 +11,7 @@ use std::{collections::BTreeSet, fmt::Write};
 
 fn ty(t: Ty) -> &'static str {
     match t {
+        Ty::Never => "void",
         Ty::Bool => "_Bool",
         Ty::Unit | Ty::U8 => "uint8_t",
         Ty::Usize => "size_t",
@@ -87,6 +88,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let local = |id| binding(id, captures);
     let dst = local(inst.dest);
     let expr = match &inst.op {
+        Op::Abort => return format!("_Exit({});", crate::adr_0047_abort::STATUS),
         Op::Constant(n) => format!("UINT64_C({n})"),
         Op::Bytes(bytes) => {
             let data = bytes
@@ -211,6 +213,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             unreachable!("proof instructions erased")
         }
     };
+    if body.locals[inst.dest].0 == Ty::Never {
+        return format!("{expr};");
+    }
     if matches!(inst.op, Op::Call(..)) && matches!(body.locals[inst.dest].0, Ty::Buffer(_)) {
         return format!("storage_{dst} = {expr}; {dst} = &storage_{dst};");
     }
@@ -220,6 +225,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
 fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
     let local = |id| binding(id, captures);
     match *e {
+        Exit::Diverge => ";".into(),
         Exit::Return(Some(x)) if matches!(result, Ty::Buffer(_)) => {
             format!("return *{};", local(x))
         }
@@ -283,6 +289,8 @@ fn prototype(sig: &Signature, i: usize, method: bool) -> String {
     }
     let result = if matches!(sig.result, Ty::Buffer(_)) {
         "Buffer"
+    } else if sig.result == Ty::Never {
+        "_Noreturn void"
     } else {
         ty(sig.result)
     };
@@ -416,9 +424,14 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 .enumerate()
                 .map(|(slot, _)| format!("((E{i} *)context)->s{slot}")),
         );
+        let ret = if sig.result == Ty::Never {
+            ""
+        } else {
+            "return "
+        };
         writeln!(
             c,
-            "{} {{ return f{i}({}); }}",
+            "{} {{ {ret}f{i}({}); }}",
             prototype(sig, i, true),
             args.join(", ")
         )
@@ -451,7 +464,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                     binding(result, captures)
                 )
                 .unwrap();
-            } else if !matches!(l.0, Ty::BorrowedError(_)) {
+            } else if !matches!(l.0, Ty::BorrowedError(_) | Ty::Never) {
                 writeln!(c, "    {} {};", ty(l.0), local(id)).unwrap();
             }
         }
@@ -523,6 +536,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         };
         args.push(format!("(S{id}){{{host}.context, {host}.call}}"));
     }
-    writeln!(c,"int main(int argc, char **argv) {{\n    signal(SIGPIPE, SIG_IGN);\n    return (uint8_t)f{entry}({});\n}}",args.join(", ")).unwrap();
+    let ret = if program.signatures[entry].result == Ty::Never {
+        ""
+    } else {
+        "return (uint8_t)"
+    };
+    writeln!(c,"int main(int argc, char **argv) {{\n    signal(SIGPIPE, SIG_IGN);\n    {ret}f{entry}({});\n}}",args.join(", ")).unwrap();
     Ok(c)
 }

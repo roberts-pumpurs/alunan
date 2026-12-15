@@ -52,8 +52,8 @@ The executable prints `bark` and exits with status 0. The trace reports proof ti
 Clang and the SDK. Use `target/debug/alunan check examples/grep.alu --trace`
 to see just the checker timings. Search the C dump for `// search at line` and
 `release(` to follow the checked cleanup paths. The first native
-backend accepts an argument slice, an optional allocator and an
-`Int` result. See [the forwarding handler](tests/programs/native-handler.alu) for a
+backend accepts an argument slice, an optional allocator and
+an `Int` or `Never` result. See [the forwarding handler](tests/programs/native-handler.alu) for a
 local handler that counts calls and forwards them to an outer handler.
 
 ## Read at an offset

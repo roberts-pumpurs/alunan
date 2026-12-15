@@ -1,6 +1,7 @@
 use super::Program;
+use crate::adr_0047_abort::Aborted;
 use crate::{
-    allocation::{Allocator, Buffer, System},
+    allocation::{Allocator, Buffer},
     data::*,
     effects::{Call, Effect, HostOutput, HostService, Provider},
     stream::Failure,
@@ -165,13 +166,24 @@ pub struct Reporter<'p> {
 }
 
 impl Reporter<'_> {
+    #[cfg(test)]
     pub fn report(
         &self,
         line: &[u8],
         pattern: &[u8],
         output: &mut dyn HostOutput,
     ) -> Result<bool, io::ErrorKind> {
-        self.program
+        self.report_outcome(line, pattern, output).unwrap()
+    }
+
+    pub fn report_outcome(
+        &self,
+        line: &[u8],
+        pattern: &[u8],
+        output: &mut dyn HostOutput,
+    ) -> Result<Result<bool, io::ErrorKind>, Aborted> {
+        Ok(self
+            .program
             .execute(
                 self.entry,
                 Scope {
@@ -188,17 +200,18 @@ impl Reporter<'_> {
                     output,
                     diagnostics: &mut io::sink(),
                 },
-            )
+            )?
             .result()
             .map(|n| n != 0)
             .map_err(|error| match error {
                 Failure::Write(kind) => kind,
                 _ => unreachable!("checked WriteError result"),
-            })
+            }))
     }
 }
 
 impl Program {
+    #[cfg(test)]
     pub fn command(
         &self,
         argv: &[&[u8]],
@@ -207,6 +220,18 @@ impl Program {
         diagnostics: &mut dyn HostOutput,
         allocator: &mut dyn Allocator,
     ) -> Option<u8> {
+        self.command_outcome(argv, input, output, diagnostics, allocator)
+            .map(Result::unwrap)
+    }
+
+    pub fn command_outcome(
+        &self,
+        argv: &[&[u8]],
+        input: &mut dyn io::Read,
+        output: &mut dyn HostOutput,
+        diagnostics: &mut dyn HostOutput,
+        allocator: &mut dyn Allocator,
+    ) -> Option<Result<u8, Aborted>> {
         let entry = self.command?;
         let mut stack = vec![Value::Arguments(argv)];
         if self.signatures[entry].params.len() == 2 {
@@ -230,18 +255,25 @@ impl Program {
                 diagnostics,
             },
         );
-        Some(result.scalar() as u8)
+        Some(result.map(|v| v.scalar() as u8))
     }
 
+    #[cfg(test)]
     pub fn stream(
         &self,
         pattern: &[u8],
         input: &mut dyn io::Read,
         output: &mut dyn HostOutput,
     ) -> Option<Result<bool, Failure>> {
-        self.stream_with_allocators(pattern, input, output, &mut [&mut System])
+        self.stream_with_allocators(
+            pattern,
+            input,
+            output,
+            &mut [&mut crate::allocation::System],
+        )
     }
 
+    #[cfg(test)]
     pub fn stream_with_allocators(
         &self,
         pattern: &[u8],
@@ -249,6 +281,17 @@ impl Program {
         output: &mut dyn HostOutput,
         allocators: &mut [&mut dyn Allocator],
     ) -> Option<Result<bool, Failure>> {
+        self.stream_outcome(pattern, input, output, allocators)
+            .map(Result::unwrap)
+    }
+
+    pub fn stream_outcome(
+        &self,
+        pattern: &[u8],
+        input: &mut dyn io::Read,
+        output: &mut dyn HostOutput,
+        allocators: &mut [&mut dyn Allocator],
+    ) -> Option<Result<Result<bool, Failure>, Aborted>> {
         let entry = self.signatures.iter().position(|f| {
             f.name == "main"
                 && matches!(f.params.first(), Some((_, Ty::Bytes)))
@@ -279,8 +322,7 @@ impl Program {
                     diagnostics: &mut io::sink(),
                 },
             )
-            .result()
-            .map(|n| n != 0),
+            .map(|v| v.result().map(|n| n != 0)),
         )
     }
 
@@ -325,7 +367,7 @@ impl Program {
         stack: &mut Vec<Value<'a>>,
         allocators: &mut [&mut dyn Allocator],
         io: &mut Io<'_>,
-    ) -> Value<'a> {
+    ) -> Result<Value<'a>, Aborted> {
         let body = &self.bodies[index];
         stack.resize_with(scope.base + body.locals.len(), || Value::Scalar(0));
         // A tail call can replace scalar parameters. They belong to this
@@ -347,6 +389,7 @@ impl Program {
             for instr in &code.instructions {
                 let get = |id: LocalId| &stack[scope.slot(id)];
                 let value = match &instr.op {
+                    Op::Abort => return Err(Aborted),
                     Op::Bytes(bytes) => Value::Bytes(bytes),
                     Op::Constant(n) => Value::Scalar(*n),
                     Op::Copy(x) | Op::Take(x) if body.locals[*x].0.buffer_result() => {
@@ -512,7 +555,7 @@ impl Program {
                             providers: &call.providers,
                             body: &self.bodies[call.function],
                         };
-                        self.execute(call.function, child, stack, allocators, io)
+                        self.execute(call.function, child, stack, allocators, io)?
                     }
                     Op::Failure(kind) => Value::Result(Err(*kind)),
                     Op::Ok(value) if matches!(body.locals[*value].0, Ty::Buffer(_)) => {
@@ -527,6 +570,7 @@ impl Program {
             }
             let get = |id: LocalId| &stack[scope.slot(id)];
             block = match code.exit {
+                Exit::Diverge => unreachable!("a Never call cannot return"),
                 Exit::Return(value) => {
                     if let Some(id) = value
                         && body.locals[id].0.holds_buffer()
@@ -566,6 +610,6 @@ impl Program {
             };
         };
         stack.truncate(scope.base);
-        result
+        Ok(result)
     }
 }

@@ -1,0 +1,12 @@
+fn stop() -> Unit needs Abort {
+    abort();
+}
+
+fn act<E>(callback: fn() needs E) -> Unit needs E {
+    callback();
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    act(stop);
+    0
+}

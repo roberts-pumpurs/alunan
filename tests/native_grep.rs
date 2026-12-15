@@ -231,6 +231,7 @@ fn native_local_handlers_forward_state_and_return_borrowed_bytes() {
         ("tests/programs/return-view.alu", b"aa\n"),
         ("tests/programs/aliases.alu", b""),
         ("tests/programs/suspension.alu", b"ready\n"),
+        ("tests/programs/never.alu", b""),
         ("tests/programs/copy-array.alu", b"ac\ndb\nab\n"),
         ("tests/programs/reentrant.alu", b"B\nA\nB\nA\n"),
     ] {
@@ -656,4 +657,48 @@ fn countdown_reuses_the_frame_and_preserves_caller_values() {
         assert_eq!(Command::new(&exe).args(args).output().unwrap(), run);
     }
     fs::remove_file(exe).unwrap();
+}
+
+#[test]
+fn abort_skips_native_release_and_exit_hooks_while_a_read_error_returns() {
+    let source = include_str!("programs/abort.alu");
+    let exe = executable("abort");
+    let path = exe.with_extension("alu");
+    for (exit, status, events, output) in [
+        ("abort();", 134, &b"A"[..], &b""[..]),
+        ("return Err(ReadError.Failed);", 2, b"AFE", b"returned\n"),
+    ] {
+        fs::write(&path, source.replace("abort();", exit)).unwrap();
+        let run = Command::new(ALUNAN).arg("run").arg(&path).output().unwrap();
+        assert_eq!(run.status.code(), Some(status), "{run:?}");
+        assert_eq!(run.stdout, output);
+        assert!(run.stderr.is_empty());
+        let build = Command::new(ALUNAN)
+            .arg("build")
+            .arg(&path)
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert!(build.status.success(), "{build:?}");
+        assert_eq!(Command::new(&exe).output().unwrap(), run);
+        let dump = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        let harness = format!(
+            "#define main run_program\n{}\n{}",
+            String::from_utf8(dump.stdout).unwrap(),
+            include_str!("abort_host.c")
+        );
+        sanitize(harness.as_bytes(), &exe);
+        let child = Command::new(&exe).output().unwrap();
+        assert_eq!(child.status.code(), Some(status), "{child:?}");
+        assert_eq!(child.stdout, output);
+        assert_eq!(child.stderr, events);
+    }
+    fs::remove_file(exe).unwrap();
+    fs::remove_file(path).unwrap();
 }

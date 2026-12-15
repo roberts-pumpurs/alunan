@@ -114,11 +114,15 @@ impl Builder<'_> {
                 let mutable = exclusive && matches!(self.ty(id), Ty::Buffer(_));
                 self.names.insert(name.clone(), (id, mutable));
             }
-            let arm_value = self.expr_with_type(&arm.value, expected)?;
+            let arm_value = self.expression(&arm.value, expected)?;
             if let Pattern::Binding(name, _) = &arm.pattern
                 && name != "_"
             {
                 self.names.remove(name);
+            }
+            if self.ty(arm_value) == Ty::Never {
+                self.current = next;
+                continue;
             }
             let dest = *result.get_or_insert_with(|| self.local(self.ty(arm_value)));
             if self.ty(dest) != self.ty(arm_value) {
@@ -133,6 +137,9 @@ impl Builder<'_> {
         }
         self.current = join;
         self.loans.truncate(depth);
-        Ok(result.expect("coverage requires at least one arm"))
+        Ok(result.unwrap_or_else(|| {
+            self.exit(Exit::Diverge, span);
+            self.local(Ty::Never)
+        }))
     }
 }

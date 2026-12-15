@@ -1,0 +1,22 @@
+effect Events {
+    fn processNext() -> Unit;
+}
+
+handler Print implements Events {
+    fn processNext() -> Unit needs Stdout {
+        discard Stdout.line(b"event");
+    }
+}
+
+fn pump() -> Never needs Events {
+    loop { Events.processNext(); }
+}
+
+fn run(background: Bool) -> Unit needs Events, Stall {
+    if background { pump(); }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout, Stall {
+    handle run(false) with Print;
+    0
+}

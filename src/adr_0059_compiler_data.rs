@@ -6,6 +6,7 @@ pub type Span = Range<usize>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ty {
+    Never,
     Bool,
     Error(Errors),
     BorrowedError(Errors),
@@ -56,6 +57,7 @@ impl Ty {
     pub const REPORT: Self = Self::Result(Success::Bool, Errors::WRITE);
     pub fn name(self) -> String {
         match self {
+            Self::Never => "Never",
             Self::Bool => "Bool",
             Self::Error(error) => return error.name(),
             Self::BorrowedError(error) => return format!("&{}", error.name()),
@@ -150,6 +152,7 @@ pub enum Target {
 
 #[derive(Hash)]
 pub enum Op {
+    Abort,
     Constant(usize),
     Bytes(Vec<u8>),
     Copy(LocalId),
@@ -201,6 +204,7 @@ pub struct Instruction {
 
 #[derive(Hash)]
 pub enum Exit {
+    Diverge,
     Return(Option<LocalId>),
     Jump(BlockId),
     Branch {
@@ -221,7 +225,7 @@ impl Exit {
     pub fn successors(&self) -> impl Iterator<Item = BlockId> {
         match *self {
             Self::Jump(next) => [Some(next), None],
-            Self::Return(_) => [None, None],
+            Self::Return(_) | Self::Diverge => [None, None],
             Self::Branch { yes, no, .. } => [Some(yes), Some(no)],
             Self::Propagate {
                 success, failure, ..

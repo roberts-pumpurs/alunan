@@ -131,7 +131,7 @@ pub fn check(sig: &Signature, body: &Body, functions: &[Signature]) -> Result<()
                 visit(success, None);
                 visit(failure, None);
             }
-            Exit::Return(_) => {}
+            Exit::Diverge | Exit::Return(_) => {}
         }
     }
     Ok(())

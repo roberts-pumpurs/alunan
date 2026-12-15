@@ -1,0 +1,36 @@
+effect Reader {
+    fn read(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, ReadError>;
+}
+
+handler StopOnSecond(count: &mut usize) implements Reader {
+    fn read(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, ReadError> needs Abort {
+        if count > 0 { abort(); }
+        count += 1;
+        if dest.len() < 2 { return Err(ReadError.Failed); }
+        dest[0] = b'b';
+        dest[1] = b'a';
+        Ok(2)
+    }
+}
+
+fn work<A>(alloc: &mut Allocator<A>) -> Result<Unit, ReadError | OutOfMemory>
+    needs Reader, Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move buffer, alloc);
+    let mut chunk = [0u8; 2];
+    let n = Reader.read(&mut chunk)?;
+    appendGrowing(&mut buffer, &chunk[0..n], alloc)?;
+    discard Reader.read(&mut chunk)?;
+    Ok(())
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Abort, Stdout {
+    let mut count = 0;
+    let result = handle work(alloc) with StopOnSecond(&mut count);
+    discard Stdout.line(b"returned");
+    match move result {
+        Ok(_) => 0,
+        Err(_: ReadError) => 2,
+        Err(_: OutOfMemory) => 1,
+    }
+}

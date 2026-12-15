@@ -11,6 +11,8 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
     if matches!(
         name,
         "Ok" | "Err"
+            | "Never"
+            | "abort"
             | "Buffer"
             | "Allocator"
             | "appendGrowing"

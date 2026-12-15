@@ -41,7 +41,8 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::Array(crate::moves::ArrayInit::Copy(src), _) => state[*src].clone(),
         Op::Array(crate::moves::ArrayInit::Fill(_), _) => state[inst.dest].clone(),
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
-        Op::CheckEscape(..)
+        Op::Abort
+        | Op::CheckEscape(..)
         | Op::ReserveRelease(_)
         | Op::CheckLive(_)
         | Op::MoveBuffer(_)
@@ -268,7 +269,7 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
                 }
                 edge(success, &ok, &state);
             }
-            Exit::Return(_) => {}
+            Exit::Diverge | Exit::Return(_) => {}
         }
     }
     let mut query = |goal: &Bool, span: &Span, mode: &str| -> Result<SatResult> {

@@ -93,6 +93,15 @@ pub fn lower(
         );
     }
     let (returned, _) = b.statements(tree, BlockKind::Function)?;
+    if !returned && function.result == Ty::Never {
+        return Err(Error::new(
+            function.span.clone(),
+            format!(
+                "{} can fall through, but Never rules out a normal return",
+                function.name
+            ),
+        ));
+    }
     if !returned && function.result != Ty::Unit {
         return Err(Error::new(
             function.span.clone(),
@@ -422,8 +431,17 @@ impl Builder<'_> {
                     self.exit(Exit::Jump(head), &s.span);
                     self.current = head;
                     if !self.statements(body, BlockKind::Statement)?.0 {
-                        self.stream_loops.push((head, s.span.clone()));
-                        self.require(&[Effect::Stall], &s.span, "stream loop")?;
+                        if self.function.result == Ty::Never {
+                            crate::adr_0046_never::event_loop(
+                                &self.body,
+                                head,
+                                &self.defs.services,
+                                &s.span,
+                            )?;
+                        } else {
+                            self.stream_loops.push((head, s.span.clone()));
+                            self.require(&[Effect::Stall], &s.span, "stream loop")?;
+                        }
                         self.exit(Exit::Jump(head), &s.span);
                     }
                     self.loop_exit = outer;
@@ -484,22 +502,44 @@ impl Builder<'_> {
                     }
                 }
                 Statement::Eval(expr, discarded) => {
-                    let id = self.expr(expr)?;
-                    discard::check_statement(self.ty(id), *discarded, s.span.clone())?;
+                    let id = self.expression(expr, None)?;
+                    if self.ty(id) == Ty::Never {
+                        if *discarded {
+                            return Err(Error::new(
+                                s.span.clone(),
+                                "a Never call produces no value to discard",
+                            ));
+                        }
+                        returned = true;
+                    } else {
+                        discard::check_statement(self.ty(id), *discarded, s.span.clone())?;
+                    }
                 }
                 Statement::Tail(expr) if let BlockKind::Attempt(ty) = kind => {
-                    tail = Some(self.expr_with_type(expr, Some(ty))?);
+                    let value = self.expression(expr, Some(ty))?;
+                    returned = self.ty(value) == Ty::Never;
+                    tail = (!returned).then_some(value);
                 }
                 Statement::Tail(expr) if let BlockKind::Value(expected) = kind => {
-                    tail = Some(self.expr_with_type(expr, expected)?);
+                    let value = self.expression(expr, expected)?;
+                    returned = self.ty(value) == Ty::Never;
+                    tail = (!returned).then_some(value);
                 }
                 Statement::Tail(expr) if matches!(kind, BlockKind::Statement) => {
-                    let id = self.expr(expr)?;
-                    discard::check_statement(self.ty(id), false, expr.span.clone())?;
+                    let id = self.expression(expr, None)?;
+                    if self.ty(id) == Ty::Never {
+                        returned = true;
+                    } else {
+                        discard::check_statement(self.ty(id), false, expr.span.clone())?;
+                    }
                 }
                 Statement::Return(expr) | Statement::Tail(expr) => {
-                    let id = self.expr_with_type(expr, Some(self.function.result))?;
+                    let id = self.expression(expr, Some(self.function.result))?;
                     let actual = self.ty(id);
+                    if actual == Ty::Never {
+                        returned = true;
+                        continue;
+                    }
                     if actual != self.function.result {
                         return Err(Error::new(
                             expr.span.clone(),
@@ -552,6 +592,12 @@ impl Builder<'_> {
     }
 
     fn expr_with_type(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
+        let id = self.expression(expr, expected)?;
+        crate::adr_0046_never::value(self.ty(id), &expr.span)?;
+        Ok(id)
+    }
+
+    fn expression(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
         let span = &expr.span;
         let (ty, op) = match &expr.kind {
             Kind::Block {
@@ -563,6 +609,7 @@ impl Builder<'_> {
                     .defs
                     .aliases
                     .result_type(result, &self.function.brands)?;
+                crate::adr_0046_never::value(ty, &result.span)?;
                 let dest = self.local(ty);
                 let join = self.new_block(span);
                 let enclosing = self.attempt.clone();
@@ -691,7 +738,7 @@ impl Builder<'_> {
                     span: site.clone(),
                 });
                 self.active.push((h.effect, slot));
-                let result = self.expr_with_type(inner, expected);
+                let result = self.expression(inner, expected);
                 self.active.pop();
                 return result;
             }
@@ -854,7 +901,14 @@ impl Builder<'_> {
             }
             Kind::Call(name, args) => self.call(name, args, span, expected)?,
         };
-        Ok(self.emit(ty, op, span))
+        if ty == Ty::Never && self.function.result != Ty::Never && !matches!(op, Op::Abort) {
+            self.require(&[Effect::Stall], span, "call returning Never")?;
+        }
+        let id = self.emit(ty, op, span);
+        if ty == Ty::Never {
+            self.exit(Exit::Diverge, span);
+        }
+        Ok(id)
     }
 
     fn require(&self, effects: &[Effect], site: &Span, operation: &str) -> Result<Vec<Provider>> {
@@ -1044,6 +1098,13 @@ impl Builder<'_> {
         span: &Span,
         expected: Option<Ty>,
     ) -> Result<(Ty, Op)> {
+        if name == "abort" {
+            if !args.is_empty() {
+                return Err(Error::new(span.clone(), "abort expects no arguments"));
+            }
+            self.require(&[Effect::Abort], span, name)?;
+            return Ok((Ty::Never, Op::Abort));
+        }
         if let Some((callback, provider)) = self.callback(name) {
             return self.operation(callback.service, 0, provider, name, args, span);
         }

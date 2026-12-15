@@ -69,10 +69,8 @@ mod adr_0043_refinement_aliases;
 #[doc = include_str!("../docs/adr/0044-pure-functions.md")]
 mod adr_0044_pure_functions {}
 mod adr_0045_termination;
-#[doc = include_str!("../docs/adr/0046-never.md")]
-mod adr_0046_never {}
-#[doc = include_str!("../docs/adr/0047-abort.md")]
-mod adr_0047_abort {}
+mod adr_0046_never;
+mod adr_0047_abort;
 #[doc = include_str!("../docs/adr/0048-panic-recovery.md")]
 mod adr_0048_panic_recovery {}
 #[doc = include_str!("../docs/adr/0049-typed-raise.md")]

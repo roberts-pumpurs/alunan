@@ -160,6 +160,7 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 }
                 edge(success, &live)?;
             }
+            Exit::Diverge => {}
             Exit::Return(_) => {
                 if let Some(id) = live.iter().min_by_key(|i| i.into_raw()) {
                     return Err(Error::new(

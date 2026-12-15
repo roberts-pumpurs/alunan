@@ -54,6 +54,9 @@ impl Aliases {
     }
 
     pub fn result_type(&self, t: &TypeName, brands: &[String]) -> Result<Ty> {
+        if t.name == "Never" && t.args.is_empty() && t.bound.is_none() {
+            return Ok(Ty::Never);
+        }
         if t.name == "Buffer" && t.bound.is_none() {
             return Ok(Ty::Buffer(crate::identity::brand(t, brands)?));
         }

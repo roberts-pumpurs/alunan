@@ -16,14 +16,14 @@ pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
             .map_err(|e| format!("stdin: {e}"))?,
     );
     let mut output = io::stdout().lock();
-    if let Some(status) = program.command(
+    if let Some(status) = program.command_outcome(
         argv,
         &mut input,
         &mut output,
         &mut io::stderr().lock(),
         &mut crate::allocation::System,
     ) {
-        return Ok(status);
+        return Ok(status.unwrap_or(crate::adr_0047_abort::STATUS));
     }
     let [_, pattern] = argv else {
         return Err("this entry point expects one pattern".into());
@@ -31,7 +31,15 @@ pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
     if pattern.is_empty() || pattern.contains(&b'\n') {
         return Err("expected a nonempty pattern without a newline".into());
     }
-    let found = if let Some(result) = program.stream(pattern, &mut input, &mut output) {
+    let found = if let Some(result) = program.stream_outcome(
+        pattern,
+        &mut input,
+        &mut output,
+        &mut [&mut crate::allocation::System],
+    ) {
+        let Ok(result) = result else {
+            return Ok(crate::adr_0047_abort::STATUS);
+        };
         use crate::stream::Failure;
         result.map_err(|error| match error {
             Failure::Read(kind) => format!("read failed: {kind}"),
@@ -48,9 +56,10 @@ pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
         let mut line = Vec::new();
         let mut found = false;
         while read_line(&mut input, &mut line).map_err(|e| format!("read failed: {e}"))? {
-            found |= reporter
-                .report(&line, pattern, &mut output)
-                .map_err(|e| format!("write failed: {e}"))?;
+            let Ok(result) = reporter.report_outcome(&line, pattern, &mut output) else {
+                return Ok(crate::adr_0047_abort::STATUS);
+            };
+            found |= result.map_err(|e| format!("write failed: {e}"))?;
         }
         found
     };

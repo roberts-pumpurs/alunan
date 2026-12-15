@@ -1,0 +1,10 @@
+effect Events {
+    fn processNext() -> Unit;
+}
+
+fn pump(stop: Bool) -> Never needs Events {
+    loop {
+        Events.processNext();
+        if stop { break; }
+    }
+}
