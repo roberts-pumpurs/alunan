@@ -13,7 +13,7 @@ With one read of `b"bark\n"`, `line` points into `chunk` through
 `report` would invalidate the view in the second case. Refilling
 `chunk` would invalidate it in the first.
 
-## A rule to try in Alunan
+## The common case in Alunan
 
 Keep the pilot unchanged. Infer the possible sources of a local view.
 The view still has type `Bytes`. The compiler can track the sources
@@ -115,12 +115,12 @@ share graph structure and label edges with branch choices. That work
 models programs Rust already accepts. To accept the first fragment,
 Alunan would also have to connect the two tests of `takeLeft`.
 
-I recommend requiring the second form for now. If real programs
-need the first form, try one extension. Record which value of an immutable
-Boolean selected each borrow and narrow the possibilities when the
-same binding is tested again. Two calls to `pending.len()` can see
-different values after a mutation. Matching the text of the tests
-would be unsound.
+[ADR 0053](../adr/0053-conditional-borrows.md) accepts both forms.
+The compiler remembers which value of the immutable `takeLeft`
+selected each borrow. Two calls to `pending.len()` can see different
+values after a mutation. Matching the text of the tests would be
+unsound. The [next experiment](refinement-borrows.md) asks when
+different comparisons can establish the same guarantee.
 
 ## Rust experiment
 

@@ -234,11 +234,11 @@ bound at the access. The [matcher experiment](research/indexing.md)
 checks all six operations in the draft.
 
 Before parsing the stream, specify statement boundaries and line
-continuation. Before accepting its borrows, define mutable reborrowing
-and how a borrow ends after a branch joins. For example, move
-`pending.clear()` above `report(line, pattern)?` at line 74.
-The checker should reject that edit because `line` may still borrow
-`pending`.
+continuation. Mutable reborrowing still needs rules.
+[ADR 0053](adr/0053-conditional-borrows.md) covers the branch
+that selects `line`. Move `pending.clear()` above
+`report(line, pattern)?` at line 74. The checker should reject
+that edit because `line` may still borrow `pending`.
 
 ## Reproduce and interpret the results
 

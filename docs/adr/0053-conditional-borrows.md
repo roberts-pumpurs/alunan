@@ -1,0 +1,101 @@
+# 0053. Remember which branch supplied a borrowed view
+
+Status: Accepted
+
+## Context
+
+Can [grep](../../examples/grep.alu) move `pending.clear()` above the
+write? Start with the two expressions that supply `line`.
+
+```sh
+rg -n 'let part|let line|pending\.bytes|report\(line|pending\.clear|defer' examples/grep.alu
+```
+
+A complete line borrows `chunk` through `part`. A split line borrows
+`pending`. Follow both arms to the last use in `report`. Clearing
+`pending` before that call would invalidate a possible input.
+
+## Decision
+
+Infer the sources of a local borrow across `if` and `match`. Keep
+`line` a `Bytes`. Add no syntax, runtime source tag or hidden check.
+
+Check each arm independently. Reject a reference that would outlive
+its storage. At the join, include every possible borrow carried by a
+value that reaches the join. A returning arm contributes nothing to
+that value. Check the return and its cleanup separately.
+
+**Remember a choice made by an immutable Boolean.** When a later
+branch tests the same binding, exclude sources that require the
+opposite value. In this example, `left` and `right` are distinct
+buffers and `takeLeft` is an immutable parameter.
+
+```text
+let line = if takeLeft { left.bytes() } else { right.bytes() }
+if takeLeft {
+    right.clear()
+}
+report(line, pattern)
+```
+
+Accept the clear. It runs only when `line` borrows `left`. Reject
+`left.clear()` at the same site. Reject an unconditional clear of
+either buffer before `report`. For an `else` branch, use the false
+value. Treat `!takeLeft` as a test for that false value. Apply the
+same rule to Boolean arms of `match`.
+
+Search for `takeLeft` to find both the choice and the use that
+depends on it. Check that they refer to the same binding. This costs
+one more lookup than placing the clear inside the first arm. It lets
+a programmer keep the choice and the subsequent work separate.
+
+## Where the rule stops
+
+Use the identity of the binding for this execution. Two reads of
+mutable state can differ. A new binding with the same spelling or a
+fresh value on the next loop iteration cannot stand in for the old
+one. If the checker loses the relationship, keep all possible sources.
+When a conflict remains, reject the access.
+
+A programmer can save the decision once in ordinary code.
+
+```text
+let takeLeft = index < midpoint
+let line = if takeLeft { left.bytes() } else { right.bytes() }
+if takeLeft {
+    right.clear()
+}
+report(line, pattern)
+```
+
+Changing `index` later leaves the saved Boolean intact. Proving that
+a different comparison implies the same choice remains an
+[experiment](../research/refinement-borrows.md).
+
+Follow derived views through their [last use](0012-ownership.md)
+on each path. Apply conflicts to [overlapping storage](0023-mixed-field-borrows.md).
+An unrelated field stays available. In grep the temporary borrow ends
+when `report` returns. Success permits `pending.clear()`. Failure
+leaves through the [scheduled release](0052-defer.md).
+
+Across function boundaries, use the [declared dependencies](0024-permission-aliases.md).
+
+```text
+fn choose(a: &[u8], b: &[u8], takeA: Bool) -> &[u8] from { a, b }
+```
+
+The caller protects both inputs. The signature leaves open which
+one `true` selects. Inlining the body must never change acceptance.
+
+## Checks for the prototype
+
+- Accept the pilot. Move the clear before `report` and point to
+  `pending.bytes()`, the clear and the later read in the diagnostic.
+  Preserve these source locations in the [control-flow graph](0036-compiler-architecture.md).
+- Read a subslice after the clear. Reject it even if the original
+  binding has no further uses. Reject a view into an arm's local owner.
+- Repeat the two Boolean examples with `match`. Test both values,
+  a different Boolean and a view carried into another iteration.
+- Replace the local choice with `choose`. Reject the early clear.
+  Compare the [Rust probes](../research/conditional-borrows.md#rust-experiment)
+  with the [guard checks](../research/refinement-borrows.md).

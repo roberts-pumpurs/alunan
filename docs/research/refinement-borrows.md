@@ -1,0 +1,110 @@
+# Can different comparisons prove that a borrow is safe?
+
+Yes for the two comparisons below. [ADR 0053](../adr/0053-conditional-borrows.md)
+accepts a repeated immutable Boolean, option B. This experiment tests
+option C, where the compiler has to relate different conditions.
+C remains open.
+
+```text
+let line = if index < mid { left.bytes() } else { right.bytes() }
+if mid <= index {
+    left.clear()
+}
+inspect(line)
+```
+
+Search for `left.bytes()` and `left.clear()`. Read the conditions
+above both calls and check for writes to `index` and `mid` between
+them. Assume that the two buffers have distinct storage. The clear
+can invalidate `line` only if both conditions can hold at once.
+
+| Choice of `left` | Condition for clearing `left` | Result |
+| --- | --- | --- |
+| `index < mid` | `mid <= index` | Safe. At equality the view comes from `right`. |
+| `index <= mid` | `mid <= index` | Conflict at `index = mid = 0`. |
+| `index < mid` | `mid <= lower && lower <= index` | Safe. The two comparisons imply `mid <= index`. |
+| `index < mid` | `lower <= index` | Conflict at `lower = index = 0`, `mid = 1`. |
+
+The third row shows what C adds beyond recognizing an opposite
+comparison. It can reuse facts about a third value. Under B, a
+programmer can save the decision in `let takeLeft = index < mid`
+and guard the clear with `if !takeLeft` in the first example. That
+rewrite would change which paths clear the buffer in the third row.
+
+## Why assignment matters
+
+Insert `index = next` before the second test. The original safe pair
+now admits a conflict. With `index = 0` and `mid = 1`, the first test
+borrows `left`. With `next = 1`, the second test clears it. The model
+keeps the first comparison about the old value and uses the new value
+in the second. Saving the original Boolean also works after assignment
+if the program intends to act on the earlier choice.
+
+A compiler that treats both tests as statements about the latest
+`index` could accept a use after invalidation. The same issue arises
+when a helper mutates a buffer through a reference. A fact about the
+old length cannot justify a write based on the new length.
+
+## What the experiment checks
+
+```sh
+uv run --script docs/research/refinement_borrows.py --bench
+```
+
+The [probe](refinement_borrows.py) parses a fixed fragment with the
+[pilot grammar](complexity/pilot.lark). It assumes one live shared
+view, two distinct buffers and a later read. It reuses the
+[indexing experiment's](indexing.py) comparison operators and Z3
+dependency. The inputs are independent Booleans and integers in the
+unsigned 64-bit range. The only assignment replaces `index` with
+`next`. There is no arithmetic that can overflow.
+
+Four cases use Boolean identity without a solver query. Of the
+remaining eight, Z3 proves two conflicts impossible and supplies
+inputs for six conflicts. A thirteenth case repeats a safe comparison
+with the solver's resource limit set to one. The solver returns
+`unknown`. Only a proof that the conflict is impossible permits the
+write. An inconclusive check should identify the missing relationship
+and suggest a rewrite under B.
+
+On an Apple M4 Pro with Z3 5.5.0, median times over 11 batches were
+0.22 ms for one query, 3.34 ms for 100 and 31.37 ms for 1,000. Each
+batch uses a fresh solver and [incremental checks](https://theory.stanford.edu/~nikolaj/programmingz3.html).
+Each site has its own midpoint. The benchmark alternates the two safe
+numeric examples. It times solver calls and Python result handling.
+It excludes parsing, building formulas and discovering live borrows.
+These small queries cannot predict whole-program compilation time.
+
+## Where the compiler can trust a fact
+
+[Flux](https://arxiv.org/pdf/2207.04034#page=2) uses Rust's ownership
+guarantees to reason about refinements. [ConSORT](https://arxiv.org/pdf/2002.07770)
+combines permissions with refinements to reason about aliasing and
+mutation. Its [extension for nested arrays, section 4](https://drops.dagstuhl.de/storage/00lipics/lipics-vol372-ecoop2026/html/LIPIcs.ECOOP.2026.6/LIPIcs.ECOOP.2026.6.html)
+infers ownership before refinements. These systems illustrate a
+dependency that matters for C. Alunan cannot assume a write is safe
+to establish a fact and then use that fact to authorize the same write.
+
+I would test the following restriction in the first Rust checker.
+
+1. Find live borrows and overlapping accesses with the ordinary
+   checker. Apply B first. For [grep](../../examples/grep.alu),
+   `pending.clear()` follows the last use, so it needs no query.
+2. For a remaining conflict, ask whether the choice of source and
+   the proposed access can coincide under facts established before
+   the access. Start with immutable Boolean and `usize` inputs,
+   comparisons and conjunctions. Keep the conditions on each borrow
+   instead of enumerating complete paths.
+3. Accept the access only if every possible conflict is excluded.
+   Keep the [existing work limit](../adr/0034-general-refinements.md)
+   and distinguish a concrete counterexample from an incomplete proof.
+   Add no runtime check or programmer proof.
+4. Keep both sources when a function only promises `from { a, b }`.
+   Neither the function name nor a Boolean argument tells the caller
+   which source the function actually selects.
+
+The experiment does not establish safety for borrowed mutable state,
+loops carrying views across iterations, reborrowing through calls or
+overlapping slices of one allocation. Before accepting C, test whether
+the restricted rule saves real rewrites in the pilot or a second
+program. Measure extra queries and edit times on those programs.

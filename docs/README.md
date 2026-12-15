@@ -76,6 +76,7 @@ checks for parsing and cleanup.
 | [0050. Explicit propagation](adr/0050-explicit-propagation.md) | Accepted | Mark forwarded raises and panics with `?`. Catch them explicitly when a call can also return `Err`. |
 | [0051. Cleanup on failure](adr/0051-error-cleanup.md) | Accepted | Use `errdefer` for an infallible release on error. Keep ownership on success. |
 | [0052. Cleanup on scope exit](adr/0052-defer.md) | Accepted | Use `defer` in any lexical scope. Reserve the binding's final move and allow temporary borrows. |
+| [0053. Conditional borrows](adr/0053-conditional-borrows.md) | Accepted | Infer local borrow sources across branches. Reuse an immutable Boolean to rule out a conflicting source. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -105,6 +106,10 @@ Can grep clear a buffer when only one branch borrows it? The
 [conditional borrow experiment](research/conditional-borrows.md)
 compares four designs and tests ten cases in Rust with and without
 Polonius.
+
+Can two different comparisons prove that a write is safe? The
+[refinement experiment](research/refinement-borrows.md) checks
+exclusive conditions, a shared boundary and reassigned inputs.
 
 Can grep match a line that contains invalid UTF-8? The
 [strings and bytes research](research/strings-and-bytes.md) traces a
