@@ -41,12 +41,12 @@ fn request_dispatch_uses_names_and_declared_argument_order() {
             Choice.enabled() && Choice.pick(a, b).len() == a.len()
         }
         handler First implements Choice {
-            fn pick(first: Bytes, other: Bytes) -> Bytes { first }
+            fn pick(first: Bytes, other: Bytes) -> Bytes from { first, other } { first }
             fn enabled() -> Bool { true }
         }
         effect Choice {
             fn enabled() -> Bool;
-            fn pick(x: Bytes, y: Bytes) -> Bytes;
+            fn pick(x: Bytes, y: Bytes) -> Bytes from { x, y };
         }";
     let p = compile(source).unwrap();
     assert_eq!(

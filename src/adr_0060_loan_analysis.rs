@@ -27,7 +27,9 @@ fn merge(into: &mut Loans, from: &Loans) -> bool {
     changed
 }
 
-fn transfer(loans: &mut Loans, inst: &Instruction, ty: Ty) -> Result<()> {
+fn transfer(loans: &mut Loans, inst: &Instruction, body: &Body, from: &[usize]) -> Result<()> {
+    let ty = body.locals[inst.dest].0;
+    let exclusive = |id: LocalId| matches!(body.locals[id].0, Ty::Buffer(_) | Ty::ByteArray);
     let mut new = Loans::new();
     if let Op::Slice(owner, ..) | Op::BufferView(owner) = inst.op {
         new.insert(
@@ -38,9 +40,26 @@ fn transfer(loans: &mut Loans, inst: &Instruction, ty: Ty) -> Result<()> {
             },
         );
     }
+    if let Op::Call(_, args, _) = &inst.op {
+        for &index in from {
+            let owner = args[index];
+            if exclusive(owner) {
+                new.insert(
+                    (inst.dest, owner),
+                    Loan {
+                        origin: inst.span.clone(),
+                        conflict: None,
+                    },
+                );
+            }
+        }
+    }
     for (&(view, owner), loan) in loans.iter_mut() {
         let (reads, writes) = match &inst.op {
-            Op::Call(_, args, _) => (args.contains(&view), args.contains(&owner)),
+            Op::Call(_, args, _) => (
+                args.contains(&view),
+                exclusive(owner) && args.contains(&owner),
+            ),
             Op::Append { buffer, bytes, .. } => (*bytes == view, *buffer == owner),
             Op::Copy(id)
             | Op::Len(id)
@@ -66,7 +85,11 @@ fn transfer(loans: &mut Loans, inst: &Instruction, ty: Ty) -> Result<()> {
                 .related(loan.origin.clone(), "borrow starts here")
                 .related(inst.span.clone(), "this use still needs the bytes"));
             }
-            if ty == Ty::Bytes {
+            let inherited = match &inst.op {
+                Op::Call(_, args, _) => from.iter().any(|&i| args[i] == view),
+                _ => matches!(ty, Ty::Bytes | Ty::Arguments),
+            };
+            if inherited {
                 new.insert((inst.dest, owner), loan.clone());
             }
         }
@@ -76,17 +99,51 @@ fn transfer(loans: &mut Loans, inst: &Instruction, ty: Ty) -> Result<()> {
     Ok(())
 }
 
-pub fn check(body: &Body) -> Result<()> {
-    let mut incoming = BTreeMap::from([(body.entry, Loans::new())]);
+pub fn check(
+    body: &Body,
+    sig: &Signature,
+    functions: &[Signature],
+    defs: &crate::effects::Definitions,
+) -> Result<()> {
+    let params = body
+        .locals
+        .iter()
+        .skip(sig.captures.len())
+        .take(sig.params.len())
+        .map(|(id, _)| id)
+        .collect::<Vec<_>>();
+    let mut initial = Loans::new();
+    for &id in &params {
+        if matches!(body.locals[id].0, Ty::Bytes | Ty::Arguments) {
+            initial.insert(
+                (id, id),
+                Loan {
+                    origin: sig.span.clone(),
+                    conflict: None,
+                },
+            );
+        }
+    }
+    let mut incoming = BTreeMap::from([(body.entry, initial)]);
     let mut work = vec![body.entry];
     while let Some(id) = work.pop() {
         let mut loans = incoming[&id].clone();
         let block = &body.blocks[id];
         for inst in &block.instructions {
-            transfer(&mut loans, inst, body.locals[inst.dest].0)?;
+            let from: &[usize] = match &inst.op {
+                Op::Call(Target::Function(call), ..) => &functions[call.function].from,
+                Op::Call(Target::Operation { service, slot, .. }, ..) => {
+                    &defs.services[*service].operations[*slot].from
+                }
+                _ => &[],
+            };
+            transfer(&mut loans, inst, body, from)?;
         }
         if let Exit::Return(Some(value)) = block.exit
-            && let Some((_, loan)) = loans.iter().find(|((view, _), _)| *view == value)
+            && let Some((_, loan)) = loans.iter().find(|((view, owner), loan)| {
+                *view == value
+                    && (loan.conflict.is_some() || !sig.from.iter().any(|&i| params[i] == *owner))
+            })
         {
             return Err(Error::new(
                 block.span.clone(),

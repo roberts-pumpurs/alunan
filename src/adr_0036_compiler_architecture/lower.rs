@@ -716,15 +716,7 @@ impl Builder<'_> {
         let start = self.loans.len();
         let mut values = Vec::new();
         for (arg, (_, ty)) in args.iter().zip(&callee.params) {
-            let loans_before = self.loans.len();
-            let value = self.argument(arg, *ty)?;
-            if self.loans.len() > loans_before && *ty == Ty::Bytes && callee.result == Ty::Bytes {
-                return Err(Error::new(
-                    arg.span.clone(),
-                    "borrowed slice could escape through the result",
-                ));
-            }
-            values.push(value);
+            values.push(self.argument(arg, *ty)?);
         }
         for &(param, predicate) in &callee.predicates {
             self.emit(
@@ -831,7 +823,15 @@ impl Builder<'_> {
         let bound = op.read_bound.map(|i| values[i]);
         Ok((
             op.result,
-            Op::Call(Target::Operation { provider, slot }, values, bound),
+            Op::Call(
+                Target::Operation {
+                    service: id,
+                    provider,
+                    slot,
+                },
+                values,
+                bound,
+            ),
         ))
     }
 

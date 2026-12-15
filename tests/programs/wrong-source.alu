@@ -1,0 +1,1 @@
+fn pick(line: Bytes, pattern: Bytes) -> Bytes from line { pattern }

@@ -15,10 +15,11 @@ pub Declaration: Declaration = {
 Function: Function = <header:Header> <body:Block> => Function { header, body };
 Header: Header = {
     <start:@L> "fn" <name:Name> <brands:("<" <List<Name>> ">")?> "(" <params:List<Param>?> ")" "->"
-    <result:Type> <needs:("needs" <List<Type>>)?> <end:@R> =>
+    <result:Type> <from:("from" <Sources>)?> <needs:("needs" <List<Type>>)?> <end:@R> =>
         Header { name, brands: brands.unwrap_or_default(), params: params.unwrap_or_default(), result,
-            needs: needs.unwrap_or_default(), span: start..end },
+            from: from.unwrap_or_default(), needs: needs.unwrap_or_default(), span: start..end },
 };
+Sources: Vec<String> = { <name:Name> => vec![name], "{" <List<Name>> "}" };
 Capture: (String, TypeName) = <Name> ":" "&" "mut" <CaptureType>;
 CaptureType: TypeName = {
     Type,
@@ -157,6 +158,7 @@ extern {
         "type" => Token::Fixed("type"),
         "match" => Token::Fixed("match"),
         "=>" => Token::Fixed("=>"),
+        "from" => Token::Fixed("from"),
         "fn" => Token::Fixed("fn"),
         "effect" => Token::Fixed("effect"),
         "handler" => Token::Fixed("handler"),

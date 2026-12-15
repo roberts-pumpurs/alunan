@@ -204,7 +204,6 @@ fn array_arguments_are_exclusive_and_slices_are_checked_before_the_call() {
             "let view = &b[0..1]; b[0] = 2u8; discard view.len();",
             "borrowed bytes",
         ),
-        ("discard id(&b[0..1]);", "could escape"),
         (
             "let data = [0u8; 2]; pair(&mut b, &mut data);",
             "mutable byte array",

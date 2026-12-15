@@ -13,7 +13,8 @@ correctness checks run by default.
 ## Run the grep matcher
 
 Install stable Rust, CMake, Python 3 and a C++ toolchain. Cargo builds
-the bundled Z3 solver on the first build.
+the bundled Z3 solver on the first build. If CMake is missing and you
+have uv, prefix Cargo commands with `uv run --no-project --with cmake`.
 
 ```sh
 cargo build --locked

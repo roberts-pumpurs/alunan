@@ -45,6 +45,7 @@ pub struct Header {
     pub name: String,
     pub params: Vec<(String, TypeName)>,
     pub result: TypeName,
+    pub from: Vec<String>,
     pub needs: Vec<TypeName>,
     pub span: Span,
 }

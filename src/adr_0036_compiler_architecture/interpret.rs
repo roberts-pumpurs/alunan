@@ -410,7 +410,7 @@ impl Program {
                     Op::Call(target, args, _) => {
                         let (parent, call, state) = match target {
                             Target::Function(call) => (&scope, call, &[][..]),
-                            Target::Operation { provider, slot } => {
+                            Target::Operation { provider, slot, .. } => {
                                 match scope.method(*provider, *slot) {
                                     Ok(method) => method,
                                     Err(index) => {

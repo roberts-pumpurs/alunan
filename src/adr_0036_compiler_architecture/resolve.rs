@@ -33,6 +33,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         params: raw_params,
         needs: raw_needs,
         mut result,
+        from,
     } = header;
     for (i, brand) in brands.iter().enumerate() {
         if brands[..i].contains(brand) {
@@ -103,12 +104,15 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         needs.push(effect);
     }
     let read_bound = crate::refinements::read_bound(&mut result, &params)?;
+    let result = defs.aliases.ty(&result)?;
+    let from = crate::adr_0024_permission_aliases::resolve(&params, result, &from, &span)?;
     Ok(Signature {
         brands,
         captures: captures.to_vec(),
         name,
         params,
-        result: defs.aliases.ty(&result)?,
+        result,
+        from,
         predicates,
         read_bound,
         needs,
@@ -192,6 +196,7 @@ impl Resolved {
             }
             let op = &ops[slot];
             if sig.result != op.result
+                || sig.from != op.from
                 || sig.predicates != op.predicates
                 || sig.read_bound != op.read_bound
                 || !sig

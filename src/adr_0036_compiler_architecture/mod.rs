@@ -78,7 +78,7 @@ pub fn compile(source: &str) -> Result<Program> {
         crate::refinements::check(sig, body, &signatures)?;
         crate::moves::check(body)?;
         crate::cleanup::check(body)?;
-        crate::adr_0060_loan_analysis::check(body)?;
+        crate::adr_0060_loan_analysis::check(body, sig, &signatures, &defs)?;
         crate::constraints::check(body)?;
         for block in body.blocks.values_mut() {
             block.instructions.retain(|i| {

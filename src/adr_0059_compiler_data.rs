@@ -71,6 +71,7 @@ pub struct Signature {
     pub captures: Vec<(String, Ty)>,
     pub params: Vec<(String, Ty)>,
     pub result: Ty,
+    pub from: Vec<usize>,
     pub predicates: Vec<(usize, usize)>,
     pub read_bound: Option<usize>,
     pub needs: Vec<Effect>,
@@ -94,7 +95,11 @@ pub type BlockId = Idx<Block>;
 
 pub enum Target {
     Function(Call),
-    Operation { provider: Provider, slot: usize },
+    Operation {
+        service: usize,
+        provider: Provider,
+        slot: usize,
+    },
 }
 
 pub enum Op {

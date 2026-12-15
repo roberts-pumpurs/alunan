@@ -1,0 +1,11 @@
+fn pick(line: &[u8], pattern: Bytes) -> Bytes from line { line }
+fn through(b: &mut [u8]) -> Bytes { &b[0..b.len()] }
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let mut line = [b'a'; 2];
+    let mut pattern = [b'b'; 2];
+    let hit = pick(through(&mut line), &pattern[0..2]);
+    pattern[0] = b'c';
+    discard Stdout.line(hit);
+    line[0] = b'd';
+    0
+}

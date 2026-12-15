@@ -39,8 +39,7 @@ mod adr_0021_typed_remainders {}
 mod adr_0022_receiver_fields {}
 #[doc = include_str!("../docs/adr/0023-mixed-field-borrows.md")]
 mod adr_0023_mixed_field_borrows {}
-#[doc = include_str!("../docs/adr/0024-permission-aliases.md")]
-mod adr_0024_permission_aliases {}
+mod adr_0024_permission_aliases;
 mod adr_0025_bytes_and_text;
 #[doc = include_str!("../docs/adr/0026-owned-strings.md")]
 mod adr_0026_owned_strings {}

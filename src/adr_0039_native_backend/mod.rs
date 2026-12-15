@@ -143,6 +143,7 @@ fn statement(inst: &Instruction, body: &Body) -> Result<String, String> {
             Target::Operation {
                 provider: p,
                 slot: 0,
+                ..
             },
             args,
             _,
