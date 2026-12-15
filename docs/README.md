@@ -101,6 +101,11 @@ Which field stays borrowed while grep prints a match? The
 example and compares named lifetimes with direct field dependencies
 in Alunan.
 
+Can grep clear a buffer when only one branch borrows it? The
+[conditional borrow experiment](research/conditional-borrows.md)
+compares four designs and tests ten cases in Rust with and without
+Polonius.
+
 Can grep match a line that contains invalid UTF-8? The
 [strings and bytes research](research/strings-and-bytes.md) traces a
 split character across reads, compares how Lean and Koka handle string
