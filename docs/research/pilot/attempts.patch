@@ -1,0 +1,16 @@
+--- guard.alu
++++ guard.alu
+@@ -45 +45 @@
+-    p.len() > 0 && !matches(p, b"\n")
++    p.len() > 0 && p.len() <= 16 && !matches(p, b"\n")
+--- handler.alu
++++ handler.alu
+@@ -17,2 +17,2 @@
+-fn main(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Stdout {
+-    handle report(line, pattern) with Terminal
++fn main(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> {
++    handle report(line, pattern) with BrokenPipe
+--- release.alu
++++ release.alu
+@@ -15,0 +16 @@
++    if data.len() == 4 { return Err(BoundsError); }

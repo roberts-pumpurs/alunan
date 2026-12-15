@@ -106,3 +106,44 @@ Keep successful arithmetic proofs on disk. The remaining 4.56 ms
 includes fresh parsing, name resolution, lowering, effect, ownership
 and termination checks. Measure larger programs before persisting
 any of those results.
+
+## First-attempt source edits
+
+Two independent Codex sessions ran [the same three tasks](pilot/edit-task.txt)
+at `623a707` without compiler feedback or the parent conversation.
+Each reader used one command to read three files.
+
+```sh
+cat examples/grep.alu examples/line.alu tests/programs/owned-result.alu
+```
+
+Both readers submitted [identical edits](pilot/attempts.patch). Each
+passed all three checks on the first attempt. I ran each submission
+separately, then replayed the saved patch in a temporary directory.
+
+| Edit | First attempts passed | What the scorer checks |
+| --- | ---: | --- |
+| Limit pattern length | 2 of 2 | Both engines accept lengths 1 and 16 and reject 0, 17 and a newline with the original diagnostic. |
+| Replace the writer | 2 of 2 | The interpreter returns status 2 and reports a broken pipe on a match. A miss returns 1 without a diagnostic. |
+| Return after acquisition | 2 of 2 | A four-byte message returns status 3 without output. The native host checks one request and one release, or zero releases on failed allocation. |
+
+Both readers pointed out that the producer always returns four bytes
+on success. The original task therefore gives the new branch no passing
+case. The existing [owner tests](../../tests/programs/owned-result.alu)
+cover the ordinary successful write. The readers also noted that the
+preserved diagnostic omits the new length limit.
+
+To replay the sample or score a new directory of attempts, run the
+[scorer](pilot/edits.py) from the repository root.
+
+```sh
+cargo build --locked
+python3 docs/research/pilot/edits.py
+# For new attempts, supply directories containing guard.alu, handler.alu and release.alu.
+python3 docs/research/pilot/edits.py /path/to/attempts
+```
+
+The prompt names the files and each edit touches one function. This
+sample measures local edits with known starting points. It gives no
+estimate of how often readers can find an unfamiliar contract across
+files. For a follow-up, omit file names and vary the producer's output.

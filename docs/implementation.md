@@ -216,7 +216,7 @@ nothing. Update the row when a test lands.
 
 | ADR | Status and gap | Requires | Rust module | Acceptance criteria | Verification |
 | --- | --- | --- | --- | --- | --- |
-| [0008](adr/0008-source-readability.md) | Principle. Editing accuracy has no baseline. | none | `adr_0008_source_readability` | Trace an allocation to its caller. Record searches, declarations followed, edit accuracy and remaining runtime dependencies for each design. | `rg -n -e Alloc -e appendGrowing -e pending examples/grep.alu` |
+| [0008](adr/0008-source-readability.md) | Principle. Two readers passed three local edits each. Cross-file discovery remains open. | none | `adr_0008_source_readability` | Trace an allocation to its caller. Record searches, declarations followed, edit accuracy and remaining runtime dependencies for each design. | `rg -n -e Alloc -e appendGrowing -e pending examples/grep.alu` |
 | [0032](adr/0032-compile-time-enforcement.md) | Principle. Static bounds work. Native erasure remains unverified. | none | `adr_0032_compile_time_enforcement`, `adr_0039_native_backend` | Compare native layouts and instructions with plain equivalents. Validate unchanged data once across two helpers. Reject stale facts and recheck host access on each open. | Future `cargo test --locked static_erasure` |
 | [0062](adr/0062-parser-architecture.md) | Partial. The grammar accepts conditional initializers and Result matches. | none | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | Parse the unchanged pilot. Preserve byte offsets and the next declaration after damaged statements. Reject syntax errors before execution. Distinguish a tail value from a discarded statement. | `cargo test --locked adr_0062_parser_architecture` |
 | [0059](adr/0059-compiler-data.md) | Partial. Typed arenas exist. Source ranges still live in the graph. | 0062 | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Keep loan and refinement facts outside the graph. Reject a read reached from the wrong guard edge. Reuse unchanged checks after line shifts and render current spans. | `cargo test --locked reject_unsafe_edits_to_the_real_loop` and future `cargo test --locked adr_0059_compiler_data` |
@@ -297,7 +297,9 @@ nothing. Update the row when a test lands.
 [The first pilot measurements](research/pilot-baseline.md) cover build
 and execution time, peak runtime memory, artifact sizes and allocation
 counts. Separate runs measure proof reuse and peak checker memory.
-Agent editing accuracy remains open.
+[The editing baseline](research/pilot-baseline.md#first-attempt-source-edits)
+records the prompt, searches and six first attempts. Run
+`python3 docs/research/pilot/edits.py` after a debug build.
 
 For each baseline record the commit, machine, tool versions, flags,
 input bytes and repetition count. Use the same literal search and byte
