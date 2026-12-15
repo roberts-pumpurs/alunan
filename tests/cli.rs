@@ -200,3 +200,10 @@ fn callback_effects_mark_the_argument_that_requires_a_writer() {
         assert!(message.contains(text), "{message}");
     }
 }
+
+#[test]
+fn countdown_rejects_an_unchanged_recursive_argument_even_with_stall() {
+    let message = rejection("countdown", include_str!("programs/repeated-state.alu"));
+    assert!(message.contains("recursive calls decrease"), "{message}");
+    assert!(message.contains("spin(n)"), "{message}");
+}

@@ -87,7 +87,7 @@ impl Value<'_> {
 struct Scope<'a> {
     parent: Option<&'a Scope<'a>>,
     base: usize,
-    bindings: &'a [usize],
+    bindings: Vec<usize>,
     providers: &'a [Provider],
     body: &'a Body,
 }
@@ -177,7 +177,7 @@ impl Reporter<'_> {
                 Scope {
                     parent: None,
                     base: 0,
-                    bindings: &[],
+                    bindings: vec![],
                     providers: &[],
                     body: &self.program.bodies[self.entry],
                 },
@@ -215,7 +215,7 @@ impl Program {
         let scope = Scope {
             parent: None,
             base: 0,
-            bindings: &[],
+            bindings: vec![],
             providers: &[],
             body: &self.bodies[entry],
         };
@@ -263,7 +263,7 @@ impl Program {
         let scope = Scope {
             parent: None,
             base: 0,
-            bindings: &[],
+            bindings: vec![],
             providers: &[],
             body: &self.bodies[entry],
         };
@@ -321,13 +321,26 @@ impl Program {
     fn execute<'a>(
         &'a self,
         index: usize,
-        scope: Scope<'_>,
+        mut scope: Scope<'_>,
         stack: &mut Vec<Value<'a>>,
         allocators: &mut [&mut dyn Allocator],
         io: &mut Io<'_>,
     ) -> Value<'a> {
         let body = &self.bodies[index];
         stack.resize_with(scope.base + body.locals.len(), || Value::Scalar(0));
+        // A tail call can replace scalar parameters. They belong to this
+        // frame, even when two arguments came from one slot in the caller.
+        for (i, slot) in scope
+            .bindings
+            .iter_mut()
+            .enumerate()
+            .skip(self.signatures[index].captures.len())
+        {
+            if let Value::Scalar(n) = stack[*slot] {
+                *slot = scope.base + i;
+                stack[*slot] = Value::Scalar(n);
+            }
+        }
         let mut block = body.entry;
         let result = 'run: loop {
             let code = &body.blocks[block];
@@ -384,7 +397,8 @@ impl Program {
                         *stack[slot].buffer() = dest;
                         Value::Result(result.map(|()| 0))
                     }
-                    Op::CheckPredicate(..)
+                    Op::CheckDecrease(_)
+                    | Op::CheckPredicate(..)
                     | Op::CheckEscape(..)
                     | Op::ReserveRelease(_)
                     | Op::CheckLive(_)
@@ -493,7 +507,7 @@ impl Program {
                             .collect::<Vec<_>>();
                         let child = Scope {
                             base: stack.len(),
-                            bindings: &bindings,
+                            bindings,
                             parent: Some(parent),
                             providers: &call.providers,
                             body: &self.bodies[call.function],

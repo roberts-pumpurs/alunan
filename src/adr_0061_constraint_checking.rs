@@ -51,6 +51,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::Append { .. }
         | Op::Store(..)
         | Op::CheckPredicate(..)
+        | Op::CheckDecrease(_)
         | Op::CheckRead(..) => Int::from_i64(0),
         Op::Bytes(bytes) => Int::from_u64(bytes.len() as u64),
         Op::Constant(n) => Int::from_u64(*n as u64),
@@ -182,6 +183,15 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
             let result = value(inst, &state, &mut vars, &max);
             if let Some(message) = requirement(&inst.op) {
                 let safe = match &inst.op {
+                    Op::CheckDecrease(pairs) => {
+                        pairs
+                            .iter()
+                            .rev()
+                            .fold(Bool::from_bool(false), |rest, &(old, new)| {
+                                let equal = state[new].eq(&state[old]);
+                                Bool::or(&[state[new].lt(&state[old]), Bool::and(&[equal, rest])])
+                            })
+                    }
                     Op::CheckRead(result, into) => state[*result].le(&state[*into]),
                     Op::Slice(array, start, end) => Bool::and(&[
                         state[*start].ge(0),

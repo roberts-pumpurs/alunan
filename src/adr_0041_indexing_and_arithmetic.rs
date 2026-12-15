@@ -2,6 +2,9 @@ use crate::data::{Binary, Op};
 
 pub fn requirement(op: &Op) -> Option<&'static str> {
     match op {
+        Op::CheckDecrease(_) => {
+            Some("cannot prove recursive calls decrease the usize arguments in declaration order")
+        }
         Op::CheckRead(..) => Some("cannot prove the read count fits the destination"),
         Op::Slice(..) => Some("cannot prove the slice range is ordered and within the array"),
         Op::Index(..) | Op::Store(..) => {

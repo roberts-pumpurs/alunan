@@ -204,6 +204,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::CheckEscape(..)
         | Op::ReserveRelease(_)
         | Op::CheckLive(_)
+        | Op::CheckDecrease(_)
         | Op::CheckRead(..)
         | Op::ForgetCounter
         | Op::CheckPredicate(..) => {

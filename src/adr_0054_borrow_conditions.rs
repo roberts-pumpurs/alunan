@@ -26,6 +26,10 @@ enum Input<'a> {
 // one stable identity for this activation. Literals are loop invariant.
 // Reassignment and handler writes invalidate the slot.
 fn inputs<'a>(body: &Body, signature: &'a Signature) -> BTreeMap<LocalId, Input<'a>> {
+    let repeated_entry = body
+        .blocks
+        .values()
+        .any(|b| b.exit.successors().any(|next| next == body.entry));
     let mut inputs = BTreeMap::new();
     let mut defined = std::collections::BTreeSet::new();
     for ((id, _), (name, ty)) in body
@@ -49,7 +53,7 @@ fn inputs<'a>(body: &Body, signature: &'a Signature) -> BTreeMap<LocalId, Input<
                 inputs.remove(&id);
             } else if let Op::Constant(n) = inst.op {
                 inputs.insert(id, Input::Constant(n));
-            } else if block == body.entry {
+            } else if block == body.entry && !repeated_entry {
                 inputs.insert(id, Input::Snapshot);
             }
         }

@@ -1,0 +1,4 @@
+fn spin(n: usize) -> usize needs Stall {
+    if n == 0 { return 0; }
+    spin(n)
+}

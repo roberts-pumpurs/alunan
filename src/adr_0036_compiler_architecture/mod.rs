@@ -78,6 +78,9 @@ pub fn compile_saved(
             }
         }
     }
+    for (index, body) in bodies.iter_mut().enumerate() {
+        crate::termination::tail_calls(index, &signatures[index], body);
+    }
     crate::termination::check_calls(&bodies)?;
     crate::adr_0005_suspension::check(&signatures, &bodies)?;
     for (body, loops) in bodies.iter().zip(stream_loops) {
@@ -105,7 +108,8 @@ pub fn compile_saved(
             block.instructions.retain(|i| {
                 !matches!(
                     i.op,
-                    Op::CheckPredicate(..)
+                    Op::CheckDecrease(_)
+                        | Op::CheckPredicate(..)
                         | Op::CheckRead(..)
                         | Op::CheckEscape(..)
                         | Op::ReserveRelease(_)

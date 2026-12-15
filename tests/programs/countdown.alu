@@ -1,0 +1,12 @@
+fn alternate(n: usize, left: Bool, right: Bool) -> Bool {
+    if n == 0 { return left; }
+    alternate(n - 1, right, left)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let count = argv.len();
+    if alternate(count, true, false) { discard Stdout.line(b"even"); }
+    if count == 0 { return 1; }
+    if alternate(100001, false, true) { return 0; }
+    2
+}

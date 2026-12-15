@@ -633,3 +633,27 @@ fn callback_effects_release_the_captured_storage_after_failed_growth() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn countdown_reuses_the_frame_and_preserves_caller_values() {
+    let source = "tests/programs/countdown.alu";
+    let exe = executable("countdown");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    for (count, output) in [(0, &b""[..]), (1, b"even\n"), (2, b""), (3, b"even\n")] {
+        let args = vec!["x"; count];
+        let run = Command::new(ALUNAN)
+            .args(["run", source])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(run.stdout, output);
+        assert_eq!(Command::new(&exe).args(args).output().unwrap(), run);
+    }
+    fs::remove_file(exe).unwrap();
+}

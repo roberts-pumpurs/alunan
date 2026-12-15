@@ -186,6 +186,7 @@ pub enum Op {
     Slice(LocalId, LocalId, LocalId),
     Read(LocalId),
     CheckRead(LocalId, LocalId),
+    CheckDecrease(Vec<(LocalId, LocalId)>),
     CheckPredicate(LocalId, usize),
     Failure(crate::stream::Failure),
     Write(LocalId),
