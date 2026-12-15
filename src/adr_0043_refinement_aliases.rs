@@ -15,6 +15,7 @@ enum Alias {
 
 #[derive(Default)]
 pub struct Aliases {
+    functions: BTreeMap<String, usize>,
     names: BTreeMap<String, Alias>,
     limits: BTreeMap<String, limits::Definition>,
     enums: Vec<(String, Vec<String>)>,
@@ -195,6 +196,11 @@ pub fn resolve(
     declarations: Vec<(String, TypeName)>,
     functions: &[Function],
 ) -> Result<()> {
+    aliases.functions = functions
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.header.name.clone(), i))
+        .collect();
     let mut pending = declarations.into_iter().collect::<BTreeMap<_, _>>();
     let mut path = Vec::new();
     let mut visiting = BTreeSet::new();

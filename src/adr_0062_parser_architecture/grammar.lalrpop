@@ -84,10 +84,14 @@ Limit: LimitExpr = {
     <name:Name> => LimitExpr::Name(name),
     <name:Name> "." <method:Name> "(" ")" => LimitExpr::Length(name, method),
 };
+BoundArgument: LimitExpr = {
+    Limit,
+    <name:Name> "(" <args:List<BoundArgument>?> ")" => LimitExpr::Call(name, args.unwrap_or_default()),
+};
 NamedType: TypeName = {
     <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <r:@R> =>
         TypeName { bound: None, name, args: args.unwrap_or_default(), span: l..r },
-    <l:@L> <name:Name> "(" <limit:List<Limit>> ")" <r:@R> =>
+    <l:@L> <name:Name> "(" <limit:List<BoundArgument>> ")" <r:@R> =>
         TypeName { bound: Some(Bound::Apply(limit)), name, args: vec![], span: l..r },
 };
 Variant: (String, crate::data::Span) = <l:@L> <n:Name> <r:@R> => (n, l..r);

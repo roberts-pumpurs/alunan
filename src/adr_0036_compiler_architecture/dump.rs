@@ -152,6 +152,8 @@ impl Program {
             Op::Abort => "abort()".into(),
             Op::CheckDecrease(_)
             | Op::CheckPredicate(..)
+            | Op::BoundLiteral(_)
+            | Op::BoundCall(..)
             | Op::SnapshotLimit(_)
             | Op::AssumeLimit(..)
             | Op::CheckLimit(..)

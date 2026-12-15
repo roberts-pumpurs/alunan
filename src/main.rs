@@ -67,7 +67,7 @@ mod adr_0041_indexing_and_arithmetic;
 mod adr_0042_reusable_indices;
 mod adr_0043_refinement_aliases;
 #[doc = include_str!("../docs/adr/0044-pure-functions.md")]
-mod adr_0044_pure_functions {}
+mod adr_0044_pure_functions;
 mod adr_0045_termination;
 mod adr_0046_never;
 mod adr_0047_abort;

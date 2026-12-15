@@ -1,0 +1,27 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn min(a: usize, b: usize)
+    -> { m: usize | m <= a && m <= b && (m == a || m == b) } {
+    if a <= b { a } else { b }
+}
+
+fn copyPrefix(src: Bytes, dst: &mut [u8], n: AtMost(min(src.len(), dst.len()))) -> Unit {
+    let mut i = 0;
+    while i < n {
+        dst[i] = src[i];
+        i += 1;
+    }
+}
+
+fn copyIfFits(src: Bytes, dst: &mut [u8], n: usize) -> Unit {
+    if n <= src.len() && n <= dst.len() {
+        copyPrefix(src, &mut dst, n);
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut dst = [b'.'; 3];
+    copyIfFits(b"abcdefgh", &mut dst, argv.len());
+    discard Stdout.line(&dst[0..3]);
+    0
+}

@@ -471,6 +471,8 @@ impl Program {
                     | Op::ReserveRelease(_)
                     | Op::CheckLive(_)
                     | Op::ForgetCounter
+                    | Op::BoundLiteral(_)
+                    | Op::BoundCall(..)
                     | Op::SnapshotLimit(_)
                     | Op::AssumeLimit(..)
                     | Op::CheckLimit(..)

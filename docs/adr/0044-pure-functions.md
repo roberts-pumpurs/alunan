@@ -129,3 +129,38 @@ type CopyCount(a: usize, b: usize) = { n: usize | n <= a && n <= b }
   bounds. Expect no call to `min`. Edit the body to an equivalent
   implementation, then to a nonterminating one. Compare cached and
   clean builds for both symbolic and literal arguments.
+
+## Compiler checks
+
+Does the [copy](../../tests/programs/pure-bounds.alu) run `min`?
+
+```sh
+rg -n 'min\(|fn copyPrefix|if n <=' tests/programs/pure-bounds.alu
+target/debug/alunan dump-ir tests/programs/pure-bounds.alu
+target/debug/alunan dump-c tests/programs/pure-bounds.alu
+cargo test --locked pure_bounds
+```
+
+The two length checks suffice. The graph has no `call min`, and the C
+backend omits the unused function. With the [weaker contract](../../tests/programs/weak-bound.alu),
+the compiler points to the count at the call and the required comparison.
+Changing the guard to `n <= min(src.len(), dst.len())` restores the proof
+and adds one executable call.
+
+The [eligibility check](../../src/adr_0044_pure_functions.rs) follows
+both calls in code and calls in numeric alias arguments. The compiler
+checks helper inputs before assuming a parameter bound. For example,
+[this use of last](../../tests/programs/partial-bound.alu) fails until
+the caller guarantees a nonempty slice.
+
+The [solver](../../src/adr_0061_constraint_checking.rs) remembers the
+last arguments and result at each call site for a helper mentioned in
+a bound. Equal arguments imply equal answers only for the same resolved
+function. An assignment can change the next answer. A repeated site in
+a loop can displace an earlier observation, so some true equalities may
+remain unproved. Neither engine stores this history.
+
+One function can expand at most 4,096 helper calls in its contracts.
+This provisional limit bounds repeated expansion of nested contracts
+even when the dependency graph has no cycles. The compiler reports an
+inconclusive check if it runs out.

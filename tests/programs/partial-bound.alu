@@ -1,0 +1,10 @@
+type Positive = { n: usize | n > 0 };
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn last(length: Positive) -> usize {
+    length - 1
+}
+
+fn read(src: Bytes, i: AtMost(last(src.len()))) -> usize {
+    i
+}

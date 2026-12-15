@@ -81,37 +81,57 @@ fn alternatives<'a>(
         .collect()
 }
 
-fn argument<T>(
-    arg: &LimitExpr,
-    span: &Span,
-    lookup: &impl Fn(&str) -> Result<(T, Ty)>,
-) -> Result<(Limit<T>, String)> {
-    match arg {
-        LimitExpr::Literal(n) => Ok((Limit::Literal(*n), n.to_string())),
-        LimitExpr::Name(name) => {
-            let (id, kind) = lookup(name)?;
-            if kind != Ty::Usize {
-                return Err(Error::new(
-                    span.clone(),
-                    format!("expected a usize limit, found `{name}`"),
-                ));
+impl Aliases {
+    fn argument<T>(
+        &self,
+        arg: &LimitExpr,
+        span: &Span,
+        lookup: &impl Fn(&str) -> Result<(T, Ty)>,
+    ) -> Result<(Limit<T>, String)> {
+        match arg {
+            LimitExpr::Call(name, args) => {
+                let Some(&function) = self.functions.get(name) else {
+                    return Err(Error::new(
+                        span.clone(),
+                        format!("unknown numeric helper `{name}`"),
+                    ));
+                };
+                let mut values = Vec::new();
+                let mut labels = Vec::new();
+                for a in args {
+                    let (value, label) = self.argument(a, span, lookup)?;
+                    values.push(value);
+                    labels.push(label);
+                }
+                Ok((
+                    Limit::Call(function, values),
+                    format!("{name}({})", labels.join(", ")),
+                ))
             }
-            Ok((Limit::Slot(id), name.clone()))
-        }
-        LimitExpr::Length(name, method) => {
-            let (id, kind) = lookup(name)?;
-            if method != "len" || !matches!(kind, Ty::ByteArray | Ty::Bytes | Ty::Arguments) {
-                return Err(Error::new(
-                    span.clone(),
-                    "only fixed view lengths can supply this limit",
-                ));
+            LimitExpr::Literal(n) => Ok((Limit::Literal(*n), n.to_string())),
+            LimitExpr::Name(name) => {
+                let (id, kind) = lookup(name)?;
+                if kind != Ty::Usize {
+                    return Err(Error::new(
+                        span.clone(),
+                        format!("expected a usize limit, found `{name}`"),
+                    ));
+                }
+                Ok((Limit::Slot(id), name.clone()))
             }
-            Ok((Limit::Slot(id), format!("{name}.len()")))
+            LimitExpr::Length(name, method) => {
+                let (id, kind) = lookup(name)?;
+                if method != "len" || !matches!(kind, Ty::ByteArray | Ty::Bytes | Ty::Arguments) {
+                    return Err(Error::new(
+                        span.clone(),
+                        "only fixed view lengths can supply this limit",
+                    ));
+                }
+                Ok((Limit::Slot(id), format!("{name}.len()")))
+            }
         }
     }
-}
 
-impl Aliases {
     pub fn declare_limit(
         &mut self,
         name: String,
@@ -142,7 +162,7 @@ impl Aliases {
         for clause in &tests {
             let mut options = vec![];
             for (op, arg) in alternatives(clause, &binder, Ty::Usize, &body.span)? {
-                let (limit, _) = argument(arg, &body.span, &|n| {
+                let (limit, _) = self.argument(arg, &body.span, &|n| {
                     parameters
                         .iter()
                         .position(|(p, _)| n == p)
@@ -201,7 +221,7 @@ impl Aliases {
                     let mut options = vec![];
                     let mut labels = vec![];
                     for (op, arg) in alternatives(clause, binder, base(ty), &ty.span)? {
-                        let (limit, label) = argument(arg, &ty.span, &lookup)?;
+                        let (limit, label) = self.argument(arg, &ty.span, &lookup)?;
                         labels.push(format!("{subject} {} {label}", op.symbol()));
                         options.push((op, limit));
                     }
@@ -235,16 +255,19 @@ impl Aliases {
                 let mut arguments = vec![];
                 let mut labels = vec![];
                 for arg in args {
-                    let (limit, label) = argument(arg, &ty.span, &lookup)?;
+                    let (limit, label) = self.argument(arg, &ty.span, &lookup)?;
                     arguments.push(limit);
                     labels.push(label);
                 }
                 for clause in &def.conditions.clauses {
                     let mut options = vec![];
-                    for &(op, limit) in clause {
+                    for (op, limit) in clause {
                         let label = match limit {
                             Limit::Literal(n) => n.to_string(),
-                            Limit::Slot(i) => labels[i].clone(),
+                            Limit::Slot(i) => labels[*i].clone(),
+                            Limit::Call(..) => unreachable!(
+                                "alias definitions only compare parameters and literals"
+                            ),
                         };
                         options.push(format!("{value} {} {label}", op.symbol()));
                     }
@@ -257,7 +280,22 @@ impl Aliases {
                 };
                 prefix = format!("{}{suffix} requires ", ty.name);
                 definition = Some(def.span.clone());
-                def.conditions.substitute(|i| arguments[i])
+                for (i, arg) in arguments.iter().enumerate() {
+                    if matches!(arg, Limit::Call(..))
+                        && !def
+                            .conditions
+                            .clauses
+                            .iter()
+                            .flatten()
+                            .any(|(_, l)| *l == Limit::Slot(i))
+                    {
+                        return Err(Error::new(
+                            ty.span.clone(),
+                            "a helper call must supply a used alias parameter",
+                        ));
+                    }
+                }
+                def.conditions.substitute(|i| arguments[i].clone())
             }
             _ => return Ok(None),
         };

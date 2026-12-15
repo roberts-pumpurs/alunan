@@ -557,3 +557,26 @@ fn handler_exits_point_to_the_owner_request_and_skipped_release() {
         assert!(message.contains(note), "{message}");
     }
 }
+
+#[test]
+fn pure_bounds_report_the_failed_call_and_the_declared_requirement() {
+    for (name, src, requirement, call) in [
+        (
+            "weak",
+            include_str!("programs/weak-bound.alu"),
+            "n <= min(src.len(), dst.len())",
+            "copyPrefix(src, &mut dst, n)",
+        ),
+        (
+            "partial",
+            include_str!("programs/partial-bound.alu"),
+            "length > 0",
+            "AtMost(last(src.len()))",
+        ),
+    ] {
+        let diagnostic = rejection(name, src);
+        for text in ["cannot prove the required count bound", requirement, call] {
+            assert!(diagnostic.contains(text), "{diagnostic}");
+        }
+    }
+}

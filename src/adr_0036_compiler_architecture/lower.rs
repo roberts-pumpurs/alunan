@@ -334,9 +334,9 @@ impl Builder<'_> {
                             ));
                         }
                         for (_, limit) in bound.clauses.iter_mut().flatten() {
-                            if let crate::adr_0042_reusable_indices::Limit::Slot(id) = limit {
+                            limit.for_each_slot(&mut |id| {
                                 *id = self.emit(Ty::Usize, Op::SnapshotLimit(*id), &ty.span);
-                            }
+                            });
                         }
                         let base = crate::aliases::limits::base(ty);
                         let value = self.expect(init, base)?;

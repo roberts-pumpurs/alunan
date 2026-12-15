@@ -227,6 +227,8 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         | Op::CheckLive(_)
         | Op::CheckDecrease(_)
         | Op::CheckRead(..)
+        | Op::BoundLiteral(_)
+        | Op::BoundCall(..)
         | Op::SnapshotLimit(_)
         | Op::AssumeLimit(..)
         | Op::CheckLimit(..)

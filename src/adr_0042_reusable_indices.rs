@@ -2,8 +2,9 @@
 //! relative to the same scalar or byte length, including the requested offset.
 use crate::data::{Binary, LocalId};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Limit<T> {
+    Call(usize, Vec<Limit<T>>),
     Literal(usize),
     Slot(T),
 }
@@ -25,6 +26,32 @@ impl<T> Conditions<T> {
     }
 }
 
+impl<T> Limit<T> {
+    pub fn for_each_slot(&mut self, f: &mut impl FnMut(&mut T)) {
+        match self {
+            Self::Slot(id) => f(id),
+            Self::Literal(_) => (),
+            Self::Call(_, args) => {
+                for arg in args {
+                    arg.for_each_slot(f);
+                }
+            }
+        }
+    }
+}
+
+impl Limit<usize> {
+    fn substitute<T>(&self, argument: &impl Fn(usize) -> Limit<T>) -> Limit<T> {
+        match self {
+            Self::Literal(n) => Limit::Literal(*n),
+            Self::Slot(i) => argument(*i),
+            Self::Call(id, args) => {
+                Limit::Call(*id, args.iter().map(|a| a.substitute(argument)).collect())
+            }
+        }
+    }
+}
+
 impl Conditions<usize> {
     pub fn substitute<T>(&self, argument: impl Fn(usize) -> Limit<T>) -> Conditions<T> {
         Conditions {
@@ -34,15 +61,7 @@ impl Conditions<usize> {
                 .map(|clause| {
                     clause
                         .iter()
-                        .map(|&(op, limit)| {
-                            (
-                                op,
-                                match limit {
-                                    Limit::Literal(n) => Limit::Literal(n),
-                                    Limit::Slot(i) => argument(i),
-                                },
-                            )
-                        })
+                        .map(|(op, limit)| (*op, limit.substitute(&argument)))
                         .collect()
                 })
                 .collect(),

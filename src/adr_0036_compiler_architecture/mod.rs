@@ -96,6 +96,7 @@ pub fn compile_saved(
             }
         }
     }
+    crate::adr_0044_pure_functions::validate(&signatures, &bodies, &defs.services)?;
     for (index, body) in bodies.iter_mut().enumerate() {
         crate::termination::tail_calls(index, &signatures[index], body);
     }
@@ -116,6 +117,7 @@ pub fn compile_saved(
             trace,
         };
         crate::adr_0060_loan_analysis::check(body, &mut proofs, &signatures, &defs)?;
+        crate::adr_0044_pure_functions::expand(body, &signatures)?;
         crate::constraints::check(
             body,
             &sig.span,

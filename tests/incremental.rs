@@ -368,3 +368,56 @@ fn graph_cleanup_tracks_both_report_failures_to_the_current_defer_site() {
         assert_eq!(failures, 2);
     }
 }
+
+#[test]
+fn pure_bounds_recheck_eligibility_and_invalidate_only_dependent_contracts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/pure-bounds.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    let revised = source.replace("a <= b", "a < b");
+    fs::write(&file, &revised).unwrap();
+    let changes = trace(home, &file);
+    assert!(changes.contains("rerun arithmetic(min)"), "{changes}");
+    for name in ["copyIfFits", "copyPrefix"] {
+        assert!(
+            changes.contains(&format!("reuse arithmetic({name})")),
+            "{changes}"
+        );
+    }
+    let fresh = tempfile::tempdir().unwrap();
+    assert_eq!(
+        invoke(home, &file, "run", &["a"]),
+        invoke(fresh.path(), &file, "run", &["a"])
+    );
+    for (text, reason) in [
+        (
+            include_str!("programs/weak-bound.alu").to_owned(),
+            "count bound",
+        ),
+        (
+            source.replace("if a <= b { a } else { b }", "min(a,b)"),
+            "cyclic",
+        ),
+        (
+            source.replace("if a <= b { a } else { b }", "0"),
+            "count bound",
+        ),
+        (
+            source.replace("m == b) } {", "m == b) } needs Suspend {"),
+            "effect-free",
+        ),
+    ] {
+        fs::write(&file, text).unwrap();
+        let out = invoke(home, &file, "check", &[]);
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(out, invoke(clean.path(), &file, "check", &[]));
+        assert_eq!(out.status.code(), Some(2));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(reason),
+            "{out:?}"
+        );
+    }
+}

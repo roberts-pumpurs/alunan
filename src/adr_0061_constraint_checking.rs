@@ -14,8 +14,78 @@ use z3::{
 
 type State = ArenaMap<LocalId, Int>;
 
-fn at(block: &FuncDecl, values: &State, max: &Int) -> Bool {
+// Retain the last inputs and answer at each call site of a helper used
+// in a bound. These are solver variables only. On a loop back edge the
+// stored inputs still describe the earlier call, even if a local changed.
+fn numeric_call(op: &Op) -> Option<(usize, &[LocalId])> {
+    match op {
+        Op::BoundCall(f, args) => Some((*f, args)),
+        Op::Call(Target::Function(call), args, _) => Some((call.function, args)),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+struct Observations {
+    sites: std::collections::BTreeMap<usize, Vec<(LocalId, usize)>>,
+    width: usize,
+}
+
+impl Observations {
+    fn new(body: &Body) -> Self {
+        let mut history = Self::default();
+        let instructions = || body.blocks.values().flat_map(|b| &b.instructions);
+        for inst in instructions() {
+            if let Op::BoundCall(f, _) = inst.op {
+                history.sites.entry(f).or_default();
+            }
+        }
+        if !history.sites.is_empty() {
+            for inst in instructions() {
+                if let Some((f, args)) = numeric_call(&inst.op)
+                    && let Some(sites) = history.sites.get_mut(&f)
+                {
+                    sites.push((inst.dest, history.width));
+                    history.width += args.len() + 1;
+                }
+            }
+        }
+        history
+    }
+
+    fn observe(
+        &self,
+        inst: &Instruction,
+        result: &Int,
+        state: &State,
+        history: &mut [Int],
+        path: &mut Bool,
+    ) {
+        let Some((f, args)) = numeric_call(&inst.op) else {
+            return;
+        };
+        let Some(sites) = self.sites.get(&f) else {
+            return;
+        };
+        for &(_, start) in sites {
+            let previous = &history[start];
+            let mut same = vec![previous.ge(0)];
+            for (i, &id) in args.iter().enumerate() {
+                same.push(history[start + 1 + i].eq(&state[id]));
+            }
+            *path = Bool::and(&[&*path, &Bool::and(&same).implies(result.eq(previous))]);
+        }
+        let &(_, start) = sites.iter().find(|(id, _)| *id == inst.dest).unwrap();
+        history[start] = result.clone();
+        for (i, &id) in args.iter().enumerate() {
+            history[start + 1 + i] = state[id].clone();
+        }
+    }
+}
+
+fn at(block: &FuncDecl, values: &State, history: &[Int], max: &Int) -> Bool {
     let mut args: Vec<&dyn Ast> = values.values().map(|x| x as &dyn Ast).collect();
+    args.extend(history.iter().map(|x| x as &dyn Ast));
     args.push(max);
     block.apply(&args).as_bool().unwrap()
 }
@@ -50,6 +120,7 @@ fn satisfies(
                 .iter()
                 .map(|(op, limit)| {
                     let n = match limit {
+                        Limit::Call(..) => unreachable!("lowered before proof"),
                         Limit::Slot(id) => state[*id].clone(),
                         Limit::Literal(n) => Int::from_u64(*n as u64),
                     };
@@ -95,7 +166,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::CheckLimit(..)
         | Op::CheckRead(..) => Int::from_i64(0),
         Op::Bytes(bytes) => Int::from_u64(bytes.len() as u64),
-        Op::Constant(n) => Int::from_u64(*n as u64),
+        Op::BoundLiteral(n) | Op::Constant(n) => Int::from_u64(*n as u64),
         Op::SnapshotLimit(x)
         | Op::Take(x)
         | Op::Payload(x)
@@ -131,6 +202,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::GetByte(..)
         | Op::Index(..)
         | Op::LoadByte(_)
+        | Op::BoundCall(..)
         | Op::Call(..)
         | Op::Failure(_)
         | Op::Read(_)
@@ -190,7 +262,8 @@ fn check_with_budget(
     let mut params = Params::new();
     params.set_symbol("engine", "spacer");
     let int = Sort::int();
-    let domain = vec![&int; body.locals.len() + 1];
+    let observations = Observations::new(body);
+    let domain = vec![&int; body.locals.len() + observations.width + 1];
     let mut blocks = ArenaMap::new();
     for (n, (id, _)) in body.blocks.iter().enumerate() {
         let block = FuncDecl::new(format!("block{n}"), &domain, &Sort::bool());
@@ -216,7 +289,12 @@ fn check_with_budget(
         &fp,
         &locals,
         &inputs,
-        &at(&blocks[body.entry], &initial, &max),
+        &at(
+            &blocks[body.entry],
+            &initial,
+            &vec![Int::from_i64(-1); observations.width],
+            &max,
+        ),
     );
 
     // Keep each fixed array's length symbolic too. With a concrete capacity,
@@ -229,11 +307,16 @@ fn check_with_budget(
         }
     }
     let target_bounds = Bool::and(&target_bounds);
+    let prior = (0..observations.width)
+        .map(|_| Int::fresh_const("observed"))
+        .collect::<Vec<_>>();
+    locals.extend_from_slice(&prior);
     let mut checks = Vec::new();
     for (id, block) in body.blocks.iter() {
         let mut state = initial.clone();
         let mut vars = locals.clone();
-        let mut path = at(&blocks[id], &state, &max);
+        let mut history = prior.clone();
+        let mut path = at(&blocks[id], &state, &history, &max);
         let mut valid = Vec::new();
         for inst in &block.instructions {
             // The solver represents an error by -1. Zero is a valid count,
@@ -314,7 +397,7 @@ fn check_with_budget(
             {
                 path = Bool::and(&[path, fits(&result, &max)]);
             }
-            if matches!(inst.op, Op::Read(_) | Op::Call(..)) {
+            if matches!(inst.op, Op::Read(_) | Op::BoundCall(..) | Op::Call(..)) {
                 let mut ok = fits(&result, &max);
                 match &inst.op {
                     Op::Read(into) => ok = Bool::and(&[ok, result.le(&state[*into])]),
@@ -328,6 +411,7 @@ fn check_with_budget(
                 }
                 path = Bool::and(&[path, ok]);
             }
+            observations.observe(inst, &result, &state, &mut history, &mut path);
             state.insert(inst.dest, result);
         }
         // Diagnose independent sites together. A successor can only
@@ -335,7 +419,12 @@ fn check_with_budget(
         valid.push(path);
         let path = Bool::and(&valid);
         let edge = |target: BlockId, guard: &Bool, values: &State| {
-            rule(&fp, &vars, guard, &at(&blocks[target], values, &max));
+            rule(
+                &fp,
+                &vars,
+                guard,
+                &at(&blocks[target], values, &history, &max),
+            );
         };
         match block.exit {
             Exit::Branch { test, yes, no } => {

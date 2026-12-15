@@ -14,6 +14,8 @@ pub fn erase(body: &mut Body) {
             Op::ForgetCounter => false,
             Op::CheckDecrease(_)
             | Op::CheckPredicate(..)
+            | Op::BoundLiteral(_)
+            | Op::BoundCall(..)
             | Op::SnapshotLimit(_)
             | Op::AssumeLimit(..)
             | Op::CheckLimit(..)
@@ -110,6 +112,8 @@ pub fn erase(body: &mut Body) {
                 Op::Call(_, args, _) => args.iter_mut().for_each(rename),
                 Op::CheckDecrease(_)
                 | Op::CheckPredicate(..)
+                | Op::BoundLiteral(_)
+                | Op::BoundCall(..)
                 | Op::SnapshotLimit(_)
                 | Op::AssumeLimit(..)
                 | Op::CheckLimit(..)

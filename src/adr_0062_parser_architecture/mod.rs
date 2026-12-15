@@ -92,6 +92,7 @@ pub enum Bound {
 }
 
 pub enum LimitExpr {
+    Call(String, Vec<LimitExpr>),
     Literal(usize),
     Name(String),
     Length(String, String),

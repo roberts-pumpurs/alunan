@@ -1190,3 +1190,38 @@ fn pure_bounds_check_both_arms_of_a_minimum_with_no_runtime_contract() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn pure_bounds_emit_only_the_call_written_in_the_guard() {
+    let source = include_str!("programs/pure-bounds.alu");
+    let direct = include_str!("programs/weak-bound.alu").replace(
+        "n <= src.len() && n <= dst.len()",
+        "n <= min(src.len(), dst.len())",
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("copy.alu");
+    let exe = dir.path().join("copy");
+    for (text, calls) in [(source, 0), (direct.as_str(), 1)] {
+        fs::write(&path, text).unwrap();
+        let dump = |name| {
+            let out = Command::new(ALUNAN).arg(name).arg(&path).output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let c = dump("dump-c");
+        assert_eq!(dump("dump-ir").matches("call min#").count(), calls);
+        assert_eq!(c.matches(" = f0(").count(), calls);
+        assert_eq!(c.contains("// min at line"), calls == 1);
+        sanitize(c.as_bytes(), &exe);
+        for (n, expected) in [b"a..\n", b"ab.\n", b"abc\n", b"...\n"]
+            .into_iter()
+            .enumerate()
+        {
+            let args = vec!["a"; n];
+            let interpreted = run(Command::new(ALUNAN).arg("run").arg(&path).args(&args), b"");
+            assert!(interpreted.status.success());
+            assert_eq!(interpreted.stdout, expected);
+            assert_eq!(run(Command::new(&exe).args(args), b""), interpreted);
+        }
+    }
+}

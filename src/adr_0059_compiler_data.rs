@@ -286,6 +286,8 @@ pub enum Op {
     Read(LocalId),
     CheckRead(LocalId, Conditions<LocalId>),
     SnapshotLimit(LocalId),
+    BoundLiteral(usize),
+    BoundCall(usize, Vec<LocalId>),
     AssumeLimit(LocalId, Conditions<LocalId>),
     CheckLimit(LocalId, Conditions<LocalId>),
     CheckDecrease(Vec<(LocalId, LocalId)>),
