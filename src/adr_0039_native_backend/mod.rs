@@ -16,7 +16,7 @@ fn ty(t: Ty) -> &'static str {
         Ty::Unit | Ty::U8 => "uint8_t",
         Ty::Usize => "size_t",
         Ty::Int => "intptr_t",
-        Ty::Text | Ty::Bytes => "Bytes",
+        Ty::Optional(_) | Ty::Text | Ty::Bytes => "Bytes",
         Ty::Arguments => "Arguments",
         Ty::ByteArray => "Array",
         Ty::SlicePair => "SlicePair",
@@ -99,6 +99,13 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Payload(x) if body.locals[*x].0.nested_result() => format!("{}.inner", local(*x)),
         Op::Payload(x) if body.locals[*x].0.buffer_result() => format!("&{}.buffer", local(*x)),
         Op::Payload(x) if body.locals[*x].0.text_result() => format!("{}.text", local(*x)),
+        Op::NoView => "(Bytes){NULL, 0}".into(),
+        Op::IsSome(x) => format!("{}.data != NULL", local(*x)),
+        Op::Payload(x) if matches!(body.locals[*x].0, Ty::Optional(_)) => local(*x),
+        Op::SliceText(x, a, b) => {
+            format!("slice_text({}, {}, {})", local(*x), local(*a), local(*b))
+        }
+        Op::FindText(x, y) => format!("find_text({}, {})", local(*x), local(*y)),
         Op::Utf8(x) => format!("validate_utf8({})", local(*x)),
         Op::Utf8Incomplete(x) => format!("{}.error == UTF8_INCOMPLETE", local(*x)),
         Op::Utf8Offset(x) | Op::PanicCode(x) | Op::Payload(x) => format!("{}.value", local(*x)),
@@ -437,14 +444,17 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         }
     }
     let mut c = String::from(include_str!("runtime.c"));
-    if used.iter().any(|&i| {
-        program.bodies[i]
-            .blocks
-            .values()
+    let operations = || {
+        used.iter()
+            .flat_map(|&i| program.bodies[i].blocks.values())
             .flat_map(|b| &b.instructions)
-            .any(|i| matches!(i.op, Op::Utf8(_)))
-    }) {
+            .map(|i| &i.op)
+    };
+    if operations().any(|op| matches!(op, Op::Utf8(_))) {
         c.push_str(include_str!("utf8.c"));
+    }
+    if operations().any(|op| matches!(op, Op::SliceText(..) | Op::FindText(..))) {
+        c.push_str(include_str!("text.c"));
     }
     let peak = arrays::peak(program, entry);
     let reserve = peak > 1024 * 1024;

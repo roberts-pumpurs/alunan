@@ -614,3 +614,14 @@ fn utf8_views_report_the_borrow_mutation_and_final_use() {
         assert!(output.contains(label), "{output}");
     }
 }
+
+#[test]
+fn text_search_rejects_reuse_before_the_match_is_printed() {
+    let output = rejection(
+        "search-refill",
+        include_str!("programs/text-search-refill.alu"),
+    );
+    for label in ["source.bytes()", "source.clear()", "match move hit"] {
+        assert!(output.contains(label), "{output}");
+    }
+}

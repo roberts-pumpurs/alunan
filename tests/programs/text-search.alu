@@ -1,0 +1,37 @@
+fn show(result: Option<&str>) -> Unit needs Stdout {
+    discard match move result {
+        Some(text) => Stdout.line(bytes(text)),
+        None => Stdout.line(b"-"),
+    };
+}
+
+fn search(source: &str, pattern: &str) -> Option<&str> from source {
+    findText(source, pattern)
+}
+
+fn first(line: Bytes) -> Option<Bytes> from line {
+    if line.len() == 0 { return None; }
+    Some(&line[0..1])
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let text = "café";
+    show(sliceText(text, 3, 5));
+    show(sliceText(text, 5, 5));
+    show(sliceText(text, 0, 4));
+    show(sliceText(text, 4, 5));
+    show(sliceText(text, 5, 3));
+    show(sliceText(text, 0, 6));
+    show(search(text, "é"));
+    show(search(text, "é"));
+    show(search(text, ""));
+    show(search("a\0b", "\0b"));
+    show(search("", ""));
+    let a = first(b"abc");
+    let b = first(b"");
+    discard match &a {
+        None => Stdout.line(b"wrong"),
+        Some(value) => Stdout.line(value),
+    };
+    match move b { Some(_) => 1, None => 0 }
+}

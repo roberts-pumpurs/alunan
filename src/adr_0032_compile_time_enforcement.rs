@@ -57,7 +57,8 @@ pub fn erase(body: &mut Body) {
         for inst in &mut block.instructions {
             rename(&mut inst.dest);
             match &mut inst.op {
-                Op::Abort
+                Op::NoView
+                | Op::Abort
                 | Op::Constant(_)
                 | Op::Bytes(_)
                 | Op::Failure(_)
@@ -68,6 +69,7 @@ pub fn erase(body: &mut Body) {
                 | Op::Take(x)
                 | Op::IsCase(x, _)
                 | Op::Payload(x)
+                | Op::IsSome(x)
                 | Op::Utf8(x)
                 | Op::Utf8Offset(x)
                 | Op::Utf8Incomplete(x)
@@ -86,6 +88,7 @@ pub fn erase(body: &mut Body) {
                 Op::Index(x, y)
                 | Op::CheckedAdd(x, y)
                 | Op::WrappingAdd(x, y)
+                | Op::FindText(x, y)
                 | Op::GetByte(x, y)
                 | Op::Binary(_, x, y)
                 | Op::SlicePair([x, y])
@@ -98,7 +101,7 @@ pub fn erase(body: &mut Body) {
                     rename(x);
                     rename(y);
                 }
-                Op::Slice(x, y, z) | Op::Store(x, y, z) => {
+                Op::SliceText(x, y, z) | Op::Slice(x, y, z) | Op::Store(x, y, z) => {
                     rename(x);
                     rename(y);
                     rename(z);

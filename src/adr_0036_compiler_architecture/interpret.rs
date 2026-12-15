@@ -11,6 +11,7 @@ use std::io;
 // Booleans and bytes use the same scalar slots as offsets. The checker
 // establishes their types before the interpreter sees a program.
 enum Value<'a> {
+    NoView,
     Scalar(usize),
     Bytes(&'a [u8]),
     Arguments(&'a [&'a [u8]]),
@@ -28,8 +29,30 @@ enum Value<'a> {
     NestedSuccess(Result<usize, Failure>),
 }
 impl Value<'_> {
+    fn subview(&self, slot: usize, start: usize, end: usize) -> Self {
+        // A returned view may outlive local aliases in this frame.
+        // Store its range relative to the original owner.
+        match *self {
+            Value::Bytes(bytes) => Value::Bytes(&bytes[start..end]),
+            Value::Slice {
+                array, start: base, ..
+            } => Value::Slice {
+                array,
+                start: base + start,
+                end: base + end,
+            },
+            Value::Array(_) => Value::Slice {
+                array: slot,
+                start,
+                end,
+            },
+            _ => unreachable!("checked byte slice"),
+        }
+    }
+
     fn copy(&self) -> Self {
         match *self {
+            Self::NoView => Self::NoView,
             Self::Scalar(n) => Self::Scalar(n),
             Self::SlicePair(parts) => Self::SlicePair(parts),
             Self::Bytes(b) => Self::Bytes(b),
@@ -477,6 +500,38 @@ impl Program {
                         };
                         Value::Buffer(owner)
                     }
+                    Op::NoView => Value::NoView,
+                    Op::IsSome(id) => {
+                        Value::Scalar(usize::from(!matches!(get(*id), Value::NoView)))
+                    }
+                    Op::Payload(id) if matches!(body.locals[*id].0, Ty::Optional(_)) => {
+                        get(*id).copy()
+                    }
+                    Op::SliceText(text, a, b) => {
+                        let source = get(*text);
+                        let start = get(*a).scalar();
+                        let end = get(*b).scalar();
+                        if crate::adr_0025_bytes_and_text::range(source.bytes(stack), start, end) {
+                            source.subview(scope.slot(*text), start, end)
+                        } else {
+                            Value::NoView
+                        }
+                    }
+                    Op::FindText(text, pattern) => {
+                        let source = get(*text);
+                        let needle = get(*pattern).bytes(stack);
+                        let offset = if needle.is_empty() {
+                            Some(0)
+                        } else {
+                            source
+                                .bytes(stack)
+                                .windows(needle.len())
+                                .position(|piece| piece == needle)
+                        };
+                        offset.map_or(Value::NoView, |start| {
+                            source.subview(scope.slot(*text), start, start + needle.len())
+                        })
+                    }
                     Op::Utf8(id) => match std::str::from_utf8(get(*id).bytes(stack)) {
                         Ok(_) => get(*id).copy(),
                         Err(error) => Value::Result(Err(Failure::Utf8 {
@@ -583,24 +638,7 @@ impl Program {
                             }
                             _ => unreachable!(),
                         };
-                        // A returned view may outlive local aliases in this frame.
-                        // Store its range relative to the original owner.
-                        match *get(*source) {
-                            Value::Bytes(bytes) => Value::Bytes(&bytes[start..end]),
-                            Value::Slice {
-                                array, start: base, ..
-                            } => Value::Slice {
-                                array,
-                                start: base + start,
-                                end: base + end,
-                            },
-                            Value::Array(_) => Value::Slice {
-                                array: scope.slot(*source),
-                                start,
-                                end,
-                            },
-                            _ => unreachable!("checked byte slice"),
-                        }
+                        get(*source).subview(scope.slot(*source), start, end)
                     }
                     Op::Array(init, size) => Value::Array(match init {
                         crate::moves::ArrayInit::Fill(byte) => {

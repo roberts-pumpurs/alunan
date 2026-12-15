@@ -704,3 +704,55 @@ fn handoff_either_releases_or_transfers_the_allocation_once() {
         }
     }
 }
+
+#[test]
+fn text_search_releases_pattern_then_source_without_copying_the_match() {
+    let source = include_str!("../../tests/programs/text-search-owner.alu");
+    for (input, failure, status) in [
+        (source.to_owned(), None, 0),
+        (source.to_owned(), Some(1), 2),
+        (source.to_owned(), Some(2), 2),
+        (source.replace("caf\\xC3\\xA9", "caf\\xFF"), None, 1),
+        (
+            source.replace("pattern, b\"\\xC3\\xA9", "pattern, b\"\\xC3"),
+            None,
+            1,
+        ),
+    ] {
+        let p = compile(&input).unwrap();
+        let mut alloc = Counting {
+            fail_at: failure,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            p.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(status)
+        );
+        assert_eq!(out, if status == 0 { &b"\xC3\xA9\n"[..] } else { b"" });
+        assert_eq!(
+            alloc.requests.len(),
+            if input.contains("caf\\xFF") || failure == Some(1) {
+                1
+            } else {
+                2
+            }
+        );
+        assert_eq!(
+            alloc.released.len(),
+            alloc.requests.len() - usize::from(failure.is_some())
+        );
+        if status == 0 {
+            assert_eq!(
+                alloc.released,
+                [b"\xc3\xa9".to_vec(), b"caf\xc3\xa9".to_vec()]
+            );
+        }
+    }
+}

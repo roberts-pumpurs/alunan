@@ -161,6 +161,7 @@ Unary: Expr = {
 };
 Postfix: Expr = <l:@L> <kind:PostfixKind> <r:@R> => Expr { kind, span: l..r };
 Arm: Arm = {
+    <l:@L> <variant:Name> "=>" <value:Expr> => Arm {variant:Some(variant), pattern:Pattern::Empty, span:l..value.span.end,value},
     <l:@L> <variant:Name> "(" <pattern:Pattern> ")" <r:@R> "=>" <value:Expr> =>
         Arm { variant: Some(variant), pattern, value, span: l..r },
     <l:@L> <pattern:BoolPattern> <r:@R> "=>" <value:Expr> =>

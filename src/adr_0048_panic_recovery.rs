@@ -15,6 +15,7 @@ fn read_only(ty: Ty) -> bool {
         | Ty::Buffer(_) => false,
         Ty::Result(success, _) => read_only(success.ty()),
         Ty::ByteRef(Access::Shared)
+        | Ty::Optional(_)
         | Ty::Text
         | Ty::Bytes
         | Ty::Arguments

@@ -199,8 +199,10 @@ fn transfer(
             Op::GetByte(id, _) | Op::Index(id, _) => (*id == view, *id == owner && mutable),
             Op::Array(crate::moves::ArrayInit::Copy(id), _) => (false, *id == owner && mutable),
             Op::Read(id) => (*id == view, *id == owner),
-            Op::Take(id) if body.locals[*id].0.text_result() => (*id == view, false),
-            Op::Utf8(id)
+            Op::FindText(text, pattern) => (*text == view || *pattern == view, false),
+            Op::Take(id) if body.locals[*id].0.borrowed_view() => (*id == view, false),
+            Op::SliceText(id, ..)
+            | Op::Utf8(id)
             | Op::Ok(id)
             | Op::Payload(id)
             | Op::SnapshotLimit(id)
@@ -237,6 +239,7 @@ fn transfer(
         if reads {
             loan.use_at(&inst.span, body, proofs)?;
             let inherited = match &inst.op {
+                Op::FindText(source, _) => *source == view,
                 Op::Call(_, args, _) => from.iter().any(|&i| args[i] == view),
                 _ => {
                     ty.borrowed_view()
@@ -249,7 +252,9 @@ fn transfer(
                 next.region = match &inst.op {
                     Op::Slice(_, a, b) => loan.region.as_ref().map(|r| r.slice(*a, *b)),
                     Op::ByteRef(_, i) => loan.region.as_ref().map(|r| r.element(*i)),
-                    Op::Call(..) => next.region.map(Region::returned),
+                    Op::SliceText(..) | Op::FindText(..) | Op::Call(..) => {
+                        next.region.map(Region::returned)
+                    }
                     _ => next.region,
                 };
                 merge_loan(&mut new, (inst.dest, owner), &next);

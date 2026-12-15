@@ -21,10 +21,10 @@ impl Builder<'_> {
         let exclusive = matches!(borrow, Some((_, Access::Exclusive)));
         let value = if let Some((name, mode)) = borrow {
             let (id, mutable) = self.access(name, &input.span, mode)?;
-            if !matches!(self.ty(id), Ty::Result(..)) {
+            if !matches!(self.ty(id), Ty::Result(..) | Ty::Optional(_)) {
                 return Err(Error::new(
                     input.span.clone(),
-                    "borrowed match expects a Result",
+                    "borrowed match expects a Result or Option",
                 ));
             }
             if exclusive {
@@ -53,6 +53,16 @@ impl Builder<'_> {
                 let next = self.new_block(&arm.span);
                 let current = self.new_block(&arm.span);
                 let (test, yes, no) = match case {
+                    Test::Some(_) => (
+                        self.emit(Ty::Bool, Op::IsSome(value), &arm.span),
+                        current,
+                        next,
+                    ),
+                    Test::None => (
+                        self.emit(Ty::Bool, Op::IsSome(value), &arm.span),
+                        next,
+                        current,
+                    ),
                     Test::Bool(true) => (value, current, next),
                     Test::Bool(false) => (value, next, current),
                     Test::Result(case, _) => (
@@ -102,7 +112,8 @@ impl Builder<'_> {
                     Test::Result(Case::Ok(_), success) => {
                         self.emit(success.ty(), Op::Payload(value), &arm.span)
                     }
-                    Test::Bool(_) | Test::Result(Case::Variant(..), _) => {
+                    Test::Some(ty) => self.emit(ty, Op::Payload(value), &arm.span),
+                    Test::None | Test::Bool(_) | Test::Result(Case::Variant(..), _) => {
                         unreachable!("literal pattern has no binding")
                     }
                     Test::Result(Case::Err(e), _) if borrow.is_some() => {

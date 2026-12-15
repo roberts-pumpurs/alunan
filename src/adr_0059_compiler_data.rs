@@ -21,12 +21,28 @@ pub enum Ty {
     U8,
     Usize,
     Unit,
+    Optional(View),
     Result(Success, Errors),
     Allocator(usize),
     Buffer(usize),
 }
 
 pub use crate::unions::Errors;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Bytes,
+    Text,
+}
+
+impl View {
+    pub fn ty(self) -> Ty {
+        match self {
+            Self::Bytes => Ty::Bytes,
+            Self::Text => Ty::Text,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Success {
@@ -89,7 +105,10 @@ impl Ty {
         matches!(self, Self::Result(Success::Text, _))
     }
     pub fn borrowed_view(self) -> bool {
-        matches!(self, Self::Text | Self::Bytes | Self::Arguments) || self.text_result()
+        matches!(
+            self,
+            Self::Text | Self::Bytes | Self::Arguments | Self::Optional(_)
+        ) || self.text_result()
     }
     pub fn holds_buffer(self) -> bool {
         matches!(self, Self::Buffer(_) | Self::Result(Success::Buffer(_), _))
@@ -109,6 +128,7 @@ impl Ty {
             Self::Bool => "Bool",
             Self::Error(error) => return error.name(aliases),
             Self::BorrowedError(error) => return format!("&{}", error.name(aliases)),
+            Self::Optional(kind) => return format!("Option<{}>", kind.ty().name(aliases)),
             Self::Text => "&str",
             Self::Bytes => "Bytes",
             Self::Arguments => "&[Bytes]",
@@ -260,6 +280,10 @@ pub enum Op {
     IsCase(LocalId, crate::patterns::Case),
     Payload(LocalId),
     PanicCode(LocalId),
+    NoView,
+    IsSome(LocalId),
+    SliceText(LocalId, LocalId, LocalId),
+    FindText(LocalId, LocalId),
     Utf8(LocalId),
     Utf8Offset(LocalId),
     Utf8Incomplete(LocalId),

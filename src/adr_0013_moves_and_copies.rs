@@ -29,6 +29,7 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
 pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
     let message = match ty {
         Ty::BorrowedError(_) => "cannot take ownership of a borrowed error",
+        Ty::Optional(_) => "use move to transfer an Option",
         Ty::Result(..) => "use move to transfer a Result",
         Ty::ByteRef(_) => "pass the reference directly or use `.*` to copy its byte",
         Ty::ByteArray => "cannot copy a byte array implicitly, use `copy` for independent storage",
@@ -60,9 +61,14 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
         let mut moved = incoming[&id].clone();
         for inst in &block.instructions {
             moved.remove(&inst.dest);
-            if let Op::Take(src) | Op::IsCase(src, _) = inst.op {
+            if let Op::Take(src) | Op::IsSome(src) | Op::IsCase(src, _) = inst.op {
                 if let Some(first) = moved.get(&src) {
-                    return Err(Error::new(inst.span.clone(), "use of a moved result")
+                    let reason = if matches!(body.locals[src].0, Ty::Optional(_)) {
+                        "use of a moved Option"
+                    } else {
+                        "use of a moved result"
+                    };
+                    return Err(Error::new(inst.span.clone(), reason)
                         .related(first.clone(), "first moved here"));
                 }
                 if matches!(inst.op, Op::Take(_)) {

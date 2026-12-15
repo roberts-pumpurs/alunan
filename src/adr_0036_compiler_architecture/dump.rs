@@ -104,6 +104,12 @@ impl Program {
             Op::Take(x) | Op::MoveBuffer(x) => format!("move {}", local(*x)),
             Op::IsCase(x, c) => format!("{} is {}", local(*x), c.name(&self.aliases)),
             Op::Payload(x) => format!("payload {}", local(*x)),
+            Op::NoView => "None".into(),
+            Op::IsSome(x) => format!("{} is Some", local(*x)),
+            Op::SliceText(x, a, b) => {
+                format!("sliceText({}, {}, {})", local(*x), local(*a), local(*b))
+            }
+            Op::FindText(x, y) => format!("findText({}, {})", local(*x), local(*y)),
             Op::Utf8(x) => format!("utf8({})", local(*x)),
             Op::Utf8Offset(x) => format!("{}.offset()", local(*x)),
             Op::Utf8Incomplete(x) => format!("{}.incomplete()", local(*x)),

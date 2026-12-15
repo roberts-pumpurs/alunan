@@ -454,3 +454,27 @@ fn literal_bounds_track_the_interpreted_answer_after_a_transitive_body_edit() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(home, &file, "run", &[]).stdout, b"abc\n");
 }
+
+#[test]
+fn text_search_rechecks_return_dependencies_after_a_lifetime_edit() {
+    let source = include_str!("programs/text-search-owner.alu");
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]).stdout, b"\xc3\xa9\n");
+    fs::write(
+        &file,
+        source.replace("from source", "from { source, pattern }"),
+    )
+    .unwrap();
+    let warm = invoke(home, &file, "check", &[]);
+    let clean = tempfile::tempdir().unwrap();
+    assert_eq!(warm, invoke(clean.path(), &file, "check", &[]));
+    assert_eq!(warm.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&warm.stderr);
+    assert!(
+        err.contains("Buffer.free(move pattern") && err.contains("still needs the bytes"),
+        "{err}"
+    );
+}

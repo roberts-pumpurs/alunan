@@ -1386,3 +1386,46 @@ int main(void) {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn text_search_distinguishes_empty_matches_from_absent_or_invalid_ranges() {
+    let source = "tests/programs/text-search.alu";
+    let exe = executable("text-search");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    assert!(!String::from_utf8_lossy(&dump.stdout).contains("validate_utf8("));
+    sanitize(&dump.stdout, &exe);
+    let interpreted = run(Command::new(ALUNAN).args(["run", source]), b"");
+    assert!(interpreted.status.success(), "{interpreted:?}");
+    assert_eq!(
+        interpreted.stdout,
+        b"\xc3\xa9\n\n-\n-\n-\n-\n\xc3\xa9\n-\n\n\0b\n\na\n"
+    );
+    assert_eq!(run(&mut Command::new(&exe), b""), interpreted);
+    fs::remove_file(exe).unwrap();
+}
+
+#[test]
+fn text_search_keeps_only_the_source_until_output_and_handles_each_failure() {
+    let exe = executable("search-owner");
+    let source = "tests/programs/text-search-owner.alu";
+    sanitized_command(source, &exe);
+    for (args, status, expected) in [
+        ("8 0 0 0 2 1", 0, &b"\xc3\xa9\n"[..]),
+        ("8 1 0 0 1 0", 2, b""),
+        ("8 2 0 0 2 0", 2, b""),
+        ("8 0 0 1 2 1", 3, b""),
+    ] {
+        let out = Command::new(&exe)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert_eq!(out.stdout, expected);
+        assert!(out.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
+}

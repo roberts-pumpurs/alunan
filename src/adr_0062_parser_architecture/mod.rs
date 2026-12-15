@@ -123,6 +123,7 @@ pub struct Arm {
 }
 
 pub enum Pattern {
+    Empty,
     Variant(String, String),
     Bool(bool),
     Binding(String, Option<String>),

@@ -815,10 +815,10 @@ impl Builder<'_> {
                     let owner = self.moving_buffer(expr)?;
                     return Ok(self.emit(self.ty(owner), Op::MoveBuffer(owner), span));
                 }
-                if !matches!(self.ty(id), Ty::Result(..)) {
+                if !matches!(self.ty(id), Ty::Result(..) | Ty::Optional(_)) {
                     return Err(Error::new(
                         span.clone(),
-                        "expected a Result or a buffer consumed by Buffer.free",
+                        "expected a Result or a buffer consumed by Buffer.free, or an Option",
                     ));
                 }
                 (self.ty(id), Op::Take(id))
@@ -850,6 +850,15 @@ impl Builder<'_> {
                 (Ty::Int, Op::Constant(*n))
             }
             Kind::Constant(value, ty) => (*ty, Op::Constant(*value)),
+            Kind::Name(name) if name == "None" => {
+                let Some(ty @ Ty::Optional(_)) = expected else {
+                    return Err(Error::new(
+                        span.clone(),
+                        "None requires an expected Option type",
+                    ));
+                };
+                (ty, Op::NoView)
+            }
             Kind::Name(name) => {
                 let (id, mutable) = self.lookup(name, span)?;
                 crate::moves::check_copy(self.ty(id), span)?;
@@ -1422,6 +1431,39 @@ impl Builder<'_> {
         span: &Span,
         expected: Option<Ty>,
     ) -> Result<(Ty, Op)> {
+        if name == "Some" {
+            let [item] = args else {
+                return Err(Error::new(span.clone(), "Some expects one borrowed view"));
+            };
+            let id = self.expr(item)?;
+            let view = match self.ty(id) {
+                Ty::Text => View::Text,
+                Ty::Bytes => View::Bytes,
+                _ => return Err(Error::new(item.span.clone(), "Some expects &str or Bytes")),
+            };
+            return Ok((Ty::Optional(view), Op::Copy(id)));
+        }
+        if name == "sliceText" || name == "findText" {
+            let op = match (name, args) {
+                ("sliceText", [text, a, b]) => Op::SliceText(
+                    self.expect(text, Ty::Text)?,
+                    self.expect(a, Ty::Usize)?,
+                    self.expect(b, Ty::Usize)?,
+                ),
+                ("findText", [text, pattern]) => Op::FindText(
+                    self.expect(text, Ty::Text)?,
+                    self.expect(pattern, Ty::Text)?,
+                ),
+                ("sliceText", _) => {
+                    return Err(Error::new(
+                        span.clone(),
+                        "expected sliceText(text, start, end)",
+                    ));
+                }
+                _ => return Err(Error::new(span.clone(), "expected findText(text, pattern)")),
+            };
+            return Ok((Ty::Optional(View::Text), op));
+        }
         if name == "utf8" {
             let [source] = args else {
                 return Err(Error::new(span.clone(), "utf8 expects one byte view"));

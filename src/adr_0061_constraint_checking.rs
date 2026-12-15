@@ -197,7 +197,11 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
             }
         }
         // Independent unknowns overapproximate bytes and call results.
-        Op::Utf8(_)
+        Op::NoView => Int::from_i64(-1),
+        Op::IsSome(_)
+        | Op::SliceText(..)
+        | Op::FindText(..)
+        | Op::Utf8(_)
         | Op::Part(..)
         | Op::IsCase(..)
         | Op::Utf8Offset(_)
@@ -406,10 +410,26 @@ fn check_with_budget(
             }
             if matches!(
                 inst.op,
-                Op::Read(_) | Op::Utf8(_) | Op::BoundCall(..) | Op::Call(..)
+                Op::Read(_)
+                    | Op::FindText(..)
+                    | Op::SliceText(..)
+                    | Op::Utf8(_)
+                    | Op::BoundCall(..)
+                    | Op::Call(..)
             ) {
                 let mut ok = fits(&result, &max);
                 match &inst.op {
+                    Op::SliceText(text, a, b) => {
+                        ok = Bool::and(&[
+                            ok,
+                            state[*a].le(&state[*b]),
+                            state[*b].le(&state[*text]),
+                            result.eq(&state[*b] - &state[*a]),
+                        ])
+                    }
+                    Op::FindText(text, pattern) => {
+                        ok = Bool::and(&[ok, result.eq(&state[*pattern]), result.le(&state[*text])])
+                    }
                     Op::Utf8(bytes) => ok = Bool::and(&[ok, result.eq(&state[*bytes])]),
                     Op::Read(into) => ok = Bool::and(&[ok, result.le(&state[*into])]),
                     Op::Call(_, _, Some(bound)) => {
@@ -417,7 +437,7 @@ fn check_with_budget(
                     }
                     _ => {}
                 }
-                if matches!(body.locals[inst.dest].0, Ty::Result(..)) {
+                if matches!(body.locals[inst.dest].0, Ty::Result(..) | Ty::Optional(_)) {
                     ok = Bool::or(&[ok, result.eq(-1)]);
                 }
                 path = Bool::and(&[path, ok]);

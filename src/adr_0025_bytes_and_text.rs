@@ -1,5 +1,12 @@
 use std::io::{self, BufRead};
 
+// Only checked text reaches this operation. A continuation byte is
+// the only position inside the input where a new character cannot start.
+pub fn range(text: &[u8], start: usize, end: usize) -> bool {
+    let boundary = |i: usize| i == text.len() || text[i] & 0xc0 != 0x80;
+    start <= end && end <= text.len() && boundary(start) && boundary(end)
+}
+
 /// A final unterminated line is still a line. Preserve CR, NUL and non-UTF-8 data.
 pub fn read_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<bool> {
     line.clear();
@@ -204,5 +211,103 @@ mod validation {
         }"#,
             "byte index",
         );
+    }
+}
+
+#[cfg(test)]
+mod ranges {
+    use crate::compiler::compile;
+
+    #[test]
+    fn text_search_checks_every_offset_in_mixed_width_text() {
+        let sample = "x\0éλ界🌊e\u{301}";
+        let offsets = (0..=sample.len() + 2).chain([usize::MAX]);
+        for a in offsets.clone() {
+            for b in offsets.clone() {
+                assert_eq!(
+                    super::range(sample.as_bytes(), a, b),
+                    sample.get(a..b).is_some(),
+                    "{a}..{b}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn text_search_requires_both_cases_and_a_live_source() {
+        let src = include_str!("../tests/programs/text-search.alu");
+        compile(src).unwrap();
+        for (old, new, reason) in [
+            (
+                "Some(_) => 1, None => 0",
+                "None => 0",
+                "missing match arm for Some",
+            ),
+            (
+                "Some(_) => 1, None => 0",
+                "Some(_) => 1",
+                "missing match arm for None",
+            ),
+            (
+                "Some(_) => 1, None => 0",
+                "None => 0, None => 1",
+                "duplicate Option",
+            ),
+            (
+                "Some(_) => 1, None => 0",
+                "Ok(_) => 1, None => 0",
+                "Some(value) or None",
+            ),
+            (
+                "match move b",
+                "discard move b; match move b",
+                "moved Option",
+            ),
+            ("from source", "from pattern", "escape"),
+            (
+                "findText(source, pattern)",
+                "findText(source, bytes(pattern))",
+                "expected &str",
+            ),
+            (
+                "Some(&line[0..1])",
+                "Some(\"bad\")",
+                "expected Option<Bytes>",
+            ),
+        ] {
+            let error = compile(&src.replace(old, new)).err().unwrap();
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+        let wrong = include_str!("../tests/programs/text-search-refill.alu");
+        let err = compile(wrong).err().unwrap();
+        assert!(err.message.contains("borrowed bytes"));
+        assert_eq!(&wrong[err.span], "source.clear()");
+    }
+
+    #[test]
+    fn text_search_retains_length_only_for_a_successful_match() {
+        for (expr, i) in [
+            ("sliceText(\"café\",3,5)", 1),
+            ("findText(\"café\",\"é\")", 1),
+        ] {
+            let src = |i| {
+                format!(
+                    "fn last() -> u8 {{ match {expr} {{ Some(s) => bytes(s)[{i}], None => 0u8 }} }}"
+                )
+            };
+            compile(&src(i)).unwrap();
+            assert!(
+                compile(&src(i + 1))
+                    .err()
+                    .unwrap()
+                    .message
+                    .contains("byte index")
+            );
+        }
+        let stale = "fn stale() -> Option<Bytes> { let local = [0u8; 2]; Some(&local[0..2]) }";
+        assert!(compile(stale).err().unwrap().message.contains("escape"));
     }
 }

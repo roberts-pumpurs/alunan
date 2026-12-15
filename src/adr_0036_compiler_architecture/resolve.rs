@@ -12,6 +12,11 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
     if matches!(
         name,
         "Ok" | "Err"
+            | "None"
+            | "Some"
+            | "Option"
+            | "sliceText"
+            | "findText"
             | "Never"
             | "panic"
             | "PanicInfo"

@@ -1,0 +1,31 @@
+fn locate(source: &str, pattern: &str) -> Option<&str> from source {
+    findText(source, pattern)
+}
+
+fn test<A>(alloc: &mut Allocator<A>) -> Result<Unit, Utf8Error | OutOfMemory | WriteError>
+    needs Stdout, Alloc<A>, Free<A> {
+    let mut source: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move source, alloc);
+    appendGrowing(&mut source, b"caf\xC3\xA9", alloc)?;
+    let haystack = utf8(source.bytes())?;
+    let hit = -> Option<&str> {
+        let mut pattern: Buffer<A> = Buffer.empty();
+        defer Buffer.free(move pattern, alloc);
+        appendGrowing(&mut pattern, b"\xC3\xA9", alloc)?;
+        let needle = utf8(pattern.bytes())?;
+        locate(haystack, needle)
+    };
+    match move hit {
+        Some(text) => Ok(Stdout.line(bytes(text))?),
+        None => Ok(Stdout.line(b"missing")?),
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Stdout, Alloc<A>, Free<A> {
+    match test(alloc) {
+        Ok(_) => 0,
+        Err(_: Utf8Error) => 1,
+        Err(_: OutOfMemory) => 2,
+        Err(_: WriteError) => 3,
+    }
+}

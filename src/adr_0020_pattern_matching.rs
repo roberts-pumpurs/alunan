@@ -54,11 +54,41 @@ impl Case {
 
 #[derive(Clone, Copy)]
 pub enum Test {
+    Some(Ty),
+    None,
     Bool(bool),
     Result(Case, Success),
 }
 
 pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<Vec<Test>> {
+    if let Ty::Optional(view) = ty {
+        let mut seen = [false; 2];
+        let mut cases = vec![];
+        for arm in arms {
+            let (index, case) = match (arm.variant.as_deref(), &arm.pattern) {
+                (Some("Some"), Pattern::Binding(_, None)) => (0, Test::Some(view.ty())),
+                (Some("None"), Pattern::Empty) => (1, Test::None),
+                _ => return Err(Error::new(arm.span.clone(), "expected Some(value) or None")),
+            };
+            if seen[index] {
+                return Err(Error::new(
+                    arm.span.clone(),
+                    "unreachable duplicate Option arm",
+                ));
+            }
+            seen[index] = true;
+            cases.push(case);
+        }
+        for (i, name) in ["Some", "None"].iter().enumerate() {
+            if !seen[i] {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("missing match arm for {name}"),
+                ));
+            }
+        }
+        return Ok(cases);
+    }
     if ty == Ty::Bool {
         let mut seen = [false; 2];
         let mut tests = Vec::new();

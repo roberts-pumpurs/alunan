@@ -148,3 +148,30 @@ Rust under AddressSanitizer and UndefinedBehaviorSanitizer. It covers
 every sequence of zero, one or two bytes and 59,400 longer boundary
 cases. Each success keeps the original address and length. The C
 backend includes this routine only for programs that request validation.
+
+## Slices and matches
+
+When can the caller free the pattern?
+
+```sh
+rg -n 'from source|findText|free|match move hit' tests/programs/text-search-owner.alu
+cargo test --locked text_search
+```
+
+[The search](../../tests/programs/text-search-owner.alu) borrows both
+inputs during the call. Only `source` supplies the result. The inner
+block releases the pattern before the write. A test widens the promise
+to `from { source, pattern }` and checks that warm and clean builds both
+reject the release. [Clearing the source](../../tests/programs/text-search-refill.alu)
+before the match fails with either promise.
+
+[The range examples](../../tests/programs/text-search.alu) use
+`Option<&str>` and `Option<Bytes>`. Match `Some(view)` and `None`
+exhaustively. The native representation uses the view's two words.
+A null address means `None`. Every present view keeps a non-null
+address, including the empty slice at the end of the source.
+
+`sliceText` checks ordering, length and the two character boundaries.
+`findText` selects the first exact byte match. An empty pattern returns
+an empty view at the start. This provisional rule makes an empty match
+distinct from a miss. Neither function validates the whole input again.
