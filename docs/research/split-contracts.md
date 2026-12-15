@@ -9,8 +9,8 @@ rg -n 'fn splitAt|from buffer|left\.len|buffer\[0\]|useBoth' docs/research/split
 ```
 
 [ADR 0055](../adr/0055-disjoint-borrows.md) covers the direct borrows
-inside the function. The following options concern what survives
-across a call. They remain open.
+inside the function. [ADR 0056](../adr/0056-slice-results.md)
+chooses A by default, allows B and postpones C.
 
 ## A. Two exclusive results
 
@@ -51,8 +51,8 @@ Disjoint bytes outside it stay available.
 ## B. Promise the lengths
 
 Use the [refinement syntax](../adr/0034-general-refinements.md)
-on each tuple element. This example proposes applying it to mutable
-views with fixed lengths.
+on each tuple element. This example applies it to mutable views
+with fixed lengths.
 
 ```text
 fn splitAt(buffer: &mut [u8], mid: AtMost(buffer.len()))
@@ -101,13 +101,11 @@ Allowing this earlier reuse would require tracking which part of the
 original argument remains borrowed. An exact result contract can
 still be useful if the language reserves the whole argument.
 
-I recommend A as the general rule. For `splitAt`, I prefer C over B
-if we want the compiler to check the order. The extra syntax has a
-specific cost. Readers must distinguish a lifetime dependency from
-an exact range, and the compiler must carry the input's identity and
-offsets through calls. Until then, a caller that needs precise access
-can spell the two slices directly. Keep inlining irrelevant to which
-programs compile.
+For `splitAt`, the exact range annotations would repeat the two
+expressions in the body. The decision keeps the plain signature
+and tests the order separately. The [inference experiment](refinement-inference.md)
+asks whether the compiler could recover useful length facts without
+adding them to the source.
 
 ## Reproduce the checks
 

@@ -76,8 +76,8 @@ the owner alive and prevent reallocation until the view's last use.
   proof annotations and insert no runtime check.
 - Keep generic arrays and user-defined indexing outside this rule.
   Two indices passed to a method could select the same storage.
-  [Function results](../research/split-contracts.md) raise a separate
-  question about which byte ranges the caller can identify.
+  [ADR 0056](0056-slice-results.md) covers what the caller can
+  learn about returned views.
 
 ## Checks for the prototype
 

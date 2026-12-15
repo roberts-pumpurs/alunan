@@ -79,6 +79,7 @@ checks for parsing and cleanup.
 | [0053. Conditional borrows](adr/0053-conditional-borrows.md) | Accepted | Infer local borrow sources across branches. Reuse an immutable Boolean to rule out a conflicting source. |
 | [0054. Borrow conditions](adr/0054-borrow-conditions.md) | Accepted | Use established scalar comparisons to rule out conflicts. Reject a write if the checker cannot exclude a live borrow. |
 | [0055. Disjoint byte borrows](adr/0055-disjoint-borrows.md) | Accepted | Allow simultaneous borrows of separate bytes or ranges. Prove separation whenever either view is mutable. |
+| [0056. Mutable slice results](adr/0056-slice-results.md) | Accepted | Use ordinary mutable results for separation. Add length refinements when callers need them. Postpone exact ranges in `from`. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -120,6 +121,11 @@ individual bytes, adjacent ranges and empty slices.
 What can a caller learn from two returned mutable slices? The
 [split contract experiment](research/split-contracts.md) tests
 separation, lengths and exact positions in the input.
+
+Can a private helper save its callers a bounds check without repeating
+its implementation in the signature? The [refinement inference
+experiment](research/refinement-inference.md) changes `splitAt` and
+checks which reads each policy can prove safe.
 
 Can grep match a line that contains invalid UTF-8? The
 [strings and bytes research](research/strings-and-bytes.md) traces a
