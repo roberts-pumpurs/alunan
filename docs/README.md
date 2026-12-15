@@ -73,6 +73,8 @@ checks for parsing and cleanup.
 | [0047. Process termination](adr/0047-abort.md) | Accepted | Require `Abort` for calls that can end the process without running cleanup. |
 | [0048. Panic recovery](adr/0048-panic-recovery.md) | Accepted | Catch a panic only where the compiler can account for every owner on the failure path. |
 | [0049. Typed raises](adr/0049-typed-raise.md) | Accepted | Let libraries use `Raise<E>` to transfer control to a handler for a user-defined error. |
+| [0050. Explicit propagation](adr/0050-explicit-propagation.md) | Proposed | Mark forwarded raises with `?` and require a catch when a call can also return `Err`. |
+| [0051. Cleanup on failure](adr/0051-error-cleanup.md) | Proposed | Compare `errdefer` with a method that returns the buffer on success and frees it on failure. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -180,6 +182,10 @@ paths through the pilot with approaches from research languages.
 Can a function return its buffer on success and free it on error?
 The [Zig and C11 experiments](research/typed-raise.md) test error-only
 cleanup and distinguish pattern errors from panics.
+
+What does `mixed()?` do if the call can raise and return `Err`?
+The [propagation experiment](research/complexity/propagation.py)
+checks two readings against the same signatures.
 
 ## Development plan
 

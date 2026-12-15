@@ -1,0 +1,129 @@
+# 0050. Mark calls that forward a typed raise with `?`
+
+Status: Proposed
+
+## Context
+
+Can the call to `checkLength` skip the newline check? Where does
+control go? Compare the [original validator](0049-typed-raise.md) with
+the one below.
+
+```sh
+rg -n 'checkLength|checkPattern|\?|Raise<|Catch<|attempt' docs/adr/00{49,50}-*.md
+```
+
+A search for `?` misses the exit in the original. The proposed marker
+locates the call. To find the destination, read the callee's return
+type and effects, then follow the enclosing block or handler.
+
+## Proposal
+
+Use `?` to mark a call that can pass a [typed raise](0049-typed-raise.md)
+to its caller. The marker leaves the effect in the function signature.
+A function that handles the call directly already names the catch.
+
+```text
+fn checkPattern(bytes: Bytes) -> Unit needs Raise<PatternError> {
+    checkLength(bytes.len())?
+    if matches(bytes, b"\n") {
+        Raise.raise(PatternError.Newline)
+    }
+}
+```
+
+On empty input, `checkLength` raises `PatternError.Empty`. The
+newline check never runs. The raise goes to the nearest matching
+handler, even across an [`attempt`](0016-typed-blocks.md). The function
+has no `Result` return type. The direct operation `Raise.raise` already
+names the exit and returns `Never`.
+
+| Expression | Success | Failure |
+| --- | --- | --- |
+| `read()?` on `Result<Bytes, ReadError>` | Yields bytes | Returns `Err` from the closest `attempt` or function |
+| `check()?` on `Unit needs Raise<PatternError>` | Yields unit | Forwards the raise to a matching handler |
+| `handle check() with Catch<PatternError>` | Produces `Ok(())` | Produces `Err(error)` here |
+
+A bare `read()` can still bind the entire result. Reject a bare
+`check()` even when its caller declares the effect. Apply the same
+marker to calls forwarding [`Panic`](0048-panic-recovery.md). The
+direct `panic(info)` operation already names the exit. Neither `?`
+nor a catch changes [`Abort`](0047-abort.md).
+
+## When a call can fail both ways
+
+```text
+fn mixed() -> Result<Bytes, ReadError> needs Raise<PatternError>
+```
+
+**Prefer an explicit catch.** Reject `mixed()?` because a reader
+cannot tell which failure it propagates. Preserve the two outcomes
+until the caller decides how to handle each one.
+
+```text
+let nested = handle mixed() with Catch<PatternError>
+let readResult = nested?
+let bytes = readResult?
+```
+
+| Binding | Type |
+| --- | --- |
+| `nested` | `Result<Result<Bytes, ReadError>, PatternError>` |
+| `readResult` | `Result<Bytes, ReadError>` |
+| `bytes` | `Bytes` |
+
+The first `?` acts on the caught pattern error. The second acts on
+the returned read error. The enclosing result must accept both, for
+example through [an explicit union](0017-union-types.md). The caller
+can match either value instead. If both failures carry the same type,
+match before propagating to preserve which path failed.
+
+This rule protects existing callers. If a library adds a raise to
+`read()`, the old `read()?` requires a review. The cost is that
+forwarding the raise unchanged through a mixed call now takes a catch
+and an explicit re-raise.
+
+**Alternative.** Always forward raises first. With this rule
+`let readResult = mixed()?` forwards `PatternError` and keeps
+`Result<Bytes, ReadError>`. A second `?` unwraps the result.
+`mixed()??` can therefore exit to two different destinations.
+Adding a raise to an existing call changes the meaning of its first
+`?`. Suppose the caller already declares `Raise<PatternError>`.
+Previously `discard read()?` forwarded a read error and discarded
+only successful bytes. If `read` gains that raise, the same statement
+would silently discard the entire returned result, including errors.
+
+## What can a marker tell us about callbacks?
+
+```text
+fn visit<F>(bytes: Bytes, check: fn(Bytes) -> Unit needs F)
+    -> Unit needs F {
+    check(bytes)?
+}
+```
+
+Check the callback against its declared possibilities. An open `F`
+could include a raise, so keep the marker even when one caller passes
+a pure check. That instance needs no runtime error branch. A callback
+returning a `Result` with an open `F` exposes a cost of the strict rule.
+Without knowing which raises to catch, the generic body cannot use a
+bare `?`. It could require the supplied callback to handle its raises
+before returning a result. How to express that restriction remains open.
+
+For `Unit needs Raise<PatternError>, Raise<ConfigError>`, one marker
+can flag both exits. Each error still goes to its own nearest matching
+handler. A reader must follow both types. The marker alone finds the
+call that can skip cleanup.
+
+## Experiment
+
+Run the [expression model](../research/complexity/propagation.py).
+
+```sh
+uv run --script docs/research/complexity/propagation.py
+```
+
+The parser gives `mixed()?` one syntax tree. The model applies both
+policies to that tree. It checks 13 cases, including
+a missing marker, a mismatched handler and equal error types. It uses
+four fixed signatures with at most one raised type per call. It does
+not implement generic callbacks or the [ownership checks for cleanup](0051-error-cleanup.md).

@@ -120,8 +120,9 @@ A caught raise neither undoes a move nor rolls back a write.
 With `Result`, `checkLength(bytes.len())?` marks the exit at the call.
 With `Raise`, the plain call above can skip the next line. In return,
 several helpers can share one catch without each constructing a
-`Result`. Compare that spelling with an explicit call-site marker
-before settling the syntax. No marker is required by this experiment.
+`Result`. [ADR 0050](0050-explicit-propagation.md) compares this
+spelling with an explicit call-site marker. [ADR 0051](0051-error-cleanup.md)
+compares two ways to shorten the cleanup in `build`.
 
 An [`attempt`](0016-typed-blocks.md) alone cannot catch a raise. In
 `(handle checkPattern(bytes) with Catch<PatternError>)?`, the catch

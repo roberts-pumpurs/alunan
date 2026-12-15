@@ -22,12 +22,18 @@ try validate(buffer);
 return buffer;
 ```
 
-All three tests passed on arm64 macOS with Zig 0.15.2.
+The same tests call `build` above and a second implementation that
+passes a named validator and release to `keepIfValid`. The method
+returns the buffer on success and calls the release on failure.
+All four cases passed for both strategies on arm64 macOS with Zig 0.15.2.
 
 - Allocation failed. Execution never reached `errdefer`. No free ran.
 - Validation rejected a newline. Returning the error ran one free.
 - Validation succeeded. The caller read the returned bytes and freed
   them once. The callee made zero frees.
+- A second check failed after validation succeeded. The original
+  `errdefer` covered both checks. The chained version passed the
+  release to a second call to `keepIfValid`. Each freed once.
 
 ```sh
 SDKROOT=$(xcrun --show-sdk-path) uvx --from ziglang==0.15.2 python-zig test \
@@ -59,7 +65,8 @@ Zig's example covers an error return. Alunan also has a local
 bypass the function's return altogether. An abort runs no cleanup.
 Adopting the spelling would still leave the first two rules to define.
 A [failed close](../adr/0018-finish.md) also needs a place to report
-its error. Keep the explicit match as the comparison case.
+its error. [ADR 0051](../adr/0051-error-cleanup.md) compares the
+two approaches against the explicit match.
 
 ## Returning a tag through three calls
 
