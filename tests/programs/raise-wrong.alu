@@ -1,0 +1,11 @@
+enum PatternError { Empty }
+enum ConfigError { Empty }
+
+fn validate() -> Unit needs Raise<PatternError> {
+    Raise.raise(PatternError.Empty)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    discard handle validate() with Catch<ConfigError>;
+    0
+}

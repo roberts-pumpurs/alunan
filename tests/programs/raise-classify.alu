@@ -1,0 +1,37 @@
+enum PatternError { Empty, Newline }
+
+fn checkLength(n: usize) -> Unit needs Raise<PatternError> {
+    if n == 0 { Raise.raise(PatternError.Empty); }
+}
+
+fn checkPattern(bytes: Bytes) -> Unit needs Raise<PatternError> {
+    checkLength(bytes.len())?;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\n' { Raise.raise(PatternError.Newline); }
+        i += 1;
+    }
+}
+
+fn classify(bytes: Bytes, broken: Bool) -> Bool needs Raise<PatternError>, Panic {
+    checkPattern(bytes)?;
+    if broken { panic(PanicInfo(7)); }
+    bytes.len() > 0 && bytes[0] == b'#'
+}
+
+fn run(bytes: Bytes, broken: Bool) -> Result<Result<Bool, PatternError>, PanicInfo> {
+    handle (handle classify(bytes, broken) with Catch<PatternError>) with CatchPanic
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if argv.len() < 2 { return 5; }
+    match run(argv[1], argv.len() > 2) {
+        Err(_: PanicInfo) => 3,
+        Ok(inner) => match move inner {
+            Err(PatternError.Empty) => 1,
+            Err(PatternError.Newline) => 2,
+            Ok(false) => 0,
+            Ok(true) => 4,
+        },
+    }
+}

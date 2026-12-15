@@ -100,8 +100,7 @@ section measured 660 bytes at `-O0` and 100 bytes at `-O2`. The
 disassembly contained seven and four conditional branches respectively,
 including the scan loop and test flag. These numbers describe one
 handwritten translation. They cannot establish a performance difference
-between `Result` and `Raise`. The Alunan compiler still has to generate
-and compare both versions.
+between `Result` and `Raise`. The compiler comparison below exercises both versions.
 
 ```sh
 (
@@ -118,3 +117,33 @@ and compare both versions.
   done
 )
 ```
+
+## Generated classifiers
+
+Run the [object comparison](pilot/raise.py) on arm64 macOS.
+
+```sh
+cargo build --locked --release
+python3 docs/research/pilot/raise.py
+```
+
+[Raise](../../tests/programs/raise-classify.alu) and
+[Result](../../tests/programs/result-classify.alu) passed the same
+five cases in the interpreter and as native commands. The script
+exports the generated `run` function and omits the CLI entry point
+before measuring each object. Counts include the scan loop and exclude
+unconditional jumps. Apple Clang 21.0.0 produced these measurements.
+
+| Classifier | -O0 text bytes | -O0 branches | -O2 text bytes | -O2 branches |
+| --- | ---: | ---: | ---: | ---: |
+| Handwritten C | 660 | 7 | 100 | 4 |
+| Alunan Raise | 1080 | 8 | 116 | 4 |
+| Alunan Result | 1088 | 7 | 116 | 4 |
+
+The C model packs its four outcomes into a single tag. Both Alunan
+versions keep the two result layers in the exported return type. They
+also check the length before indexing because the checker cannot infer
+nonempty input from a successful call to `checkPattern`. These differences
+prevent attributing the 16-byte gap to one cause. Keep the shared
+translation for now. This experiment measured code size and control
+flow, not execution time.

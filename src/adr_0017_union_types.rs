@@ -57,6 +57,14 @@ impl Errors {
         Ok(errors)
     }
 
+    pub fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub fn single(self) -> bool {
+        self.0.is_power_of_two()
+    }
+
     pub fn except(self, allowed: Self) -> Self {
         Self(self.0 & !allowed.0)
     }

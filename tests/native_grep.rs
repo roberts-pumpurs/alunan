@@ -467,6 +467,7 @@ fn owned_results_match_the_interpreter_under_allocation_and_output_failures() {
         "tests/programs/owned-result.alu",
         "tests/programs/owned-match.alu",
         "tests/programs/panic.alu",
+        "tests/programs/raise-owned.alu",
     ] {
         sanitized_command(source, &exe);
         let write_status = if source.ends_with("owned-match.alu") {
@@ -751,4 +752,43 @@ fn panic_and_result_report_the_same_failing_depth() {
 #[test]
 fn enum_error_members_preserve_variants_across_widening() {
     compare_statuses("enum-error", &[1, 2, 3, 4, 0]);
+}
+
+#[test]
+fn typed_raise_dispatches_to_the_nearest_exact_catch() {
+    compare_statuses("raise", &[1, 2, 3, 0]);
+    compare_statuses("raise-mixed", &[1, 2, 0]);
+    compare_statuses("raise-nearest", &[1, 0]);
+}
+
+#[test]
+fn typed_raise_checks_patterns_before_the_panic_site() {
+    for name in ["raise-classify", "result-classify"] {
+        let path = format!("tests/programs/{name}.alu");
+        let binary = executable(name);
+        let source = Command::new(ALUNAN)
+            .args(["dump-c", &path])
+            .output()
+            .unwrap();
+        assert!(source.status.success(), "{source:?}");
+        sanitize(&source.stdout, &binary);
+        for (args, status) in [
+            (&["", "broken"][..], 1),
+            (&["a\nb", "broken"], 2),
+            (&["ark"], 0),
+            (&["#"], 4),
+            (&["#", "broken"], 3),
+        ] {
+            let native = Command::new(&binary).args(args).output().unwrap();
+            let interpreted = Command::new(ALUNAN)
+                .args(["run", &path])
+                .args(args)
+                .output()
+                .unwrap();
+            assert_eq!(native.status.code(), Some(status), "{native:?}");
+            assert!(native.stdout.is_empty() && native.stderr.is_empty());
+            assert_eq!(native, interpreted);
+        }
+        fs::remove_file(binary).unwrap();
+    }
 }

@@ -1,0 +1,25 @@
+enum PatternError { Empty }
+enum ConfigError { Empty }
+
+fn validate(n: usize) -> Unit needs Raise<PatternError> {
+    if n == 1 { Raise.raise(PatternError.Empty); }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let a = handle (handle validate(argv.len()) with Catch<PatternError>) with Catch<PatternError>;
+    let b = handle (handle validate(argv.len()) with Catch<ConfigError>) with Catch<PatternError>;
+    let first = match move a {
+        Err(_: PatternError) => false,
+        Ok(local) => match move local {
+            Err(PatternError.Empty) => true,
+            Ok(_) => false,
+        },
+    };
+    match move b {
+        Err(PatternError.Empty) => match first { true => 1, false => 3 },
+        Ok(inner) => match move inner {
+            Err(_: ConfigError) => 4,
+            Ok(_) => match first { true => 5, false => 0 },
+        },
+    }
+}

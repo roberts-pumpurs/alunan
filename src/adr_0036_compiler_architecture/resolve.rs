@@ -14,7 +14,7 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "Never"
             | "panic"
             | "PanicInfo"
-            | "CatchPanic"
+            | "Raise"
             | "abort"
             | "Buffer"
             | "Allocator"
@@ -111,13 +111,21 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
     }
     let mut needs = Vec::new();
     for t in raw_needs {
-        let Some(effect) = defs.effect(&t.name).filter(|_| t.bound.is_none()) else {
+        let effect = if t.name == "Raise" {
+            let [arg] = t.args.as_slice() else {
+                return Err(Error::new(t.span, "Raise requires one error type"));
+            };
+            crate::adr_0049_typed_raise::effect(&defs.aliases, arg)?
+        } else if let Some(effect) = defs.effect(&t.name).filter(|_| t.bound.is_none()) {
+            effect
+        } else {
             return Err(Error::new(
                 t.span,
                 format!("unsupported effect `{}`", t.name),
             ));
         };
         let effect = match effect {
+            Effect::Raise(_) => effect,
             _ if t.args.is_empty() => effect,
             Effect::Alloc(_) => Effect::Alloc(Some(identity::brand(&t, &brands)?)),
             Effect::Free(_) => Effect::Free(Some(identity::brand(&t, &brands)?)),
@@ -130,6 +138,14 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         };
         if needs.contains(&effect) {
             return Err(Error::new(t.span, "duplicate effect"));
+        }
+        if let Some(member) = effect.raised()
+            && needs.iter().any(|e: &Effect| e.raised() == Some(member))
+        {
+            return Err(Error::new(
+                t.span,
+                "Panic and Raise<PanicInfo> cannot share one signature yet",
+            ));
         }
         needs.push(effect);
     }
@@ -213,10 +229,10 @@ impl Resolved {
             }
             method.header.brands = brands.clone();
             let mut sig = signature(&self.defs, method.header, &captures)?;
-            if sig.needs.contains(&Effect::Panic) {
+            if sig.can_raise() {
                 return Err(Error::new(
                     sig.span,
-                    "catch Panic inside the handler before returning to its caller",
+                    "catch Panic or Raise inside the handler before returning to its caller",
                 ));
             }
             let ops = &self.defs.services[id].operations;

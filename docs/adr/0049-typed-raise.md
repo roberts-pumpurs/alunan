@@ -144,3 +144,18 @@ produces a value first. Only the trailing `?` exits the nearest
 - Compare generated code with the [tagged C experiment](../research/typed-raise.md).
   Preserve both a returned `Err` and a raised error when they have the
   same payload type. Never flatten nested outcomes implicitly.
+
+## Runnable subset
+
+[The classifier](../../tests/programs/raise-classify.alu) catches
+`Raise<PatternError>` inside `Panic`. [The two-error program](../../tests/programs/raise.alu)
+uses one `?` to forward two different typed raises in declaration-independent
+order. [The owner](../../tests/programs/raise-owned.alu) keeps a buffer
+during validation and releases it on failure.
+
+The compiler currently requires a direct call under the catches.
+It accepts up to two result layers including the function's normal
+result. It checks all escaping effects against the catches before
+generating code. It rejects a union as a catch selector. `Panic` and
+`Raise<PanicInfo>` use separate catches and cannot yet appear together
+in one signature. Indirect calls must recover locally.

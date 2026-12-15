@@ -74,7 +74,7 @@ mod adr_0047_abort;
 #[doc = include_str!("../docs/adr/0048-panic-recovery.md")]
 mod adr_0048_panic_recovery;
 #[doc = include_str!("../docs/adr/0049-typed-raise.md")]
-mod adr_0049_typed_raise {}
+mod adr_0049_typed_raise;
 #[doc = include_str!("../docs/adr/0050-explicit-propagation.md")]
 mod adr_0050_explicit_propagation;
 mod adr_0051_error_cleanup;

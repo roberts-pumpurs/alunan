@@ -1,0 +1,147 @@
+use super::*;
+
+impl Builder<'_> {
+    // A catch or marker covers just the named call. Arguments are still
+    // evaluated in the caller and must account for their own effects.
+    pub(super) fn raising_call<'a>(&self, expr: &'a Expr) -> Option<(usize, &'a [Expr])> {
+        let Kind::Call(name, args) = &expr.kind else {
+            return None;
+        };
+        if self.callback(name).is_some() {
+            return None;
+        }
+        let function = self
+            .signatures
+            .iter()
+            .position(|s| s.name == *name && s.can_raise())?;
+        Some((function, args))
+    }
+
+    pub(super) fn normal_return(&mut self, mut value: LocalId, site: &Span) -> Result<()> {
+        if self.function.can_raise() {
+            // A returned Err from ? can have a different success layout.
+            if self.ty(value) != self.function.result {
+                value = self.emit(self.function.result, Op::Copy(value), site);
+            }
+            let outcome = self.function.outcome()?;
+            value = self.emit(outcome, Op::Ok(value), site);
+        }
+        self.exit(Exit::Return(Some(value)), site);
+        Ok(())
+    }
+
+    pub(super) fn escape(&mut self, error: LocalId, site: &Span) {
+        // An attempt handles returned errors only. A raise leaves every
+        // active scope in this frame, including the attempt.
+        self.cleanup(0, true);
+        self.exit(Exit::Return(Some(error)), site);
+    }
+}
+
+impl Builder<'_> {
+    pub(super) fn raise(&mut self, args: &[Expr], site: &Span) -> Result<LocalId> {
+        let [arg] = args else {
+            return Err(Error::new(site.clone(), "Raise.raise expects one error"));
+        };
+        let (member, error) = if let Kind::Name(name) = &arg.kind
+            && self.names.contains_key(name)
+        {
+            let id = self.expr(arg)?;
+            let Ty::Error(member) = self.ty(id) else {
+                return Err(Error::new(arg.span.clone(), "expected an error value"));
+            };
+            (member, id)
+        } else {
+            let family = match &arg.kind {
+                Kind::Member(receiver, _) => match &receiver.kind {
+                    Kind::Name(name) => Some(name),
+                    _ => None,
+                },
+                Kind::Name(name) | Kind::Call(name, _) => Some(name),
+                _ => None,
+            };
+            let member = family
+                .and_then(|name| self.defs.aliases.errors(name))
+                .filter(|member| member.single())
+                .ok_or_else(|| {
+                    Error::new(arg.span.clone(), "expected a named error or enum variant")
+                })?;
+            let failure = recover::failure(&self.defs.aliases, arg, member)?;
+            (
+                member,
+                self.emit(Ty::Error(member), Op::Failure(failure), &arg.span),
+            )
+        };
+        self.require(&[Effect::Raise(member)], site, "Raise.raise")?;
+        self.escape(error, site);
+        Ok(self.local(Ty::Never))
+    }
+
+    pub(super) fn catch(&mut self, expr: &Expr) -> Result<LocalId> {
+        let mut inner = expr;
+        let mut catches = vec![];
+        while let Kind::Catch(next, ty) = &inner.kind {
+            let effect = match ty {
+                None => Effect::Panic,
+                Some(t) => crate::adr_0049_typed_raise::effect(&self.defs.aliases, t)?,
+            };
+            catches.push(effect);
+            inner = next;
+        }
+        let Some((function, args)) = self.raising_call(inner) else {
+            return Err(Error::new(
+                inner.span.clone(),
+                "expected a direct call that declares Panic or Raise",
+            ));
+        };
+        let callee = &self.signatures[function];
+        for effect in callee.escaping() {
+            if !catches.contains(&effect) {
+                let name = effect.catch_name(&self.defs.aliases);
+                return Err(Error::new(
+                    inner.span.clone(),
+                    format!("{} requires {name} here", callee.name),
+                )
+                .related(callee.span.clone(), "this effect can escape the call"));
+            }
+        }
+        let (ty, op) = self.function_call(function, args, &inner.span, Route::Catch)?;
+        let raw = self.emit(ty, op, &inner.span);
+        if catches.len() == 1 {
+            return Ok(raw);
+        }
+        let ([outer, nearest], Some(Success::Scalar(scalar))) =
+            (catches.as_slice(), Success::from_value(callee.result))
+        else {
+            return Err(Error::new(
+                expr.span.clone(),
+                "at most two Result layers are supported",
+            ));
+        };
+        let outside = outer.raised().unwrap();
+        let inside = nearest.raised().unwrap();
+        let wrapped = Ty::Result(Success::Nested(scalar, inside), outside);
+        // No branch when the outer catch cannot receive any error.
+        if outer == nearest || !callee.needs.contains(outer) {
+            return Ok(self.emit(wrapped, Op::Ok(raw), &expr.span));
+        }
+        let dest = self.local(wrapped);
+        let yes = self.new_block(&expr.span);
+        let no = self.new_block(&expr.span);
+        let join = self.new_block(&expr.span);
+        let test = self.emit(
+            Ty::Bool,
+            Op::IsCase(raw, crate::patterns::Case::Err(outside)),
+            &expr.span,
+        );
+        self.exit(Exit::Branch { test, yes, no }, &expr.span);
+        self.current = yes;
+        self.assign(dest, Op::Copy(raw), &expr.span);
+        self.exit(Exit::Jump(join), &expr.span);
+        self.current = no;
+        self.assign(dest, Op::Ok(raw), &expr.span);
+        self.exit(Exit::Jump(join), &expr.span);
+        self.current = join;
+        Ok(dest)
+    }
+}

@@ -1,0 +1,28 @@
+enum PatternError { Empty, Newline }
+enum ConfigError { Empty }
+
+fn checkLength(n: usize) -> Unit needs Raise<PatternError> {
+    if n == 1 { Raise.raise(PatternError.Empty); }
+}
+
+fn checkPattern(n: usize) -> Unit needs Raise<PatternError>, Raise<ConfigError> {
+    checkLength(n)?;
+    if n == 2 { Raise.raise(PatternError.Newline); }
+    if n == 3 { Raise.raise(ConfigError.Empty); }
+}
+
+fn validate(n: usize) -> Unit needs Raise<ConfigError>, Raise<PatternError> {
+    checkPattern(n)?;
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let checked = handle (handle validate(argv.len()) with Catch<PatternError>) with Catch<ConfigError>;
+    match move checked {
+        Err(ConfigError.Empty) => 3,
+        Ok(inner) => match move inner {
+            Err(PatternError.Empty) => 1,
+            Err(PatternError.Newline) => 2,
+            Ok(_) => 0,
+        },
+    }
+}

@@ -1,0 +1,154 @@
+use crate::{
+    aliases::Aliases,
+    data::{Errors, Signature, Success, Ty},
+    diagnostic::{Error, Result},
+    effects::Effect,
+    syntax::TypeName,
+};
+
+impl Effect {
+    pub fn raised(self) -> Option<Errors> {
+        match self {
+            Self::Panic => Some(Errors::PANIC),
+            Self::Raise(member) => Some(member),
+            _ => None,
+        }
+    }
+
+    pub fn catch_name(self, aliases: &Aliases) -> String {
+        match self {
+            Self::Panic => "CatchPanic".into(),
+            Self::Raise(member) => format!("Catch<{}>", member.name(aliases)),
+            _ => unreachable!("only control effects have catches"),
+        }
+    }
+}
+
+impl Signature {
+    pub fn escaping(&self) -> impl Iterator<Item = Effect> + '_ {
+        self.needs.iter().copied().filter(|e| e.raised().is_some())
+    }
+
+    pub fn can_raise(&self) -> bool {
+        self.escaping().next().is_some()
+    }
+
+    // Only functions with an escaping effect return an additional tag.
+    // The effect set at a call stays distinct from a returned Result.
+    pub fn outcome(&self) -> Result<Ty> {
+        let Some(success) =
+            Success::from_value(self.result).filter(|_| !self.result.holds_buffer())
+        else {
+            return Err(Error::new(
+                self.span.clone(),
+                "Panic and Raise currently require a scalar or scalar Result return type",
+            ));
+        };
+        let errors = self
+            .escaping()
+            .filter_map(Effect::raised)
+            .reduce(Errors::union)
+            .unwrap();
+        Ok(Ty::Result(success, errors))
+    }
+}
+
+pub fn effect(aliases: &Aliases, ty: &TypeName) -> Result<Effect> {
+    let member = Errors::parse(ty, aliases)?;
+    if !member.single() {
+        return Err(Error::new(
+            ty.span.clone(),
+            "expected one error type, a union cannot select a catch",
+        ));
+    }
+    Ok(Effect::Raise(member))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::compiler::compile;
+
+    fn rejects(src: &str, reason: &str) {
+        let error = compile(src).err().unwrap();
+        assert!(
+            error.message.contains(reason),
+            "{error:?} expected {reason}"
+        );
+    }
+
+    #[test]
+    fn typed_raise_checks_the_source_forwarder_and_entry_point() {
+        let src = include_str!("../tests/programs/raise.alu");
+        rejects(
+            &src.replace("Unit needs Raise<PatternError> {", "Unit {"),
+            "Raise.raise requires Raise<PatternError>",
+        );
+        rejects(
+            &src.replace(
+                "Raise<PatternError>, Raise<ConfigError>",
+                "Raise<ConfigError>",
+            ),
+            "checkLength requires Raise<PatternError>",
+        );
+        rejects(
+            &src.replace("checkPattern(n)?", "checkPattern(n)"),
+            "add `?`",
+        );
+        rejects(
+            &src.replace("-> Int {", "-> Int needs Raise<ConfigError> {"),
+            "use Catch<ConfigError>",
+        );
+        rejects(
+            &src.replace("Catch<ConfigError>", "Catch<ConfigError | PatternError>"),
+            "union cannot select",
+        );
+        rejects(
+            &src.replace(
+                "Raise.raise(ConfigError.Empty)",
+                "Raise.raise(ConfigError.Typo)",
+            ),
+            "unknown variant ConfigError.Typo",
+        );
+        let alias = format!(
+            "type Alias = PatternError; {}",
+            src.replace("Catch<PatternError>", "Catch<Alias>")
+        );
+        compile(&alias).unwrap();
+    }
+
+    #[test]
+    fn typed_raise_cannot_abandon_an_owner_or_masquerade_as_a_returned_error() {
+        let owned = include_str!("../tests/programs/raise-owned.alu");
+        rejects(
+            &owned.replace("errdefer Buffer.free(move buffer, alloc);", ""),
+            "without Buffer.free",
+        );
+        rejects(
+            "enum Bad { Malformed }
+            fn consume<A>(b: Buffer<A>) -> Unit needs Raise<Bad> { Raise.raise(Bad.Malformed) }",
+            "without Buffer.free",
+        );
+        let mixed = include_str!("../tests/programs/raise-mixed.alu");
+        for suffix in ["?", "??"] {
+            rejects(
+                &mixed.replace(
+                    "handle validate(argv.len()) with Catch<PatternError>",
+                    &format!("validate(argv.len()){suffix}"),
+                ),
+                "catch it with Catch<PatternError>",
+            );
+        }
+    }
+
+    #[test]
+    fn panic_and_raise_do_not_share_a_handler() {
+        let src = "fn f() -> Unit needs Raise<PanicInfo> { Raise.raise(PanicInfo(1)) }
+            fn g() -> Unit { discard handle f() with CatchPanic; }";
+        rejects(src, "requires Catch<PanicInfo>");
+        compile(&src.replace("CatchPanic", "Catch<PanicInfo>")).unwrap();
+        rejects(
+            "fn f() -> Unit needs Panic, Raise<PanicInfo> {}",
+            "cannot share one signature",
+        );
+    }
+}

@@ -1,0 +1,33 @@
+enum PatternError { Empty, Newline }
+type BuildError = OutOfMemory | PatternError;
+
+fn validate(bytes: Bytes, reject: Bool) -> Unit needs Raise<PatternError> {
+    if bytes.len() == 0 { Raise.raise(PatternError.Empty); }
+    if reject { Raise.raise(PatternError.Newline); }
+}
+
+fn build<A>(alloc: &mut Allocator<A>, reject: Bool) -> Result<Buffer<A>, BuildError>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    (handle validate(buffer.bytes(), reject) with Catch<PatternError>)?;
+    Ok(move buffer)
+}
+
+fn send<A>(buffer: Buffer<A>, alloc: &mut Allocator<A>) -> Int needs Free<A>, Stdout {
+    defer Buffer.free(move buffer, alloc);
+    match Stdout.line(buffer.bytes()) {
+        Ok(_) => 0,
+        Err(_: WriteError) => 2,
+    }
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match build(alloc, args.len() == 1) {
+        Ok(data) => send(move data, alloc),
+        Err(_: OutOfMemory) => 1,
+        Err(PatternError.Newline) => 3,
+        Err(PatternError.Empty) => 4,
+    }
+}

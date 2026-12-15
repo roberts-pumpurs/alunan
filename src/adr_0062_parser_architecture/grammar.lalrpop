@@ -149,6 +149,8 @@ PostfixKind: Kind = {
     "move" <name:Name> => Kind::Move(name),
     "&" "mut" <name:Name> => Kind::Borrow(name),
     "&" <name:Name> "[" <start:Expr> ".." <end:Expr> "]" => Kind::Slice(name, Box::new(start), Box::new(end)),
+    "handle" <e:Expr> "with" "CatchPanic" => Kind::Catch(Box::new(e), None),
+    "handle" <e:Expr> "with" "Catch" "<" <t:Type> ">" => Kind::Catch(Box::new(e), Some(t)),
     "handle" <e:Expr> "with" <l:@L> <handler:Name> <args:("(" <List<Borrow>> ")")?> <r:@R> =>
         Kind::Handle(Box::new(e), handler, args.unwrap_or_default(), l..r),
     <e:Postfix> <l:@L> "?" <r:@R> => Kind::Try(Box::new(e), l..r),
@@ -185,6 +187,8 @@ extern {
         "match" => Token::Fixed("match"),
         "=>" => Token::Fixed("=>"),
         "from" => Token::Fixed("from"),
+        "Catch" => Token::Fixed("Catch"),
+        "CatchPanic" => Token::Fixed("CatchPanic"),
         "enum" => Token::Fixed("enum"),
         "fn" => Token::Fixed("fn"),
         "effect" => Token::Fixed("effect"),

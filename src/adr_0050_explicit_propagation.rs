@@ -10,15 +10,27 @@ pub enum Route {
     Catch,
 }
 
-pub fn check(callee: &Signature, site: &Span, route: &Route) -> Result<()> {
+pub fn check(
+    aliases: &crate::aliases::Aliases,
+    callee: &Signature,
+    site: &Span,
+    route: &Route,
+) -> Result<()> {
     if *route == Route::Catch {
         return crate::adr_0048_panic_recovery::check_catch(callee, site);
     }
+    let effect = callee.escaping().next().unwrap();
+    let action = if effect == crate::effects::Effect::Panic {
+        "panic"
+    } else {
+        "raise"
+    };
+    let catch = effect.catch_name(aliases);
     if matches!(callee.result, Ty::Result(..)) {
         return Err(Error::new(
             site.clone(),
             format!(
-                "{} can return a Result and panic, catch it with CatchPanic before using `?`",
+                "{} can return a Result and {action}, catch it with {catch} before using `?`",
                 callee.name
             ),
         )
@@ -28,11 +40,18 @@ pub fn check(callee: &Signature, site: &Span, route: &Route) -> Result<()> {
         return Err(Error::new(
             site.clone(),
             format!(
-                "{} can panic, add `?` to forward it or handle the call with CatchPanic",
+                "{} can {action}, add `?` to forward it or handle the call with {catch}",
                 callee.name
             ),
         )
-        .related(callee.span.clone(), "Panic declared here"));
+        .related(
+            callee.span.clone(),
+            if action == "panic" {
+                "Panic declared here"
+            } else {
+                "Raise declared here"
+            },
+        ));
     }
     Ok(())
 }

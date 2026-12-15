@@ -11,6 +11,7 @@ pub enum Effect {
     Suspend,
     Abort,
     Panic,
+    Raise(crate::data::Errors),
     User(usize),
 }
 
@@ -61,6 +62,7 @@ impl Definitions {
             Effect::Stdin => "Stdin",
             Effect::Stall => "Stall",
             Effect::Suspend => "Suspend",
+            Effect::Raise(_) => "Raise",
             Effect::Panic => "Panic",
             Effect::Abort => "Abort",
             Effect::Stdout => "Stdout",

@@ -33,16 +33,19 @@ pub fn compile_saved(
         defs,
     } = resolve::resolve(crate::syntax::parse(source)?)?;
     for sig in &signatures {
-        if sig.needs.contains(&Effect::Panic) {
+        if sig.can_raise() {
             if sig.name == "main"
                 || (sig.name == "report" && !signatures.iter().any(|s| s.name == "main"))
             {
                 return Err(Error::new(
                     sig.span.clone(),
-                    "catch Panic before leaving the entry point",
+                    format!(
+                        "use {} before leaving the entry point",
+                        sig.escaping().next().unwrap().catch_name(&defs.aliases)
+                    ),
                 ));
             }
-            crate::adr_0048_panic_recovery::outcome(sig)?;
+            sig.outcome()?;
         }
     }
     let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = trees
@@ -134,8 +137,8 @@ pub fn compile_saved(
     }
     // After source checks, both engines consume the same tagged returns.
     for sig in &mut signatures {
-        if sig.needs.contains(&Effect::Panic) {
-            sig.result = crate::adr_0048_panic_recovery::outcome(sig)?;
+        if sig.can_raise() {
+            sig.result = sig.outcome()?;
         }
     }
     if trace {

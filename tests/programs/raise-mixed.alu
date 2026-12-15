@@ -1,0 +1,19 @@
+enum PatternError { Empty }
+
+fn validate(n: usize) -> Result<Bool, PatternError> needs Raise<PatternError> {
+    if n == 1 { Raise.raise(PatternError.Empty); }
+    if n == 2 { return Err(PatternError.Empty); }
+    Ok(true)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let both = handle validate(argv.len()) with Catch<PatternError>;
+    match move both {
+        Err(PatternError.Empty) => 1,
+        Ok(inner) => match move inner {
+            Err(PatternError.Empty) => 2,
+            Ok(true) => 0,
+            Ok(false) => 3,
+        },
+    }
+}

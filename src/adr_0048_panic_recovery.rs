@@ -1,22 +1,9 @@
 use crate::{
-    data::{Errors, Signature, Span, Success, Ty},
+    data::{Signature, Span, Ty},
     diagnostic::{Error, Result},
     effects::Effect,
     syntax::{Expr, Kind},
 };
-
-// Only a callee that declares Panic changes its calling convention.
-// A returned Result remains the payload of the outer success.
-pub fn outcome(sig: &Signature) -> Result<Ty> {
-    let Some(success) = Success::from_value(sig.result).filter(|_| !sig.result.holds_buffer())
-    else {
-        return Err(Error::new(
-            sig.span.clone(),
-            "Panic currently requires a scalar or scalar Result return type",
-        ));
-    };
-    Ok(Ty::Result(success, Errors::PANIC))
-}
 
 pub fn check_catch(sig: &Signature, site: &Span) -> Result<()> {
     if !sig.callbacks.is_empty()
@@ -24,13 +11,15 @@ pub fn check_catch(sig: &Signature, site: &Span) -> Result<()> {
             .params
             .iter()
             .any(|(_, ty)| matches!(ty, Ty::ByteArray | Ty::Allocator(_) | Ty::Buffer(_)))
-        || sig
-            .needs
-            .iter()
-            .any(|e| !matches!(e, Effect::Panic | Effect::Abort | Effect::Stall))
+        || sig.needs.iter().any(|e| {
+            !matches!(
+                e,
+                Effect::Panic | Effect::Raise(_) | Effect::Abort | Effect::Stall
+            )
+        })
     {
         return Err(
-            Error::new(site.clone(), "CatchPanic requires a read-only validator").related(
+            Error::new(site.clone(), "catch requires a read-only validator").related(
                 sig.span.clone(),
                 "catch inside the helper before changing shared state",
             ),

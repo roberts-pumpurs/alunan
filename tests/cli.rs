@@ -279,3 +279,13 @@ fn enum_error_diagnostics_identify_the_uncovered_variant() {
         "{message}"
     );
 }
+
+#[test]
+fn typed_raise_needs_the_exact_catch_in_every_command() {
+    let message = rejection("raise-wrong", include_str!("programs/raise-wrong.alu"));
+    assert!(
+        message.contains("requires Catch<PatternError> here"),
+        "{message}"
+    );
+    assert!(message.contains("this effect can escape"), "{message}");
+}
