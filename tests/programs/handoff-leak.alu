@@ -1,0 +1,13 @@
+effect Events {
+    fn processNext() -> Unit;
+}
+
+fn pump() -> Never needs Events {
+    loop { Events.processNext(); }
+}
+
+fn run<A>(background: Bool, alloc: &mut Allocator<A>) -> Unit needs Events, Free<A>, Stall {
+    let mut pending: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move pending, alloc);
+    if background { pump(); }
+}

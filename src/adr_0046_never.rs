@@ -32,6 +32,24 @@ mod tests {
     use crate::compiler::compile;
 
     #[test]
+    fn handoff_checks_only_live_owners_and_only_permanent_loops() {
+        let source = include_str!("../tests/programs/handoff-leak.alu");
+        compile(&source.replace("defer ", "")).unwrap();
+        let loop_source = source.replace("Unit needs Events, Free<A>, Stall", "Never needs Events, Free<A>")
+            .replace("defer Buffer.free(move pending, alloc);", "")
+            .replace("if background { pump(); }", "loop { Events.processNext(); if background { break; } } Buffer.free(move pending, alloc); pump();");
+        compile(&loop_source).unwrap();
+        let transferred = include_str!("../tests/programs/handoff.alu");
+        let extra = transferred.replace(
+            "if transfer",
+            "let other: Buffer<A> = Buffer.empty(); if transfer",
+        );
+        let err = compile(&extra).err().unwrap();
+        assert!(err.message.contains("permanent handoff"), "{err:?}");
+        assert_eq!(&extra[err.span], "stop(move pending, alloc)");
+    }
+
+    #[test]
     fn pump_has_no_normal_return_and_its_mixed_wrapper_requires_stall() {
         let source = include_str!("../tests/programs/never.alu");
         compile(source).unwrap();

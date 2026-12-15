@@ -818,3 +818,37 @@ fn callback_exit_specializes_forwarders_and_erases_the_pure_path() {
         assert_eq!(checks, [0, 1, 1], "{helper}");
     }
 }
+
+#[test]
+fn handoff_releases_once_before_native_abort() {
+    let exe = executable("handoff");
+    let source = "tests/programs/handoff.alu";
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let harness = format!(
+        "#define main run_program\n{}\n{}",
+        String::from_utf8(dump.stdout).unwrap(),
+        include_str!("abort_host.c")
+    );
+    sanitize(harness.as_bytes(), &exe);
+    for args in [vec![], vec!["local"]] {
+        let interpreted = Command::new(ALUNAN)
+            .args(["run", source])
+            .args(&args)
+            .output()
+            .unwrap();
+        let native = Command::new(&exe).args(args).output().unwrap();
+        assert_eq!(native.status.code(), Some(134));
+        assert_eq!(native.status, interpreted.status);
+        assert!(
+            native.stdout.is_empty()
+                && interpreted.stdout.is_empty()
+                && interpreted.stderr.is_empty()
+        );
+        assert_eq!(native.stderr, b"AF");
+    }
+    fs::remove_file(exe).unwrap();
+}

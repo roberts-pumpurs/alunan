@@ -69,6 +69,7 @@ pub fn lower(
         function,
         names: HashMap::new(),
         body: Body {
+            permanent_loops: Default::default(),
             borrowed_buffers: Default::default(),
             installations: Vec::new(),
             entry,
@@ -447,7 +448,8 @@ impl Builder<'_> {
                     let head = self.new_block(&s.span);
                     self.exit(Exit::Jump(head), &s.span);
                     self.current = head;
-                    if !self.statements(body, BlockKind::Statement)?.0 {
+                    let repeats = !self.statements(body, BlockKind::Statement)?.0;
+                    if repeats {
                         if self.function.result == Ty::Never {
                             crate::adr_0046_never::event_loop(
                                 &self.body,
@@ -468,6 +470,9 @@ impl Builder<'_> {
                         .blocks
                         .values()
                         .any(|b| matches!(b.exit, Exit::Jump(id) if id == after));
+                    if repeats && returned && self.function.result == Ty::Never {
+                        self.body.permanent_loops.insert(head, s.span.clone());
+                    }
                     self.current = after;
                 }
                 Statement::If(cond, body, _) | Statement::While(cond, body) => {

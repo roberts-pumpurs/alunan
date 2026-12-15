@@ -332,3 +332,39 @@ fn contract_diagnostics_cover_each_unused_caller_and_each_failed_return() {
         assert!(message.contains(&format!("{caller} does not declare Stdout")));
     }
 }
+
+#[test]
+fn handoff_rejects_deferred_cleanup_at_the_call_and_loop() {
+    let source = include_str!("programs/handoff-leak.alu");
+    let direct = source
+        .replace("defer Buffer.free(move pending, alloc);", "")
+        .replace(
+            "if background { pump(); }",
+            "if background { pump(); } Buffer.free(move pending, alloc);",
+        );
+    let event = source
+        .replace(
+            "-> Unit needs Events, Free<A>, Stall",
+            "-> Never needs Events, Free<A>",
+        )
+        .replace(
+            "if background { pump(); }",
+            "loop { Events.processNext(); }",
+        );
+    for (name, src, site) in [
+        ("handoff-defer", source, "pump();"),
+        ("handoff-late", &direct, "pump();"),
+        ("handoff-loop", &event, "loop { Events.processNext(); }"),
+    ] {
+        let diagnostic = rejection(name, src);
+        for text in [
+            "free or transfer",
+            "permanent handoff",
+            "owner acquired here",
+            "Buffer.empty()",
+            site,
+        ] {
+            assert!(diagnostic.contains(text), "{diagnostic}");
+        }
+    }
+}

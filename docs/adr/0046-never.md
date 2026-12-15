@@ -57,8 +57,24 @@ no progress](0045-termination.md).
 A `Never` call produces no value to discard or use in a
 [refinement](0044-pure-functions.md). Keep [cleanup obligations](0014-explicit-cleanup.md)
 on every returning path. A release written after `pump()` is
-unreachable. Whether to require release or transfer of all live
-owners before a permanent handoff remains open.
+unreachable.
+
+Release or transfer every live owner before a permanent handoff.
+Check this at a call returning `Never`, after its consuming arguments
+have moved, and at entry to an endless event loop. A loop with a
+reachable `break` can still reach cleanup. Check ownership on each
+path. A scheduled `defer` cannot run after a permanent handoff.
+
+```text
+Buffer.free(move pending, alloc)
+pump()
+```
+
+A caller can also write `stop(move pending, alloc)`. Now the callee
+owns the buffer and must account for it. Search for `move pending`
+in [both paths](../../tests/programs/handoff.alu). A caller that
+[only schedules a release](../../tests/programs/handoff-leak.alu)
+would strand the buffer on the background path.
 
 [`abort()`](0047-abort.md), [`panic(info)`](0048-panic-recovery.md)
 and [`Raise.raise(error)`](0049-typed-raise.md) also return `Never`.
@@ -76,3 +92,7 @@ operation that raised it. Check owners on the path to the handler.
    and reject the false path.
 3. Reject a conditional scan that repeats the same state inside
    `pump`. Keep the outer event loop free of annotations.
+4. Run `cargo test --locked handoff`. Reject a remaining owner even
+   when a different owner moves into the call. Check one release on
+   each successful allocation and none after allocation failure. Run
+   `cargo test --locked abort` for direct process exit with a live owner.

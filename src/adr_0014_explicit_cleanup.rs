@@ -34,11 +34,27 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
             owners.insert(id, sig.span.clone());
         }
     }
+    let handoff = |live: &HashSet<LocalId>, site: &Span| -> Result<()> {
+        if let Some(id) = live.iter().min_by_key(|i| i.into_raw()) {
+            return Err(Error::new(
+                site.clone(),
+                "free or transfer the buffer before this permanent handoff",
+            )
+            .related(
+                owners[id].clone(),
+                "owner acquired here, deferred cleanup cannot run after handoff",
+            ));
+        }
+        Ok(())
+    };
     let mut incoming = HashMap::from([(body.entry, parameters)]);
     let mut pending = vec![body.entry];
     while let Some(id) = pending.pop() {
         let block = &body.blocks[id];
         let mut live = incoming[&id].clone();
+        if let Some(site) = body.permanent_loops.get(id) {
+            handoff(&live, site)?;
+        }
         for inst in &block.instructions {
             let check_use = |buffer: LocalId| -> Result<()> {
                 if let Some(origin) = owners.get(&buffer)
@@ -81,6 +97,11 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                                 ));
                             }
                         }
+                    }
+                    // Consuming arguments now belong to the callee. Direct
+                    // abort is a separate operation and ends the process.
+                    if body.locals[inst.dest].0 == Ty::Never {
+                        handoff(&live, &inst.span)?;
                     }
                 }
                 Op::MoveBuffer(src) => {

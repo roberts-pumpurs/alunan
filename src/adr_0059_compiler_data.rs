@@ -286,6 +286,8 @@ pub struct Block {
 }
 
 pub struct Body {
+    // Loop heads with a back edge and no break in a Never function.
+    pub permanent_loops: la_arena::ArenaMap<BlockId, Span>,
     // A borrowed Ok(buffer) points into its Result for the entire arm.
     pub borrowed_buffers: la_arena::ArenaMap<LocalId, LocalId>,
     pub installations: Vec<Installation>,

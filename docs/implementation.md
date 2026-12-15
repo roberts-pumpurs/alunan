@@ -211,8 +211,13 @@ done
   `cargo test --locked abort` to compare failure cleanup with an immediate
   exit. The interpreter reports an aborted guest separately from a normal
   return. The CLI and native executable use status 134 for `abort()`.
-  That status is provisional. The ownership rule for a permanent handoff
-  remains undecided. The checker currently allows owners to stay live.
+  That status is provisional.
+- [x] Require [release or transfer](../tests/programs/handoff.alu) at
+  a permanent handoff. Run `cargo test --locked handoff` for both
+  paths, a second live owner, [unreachable cleanup](../tests/programs/handoff-leak.alu)
+  and loops with and without a break. The interpreter checks failed
+  allocation. The sanitized native host observes one request and one
+  release before the process exits.
 - [x] Run `scripts/build-macos.sh` to verify the extracted arm64 macOS
   package outside the checkout. Compare stdout, stderr and status with
   system grep for 14 inputs and check six argument cases in each engine.
@@ -256,7 +261,7 @@ done
   Run `cargo test --locked contract_diagnostics` for line shifts, clean
   and cached checks, unused callers and agreement across commands.
   Each function still stops at its first lowering error or failed pass.
-- [ ] Check handoffs into nonreturning calls and event loops.
+- [ ] Compare restrictions on callback effects for fallible operations.
 - [ ] Extend propagation through handler methods. ADR 0050 leaves the
   restriction on fallible callbacks open. The compiler currently
   rejects callbacks that can both raise and return a Result.
@@ -321,7 +326,7 @@ nothing. Update the row when a test lands.
 | [0037](adr/0037-incremental-compilation.md) | Partial. Arithmetic traces show per-function reuse. Salsa runs only in the research model. | 0036, 0059 | `adr_0037_incremental_compilation` | Trace per-function reuse. Match fresh checks, spans and execution after body, contract, name, predicate and budget edits. Reused callers must execute the new implementation. | `cargo test --locked incremental_edits` |
 | [0042](adr/0042-reusable-indices.md) | Planned. No reusable refined index result. | 0034, 0041 | `adr_0042_reusable_indices` | Check the requested index once across ordered lengths. Reject substituted zero, unrelated lengths and reuse after a shorter refill. Emit a single integer. | Future `cargo test --locked reusable_indices` |
 | [0043](adr/0043-refinement-aliases.md) | Partial. Aliases accept types. Value parameters remain open. | 0034, 0041 | [`adr_0043_refinement_aliases`](../src/adr_0043_refinement_aliases.rs) | Resolve binders before substitution. Distinguish an 8192-byte count from index 8191. Preserve old limits across assignment. Compare inline and alias C and invalidate edited contracts. | Future `cargo test --locked refinement_aliases` |
-| [0046](adr/0046-never.md) | Partial. Event loops and mixed paths work. Permanent handoff remains open. | 0045 | [`adr_0046_never`](../src/adr_0046_never.rs) | Accept a nonreturning event loop. Reject fallthrough, reachable returns and a stalled inner scan. Require `Stall` on a wrapper that can also return. | `cargo test --locked adr_0046_never` |
+| [0046](adr/0046-never.md) | Prototype verified. Permanent calls and event loops require transfer or release. | 0014, 0045 | [`adr_0046_never`](../src/adr_0046_never.rs) | Accept a nonreturning event loop. Reject fallthrough, reachable returns and a stalled inner scan. Require `Stall` on a wrapper that can also return. Reject a stranded owner. | `cargo test --locked adr_0046_never` and `cargo test --locked handoff` |
 | [0054](adr/0054-borrow-conditions.md) | Partial. Numeric guards cover stable inputs. Later local definitions and loop-carried relationships remain conservative. | 0053, 0061 | [`adr_0054_borrow_conditions`](../src/adr_0054_borrow_conditions.rs) | Accept complementary and transitive guards. Reject equality overlap, a missing comparison, reassignment and exhausted proofs. Emit no extra native guard. | `cargo test --locked adr_0054_borrow_conditions`, `cargo test --locked guarded_view` |
 | [0057](adr/0057-contract-diagnostics.md) | Partial. Collect missing predicates, unsafe arithmetic sites and independent body errors. Resolution still stops at the first error. | 0034, 0059 | [`adr_0057_contract_diagnostics`](../src/adr_0057_contract_diagnostics.rs) | Mark the return and declaration for a broken promise. Mark every failing caller for a weakened promise, including unused helpers. Distinguish unknown facts from proven violations. | `cargo test --locked both_commands_show_the_conflict` and `cargo test --locked contract_diagnostics` |
 | [0019](adr/0019-cleanup-ownership.md) | Planned. No fallible consuming cleanup. | 0014, 0018 | `adr_0019_cleanup_ownership` | Simulate descriptor reuse after close fails. Never retry a consumed file. Allow only operations on the returned owner and reject dropping a pending close. | Future `cargo test --locked failed_close` |
@@ -371,6 +376,5 @@ handler and release. Record searches, files visited and first-pass test
 results. Keep targets separate from measurements.
 
 The production loan engine needs a comparison on compiler graphs.
-The syntax for excluding raises from open effects and the ownership
-rules for permanent handoff remain open. The three proposals above
+The syntax for excluding raises from open effects remains open. The three proposals above
 need decisions before they can define release requirements.

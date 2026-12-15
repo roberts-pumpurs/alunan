@@ -1,0 +1,16 @@
+fn stop<A>(pending: Buffer<A>, alloc: &mut Allocator<A>) -> Never needs Free<A>, Abort {
+    Buffer.free(move pending, alloc);
+    abort()
+}
+
+fn finish<A>(alloc: &mut Allocator<A>, transfer: Bool) -> Never needs Alloc<A>, Free<A>, Abort {
+    let mut pending: Buffer<A> = Buffer.empty();
+    discard appendGrowing(&mut pending, b"ab", alloc);
+    if transfer { stop(move pending, alloc); }
+    Buffer.free(move pending, alloc);
+    abort()
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Never needs Alloc<A>, Free<A>, Abort {
+    finish(alloc, argv.len() == 1)
+}

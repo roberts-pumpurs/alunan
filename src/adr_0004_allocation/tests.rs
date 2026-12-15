@@ -671,3 +671,35 @@ fn abort_skips_a_live_release_but_read_failure_executes_it() {
         );
     }
 }
+
+#[test]
+fn handoff_either_releases_or_transfers_the_allocation_once() {
+    let program = compile(include_str!("../../tests/programs/handoff.alu")).unwrap();
+    for args in [
+        &[b"test".as_slice()][..],
+        &[b"test".as_slice(), b"local"][..],
+    ] {
+        for fail_at in [None, Some(1)] {
+            let mut allocator = Counting {
+                fail_at,
+                ..Default::default()
+            };
+            let outcome = program
+                .command_outcome(
+                    args,
+                    &mut io::empty(),
+                    &mut vec![],
+                    &mut vec![],
+                    &mut allocator,
+                )
+                .unwrap();
+            assert!(outcome.is_err());
+            assert_eq!(allocator.requests, [2]);
+            if fail_at.is_some() {
+                assert!(allocator.released.is_empty());
+            } else {
+                assert_eq!(allocator.released, [b"ab"]);
+            }
+        }
+    }
+}
