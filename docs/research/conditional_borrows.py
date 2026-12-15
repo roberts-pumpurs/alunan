@@ -117,6 +117,7 @@ if __name__ == "__main__":
         for toolchain, mode, lookup in [
             ("stable", None, None),
             (NIGHTLY, "off", "E0502"),
+            (NIGHTLY, "legacy", "ok"),
             (NIGHTLY, "next", "ok"),
         ]:
             flags = [f"+{toolchain}"]

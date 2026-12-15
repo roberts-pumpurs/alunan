@@ -134,7 +134,8 @@ python3 -u docs/research/conditional_borrows.py
 ```
 
 I ran stable Rust 1.96.1 and nightly 2026-11-25 with
-`-Zpolonius=off` and `-Zpolonius=next`. All three agreed on nine cases.
+`-Zpolonius=off`, `-Zpolonius=legacy` and `-Zpolonius=next`.
+All four configurations agreed on nine cases.
 
 | Edit | Result |
 | --- | --- |
@@ -147,7 +148,8 @@ I ran stable Rust 1.96.1 and nightly 2026-11-25 with
 | Move that clear into the first arm | Accepted |
 
 A tenth case returns a borrowed map entry on a hit and inserts on a
-miss. Only nightly with `-Zpolonius=next` accepted it. The
+miss. Both `legacy` and `next` accepted it. The [engine experiment](polonius.md)
+explains the difference between the two implementations. The
 [Polonius loan rules](https://rust-lang.github.io/polonius/rules/loans.html)
 track where a borrow can flow through the program. The hit returns
 before the insertion. In the repeated Boolean case both arms reach

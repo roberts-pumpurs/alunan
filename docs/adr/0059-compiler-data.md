@@ -1,0 +1,58 @@
+# 0059. Store compiler facts separately from the program
+
+Status: Accepted
+
+## Context
+
+Why is `pattern[i]` safe in grep? Where would a missing `Output`
+declaration cause an error?
+
+```sh
+rg -n 'fn (matches|report)|i < pattern.len|pattern\[i\]|i \+=|Output\.line' examples/grep.alu
+```
+
+Follow the true branch of the left operand of `&&`. It establishes
+the bound for that read. The increment changes `i`, so the next
+iteration must establish the bound again. In `report`, follow the
+write to the signature. The call requires `Output`. The adjacent
+`?` handles a different concern, the write error.
+
+## Decision
+
+Use the following choices in the [single Rust crate](0036-compiler-architecture.md).
+
+1. Use `la-arena` for function-local tables. Give blocks and locals
+   distinct index types. Keep an index with its owning body. Two
+   different functions can both have block zero.
+2. Use `codespan-reporting` to render structured errors. Record the
+   source site of each operation, including branches introduced by
+   lowering. Resolve sites to current byte ranges when rendering.
+3. Use Rust enums for resolved types and instructions. Keep declared
+   effects and contracts in signatures so a caller can check a call
+   without inspecting the implementation.
+4. Store ownership, loan and refinement facts in separate analysis
+   tables over the same graph. Record facts at block entry, update
+   them through instructions and distinguish outgoing edges. At a
+   join, keep every possible loan. A bound that justifies a read
+   must hold on every path reaching that read.
+5. Keep [Salsa queries](0037-incremental-compilation.md) at function
+   boundaries. Reuse an analysis while its inputs remain valid.
+   Keep the source locations separate so a line shift can reuse a
+   result and still produce a correct diagnostic.
+
+Investigate [Polonius](../research/polonius.md) before implementing
+the borrow analysis. Prototype the Z3 Rust bindings on [grep's
+arithmetic](../research/indexing.md) before choosing a solver. Neither
+experiment commits the compiler to shipping that dependency.
+
+## Costs and checks
+
+Separate tables require another lookup to explain a decision. A
+diagnostic should connect the access to the relevant guard or loan
+and its later use. A reader should be able to follow those locations
+in the original source.
+
+Run the [storage and diagnostic experiments](../research/compiler-data.md).
+Check that a local cannot index a block table. Redirect the false edge
+of the guard to the read and reject it. Insert a line above `report`
+and verify that the error still marks the call and its declaration.

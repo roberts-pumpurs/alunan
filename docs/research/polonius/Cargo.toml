@@ -1,0 +1,12 @@
+[package]
+name = "alunan-polonius-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[test]]
+name = "loans"
+path = "loans.rs"
+
+[dev-dependencies]
+polonius-engine = "=0.13.0"

@@ -84,6 +84,7 @@ checks for parsing and cleanup.
 | [0056. Mutable slice results](adr/0056-slice-results.md) | Accepted | Use ordinary mutable results for separation. Add length refinements when callers need them. Postpone exact ranges in `from`. |
 | [0057. Contract diagnostics](adr/0057-contract-diagnostics.md) | Accepted | Run `alunan check` on the saved program. Check every body and caller against current declarations. Never suggest weakening a contract to fix a body. |
 | [0058. Tooling defaults](adr/0058-tooling-defaults.md) | Accepted | Run required checks by default. Keep the rules consistent across checking, building and running. Justify each new setting with a concrete task. |
+| [0059. Compiler data](adr/0059-compiler-data.md) | Accepted | Use `la-arena`, Rust enums, separate analysis tables and `codespan-reporting`. Keep Salsa queries per function. Evaluate Polonius and the Z3 bindings before adoption. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -113,6 +114,10 @@ Can grep clear a buffer when only one branch borrows it? The
 [conditional borrow experiment](research/conditional-borrows.md)
 compares four designs and tests ten cases in Rust with and without
 Polonius.
+
+How much of the borrow checker can we reuse? The [Polonius
+experiment](research/polonius.md) sends facts directly to the Rust
+crate and tests which conflicts Alunan must identify itself.
 
 Can two different comparisons prove that a write is safe? The
 [refinement experiment](research/refinement-borrows.md) checks

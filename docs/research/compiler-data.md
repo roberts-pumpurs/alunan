@@ -13,8 +13,8 @@ write error. They need separate locations even though they appear on
 the same line.
 
 [ADR 0036](../adr/0036-compiler-architecture.md) settles the crate
-boundary and the shared graph. The choices below are recommendations
-for the first implementation.
+boundary and the shared graph. [ADR 0059](../adr/0059-compiler-data.md)
+records the choices for the first implementation.
 
 ## One body, several questions
 
@@ -173,7 +173,7 @@ an index can wrap. The experiment uses only three blocks.
   takes facts about loans, points, moves and invalidations. We would
   still have to generate those facts, decide when [byte ranges conflict](../adr/0055-disjoint-borrows.md)
   and enforce [mandatory consumption](../adr/0014-explicit-cleanup.md).
-  Try it on conditional loans if those rules become hard to maintain.
+  The [engine experiment](polonius.md) tests those limits.
   Importing Rust's own checker would also require [unstable compiler interfaces](https://doc.rust-lang.org/unstable-book/language-features/rustc-private.html).
 - **Later needs.** [ena](https://docs.rs/ena/latest/ena/unify/index.html)
   supports merging inference variables and rolling back tentative choices.
