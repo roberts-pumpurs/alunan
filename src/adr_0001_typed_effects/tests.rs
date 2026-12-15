@@ -292,6 +292,7 @@ fn callback_effects_are_supplied_at_the_call_and_checked_when_forwarded() {
         (
             hidden
                 .replace("fn(Bytes) needs E", "fn(Bytes)")
+                .replace(")?;", ");")
                 .replace("scan<E>", "scan")
                 .replace("Unit needs E", "Unit"),
             "effect-free callback",

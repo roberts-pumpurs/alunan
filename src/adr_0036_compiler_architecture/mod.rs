@@ -30,8 +30,9 @@ pub fn compile_saved(
     let resolve::Resolved {
         mut signatures,
         trees,
-        defs,
+        mut defs,
     } = resolve::resolve(crate::syntax::parse(source)?)?;
+    let instances = resolve::instances::resolve(&mut defs, &mut signatures, &trees)?;
     for sig in &signatures {
         if sig.can_raise() {
             if sig.name == "main"
@@ -48,10 +49,10 @@ pub fn compile_saved(
             sig.outcome()?;
         }
     }
-    let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = trees
+    let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = instances
         .iter()
         .enumerate()
-        .map(|(i, tree)| lower::lower(&defs, &signatures, i, tree))
+        .map(|(i, instance)| lower::lower(&defs, &signatures, i, &trees[instance.source], instance))
         .collect::<Result<Vec<_>>>()?
         .into_iter()
         .map(|l| (l.body, l.stream_loops))
@@ -128,6 +129,7 @@ pub fn compile_saved(
                         | Op::CheckPredicate(..)
                         | Op::CheckRead(..)
                         | Op::CheckEscape(..)
+                        | Op::CheckCallbackExit(_)
                         | Op::ReserveRelease(_)
                         | Op::CheckLive(_)
                         | Op::ForgetCounter
@@ -136,7 +138,10 @@ pub fn compile_saved(
         }
     }
     // After source checks, both engines consume the same tagged returns.
-    for sig in &mut signatures {
+    for sig in signatures
+        .iter_mut()
+        .chain(defs.services.iter_mut().flat_map(|s| &mut s.operations))
+    {
         if sig.can_raise() {
             sig.result = sig.outcome()?;
         }

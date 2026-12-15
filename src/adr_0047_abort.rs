@@ -18,7 +18,7 @@ mod tests {
             (hidden, "StopOnSecond.read requires Abort"),
             (source.replace(" needs Abort", ""), "abort requires Abort"),
             ("fn stop() -> Unit needs Abort { abort() } fn hidden() -> Unit { stop() }".into(), "stop requires Abort"),
-            ("fn apply<E>(callback: fn() needs E) -> Unit needs E { callback() } fn stop() -> Unit needs Abort { abort() } fn hidden() -> Unit { apply(stop); }".into(), "stop requires Abort"),
+            ("fn apply<E>(callback: fn() needs E) -> Unit needs E { callback()? } fn stop() -> Unit needs Abort { abort() } fn hidden() -> Unit { apply(stop); }".into(), "stop requires Abort"),
             ("handler Rescue implements Abort { fn abort() -> Unit {} }".into(), "expected a user-defined effect"),
             ("fn f() -> Never needs Abort { abort(1) }".into(), "abort expects no arguments"),
             ("type Safe = { data: Bytes | valid(data) }; fn valid(data: Bytes) -> Bool needs Abort { abort() }".into(), "effect-free predicate"),

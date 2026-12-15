@@ -117,6 +117,7 @@ impl Ty {
     }
 }
 
+#[derive(Clone)]
 pub struct Callback {
     pub position: usize,
     pub name: String,
@@ -124,6 +125,7 @@ pub struct Callback {
     pub variable: Option<String>,
 }
 
+#[derive(Clone)]
 pub struct Signature {
     pub callbacks: Vec<Callback>,
     pub brands: Vec<String>,
@@ -209,6 +211,7 @@ pub enum Op {
     MoveBuffer(LocalId),
     CheckLive(LocalId),
     ReserveRelease(LocalId),
+    CheckCallbackExit(Vec<LocalId>),
     CheckEscape(LocalId, LocalId),
     BufferView(LocalId),
     Clear(LocalId),

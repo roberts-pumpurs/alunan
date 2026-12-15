@@ -25,6 +25,7 @@ enum BlockKind {
 }
 
 struct Builder<'a> {
+    instance: &'a super::resolve::instances::Instance,
     defs: &'a Definitions,
     active: Vec<(Effect, usize)>,
     loans: Vec<Loan>,
@@ -49,6 +50,7 @@ pub fn lower(
     signatures: &[Signature],
     index: usize,
     tree: &[Stmt],
+    instance: &super::resolve::instances::Instance,
 ) -> Result<Lowered> {
     let function = &signatures[index];
     let mut blocks = Arena::new();
@@ -58,6 +60,7 @@ pub fn lower(
         span: function.span.clone(),
     });
     let mut b = Builder {
+        instance,
         defs,
         active: Vec::new(),
         loans: Vec::new(),
@@ -888,13 +891,19 @@ impl Builder<'_> {
                 return Ok(result);
             }
             Kind::Try(inner, question) => {
-                let forwarded = self.raising_call(inner);
-                let result = if let Some((function, args)) = forwarded {
-                    let (ty, op) =
-                        self.function_call(function, args, &inner.span, Route::Forward)?;
-                    self.emit(ty, op, &inner.span)
+                let (result, forwarded) = if let Some((ty, op)) = self.marked_call(inner)? {
+                    crate::adr_0046_never::value(ty, &inner.span)?;
+                    let id = self.emit(ty, op, &inner.span);
+                    let Ty::Result(ok, _) = ty else {
+                        // This instance returns normally. Check the original
+                        // open contract even if no caller currently raises.
+                        let releases = self.releases.iter().map(|r| r.buffer).collect();
+                        self.emit(Ty::Unit, Op::CheckCallbackExit(releases), &inner.span);
+                        return Ok(id);
+                    };
+                    (id, Some(ok.ty()))
                 } else {
-                    self.expr(inner)?
+                    (self.expr(inner)?, None)
                 };
                 let (boundary, decl) = self
                     .attempt
@@ -902,8 +911,8 @@ impl Builder<'_> {
                     .map_or((self.function.result, &self.function.span), |a| {
                         (self.ty(a.dest), &a.declaration)
                     });
-                let ty = if let Some((function, _)) = forwarded {
-                    self.signatures[function].result
+                let ty = if let Some(ty) = forwarded {
+                    ty
                 } else {
                     recover::success_type(
                         &self.defs.aliases,
@@ -1165,7 +1174,11 @@ impl Builder<'_> {
         let values = self.arguments(name, op, args, span)?;
         let bound = op.read_bound.map(|i| values[i]);
         Ok((
-            op.result,
+            if op.can_raise() {
+                op.outcome()?
+            } else {
+                op.result
+            },
             Op::Call(
                 Target::Operation {
                     service: id,
@@ -1193,6 +1206,12 @@ impl Builder<'_> {
             return Ok((Ty::Never, Op::Abort));
         }
         if let Some((callback, provider)) = self.callback(name) {
+            if self.open(callback) {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("add `?` to {name}, the callback can raise"),
+                ));
+            }
             return self.operation(callback.service, 0, provider, name, args, span);
         }
         if matches!(name, "appendGrowing" | "appendWithinCapacity") {
@@ -1256,9 +1275,7 @@ impl Builder<'_> {
             return Ok((ty, Op::Ok(value)));
         }
         let function = self
-            .signatures
-            .iter()
-            .position(|s| s.name == name)
+            .target(name, span)
             .ok_or_else(|| Error::new(span.clone(), format!("unknown function `{name}`")))?;
         self.function_call(function, args, span, Route::Bare)
     }
@@ -1273,6 +1290,15 @@ impl Builder<'_> {
         let callee = &self.signatures[function];
         let name = &callee.name;
         let raising = callee.can_raise();
+        if route == Route::Bare
+            && self.forwards_callback(callee, args)
+            && !matches!(callee.result, Ty::Result(..))
+        {
+            return Err(Error::new(
+                span.clone(),
+                format!("add `?` to {name}, the forwarded callback can raise"),
+            ));
+        }
         if raising {
             crate::adr_0050_explicit_propagation::check(&self.defs.aliases, callee, span, &route)?;
         }
@@ -1297,7 +1323,11 @@ impl Builder<'_> {
             (result, self.require(&effects, span, name)?)
         };
         for callback in &callee.callbacks {
-            providers.push(self.callback_argument(callback, &args[callback.position])?);
+            providers.push(self.callback_argument(
+                callback,
+                &args[callback.position],
+                route == Route::Catch,
+            )?);
         }
         let bound = callee.read_bound.map(|i| values[i]);
         let result = if raising { callee.outcome()? } else { result };

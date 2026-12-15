@@ -468,6 +468,7 @@ fn owned_results_match_the_interpreter_under_allocation_and_output_failures() {
         "tests/programs/owned-match.alu",
         "tests/programs/panic.alu",
         "tests/programs/raise-owned.alu",
+        "tests/programs/callback-owned.alu",
     ] {
         sanitized_command(source, &exe);
         let write_status = if source.ends_with("owned-match.alu") {
@@ -790,5 +791,30 @@ fn typed_raise_checks_patterns_before_the_panic_site() {
             assert_eq!(native, interpreted);
         }
         fs::remove_file(binary).unwrap();
+    }
+}
+
+#[test]
+fn callback_exit_specializes_forwarders_and_erases_the_pure_path() {
+    compare_statuses("callback-raise", &[1, 2, 3, 0]);
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", "tests/programs/callback-raise.alu"])
+        .output()
+        .unwrap();
+    assert!(dump.status.success());
+    let c = String::from_utf8(dump.stdout).unwrap();
+    for helper in ["visit", "forward"] {
+        let checks = c
+            .split(&format!("// {helper} at line"))
+            .skip(1)
+            .map(|s| {
+                s.split_once("\n}")
+                    .unwrap()
+                    .0
+                    .matches(".error != OK")
+                    .count()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(checks, [0, 1, 1], "{helper}");
     }
 }

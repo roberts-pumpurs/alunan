@@ -1,4 +1,5 @@
 mod callbacks;
+pub(super) mod instances;
 use crate::{
     data::{Signature, Span, Ty},
     diagnostic::{Error, Result},

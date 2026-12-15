@@ -128,3 +128,23 @@ policies to that tree. It checks 14 cases, including
 a missing marker, a mismatched handler and equal error types. It uses
 four fixed signatures with at most one raised type per call. It does
 not implement generic callbacks or the [ownership checks for cleanup](0051-error-cleanup.md).
+
+## Runnable callback example
+
+Search the [three callback choices](../../tests/programs/callback-raise.alu)
+for `check(n)?`, `visit(n, check)?` and `forward(`. Both helpers use a
+marker because the caller chooses the effect set. Passing `accept` to
+`forward` needs no catch. Passing `verify` requires `Catch<Issue>`.
+Passing `validate` requires `CatchPanic`.
+
+The [resolver](../../src/adr_0036_compiler_architecture/resolve/instances.rs)
+shares a body between calls with the same callback control effects.
+The checker verifies cleanup for [an unused generic helper](../../tests/programs/callback-skips-free.alu)
+even before a caller supplies a raising function. The pure instance
+has no runtime propagation branch. Each of the two raising instances
+has one per helper. Run `cargo test --locked callback_exit`.
+
+Until we decide how to spell the restriction, a callback that returns
+a Result must handle all raises internally. [The writer](../../tests/programs/callback-result.alu)
+can return a write error. Its caller cannot pass a writer that also
+declares `Panic`.

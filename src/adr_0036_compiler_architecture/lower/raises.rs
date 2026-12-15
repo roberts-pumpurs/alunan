@@ -1,6 +1,14 @@
 use super::*;
 
 impl Builder<'_> {
+    pub(super) fn target(&self, name: &str, span: &Span) -> Option<usize> {
+        self.instance
+            .targets
+            .get(span)
+            .copied()
+            .or_else(|| self.signatures.iter().position(|s| s.name == name))
+    }
+
     // A catch or marker covers just the named call. Arguments are still
     // evaluated in the caller and must account for their own effects.
     pub(super) fn raising_call<'a>(&self, expr: &'a Expr) -> Option<(usize, &'a [Expr])> {
@@ -11,9 +19,8 @@ impl Builder<'_> {
             return None;
         }
         let function = self
-            .signatures
-            .iter()
-            .position(|s| s.name == *name && s.can_raise())?;
+            .target(name, &expr.span)
+            .filter(|&i| self.signatures[i].can_raise())?;
         Some((function, args))
     }
 

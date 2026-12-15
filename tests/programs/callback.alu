@@ -15,11 +15,11 @@ fn print(line: Bytes, number: usize) -> Unit needs Display {
 fn ignore(line: Bytes, number: usize) -> Unit {}
 
 fn visit<E>(line: Bytes, onMatch: fn(Bytes, usize) needs E, number: usize) -> Unit needs E {
-    onMatch(line, number);
+    onMatch(line, number)?;
 }
 
 fn forward<F>(callback: fn(Bytes, usize) needs F, line: Bytes) -> Unit needs F {
-    visit(line, callback, 1);
+    visit(line, callback, 1)?;
 }
 
 fn quiet() -> Unit {

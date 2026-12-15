@@ -150,5 +150,5 @@ read-only arguments. Its argument expressions run outside the catch.
 A validator can return Unit, Bool, u8, usize or a Result with one of
 those payloads. A [mixed call](../../tests/programs/panic-mixed.alu)
 keeps the returned error separate from a panic. The [native comparison](../research/panic-recovery.md#three-calls-in-the-compiler)
-covers three levels of forwarding. A callback or handler method must
-currently catch its own panic.
+covers three levels of forwarding. A [named callback](../../tests/programs/callback-raise.alu) can
+forward its panic. Handler methods must recover locally.

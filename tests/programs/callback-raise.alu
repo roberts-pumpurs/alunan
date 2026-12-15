@@ -1,0 +1,38 @@
+enum Issue { Invalid }
+
+fn visit<E>(n: usize, check: fn(usize) -> Bool needs E) -> Bool needs E {
+    check(n)?
+}
+
+fn forward<F>(check: fn(usize) -> Bool needs F, n: usize) -> Bool needs F {
+    visit(n, check)?
+}
+
+fn accept(n: usize) -> Bool {
+    n > 0
+}
+
+fn verify(n: usize) -> Bool needs Raise<Issue> {
+    if n == 1 { Raise.raise(Issue.Invalid); }
+    true
+}
+
+fn validate(n: usize) -> Bool needs Panic {
+    if n == 2 { panic(PanicInfo(7)); }
+    n == 3
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !forward(accept, argv.len()) { return 5; }
+    let a = handle forward(verify, argv.len()) with Catch<Issue>;
+    let b = handle forward(validate, argv.len()) with CatchPanic;
+    match move a {
+        Err(Issue.Invalid) => 1,
+        Ok(false) => 6,
+        Ok(true) => match move b {
+            Err(info: PanicInfo) => match info.code() == 7 { true => 2, false => 7 },
+            Ok(true) => 3,
+            Ok(false) => 0,
+        },
+    }
+}

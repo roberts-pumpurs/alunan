@@ -158,4 +158,5 @@ It accepts up to two result layers including the function's normal
 result. It checks all escaping effects against the catches before
 generating code. It rejects a union as a catch selector. `Panic` and
 `Raise<PanicInfo>` use separate catches and cannot yet appear together
-in one signature. Indirect calls must recover locally.
+in one signature. A [named callback](../../tests/programs/callback-raise.alu) can forward
+its raise. Handler methods must recover locally.

@@ -1,5 +1,5 @@
 fn scan<E>(onMatch: fn(Bytes) needs E) -> Unit needs E {
-    onMatch(b"line");
+    onMatch(b"line")?;
 }
 
 fn print(line: Bytes) -> Unit needs Stdout {

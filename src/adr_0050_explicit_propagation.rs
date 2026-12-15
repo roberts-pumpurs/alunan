@@ -78,3 +78,47 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod callbacks {
+    use crate::compiler::compile;
+
+    #[test]
+    fn callback_exit_checks_open_calls_and_rejects_output_inside_a_catch() {
+        let src = include_str!("../tests/programs/callback-raise.alu");
+        for (src, reason) in [
+            (src.replace("check(n)?", "check(n)"), "callback can raise"),
+            (
+                src.replace("visit(n, check)?", "visit(n, check)"),
+                "forwarded callback can raise",
+            ),
+            (
+                src.replace("Bool needs Panic", "Bool needs Stdout, Panic"),
+                "read-only validator",
+            ),
+            (
+                src.replace("Catch<Issue>", "CatchPanic"),
+                "requires Catch<Issue>",
+            ),
+            (
+                src.replace(
+                    "handle forward(verify, argv.len()) with Catch<Issue>",
+                    "forward(verify, argv.len())?",
+                ),
+                "forward requires Raise<Issue>",
+            ),
+        ] {
+            let error = compile(&src).err().unwrap();
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+        let leak = include_str!("../tests/programs/callback-skips-free.alu");
+        let safe = leak.replace(
+            "check(buffer.bytes())?;",
+            "errdefer Buffer.free(move buffer, alloc); check(buffer.bytes())?;",
+        );
+        compile(&safe).unwrap();
+    }
+}

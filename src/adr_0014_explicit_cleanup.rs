@@ -92,6 +92,33 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                         ));
                     }
                 }
+                Op::CheckCallbackExit(releases) => {
+                    for &buffer in releases {
+                        check_use(buffer)?;
+                    }
+                    if let Some(buffer) = live
+                        .iter()
+                        .filter(|b| !releases.contains(b))
+                        .min_by_key(|i| i.into_raw())
+                    {
+                        let mut error = Error::new(inst.span.clone(), "a callback can raise before Buffer.free, schedule cleanup before the call")
+                            .related(owners[buffer].clone(), "owner acquired here");
+                        if let Some(release) = body
+                            .blocks
+                            .values()
+                            .flat_map(|b| &b.instructions)
+                            .filter(|i| {
+                                i.span.start > inst.span.start
+                                    && matches!(i.op, Op::Free { buffer: b, .. } if b == *buffer)
+                            })
+                            .min_by_key(|i| i.span.start)
+                        {
+                            error =
+                                error.related(release.span.clone(), "a raise skips this release");
+                        }
+                        return Err(error);
+                    }
+                }
                 Op::ReserveRelease(buffer) | Op::Free { buffer, .. } => {
                     if !owners.contains_key(buffer) {
                         return Err(Error::new(

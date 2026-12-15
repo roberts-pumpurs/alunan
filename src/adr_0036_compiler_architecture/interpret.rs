@@ -457,6 +457,7 @@ impl Program {
                     Op::CheckDecrease(_)
                     | Op::CheckPredicate(..)
                     | Op::CheckEscape(..)
+                    | Op::CheckCallbackExit(_)
                     | Op::ReserveRelease(_)
                     | Op::CheckLive(_)
                     | Op::ForgetCounter

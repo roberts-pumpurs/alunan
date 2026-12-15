@@ -1,0 +1,33 @@
+enum Issue { Invalid }
+
+fn visit<E>(bytes: Bytes, reject: Bool, check: fn(Bytes, Bool) needs E) -> Unit needs E {
+    check(bytes, reject)?;
+}
+
+fn validate(bytes: Bytes, reject: Bool) -> Unit needs Raise<Issue> {
+    if reject { Raise.raise(Issue.Invalid); }
+    if bytes.len() == 0 { Raise.raise(Issue.Invalid); }
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let checked = attempt -> Result<Buffer<A>, Issue | OutOfMemory> {
+        let mut buffer: Buffer<A> = Buffer.empty();
+        errdefer Buffer.free(move buffer, alloc);
+        appendGrowing(&mut buffer, b"sent", alloc)?;
+        (handle visit(buffer.bytes(), args.len() == 1, validate) with Catch<Issue>)?;
+        Ok(move buffer)
+    };
+    match move checked {
+        Err(Issue.Invalid) => 3,
+        Err(_: OutOfMemory) => 1,
+        Ok(data) => send(move data, alloc),
+    }
+}
+
+fn send<A>(data: Buffer<A>, alloc: &mut Allocator<A>) -> Int needs Stdout, Free<A> {
+    defer Buffer.free(move data, alloc);
+    match Stdout.line(data.bytes()) {
+        Err(_: WriteError) => 2,
+        Ok(_) => 0,
+    }
+}

@@ -289,3 +289,19 @@ fn typed_raise_needs_the_exact_catch_in_every_command() {
     );
     assert!(message.contains("this effect can escape"), "{message}");
 }
+
+#[test]
+fn callback_exit_checks_the_generic_body_before_any_instantiation() {
+    let diagnostic = rejection(
+        "callback-leak",
+        include_str!("programs/callback-skips-free.alu"),
+    );
+    for note in [
+        "owner acquired here",
+        "a callback can raise",
+        "check(buffer.bytes())?",
+        "a raise skips this release",
+    ] {
+        assert!(diagnostic.contains(note), "{diagnostic}");
+    }
+}

@@ -3,7 +3,7 @@ fn stop() -> Unit needs Abort {
 }
 
 fn act<E>(callback: fn() needs E) -> Unit needs E {
-    callback();
+    callback()?;
 }
 
 fn main(argv: &[Bytes]) -> Int {

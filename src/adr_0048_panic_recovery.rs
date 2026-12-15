@@ -6,11 +6,10 @@ use crate::{
 };
 
 pub fn check_catch(sig: &Signature, site: &Span) -> Result<()> {
-    if !sig.callbacks.is_empty()
-        || sig
-            .params
-            .iter()
-            .any(|(_, ty)| matches!(ty, Ty::ByteArray | Ty::Allocator(_) | Ty::Buffer(_)))
+    if sig
+        .params
+        .iter()
+        .any(|(_, ty)| matches!(ty, Ty::ByteArray | Ty::Allocator(_) | Ty::Buffer(_)))
         || sig.needs.iter().any(|e| {
             !matches!(
                 e,
@@ -114,9 +113,9 @@ mod tests {
         );
         rejects(
             "fn f() -> Unit needs Panic { panic(PanicInfo(1)) }
-            fn apply<E>(cb: fn() needs E) -> Unit needs E { cb(); }
+            fn apply<E>(cb: fn() needs E) -> Unit needs E { cb()?; }
             fn outer() -> Unit needs Panic { apply(f); }",
-            "inside the callback",
+            "apply can panic",
         );
         rejects(
             "effect Test { fn op() -> Unit; }
