@@ -125,3 +125,30 @@ payloads in the two positions and exercises both failures. The compiler
 accepts pairs of results with scalar success values. It rejects a
 [second move](../../tests/programs/pair-reuse.alu) of the same pair.
 Borrowing a pair and returning owners in a pair still need implementation.
+
+## Checked error constructors
+
+Run `cargo test --locked map_err`. The [search program](../../tests/programs/map-err.alu)
+maps read, decoding and write errors separately. A failed read makes
+zero writes. A failed write keeps its original error. The
+[missing conversion](../../tests/programs/map-err-missing.alu) points
+to `?` and shows both the source error and the destination result.
+
+A constructor must accept the entire source error type. The compiler
+currently supports one built-in error or fieldless error enum per
+payload. A [typed raise](../../tests/programs/map-err-raise.alu) can use
+the same constructor. A [borrowed pattern](../../tests/programs/map-err-borrow.alu)
+can inspect a UTF-8 failure and leave the result available for a later
+move. A caller must own the error to return it by value.
+
+A successful `getByte(data, i)` proves the index was in range at the
+access. The checker used to look for the access immediately before
+`?`. A conversion or a move broke that rule. The checker now records
+the index and length at the access and uses them when the caller
+extracts a successful byte. Changing `i` invalidates the conclusion
+about its new value.
+
+Run `cargo test --locked owned_results` for the
+[allocation case](../../tests/programs/map-err-owner.alu).
+The [native layout experiment](../research/error-layout.md) compares
+two ways to preserve error payloads.

@@ -8,6 +8,22 @@ use crate::{
 };
 use std::io;
 
+// Only a single wrapper around a leaf error is currently admitted.
+#[derive(Clone, Copy, Debug)]
+enum Fault {
+    Plain(Failure),
+    Wrapped(Errors, usize, Failure),
+}
+
+impl Fault {
+    fn outer(self) -> Failure {
+        match self {
+            Self::Plain(error) => error,
+            Self::Wrapped(member, index, _) => Failure::Variant(member, index),
+        }
+    }
+}
+
 // Booleans and bytes use the same scalar slots as offsets. The checker
 // establishes their types before the interpreter sees a program.
 enum Value<'a> {
@@ -18,7 +34,7 @@ enum Value<'a> {
     Arguments(&'a [&'a [u8]]),
     Array(Box<[u8]>),
     SlicePair([(usize, usize, usize); 2]),
-    ResultPair([Result<usize, Failure>; 2]),
+    ResultPair([Result<usize, Fault>; 2]),
     Buffer(Buffer),
     OwnedSuccess(Buffer),
     Allocator(usize),
@@ -27,8 +43,8 @@ enum Value<'a> {
         start: usize,
         end: usize,
     },
-    Result(Result<usize, Failure>),
-    NestedSuccess(Result<usize, Failure>),
+    Result(Result<usize, Fault>),
+    NestedSuccess(Result<usize, Fault>),
 }
 impl Value<'_> {
     fn subview(&self, slot: usize, start: usize, end: usize) -> Self {
@@ -103,7 +119,11 @@ impl Value<'_> {
         std::mem::replace(self, Self::Scalar(0))
     }
 
-    fn result(&self) -> Result<usize, Failure> {
+    fn plain(result: Result<usize, Failure>) -> Self {
+        Self::Result(result.map_err(Fault::Plain))
+    }
+
+    fn result(&self) -> Result<usize, Fault> {
         // Bytes and slices in a Result slot are successful text views.
         if matches!(
             self,
@@ -246,7 +266,7 @@ impl Reporter<'_> {
             )?
             .result()
             .map(|n| n != 0)
-            .map_err(|error| match error {
+            .map_err(|error| match error.outer() {
                 Failure::Write(kind) => kind,
                 _ => unreachable!("checked WriteError result"),
             }))
@@ -383,7 +403,7 @@ impl Program {
                     diagnostics: &mut io::sink(),
                 },
             )
-            .map(|v| v.result().map(|n| n != 0)),
+            .map(|v| v.result().map(|n| n != 0).map_err(Fault::outer)),
         )
     }
 
@@ -492,11 +512,16 @@ impl Program {
                     Op::Abort => return Err(Aborted),
                     Op::Bytes(bytes) => Value::Bytes(bytes),
                     Op::Constant(n) => Value::Scalar(*n),
-                    Op::Copy(x) | Op::Take(x) if body.locals[*x].0.buffer_result() => {
+                    Op::Copy(x) | Op::Take(x)
+                        if body.locals[*x].0.buffer_result()
+                            && !matches!(body.locals[instr.dest].0, Ty::BorrowedError(_)) =>
+                    {
                         stack[scope.slot(*x)].take_owned()
                     }
                     Op::Copy(x) | Op::Take(x) => get(*x).copy(),
-                    Op::IsCase(id, case) => Value::Scalar(case.matches(get(*id).result()) as usize),
+                    Op::IsCase(id, case) => {
+                        Value::Scalar(case.matches(get(*id).result().map_err(Fault::outer)) as usize)
+                    }
                     Op::Payload(id) if body.locals[*id].0.nested_result() => {
                         let Value::NestedSuccess(inner) = get(*id) else {
                             unreachable!("checked nested success")
@@ -543,13 +568,15 @@ impl Program {
                     }
                     Op::Utf8(id) => match std::str::from_utf8(get(*id).bytes(stack)) {
                         Ok(_) => get(*id).copy(),
-                        Err(error) => Value::Result(Err(Failure::Utf8 {
+                        Err(error) => Value::plain(Err(Failure::Utf8 {
                             offset: error.valid_up_to(),
                             incomplete: error.error_len().is_none(),
                         })),
                     },
                     Op::Utf8Offset(id) | Op::Utf8Incomplete(id) => {
-                        let Err(Failure::Utf8 { offset, incomplete }) = get(*id).result() else {
+                        let Err(Failure::Utf8 { offset, incomplete }) =
+                            get(*id).result().map_err(Fault::outer)
+                        else {
                             unreachable!("checked Utf8Error")
                         };
                         Value::Scalar(if matches!(instr.op, Op::Utf8Offset(_)) {
@@ -560,7 +587,8 @@ impl Program {
                     }
                     Op::Payload(id) if body.locals[*id].0.text_result() => get(*id).copy(),
                     Op::PanicCode(id) => {
-                        let Err(Failure::Panic(code)) = get(*id).result() else {
+                        let Err(Failure::Panic(code)) = get(*id).result().map_err(Fault::outer)
+                        else {
                             unreachable!("checked PanicInfo")
                         };
                         Value::Scalar(usize::from(code))
@@ -578,7 +606,7 @@ impl Program {
                             .map(|id| stack[base + id.into_raw().into_u32() as usize].bytes(stack));
                         match Buffer::concat(pieces, allocators[get(*alloc).allocator()]) {
                             Ok(buffer) => Value::OwnedSuccess(buffer),
-                            Err(e) => Value::Result(Err(e)),
+                            Err(e) => Value::plain(Err(e)),
                         }
                     }
                     Op::EmptyBuffer => Value::Buffer(Buffer::default()),
@@ -613,7 +641,7 @@ impl Program {
                             None => dest.append(source, None),
                         };
                         *stack[slot].buffer() = dest;
-                        Value::Result(result.map(|()| 0))
+                        Value::plain(result.map(|()| 0))
                     }
                     Op::CheckDecrease(_)
                     | Op::CheckPredicate(..)
@@ -629,7 +657,7 @@ impl Program {
                     | Op::CheckLimit(..)
                     | Op::CheckRead(..) => unreachable!("proof instructions erased"),
                     Op::Read(into) => {
-                        Value::Result(io.request(HostService::Input, scope.slot(*into), stack))
+                        Value::plain(io.request(HostService::Input, scope.slot(*into), stack))
                     }
                     Op::LoadByte(id) => Value::Scalar(get(*id).bytes(stack)[0] as usize),
                     Op::StoreByte(id, value) => {
@@ -683,7 +711,7 @@ impl Program {
                         Value::Arguments(argv) => argv.len(),
                         other => other.bytes(stack).len(),
                     }),
-                    Op::CheckedAdd(a, b) => Value::Result(
+                    Op::CheckedAdd(a, b) => Value::plain(
                         get(*a)
                             .scalar()
                             .checked_add(get(*b).scalar())
@@ -692,7 +720,7 @@ impl Program {
                     Op::WrappingAdd(a, b) => {
                         Value::Scalar(get(*a).scalar().wrapping_add(get(*b).scalar()))
                     }
-                    Op::GetByte(bytes, i) => Value::Result(
+                    Op::GetByte(bytes, i) => Value::plain(
                         get(*bytes)
                             .bytes(stack)
                             .get(get(*i).scalar())
@@ -737,7 +765,7 @@ impl Program {
                                             scope.slot(args[0]),
                                             stack,
                                         );
-                                        stack[scope.slot(instr.dest)] = Value::Result(result);
+                                        stack[scope.slot(instr.dest)] = Value::plain(result);
                                         continue;
                                     }
                                 }
@@ -764,7 +792,26 @@ impl Program {
                             work,
                         )?
                     }
-                    Op::Failure(kind) => Value::Result(Err(*kind)),
+                    Op::WrapError(src, c) => {
+                        let value = if body.locals[*src].0.buffer_result() {
+                            stack[scope.slot(*src)].take_owned()
+                        } else {
+                            get(*src).copy()
+                        };
+                        match value {
+                            Value::Result(Err(Fault::Plain(e))) => {
+                                Value::Result(Err(Fault::Wrapped(c.member, c.index, e)))
+                            }
+                            success => success,
+                        }
+                    }
+                    Op::UnwrapError(src) => {
+                        let Err(Fault::Wrapped(_, _, error)) = get(*src).result() else {
+                            unreachable!("checked payload pattern")
+                        };
+                        Value::plain(Err(error))
+                    }
+                    Op::Failure(kind) => Value::plain(Err(*kind)),
                     Op::Ok(value) if body.locals[instr.dest].0.text_result() => get(*value).copy(),
                     Op::Ok(value) if body.locals[instr.dest].0.nested_result() => {
                         Value::NestedSuccess(get(*value).result())
@@ -774,7 +821,7 @@ impl Program {
                     }
                     Op::Ok(value) => Value::Result(Ok(get(*value).scalar())),
                     Op::Write(line) => {
-                        Value::Result(io.request(HostService::Output, scope.slot(*line), stack))
+                        Value::plain(io.request(HostService::Output, scope.slot(*line), stack))
                     }
                 };
                 stack[scope.slot(instr.dest)] = value;

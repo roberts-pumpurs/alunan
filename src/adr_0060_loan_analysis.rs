@@ -220,6 +220,7 @@ fn transfer(
             Op::SliceText(id, ..)
             | Op::Utf8(id)
             | Op::Ok(id)
+            | Op::WrapError(id, _)
             | Op::Payload(id)
             | Op::SnapshotLimit(id)
             | Op::Copy(id)

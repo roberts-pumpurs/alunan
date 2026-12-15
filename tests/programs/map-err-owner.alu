@@ -1,0 +1,27 @@
+enum SendError { Allocate(OutOfMemory), Write(WriteError), Invalid }
+
+fn build<A>(alloc: &mut Allocator<A>) -> Result<Buffer<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut data: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move data, alloc);
+    appendGrowing(&mut data, b"sent", alloc)?;
+    Ok(move data)
+}
+
+fn send<A>(alloc: &mut Allocator<A>, valid: Bool) -> Result<Unit, SendError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let data = build(alloc).mapErr(SendError.Allocate)?;
+    defer Buffer.free(move data, alloc);
+    if !valid { return Err(SendError.Invalid); }
+    Stdout.line(data.bytes()).mapErr(SendError.Write)?;
+    Ok(())
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match send(alloc, args.len() > 1) {
+        Ok(_) => 0,
+        Err(SendError.Allocate(_)) => 1,
+        Err(SendError.Write(_)) => 2,
+        Err(SendError.Invalid) => 3,
+    }
+}

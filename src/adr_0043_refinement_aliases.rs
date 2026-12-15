@@ -21,6 +21,7 @@ pub struct Aliases {
     names: BTreeMap<String, Alias>,
     limits: BTreeMap<String, limits::Definition>,
     enums: Vec<(String, Vec<String>)>,
+    payloads: std::collections::HashMap<(Errors, usize), Errors>,
 }
 
 impl Aliases {
@@ -34,7 +35,8 @@ impl Aliases {
     pub fn declare_enum(
         &mut self,
         name: String,
-        variants: Vec<(String, crate::data::Span)>,
+        variants: Vec<crate::syntax::Variant>,
+        pending: &mut Vec<(Errors, usize, TypeName)>,
         span: crate::data::Span,
     ) -> Result<()> {
         if matches!(
@@ -53,18 +55,50 @@ impl Aliases {
             ));
         };
         let mut seen = BTreeSet::new();
-        for (variant, site) in &variants {
-            if !seen.insert(variant) {
+        let mut names = vec![];
+        for (index, variant) in variants.into_iter().enumerate() {
+            if !seen.insert(variant.name.clone()) {
                 return Err(Error::new(
-                    site.clone(),
-                    format!("duplicate variant {name}.{variant}"),
+                    variant.span,
+                    format!("duplicate variant {name}.{}", variant.name),
                 ));
             }
+            if let Some(payload) = variant.payload {
+                if index >= u16::MAX as usize {
+                    return Err(Error::new(
+                        variant.span,
+                        "payload variant index exceeds the native error tag",
+                    ));
+                }
+                pending.push((member, index, payload));
+            }
+            names.push(variant.name);
         }
         self.names.insert(name.clone(), Alias::Errors(member));
-        self.enums
-            .push((name, variants.into_iter().map(|(n, _)| n).collect()));
+        self.enums.push((name, names));
         Ok(())
+    }
+
+    pub fn resolve_payloads(&mut self, pending: Vec<(Errors, usize, TypeName)>) -> Result<()> {
+        let wrappers = pending
+            .iter()
+            .map(|(e, _, _)| *e)
+            .collect::<std::collections::HashSet<_>>();
+        for (member, index, ty) in pending {
+            let payload = Errors::parse(&ty, self)?;
+            if !payload.single() || wrappers.contains(&payload) {
+                return Err(Error::new(
+                    ty.span,
+                    "expected a single built-in error or fieldless error enum as payload",
+                ));
+            }
+            self.payloads.insert((member, index), payload);
+        }
+        Ok(())
+    }
+
+    pub fn payload(&self, member: Errors, index: usize) -> Option<Errors> {
+        self.payloads.get(&(member, index)).copied()
     }
 
     pub fn enums(&self) -> impl Iterator<Item = (Errors, &str, &[String])> {
@@ -83,15 +117,16 @@ impl Aliases {
         variant: &str,
         site: &crate::data::Span,
     ) -> Result<(Errors, usize)> {
-        let found =
-            self.enums()
-                .find(|(_, name, _)| *name == family)
-                .and_then(|(member, _, variants)| {
-                    variants
-                        .iter()
-                        .position(|v| v == variant)
-                        .map(|id| (member, id))
-                });
+        let declared = self.errors(family);
+        let found = self
+            .enums()
+            .find(|(member, _, _)| Some(*member) == declared)
+            .and_then(|(member, _, variants)| {
+                variants
+                    .iter()
+                    .position(|v| v == variant)
+                    .map(|id| (member, id))
+            });
         found.ok_or_else(|| Error::new(site.clone(), format!("unknown variant {family}.{variant}")))
     }
 

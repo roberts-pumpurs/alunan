@@ -1,0 +1,28 @@
+enum SearchError {
+    Read(ReadError),
+    Decode(Utf8Error),
+    Write(OutputFailure),
+}
+
+type Problem = SearchError;
+type OutputFailure = WriteError;
+
+fn search() -> Result<Unit, SearchError> needs Stdin, Stdout {
+    let mut buffer = [0u8; 128];
+    let n = Stdin.read(&mut buffer).mapErr(SearchError.Read)?;
+    let line = utf8(&buffer[0..n]).mapErr(Problem.Decode)?;
+    Stdout.line(bytes(line)).mapErr(SearchError.Write)?;
+    Ok(())
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout {
+    match search() {
+        Ok(_) => 0,
+        Err(SearchError.Read(_)) => 1,
+        Err(SearchError.Write(_)) => 2,
+        Err(SearchError.Decode(error)) => match error.incomplete() {
+            true => match error.offset() == 3 { true => 3, false => 4 },
+            false => match error.offset() == 0 { true => 5, false => 6 },
+        },
+    }
+}

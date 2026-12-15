@@ -16,13 +16,13 @@ static void count_release(void *context, uint8_t *block) {
 }
 
 static Result short_read(void *context, Array dest) {
-    if (++reads == fail_read) return (Result){READ_ERROR, EIO};
+    if (++reads == fail_read) return (Result){.error=READ_ERROR, .value=EIO};
     if (dest.len > (size_t)limit) dest.len = (size_t)limit;
     return read_input(context, dest);
 }
 
 static Result checked_write(void *context, Bytes bytes) {
-    if (++writes == fail_write) return (Result){WRITE_ERROR, EPIPE};
+    if (++writes == fail_write) return (Result){.error=WRITE_ERROR, .value=EPIPE};
     return write_line(context, bytes);
 }
 

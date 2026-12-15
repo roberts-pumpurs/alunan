@@ -38,6 +38,40 @@ impl ResultPair {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Constructor {
+    pub member: crate::data::Errors,
+    pub index: usize,
+    pub payload: crate::data::Errors,
+}
+
+impl Constructor {
+    pub fn resolve(
+        aliases: &crate::aliases::Aliases,
+        family: &str,
+        variant: &str,
+        span: &Span,
+    ) -> Result<Self> {
+        let (member, index) = aliases.variant(family, variant, span)?;
+        let payload = aliases.payload(member, index).ok_or_else(|| {
+            Error::new(
+                span.clone(),
+                format!("{family}.{variant} does not take a payload"),
+            )
+        })?;
+        Ok(Self {
+            member,
+            index,
+            payload,
+        })
+    }
+
+    pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
+        let (_, name, variants) = aliases.enums().find(|(e, _, _)| *e == self.member).unwrap();
+        format!("{name}.{}", variants[self.index])
+    }
+}
+
 pub fn success_type(
     aliases: &crate::aliases::Aliases,
     result: Ty,
@@ -57,7 +91,10 @@ pub fn success_type(
         return Err(
             Error::new(site, format!("cannot propagate {errors} here")).related(
                 declaration.clone(),
-                format!("this boundary cannot return {errors}"),
+                format!(
+                    "this boundary returns {} and cannot return {errors}",
+                    boundary.name(aliases)
+                ),
             ),
         );
     }
@@ -82,8 +119,21 @@ pub fn failure(
         Kind::Name(name) => (name.as_str(), ""),
         _ => ("", ""),
     };
-    if !variant.is_empty() && aliases.enums().any(|(_, name, _)| name == family) {
+    if !variant.is_empty()
+        && aliases
+            .enums()
+            .any(|(member, _, _)| Some(member) == aliases.errors(family))
+    {
         let (member, index) = aliases.variant(family, variant, &arg.span)?;
+        if let Some(payload) = aliases.payload(member, index) {
+            return Err(Error::new(
+                arg.span.clone(),
+                format!(
+                    "{family}.{variant} requires a payload of type {}",
+                    payload.name(aliases)
+                ),
+            ));
+        }
         if errors.contains(member) {
             return Ok(Failure::Variant(member, index));
         }
@@ -182,6 +232,87 @@ mod tests {
             assert!(
                 err.message.contains(message),
                 "{err:?} expected {message}\n{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn map_err_unwraps_the_original_io_failure_without_retrying() {
+        use io::{ErrorKind, Read};
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(ErrorKind::ConnectionReset.into())
+            }
+        }
+        let source = include_str!("../tests/programs/map-err.alu");
+        let (prefix, _) = source.split_once("fn main").unwrap();
+        let check = format!(
+            "{prefix}{}",
+            r#"
+            fn main(pattern: Bytes) -> Result<Bool, ReadError | WriteError> needs Stdin, Stdout {
+                match search() {
+                    Ok(_) => Ok(true),
+                    Err(SearchError.Read(e)) => Err(e),
+                    Err(SearchError.Write(e)) => Err(e),
+                    Err(SearchError.Decode(_)) => Ok(false),
+                }
+            }
+        "#
+        );
+        let program = compile(&check).unwrap();
+        let mut writes = vec![];
+        assert_eq!(
+            program.stream(b"x", &mut Broken, &mut writes),
+            Some(Err(crate::stream::Failure::Read(
+                ErrorKind::ConnectionReset
+            )))
+        );
+        assert!(writes.is_empty());
+        assert_eq!(
+            program.stream(b"x", &mut &b"hello"[..], &mut &mut [][..]),
+            Some(Err(crate::stream::Failure::Write(ErrorKind::WriteZero)))
+        );
+    }
+
+    #[test]
+    fn map_err_rejects_malformed_constructors_and_borrowed_payload_moves() {
+        let source = include_str!("../tests/programs/map-err-raise.alu");
+        for (code, reason) in [
+            (
+                source.replace("Alias.Send(Cause.Large)", "RequestError.Send"),
+                "requires a payload of type Issue",
+            ),
+            (
+                source.replace(
+                    "Alias.Send(Cause.Large)",
+                    "RequestError.Stopped(Issue.Large)",
+                ),
+                "does not take a payload",
+            ),
+            (
+                source.replace(
+                    "Alias.Send(Cause.Large)",
+                    "RequestError.Send(WriteError.Full)",
+                ),
+                "invalid error for Issue",
+            ),
+            (
+                source.replace("match relay()", "let p = relay(); match &p"),
+                "cannot return a borrowed error",
+            ),
+            ("enum A { Loop(A) }".into(), "single built-in error"),
+            (
+                "enum A { Bad(ReadError | WriteError) }".into(),
+                "single built-in error",
+            ),
+        ] {
+            let err = compile(&code)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {code}"));
+            assert!(
+                err.message.contains(reason),
+                "{err:?} expected {reason}\n{code}"
             );
         }
     }

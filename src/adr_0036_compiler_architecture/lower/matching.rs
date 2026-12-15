@@ -77,7 +77,13 @@ impl Builder<'_> {
             } else {
                 join
             };
-            if !matches!(&arm.pattern, Pattern::Binding(name, _) if name != "_")
+            let binding = match &arm.pattern {
+                Pattern::Binding(name, _) | Pattern::Variant(_, _, Some(name)) if name != "_" => {
+                    Some(name)
+                }
+                _ => None,
+            };
+            if binding.is_none()
                 && borrow.is_none()
                 && let Test::Result(case, Success::Buffer(_)) = case
             {
@@ -88,14 +94,15 @@ impl Builder<'_> {
                             "cannot discard a buffer owner in Ok(_), bind and release it",
                         ));
                     }
+                    Case::Wrapped(c) => {
+                        self.emit(Ty::Error(c.member), Op::Copy(value), &arm.span);
+                    }
                     Case::Err(e) | Case::Variant(e, _) => {
                         self.emit(Ty::Error(e), Op::Copy(value), &arm.span);
                     }
                 }
             }
-            if let Pattern::Binding(name, _) = &arm.pattern
-                && name != "_"
-            {
+            if let Some(name) = binding {
                 super::super::resolve::binding(self.defs, name, &arm.span)?;
                 if self.names.contains_key(name) || self.callback(name).is_some() {
                     return Err(Error::new(
@@ -103,6 +110,11 @@ impl Builder<'_> {
                         "pattern shadows an existing binding",
                     ));
                 }
+                let error_type = if borrow.is_some() {
+                    Ty::BorrowedError
+                } else {
+                    Ty::Error
+                };
                 let id = match case {
                     Test::Result(Case::Ok(_), success @ Success::Buffer(_)) if borrow.is_some() => {
                         let id = self.local(success.ty());
@@ -116,20 +128,18 @@ impl Builder<'_> {
                     Test::None | Test::Bool(_) | Test::Result(Case::Variant(..), _) => {
                         unreachable!("literal pattern has no binding")
                     }
-                    Test::Result(Case::Err(e), _) if borrow.is_some() => {
-                        self.local(Ty::BorrowedError(e))
+                    Test::Result(Case::Wrapped(c), _) => {
+                        self.emit(error_type(c.payload), Op::UnwrapError(value), &arm.span)
                     }
                     Test::Result(Case::Err(e), _) => {
-                        self.emit(Ty::Error(e), Op::Copy(value), &arm.span)
+                        self.emit(error_type(e), Op::Copy(value), &arm.span)
                     }
                 };
                 let mutable = exclusive && matches!(self.ty(id), Ty::Buffer(_));
                 self.names.insert(name.clone(), (id, mutable));
             }
             let arm_value = self.expression(&arm.value, expected)?;
-            if let Pattern::Binding(name, _) = &arm.pattern
-                && name != "_"
-            {
+            if let Some(name) = binding {
                 self.names.remove(name);
             }
             if self.ty(arm_value) == Ty::Never {

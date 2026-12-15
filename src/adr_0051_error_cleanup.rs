@@ -32,8 +32,12 @@ pub fn failure(body: &Body, result: LocalId) -> Option<bool> {
             let failed = match **op {
                 Op::Ok(_) => false,
                 Op::Failure(_) => true,
-                Op::Copy(src) if matches!(body.locals[src].0, Ty::Error(_)) => true,
-                Op::Copy(src) | Op::Take(src) => {
+                Op::WrapError(src, _) | Op::Copy(src)
+                    if matches!(body.locals[src].0, Ty::Error(_)) =>
+                {
+                    true
+                }
+                Op::Copy(src) | Op::Take(src) | Op::WrapError(src, _) => {
                     pending.push(src);
                     continue;
                 }

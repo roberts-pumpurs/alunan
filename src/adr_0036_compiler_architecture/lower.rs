@@ -1,6 +1,7 @@
 mod buffers;
 mod bytes;
 mod callbacks;
+mod errors;
 mod raises;
 mod slices;
 mod traits;
@@ -1015,17 +1016,19 @@ impl Builder<'_> {
                 {
                     self.lookup(local, &receiver.span)?;
                     self.trait_method(id, name, args, span)?
+                } else if name == "mapErr" {
+                    self.map_error(receiver, args, span)?
                 } else if matches!(name.as_str(), "appendGrowing" | "appendWithinCapacity") {
                     self.append(Some(receiver), name, args, span)?
                 } else if matches!(name.as_str(), "offset" | "incomplete") && args.is_empty() {
-                    let info = self.expect(receiver, Ty::Error(Errors::UTF8))?;
+                    let info = self.inspect_error(receiver, Errors::UTF8)?;
                     if name == "offset" {
                         (Ty::Usize, Op::Utf8Offset(info))
                     } else {
                         (Ty::Bool, Op::Utf8Incomplete(info))
                     }
                 } else if name == "code" && args.is_empty() {
-                    let info = self.expect(receiver, Ty::Error(Errors::PANIC))?;
+                    let info = self.inspect_error(receiver, Errors::PANIC)?;
                     (Ty::Usize, Op::PanicCode(info))
                 } else if let Kind::Name(local) = &receiver.kind
                     && args.is_empty()
@@ -1266,6 +1269,15 @@ impl Builder<'_> {
                         }
                         _ => {}
                     }
+                }
+                if let Some((c, source)) = self.error_constructor(arg)? {
+                    if !errors.contains(c.member) {
+                        return Err(Error::new(
+                            arg.span.clone(),
+                            format!("invalid error for {}", errors.name(&self.defs.aliases)),
+                        ));
+                    }
+                    return Ok(self.emit(ty, Op::WrapError(source, c), span));
                 }
                 let failure = recover::failure(&self.defs.aliases, arg, errors)?;
                 (ty, Op::Failure(failure))

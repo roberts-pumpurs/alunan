@@ -418,6 +418,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
     let mut names = std::collections::HashMap::new();
     let mut aliases = Vec::new();
     let mut records = std::collections::BTreeMap::new();
+    let mut payloads = vec![];
     let mut services = Vec::new();
     let mut functions = Vec::new();
     let mut handlers = Vec::new();
@@ -492,7 +493,10 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                 name,
                 variants,
                 span,
-            } => out.defs.aliases.declare_enum(name, variants, span)?,
+            } => out
+                .defs
+                .aliases
+                .declare_enum(name, variants, &mut payloads, span)?,
             Declaration::Alias {
                 name,
                 parameter: Some(parameter),
@@ -539,6 +543,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
         }
     }
     crate::aliases::resolve(&mut out.defs.aliases, aliases, records, &functions)?;
+    out.defs.aliases.resolve_payloads(payloads)?;
     let mut templates = std::collections::BTreeMap::new();
     for (span, name, parameter, id, operations) in services {
         let mut sources = vec![];

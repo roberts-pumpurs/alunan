@@ -21,7 +21,7 @@ pub Declaration: Declaration = {
         Declaration::Handler { name, brands: brands.unwrap_or_default(), captures: captures.unwrap_or_default(), effect, methods, span: l..r },
 };
 Function: Function = <header:Header> <body:Block> => Function { header, body };
-Generic: Generic = <name:Name> <bound:(":" <Variant>)?> => Generic { name, bound };
+Generic: Generic = <name:Name> <bound:(":" <BoundName>)?> => Generic { name, bound };
 Header: Header = {
     <start:@L> "fn" <name:Name> <generics:("<" <List<Generic>> ">")?> "(" <params:List<Param>?> ")" "->"
     <result:ReturnType> <from:("from" <Sources>)?> <needs:("needs" <List<Type>>)?> <end:@R> =>
@@ -104,7 +104,9 @@ NamedType: TypeName = {
     <l:@L> <name:Name> "(" <limit:List<BoundArgument>> ")" <r:@R> =>
         TypeName { bound: Some(Bound::Apply(limit)), name, args: vec![], span: l..r },
 };
-Variant: (String, crate::data::Span) = <l:@L> <n:Name> <r:@R> => (n, l..r);
+BoundName: (String, crate::data::Span) = <l:@L> <n:Name> <r:@R> => (n, l..r);
+Variant: crate::syntax::Variant = <l:@L> <name:Name> <payload:("(" <Type> ")")?> <r:@R> =>
+    crate::syntax::Variant { name, payload, span:l..r };
 Name: String = <s:"identifier"> => s.to_owned();
 List<T>: Vec<T> = <first:T> <rest:("," <T>)*> =>
     std::iter::once(first).chain(rest).collect();
@@ -183,7 +185,7 @@ BoolPattern: Pattern = {
 };
 Pattern: Pattern = {
     BoolPattern,
-    <family:Name> "." <variant:Name> => Pattern::Variant(family, variant),
+    <family:Name> "." <variant:Name> <binding:("(" <Name> ")")?> => Pattern::Variant(family, variant, binding),
     <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),
 };
 PostfixKind: Kind = {

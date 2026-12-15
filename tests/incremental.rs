@@ -564,3 +564,40 @@ fn library_policies_recheck_both_sides_of_an_edited_field_bound() {
     fs::write(&file, source).unwrap();
     assert!(trace(home, &file).contains("reuse arithmetic(index)"));
 }
+
+#[test]
+fn map_err_rechecks_payload_types_and_variant_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/map-err.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    for (edit, code) in [
+        (
+            source.replace(
+                "Read(ReadError),\n    Decode(Utf8Error)",
+                "Decode(Utf8Error),\n    Read(ReadError)",
+            ),
+            0,
+        ),
+        (
+            source.replace("OutputFailure = WriteError", "OutputFailure = ReadError"),
+            2,
+        ),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let cached = invoke(home, &file, "run", &[]);
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(cached, invoke(clean.path(), &file, "run", &[]));
+        assert_eq!(cached.status.code(), Some(code), "{cached:?}");
+        if code == 0 {
+            assert_eq!(cached.stdout, b"bark\nark\n\n");
+        } else {
+            assert!(
+                String::from_utf8_lossy(&cached.stderr)
+                    .contains("expects ReadError, found WriteError")
+            );
+        }
+    }
+}

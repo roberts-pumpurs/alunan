@@ -1,0 +1,25 @@
+enum Problem { Invalid(Utf8Error) }
+
+fn decode(data: Bytes) -> Result<&str, Problem> from data {
+    utf8(data).mapErr(Problem.Invalid)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut result = decode(b"abc\xe2");
+    let offset = match &result {
+        Ok(_) => 0,
+        Err(Problem.Invalid(error)) => error.offset(),
+    };
+    let short = match &mut result {
+        Ok(_) => false,
+        Err(Problem.Invalid(error)) => error.incomplete(),
+    };
+    if !short { return 1; }
+    match move result {
+        Ok(_) => 2,
+        Err(Problem.Invalid(error)) => match offset == 3 && offset == error.offset() {
+            true => 0,
+            false => 3,
+        },
+    }
+}

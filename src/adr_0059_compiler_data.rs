@@ -364,6 +364,8 @@ pub enum Op {
     CheckLimit(LocalId, Conditions<LocalId>),
     CheckDecrease(Vec<(LocalId, LocalId)>),
     CheckPredicate(LocalId, usize),
+    WrapError(LocalId, crate::recover::Constructor),
+    UnwrapError(LocalId),
     Failure(crate::stream::Failure),
     Write(LocalId),
     Ok(LocalId),

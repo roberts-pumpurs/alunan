@@ -517,6 +517,7 @@ fn returned_owners_move_the_block_without_allocating_again() {
 fn owned_results_transfer_one_release_obligation_only_on_success() {
     for source in [
         include_str!("../../tests/programs/owned-result.alu"),
+        include_str!("../../tests/programs/map-err-owner.alu"),
         include_str!("../../tests/programs/owned-match.alu"),
         include_str!("../../tests/programs/panic.alu"),
         include_str!("../../tests/programs/raise-owned.alu"),

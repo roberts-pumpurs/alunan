@@ -69,11 +69,18 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 Ok(())
             };
             match &inst.op {
-                Op::Take(src) | Op::Copy(src) | Op::Payload(src) | Op::Ok(src)
+                Op::Take(src)
+                | Op::Copy(src)
+                | Op::Payload(src)
+                | Op::Ok(src)
+                | Op::WrapError(src, _)
+                | Op::UnwrapError(src)
                     if body.locals[*src].0.holds_buffer() =>
                 {
                     check_use(*src)?;
-                    if !live.remove(src) {
+                    if !matches!(body.locals[inst.dest].0, Ty::BorrowedError(_))
+                        && !live.remove(src)
+                    {
                         return Err(Error::new(
                             inst.span.clone(),
                             "cannot transfer a borrowed buffer",

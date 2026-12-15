@@ -11,6 +11,7 @@ pub enum Case {
     Ok(Option<bool>),
     Err(Errors),
     Variant(Errors, usize),
+    Wrapped(crate::recover::Constructor),
 }
 
 impl Case {
@@ -19,6 +20,9 @@ impl Case {
             (Self::Ok(value), Ok(n)) => value.is_none_or(|b| b == (n != 0)),
             (Self::Variant(member, index), Err(Failure::Variant(actual, i))) => {
                 member == actual && index == i
+            }
+            (Self::Wrapped(c), Err(Failure::Variant(actual, i))) => {
+                c.member == actual && c.index == i
             }
             (Self::Err(member), Err(error)) => {
                 member
@@ -43,6 +47,7 @@ impl Case {
             Self::Ok(Some(b)) => format!("Ok({b})"),
             Self::Ok(None) => "Ok(_)".into(),
             Self::Err(e) => format!("Err(error: {})", e.name(aliases)),
+            Self::Wrapped(c) => format!("Err({}(_))", c.name(aliases)),
             Self::Variant(e, index) => {
                 let (_, name, variants) =
                     aliases.enums().find(|(member, _, _)| *member == e).unwrap();
@@ -134,7 +139,16 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
     );
     for (member, _, variants) in aliases.enums() {
         if errors.contains(member) {
-            remaining.extend((0..variants.len()).map(|i| Case::Variant(member, i)));
+            remaining.extend((0..variants.len()).map(
+                |index| match aliases.payload(member, index) {
+                    Some(payload) => Case::Wrapped(crate::recover::Constructor {
+                        member,
+                        index,
+                        payload,
+                    }),
+                    None => Case::Variant(member, index),
+                },
+            ));
         }
     }
     let mut cases = vec![];
@@ -142,8 +156,17 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         let case = match (arm.variant.as_deref(), &arm.pattern) {
             (Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
             (Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
-            (Some("Err"), Pattern::Variant(family, variant)) => {
+            (Some("Err"), Pattern::Variant(family, variant, Some(_))) => Case::Wrapped(
+                crate::recover::Constructor::resolve(aliases, family, variant, &arm.span)?,
+            ),
+            (Some("Err"), Pattern::Variant(family, variant, None)) => {
                 let (member, index) = aliases.variant(family, variant, &arm.span)?;
+                if aliases.payload(member, index).is_some() {
+                    return Err(Error::new(
+                        arm.span.clone(),
+                        format!("bind the payload with {family}.{variant}(_) or a name"),
+                    ));
+                }
                 Case::Variant(member, index)
             }
             (Some("Err"), Pattern::Binding(_, Some(name))) => Case::Err(
@@ -162,6 +185,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         remaining.retain(|c| match (case, *c) {
             (Case::Ok(None), Case::Ok(_)) => false,
             (Case::Err(member), Case::Variant(e, _)) => member != e,
+            (Case::Err(member), Case::Wrapped(c)) => member != c.member,
             _ => *c != case,
         });
         if remaining.len() == before {

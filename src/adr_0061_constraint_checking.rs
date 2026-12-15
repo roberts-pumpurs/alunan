@@ -172,6 +172,8 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         }
         Op::SnapshotLimit(x)
         | Op::Take(x)
+        | Op::WrapError(x, _)
+        | Op::UnwrapError(x)
         | Op::Payload(x)
         | Op::Copy(x)
         | Op::Len(x)
@@ -401,7 +403,6 @@ fn check_with_budget(
                     | Op::BufferView(_)
                     | Op::Index(..)
                     | Op::LoadByte(_)
-                    | Op::GetByte(..)
                     | Op::Write(_)
                     | Op::ForgetCounter
             ) || matches!(inst.op, Op::Payload(_))
@@ -412,6 +413,7 @@ fn check_with_budget(
             if matches!(
                 inst.op,
                 Op::Read(_)
+                    | Op::GetByte(..)
                     | Op::Part(..)
                     | Op::FindText(..)
                     | Op::SliceText(..)
@@ -433,6 +435,11 @@ fn check_with_budget(
                         ok = Bool::and(&[ok, result.eq(&state[*pattern]), result.le(&state[*text])])
                     }
                     Op::Utf8(bytes) => ok = Bool::and(&[ok, result.eq(&state[*bytes])]),
+                    // A nonnegative payload records the successful access
+                    // at this point, even when moved or mapped before use.
+                    Op::GetByte(bytes, index) => {
+                        ok = Bool::and(&[ok, state[*index].lt(&state[*bytes])])
+                    }
                     Op::Read(into) => ok = Bool::and(&[ok, result.le(&state[*into])]),
                     Op::Call(_, _, Some(bound)) => {
                         ok = Bool::and(&[ok, satisfies(&result, bound, &state)])
@@ -480,17 +487,11 @@ fn check_with_budget(
                 state.insert(dest, state[result].clone());
                 // Extracting Ok(Err(Overflow)) succeeds. Only a scalar
                 // payload establishes that the mathematical sum fits.
-                let mut ok = if matches!(body.locals[dest].0, Ty::Result(..)) {
+                let ok = if matches!(body.locals[dest].0, Ty::Result(..)) {
                     path
                 } else {
                     Bool::and(&[path, fits(&state[dest], &max)])
                 };
-                if let Some(last) = block.instructions.last()
-                    && last.dest == result
-                    && let Op::GetByte(bytes, index) = last.op
-                {
-                    ok = Bool::and(&[ok, state[index].lt(&state[bytes])]);
-                }
                 edge(success, &ok, &state);
             }
             Exit::Diverge | Exit::Return(_) => {}

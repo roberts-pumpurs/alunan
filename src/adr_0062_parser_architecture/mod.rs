@@ -34,7 +34,7 @@ pub enum Declaration {
     },
     Enum {
         name: String,
-        variants: Vec<(String, Span)>,
+        variants: Vec<Variant>,
         span: Span,
     },
     Alias {
@@ -141,9 +141,15 @@ pub struct Arm {
     pub span: Span,
 }
 
+pub struct Variant {
+    pub name: String,
+    pub payload: Option<TypeName>,
+    pub span: Span,
+}
+
 pub enum Pattern {
     Empty,
-    Variant(String, String),
+    Variant(String, String, Option<String>),
     Bool(bool),
     Binding(String, Option<String>),
 }

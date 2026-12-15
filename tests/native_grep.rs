@@ -466,6 +466,7 @@ fn owned_results_match_the_interpreter_under_allocation_and_output_failures() {
     let exe = executable("owned-results");
     for source in [
         "tests/programs/owned-result.alu",
+        "tests/programs/map-err-owner.alu",
         "tests/programs/owned-match.alu",
         "tests/programs/panic.alu",
         "tests/programs/raise-owned.alu",
@@ -1549,4 +1550,31 @@ fn library_policies_use_the_field_proof_in_functions_and_trait_methods() {
 fn result_pairs_keep_both_writes_and_both_typed_payloads() {
     compare_sanitized_program("try-both", "two\n");
     compare_sanitized_program("pair-values", "");
+}
+
+#[test]
+fn map_err_preserves_source_payloads_and_skips_later_requests() {
+    compare_sanitized_program("map-err-raise", "");
+    compare_sanitized_program("map-err-borrow", "");
+    let source = "tests/programs/map-err.alu";
+    let exe = executable("map-err");
+    sanitized_command(source, &exe);
+    for (input, args, code) in [
+        (&b"line"[..], "128 0 0 0 0 1", 0),
+        (b"", "128 0 1 0 0 0", 1),
+        (b"line", "128 0 0 1 0 1", 2),
+        (b"abc\xf0\x9f", "128 0 0 0 0 0", 3),
+        (b"\xe2", "128 0 0 0 0 0", 4),
+        (b"\xff", "128 0 0 0 0 0", 5),
+        (b"abc\xff", "128 0 0 0 0 0", 6),
+    ] {
+        let out = run(Command::new(&exe).args(args.split_whitespace()), input);
+        assert_eq!(out.status.code(), Some(code), "{out:?}");
+        assert_eq!(out.stdout, if code == 0 { &b"line\n"[..] } else { b"" });
+        assert!(out.stderr.is_empty(), "{out:?}");
+        if !matches!(code, 1 | 2) {
+            assert_eq!(out, run(Command::new(ALUNAN).args(["run", source]), input));
+        }
+    }
+    fs::remove_file(exe).unwrap();
 }

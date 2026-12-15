@@ -1,0 +1,33 @@
+type Cause = Issue;
+type Alias = RequestError;
+enum Issue { Small, Large }
+enum RequestError { Read(Issue), Send(Issue), Stopped }
+
+fn reject() -> Unit needs Raise<RequestError> {
+    Raise.raise(Alias.Send(Cause.Large));
+}
+
+fn relay() -> Result<Unit, RequestError> {
+    let result = handle reject() with Catch<RequestError>;
+    match move result {
+        Ok(_) => Ok(()),
+        Err(e: RequestError) => Err(e),
+    }
+}
+
+fn unpack() -> Result<Unit, Issue> {
+    match relay() {
+        Ok(_) => Ok(()),
+        Err(RequestError.Stopped) => Ok(()),
+        Err(RequestError.Read(_)) => Err(Issue.Small),
+        Err(Alias.Send(e)) => Err(e),
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    match unpack() {
+        Ok(_) => 1,
+        Err(Issue.Small) => 2,
+        Err(Cause.Large) => 0,
+    }
+}

@@ -1,0 +1,6 @@
+enum SearchError { Write(WriteError) }
+
+fn search(line: Bytes) -> Result<Unit, SearchError> needs Stdout {
+    Stdout.line(line)?;
+    Ok(())
+}

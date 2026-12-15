@@ -68,6 +68,8 @@ pub fn erase(body: &mut Body) {
                 | Op::Copy(x)
                 | Op::Take(x)
                 | Op::IsCase(x, _)
+                | Op::WrapError(x, _)
+                | Op::UnwrapError(x)
                 | Op::Payload(x)
                 | Op::IsSome(x)
                 | Op::Utf8(x)

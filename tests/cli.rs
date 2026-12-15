@@ -723,3 +723,52 @@ fn result_pairs_cannot_be_destructured_twice() {
         assert!(diagnostic.contains(label), "{diagnostic}");
     }
 }
+
+#[test]
+fn map_err_requires_conversion_and_complete_payload_patterns() {
+    let output = rejection(
+        "map-err-missing",
+        include_str!("programs/map-err-missing.alu"),
+    );
+    for label in [
+        "cannot propagate WriteError",
+        "Result<Unit, SearchError>",
+        "Stdout.line(line)?",
+    ] {
+        assert!(output.contains(label), "{output}");
+    }
+    let source = include_str!("programs/map-err.alu");
+    for (name, edit, reason) in [
+        (
+            "map-wrong",
+            source.replace("mapErr(SearchError.Write)", "mapErr(SearchError.Read)"),
+            "SearchError.Read expects ReadError, found WriteError",
+        ),
+        (
+            "map-missing-arm",
+            source.replace("Err(SearchError.Write(_)) => 2,", ""),
+            "missing match arm for Err(SearchError.Write(_))",
+        ),
+        (
+            "map-shadow",
+            source.replace("Err(SearchError.Read(_))", "Err(_: SearchError)"),
+            "unreachable or invalid Result pattern",
+        ),
+        (
+            "map-no-payload",
+            source.replace("Err(SearchError.Read(_))", "Err(SearchError.Read)"),
+            "bind the payload",
+        ),
+        (
+            "map-stale",
+            source.replace(
+                "Stdout.line(bytes(line))",
+                "buffer[0] = 0u8; Stdout.line(bytes(line))",
+            ),
+            "invalidate borrowed bytes",
+        ),
+    ] {
+        let err = rejection(name, &edit);
+        assert!(err.contains(reason), "{err}");
+    }
+}

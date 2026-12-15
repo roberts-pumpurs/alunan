@@ -17,23 +17,25 @@ typedef struct {
     void (*release)(void *, uint8_t *);
 } Allocator;
 
-enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL, OVERFLOW, BOUNDS_ERROR, PANIC_INFO, UTF8_INVALID, UTF8_INCOMPLETE = -1 };
-typedef struct { enum Error error; size_t value; } Result;
+enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL, OVERFLOW, BOUNDS_ERROR, PANIC_INFO, UTF8_INVALID, UTF8_INCOMPLETE = 255 };
+// Zero variant denotes a plain error. A wrapper keeps the cause's
+// original tag and full value. Both fields fit in the alignment gap.
+typedef struct { uint32_t error; uint16_t variant, cause; size_t value; } Result;
 typedef struct { Result parts[2]; } ResultPair;
-typedef struct { enum Error error; union { size_t value; Bytes text; }; } TextResult;
-typedef struct { enum Error error; union { size_t value; Result inner; }; } NestedResult;
-typedef struct { enum Error error; union { size_t value; Buffer buffer; }; } BufferResult;
+typedef struct { uint32_t error; uint16_t variant, cause; union { size_t value; Bytes text; }; } TextResult;
+typedef struct { uint32_t error; uint16_t variant, cause; union { size_t value; Result inner; }; } NestedResult;
+typedef struct { uint32_t error; uint16_t variant, cause; union { size_t value; Buffer buffer; }; } BufferResult;
 typedef struct { void *context; Result (*call)(void *, Array); } Reader;
 typedef struct { void *context; Result (*call)(void *, Bytes); } Writer;
 
 static Result checked_add(size_t a, size_t b) {
-    if (b > SIZE_MAX - a) return (Result){OVERFLOW, 0};
-    return (Result){OK, a + b};
+    if (b > SIZE_MAX - a) return (Result){.error=OVERFLOW, .value=0};
+    return (Result){.error=OK, .value=a + b};
 }
 
 static Result get_byte(Bytes bytes, size_t index) {
-    if (index >= bytes.len) return (Result){BOUNDS_ERROR, 0};
-    return (Result){OK, bytes.data[index]};
+    if (index >= bytes.len) return (Result){.error=BOUNDS_ERROR, .value=0};
+    return (Result){.error=OK, .value=bytes.data[index]};
 }
 
 static Bytes argument(Arguments argv, size_t i) {
@@ -45,8 +47,8 @@ static Result read_input(void *context, Array dest) {
     do {
         n = read(*(int *)context, dest.data, dest.len);
     } while (n < 0 && errno == EINTR);
-    if (n < 0) return (Result){READ_ERROR, errno};
-    return (Result){OK, (size_t)n};
+    if (n < 0) return (Result){.error=READ_ERROR, .value=errno};
+    return (Result){.error=OK, .value=(size_t)n};
 }
 
 static int write_all(int fd, const uint8_t *data, size_t len) {
@@ -64,7 +66,7 @@ static Result write_line(void *context, Bytes bytes) {
     int fd = *(int *)context;
     int error = write_all(fd, bytes.data, bytes.len);
     if (!error) error = write_all(fd, (const uint8_t *)"\n", 1);
-    return (Result){error ? WRITE_ERROR : OK, error};
+    return (Result){.error=error ? WRITE_ERROR : OK, .value=error};
 }
 
 static int input_fd = STDIN_FILENO, output_fd = STDOUT_FILENO, diagnostics_fd = STDERR_FILENO;
@@ -89,12 +91,12 @@ static void release(Buffer *b, Allocator *a) {
 
 static Result append(Buffer *b, Bytes bytes, Allocator *a) {
     if (bytes.len > b->capacity - b->len) {
-        if (!a) return (Result){FULL, 0};
-        if (bytes.len > SIZE_MAX - b->len) return (Result){OUT_OF_MEMORY, 0};
+        if (!a) return (Result){.error=FULL, .value=0};
+        if (bytes.len > SIZE_MAX - b->len) return (Result){.error=OUT_OF_MEMORY, .value=0};
         size_t capacity = b->capacity > SIZE_MAX / 2 ? SIZE_MAX : b->capacity * 2;
         if (capacity < b->len + bytes.len) capacity = b->len + bytes.len;
         uint8_t *next = a->allocate(a->context, capacity);
-        if (!next) return (Result){OUT_OF_MEMORY, 0};
+        if (!next) return (Result){.error=OUT_OF_MEMORY, .value=0};
         if (b->len) memcpy(next, b->data, b->len);
         if (b->capacity) a->release(a->context, b->data);
         b->data = next;
@@ -102,5 +104,5 @@ static Result append(Buffer *b, Bytes bytes, Allocator *a) {
     }
     if (bytes.len) memcpy(b->data + b->len, bytes.data, bytes.len);
     b->len += bytes.len;
-    return (Result){OK, 0};
+    return (Result){.error=OK, .value=0};
 }

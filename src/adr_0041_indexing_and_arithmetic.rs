@@ -97,4 +97,28 @@ mod checked_offsets {
         assert_eq!(&bad[err.span], "b.clear()");
         assert!(err.message.contains("invalidate borrowed bytes"));
     }
+
+    #[test]
+    fn map_err_keeps_the_checked_index_snapshot_until_success() {
+        let source = r#"
+            enum Issue { Index(BoundsError) }
+            fn get(x: Bytes, i: usize) -> Result<u8, Issue> {
+                let mut pos = i;
+                let found = getByte(x,pos);
+                discard (move found).mapErr(Issue.Index)?;
+                Ok(x[pos])
+            }
+        "#;
+        compile(source).unwrap();
+        for bad in [
+            source.replace(
+                "discard (move found)",
+                "pos = x.len(); discard (move found)",
+            ),
+            source.replace("Index)?;", "Index);"),
+        ] {
+            let err = compile(&bad).err().unwrap();
+            assert!(err.message.contains("byte index"), "{err:?}");
+        }
+    }
 }

@@ -78,7 +78,7 @@ fn forward(source: String, from: Ty, to: Ty) -> String {
         || from.nested_result() != to.nested_result()
     {
         format!(
-            "({}){{.error = {source}.error, .value = {source}.value}}",
+            "({}){{.error = {source}.error, .variant = {source}.variant, .cause = {source}.cause, .value = {source}.value}}",
             ty(to)
         )
     } else {
@@ -99,6 +99,25 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 .collect::<String>();
             format!("(Bytes){{(const uint8_t *)\"{data}\", {}}}", bytes.len())
         }
+        Op::WrapError(x, c) => {
+            let from = body.locals[*x].0;
+            let source = forward(local(*x), from, body.locals[inst.dest].0);
+            let wrap = format!(
+                "{dst}.cause = {dst}.error; {dst}.variant = {}; {dst}.error = {};",
+                c.index + 1,
+                tag(c.member)
+            );
+            return if matches!(from, Ty::Error(_)) {
+                format!("{dst} = {source}; {wrap}")
+            } else {
+                format!("{dst} = {source}; if ({dst}.error != OK) {{ {wrap} }}")
+            };
+        }
+        Op::UnwrapError(x) => format!(
+            "(Result){{.error={}.cause, .value={}.value}}",
+            local(*x),
+            local(*x)
+        ),
         Op::Copy(x) => forward(local(*x), body.locals[*x].0, body.locals[inst.dest].0),
         Op::Take(x) | Op::MoveBuffer(x) => local(*x),
         Op::Payload(x) if body.locals[*x].0.nested_result() => format!("{}.inner", local(*x)),
@@ -119,8 +138,16 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             match case {
                 Case::Ok(None) => format!("{x}.error == OK"),
                 Case::Ok(Some(b)) => format!("{x}.error == OK && {x}.value == {}", *b as u8),
+                Case::Wrapped(c) => format!(
+                    "{x}.error == {} && {x}.variant == {}",
+                    tag(c.member),
+                    c.index + 1
+                ),
                 Case::Variant(e, index) => {
-                    format!("{x}.error == {} && {x}.value == {index}", tag(*e))
+                    format!(
+                        "{x}.error == {} && {x}.variant == 0 && {x}.value == {index}",
+                        tag(*e)
+                    )
                 }
                 Case::Err(Errors::UTF8) => {
                     format!("({x}.error == UTF8_INVALID || {x}.error == UTF8_INCOMPLETE)")
@@ -235,7 +262,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Ok(x) if body.locals[inst.dest].0.buffer_result() => {
             format!("(BufferResult){{.error=OK, .buffer=*{}}}", local(*x))
         }
-        Op::Ok(x) => format!("(Result){{OK, {}}}", local(*x)),
+        Op::Ok(x) => format!("(Result){{.value={}}}", local(*x)),
         Op::Failure(failure) => {
             let variant_tag;
             let payload;
@@ -560,7 +587,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                     binding(result, captures)
                 )
                 .unwrap();
-            } else if !matches!(l.0, Ty::BorrowedError(_) | Ty::Never) {
+            } else if l.0 != Ty::Never {
                 writeln!(c, "    {} {};", ty(l.0), local(id)).unwrap();
             }
         }
