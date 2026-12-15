@@ -185,3 +185,18 @@ fn suspension_effects_follow_the_installed_handler_to_its_contract() {
         assert!(diagnostic.contains(note), "{diagnostic}");
     }
 }
+
+#[test]
+fn callback_effects_mark_the_argument_that_requires_a_writer() {
+    let message = rejection(
+        "hidden-callback",
+        include_str!("programs/hidden-callback.alu"),
+    );
+    for text in [
+        "print requires Stdout",
+        "scan(print)",
+        "main does not declare Stdout",
+    ] {
+        assert!(message.contains(text), "{message}");
+    }
+}

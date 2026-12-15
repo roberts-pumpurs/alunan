@@ -88,7 +88,7 @@ impl Builder<'_> {
                 && name != "_"
             {
                 super::super::resolve::binding(self.defs, name, &arm.span)?;
-                if self.names.contains_key(name) {
+                if self.names.contains_key(name) || self.callback(name).is_some() {
                     return Err(Error::new(
                         arm.span.clone(),
                         "pattern shadows an existing binding",

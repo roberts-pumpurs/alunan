@@ -596,3 +596,38 @@ fn match_ownership_releases_the_original_or_replacement_block() {
         );
     }
 }
+
+#[test]
+fn callback_effects_charge_growth_and_release_to_the_captured_allocator() {
+    let source = include_str!("../../tests/programs/callback-allocator.alu");
+    let program = compile(source).unwrap();
+    for (fail_at, requests, bytes) in [
+        (None, &[3, 7][..], &b"one two\n"[..]),
+        (Some(1), &[3], b"\n"),
+        (Some(2), &[3, 7], b"one\n"),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut output = Vec::new();
+        let status = program.command(
+            &[b"test"],
+            &mut io::empty(),
+            &mut output,
+            &mut vec![],
+            &mut alloc,
+        );
+        assert_eq!(status, Some(u8::from(fail_at.is_some())));
+        assert_eq!(output, bytes);
+        assert_eq!(alloc.requests, requests);
+        assert_eq!(
+            alloc.released.len(),
+            requests.len() - usize::from(fail_at.is_some())
+        );
+    }
+    reject(
+        &source.replace("needs Alloc<A>, Free<A>, Stdout", "needs Free<A>, Stdout"),
+        "Growing.write requires Alloc<A>",
+    );
+}

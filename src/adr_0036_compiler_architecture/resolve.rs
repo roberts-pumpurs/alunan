@@ -1,3 +1,4 @@
+mod callbacks;
 use crate::{
     data::{Signature, Span, Ty},
     diagnostic::{Error, Result},
@@ -48,12 +49,15 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
     let mut predicates = Vec::new();
     let mut params = Vec::new();
     let mut owners = std::collections::BTreeMap::new();
-    for crate::syntax::Parameter {
-        mutable,
-        name: param,
-        ty: t,
-    } in raw_params
-    {
+    for raw in raw_params {
+        let crate::syntax::Parameter::Value {
+            mutable,
+            name: param,
+            ty: t,
+        } = raw
+        else {
+            return Err(Error::new(span, "callbacks require an ordinary function"));
+        };
         if mutable && t.name != "Buffer" {
             return Err(Error::new(
                 t.span,
@@ -128,6 +132,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
     let result = defs.aliases.result_type(&result, &brands)?;
     let from = crate::adr_0024_permission_aliases::resolve(&params, &owners, result, &from, &span)?;
     Ok(Signature {
+        callbacks: vec![],
         brands,
         captures: captures.to_vec(),
         name,
@@ -217,17 +222,7 @@ impl Resolved {
                 ));
             }
             let op = &ops[slot];
-            if sig.result != op.result
-                || sig.owners != op.owners
-                || sig.from != op.from
-                || sig.predicates != op.predicates
-                || sig.read_bound != op.read_bound
-                || !sig
-                    .params
-                    .iter()
-                    .map(|p| p.1)
-                    .eq(op.params.iter().map(|p| p.1))
-            {
+            if !sig.matches_operation(op) {
                 return Err(Error::new(
                     sig.span,
                     format!("{} does not match {effect}.{}", name, op.name),
@@ -308,6 +303,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                 span,
             } => {
                 out.defs.services.push(Service {
+                    callback: false,
                     name,
                     operations: Vec::new(),
                 });
@@ -345,7 +341,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
         out.defs.services[id].operations = ops;
     }
     for f in functions {
-        let sig = signature(&out.defs, f.header, &[])?;
+        let sig = callbacks::resolve(&mut out.defs, f.header)?;
         out.add(sig, f.body);
     }
     for (name, brands, captures, effect, methods, span) in handlers {

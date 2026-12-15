@@ -582,3 +582,54 @@ fn guarded_view_keeps_only_the_three_source_branches() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn callback_effects_forward_typed_handlers_and_propagate_write_failure() {
+    let exe = executable("callback");
+    let source = "tests/programs/callback.alu";
+    let run = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"sent\ndirect\n");
+    let build = Command::new(ALUNAN)
+        .args(["build", source, "-o"])
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{build:?}");
+    assert_eq!(Command::new(&exe).output().unwrap(), run);
+    sanitized_command("tests/programs/callback-result.alu", &exe);
+    for (args, status, bytes) in [
+        ("8 0 0 0 0 2", 0, &b"line\nline\n"[..]),
+        ("8 0 0 1 0 1", 1, b""),
+        ("8 0 0 2 0 2", 1, b"line\n"),
+    ] {
+        let native = Command::new(&exe)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert_eq!(native.stdout, bytes);
+        assert!(native.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
+}
+
+#[test]
+fn callback_effects_release_the_captured_storage_after_failed_growth() {
+    let exe = executable("callback-allocator");
+    sanitized_command("tests/programs/callback-allocator.alu", &exe);
+    for (args, status, bytes) in [
+        ("8 0 0 0 2 1", 0, &b"one two\n"[..]),
+        ("8 1 0 0 1 1", 1, b"\n"),
+        ("8 2 0 0 2 1", 1, b"one\n"),
+    ] {
+        let native = Command::new(&exe)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert_eq!(native.stdout, bytes);
+        assert!(native.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
+}

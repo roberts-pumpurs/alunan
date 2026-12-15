@@ -13,6 +13,7 @@ pub enum Effect {
 }
 
 pub struct Service {
+    pub callback: bool,
     pub name: String,
     pub operations: Vec<Signature>,
 }
@@ -62,7 +63,7 @@ impl Definitions {
     }
 }
 
-// A call passes only the user-defined services in the callee's needs clause.
+// The callee receives user services in declaration order, then callbacks.
 // Host permissions such as Alloc require no handler slot.
 #[derive(Clone, Copy, Hash)]
 pub enum Provider {

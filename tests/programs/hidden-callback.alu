@@ -1,0 +1,12 @@
+fn scan<E>(onMatch: fn(Bytes) needs E) -> Unit needs E {
+    onMatch(b"line");
+}
+
+fn print(line: Bytes) -> Unit needs Stdout {
+    discard Stdout.line(line);
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    scan(print);
+    0
+}

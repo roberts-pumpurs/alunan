@@ -1,4 +1,5 @@
 mod buffers;
+mod callbacks;
 use crate::{adr_0016_typed_blocks::Attempt, defer::Timing};
 mod matching;
 use crate::syntax::{Expr, Initializer, Kind, Statement, Stmt};
@@ -262,7 +263,7 @@ impl Builder<'_> {
                 }
                 Statement::Annotated(name, mutable, ty, init) => {
                     super::resolve::binding(self.defs, name, &s.span)?;
-                    if self.names.contains_key(name) {
+                    if self.names.contains_key(name) || self.callback(name).is_some() {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
                     let id = if let Some(predicate) = self.defs.aliases.predicate(ty) {
@@ -293,7 +294,7 @@ impl Builder<'_> {
                 }
                 Statement::Let(name, mutable, init) => {
                     super::resolve::binding(self.defs, name, &s.span)?;
-                    if self.names.contains_key(name) {
+                    if self.names.contains_key(name) || self.callback(name).is_some() {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
                     let dest = match init {
@@ -874,8 +875,8 @@ impl Builder<'_> {
         args: &[Expr],
         span: &Span,
     ) -> Result<Vec<LocalId>> {
-        if args.len() != callee.params.len() {
-            let count = callee.params.len();
+        let count = callee.params.len() + callee.callbacks.len();
+        if args.len() != count {
             let noun = if count == 1 { "argument" } else { "arguments" };
             return Err(Error::new(
                 span.clone(),
@@ -884,7 +885,8 @@ impl Builder<'_> {
         }
         let start = self.loans.len();
         let mut values = Vec::new();
-        for (index, (arg, (_, ty))) in args.iter().zip(&callee.params).enumerate() {
+        for (index, (_, ty)) in callee.params.iter().enumerate() {
+            let arg = &args[callee.argument_position(index)];
             if callee.owners.contains_key(&index) {
                 let owner = if matches!(arg.kind, Kind::Move(_) | Kind::Name(_) | Kind::Borrow(_)) {
                     self.moving_buffer(arg)?
@@ -909,7 +911,7 @@ impl Builder<'_> {
             self.emit(
                 Ty::Unit,
                 Op::CheckPredicate(values[param], predicate),
-                &args[param].span,
+                &args[callee.argument_position(param)].span,
             );
         }
         self.loans.truncate(start);
@@ -994,7 +996,7 @@ impl Builder<'_> {
                 format!("unknown operation `{name}`"),
             ));
         };
-        let Some((slot, op)) = self.defs.services[id]
+        let Some((slot, _)) = self.defs.services[id]
             .operations
             .iter()
             .enumerate()
@@ -1006,7 +1008,20 @@ impl Builder<'_> {
             ));
         };
         let provider = self.require(&[effect], span, &name)?[0];
-        let values = self.arguments(&name, op, args, span)?;
+        self.operation(id, slot, provider, &name, args, span)
+    }
+
+    fn operation(
+        &mut self,
+        id: usize,
+        slot: usize,
+        provider: Provider,
+        name: &str,
+        args: &[Expr],
+        span: &Span,
+    ) -> Result<(Ty, Op)> {
+        let op = &self.defs.services[id].operations[slot];
+        let values = self.arguments(name, op, args, span)?;
         let bound = op.read_bound.map(|i| values[i]);
         Ok((
             op.result,
@@ -1029,6 +1044,9 @@ impl Builder<'_> {
         span: &Span,
         expected: Option<Ty>,
     ) -> Result<(Ty, Op)> {
+        if let Some((callback, provider)) = self.callback(name) {
+            return self.operation(callback.service, 0, provider, name, args, span);
+        }
         if matches!(name, "appendGrowing" | "appendWithinCapacity") {
             return self.append(name, args, span);
         }
@@ -1096,17 +1114,20 @@ impl Builder<'_> {
             .find(|(_, s)| s.name == name)
             .ok_or_else(|| Error::new(span.clone(), format!("unknown function `{name}`")))?;
         let values = self.arguments(name, callee, args, span)?;
-        let (result, providers) = if callee.brands.is_empty() {
+        let (result, mut providers) = if callee.brands.is_empty() {
             (callee.result, self.require(&callee.needs, span, name)?)
         } else {
             let types = values
                 .iter()
-                .zip(args)
-                .map(|(&id, arg)| (self.ty(id), &arg.span))
+                .enumerate()
+                .map(|(i, &id)| (self.ty(id), &args[callee.argument_position(i)].span))
                 .collect::<Vec<_>>();
             let (result, effects) = crate::identity::instantiate(callee, self.function, &types)?;
             (result, self.require(&effects, span, name)?)
         };
+        for callback in &callee.callbacks {
+            providers.push(self.callback_argument(callback, &args[callback.position])?);
+        }
         let bound = callee.read_bound.map(|i| values[i]);
         Ok((
             result,

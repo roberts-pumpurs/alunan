@@ -1,0 +1,34 @@
+effect Display {
+    fn show(line: Bytes) -> Unit;
+}
+
+handler Terminal implements Display {
+    fn show(line: Bytes) -> Unit needs Stdout {
+        discard Stdout.line(line);
+    }
+}
+
+fn print(line: Bytes, number: usize) -> Unit needs Display {
+    if number > 0 { Display.show(line); }
+}
+
+fn ignore(line: Bytes, number: usize) -> Unit {}
+
+fn visit<E>(line: Bytes, onMatch: fn(Bytes, usize) needs E, number: usize) -> Unit needs E {
+    onMatch(line, number);
+}
+
+fn forward<F>(callback: fn(Bytes, usize) needs F, line: Bytes) -> Unit needs F {
+    visit(line, callback, 1);
+}
+
+fn quiet() -> Unit {
+    forward(ignore, b"skipped");
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    quiet();
+    handle forward(print, b"sent") with Terminal;
+    handle print(b"direct", 2) with Terminal;
+    0
+}

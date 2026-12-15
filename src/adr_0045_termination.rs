@@ -1,6 +1,7 @@
 use crate::{
     data::{Binary, BlockId, Body, Exit, LocalId, Op, Span, Target, Ty},
     diagnostic::{Error, Result},
+    effects::Service,
     syntax::{Kind, Statement, Stmt},
 };
 use std::collections::HashMap;
@@ -38,14 +39,20 @@ pub fn progress(
     ))
 }
 
-pub fn stream_loop(body: &Body, head: BlockId, bodies: &[Body], span: &Span) -> Result<()> {
+pub fn stream_loop(
+    body: &Body,
+    head: BlockId,
+    bodies: &[Body],
+    services: &[Service],
+    span: &Span,
+) -> Result<()> {
     let block = &body.blocks[head];
     if let Exit::Propagate { result, .. } = block.exit
         && body.locals[result].0 == Ty::READ
         && block
             .instructions
             .iter()
-            .any(|inst| inst.dest == result && requests_input(&inst.op, bodies))
+            .any(|inst| inst.dest == result && requests_input(&inst.op, bodies, services))
     {
         return Ok(());
     }
@@ -57,15 +64,18 @@ pub fn stream_loop(body: &Body, head: BlockId, bodies: &[Body], span: &Span) -> 
 
 // Follow unconditional calls only after recursive cycles have been rejected.
 // A declared permission alone says nothing about whether a helper uses it.
-fn requests_input(op: &Op, bodies: &[Body]) -> bool {
+fn requests_input(op: &Op, bodies: &[Body], services: &[Service]) -> bool {
     match op {
-        Op::Read(_) | Op::Call(Target::Operation { .. }, ..) => true,
+        Op::Read(_) => true,
+        // A callback can return a constant forever. Sharing the dispatch
+        // representation of an operation does not make it an input request.
+        Op::Call(Target::Operation { service, .. }, ..) => !services[*service].callback,
         Op::Call(Target::Function(call), ..) => {
             let callee = &bodies[call.function];
             callee.blocks[callee.entry]
                 .instructions
                 .iter()
-                .any(|i| requests_input(&i.op, bodies))
+                .any(|i| requests_input(&i.op, bodies, services))
         }
         _ => false,
     }

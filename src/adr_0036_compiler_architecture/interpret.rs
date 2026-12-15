@@ -292,11 +292,12 @@ impl Program {
             .or_else(|| self.signatures.iter().position(|f| f.name == "report"))
             .ok_or("run requires a main or report function")?;
         let sig = &self.signatures[entry];
-        if !sig
-            .params
-            .iter()
-            .map(|(_, ty)| *ty)
-            .eq([Ty::Bytes, Ty::Bytes])
+        if !sig.callbacks.is_empty()
+            || !sig
+                .params
+                .iter()
+                .map(|(_, ty)| *ty)
+                .eq([Ty::Bytes, Ty::Bytes])
             || sig.result != Ty::REPORT
         {
             return Err(

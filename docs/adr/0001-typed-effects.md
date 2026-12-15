@@ -132,3 +132,26 @@ adds the callback's effects through `E` at each call. If the caller
 declares only `Input, Stall`, the checker accepts the counter and
 rejects the printer. An effect can also take a [type parameter](0006-traits-and-effects.md),
 just as a Rust trait can.
+
+## Named callbacks in the compiler
+
+Can `visit` write a line? Search the [callback example](../../tests/programs/callback.alu).
+
+```sh
+rg -n 'fn (visit|forward)|needs [EF]|forward\(|Display.show|with Terminal' tests/programs/callback.alu
+```
+
+The `onMatch` parameter has type `fn(Bytes, usize) needs E`. Omitting the
+return type here means `Unit`. Follow `forward` to its callers. Passing
+`ignore` supplies an empty set for `E`. Passing `print` requires `Display`
+at that call. The enclosing `Terminal` implementation requires `Stdout`.
+A search for `Stdout` alone misses the generic calls.
+
+The [resolver](../../src/adr_0036_compiler_architecture/resolve/callbacks.rs)
+uses the same typed operation interface for callbacks with identical
+parameters, return dependencies and results. The [caller](../../src/adr_0036_compiler_architecture/lower/callbacks.rs)
+supplies the named function and the handlers for its requirements.
+Forwarding the callback preserves those handlers. Neither engine needs
+a heap allocation for a callback. The compiler currently accepts named
+functions and forwarded callback parameters. It does not accept closure
+expressions or a generic function as the callback value.

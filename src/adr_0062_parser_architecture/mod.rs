@@ -40,10 +40,19 @@ pub struct Function {
     pub body: Vec<Stmt>,
 }
 
-pub struct Parameter {
-    pub mutable: bool,
-    pub name: String,
-    pub ty: TypeName,
+pub enum Parameter {
+    Value {
+        mutable: bool,
+        name: String,
+        ty: TypeName,
+    },
+    Callback {
+        name: String,
+        params: Vec<TypeName>,
+        result: Option<TypeName>,
+        variable: Option<String>,
+        span: Span,
+    },
 }
 
 pub struct Header {
@@ -214,7 +223,10 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
                     end = i;
                     break;
                 }
-                Token::Fixed("fn") if !group || depth == 0 => {
+                Token::Fixed("fn")
+                    if (!group || depth == 0)
+                        && !matches!(remaining.get(i + 1), Some((_, Token::Fixed("("), _))) =>
+                {
                     end = i;
                     break;
                 }

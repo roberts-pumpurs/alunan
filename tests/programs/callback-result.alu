@@ -1,0 +1,16 @@
+fn write(line: Bytes) -> Result<Unit, WriteError> needs Stdout {
+    Stdout.line(line)
+}
+
+fn send<E>(line: Bytes, sink: fn(Bytes) -> Result<Unit, WriteError> needs E)
+    -> Result<Unit, WriteError> needs E {
+    sink(line)?;
+    sink(line)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    match send(b"line", write) {
+        Ok(_) => 0,
+        Err(_: WriteError) => 1,
+    }
+}

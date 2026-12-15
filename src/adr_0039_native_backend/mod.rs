@@ -255,10 +255,13 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
 }
 
 fn services(sig: &Signature) -> impl Iterator<Item = usize> + '_ {
-    sig.needs.iter().filter_map(|effect| match effect {
-        Effect::User(id) => Some(*id),
-        _ => None,
-    })
+    sig.needs
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::User(id) => Some(*id),
+            _ => None,
+        })
+        .chain(sig.callbacks.iter().map(|cb| cb.service))
 }
 
 fn prototype(sig: &Signature, i: usize, method: bool) -> String {
@@ -282,7 +285,8 @@ fn prototype(sig: &Signature, i: usize, method: bool) -> String {
     } else {
         ty(sig.result)
     };
-    format!("static {result} f{i}({})", args.join(", "))
+    let prefix = if method { "method" } else { "f" };
+    format!("static {result} {prefix}{i}({})", args.join(", "))
 }
 
 // Each operation receives its own typed environment. An installation
@@ -332,10 +336,10 @@ fn installations(c: &mut String, body: &Body, captures: usize) {
                 .collect::<Vec<_>>();
             fields.extend(call.providers.iter().copied().map(provider));
             if fields.is_empty() {
-                methods.push(format!("NULL, f{i}"));
+                methods.push(format!("NULL, method{i}"));
             } else {
                 writeln!(c, "    E{i} e{slot}_{i} = {{{}}};", fields.join(", ")).unwrap();
-                methods.push(format!("&e{slot}_{i}, f{i}"));
+                methods.push(format!("&e{slot}_{i}, method{i}"));
             }
         }
         writeln!(
@@ -354,27 +358,21 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         .ok_or("build requires main(argv: &[Bytes], ...) -> Int")?;
     let mut used = BTreeSet::new();
     let mut methods = BTreeSet::new();
+    let mut callbacks = BTreeSet::new();
     let mut pending = vec![entry];
     while let Some(i) = pending.pop() {
         if !used.insert(i) {
             continue;
         }
-        for call in program.bodies[i]
-            .installations
-            .iter()
-            .flat_map(|h| &h.methods)
-        {
-            methods.insert(call.function);
-            pending.push(call.function);
-        }
-        for inst in program.bodies[i]
-            .blocks
-            .values()
-            .flat_map(|b| &b.instructions)
-        {
-            if let Op::Call(Target::Function(call), ..) = &inst.op {
-                pending.push(call.function);
-            }
+        let body = &program.bodies[i];
+        pending.extend(body.callees().map(|(callee, _)| callee));
+        for h in &body.installations {
+            let targets = if program.interfaces[h.service].callback {
+                &mut callbacks
+            } else {
+                &mut methods
+            };
+            targets.extend(h.methods.iter().map(|call| call.function));
         }
     }
     let mut c = String::from(include_str!("runtime.c"));
@@ -387,7 +385,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         )
         .unwrap();
     }
-    interfaces(&mut c, program, &methods);
+    interfaces(
+        &mut c,
+        program,
+        &methods.union(&callbacks).copied().collect(),
+    );
     let lines = source
         .match_indices('\n')
         .map(|(i, _)| i)
@@ -398,6 +400,26 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             c,
             "{};",
             prototype(&program.signatures[i], i, methods.contains(&i))
+        )
+        .unwrap();
+    }
+    // A named function can also be called directly. An adapter unpacks
+    // the callback's enclosing handlers without changing its normal ABI.
+    for i in callbacks {
+        let sig = &program.signatures[i];
+        let mut args = (0..sig.params.len())
+            .map(|n| format!("v{n}"))
+            .collect::<Vec<_>>();
+        args.extend(
+            services(sig)
+                .enumerate()
+                .map(|(slot, _)| format!("((E{i} *)context)->s{slot}")),
+        );
+        writeln!(
+            c,
+            "{} {{ return f{i}({}); }}",
+            prototype(sig, i, true),
+            args.join(", ")
         )
         .unwrap();
     }

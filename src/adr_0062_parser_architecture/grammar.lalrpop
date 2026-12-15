@@ -28,7 +28,11 @@ CaptureType: TypeName = {
 };
 Borrow: StateArg =
     <l:@L> "&" "mut" <name:Name> <r:@R> => StateArg { name, span: l..r };
-Param: Parameter = <m:"mut"?> <name:Name> ":" <ty:ParameterType> => Parameter { mutable:m.is_some(), name, ty };
+Param: Parameter = {
+    <m:"mut"?> <name:Name> ":" <ty:ParameterType> => Parameter::Value { mutable:m.is_some(), name, ty },
+    <l:@L> <name:Name> ":" "fn" "(" <params:List<Type>?> ")" <result:("->" <Type>)?> <variable:("needs" <Name>)?> <r:@R> =>
+        Parameter::Callback { name, params: params.unwrap_or_default(), result, variable, span: l..r },
+};
 ParameterType: TypeName = {
     <l:@L> "&" "mut" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
         TypeName { bound: None, name: format!("&mut {name}"), args: vec![brand], span: l..r },

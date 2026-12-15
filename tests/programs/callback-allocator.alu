@@ -1,0 +1,30 @@
+effect Save {
+    fn write(part: Bytes) -> Result<Unit, OutOfMemory>;
+}
+
+handler Growing<A>(dest: &mut Buffer<A>, alloc: &mut Allocator<A>) implements Save {
+    fn write(part: Bytes) -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A> {
+        appendGrowing(dest, part, alloc)
+    }
+}
+
+fn save(part: Bytes) -> Result<Unit, OutOfMemory> needs Save {
+    Save.write(part)
+}
+
+fn send<E>(write: fn(Bytes) -> Result<Unit, OutOfMemory> needs E)
+    -> Result<Unit, OutOfMemory> needs E {
+    write(b"one")?;
+    write(b" two")
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move buffer, alloc);
+    let status = handle send(save) with Growing(&mut buffer, &mut alloc);
+    discard Stdout.line(buffer.bytes());
+    match move status {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+    }
+}

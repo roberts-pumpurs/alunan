@@ -281,3 +281,132 @@ fn an_effect_named_method_can_supply_bytes_as_an_argument() {
     )
     .unwrap();
 }
+
+#[test]
+fn callback_effects_are_supplied_at_the_call_and_checked_when_forwarded() {
+    let src = include_str!("../../tests/programs/callback.alu");
+    compile(src).unwrap();
+    let hidden = include_str!("../../tests/programs/hidden-callback.alu");
+    for (s, reason) in [
+        (hidden.to_string(), "print requires Stdout"),
+        (
+            hidden
+                .replace("fn(Bytes) needs E", "fn(Bytes)")
+                .replace("scan<E>", "scan")
+                .replace("Unit needs E", "Unit"),
+            "effect-free callback",
+        ),
+        (
+            hidden.replace("Unit needs E", "Unit"),
+            "include it once in needs",
+        ),
+        (
+            src.replace("forward(ignore", "forward(print"),
+            "print requires Display",
+        ),
+        (
+            src.replace("fn ignore(line: Bytes", "fn ignore(line: Bool"),
+            "does not match",
+        ),
+        (
+            src.replace("visit(line, callback", "visit(line, line"),
+            "expected a function",
+        ),
+        (
+            src.replace("onMatch(line, number)", "onMatch(line, true)"),
+            "expected usize",
+        ),
+        (
+            src.replace("needs Display", "needs Display, Stall"),
+            "print requires Stall",
+        ),
+        (
+            src.replace(
+                "fn ignore(line: Bytes, number: usize) -> Unit {}",
+                "fn ignore(line: Bytes, number: usize) -> Unit needs Suspend {}",
+            ),
+            "ignore requires Suspend",
+        ),
+        (
+            src.replace(
+                "fn ignore(line: Bytes, number: usize) -> Unit {}",
+                "fn ignore(line: Bytes, number: usize) -> Unit needs Alloc {}",
+            ),
+            "ignore requires Alloc",
+        ),
+        (
+            src.replace(
+                "fn ignore(line: Bytes, number: usize) -> Unit {}",
+                "fn ignore(line: Bytes, number: usize) -> Unit needs Free {}",
+            ),
+            "ignore requires Free",
+        ),
+        (
+            src.replace(
+                "fn ignore(line: Bytes, number: usize) -> Unit {}",
+                "fn ignore(line: Bytes, number: usize) -> Unit { quiet(); }",
+            ),
+            "recursive calls",
+        ),
+    ] {
+        reject(&s, reason);
+    }
+}
+
+#[test]
+fn callback_effects_keep_the_return_dependency_across_a_borrowed_call() {
+    let src = "fn identity(data: Bytes) -> Bytes { data }
+        fn apply(input: Bytes, project: fn(Bytes) -> Bytes) -> Bytes { project(input) }
+        fn test() -> usize {
+            let mut array = [0u8; 1];
+            let line = apply(&array[0..1], identity);
+            line.len()
+        }";
+    compile(src).unwrap();
+    reject(
+        &src.replace("line.len()", "array[0] = 2u8; line.len()"),
+        "invalidate borrowed bytes",
+    );
+}
+
+#[test]
+fn callback_effects_propagate_failures_once() {
+    use crate::{allocation::System, effects::HostOutput};
+    struct Writer {
+        fail: usize,
+        calls: usize,
+    }
+    impl HostOutput for Writer {
+        fn line(&mut self, data: &[u8]) -> io::Result<()> {
+            assert_eq!(data, b"line");
+            self.calls += 1;
+            if self.calls == self.fail {
+                Err(io::ErrorKind::BrokenPipe.into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+    let p = compile(include_str!("../../tests/programs/callback-result.alu")).unwrap();
+    for (fail, status, calls) in [(0, 0, 2), (1, 1, 1), (2, 1, 2)] {
+        let mut writer = Writer { fail, calls: 0 };
+        assert_eq!(
+            p.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut writer,
+                &mut vec![],
+                &mut System
+            ),
+            Some(status)
+        );
+        assert_eq!(writer.calls, calls);
+    }
+}
+
+#[test]
+fn callback_effects_do_not_turn_a_constant_return_into_an_input_request() {
+    reject("fn spin<E>(get: fn() -> Result<usize, ReadError> needs E) -> Result<usize, ReadError> needs E, Stall {
+        loop { discard get()?; }
+    }", "unconditional read");
+}

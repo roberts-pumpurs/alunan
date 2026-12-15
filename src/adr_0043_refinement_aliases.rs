@@ -40,6 +40,7 @@ impl Aliases {
                 if !matches!(f.params.as_slice(), [(_, Ty::Bytes)])
                     || f.result != Ty::Bool
                     || !f.needs.is_empty()
+                    || !f.callbacks.is_empty()
                     || !f.predicates.is_empty()
                 {
                     return Err(Error::new(

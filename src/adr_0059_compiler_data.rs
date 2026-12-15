@@ -76,7 +76,15 @@ impl Ty {
     }
 }
 
+pub struct Callback {
+    pub position: usize,
+    pub name: String,
+    pub service: usize,
+    pub variable: Option<String>,
+}
+
 pub struct Signature {
+    pub callbacks: Vec<Callback>,
     pub brands: Vec<String>,
     pub name: String,
     pub span: Span,
@@ -89,6 +97,29 @@ pub struct Signature {
     pub predicates: Vec<(usize, usize)>,
     pub read_bound: Option<usize>,
     pub needs: Vec<Effect>,
+}
+
+impl Signature {
+    pub fn matches_operation(&self, op: &Self) -> bool {
+        self.result == op.result
+            && self.owners == op.owners
+            && self.from == op.from
+            && self.predicates == op.predicates
+            && self.read_bound == op.read_bound
+            && self
+                .params
+                .iter()
+                .map(|p| p.1)
+                .eq(op.params.iter().map(|p| p.1))
+    }
+
+    // Only ordinary arguments occupy value slots. Keep source positions
+    // for diagnostics and allocator substitutions.
+    pub fn argument_position(&self, index: usize) -> usize {
+        self.callbacks
+            .iter()
+            .fold(index, |pos, cb| pos + usize::from(cb.position <= pos))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
