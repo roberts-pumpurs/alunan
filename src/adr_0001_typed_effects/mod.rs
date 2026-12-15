@@ -61,12 +61,13 @@ impl Definitions {
 
 // A call passes only the user-defined services in the callee's needs clause.
 // Host permissions such as Alloc require no handler slot.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Hash)]
 pub enum Provider {
     Parameter(usize),
     Local(usize),
 }
 
+#[derive(Hash)]
 pub struct Call {
     pub function: usize,
     pub providers: Vec<Provider>,

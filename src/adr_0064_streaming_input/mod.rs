@@ -1,6 +1,6 @@
 use std::io;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Failure {
     Read(io::ErrorKind),
     LineTooLong,

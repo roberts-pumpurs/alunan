@@ -61,8 +61,7 @@ mod adr_0035_library_policies {}
 mod adr_0036_compiler_architecture;
 #[doc = include_str!("../docs/adr/0037-incremental-compilation.md")]
 mod adr_0037_incremental_compilation {}
-#[doc = include_str!("../docs/adr/0038-cache-lifetime.md")]
-mod adr_0038_cache_lifetime {}
+mod adr_0038_cache_lifetime;
 mod adr_0039_native_backend;
 mod adr_0040_compiler_distribution;
 mod adr_0041_indexing_and_arithmetic;

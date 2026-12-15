@@ -82,3 +82,27 @@ every bound, check each site separately to identify the failing
 operation. The combined query and all retries share five seconds per
 function. A timeout rejects the program. The limit bounds solver work
 approximately because Z3 can return after its timeout.
+
+## Reusing successful proofs
+
+Run `cargo build --locked --release` then `python3 docs/research/pilot/proofs.py`.
+The [script](pilot/proofs.py) starts each sequence with a separate home
+directory. Each invocation launches a new compiler. The third invocation
+restricts the search to a prefix. It reruns the proof for `matches`
+and reuses those for `main` and `search`.
+
+The following medians cover seven sequences on the same M4 Pro with
+combined queries enabled. They include process startup. A build also
+invokes Clang and links the executable.
+
+| Command | Empty cache, ms | Unchanged, ms | Prefix edit, ms |
+| --- | ---: | ---: | ---: |
+| `check` | 273.65 | 4.56 | 82.65 |
+| `build` | 341.37 | 67.09 | 146.57 |
+
+One separate run of `/usr/bin/time -l` measured peak checker RSS of
+58,130,432 bytes with an empty cache and 12,173,312 on repeat.
+Keep successful arithmetic proofs on disk. The remaining 4.56 ms
+includes fresh parsing, name resolution, lowering, effect, ownership
+and termination checks. Measure larger programs before persisting
+any of those results.

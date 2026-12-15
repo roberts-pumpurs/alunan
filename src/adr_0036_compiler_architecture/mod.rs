@@ -16,11 +16,16 @@ pub struct Program {
     pub interfaces: Vec<crate::effects::Service>,
 }
 
+#[cfg(test)]
 pub fn compile(source: &str) -> Result<Program> {
-    compile_with_trace(source, false)
+    compile_saved(source, false, None)
 }
 
-pub fn compile_with_trace(source: &str, trace: bool) -> Result<Program> {
+pub fn compile_saved(
+    source: &str,
+    trace: bool,
+    cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
+) -> Result<Program> {
     let start = std::time::Instant::now();
     let resolve::Resolved {
         signatures,
@@ -84,7 +89,7 @@ pub fn compile_with_trace(source: &str, trace: bool) -> Result<Program> {
         crate::moves::check(body)?;
         crate::cleanup::check(body)?;
         crate::adr_0060_loan_analysis::check(body, sig, &signatures, &defs)?;
-        crate::constraints::check(body, trace.then_some(sig.name.as_str()))?;
+        crate::constraints::check(body, trace.then_some(sig.name.as_str()), cache)?;
         for block in body.blocks.values_mut() {
             block.instructions.retain(|i| {
                 !matches!(

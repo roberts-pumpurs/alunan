@@ -3,7 +3,7 @@ use crate::{
     syntax::TypeName,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Errors(u8);
 
 impl Errors {

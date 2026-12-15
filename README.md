@@ -56,6 +56,21 @@ backend accepts an argument slice, an optional allocator and an
 `Int` result. See [the forwarding handler](tests/programs/native-handler.alu) for a
 local handler that counts calls and forwards them to an outer handler.
 
+## Inspect proof reuse
+
+Run `target/debug/alunan check examples/grep.alu --trace` twice.
+The second trace should report `reuse arithmetic(matches)`. Each
+command reads the saved file and checks the current implementation.
+Only successful arithmetic proofs persist. The
+[cache](src/adr_0038_cache_lifetime.rs) keys them by canonical source
+path, lowered instructions and edges, checker build, target and budget.
+Line shifts preserve the proof. A failed check always uses current spans.
+
+On macOS the cache lives under `~/Library/Caches/alunan/proofs-v1`.
+Deleting that directory forces fresh proofs. Keep it private to the
+compiler user. The checksum detects damaged entries. Anyone who can
+write the cache can also forge a successful result.
+
 ## Try a different handler
 
 `report` requires `Output`. The [matcher](examples/line.alu) defines two

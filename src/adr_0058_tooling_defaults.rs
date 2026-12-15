@@ -15,12 +15,9 @@ pub fn command() -> Result<u8, String> {
     let source = fs::read_to_string(path).map_err(|e| format!("{name}: {e}"))?;
     let trace = (cmd == "check" && matches!(rest,[flag] if flag=="--trace"))
         || (cmd == "build" && matches!(rest,[_,_,flag] if flag=="--trace"));
-    let program = if trace {
-        compiler::compile_with_trace(&source, true)
-    } else {
-        compiler::compile(&source)
-    }
-    .map_err(|e| e.render(&name, &source))?;
+    let cache = crate::adr_0038_cache_lifetime::Cache::for_source(path);
+    let program = compiler::compile_saved(&source, trace, cache.as_ref())
+        .map_err(|e| e.render(&name, &source))?;
     match (cmd.to_str(), rest) {
         (Some("check"), _) if rest.is_empty() || trace => {}
         (Some("run"), _) => {

@@ -1,0 +1,119 @@
+//! Cache successful arithmetic proofs only. Never load executable code,
+//! program graphs, declarations or diagnostic locations from disk.
+use crate::data::Body;
+use std::{
+    fs,
+    hash::{Hash, Hasher},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+pub struct Cache(PathBuf);
+
+impl Cache {
+    pub fn for_source(path: &Path) -> Option<Self> {
+        let home = std::env::home_dir().filter(|p| p.is_absolute())?;
+        let source = fs::canonicalize(path).ok()?;
+        let id = blake3::hash(source.as_os_str().as_encoded_bytes());
+        let root = if cfg!(target_os = "macos") {
+            "Library/Caches"
+        } else {
+            ".cache"
+        };
+        Some(Self(
+            home.join(root)
+                .join("alunan/proofs-v1")
+                .join(id.to_hex().as_str()),
+        ))
+    }
+
+    pub fn proof(&self, body: &Body, budget: Duration) -> Proof {
+        let key = arithmetic_key(body, budget, env!("ALUNAN_CHECKER"));
+        Proof {
+            path: self.0.join(key.to_hex().as_str()),
+            receipt: blake3::derive_key("alunan arithmetic proof success v1", key.as_bytes()),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Digest(blake3::Hasher);
+impl Hasher for Digest {
+    fn write(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+    fn finish(&self) -> u64 {
+        u64::from_le_bytes(self.0.finalize().as_bytes()[..8].try_into().unwrap())
+    }
+}
+
+// Hash precisely the graph that reaches the solver, before proof operations
+// are erased. Calls are unknown integers with an optional read bound in
+// Op::Call. No declaration index is used to retrieve a saved definition.
+// If a proof starts inspecting a callee, include that dependency here.
+fn arithmetic_key(body: &Body, budget: Duration, checker: &str) -> blake3::Hash {
+    let mut hash = Digest::default();
+    (
+        checker,
+        usize::BITS,
+        budget,
+        body.locals.len(),
+        body.entry,
+        body.blocks.len(),
+    )
+        .hash(&mut hash);
+    for (_, block) in body.blocks.iter() {
+        block.instructions.len().hash(&mut hash);
+        for inst in &block.instructions {
+            (inst.dest, &inst.op).hash(&mut hash);
+        }
+        block.exit.hash(&mut hash);
+    }
+    hash.0.finalize()
+}
+
+pub struct Proof {
+    path: PathBuf,
+    receipt: [u8; 32],
+}
+
+impl Proof {
+    pub fn valid(&self) -> bool {
+        let Ok(info) = self.path.symlink_metadata() else {
+            return false;
+        };
+        if !info.is_file() || info.len() != self.receipt.len() as u64 {
+            return false;
+        }
+        let Ok(file) = fs::File::open(&self.path) else {
+            return false;
+        };
+        let mut limited = file.take(33);
+        let mut data = Vec::new();
+        limited.read_to_end(&mut data).is_ok() && data == self.receipt
+    }
+
+    pub fn publish(&self) -> io::Result<()> {
+        let dir = self.path.parent().unwrap();
+        fs::create_dir_all(dir)?;
+        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+        temp.write_all(&self.receipt)?;
+        temp.persist(&self.path)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disk_cache_separates_checker_versions_and_limits() {
+        let p = crate::compiler::compile("fn sum() -> usize { 1 + 1 }").unwrap();
+        let body = &p.bodies[0];
+        let key = |seconds, version| arithmetic_key(body, Duration::from_secs(seconds), version);
+        assert_ne!(key(5, "old"), key(5, "new"));
+        assert_ne!(key(5, "old"), key(1, "old"));
+    }
+}

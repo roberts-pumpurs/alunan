@@ -6,7 +6,7 @@ use crate::{
     syntax::{Arm, Pattern},
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Case {
     Ok(Option<bool>),
     Err(Errors),

@@ -77,7 +77,7 @@ pub struct Signature {
     pub needs: Vec<Effect>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Binary {
     Add,
     Sub,
@@ -93,6 +93,7 @@ pub type LocalId = Idx<Local>;
 pub struct Local(pub Ty);
 pub type BlockId = Idx<Block>;
 
+#[derive(Hash)]
 pub enum Target {
     Function(Call),
     Operation {
@@ -102,6 +103,7 @@ pub enum Target {
     },
 }
 
+#[derive(Hash)]
 pub enum Op {
     Constant(usize),
     Bytes(Vec<u8>),
@@ -145,6 +147,7 @@ pub struct Instruction {
     pub span: Span,
 }
 
+#[derive(Hash)]
 pub enum Exit {
     Return(Option<LocalId>),
     Jump(BlockId),

@@ -1,0 +1,192 @@
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+
+const PILOT: &str = include_str!("../examples/grep.alu");
+
+fn invoke(home: &Path, file: &Path, cmd: &str, args: &[&str]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_alunan"))
+        .env("HOME", home)
+        .arg(cmd)
+        .arg(file)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    if cmd == "run" {
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"bark\nark\n")
+            .unwrap();
+    }
+    child.wait_with_output().unwrap()
+}
+
+fn trace(home: &Path, file: &Path) -> String {
+    let out = invoke(home, file, "check", &["--trace"]);
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "{text}");
+    text
+}
+
+#[test]
+fn incremental_edits_recheck_the_changed_matcher_and_execute_the_new_body() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    fs::write(&file, PILOT).unwrap();
+    assert_eq!(trace(home, &file).matches("rerun arithmetic").count(), 3);
+    fs::write(&file, format!("// shifted\n{PILOT}")).unwrap();
+    assert_eq!(trace(home, &file).matches("reuse arithmetic").count(), 3);
+    let prefix = PILOT.replace("start <=", "start == 0 && start <=");
+    fs::write(&file, &prefix).unwrap();
+    let edited = trace(home, &file);
+    assert!(edited.contains("reuse arithmetic(search)"), "{edited}");
+    assert!(edited.contains("rerun arithmetic(matches)"), "{edited}");
+    let run = |root: &Path| invoke(root, &file, "run", &["ark"]);
+    let cached = run(home);
+    assert_eq!(cached, run(&home.join("clean")));
+    assert_eq!(cached.stdout, b"ark\n");
+    assert!(cached.status.success());
+    fs::write(&file, PILOT).unwrap();
+    assert_eq!(trace(home, &file).matches("reuse arithmetic").count(), 3);
+    assert_eq!(run(home).stdout, b"bark\nark\n");
+}
+
+#[test]
+fn incremental_edits_reject_unsafe_code_despite_unchanged_timestamps() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    fs::write(&file, PILOT).unwrap();
+    let modified = file.metadata().unwrap().modified().unwrap();
+    trace(home, &file);
+    for (bad, expected) in [
+        (
+            PILOT.replace("i < pattern.len()", "i <=pattern.len()"),
+            "cannot prove",
+        ),
+        (PILOT.replace("fn matches(", "fn changed("), "matches"),
+        (PILOT.replace("needs Output {", "             {"), "Output"),
+    ] {
+        assert_eq!(bad.len(), PILOT.len());
+        fs::write(&file, &bad).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        let check = |root: &Path| invoke(root, &file, "check", &[]);
+        let out = check(home);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert_eq!(out, check(&home.join("clean")));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(expected),
+            "{out:?}"
+        );
+        assert_eq!(out, invoke(home, &file, "run", &[]));
+        assert_eq!(out, invoke(home, &file, "build", &["-o", "unused"]));
+    }
+}
+
+#[test]
+fn disk_cache_ignores_corruption_and_unwritable_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("small.alu");
+    fs::write(&file, "fn small() -> usize { 1 + 2 }").unwrap();
+    let cache = home
+        .join(if cfg!(target_os = "macos") {
+            "Library/Caches"
+        } else {
+            ".cache"
+        })
+        .join("alunan/proofs-v1");
+    assert!(trace(home, &file).contains("rerun arithmetic"));
+    let first = |dir| fs::read_dir(dir).unwrap().next().unwrap().unwrap().path();
+    let entry = first(first(cache.clone()));
+    let receipt = fs::read(&entry).unwrap();
+    for invalid in [vec![], vec![0; 32], [receipt.as_slice(), b"!"].concat()] {
+        fs::write(&entry, invalid).unwrap();
+        assert!(trace(home, &file).contains("rerun arithmetic"));
+        assert_eq!(fs::read(&entry).unwrap(), receipt);
+    }
+    let saved = home.join("saved");
+    fs::rename(&entry, &saved).unwrap();
+    std::os::unix::fs::symlink(&saved, &entry).unwrap();
+    assert!(trace(home, &file).contains("rerun arithmetic"));
+    assert!(!entry.is_symlink());
+    assert_eq!(fs::read(saved).unwrap(), receipt);
+    fs::remove_dir_all(&cache).unwrap();
+    fs::write(cache, b"unwritable").unwrap();
+    assert!(trace(home, &file).contains("could not save arithmetic"));
+    assert!(invoke(home, &file, "check", &[]).stderr.is_empty());
+}
+
+#[test]
+fn disk_cache_isolates_checkouts_and_concurrent_writes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    for dir in ["one", "two"] {
+        fs::create_dir(home.join(dir)).unwrap();
+        let file = home.join(dir).join("test.alu");
+        fs::write(&file, "fn small() -> usize { 1 + 2 }").unwrap();
+        std::thread::scope(|s| {
+            let a = s.spawn(|| trace(home, &file));
+            let b = s.spawn(|| trace(home, &file));
+            assert!(
+                [a.join().unwrap(), b.join().unwrap()]
+                    .iter()
+                    .any(|t| t.contains("rerun arithmetic"))
+            );
+        });
+        assert!(trace(home, &file).contains("reuse arithmetic"));
+    }
+}
+
+#[test]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn incremental_edits_relink_the_current_native_implementation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("input.alu");
+    let exe = home.join("result");
+    fs::write(&file, PILOT).unwrap();
+    trace(home, &file);
+    fs::write(&file, PILOT.replace("start <=", "start == 0 && start <=")).unwrap();
+    let built = invoke(
+        home,
+        &file,
+        "build",
+        &["-o", exe.to_str().unwrap(), "--trace"],
+    );
+    let text = String::from_utf8(built.stderr).unwrap();
+    assert!(built.status.success(), "{text}");
+    assert!(text.contains("reuse arithmetic(search)"), "{text}");
+    assert!(text.contains("rerun arithmetic(matches)"), "{text}");
+    let mut child = Command::new(exe)
+        .arg("ark")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"bark\nark\n")
+        .unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(result.stdout, b"ark\n");
+    assert_eq!(result, invoke(&home.join("clean"), &file, "run", &["ark"]));
+}

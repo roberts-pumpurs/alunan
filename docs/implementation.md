@@ -133,7 +133,9 @@ done
 - [x] Measure [pilot build and runtime baselines](research/pilot-baseline.md).
 - [x] Share one proof budget across a function. Run
   `cargo test --locked exhausted_budget` and `alunan check examples/grep.alu --trace`.
-- [ ] Reuse successful arithmetic proofs across compiler invocations.
+- [x] Reuse successful arithmetic proofs across compiler invocations.
+  Run `cargo test --locked --test incremental`.
+- [ ] Track repeated Boolean choices in conditional borrows.
 
 ### Verification rules
 
@@ -177,7 +179,7 @@ nothing. Update the row when a test lands.
 | [0053](adr/0053-conditional-borrows.md) | Partial. Joined views work. Repeated guards remain open. | 0060 | `adr_0053_conditional_borrows` | Accept grep's joined view. Reject an early clear through a derived view. Distinguish the same immutable Boolean from another binding or iteration in both `if` and `match`. | Future `cargo test --locked adr_0053_conditional_borrows` |
 | [0000](adr/0000-first-compiler.md) | Partial. Both engines pass the pilot in a fresh clone. | 0020, 0025, 0034, 0053, 0064 | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Run unchanged grep from a clean checkout in both engines. Compare bytes, diagnostics, status and failure cleanup with docs/grep.md. | `cargo test --locked --test cli` and `cargo test --locked grep_pilot` |
 | [0039](adr/0039-native-backend.md) | Partial. C11 supports command entries, host services and borrowed handler state. Legacy entry protocols remain interpreted. | 0000, 0036 | [`adr_0039_native_backend`](../src/adr_0039_native_backend/mod.rs) | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | `cargo test --locked --test native_grep` |
-| [0058](adr/0058-tooling-defaults.md) | Partial. Check, run and build share the compiler. Cache checks remain open. | 0036, 0039 | [`adr_0058_tooling_defaults`](../src/adr_0058_tooling_defaults.rs) | Reject a hidden write before check, run or build can succeed. Compare diagnostics after cache deletion, optimization changes and a line shift. | `cargo test --locked --test cli` |
+| [0058](adr/0058-tooling-defaults.md) | Partial. Check, run and build share the compiler. Proof reuse works across commands. Optimization comparisons remain open. | 0036, 0039 | [`adr_0058_tooling_defaults`](../src/adr_0058_tooling_defaults.rs) | Reject a hidden write before check, run or build can succeed. Compare diagnostics after cache deletion, optimization changes and a line shift. | `cargo test --locked --test cli` |
 | [0040](adr/0040-compiler-distribution.md) | Partial. xcrun locates Clang and the SDK. Packaging remains open. | 0039 | [`adr_0040_compiler_distribution`](../src/adr_0040_compiler_distribution.rs) | Package compiler and library for arm64 macOS. Check and interpret without developer tools. Trace Clang and SDK versions via xcrun. Diagnose missing tools. Run the standalone executable on a clean Mac. | Future `cargo test --locked --test distribution` and clean Mac run |
 
 ### Remaining accepted contracts
@@ -192,7 +194,7 @@ nothing. Update the row when a test lands.
 | [0018](adr/0018-finish.md) | Planned. No generic finish function. | 0014, 0020 | `adr_0018_finish` | Test all four work and cleanup outcomes. Keep same-type errors ordered and preserve the owner after successful work and failed cleanup. | Future `cargo test --locked finish_outcomes` |
 | [0021](adr/0021-typed-remainders.md) | Planned. No derived field sets. | 0014, 0020 | `adr_0021_typed_remainders` | Split a struct twice. Reject unknown or removed fields, partial moves and implicit projection. Keep new owners in the remainder. | Future `cargo test --locked typed_remainders` |
 | [0026](adr/0026-owned-strings.md) | Planned. No owned string. | 0014, 0025, 0027, 0028 | `adr_0026_owned_strings` | Concatenate "grep: café" in one 11-byte request. Preserve text on full capacity and failed growth. Reject edits with a live view. Release once on write failure. | Future `cargo test --locked owned_strings` |
-| [0037](adr/0037-incremental-compilation.md) | Planned. Salsa runs only in the research model. | 0036, 0059 | `adr_0037_incremental_compilation` | Trace per-function reuse. Match fresh checks, spans and execution after body, contract, name, predicate and budget edits. Reused callers must execute the new implementation. | Future `cargo test --locked incremental_edits` |
+| [0037](adr/0037-incremental-compilation.md) | Partial. Arithmetic traces show per-function reuse. Salsa runs only in the research model. | 0036, 0059 | `adr_0037_incremental_compilation` | Trace per-function reuse. Match fresh checks, spans and execution after body, contract, name, predicate and budget edits. Reused callers must execute the new implementation. | `cargo test --locked incremental_edits` |
 | [0042](adr/0042-reusable-indices.md) | Planned. No reusable refined index result. | 0034, 0041 | `adr_0042_reusable_indices` | Check the requested index once across ordered lengths. Reject substituted zero, unrelated lengths and reuse after a shorter refill. Emit a single integer. | Future `cargo test --locked reusable_indices` |
 | [0043](adr/0043-refinement-aliases.md) | Partial. Aliases accept types. Value parameters remain open. | 0034, 0041 | [`adr_0043_refinement_aliases`](../src/adr_0043_refinement_aliases.rs) | Resolve binders before substitution. Distinguish an 8192-byte count from index 8191. Preserve old limits across assignment. Compare inline and alias C and invalidate edited contracts. | Future `cargo test --locked refinement_aliases` |
 | [0046](adr/0046-never.md) | Planned. The resolver rejects `Never`. | 0045 | `adr_0046_never` | Accept a nonreturning event loop. Reject fallthrough, reachable returns and a stalled inner scan. Require `Stall` on a wrapper that can also return. | Future `cargo test --locked adr_0046_never` |
@@ -201,7 +203,7 @@ nothing. Update the row when a test lands.
 | [0019](adr/0019-cleanup-ownership.md) | Planned. No fallible consuming cleanup. | 0014, 0018 | `adr_0019_cleanup_ownership` | Simulate descriptor reuse after close fails. Never retry a consumed file. Allow only operations on the returned owner and reject dropping a pending close. | Future `cargo test --locked failed_close` |
 | [0022](adr/0022-receiver-fields.md) | Planned. No receiver field permissions. | 0012, 0021 | `adr_0022_receiver_fields` | Permit `hits` on a remainder with count. Reject missing fields, undeclared helper access and conflicts on the listed fields. | Future `cargo test --locked receiver_fields` |
 | [0035](adr/0035-library-policies.md) | Planned. No nominal policy types or library traits. | 0006, 0034 | `adr_0035_library_policies` | Accept aliases and reject lookalike structs and zero IDs. Define path and topic policies in libraries. Require a separate issuer capability and effect for each operation. | Future `cargo test --locked library_policies` |
-| [0038](adr/0038-cache-lifetime.md) | Planned. No persistent query results. | 0037 | `adr_0038_cache_lifetime` | Validate versioned entries per worktree. Compare clean results after branch switches, same-size edits, upgrades, concurrent or interrupted writes, deletion and read-only access. | Future `cargo test --locked disk_cache` |
+| [0038](adr/0038-cache-lifetime.md) | Partial. Versioned arithmetic proofs persist. Other checks rerun. | 0037 | [`adr_0038_cache_lifetime`](../src/adr_0038_cache_lifetime.rs) | Validate versioned entries per worktree. Compare clean results after branch switches, same-size edits, upgrades, concurrent or interrupted writes, deletion and read-only access. | `cargo test --locked disk_cache` |
 | [0044](adr/0044-pure-functions.md) | Planned. Numeric calls in types are missing. | 0043, 0045 | `adr_0044_pure_functions` | Verify both guards for a copy bounded by min. Weaken its contract and reject the indirect proof. Reject effectful, partial or cyclic helpers. Emit no type-only call. | Future `cargo test --locked pure_bounds` |
 | [0047](adr/0047-abort.md) | Planned. The graph lacks a process exit. | 0007, 0046 | `adr_0047_abort` | Reject hidden or handled `Abort`. End only the guest in the interpreter. Verify zero releases on abort in a native child and one on read failure. | Future `cargo test --locked adr_0047_abort` |
 | [0048](adr/0048-panic-recovery.md) | Planned. Handlers cannot change the result type. | 0001, 0014, 0046 | `adr_0048_panic_recovery` | Catch a read-only validator panic once, preserve nested results and reject a lost owner or partial mutation. Compare native branches and size with explicit errors. | Future `cargo test --locked adr_0048_panic_recovery` |
@@ -229,8 +231,8 @@ nothing. Update the row when a test lands.
 
 [The first pilot measurements](research/pilot-baseline.md) cover build
 and execution time, peak runtime memory, artifact sizes and allocation
-counts. Repeat builds with the proof cache once it lands. Measure
-agent edits and peak compiler memory separately.
+counts. Separate runs measure proof reuse and peak checker memory.
+Agent editing accuracy remains open.
 
 For each baseline record the commit, machine, tool versions, flags,
 input bytes and repetition count. Use the same literal search and byte

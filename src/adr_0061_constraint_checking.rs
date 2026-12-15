@@ -83,11 +83,11 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
 
 pub const BUDGET: Duration = Duration::from_secs(5);
 
-pub fn check(body: &Body, trace: Option<&str>) -> Result<()> {
-    check_with_budget(body, trace, BUDGET)
-}
-
-fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Result<()> {
+pub fn check(
+    body: &Body,
+    trace: Option<&str>,
+    cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
+) -> Result<()> {
     if !body
         .blocks
         .values()
@@ -95,6 +95,27 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
     {
         return Ok(());
     }
+    let proof = cache.map(|c| c.proof(body, BUDGET));
+    if proof.as_ref().is_some_and(|p| p.valid()) {
+        if let Some(name) = trace {
+            eprintln!("reuse arithmetic({name}) graph and proof settings unchanged");
+        }
+        return Ok(());
+    }
+    if let Some(name) = trace {
+        eprintln!("rerun arithmetic({name}) no matching proof");
+    }
+    check_with_budget(body, trace, BUDGET)?;
+    if let Some(proof) = proof
+        && let Err(error) = proof.publish()
+        && let Some(name) = trace
+    {
+        eprintln!("could not save arithmetic({name}): {error}");
+    }
+    Ok(())
+}
+
+fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Result<()> {
     let started = Instant::now();
     let fp = Fixedpoint::new();
     let mut params = Params::new();
