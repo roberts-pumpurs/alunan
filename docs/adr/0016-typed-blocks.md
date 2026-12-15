@@ -22,8 +22,11 @@ a local destination. Both the keyword and the result type are required.
 Write `Ok(value)` to produce a success. The compiler never wraps a bare
 value in `Ok` automatically.
 
-On failure, `?` exits the nearest enclosing `attempt` in the current
-function. Without one, it returns the error from the function.
+On a returned `Err`, `?` exits the nearest enclosing `attempt` in the
+current function. Without one, it returns the error from the function.
+A [forwarded raise or panic](0050-explicit-propagation.md) crosses
+`attempt` on its way to the matching handler. Run [`errdefer`](0051-error-cleanup.md)
+releases for each body that exits in failure.
 
 ```text
 fn hasMatches<A>(mut buf: Buffer<A>, alloc: &mut Allocator<A>)
@@ -43,7 +46,7 @@ block to its closing brace. If the scan returns `Err(e)`, the block skips
 the comparison and gives `found` the value `Err(e)`. Both paths reach the
 same explicit release. The block introduces no cleanup of its own.
 
-Only `?` gets a new destination. An explicit `return` still exits the
+Only `?` on a `Result` gets a new destination. An explicit `return` still exits the
 function. In this example the compiler would reject a `return` inside the
 block that bypasses `Buffer.free`.
 

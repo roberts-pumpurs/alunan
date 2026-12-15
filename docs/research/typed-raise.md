@@ -40,11 +40,11 @@ SDKROOT=$(xcrun --show-sdk-path) uvx --from ziglang==0.15.2 python-zig test \
   -target aarch64-macos.14.0 -lc docs/research/errdefer.zig
 ```
 
-### What this would mean in Alunan
+### What this means in Alunan
 
 In [`build`](../adr/0049-typed-raise.md#who-owns-the-buffer), a catch
-turns the raised error into a `Result`. If Alunan had an error-only
-release, the body could look like this. The second line is hypothetical.
+turns the raised error into a `Result`. Alunan's
+[`errdefer`](../adr/0051-error-cleanup.md) shortens the body.
 
 ```text
 let buffer = makeBuffer(alloc)?
@@ -53,20 +53,18 @@ errdefer Buffer.free(move buffer, alloc)
 Ok(move buffer)
 ```
 
-The move in the release would have to occur on the error path. Moving
+The move in the release occurs on the error path. Moving
 at the declaration would invalidate the borrow and the successful
-return. The ownership checker would need to reject a path that transfers
+return. The ownership checker must reject a path that transfers
 the buffer elsewhere and then returns an error through the release.
 
 Zig's example covers an error return. Alunan also has a local
 [`attempt`](../adr/0016-typed-blocks.md), an escaping raise and a
 [process abort](../adr/0047-abort.md). A local `?` can exit an
 `attempt` while the function keeps using the buffer. A raise can
-bypass the function's return altogether. An abort runs no cleanup.
-Adopting the spelling would still leave the first two rules to define.
-A [failed close](../adr/0018-finish.md) also needs a place to report
-its error. [ADR 0051](../adr/0051-error-cleanup.md) compares the
-two approaches against the explicit match.
+bypass the function's return altogether. Run the release when the
+error leaves the body that declared it. An abort runs no cleanup.
+A [failed close](../adr/0018-finish.md) still needs explicit handling.
 
 ## Returning a tag through three calls
 
@@ -80,9 +78,10 @@ Compare these two source designs for the same three helpers.
 | `checkPattern` | `Result<Unit, PatternError>` | `Unit needs Raise<PatternError>` |
 | `classify` | `Result<Bool, PatternError> needs Panic` | `Bool needs Raise<PatternError>, Panic` |
 
-With ordinary results the two callers propagate with `?`. With raises
-they declare the effect and the outer caller installs `Catch<PatternError>`
-around `classify`. Both versions have an outer `CatchPanic`. The final
+Both designs mark the two propagation sites with [`?`](../adr/0050-explicit-propagation.md).
+With raises the helpers also declare the effect and the outer caller
+installs `Catch<PatternError>` around `classify`. Both versions have
+an outer `CatchPanic`. The final
 type is `Result<Result<Bool, PatternError>, PanicInfo>`.
 
 The model uses one possible translation for both spellings. A tag

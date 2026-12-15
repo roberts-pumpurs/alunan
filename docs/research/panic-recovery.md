@@ -37,6 +37,21 @@ and treats only `validateChunk` as capable of panic. It does not check
 types, derive effects across calls or execute Alunan. The inputs above
 illustrate one path. The model does not inspect actual bytes.
 
+## Where a scheduled release runs
+
+The same script checks four variants of a builder that schedules
+[`errdefer Buffer.free(move pending, alloc)`](../adr/0051-error-cleanup.md)
+and returns the buffer on success. A forwarded panic and a caught
+panic propagated as an error each run the release once. Handling the
+error inside a nested `attempt` lets the function transfer the buffer
+without freeing it. Deliberately adding a premature free produces
+two releases on the panic path. The ownership checker must reject
+that program.
+
+The model starts after acquisition and counts releases. It cannot
+prove that a move is valid, inspect an explicit return value for
+`Err` or determine whether the allocator is still available.
+
 ## What research languages check
 
 ### Links checks how often a handler can continue

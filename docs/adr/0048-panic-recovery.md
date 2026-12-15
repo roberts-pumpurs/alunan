@@ -88,8 +88,8 @@ the caller as `FinishError.Both`.
 
 1. Give each call that can panic an extra path to its nearest catch
    or out of the function. An [`attempt`](0016-typed-blocks.md) alone
-   intercepts only `?`. Require `Panic` on each function where a panic
-   can escape. A function without [`Stall`](0045-termination.md)
+   intercepts only propagated `Result` errors. Require `Panic` on each
+   function where a panic can escape. A function without [`Stall`](0045-termination.md)
    can still exit through a declared panic. Reject escaping panics
    in [functions used in types](0044-pure-functions.md).
 2. Check [ownership](0014-explicit-cleanup.md) on that path. Reject
@@ -117,13 +117,13 @@ calling convention. Measure these costs against an explicit `Result`.
 If we own the validator, `fn validateChunk(bytes: Bytes) -> Result<Unit, PanicInfo>`
 gives the same local recovery with less machinery. A catch earns its
 place if several layers of calls can pass a panic to one handler safely.
-The cost for readers is that intervening calls have no `?` to mark the
-exit. Follow their `needs Panic` declarations and any generic effect
-arguments.
+A [required `?`](0050-explicit-propagation.md) marks a call that
+forwards a panic. Follow the `needs Panic` declaration to distinguish
+it from a returned error. A direct catch already shows the destination.
 
-[Zig's error cleanup](../research/typed-raise.md#what-zig-cleans-up)
-illustrates how to shorten the failure arm in `build`. The explicit
-match remains the baseline for Alunan.
+[`errdefer`](0051-error-cleanup.md) lets `build` schedule the release
+beside the allocation. If the validator panics past that declaration,
+the release runs before the outer catch receives the panic.
 
 ## Checks for the prototype
 

@@ -1,24 +1,23 @@
 # 0050. Mark calls that forward a typed raise with `?`
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
 Can the call to `checkLength` skip the newline check? Where does
-control go? Compare the [original validator](0049-typed-raise.md) with
-the one below.
+control go? Search the [validator](0049-typed-raise.md) and its calls.
 
 ```sh
 rg -n 'checkLength|checkPattern|\?|Raise<|Catch<|attempt' docs/adr/00{49,50}-*.md
 ```
 
-A search for `?` misses the exit in the original. The proposed marker
-locates the call. To find the destination, read the callee's return
-type and effects, then follow the enclosing block or handler.
+A search for `?` finds the forwarding call. To find the destination,
+read the callee's return type and effects, then follow the enclosing
+block or handler. Search for direct `Raise.raise` and `panic` calls too.
 
-## Proposal
+## Decision
 
-Use `?` to mark a call that can pass a [typed raise](0049-typed-raise.md)
+Require `?` to mark a call that can pass a [typed raise](0049-typed-raise.md)
 to its caller. The marker leaves the effect in the function signature.
 A function that handles the call directly already names the catch.
 
@@ -55,9 +54,9 @@ nor a catch changes [`Abort`](0047-abort.md).
 fn mixed() -> Result<Bytes, ReadError> needs Raise<PatternError>
 ```
 
-**Prefer an explicit catch.** Reject `mixed()?` because a reader
-cannot tell which failure it propagates. Preserve the two outcomes
-until the caller decides how to handle each one.
+Require an explicit catch when a call can both return a `Result`
+and raise or panic. Reject `mixed()?` and `mixed()??`. Catch the
+escaping effects first, then handle each result separately.
 
 ```text
 let nested = handle mixed() with Catch<PatternError>
@@ -82,8 +81,10 @@ This rule protects existing callers. If a library adds a raise to
 forwarding the raise unchanged through a mixed call now takes a catch
 and an explicit re-raise.
 
-**Alternative.** Always forward raises first. With this rule
-`let readResult = mixed()?` forwards `PatternError` and keeps
+### Rejected alternative
+
+If `?` always forwarded raises first,
+`let readResult = mixed()?` would forward `PatternError` and keep
 `Result<Bytes, ReadError>`. A second `?` unwraps the result.
 `mixed()??` can therefore exit to two different destinations.
 Adding a raise to an existing call changes the meaning of its first
@@ -109,8 +110,8 @@ Without knowing which raises to catch, the generic body cannot use a
 bare `?`. It could require the supplied callback to handle its raises
 before returning a result. How to express that restriction remains open.
 
-For `Unit needs Raise<PatternError>, Raise<ConfigError>`, one marker
-can flag both exits. Each error still goes to its own nearest matching
+For `Unit needs Raise<PatternError>, Raise<ConfigError>`, a single
+`?` marks both exits. Each error still goes to its own nearest matching
 handler. A reader must follow both types. The marker alone finds the
 call that can skip cleanup.
 
@@ -123,7 +124,7 @@ uv run --script docs/research/complexity/propagation.py
 ```
 
 The parser gives `mixed()?` one syntax tree. The model applies both
-policies to that tree. It checks 13 cases, including
+policies to that tree. It checks 14 cases, including
 a missing marker, a mismatched handler and equal error types. It uses
 four fixed signatures with at most one raised type per call. It does
 not implement generic callbacks or the [ownership checks for cleanup](0051-error-cleanup.md).

@@ -87,6 +87,7 @@ if __name__ == "__main__":
     probe("check()??", "nothing to propagate")
     probe("handle check() with Catch<ReadError>", "no matching raise")
     probe("mixed()?", "catch the raise first")
+    probe("mixed()??", "catch the raise first")
     probe(
         "mixed()?",
         Paths(calls["mixed"].value, forwarded="PatternError"),

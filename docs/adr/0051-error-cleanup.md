@@ -1,132 +1,103 @@
-# 0051. Return a checked buffer or release it on failure
+# 0051. Schedule infallible error cleanup with errdefer
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
-Who frees the buffer if the second check fails? Does a successful
-check transfer the buffer or release it? Compare both versions below
-with the [explicit match](0049-typed-raise.md#who-owns-the-buffer).
+If validation fails, where does the buffer get freed? If it succeeds,
+can the caller still use the buffer? Search the example below and
+compare it with the [explicit match](0049-typed-raise.md#who-owns-the-buffer).
 
 ```sh
-rg -n 'makeBuffer|Buffer.free|move buffer|keepIfValid|errdefer|checkPattern' docs/adr/0051-error-cleanup.md
+rg -n 'makeBuffer|errdefer|Buffer\.free|move buffer|checkPattern' docs/adr/0051-error-cleanup.md
 ```
 
-Both versions name the allocator and the release. Both return
-`Result<Buffer<A>, OutOfMemory | PatternError>` and require
-`Alloc<A>, Free<A>`. Both use the same read-only validator, which
-can raise `PatternError`.
+The release appears beside the acquisition. To find when it runs,
+follow each exit after the declaration and identify which function
+or `attempt` it leaves.
 
-## A. Name the release next to the acquisition
+## Decision
+
+Use Zig's `errdefer` spelling for an explicit release on failure.
+Agents familiar with Zig can recognize the pattern and find the
+release by searching for the same keyword. Alunan also checks
+ownership on paths that raise an error or panic.
 
 ```text
-let buffer = makeBuffer(alloc)?
-errdefer Buffer.free(move buffer, alloc)
-(handle checkPattern(buffer.bytes()) with Catch<PatternError>)?
-Ok(move buffer)
+type BuildError = OutOfMemory | PatternError
+
+fn build<A>(alloc: &mut Allocator<A>)
+    -> Result<Buffer<A>, BuildError> needs Alloc<A>, Free<A> {
+    let buffer = makeBuffer(alloc)?
+    errdefer Buffer.free(move buffer, alloc)
+
+    (handle checkPattern(buffer.bytes()) with Catch<PatternError>)?
+    Ok(move buffer)
+}
 ```
 
-The proposed `errdefer` schedules the move for an error exit. Moving
-at the declaration would make the borrow on the next line invalid.
-If allocation fails, execution never reaches the declaration. If
-validation succeeds, the caller gets the buffer. A failed check
-becomes an `Err` at the catch. The final `?` returns that error
-through the scheduled release.
+If allocation fails, execution never reaches `errdefer`. The declaration
+schedules the release. The move happens when the release runs, so
+validation can borrow the bytes. On failure, the catch produces
+`Err(error)` and the trailing `?` returns it through the release.
+Success transfers the buffer to the caller.
 
-For this experiment, attach the release to the enclosing function or
-typed `attempt` block in which it is declared. Start with declarations
-directly in those bodies. Follow the destination of each exit.
+### Which exits run the release?
 
-| Path after registration | Run the release? |
+Start with declarations directly inside a function or a typed
+[`attempt`](0016-typed-blocks.md). Each declaration belongs to its
+innermost such body. Only declarations already reached can run.
+
+| Path after the declaration | Run the release? |
 | --- | --- |
-| The protected function or block produces `Err`, including via `?` | Yes |
-| A nested `attempt` produces `Err` and the protected code continues | No |
-| A raise or panic escapes the protected body | Yes, before control reaches the outer handler |
+| The body exits with `Err`, including through `?` | Yes |
+| A nested `attempt` returns `Err` and the enclosing body continues | No |
+| A [raise](0049-typed-raise.md) or [panic](0048-panic-recovery.md) escapes the body | Yes, before the outer handler receives control |
 | A local catch recovers and the body returns `Ok(move buffer)` | No |
-| The process aborts | No |
+| The process [aborts](0047-abort.md) | No |
 
-A return that bypasses an inner block still needs an ownership check.
-Reject any path that abandons an owner or schedules a second use of
-a moved buffer. For example, transferring the buffer and then returning
-an unrelated error would make the scheduled free invalid. The checker
-must also verify the allocator is available when the release runs.
+An explicit `return Err(e)` from inside an `attempt` leaves both the
+block and the function. Run applicable releases from the inside out.
+A local `Err` that exits only the block runs only the block's releases.
+If the function later propagates that error, its own releases run then.
 
-A programmer could replace the catch with `checkPattern(buffer.bytes())?`
-and declare `Raise<PatternError>` on the function. Under the
-[marker proposal](0050-explicit-propagation.md), that raise bypasses
-`attempt`. Running the release on the way out requires the compiler
-to account for these exits too.
-
-## B. Give a library method the owner for the duration of a check
+A helper can also forward the raise directly. In this version the
+[marker](0050-explicit-propagation.md) on `checkPattern` forwards
+`PatternError` to a matching handler. The allocator failure still
+returns an ordinary `Err`.
 
 ```text
-let buffer = makeBuffer(alloc)?.keepIfValid(checkPattern, Buffer.free, alloc)?
-Ok(move buffer)
-```
-
-No closure is required. `makeBuffer(alloc)?` produces a fresh owner.
-The method borrows its bytes for the named validator, then either
-returns the owner or frees it. The outer `?` runs after that decision.
-Here is the method as a function with its receiver first.
-
-```text
-fn keepIfValid<A, E>(
-    buffer: Buffer<A>,
-    check: fn(Bytes) -> Unit needs Raise<E>,
-    release: fn(Buffer<A>, &mut Allocator<A>) -> Unit needs Free<A>,
-    alloc: &mut Allocator<A>
-) -> Result<Buffer<A>, E> needs Free<A> {
-    let checked = handle check(buffer.bytes()) with Catch<E>
-    match move checked {
-        Ok(()) => Ok(move buffer)
-        Err(error) => {
-            release(move buffer, alloc)
-            Err(move error)
-        }
-    }
+fn buildRaising<A>(alloc: &mut Allocator<A>)
+    -> Result<Buffer<A>, OutOfMemory> needs Alloc<A>, Free<A>, Raise<PatternError> {
+    let buffer = makeBuffer(alloc)?
+    errdefer Buffer.free(move buffer, alloc)
+    checkPattern(buffer.bytes())?
+    Ok(move buffer)
 }
 ```
 
-Search for `keepIfValid` to see the match. The method performs it
-once for every caller. It handles only the declared raise. A callback
-that can also panic would need to handle that panic before returning
-to this method. The method cannot free the buffer after control has
-already escaped it.
+A caller of `buildRaising` must catch the raise before applying `?`
+to the returned result. The first version of `build` keeps the
+caller's error handling simpler.
 
-[`using`](0015-chained-cleanup.md) always releases the owner after
-the callback. Here the owner survives success. Writing an ordinary
-`.onError(Buffer.free(move buffer, alloc))` instead would evaluate
-the free when passing the argument. Delaying that expression would
-need a closure or a new evaluation rule.
+### What the compiler checks
 
-## A second failure distinguishes the designs
+- Require an infallible release returning `Unit`. Reject a fallible
+  close or a release that can raise, panic or abort. Keep a fallible
+  close explicit and use [`finish`](0018-finish.md) to preserve both
+  failures.
+- Check every exit against [the ownership rules](0014-explicit-cleanup.md).
+  Reject a scheduled free after a prior move, a second free, a
+  conflicting borrow or an unavailable allocator. On success the
+  program must still release or transfer each owner.
+- Include the release's [`Free<A>`](0028-resource-effects.md) effect
+  in the function signature. Put the release on the applicable error
+  paths in the [checked control flow](0036-compiler-architecture.md).
+  No runtime cleanup registry is required.
 
-Add `checkEncoding` immediately before the final `Ok`. In A, the
-existing release covers its failure. In B, `keepIfValid` has already
-returned the buffer. An unprotected early return must fail the
-[ownership check](0014-explicit-cleanup.md).
+### Multiple owners
 
-If both checks borrow bytes and raise the same error type, pass one
-named function to the method.
-
-```text
-fn checkAll(bytes: Bytes) -> Unit needs Raise<PatternError> {
-    checkPattern(bytes)?
-    checkEncoding(bytes)?
-}
-
-let buffer = makeBuffer(alloc)?.keepIfValid(checkAll, Buffer.free, alloc)?
-Ok(move buffer)
-```
-
-This works well for a series of checks on the same bytes. It is
-less convenient for work that needs several owners or must interleave
-validation with I/O. A release that can itself fail still needs
-[`finish` or explicit handling](0018-finish.md) in both designs.
-
-## When two owners must survive together
-
-Suppose a loader validates a pair of buffers and returns both.
+Run releases in reverse declaration order.
 
 ```text
 let left = makeBuffer(alloc)?
@@ -137,24 +108,44 @@ errdefer Buffer.free(move right, alloc)
 Ok((move left, move right))
 ```
 
-Try running the most recently scheduled release first. If the second
-allocation fails, only `left` needs freeing. If the pair fails validation,
-release `right` and then `left`. A successful return transfers both.
-The reader has to follow both registrations in reverse order.
+If the second allocation fails, release only `left`. If validation
+fails, release `right` and then `left`. A successful return transfers
+both. The reader must trace the declarations backwards to find the
+release order.
 
-Two independent calls to `keepIfValid` cannot cover this case. The
-first call has already transferred `left` back before the second
-allocation can fail. The library version needs explicit handling of
-that failure and a separate match for the pair, or a helper that
-takes responsibility for both acquisitions.
+## When to use ordinary library code
 
-## Recommendation and evidence
+A library can still offer a method that checks one buffer and returns
+it on success.
 
-Try B first for the buffer API. It uses a named validator and the
-existing catch and move rules. Keep A open for code that has several
-unrelated failure sites after acquisition, such as the pair above.
+```text
+let buffer = makeBuffer(alloc)?.keepIfValid(checkPattern, Buffer.free, alloc)?
+Ok(move buffer)
+```
+
+The caller must inspect `keepIfValid` to see which failures it covers.
+After the method succeeds, an unrelated failure requires another
+cleanup decision. One `errdefer` covers both checks in the same body.
+It also covers the failure of the second allocation in the pair above.
+
+For [grep](../../examples/grep.alu), keep the explicit release after
+`attempt`. The search frees `pending` on success too. An `errdefer`
+alone would leak it on that path.
+
+## Checks for the prototype
 
 The [Zig experiment](../research/typed-raise.md#what-zig-cleans-up)
-compares both strategies on four paths. It tests error returns.
-The rules for escaping raises, panics and local `attempt` blocks
-above are Alunan proposals.
+checks both approaches on allocation failure, validation failure,
+success and failure at a later check. It covers ordinary error returns.
+The [one-buffer model](../research/panic-recovery.md#where-a-scheduled-release-runs)
+also counts releases across a catch, a forwarded panic and a nested
+`attempt`.
+
+- Check the release order for both buffers. Move `left` elsewhere
+  before the second allocation and reject the resulting error path.
+- Recover from an inner `attempt` error and keep using the outer
+  buffer. Then propagate the error instead and check one outer free.
+- Inject a raise and a panic separately. Verify that an outer handler
+  observes the release. A local recovery must preserve the owner.
+- Reject `errdefer File.close(move file)` when the close can fail.
+  Reject a success path that abandons the owner.

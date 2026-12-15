@@ -1,6 +1,7 @@
-"""Finite model of search's one buffer. Explore both outcomes of each branch.
+"""Finite model of one buffer. Explore both outcomes of each branch.
 An outcome is (control transfer, release count). Two means two or more.
-No values, alias tracking, cancellation or divergence checks.
+Only propagated errors and panics trigger errdefer in this model.
+No return value inspection, alias tracking, cancellation or divergence checks.
 """
 
 from lark import Tree
@@ -8,7 +9,21 @@ from lark import Tree
 
 def sequence(nodes, count):
     states = {("next", count)}
-    for node in nodes:
+    for i, node in enumerate(nodes):
+        if isinstance(node, Tree) and node.data == "errdefer":
+            # Only paths reaching this declaration acquire the release.
+            exits = set()
+            for kind, n in states:
+                if kind != "next":
+                    exits.add((kind, n))
+                    continue
+                for exit_kind, after in sequence(nodes[i + 1 :], n):
+                    if exit_kind in ("error", "panic"):
+                        [(result, after)] = step(node.children[0], after)
+                        if result != "next":
+                            raise ValueError("Expected an infallible buffer release")
+                    exits.add((exit_kind, after))
+            return exits
         states = {
             out
             for exit_kind, n in states

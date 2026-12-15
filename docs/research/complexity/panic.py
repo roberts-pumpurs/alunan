@@ -11,8 +11,10 @@ from cleanup import check
 parser = strict(
     GRAMMAR
     + """
-%extend atom: "validateChunk" "(" expr ")" -> may_panic
-            | "(" "handle" expr "with" "CatchPanic" ")" "?" -> catch_and_propagate
+%extend atom: validator "?" -> forward_panic
+            | "(" "handle" validator "with" "CatchPanic" ")" "?" -> catch_and_propagate
+validator: "validateChunk" "(" expr ")" -> may_panic
+%extend statement: "errdefer" expr -> errdefer
 """
 )
 
@@ -34,7 +36,7 @@ def probe(name, anchor, replacement, expected):
         raise AssertionError(f"{name}: expected {expected}")
 
 
-probe("outside search", read, f"{read}\n{validate}", ordinary | {("panic", 0)})
+probe("outside search", read, f"{read}\n{validate}?", ordinary | {("panic", 0)})
 probe("inside attempt", read, f"{read}\n{caught}", ordinary)
 probe(
     "after attempt",
@@ -45,6 +47,34 @@ probe(
 probe(
     "after release",
     release,
-    f"{release}\nvalidateChunk(&chunk)",
+    f"{release}\nvalidateChunk(&chunk)?",
     ordinary | {("panic", 1)},
 )
+
+
+def scheduled(name, body, expected):
+    source = f"""fn build<A>(alloc: &mut Allocator<A>)
+    -> Result<Buffer<A>, OutOfMemory | PanicInfo> needs Alloc<A>, Free<A>, Panic {{
+    let pending = makeBuffer(alloc)?
+    errdefer {release}
+    {body}
+    return Ok(move pending)
+}}
+"""
+    actual = check(functions(parser.parse(source))["build"])
+    print(name, sorted(actual))
+    if actual != expected:
+        raise AssertionError(f"{name}: expected {expected}")
+
+
+transfer = {("return", 0)}
+validate = "validateChunk(pending.bytes())"
+caught = f"(handle {validate} with CatchPanic)?"
+scheduled("caught, propagated", caught, transfer | {("error", 1)})
+scheduled("forwarded panic", f"{validate}?", transfer | {("panic", 1)})
+scheduled(
+    "local error",
+    f"discard attempt -> Result<Bool, PanicInfo> {{\n{caught}\nOk(true)\n}}",
+    transfer,
+)
+scheduled("double free", f"{release}\n{validate}?", {("return", 1), ("panic", 2)})

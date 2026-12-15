@@ -14,7 +14,8 @@ rg -n 'Raise<|Raise\.raise|Catch<|Panic|checkPattern|Buffer.free' docs/adr/0049-
 
 Follow each call to its `needs` clause. Follow any effect parameter
 to the callback or installed handler. Then find the nearest handler
-for that error type. A search for `?` alone misses these exits.
+for that error type. Search for `?` to find forwarding calls and
+`Raise.raise` to find the original exit.
 
 ## Decision
 
@@ -46,7 +47,7 @@ fn checkLength(n: usize) -> Unit needs Raise<PatternError> {
 }
 
 fn checkPattern(bytes: Bytes) -> Unit needs Raise<PatternError> {
-    checkLength(bytes.len())
+    checkLength(bytes.len())?
     if matches(bytes, b"\n") {
         Raise.raise(PatternError.Newline)
     }
@@ -117,12 +118,12 @@ A caught raise neither undoes a move nor rolls back a write.
 
 ### Reading an exit
 
-With `Result`, `checkLength(bytes.len())?` marks the exit at the call.
-With `Raise`, the plain call above can skip the next line. In return,
-several helpers can share one catch without each constructing a
-`Result`. [ADR 0050](0050-explicit-propagation.md) compares this
-spelling with an explicit call-site marker. [ADR 0051](0051-error-cleanup.md)
-compares two ways to shorten the cleanup in `build`.
+The [required `?`](0050-explicit-propagation.md) on `checkLength`
+marks the call that can skip the next line. Follow `Raise<PatternError>`
+to find its catch. Several helpers can share one catch without each
+constructing a `Result`. [`errdefer`](0051-error-cleanup.md) lets
+`build` name the release beside the allocation instead of matching
+the result solely to free the buffer.
 
 An [`attempt`](0016-typed-blocks.md) alone cannot catch a raise. In
 `(handle checkPattern(bytes) with Catch<PatternError>)?`, the catch

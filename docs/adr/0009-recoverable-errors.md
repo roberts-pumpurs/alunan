@@ -74,10 +74,12 @@ which lines a failure skips. A `fails` clause alone leaves that rule open.
 for several nested calls. Keep the two paths separate. A returned
 `Err` remains a value until the caller acts on it. A raise goes to
 its matching handler. A local `attempt` alone cannot intercept it.
+[ADR 0050](0050-explicit-propagation.md) requires a catch before
+applying `?` when a call can both return a result and raise or panic.
 
 ## Converting errors explicitly
 
-At `?`, the receiving block or function must accept the same error type
+For `?` on a `Result`, the receiving block or function must accept the same error type
 or a [union that includes every possible source error](0017-union-types.md).
 The compiler never calls a conversion function for `?`.
 
