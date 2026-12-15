@@ -1,0 +1,12 @@
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let mut header = [b'a'; 65536];
+    header[65535] = b'b';
+    let mut saved = copy header;
+    let snapshot = copy saved;
+    header[65535] = b'c';
+    saved[65534] = b'd';
+    discard Stdout.line(&header[65534..65536]);
+    discard Stdout.line(&saved[65534..65536]);
+    discard Stdout.line(&snapshot[65534..65536]);
+    0
+}

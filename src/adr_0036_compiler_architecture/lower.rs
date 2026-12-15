@@ -293,6 +293,11 @@ impl Builder<'_> {
                             }
                             id
                         }
+                        Initializer::Copy(name) => {
+                            let (source, _) = self.lookup(name, &s.span)?;
+                            let op = crate::moves::copy_array(&self.body, source, &s.span)?;
+                            self.emit(Ty::ByteArray, op, &s.span)
+                        }
                         Initializer::Array(byte, size) => {
                             if *size > 1024 * 1024 {
                                 return Err(Error::new(
@@ -300,7 +305,11 @@ impl Builder<'_> {
                                     "interpreter supports local arrays up to 1 MiB",
                                 ));
                             }
-                            self.emit(Ty::ByteArray, Op::Array(*byte, *size), &s.span)
+                            self.emit(
+                                Ty::ByteArray,
+                                Op::Array(crate::moves::ArrayInit::Fill(*byte), *size),
+                                &s.span,
+                            )
                         }
                     };
                     self.names.insert(name.clone(), (dest, *mutable));

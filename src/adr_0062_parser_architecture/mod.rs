@@ -125,6 +125,7 @@ pub struct Stmt {
 }
 
 pub enum Initializer {
+    Copy(String),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
     Value(Expr),
     Array(u8, usize),

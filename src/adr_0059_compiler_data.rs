@@ -118,7 +118,7 @@ pub enum Op {
     CheckedAdd(LocalId, LocalId),
     WrappingAdd(LocalId, LocalId),
     GetByte(LocalId, LocalId),
-    Array(u8, usize),
+    Array(crate::moves::ArrayInit, usize),
     EmptyBuffer,
     CheckLive(LocalId),
     CheckEscape(LocalId, LocalId),

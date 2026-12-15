@@ -1,0 +1,5 @@
+fn duplicate<A>(alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    let mut bytes: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move bytes, alloc);
+    let other = copy bytes;
+}

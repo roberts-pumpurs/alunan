@@ -392,7 +392,12 @@ impl Program {
                             _ => unreachable!("checked byte slice"),
                         }
                     }
-                    Op::Array(byte, size) => Value::Array(vec![*byte; *size].into_boxed_slice()),
+                    Op::Array(init, size) => Value::Array(match init {
+                        crate::moves::ArrayInit::Fill(byte) => {
+                            vec![*byte; *size].into_boxed_slice()
+                        }
+                        crate::moves::ArrayInit::Copy(src) => get(*src).bytes(stack).into(),
+                    }),
                     Op::Store(array, index, value) => {
                         let i = get(*index).scalar();
                         let byte = get(*value).scalar() as u8;

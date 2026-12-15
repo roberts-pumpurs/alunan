@@ -1,13 +1,35 @@
 use crate::{
-    data::{Span, Ty},
+    data::{Body, LocalId, Op, Span, Ty},
     diagnostic::{Error, Result},
     syntax::{Expr, Kind},
 };
 
+#[derive(Clone, Copy, Hash)]
+pub enum ArrayInit {
+    Fill(u8),
+    Copy(LocalId),
+}
+
+pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
+    for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+        if inst.dest == id
+            && let Op::Array(_, n) = inst.op
+        {
+            return Ok(Op::Array(ArrayInit::Copy(id), n));
+        }
+    }
+    let message = match body.locals[id].0 {
+        Ty::Buffer(_) | Ty::Allocator(_) => "cannot copy a buffer or allocator",
+        Ty::ByteArray => "cannot copy an exclusive reference to an array",
+        _ => "copy requires a fixed byte array in this subset",
+    };
+    Err(Error::new(span.clone(), message))
+}
+
 pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
     let message = match ty {
         Ty::Result(..) => "use move to transfer a Result",
-        Ty::ByteArray => "cannot copy a byte array, index it or borrow it as handler state",
+        Ty::ByteArray => "cannot copy a byte array implicitly, use `copy` for independent storage",
         Ty::Buffer(_) | Ty::Allocator(_) => "cannot copy a buffer or allocator",
         _ => return Ok(()),
     };
@@ -57,4 +79,41 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::compiler::compile;
+
+    #[test]
+    fn aggregate_moves_require_explicit_copies_of_fixed_storage() {
+        let src = include_str!("../tests/programs/copy-array.alu");
+        for s in [
+            src.to_owned(),
+            src.replace("65536", "4")
+                .replace("65535", "3")
+                .replace("65534", "2"),
+            "fn empty() -> usize { let a = [0u8; 0]; let b = copy a; b.len() }".to_owned(),
+        ] {
+            compile(&s).unwrap();
+        }
+        for (s, reason) in [
+            (src.replace("copy header", "header"), "cannot copy"),
+            (
+                src.replace("saved[65534] =", "saved[65536] ="),
+                "byte index",
+            ),
+            (
+                include_str!("../tests/programs/copy-owner.alu").to_owned(),
+                "cannot copy a buffer",
+            ),
+            (
+                "fn f(a: &mut [u8]) -> Unit { let b = copy a; }".to_owned(),
+                "exclusive reference",
+            ),
+        ] {
+            let e = compile(&s).err().unwrap();
+            assert!(e.message.contains(reason), "{e:?}");
+        }
+    }
 }

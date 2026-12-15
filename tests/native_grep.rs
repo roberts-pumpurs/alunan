@@ -208,6 +208,7 @@ fn native_local_handlers_forward_state_and_return_borrowed_bytes() {
         ("tests/programs/native-handler.alu", &b"abc\nabc\n"[..]),
         ("tests/programs/return-view.alu", b"aa\n"),
         ("tests/programs/aliases.alu", b""),
+        ("tests/programs/copy-array.alu", b"ac\ndb\nab\n"),
     ] {
         let run = Command::new(ALUNAN).args(["run", source]).output().unwrap();
         assert!(run.status.success(), "{run:?}");

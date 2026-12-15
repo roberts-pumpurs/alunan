@@ -38,7 +38,8 @@ fn flag(b: Bool) -> Int {
 
 fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> Int {
     match &inst.op {
-        Op::Array(..) => state[inst.dest].clone(),
+        Op::Array(crate::moves::ArrayInit::Copy(src), _) => state[*src].clone(),
+        Op::Array(crate::moves::ArrayInit::Fill(_), _) => state[inst.dest].clone(),
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
         Op::CheckEscape(..)
         | Op::CheckLive(_)

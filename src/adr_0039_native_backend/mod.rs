@@ -101,10 +101,16 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Store(x, i, b) => {
             return format!("{}.data[{}] = {};", local(*x), local(*i), local(*b));
         }
-        Op::Array(byte, n) => {
-            return format!(
-                "memset(storage_{dst}, {byte}, {n}); {dst} = (Array){{storage_{dst}, {n}}};"
-            );
+        Op::Array(init, n) => {
+            let populate = match init {
+                crate::moves::ArrayInit::Fill(byte) => {
+                    format!("memset(storage_{dst}, {byte}, {n})")
+                }
+                crate::moves::ArrayInit::Copy(src) => {
+                    format!("memcpy(storage_{dst}, {}.data, {n})", local(*src))
+                }
+            };
+            return format!("{populate}; {dst} = (Array){{storage_{dst}, {n}}};");
         }
         Op::Slice(x, start, end) => format!(
             "(Bytes){{{}.data + {}, {} - {}}}",

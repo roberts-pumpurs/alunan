@@ -69,6 +69,7 @@ Item: Option<Stmt> = {
     <issue:!> ";" => { issues.push(issue.error); None },
 };
 Initializer: Initializer = {
+    "copy" <Name> => Initializer::Copy(<>),
     "if" <Expr> <Block> "else" <Block> => Initializer::If(<>),
     <e:Expr> => Initializer::Value(e),
     "[" <byte:"byte"> ";" <size:"number"> "]" => Initializer::Array(byte, size),
@@ -163,6 +164,7 @@ extern {
         "&" => Token::Fixed("&"),
         "number" => Token::Number(<usize>),
         "move" => Token::Fixed("move"),
+        "copy" => Token::Fixed("copy"),
         "defer" => Token::Fixed("defer"),
         "type" => Token::Fixed("type"),
         "attempt" => Token::Fixed("attempt"),
