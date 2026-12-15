@@ -69,7 +69,7 @@ impl Builder<'_> {
                     "match arms must produce the same type",
                 ));
             }
-            self.assign(dest, Op::Copy(arm_value), &arm.value.span);
+            self.bind_result(dest, arm_value, &arm.value.span);
             self.exit(Exit::Jump(join), &arm.span);
             self.current = next;
         }

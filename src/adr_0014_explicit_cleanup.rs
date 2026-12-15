@@ -11,7 +11,7 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
         .blocks
         .values()
         .flat_map(|b| &b.instructions)
-        .filter(|inst| matches!(inst.op, Op::EmptyBuffer | Op::MoveBuffer(_)))
+        .filter(|inst| matches!(body.locals[inst.dest].0, Ty::Buffer(_)))
         .map(|inst| (inst.dest, inst.span.clone()))
         .collect();
     let mut parameters = HashSet::new();
@@ -57,6 +57,9 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                     for &arg in args {
                         check_use(arg)?;
                     }
+                    if matches!(body.locals[inst.dest].0, Ty::Buffer(_)) {
+                        live.insert(inst.dest);
+                    }
                     if let Target::Function(call) = target {
                         for i in signatures[call.function].owners.keys() {
                             if !live.remove(&args[*i]) {
@@ -92,6 +95,15 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 }
                 _ => {}
             }
+        }
+        if let Exit::Return(Some(value)) = block.exit
+            && matches!(body.locals[value].0, Ty::Buffer(_))
+            && !live.remove(&value)
+        {
+            return Err(Error::new(
+                block.span.clone(),
+                "return requires a live buffer owner",
+            ));
         }
         let mut edge = |next: BlockId| -> Result<()> {
             if let Some(old) = incoming.get(&next) {

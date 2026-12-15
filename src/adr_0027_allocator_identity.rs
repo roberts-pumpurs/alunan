@@ -32,7 +32,7 @@ pub fn instantiate(
     callee: &Signature,
     caller: &Signature,
     args: &[(Ty, &Span)],
-) -> Result<Vec<Effect>> {
+) -> Result<(Ty, Vec<Effect>)> {
     let mut bindings = vec![None; callee.brands.len()];
     for ((_, formal), &(actual, span)) in callee.captures.iter().chain(&callee.params).zip(args) {
         let Some(index) = parameter(*formal) else {
@@ -53,13 +53,78 @@ pub fn instantiate(
         }
         bindings[index] = Some((brand, span.clone()));
     }
-    Ok(callee
-        .needs
-        .iter()
-        .map(|&effect| match effect {
-            Effect::Alloc(Some(i)) => Effect::Alloc(Some(bindings[i].as_ref().unwrap().0)),
-            Effect::Free(Some(i)) => Effect::Free(Some(bindings[i].as_ref().unwrap().0)),
-            _ => effect,
-        })
-        .collect())
+    let result = match callee.result {
+        Ty::Buffer(i) => Ty::Buffer(bindings[i].as_ref().unwrap().0),
+        ty => ty,
+    };
+    Ok((
+        result,
+        callee
+            .needs
+            .iter()
+            .map(|&effect| match effect {
+                Effect::Alloc(Some(i)) => Effect::Alloc(Some(bindings[i].as_ref().unwrap().0)),
+                Effect::Free(Some(i)) => Effect::Free(Some(bindings[i].as_ref().unwrap().0)),
+                _ => effect,
+            })
+            .collect(),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::compiler::compile;
+
+    #[test]
+    fn returned_owners_substitute_the_callers_allocator_identity() {
+        let wrong = include_str!("../tests/programs/wrong-return-allocator.alu");
+        let err = compile(wrong).err().unwrap();
+        assert_eq!(&wrong[err.span], "x");
+        assert!(err.message.contains("expected Y, found X"));
+        compile(&wrong.replace("make(y)", "make(x)")).unwrap();
+        let correct = wrong
+            .replace("Free<X>", "Free<Y>")
+            .replace("move owner, x", "move owner, y");
+        compile(&correct).unwrap();
+    }
+
+    #[test]
+    fn returned_owners_reject_unreleased_discarded_and_reserved_values() {
+        let src = include_str!("../tests/programs/return-owner.alu");
+        for (s, reason) in [
+            (
+                src.replace("let first =", "let unused = make(alloc); let first ="),
+                "without Buffer.free",
+            ),
+            (
+                src.replace("let first =", "discard make(alloc); let first ="),
+                "cannot discard an owner",
+            ),
+            (src.replace("move incoming", "incoming"), "cannot copy"),
+            (
+                src.replace(
+                    "    move incoming",
+                    "    defer Buffer.free(move incoming, alloc); move incoming",
+                ),
+                "reserved by defer",
+            ),
+            (
+                src.replace(
+                    "    move incoming",
+                    "    Buffer.free(move incoming, alloc); move incoming",
+                ),
+                "released buffer",
+            ),
+            (
+                src.replace(
+                    "    send(move first, alloc);",
+                    "    send(move first, alloc); discard first.len();",
+                ),
+                "moved buffer",
+            ),
+        ] {
+            let err = compile(&s).err().unwrap();
+            assert!(err.message.contains(reason), "{err:?} expected {reason}");
+        }
+    }
 }

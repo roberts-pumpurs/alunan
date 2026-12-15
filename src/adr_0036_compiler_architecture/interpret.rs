@@ -493,6 +493,11 @@ impl Program {
             let get = |id: LocalId| &stack[scope.slot(id)];
             block = match code.exit {
                 Exit::Return(value) => {
+                    if let Some(id) = value
+                        && matches!(body.locals[id].0, Ty::Buffer(_))
+                    {
+                        break 'run Value::Buffer(std::mem::take(stack[scope.slot(id)].buffer()));
+                    }
                     break 'run value.map_or(Value::Scalar(0), |id| get(id).copy());
                 }
                 Exit::Jump(target) => target,

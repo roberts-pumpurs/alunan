@@ -422,3 +422,35 @@ fn consuming_calls_release_the_transferred_native_owner_once() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn returned_owners_do_not_point_to_the_callees_stack() {
+    let source = "tests/programs/return-owner.alu";
+    let exe = executable("returned");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let harness = format!(
+        "#define main run_program\n{}\n{}",
+        String::from_utf8(dump.stdout).unwrap(),
+        include_str!("native_host.c")
+    );
+    sanitize(harness.as_bytes(), &exe);
+    for (fail, expected) in [
+        ("0", &b"moved\nmoved\n"[..]),
+        ("1", b"\nmoved\n"),
+        ("2", b"moved\n\n"),
+    ] {
+        let native = Command::new(&exe)
+            .env("ASAN_OPTIONS", "detect_stack_use_after_return=1")
+            .args(["8", fail, "0", "0", "2", "2"])
+            .output()
+            .unwrap();
+        assert!(native.status.success(), "{native:?}");
+        assert_eq!(native.stdout, expected);
+        assert!(native.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
+}

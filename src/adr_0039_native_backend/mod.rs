@@ -187,12 +187,18 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             unreachable!("proof instructions erased")
         }
     };
+    if matches!(inst.op, Op::Call(..)) && matches!(body.locals[inst.dest].0, Ty::Buffer(_)) {
+        return format!("storage_{dst} = {expr}; {dst} = &storage_{dst};");
+    }
     format!("{dst} = {expr};")
 }
 
 fn exit(e: &Exit, result: Ty, captures: usize) -> String {
     let local = |id| binding(id, captures);
     match *e {
+        Exit::Return(Some(x)) if matches!(result, Ty::Buffer(_)) => {
+            format!("return *{};", local(x))
+        }
         Exit::Return(Some(x)) => format!("return {};", local(x)),
         Exit::Return(None) if result == Ty::Unit => "return 0;".into(),
         Exit::Return(None) => "abort();".into(),
@@ -243,7 +249,12 @@ fn prototype(sig: &Signature, i: usize, method: bool) -> String {
     if args.is_empty() {
         args.push("void".into());
     }
-    format!("static {} f{i}({})", ty(sig.result), args.join(", "))
+    let result = if matches!(sig.result, Ty::Buffer(_)) {
+        "Buffer"
+    } else {
+        ty(sig.result)
+    };
+    format!("static {result} f{i}({})", args.join(", "))
 }
 
 // Each operation receives its own typed environment. An installation
@@ -403,7 +414,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                     n.max(1)
                 )
                 .unwrap(),
-                Op::EmptyBuffer => writeln!(c, "    Buffer storage_{};", local(inst.dest)).unwrap(),
+                Op::EmptyBuffer | Op::Call(..)
+                    if matches!(body.locals[inst.dest].0, Ty::Buffer(_)) =>
+                {
+                    writeln!(c, "    Buffer storage_{};", local(inst.dest)).unwrap()
+                }
                 _ => {}
             }
         }

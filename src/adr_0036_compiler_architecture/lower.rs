@@ -122,6 +122,15 @@ impl Builder<'_> {
         block.exit = exit;
         block.span = span.clone();
     }
+    fn bind_result(&mut self, dest: LocalId, src: LocalId, span: &Span) {
+        let op = if matches!(self.ty(src), Ty::Buffer(_)) {
+            Op::MoveBuffer(src)
+        } else {
+            Op::Copy(src)
+        };
+        self.assign(dest, op, span);
+    }
+
     fn assign(&mut self, dest: LocalId, op: Op, span: &Span) {
         self.body.blocks[self.current]
             .instructions
@@ -216,7 +225,7 @@ impl Builder<'_> {
                     "if branches must produce the same type",
                 ));
             }
-            self.assign(result, Op::Copy(value), span);
+            self.bind_result(result, value, span);
             self.exit(Exit::Jump(join), span);
         }
         self.current = join;
@@ -287,27 +296,27 @@ impl Builder<'_> {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
                     let dest = match init {
-                        Initializer::Value(value)
-                            if let Kind::Move(source) = &value.kind
-                                && let (id, _) = self.lookup(source, &value.span)?
-                                && matches!(self.ty(id), Ty::Buffer(_)) =>
-                        {
-                            let owner = self.moving_buffer(value)?;
-                            self.emit(self.ty(owner), Op::MoveBuffer(owner), &value.span)
-                        }
                         Initializer::Value(value) => {
                             let src = self.expr(value)?;
-                            if *mutable && !matches!(self.ty(src), Ty::Usize | Ty::Bool) {
+                            if *mutable
+                                && !matches!(self.ty(src), Ty::Usize | Ty::Bool | Ty::Buffer(_))
+                            {
                                 return Err(Error::new(
                                     s.span.clone(),
                                     "only usize counters, Bool and byte arrays may be mutable",
                                 ));
                             }
-                            self.emit(self.ty(src), Op::Copy(src), &s.span)
+                            if matches!(self.ty(src), Ty::Buffer(_)) {
+                                src
+                            } else {
+                                self.emit(self.ty(src), Op::Copy(src), &s.span)
+                            }
                         }
                         Initializer::If(condition, yes, no) => {
                             let id = self.conditional(condition, yes, no, &s.span)?;
-                            if *mutable && !matches!(self.ty(id), Ty::Bool | Ty::Usize) {
+                            if *mutable
+                                && !matches!(self.ty(id), Ty::Bool | Ty::Usize | Ty::Buffer(_))
+                            {
                                 return Err(Error::new(
                                     s.span.clone(),
                                     "only counters and Bool can be reassigned",
@@ -580,6 +589,10 @@ impl Builder<'_> {
             Kind::Match(input, arms) => return self.match_expression(input, arms, expected, span),
             Kind::Move(name) => {
                 let (id, _) = self.lookup(name, span)?;
+                if matches!(self.ty(id), Ty::Buffer(_)) {
+                    let owner = self.moving_buffer(expr)?;
+                    return Ok(self.emit(self.ty(owner), Op::MoveBuffer(owner), span));
+                }
                 if !matches!(self.ty(id), Ty::Result(..)) {
                     return Err(Error::new(
                         span.clone(),
@@ -647,7 +660,8 @@ impl Builder<'_> {
                             .zip(args)
                             .map(|(&id, arg)| (self.ty(id), &arg.span))
                             .collect::<Vec<_>>();
-                        let effects = crate::identity::instantiate(method, self.function, &types)?;
+                        let (_, effects) =
+                            crate::identity::instantiate(method, self.function, &types)?;
                         let providers = self.require(&effects, site, &method.name)?;
                         Ok(Call {
                             function,
@@ -847,7 +861,15 @@ impl Builder<'_> {
         let mut values = Vec::new();
         for (index, (arg, (_, ty))) in args.iter().zip(&callee.params).enumerate() {
             if callee.owners.contains_key(&index) {
-                let owner = self.moving_buffer(arg)?;
+                let owner = if matches!(arg.kind, Kind::Move(_) | Kind::Name(_) | Kind::Borrow(_)) {
+                    self.moving_buffer(arg)?
+                } else {
+                    let value = self.expr(arg)?;
+                    if !matches!(self.ty(value), Ty::Buffer(_)) {
+                        return Err(Error::new(arg.span.clone(), "expected an owned Buffer"));
+                    }
+                    value
+                };
                 self.loans.push(Loan {
                     local: owner,
                     access: Access::Exclusive,
@@ -1048,20 +1070,20 @@ impl Builder<'_> {
             .find(|(_, s)| s.name == name)
             .ok_or_else(|| Error::new(span.clone(), format!("unknown function `{name}`")))?;
         let values = self.arguments(name, callee, args, span)?;
-        let providers = if callee.brands.is_empty() {
-            self.require(&callee.needs, span, name)?
+        let (result, providers) = if callee.brands.is_empty() {
+            (callee.result, self.require(&callee.needs, span, name)?)
         } else {
             let types = values
                 .iter()
                 .zip(args)
                 .map(|(&id, arg)| (self.ty(id), &arg.span))
                 .collect::<Vec<_>>();
-            let effects = crate::identity::instantiate(callee, self.function, &types)?;
-            self.require(&effects, span, name)?
+            let (result, effects) = crate::identity::instantiate(callee, self.function, &types)?;
+            (result, self.require(&effects, span, name)?)
         };
         let bound = callee.read_bound.map(|i| values[i]);
         Ok((
-            callee.result,
+            result,
             Op::Call(
                 Target::Function(Call {
                     function,

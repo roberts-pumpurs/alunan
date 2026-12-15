@@ -1,0 +1,9 @@
+fn make<A>(alloc: &mut Allocator<A>) -> Buffer<A> {
+    let b: Buffer<A> = Buffer.empty();
+    move b
+}
+
+fn bad<X, Y>(x: &mut Allocator<X>, y: &mut Allocator<Y>) -> Unit needs Free<X> {
+    let owner = make(y);
+    Buffer.free(move owner, x);
+}

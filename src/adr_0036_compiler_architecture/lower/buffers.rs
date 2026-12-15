@@ -47,28 +47,20 @@ impl Builder<'_> {
         init: &Expr,
         span: &Span,
     ) -> Result<LocalId> {
-        if let Kind::Move(_) = init.kind {
-            let id = self.moving_buffer(init)?;
-            let brand = identity::brand(ty, &self.function.brands)?;
-            if self.ty(id) != Ty::Buffer(brand) {
-                return Err(Error::new(
-                    init.span.clone(),
-                    "allocator identity mismatch on move",
-                ));
-            }
-            return Ok(self.emit(Ty::Buffer(brand), Op::MoveBuffer(id), &init.span));
-        }
-        if ty.name != "Buffer"
-            || !matches!(&init.kind, Kind::Method(receiver, member, args)
+        let brand = identity::brand(ty, &self.function.brands)?;
+        if matches!(&init.kind, Kind::Method(receiver, member, args)
             if matches!(&receiver.kind, Kind::Name(n) if n == "Buffer") && member == "empty" && args.is_empty())
         {
+            return Ok(self.emit(Ty::Buffer(brand), Op::EmptyBuffer, span));
+        }
+        let id = self.expr(init)?;
+        if self.ty(id) != Ty::Buffer(brand) {
             return Err(Error::new(
-                span.clone(),
-                "expected a Buffer<A> initialized with Buffer.empty()",
+                init.span.clone(),
+                "expected an owned buffer with the declared allocator identity",
             ));
         }
-        let brand = identity::brand(ty, &self.function.brands)?;
-        Ok(self.emit(Ty::Buffer(brand), Op::EmptyBuffer, span))
+        Ok(id)
     }
 
     pub(super) fn resource(&mut self, arg: &Expr, expected: Resource) -> Result<(LocalId, usize)> {

@@ -482,3 +482,33 @@ fn consuming_calls_release_once_on_success_or_write_failure() {
         assert_eq!(out, if status == 0 { &b"sent\n"[..] } else { b"" });
     }
 }
+
+#[test]
+fn returned_owners_move_the_block_without_allocating_again() {
+    let source = include_str!("../../tests/programs/return-owner.alu");
+    let program = compile(source).unwrap();
+    for (fail_at, expected) in [
+        (None, &b"moved\nmoved\n"[..]),
+        (Some(1), b"\nmoved\n"),
+        (Some(2), b"moved\n\n"),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            program.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(0)
+        );
+        assert_eq!(alloc.requests, [5, 5]);
+        assert_eq!(alloc.released.len(), 2 - usize::from(fail_at.is_some()));
+        assert_eq!(out, expected);
+    }
+}

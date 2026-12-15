@@ -4,6 +4,12 @@ use crate::{
 };
 
 pub fn check_statement(ty: Ty, discarded: bool, span: Span) -> Result<()> {
+    if matches!(ty, Ty::Buffer(_)) {
+        return Err(Error::new(
+            span,
+            "cannot discard an owner, release or transfer the buffer",
+        ));
+    }
     if !discarded && ty != Ty::Unit {
         return Err(Error::new(
             span,

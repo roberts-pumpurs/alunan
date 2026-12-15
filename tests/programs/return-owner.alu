@@ -1,0 +1,22 @@
+fn prepare<A>(mut incoming: Buffer<A>, alloc: &mut Allocator<A>) -> Buffer<A>
+    needs Alloc<A>, Free<A> {
+    discard appendGrowing(&mut incoming, b"moved", alloc);
+    move incoming
+}
+
+fn make<A>(alloc: &mut Allocator<A>) -> Buffer<A> needs Alloc<A>, Free<A> {
+    let source: Buffer<A> = Buffer.empty();
+    prepare(move source, alloc)
+}
+
+fn send<A>(message: Buffer<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A>, Stdout {
+    defer Buffer.free(move message, alloc);
+    discard Stdout.line(message.bytes());
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let first = make(alloc);
+    send(move first, alloc);
+    send(make(alloc), alloc);
+    0
+}
