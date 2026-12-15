@@ -29,6 +29,9 @@ pub fn failure(
 ) -> Result<crate::stream::Failure> {
     use crate::{data::Errors, stream::Failure, syntax::Kind};
     use std::io::ErrorKind;
+    if errors.contains(Errors::PANIC) && matches!(&arg.kind, Kind::Call(n, _) if n == "PanicInfo") {
+        return crate::adr_0048_panic_recovery::code(arg).map(Failure::Panic);
+    }
     let (family, variant) = match &arg.kind {
         Kind::Member(receiver, variant) => match &receiver.kind {
             Kind::Name(name) => (name.as_str(), variant.as_str()),

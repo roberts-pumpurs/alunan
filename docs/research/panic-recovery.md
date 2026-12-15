@@ -125,3 +125,30 @@ buffer says nothing about bytes already sent to a pipe.
 [ADR 0048](../adr/0048-panic-recovery.md) starts with read-only
 validation. [ADR 0049](../adr/0049-typed-raise.md) extends the same
 ownership rule to user-defined errors.
+
+## Three calls in the compiler
+
+Run the [comparison](pilot/panic.py) on arm64 macOS from the repository root.
+
+```sh
+cargo build --locked --release
+python3 docs/research/pilot/panic.py
+```
+
+[The Panic version](../../tests/programs/panic-depth.alu) declares
+`-> Unit needs Panic` on all three functions. [The Result version](../../tests/programs/result-depth.alu)
+declares `-> Result<Unit, PanicInfo>`. Both mark the two forwarding
+calls with `?`. The caller matches the result. Only the Panic version
+needs `handle ... with CatchPanic` at that site.
+
+On Apple Clang 21.0.0 with SDK 27.2 and `-O2`, both engines returned
+1, 2, 3 and 0 for zero through three arguments. Each C dump contained
+eight branches in the generated functions, including two propagation
+tests. The executables each occupied 33,432 bytes. Their 76 bytes of
+`__text` matched instruction for instruction. The Panic source occupied
+575 bytes and the Result source 621 bytes.
+
+Use the same tagged return for both in the compiler. This comparison
+covers direct calls with scalar results. A mixed call carries an extra
+tag to distinguish [two identical error codes](../../tests/programs/panic-mixed.alu).
+The measurement says nothing about the cost of that tag or indirect calls.

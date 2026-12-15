@@ -1,0 +1,9 @@
+fn validate(bytes: Bytes) -> Unit needs Panic {
+    if bytes.len() == 0 { panic(PanicInfo(1)); }
+}
+
+fn build<A>(alloc: &mut Allocator<A>) -> Result<Buffer<A>, PanicInfo> {
+    let mut pending: Buffer<A> = Buffer.empty();
+    (handle validate(pending.bytes()) with CatchPanic)?;
+    Ok(move pending)
+}

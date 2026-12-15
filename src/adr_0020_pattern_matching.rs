@@ -24,6 +24,7 @@ impl Case {
                         Failure::OutOfMemory => Errors::MEMORY,
                         Failure::Full => Errors::FULL,
                         Failure::Overflow => Errors::OVERFLOW,
+                        Failure::Panic(_) => Errors::PANIC,
                         Failure::BoundsError => Errors::BOUNDS,
                     }
             }

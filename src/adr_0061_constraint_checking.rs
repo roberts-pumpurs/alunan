@@ -80,6 +80,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         }
         // Independent unknowns overapproximate bytes and call results.
         Op::IsCase(..)
+        | Op::PanicCode(_)
         | Op::BufferView(_)
         | Op::GetByte(..)
         | Op::Index(..)
@@ -216,6 +217,7 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
             if matches!(
                 inst.op,
                 Op::Call(..)
+                    | Op::PanicCode(_)
                     | Op::BufferView(_)
                     | Op::Index(..)
                     | Op::GetByte(..)

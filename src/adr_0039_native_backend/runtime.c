@@ -15,7 +15,7 @@ typedef struct {
     void (*release)(void *, uint8_t *);
 } Allocator;
 
-enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL, OVERFLOW, BOUNDS_ERROR };
+enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL, OVERFLOW, BOUNDS_ERROR, PANIC_INFO };
 typedef struct { enum Error error; size_t value; } Result;
 typedef struct { enum Error error; union { size_t value; Result inner; }; } NestedResult;
 typedef struct { enum Error error; union { size_t value; Buffer buffer; }; } BufferResult;

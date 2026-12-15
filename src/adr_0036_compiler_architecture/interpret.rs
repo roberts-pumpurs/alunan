@@ -411,6 +411,12 @@ impl Program {
                         };
                         Value::Buffer(owner)
                     }
+                    Op::PanicCode(id) => {
+                        let Err(Failure::Panic(code)) = get(*id).result() else {
+                            unreachable!("checked PanicInfo")
+                        };
+                        Value::Scalar(usize::from(code))
+                    }
                     Op::Payload(id) => {
                         Value::Scalar(get(*id).result().expect("checked success arm"))
                     }

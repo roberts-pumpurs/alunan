@@ -62,6 +62,13 @@ impl Builder<'_> {
             )
             .related(actual.span.clone(), "effects declared here"));
         }
+        if actual.needs.contains(&Effect::Panic) {
+            return Err(Error::new(
+                arg.span.clone(),
+                "catch Panic inside the callback before passing it here",
+            )
+            .related(actual.span.clone(), "this callback can panic"));
+        }
         let providers = self.require(&actual.needs, &arg.span, name)?;
         let slot = self.body.installations.len();
         self.body.installations.push(Installation {

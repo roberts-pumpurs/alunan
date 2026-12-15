@@ -194,6 +194,7 @@ pub enum Op {
     Take(LocalId),
     IsCase(LocalId, crate::patterns::Case),
     Payload(LocalId),
+    PanicCode(LocalId),
     Len(LocalId),
     Index(LocalId, LocalId),
     CheckedAdd(LocalId, LocalId),

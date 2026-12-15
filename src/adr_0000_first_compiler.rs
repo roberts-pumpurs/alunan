@@ -47,6 +47,7 @@ pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
             Failure::OutOfMemory => "out of memory".to_owned(),
             Failure::Full => "buffer full".to_owned(),
             Failure::Overflow => "offset overflow".to_owned(),
+            Failure::Panic(code) => format!("panic code {code}"),
             Failure::BoundsError => "byte index out of bounds".to_owned(),
             Failure::LineTooLong => "read failed: line too long".to_owned(),
         })?

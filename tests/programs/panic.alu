@@ -1,0 +1,36 @@
+type BuildError = OutOfMemory | PanicInfo;
+
+fn checkLength(n: usize, reject: Bool) -> Unit needs Panic {
+    if n == 0 { panic(PanicInfo(0)); }
+    if reject { panic(PanicInfo(255)); }
+}
+
+fn validate(bytes: Bytes, reject: Bool) -> Unit needs Panic {
+    checkLength(bytes.len(), reject)?;
+}
+
+fn build<A>(alloc: &mut Allocator<A>, reject: Bool) -> Result<Buffer<A>, BuildError>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    (handle validate(buffer.bytes(), reject) with CatchPanic)?;
+    Ok(move buffer)
+}
+
+fn send<A>(alloc: &mut Allocator<A>, reject: Bool) -> Result<Unit, BuildError | WriteError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let data = build(alloc, reject)?;
+    defer Buffer.free(move data, alloc);
+    Stdout.line(data.bytes())?;
+    Ok(())
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match send(alloc, args.len() == 1) {
+        Ok(_) => 0,
+        Err(e: OutOfMemory) => 1,
+        Err(e: WriteError) => 2,
+        Err(info: PanicInfo) => match info.code() == 255 { true => 3, false => 4 },
+    }
+}

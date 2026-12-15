@@ -1,5 +1,7 @@
 mod buffers;
 mod callbacks;
+mod panic;
+use crate::adr_0050_explicit_propagation::Route;
 use crate::{adr_0016_typed_blocks::Attempt, defer::Timing};
 mod matching;
 use crate::syntax::{Expr, Initializer, Kind, Statement, Stmt};
@@ -107,6 +109,10 @@ pub fn lower(
             function.span.clone(),
             format!("{} must return {}", function.name, function.result.name()),
         ));
+    }
+    if !returned && function.needs.contains(&Effect::Panic) {
+        let unit = b.emit(Ty::Unit, Op::Constant(0), &function.span);
+        b.normal_return(unit, &function.span)?;
     }
     Ok(Lowered {
         body: b.body,
@@ -556,7 +562,7 @@ impl Builder<'_> {
                         self.emit(Ty::Unit, Op::CheckRead(id, into), &expr.span);
                     }
                     self.cleanup_result(0, id, &s.span);
-                    self.exit(Exit::Return(Some(id)), &s.span);
+                    self.normal_return(id, &s.span)?;
                     returned = true;
                 }
             }
@@ -688,6 +694,18 @@ impl Builder<'_> {
                 }
                 (self.ty(id), Op::Copy(id))
             }
+            Kind::Handle(inner, handler, args, site) if handler == "CatchPanic" => {
+                if !args.is_empty() {
+                    return Err(Error::new(site.clone(), "CatchPanic takes no captures"));
+                }
+                let Some((function, args)) = self.panic_call(inner) else {
+                    return Err(Error::new(
+                        inner.span.clone(),
+                        "CatchPanic expects a direct call that declares Panic",
+                    ));
+                };
+                self.function_call(function, args, &inner.span, Route::Catch)?
+            }
             Kind::Handle(inner, handler, args, site) => {
                 let Some(h) = self.defs.handlers.iter().find(|h| h.name == *handler) else {
                     return Err(Error::new(
@@ -759,6 +777,9 @@ impl Builder<'_> {
                     && let Some(effect) = self.defs.effect(service)
                 {
                     self.request(effect, name, args, span)?
+                } else if name == "code" && args.is_empty() {
+                    let info = self.expect(receiver, Ty::Error(Errors::PANIC))?;
+                    (Ty::Usize, Op::PanicCode(info))
                 } else if let Kind::Name(local) = &receiver.kind
                     && args.is_empty()
                     && matches!(
@@ -838,14 +859,25 @@ impl Builder<'_> {
                 return Ok(result);
             }
             Kind::Try(inner, question) => {
-                let result = self.expr(inner)?;
+                let forwarded = self.panic_call(inner);
+                let result = if let Some((function, args)) = forwarded {
+                    let (ty, op) =
+                        self.function_call(function, args, &inner.span, Route::Forward)?;
+                    self.emit(ty, op, &inner.span)
+                } else {
+                    self.expr(inner)?
+                };
                 let (boundary, decl) = self
                     .attempt
                     .as_ref()
                     .map_or((self.function.result, &self.function.span), |a| {
                         (self.ty(a.dest), &a.declaration)
                     });
-                let ty = recover::success_type(self.ty(result), boundary, decl, question.clone())?;
+                let ty = if let Some((function, _)) = forwarded {
+                    self.signatures[function].result
+                } else {
+                    recover::success_type(self.ty(result), boundary, decl, question.clone())?
+                };
                 let dest = self.local(ty);
                 let success = self.new_block(span);
                 let failure = self.new_block(question);
@@ -859,16 +891,36 @@ impl Builder<'_> {
                     question,
                 );
                 self.current = failure;
-                if let Some(attempt) = self.attempt.clone() {
+                if forwarded.is_some() {
+                    self.escape_panic(result, &inner.span);
+                } else if let Some(attempt) = self.attempt.clone() {
                     self.cleanup(attempt.scope, true);
                     self.assign(attempt.dest, Op::Copy(result), question);
                     self.exit(Exit::Jump(attempt.join), question);
                 } else {
                     self.cleanup(0, true);
-                    self.exit(Exit::Return(Some(result)), question);
+                    self.normal_return(result, question)?;
                 }
                 self.current = success;
                 return Ok(dest);
+            }
+            Kind::Call(name, args) if name == "panic" => {
+                self.require(&[Effect::Panic], span, name)?;
+                let [info] = args.as_slice() else {
+                    return Err(Error::new(span.clone(), "panic expects one PanicInfo"));
+                };
+                let error = if let Kind::Name(_) = info.kind {
+                    self.expect(info, Ty::Error(Errors::PANIC))?
+                } else {
+                    let code = crate::adr_0048_panic_recovery::code(info)?;
+                    self.emit(
+                        Ty::Error(Errors::PANIC),
+                        Op::Failure(crate::stream::Failure::Panic(code)),
+                        span,
+                    )
+                };
+                self.escape_panic(error, span);
+                return Ok(self.local(Ty::Never));
             }
             Kind::Call(name, args) if name == "Err" => {
                 let [arg] = args.as_slice() else {
@@ -1168,14 +1220,37 @@ impl Builder<'_> {
             let ty = Ty::Result(success, errors);
             return Ok((ty, Op::Ok(value)));
         }
-        let (function, callee) = self
+        let function = self
             .signatures
             .iter()
-            .enumerate()
-            .find(|(_, s)| s.name == name)
+            .position(|s| s.name == name)
             .ok_or_else(|| Error::new(span.clone(), format!("unknown function `{name}`")))?;
+        self.function_call(function, args, span, Route::Bare)
+    }
+
+    fn function_call(
+        &mut self,
+        function: usize,
+        args: &[Expr],
+        span: &Span,
+        route: Route,
+    ) -> Result<(Ty, Op)> {
+        let callee = &self.signatures[function];
+        let name = &callee.name;
+        let panic = callee.needs.contains(&Effect::Panic);
+        if panic {
+            crate::adr_0050_explicit_propagation::check(callee, span, &route)?;
+        }
         let values = self.arguments(name, callee, args, span)?;
-        let (result, mut providers) = if callee.brands.is_empty() {
+        let (result, mut providers) = if route == Route::Catch {
+            let effects = callee
+                .needs
+                .iter()
+                .copied()
+                .filter(|e| *e != Effect::Panic)
+                .collect::<Vec<_>>();
+            (callee.result, self.require(&effects, span, name)?)
+        } else if callee.brands.is_empty() {
             (callee.result, self.require(&callee.needs, span, name)?)
         } else {
             let types = values
@@ -1190,6 +1265,11 @@ impl Builder<'_> {
             providers.push(self.callback_argument(callback, &args[callback.position])?);
         }
         let bound = callee.read_bound.map(|i| values[i]);
+        let result = if panic {
+            crate::adr_0048_panic_recovery::outcome(callee)?
+        } else {
+            result
+        };
         Ok((
             result,
             Op::Call(

@@ -28,10 +28,23 @@ pub fn compile_saved(
 ) -> Result<Program> {
     let start = std::time::Instant::now();
     let resolve::Resolved {
-        signatures,
+        mut signatures,
         trees,
         defs,
     } = resolve::resolve(crate::syntax::parse(source)?)?;
+    for sig in &signatures {
+        if sig.needs.contains(&Effect::Panic) {
+            if sig.name == "main"
+                || (sig.name == "report" && !signatures.iter().any(|s| s.name == "main"))
+            {
+                return Err(Error::new(
+                    sig.span.clone(),
+                    "catch Panic before leaving the entry point",
+                ));
+            }
+            crate::adr_0048_panic_recovery::outcome(sig)?;
+        }
+    }
     let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = trees
         .iter()
         .enumerate()
@@ -117,6 +130,12 @@ pub fn compile_saved(
                         | Op::ForgetCounter
                 )
             });
+        }
+    }
+    // After source checks, both engines consume the same tagged returns.
+    for sig in &mut signatures {
+        if sig.needs.contains(&Effect::Panic) {
+            sig.result = crate::adr_0048_panic_recovery::outcome(sig)?;
         }
     }
     if trace {

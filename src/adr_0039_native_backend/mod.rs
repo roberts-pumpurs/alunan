@@ -55,6 +55,7 @@ fn tag(member: Errors) -> &'static str {
         Errors::MEMORY => "OUT_OF_MEMORY",
         Errors::FULL => "FULL",
         Errors::OVERFLOW => "OVERFLOW",
+        Errors::PANIC => "PANIC_INFO",
         Errors::BOUNDS => "BOUNDS_ERROR",
         _ => unreachable!("checked single error member"),
     }
@@ -102,7 +103,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Take(x) | Op::MoveBuffer(x) => local(*x),
         Op::Payload(x) if body.locals[*x].0.nested_result() => format!("{}.inner", local(*x)),
         Op::Payload(x) if body.locals[*x].0.buffer_result() => format!("&{}.buffer", local(*x)),
-        Op::Payload(x) => format!("{}.value", local(*x)),
+        Op::PanicCode(x) | Op::Payload(x) => format!("{}.value", local(*x)),
         Op::IsCase(x, case) => {
             let x = local(*x);
             match case {
@@ -193,7 +194,12 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::Ok(x) => format!("(Result){{OK, {}}}", local(*x)),
         Op::Failure(failure) => {
+            let panic_code;
             let (kind, code) = match failure {
+                Failure::Panic(code) => {
+                    panic_code = code.to_string();
+                    ("PANIC_INFO", panic_code.as_str())
+                }
                 Failure::Read(_) => ("READ_ERROR", "EIO"),
                 Failure::LineTooLong => ("READ_ERROR", "EOVERFLOW"),
                 Failure::Write(std::io::ErrorKind::BrokenPipe) => ("WRITE_ERROR", "EPIPE"),

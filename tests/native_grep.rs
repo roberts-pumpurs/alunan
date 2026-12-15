@@ -466,6 +466,7 @@ fn owned_results_match_the_interpreter_under_allocation_and_output_failures() {
     for source in [
         "tests/programs/owned-result.alu",
         "tests/programs/owned-match.alu",
+        "tests/programs/panic.alu",
     ] {
         sanitized_command(source, &exe);
         let write_status = if source.ends_with("owned-match.alu") {
@@ -733,4 +734,16 @@ fn compare_statuses(name: &str, statuses: &[i32]) {
 #[test]
 fn nested_result_preserves_both_errors_of_the_same_type() {
     compare_statuses("nested-result", &[1, 2, 0]);
+}
+
+#[test]
+fn panic_recovery_preserves_equal_returned_and_raised_codes_across_attempt() {
+    compare_statuses("panic-mixed", &[1, 2, 0]);
+}
+
+#[test]
+fn panic_and_result_report_the_same_failing_depth() {
+    for case in ["panic-depth", "result-depth"] {
+        compare_statuses(case, &[1, 2, 3, 0]);
+    }
 }

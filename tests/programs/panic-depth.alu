@@ -1,0 +1,23 @@
+fn length(n: usize) -> Unit needs Panic {
+    if n == 1 { panic(PanicInfo(9)); }
+}
+
+fn validate(n: usize) -> Unit needs Panic {
+    length(n)?;
+    if n == 2 { panic(PanicInfo(8)); }
+}
+
+fn validateAll(n: usize) -> Unit needs Panic {
+    validate(n)?;
+    if n == 3 { panic(PanicInfo(7)); }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    match handle validateAll(argv.len()) with CatchPanic {
+        Ok(_) => 0,
+        Err(info: PanicInfo) => match info.code() == 9 {
+            true => 1,
+            false => match info.code() == 8 { true => 2, false => 3 },
+        },
+    }
+}

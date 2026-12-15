@@ -1,0 +1,32 @@
+fn leaf(n: usize) -> Unit needs Panic {
+    if n == 1 { panic(PanicInfo(7)); }
+}
+
+fn validate(n: usize) -> Bool needs Panic {
+    let local = attempt -> Result<Bool, PanicInfo> {
+        leaf(n)?;
+        Ok(true)
+    };
+    match move local {
+        Ok(ok) => ok,
+        Err(_: PanicInfo) => false,
+    }
+}
+
+fn mixed(n: usize) -> Result<Bool, PanicInfo> needs Panic {
+    let valid = validate(n)?;
+    if n == 2 { return Err(PanicInfo(7)); }
+    Ok(valid)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let both = handle mixed(argv.len()) with CatchPanic;
+    match move both {
+        Err(raised: PanicInfo) => match raised.code() == 7 { true => 1, false => 4 },
+        Ok(inner) => match move inner {
+            Err(returned: PanicInfo) => match returned.code() == 7 { true => 2, false => 5 },
+            Ok(true) => 0,
+            Ok(false) => 6,
+        },
+    }
+}

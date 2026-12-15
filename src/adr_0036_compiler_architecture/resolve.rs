@@ -12,6 +12,9 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
         name,
         "Ok" | "Err"
             | "Never"
+            | "panic"
+            | "PanicInfo"
+            | "CatchPanic"
             | "abort"
             | "Buffer"
             | "Allocator"
@@ -210,6 +213,12 @@ impl Resolved {
             }
             method.header.brands = brands.clone();
             let mut sig = signature(&self.defs, method.header, &captures)?;
+            if sig.needs.contains(&Effect::Panic) {
+                return Err(Error::new(
+                    sig.span,
+                    "catch Panic inside the handler before returning to its caller",
+                ));
+            }
             let ops = &self.defs.services[id].operations;
             let Some(slot) = ops.iter().position(|op| op.name == sig.name) else {
                 return Err(Error::new(

@@ -137,3 +137,18 @@ the release runs before the outer catch receives the panic.
   and the skipped release. Check both the interpreter and native code.
 - Compare three nested validators using `Result` and `Panic`. Record
   the signatures, propagation sites, generated branches and code size.
+
+## Runnable subset
+
+[The validator](../../tests/programs/panic.alu) borrows the owner's
+bytes. Search for `errdefer`, `CatchPanic` and `Ok(move buffer)` to
+trace its release or transfer. The code uses the provisional constructor
+`PanicInfo(255)` and reads the code with `info.code()`. Literal codes
+range from 0 to 255. A catch currently protects a direct call with
+read-only arguments. Its argument expressions run outside the catch.
+
+A validator can return Unit, Bool, u8, usize or a Result with one of
+those payloads. A [mixed call](../../tests/programs/panic-mixed.alu)
+keeps the returned error separate from a panic. The [native comparison](../research/panic-recovery.md#three-calls-in-the-compiler)
+covers three levels of forwarding. A callback or handler method must
+currently catch its own panic.

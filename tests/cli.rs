@@ -247,3 +247,19 @@ fn nested_result_outer_success_proves_nothing_about_a_checked_sum() {
         );
     }
 }
+
+#[test]
+fn panic_recovery_identifies_the_call_and_the_owner_it_would_lose() {
+    let leak = rejection("panic-leak", include_str!("programs/panic-leak.alu"));
+    for text in [
+        "without Buffer.free",
+        "owner created here",
+        "with CatchPanic)?",
+    ] {
+        assert!(leak.contains(text), "{leak}");
+    }
+    let missing = rejection("panic-forward", include_str!("programs/panic-forward.alu"));
+    for text in ["validate can panic", "add `?`", "Panic declared here"] {
+        assert!(missing.contains(text), "{missing}");
+    }
+}

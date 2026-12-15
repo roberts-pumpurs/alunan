@@ -1,0 +1,7 @@
+fn validate(n: usize) -> Unit needs Panic {
+    if n == 0 { panic(PanicInfo(1)); }
+}
+
+fn forward(n: usize) -> Unit needs Panic {
+    validate(n);
+}

@@ -1,0 +1,26 @@
+fn length(n: usize) -> Result<Unit, PanicInfo> {
+    if n == 1 { return Err(PanicInfo(9)); }
+    Ok(())
+}
+
+fn validate(n: usize) -> Result<Unit, PanicInfo> {
+    length(n)?;
+    if n == 2 { return Err(PanicInfo(8)); }
+    Ok(())
+}
+
+fn validateAll(n: usize) -> Result<Unit, PanicInfo> {
+    validate(n)?;
+    if n == 3 { return Err(PanicInfo(7)); }
+    Ok(())
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    match validateAll(argv.len()) {
+        Ok(_) => 0,
+        Err(info: PanicInfo) => match info.code() == 9 {
+            true => 1,
+            false => match info.code() == 8 { true => 2, false => 3 },
+        },
+    }
+}

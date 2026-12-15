@@ -8,6 +8,7 @@ pub enum Failure {
     Full,
     Overflow,
     BoundsError,
+    Panic(u8),
     Write(io::ErrorKind),
 }
 

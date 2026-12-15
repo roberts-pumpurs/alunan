@@ -518,6 +518,7 @@ fn owned_results_transfer_one_release_obligation_only_on_success() {
     for source in [
         include_str!("../../tests/programs/owned-result.alu"),
         include_str!("../../tests/programs/owned-match.alu"),
+        include_str!("../../tests/programs/panic.alu"),
     ] {
         let p = compile(source).unwrap();
         let args: &[&[u8]] = &[b"program", b"pattern"];

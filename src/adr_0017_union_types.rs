@@ -13,7 +13,9 @@ impl Errors {
     pub const FULL: Self = Self(8);
     pub const OVERFLOW: Self = Self(16);
     pub const BOUNDS: Self = Self(32);
-    pub const MEMBERS: [(&'static str, Self); 6] = [
+    pub const PANIC: Self = Self(64);
+    pub const MEMBERS: [(&'static str, Self); 7] = [
+        ("PanicInfo", Self::PANIC),
         ("ReadError", Self::READ),
         ("WriteError", Self::WRITE),
         ("OutOfMemory", Self::MEMORY),
