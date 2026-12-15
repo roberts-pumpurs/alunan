@@ -128,8 +128,9 @@ done
   the line mutation above the print fails. Run `cargo test --locked result_lifetimes`.
 - [x] Resolve aliases in typed locals and read contracts. Run
   `cargo test --locked aliases_apply`.
-- [ ] Compare native and interpreted local handlers. Measure the first
-  end-to-end build and runtime baselines.
+- [x] Compare native and interpreted local handlers. Run
+  `cargo test --locked native_local_handlers`.
+- [ ] Measure build and runtime baselines.
 
 ### Verification rules
 
@@ -172,7 +173,7 @@ nothing. Update the row when a test lands.
 | [0060](adr/0060-loan-analysis.md) | Partial. Graph checks track byte views through calls and loops. Engine comparison remains. | 0012, 0059 | [`adr_0060_loan_analysis`](../src/adr_0060_loan_analysis.rs) | Track origins across derived views, joins, back edges and error exits. Mark borrow, conflict and last use. Compare loan and access with Polonius. Measure both engines on clean and edited functions. | `cargo test --locked adr_0060_loan_analysis` |
 | [0053](adr/0053-conditional-borrows.md) | Partial. Joined views work. Repeated guards remain open. | 0060 | `adr_0053_conditional_borrows` | Accept grep's joined view. Reject an early clear through a derived view. Distinguish the same immutable Boolean from another binding or iteration in both `if` and `match`. | Future `cargo test --locked adr_0053_conditional_borrows` |
 | [0000](adr/0000-first-compiler.md) | Partial. Both engines pass the pilot in a fresh clone. | 0020, 0025, 0034, 0053, 0064 | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Run unchanged grep from a clean checkout in both engines. Compare bytes, diagnostics, status and failure cleanup with docs/grep.md. | `cargo test --locked --test cli` and `cargo test --locked grep_pilot` |
-| [0039](adr/0039-native-backend.md) | Partial. C11 supports command entries and host services. Local handlers remain open. | 0000, 0036 | [`adr_0039_native_backend`](../src/adr_0039_native_backend/mod.rs) | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | `cargo test --locked --test native_grep` |
+| [0039](adr/0039-native-backend.md) | Partial. C11 supports command entries, host services and borrowed handler state. Legacy entry protocols remain interpreted. | 0000, 0036 | [`adr_0039_native_backend`](../src/adr_0039_native_backend/mod.rs) | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | `cargo test --locked --test native_grep` |
 | [0058](adr/0058-tooling-defaults.md) | Partial. Check, run and build share the compiler. Cache checks remain open. | 0036, 0039 | [`adr_0058_tooling_defaults`](../src/adr_0058_tooling_defaults.rs) | Reject a hidden write before check, run or build can succeed. Compare diagnostics after cache deletion, optimization changes and a line shift. | `cargo test --locked --test cli` |
 | [0040](adr/0040-compiler-distribution.md) | Partial. xcrun locates Clang and the SDK. Packaging remains open. | 0039 | [`adr_0040_compiler_distribution`](../src/adr_0040_compiler_distribution.rs) | Package compiler and library for arm64 macOS. Check and interpret without developer tools. Trace Clang and SDK versions via xcrun. Diagnose missing tools. Run the standalone executable on a clean Mac. | Future `cargo test --locked --test distribution` and clean Mac run |
 

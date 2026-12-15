@@ -98,7 +98,7 @@ fn sanitized_native_failures_release_before_diagnostics() {
     assert!(
         source
             .lines()
-            .any(|line| line.contains(".call(") && line.ends_with(&format!("// line {write}")))
+            .any(|line| line.contains(".op0(") && line.ends_with(&format!("// line {write}")))
     );
     let exe = executable("instrumented");
     let harness = format!(
@@ -219,4 +219,26 @@ fn large_fixed_arrays_remain_distinct_without_exhausting_the_stack() {
     );
     fs::remove_file(exe).unwrap();
     fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn native_local_handlers_forward_state_and_return_borrowed_bytes() {
+    let exe = executable("local");
+    for (source, expected) in [
+        ("tests/programs/native-handler.alu", &b"abc\nabc\n"[..]),
+        ("tests/programs/return-view.alu", b"aa\n"),
+        ("tests/programs/aliases.alu", b""),
+    ] {
+        let run = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(run.stdout, expected);
+        let build = Command::new(ALUNAN)
+            .args(["build", source, "-o"])
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert!(build.status.success(), "{build:?}");
+        assert_eq!(Command::new(&exe).output().unwrap(), run);
+    }
+    fs::remove_file(exe).unwrap();
 }

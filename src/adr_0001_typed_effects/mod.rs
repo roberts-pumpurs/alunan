@@ -73,6 +73,7 @@ pub struct Call {
 }
 
 pub struct Installation {
+    pub service: usize,
     pub captures: Vec<LocalId>,
     pub methods: Vec<Call>,
     pub span: Span,

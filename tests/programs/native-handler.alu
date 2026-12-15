@@ -1,0 +1,29 @@
+effect Record {
+    fn emit(line: Bytes) -> Unit;
+    fn enabled() -> Bool;
+}
+handler Sink implements Record {
+    fn enabled() -> Bool { true }
+    fn emit(line: Bytes) -> Unit needs Stdout {
+        discard Stdout.line(line);
+    }
+}
+handler Forward(count: &mut usize) implements Record {
+    fn enabled() -> Bool needs Record { Record.enabled() }
+    fn emit(line: Bytes) -> Unit needs Record {
+        if count < 10 { count += 1; }
+        Record.emit(line);
+    }
+}
+fn twice(line: Bytes) -> Unit needs Record {
+    if Record.enabled() {
+        Record.emit(line);
+        Record.emit(line);
+    }
+}
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let mut n = 0;
+    handle (handle twice(b"abc") with Forward(&mut n)) with Sink;
+    if n == 2 { return 0; }
+    1
+}

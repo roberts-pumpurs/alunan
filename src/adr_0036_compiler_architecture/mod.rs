@@ -13,7 +13,7 @@ pub struct Program {
     pub bodies: Vec<Body>,
     pub command: Option<usize>,
     pub services: Vec<HostService>,
-    pub interfaces: Vec<Option<HostService>>,
+    pub interfaces: Vec<crate::effects::Service>,
 }
 
 pub fn compile(source: &str) -> Result<Program> {
@@ -97,7 +97,7 @@ pub fn compile(source: &str) -> Result<Program> {
         bodies,
         command,
         services,
-        interfaces: defs.services.iter().map(HostService::bind).collect(),
+        interfaces: defs.services,
     })
 }
 

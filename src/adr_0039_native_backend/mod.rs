@@ -28,12 +28,18 @@ fn local(id: LocalId) -> String {
 fn label(id: BlockId) -> String {
     format!("b{}", id.into_raw().into_u32())
 }
-fn provider(p: Provider) -> Result<String, String> {
+fn provider(p: Provider) -> String {
     match p {
-        Provider::Parameter(i) => Ok(format!("s{i}")),
-        Provider::Local(_) => {
-            Err("native code generation for local handler installations is pending".into())
-        }
+        Provider::Parameter(i) => format!("s{i}"),
+        Provider::Local(i) => format!("h{i}"),
+    }
+}
+
+fn binding(id: LocalId, captures: usize) -> String {
+    if (id.into_raw().into_u32() as usize) < captures {
+        format!("(*env->{})", local(id))
+    } else {
+        local(id)
     }
 }
 
@@ -60,7 +66,8 @@ fn operator(op: Binary) -> &'static str {
     }
 }
 
-fn statement(inst: &Instruction, body: &Body) -> Result<String, String> {
+fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
+    let local = |id| binding(id, captures);
     let dst = local(inst.dest);
     let expr = match &inst.op {
         Op::Constant(n) => format!("UINT64_C({n})"),
@@ -87,17 +94,12 @@ fn statement(inst: &Instruction, body: &Body) -> Result<String, String> {
         }
         Op::Index(x, i) => format!("{}.data[{}]", local(*x), local(*i)),
         Op::Store(x, i, b) => {
-            return Ok(format!(
-                "{}.data[{}] = {};",
-                local(*x),
-                local(*i),
-                local(*b)
-            ));
+            return format!("{}.data[{}] = {};", local(*x), local(*i), local(*b));
         }
         Op::Array(byte, n) => {
-            return Ok(format!(
+            return format!(
                 "memset(storage_{dst}, {byte}, {n}); {dst} = (Array){{storage_{dst}, {n}}};"
-            ));
+            );
         }
         Op::Slice(x, start, end) => format!(
             "(Bytes){{{}.data + {}, {} - {}}}",
@@ -107,18 +109,16 @@ fn statement(inst: &Instruction, body: &Body) -> Result<String, String> {
             local(*start)
         ),
         Op::EmptyBuffer => {
-            return Ok(format!(
-                "storage_{dst} = (Buffer){{0}}; {dst} = &storage_{dst};"
-            ));
+            return format!("storage_{dst} = (Buffer){{0}}; {dst} = &storage_{dst};");
         }
         Op::BufferView(x) => format!("(Bytes){{{}->data, {}->len}}", local(*x), local(*x)),
-        Op::Clear(x) => return Ok(format!("{}->len = 0; {dst} = 0;", local(*x))),
+        Op::Clear(x) => return format!("{}->len = 0; {dst} = 0;", local(*x)),
         Op::Free { buffer, allocator } => {
-            return Ok(format!(
+            return format!(
                 "release({}, {}); {dst} = 0;",
                 local(*buffer),
                 local(*allocator)
-            ));
+            );
         }
         Op::Append {
             buffer,
@@ -135,24 +135,21 @@ fn statement(inst: &Instruction, body: &Body) -> Result<String, String> {
         Op::Call(Target::Function(call), args, _) => {
             let mut values = args.iter().copied().map(local).collect::<Vec<_>>();
             for p in &call.providers {
-                values.push(provider(*p)?);
+                values.push(provider(*p));
             }
             format!("f{}({})", call.function, values.join(", "))
         }
         Op::Call(
             Target::Operation {
-                provider: p,
-                slot: 0,
-                ..
+                provider: p, slot, ..
             },
             args,
             _,
-        ) if args.len() == 1 => {
-            let service = provider(*p)?;
-            format!("{service}.call({service}.context, {})", local(args[0]))
-        }
-        Op::Call(Target::Operation { .. }, ..) => {
-            return Err("unsupported native operation signature".into());
+        ) => {
+            let service = provider(*p);
+            let mut values = vec![format!("{service}.ctx{slot}")];
+            values.extend(args.iter().copied().map(local));
+            format!("{service}.op{slot}({})", values.join(", "))
         }
         Op::Read(x) => format!("input.call(input.context, {})", local(*x)),
         Op::Write(x) => format!("output.call(output.context, {})", local(*x)),
@@ -172,10 +169,11 @@ fn statement(inst: &Instruction, body: &Body) -> Result<String, String> {
             unreachable!("proof instructions erased")
         }
     };
-    Ok(format!("{dst} = {expr};"))
+    format!("{dst} = {expr};")
 }
 
-fn exit(e: &Exit, result: Ty) -> String {
+fn exit(e: &Exit, result: Ty, captures: usize) -> String {
+    let local = |id| binding(id, captures);
     match *e {
         Exit::Return(Some(x)) => format!("return {};", local(x)),
         Exit::Return(None) if result == Ty::Unit => "return 0;".into(),
@@ -204,37 +202,93 @@ fn exit(e: &Exit, result: Ty) -> String {
     }
 }
 
-fn prototype(program: &Program, i: usize) -> Result<String, String> {
-    let f = &program.signatures[i];
-    let mut args = f
-        .params
-        .iter()
-        .enumerate()
-        .map(|(i, (_, t))| format!("{} v{i}", ty(*t)))
-        .collect::<Vec<_>>();
-    for (slot, id) in f
-        .needs
-        .iter()
-        .filter_map(|e| {
-            if let Effect::User(id) = e {
-                Some(*id)
-            } else {
-                None
-            }
-        })
-        .enumerate()
-    {
-        let interface = match program.interfaces[id] {
-            Some(HostService::Input) => "Reader",
-            Some(HostService::Output | HostService::Diagnostics) => "Writer",
-            None => return Err(format!("unsupported native service in {}", f.name)),
-        };
-        args.push(format!("{interface} s{slot}"));
+fn services(sig: &Signature) -> impl Iterator<Item = usize> + '_ {
+    sig.needs.iter().filter_map(|effect| match effect {
+        Effect::User(id) => Some(*id),
+        _ => None,
+    })
+}
+
+fn prototype(sig: &Signature, i: usize, method: bool) -> String {
+    let mut args = Vec::new();
+    if method {
+        args.push("void *context".to_owned());
+    }
+    for (n, (_, t)) in sig.params.iter().enumerate() {
+        args.push(format!("{} v{}", ty(*t), n + sig.captures.len()));
+    }
+    if !method {
+        for (slot, id) in services(sig).enumerate() {
+            args.push(format!("S{id} s{slot}"));
+        }
     }
     if args.is_empty() {
         args.push("void".into());
     }
-    Ok(format!("static {} f{i}({})", ty(f.result), args.join(", ")))
+    format!("static {} f{i}({})", ty(sig.result), args.join(", "))
+}
+
+// Each operation receives its own typed environment. An installation
+// stores addresses of caller slots and the providers visible outside it.
+fn interfaces(c: &mut String, program: &Program, methods: &BTreeSet<usize>) {
+    for (i, service) in program.interfaces.iter().enumerate() {
+        writeln!(c, "// {}\ntypedef struct {{", service.name).unwrap();
+        for (slot, op) in service.operations.iter().enumerate() {
+            let mut args = vec!["void *"];
+            args.extend(op.params.iter().map(|(_, t)| ty(*t)));
+            writeln!(
+                c,
+                "    void *ctx{slot}; {} (*op{slot})({}); // {}",
+                ty(op.result),
+                args.join(", "),
+                op.name
+            )
+            .unwrap();
+        }
+        writeln!(c, "}} S{i};").unwrap();
+    }
+    for &i in methods {
+        let f = &program.signatures[i];
+        if f.captures.is_empty() && services(f).next().is_none() {
+            continue;
+        }
+        c.push_str("typedef struct {\n");
+        for (n, (_, t)) in f.captures.iter().enumerate() {
+            writeln!(c, "    {} *v{n};", ty(*t)).unwrap();
+        }
+        for (slot, id) in services(f).enumerate() {
+            writeln!(c, "    S{id} s{slot};").unwrap();
+        }
+        writeln!(c, "}} E{i};").unwrap();
+    }
+}
+
+fn installations(c: &mut String, body: &Body, captures: usize) {
+    for (slot, installer) in body.installations.iter().enumerate() {
+        let mut methods = Vec::new();
+        for call in &installer.methods {
+            let i = call.function;
+            let mut fields = installer
+                .captures
+                .iter()
+                .map(|&id| format!("&{}", binding(id, captures)))
+                .collect::<Vec<_>>();
+            fields.extend(call.providers.iter().copied().map(provider));
+            if fields.is_empty() {
+                methods.push(format!("NULL, f{i}"));
+            } else {
+                writeln!(c, "    E{i} e{slot}_{i} = {{{}}};", fields.join(", ")).unwrap();
+                methods.push(format!("&e{slot}_{i}, f{i}"));
+            }
+        }
+        writeln!(
+            c,
+            "    S{} h{slot} = {{{}}};",
+            installer.service,
+            methods.join(", ")
+        )
+        .unwrap();
+    }
 }
 
 pub fn emit(program: &Program, source: &str) -> Result<String, String> {
@@ -242,10 +296,19 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         .command
         .ok_or("build requires main(argv: &[Bytes], ...) -> Int")?;
     let mut used = BTreeSet::new();
+    let mut methods = BTreeSet::new();
     let mut pending = vec![entry];
     while let Some(i) = pending.pop() {
         if !used.insert(i) {
             continue;
+        }
+        for call in program.bodies[i]
+            .installations
+            .iter()
+            .flat_map(|h| &h.methods)
+        {
+            methods.insert(call.function);
+            pending.push(call.function);
         }
         for inst in program.bodies[i]
             .blocks
@@ -278,13 +341,19 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         ""
     };
     let mut c = String::from(include_str!("runtime.c"));
+    interfaces(&mut c, program, &methods);
     let lines = source
         .match_indices('\n')
         .map(|(i, _)| i)
         .collect::<Vec<_>>();
     let line = |span: &Span| 1 + lines.partition_point(|i| *i < span.start);
     for &i in &used {
-        writeln!(c, "{};", prototype(program, i)?).unwrap();
+        writeln!(
+            c,
+            "{};",
+            prototype(&program.signatures[i], i, methods.contains(&i))
+        )
+        .unwrap();
     }
     for i in used {
         let sig = &program.signatures[i];
@@ -294,10 +363,17 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             "\n// {} at line {}\n{} {{",
             sig.name,
             line(&sig.span),
-            prototype(program, i)?
+            prototype(&program.signatures[i], i, methods.contains(&i))
         )
         .unwrap();
-        for (id, l) in body.locals.iter().skip(sig.params.len()) {
+        let captures = sig.captures.len();
+        if methods.contains(&i) && (captures > 0 || services(sig).next().is_some()) {
+            writeln!(c, "    E{i} *env = context;").unwrap();
+            for (slot, id) in services(sig).enumerate() {
+                writeln!(c, "    S{id} s{slot} = env->s{slot};").unwrap();
+            }
+        }
+        for (id, l) in body.locals.iter().skip(captures + sig.params.len()) {
             writeln!(c, "    {} {};", ty(l.0), local(id)).unwrap();
         }
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
@@ -313,6 +389,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 _ => {}
             }
         }
+        installations(&mut c, body, captures);
         writeln!(c, "    goto {};", label(body.entry)).unwrap();
         for (id, block) in body.blocks.iter() {
             writeln!(c, "{}:", label(id)).unwrap();
@@ -320,7 +397,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 writeln!(
                     c,
                     "    {} // line {}",
-                    statement(inst, body)?,
+                    statement(inst, body, captures),
                     line(&inst.span)
                 )
                 .unwrap();
@@ -328,23 +405,24 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             writeln!(
                 c,
                 "    {} // line {}",
-                exit(&block.exit, sig.result),
+                exit(&block.exit, sig.result, captures),
                 line(&block.span)
             )
             .unwrap();
         }
         c.push_str("}\n");
     }
-    let mut args = vec!["(Arguments){argv, (size_t)argc}"];
+    let mut args = vec!["(Arguments){argv, (size_t)argc}".to_owned()];
     if program.signatures[entry].params.len() == 2 {
-        args.push("&system_allocator");
+        args.push("&system_allocator".into());
     }
-    for service in &program.services {
-        args.push(match service {
+    for (id, service) in services(&program.signatures[entry]).zip(&program.services) {
+        let host = match service {
             HostService::Input => "input",
             HostService::Output => "output",
             HostService::Diagnostics => "diagnostics",
-        });
+        };
+        args.push(format!("(S{id}){{{host}.context, {host}.call}}"));
     }
     writeln!(c,"int main(int argc, char **argv) {{\n    signal(SIGPIPE, SIG_IGN);\n    return (uint8_t)f{entry}({});\n}}",args.join(", ")).unwrap();
     Ok(c)

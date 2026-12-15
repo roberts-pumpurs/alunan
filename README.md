@@ -52,7 +52,8 @@ The executable prints `bark` and exits with status 0. The trace names
 Clang and the SDK. Search the C dump for `// search at line` and
 `release(` to follow the checked cleanup paths. The first native
 backend accepts an argument slice, an optional allocator and an
-`Int` result. Local handler installations still require the interpreter.
+`Int` result. See [the forwarding handler](tests/programs/native-handler.alu) for a
+local handler that counts calls and forwards them to an outer handler.
 
 ## Try a different handler
 

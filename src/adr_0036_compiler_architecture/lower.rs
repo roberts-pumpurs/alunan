@@ -549,7 +549,11 @@ impl Builder<'_> {
                     })
                     .collect::<Result<_>>()?;
                 let slot = self.body.installations.len();
+                let Effect::User(service) = h.effect else {
+                    unreachable!("only source effects have handlers")
+                };
                 self.body.installations.push(Installation {
+                    service,
                     captures: captures.clone(),
                     methods,
                     span: site.clone(),
