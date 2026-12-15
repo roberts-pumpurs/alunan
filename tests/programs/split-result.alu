@@ -1,0 +1,34 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn splitAt(buffer: &mut [u8], mid: AtMost(buffer.len()))
+    -> ({ left: &mut [u8] | left.len() == mid }, &mut [u8]) {
+    let n = buffer.len();
+    (&mut buffer[0..mid], &mut buffer[mid..n])
+}
+
+fn useBoth(a: &mut [u8], b: &mut [u8]) -> Unit {
+    if a.len() > 0 { a[0] = b'L'; }
+    if b.len() > 0 { b[0] = b'R'; }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut bytes = [b'.'; 8];
+    bytes[1] = b'a';
+    bytes[2] = b'b';
+    bytes[3] = b'c';
+    bytes[4] = b'd';
+    bytes[5] = b'e';
+    bytes[6] = b'f';
+    let (left, right) = splitAt(&mut bytes[1..7], 2);
+    discard Stdout.line(&left[0..left.len()]);
+    discard Stdout.line(&right[0..right.len()]);
+    bytes[0] = b'<';
+    bytes[7] = b'>';
+    useBoth(left, right);
+    left[1] = b'!';
+    let suffix = &right[0..right.len()];
+    discard Stdout.line(suffix);
+    bytes[2] = b'B';
+    discard Stdout.line(&bytes[0..8]);
+    0
+}

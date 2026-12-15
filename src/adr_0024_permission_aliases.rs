@@ -10,6 +10,16 @@ pub fn resolve(
     names: &[String],
     span: &Span,
 ) -> Result<Vec<usize>> {
+    if result == Ty::SlicePair {
+        let sources = resolve(params, owners, Ty::Bytes, names, span)?;
+        if !matches!(sources.as_slice(), [i] if params[*i].1 == Ty::ByteArray) {
+            return Err(Error::new(
+                span.clone(),
+                "a pair of mutable slices needs one mutable byte input as its source",
+            ));
+        }
+        return Ok(sources);
+    }
     if !matches!(result, Ty::Bytes | Ty::Arguments) {
         return if names.is_empty() {
             Ok(vec![])

@@ -29,7 +29,7 @@ pub struct Parameter {
 }
 
 pub fn base(ty: &TypeName) -> Ty {
-    if ty.name == "Bytes" {
+    if matches!(ty.name.as_str(), "Bytes" | "&mut [u8]") {
         Ty::Bytes
     } else {
         Ty::Usize
@@ -166,7 +166,7 @@ impl Aliases {
         let bound = match &ty.bound {
             Some(Bound::Compare { binder, tests }) => {
                 let subject = match ty.name.as_str() {
-                    "Bytes" => format!("{value}.len()"),
+                    "Bytes" | "&mut [u8]" => format!("{value}.len()"),
                     "usize" => value.to_owned(),
                     _ if matches!(
                         self.names.get(&ty.name),

@@ -18,10 +18,23 @@ Function: Function = <header:Header> <body:Block> => Function { header, body };
 Generic: Generic = <name:Name> <bound:(":" <Variant>)?> => Generic { name, bound };
 Header: Header = {
     <start:@L> "fn" <name:Name> <generics:("<" <List<Generic>> ">")?> "(" <params:List<Param>?> ")" "->"
-    <result:Type> <from:("from" <Sources>)?> <needs:("needs" <List<Type>>)?> <end:@R> =>
+    <result:ReturnType> <from:("from" <Sources>)?> <needs:("needs" <List<Type>>)?> <end:@R> =>
         Header { name, generics: generics.unwrap_or_default(), params: params.unwrap_or_default(), result,
             from: from.unwrap_or_default(), needs: needs.unwrap_or_default(), span: start..end },
 };
+ReturnType: TypeName = {
+    Type,
+    <l:@L> "(" <a:SliceResult> "," <b:SliceResult> ")" <r:@R> =>
+        TypeName { name: "(,)".into(), args: vec![a,b], bound: None, span: l..r },
+};
+SliceResult: TypeName = {
+    <l:@L> <item:MutableBytes> <r:@R> =>
+        TypeName { name: item, args: vec![], bound: None, span: l..r },
+    <l:@L> "{" <binder:Name> ":" <item:MutableBytes> "|" <first:LimitTest> <rest:("&&" <LimitTest>)*> "}" <r:@R> =>
+        TypeName { name: item, args: vec![], span: l..r,
+            bound: Some(Bound::Compare { binder, tests: std::iter::once(first).chain(rest).collect() }) },
+};
+MutableBytes: String = "&" "mut" "[" <item:Name> "]" => format!("&mut [{item}]");
 Sources: Vec<String> = { <name:Name> => vec![name], "{" <List<Name>> "}" };
 Capture: (String, TypeName) = <Name> ":" "&" "mut" <CaptureType>;
 CaptureType: TypeName = {
@@ -98,6 +111,7 @@ Initializer: Initializer = {
     "[" <byte:"byte"> ";" <size:"number"> "]" => Initializer::Array(byte, size),
 };
 Simple: Statement = {
+    "let" "(" <a:Name> "," <b:Name> ")" "=" <e:Expr> => Statement::Unpack([a,b], e),
     "break" => Statement::Break,
     "let" <m:"mut"?> <name:Name> ":" <ty:Type> "=" <rhs:Expr> => Statement::Annotated(name, m.is_some(), ty, rhs),
     "defer" <e:Expr> => Statement::Defer(crate::defer::Timing::Always,e),
@@ -180,6 +194,7 @@ PostfixKind: Kind = {
     <name:Name> <args:Arguments> => Kind::Call(name, args),
     <name:Name> => Kind::Name(name),
     "(" <e:Expr> ")" => e.kind,
+    "(" <a:Expr> "," <b:Expr> ")" => Kind::Pair(Box::new(a),Box::new(b)),
     "(" ")" => Kind::Constant(0, Ty::Unit),
     "true" => Kind::Constant(1, Ty::Bool),
     "false" => Kind::Constant(0, Ty::Bool),

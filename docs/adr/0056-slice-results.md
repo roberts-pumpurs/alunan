@@ -85,3 +85,22 @@ part of the parent can take the direct slices themselves.
 - Use the parent while only the second view is live. Reject a write
   inside the borrowed argument even when the body happens to leave
   that byte free. Repeat with the body in another compilation unit.
+
+## Compiler checks
+
+Run `cargo test --locked slice_results`. The [split program](../../tests/programs/split-result.alu)
+passes a six-byte subrange to a function and binds both results
+with `let (left, right)`. Both engines print `ab` and `cdef` before
+the caller changes the bytes. A second implementation returns the
+last two bytes first. It satisfies the same length contract and prints
+`ef` and `abcd`. The test distinguishes the two orders.
+
+The checker compares all 100 pairs of ranges in a three-byte array
+with their byte sets. It rejects [overlap](../../tests/programs/split-result-overlap.alu)
+even without a caller. The caller retains access to bytes outside the
+argument. A shared view derived from `right` keeps the original
+argument reserved through its last use.
+
+The compiler accepts direct range pairs and immediate destructuring
+of a named function call. Separate compilation and general tuple
+values remain open.

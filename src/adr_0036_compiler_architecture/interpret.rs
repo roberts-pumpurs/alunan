@@ -15,6 +15,7 @@ enum Value<'a> {
     Bytes(&'a [u8]),
     Arguments(&'a [&'a [u8]]),
     Array(Box<[u8]>),
+    SlicePair([(usize, usize, usize); 2]),
     Buffer(Buffer),
     OwnedSuccess(Buffer),
     Allocator(usize),
@@ -30,6 +31,7 @@ impl Value<'_> {
     fn copy(&self) -> Self {
         match *self {
             Self::Scalar(n) => Self::Scalar(n),
+            Self::SlicePair(parts) => Self::SlicePair(parts),
             Self::Bytes(b) => Self::Bytes(b),
             Self::Arguments(a) => Self::Arguments(a),
             Self::Slice { array, start, end } => Self::Slice { array, start, end },
@@ -481,6 +483,19 @@ impl Program {
                         let byte = get(*value).scalar() as u8;
                         writable(stack, scope.slot(*id))[0] = byte;
                         Value::Scalar(0)
+                    }
+                    Op::SlicePair(parts) => Value::SlicePair(parts.map(|id| {
+                        let Value::Slice { array, start, end } = *get(id) else {
+                            unreachable!("checked slice return")
+                        };
+                        (array, start, end)
+                    })),
+                    Op::Part(id, index) => {
+                        let Value::SlicePair(parts) = *get(*id) else {
+                            unreachable!("checked pair")
+                        };
+                        let (array, start, end) = parts[*index];
+                        Value::Slice { array, start, end }
                     }
                     Op::Slice(source, ..) | Op::ByteRef(source, _) => {
                         let (start, end) = match instr.op {

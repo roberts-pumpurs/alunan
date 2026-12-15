@@ -167,8 +167,13 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         }
         needs.push(effect);
     }
-    let result_bound = defs.aliases.result_bound(&mut result, &params)?;
-    let result = defs.aliases.result_type(&result, &brands)?;
+    let slices = crate::adr_0056_slice_results::resolve(&defs.aliases, &result, &params)?;
+    let (result, result_bound) = if slices.is_some() {
+        (Ty::SlicePair, None)
+    } else {
+        let bound = defs.aliases.result_bound(&mut result, &params)?;
+        (defs.aliases.result_type(&result, &brands)?, bound)
+    };
     let from = crate::adr_0024_permission_aliases::resolve(&params, &owners, result, &from, &span)?;
     Ok(Signature {
         callbacks: vec![],
@@ -181,6 +186,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         from,
         predicates,
         limits,
+        slices,
         result_bound,
         needs,
         span,

@@ -126,6 +126,7 @@ pub enum Pattern {
 }
 
 pub enum Kind {
+    Pair(Box<Expr>, Box<Expr>),
     Block {
         attempt: bool,
         result: TypeName,
@@ -166,6 +167,7 @@ pub enum Initializer {
 }
 
 pub enum Statement {
+    Unpack([String; 2], Expr),
     Let(String, bool, Initializer),
     Annotated(String, bool, TypeName, Expr),
     Defer(crate::defer::Timing, Expr),

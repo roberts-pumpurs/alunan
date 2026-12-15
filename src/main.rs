@@ -84,7 +84,7 @@ mod adr_0054_borrow_conditions;
 #[doc = include_str!("../docs/adr/0055-disjoint-borrows.md")]
 mod adr_0055_disjoint_borrows;
 #[doc = include_str!("../docs/adr/0056-slice-results.md")]
-mod adr_0056_slice_results {}
+mod adr_0056_slice_results;
 mod adr_0057_contract_diagnostics;
 mod adr_0058_tooling_defaults;
 mod adr_0059_compiler_data;

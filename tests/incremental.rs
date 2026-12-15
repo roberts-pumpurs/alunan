@@ -280,3 +280,28 @@ fn reusable_indices_drop_a_cached_equality_when_the_contract_weakens() {
             .contains("line[i]")
     );
 }
+
+#[test]
+fn slice_results_recheck_the_caller_when_a_length_promise_is_removed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("split.alu");
+    let source = include_str!("programs/split-result.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    assert!(trace(home, &file).contains("reuse arithmetic(main)"));
+    fs::write(
+        &file,
+        source.replace("{ left: &mut [u8] | left.len() == mid }", "&mut [u8]"),
+    )
+    .unwrap();
+    let check = |root: &Path| invoke(root, &file, "check", &[]);
+    let cached = check(home);
+    assert_eq!(cached.status.code(), Some(2));
+    assert_eq!(cached, check(&home.join("clean")));
+    assert!(
+        String::from_utf8(cached.stderr)
+            .unwrap()
+            .contains("left[1]")
+    );
+}

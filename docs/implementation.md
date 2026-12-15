@@ -94,7 +94,7 @@ for f in examples/*.alu; do
 done
 ```
 
-A separate checkout at `e4d1e5a` passed 204 tests in each profile,
+A separate checkout at `cf4eadf` passed 226 tests in each profile,
 all examples, and 14 system grep comparisons plus six argument cases
 per engine. See [the distribution checks](../scripts/build-macos.sh)
 for the packaged compiler.
@@ -307,7 +307,12 @@ for the packaged compiler.
   `cargo test --locked reusable_indices` for the
   [short refills](../tests/programs/refill-index.alu), generated comparisons
   and an edit that drops the equality from the result.
-- [ ] Return two disjoint mutable views and reserve their input until the last use.
+- [x] [Return two disjoint mutable views](../tests/programs/split-result.alu).
+  Reserve the argument until the last use of either view or a derived
+  borrow. Run `cargo test --locked slice_results` for both engines,
+  [overlap diagnostics](../tests/programs/split-result-overlap.alu)
+  and removal of a result length promise.
+- [ ] Remove proof-only interpreter slots and generated C declarations.
 - [ ] Extend propagation through handler methods.
 
 ### Verification rules
@@ -384,12 +389,12 @@ nothing. Update the row when a test lands.
 | [0023](adr/0023-mixed-field-borrows.md) | Planned. No mixed field parameters. | 0022 | `adr_0023_mixed_field_borrows` | Run all six held-borrow cases for methods and free functions. Distinguish direct field loans from borrowing the whole value first. | Future `cargo test --locked mixed_field_borrows` |
 | [0029](adr/0029-scoped-io.md) | Planned. No scoped file operations or effect aliases. | 0018, 0019, 0035 | `adr_0029_scoped_io` | Require capabilities and effects after alias expansion. Reject alias cycles, invalid literals, symlinks, mount crossings and nonregular targets. Preserve existing bytes and both append and close errors. | Future `cargo test --locked scoped_io` |
 | [0049](adr/0049-typed-raise.md) | Partial. Exact catches on direct calls and named callbacks. At most two result layers. | 0006, 0048 | [`adr_0049_typed_raise`](../src/adr_0049_typed_raise.rs) | Select the nearest catch with the exact error type. Distinguish returned and raised errors of the same type. Reject skipped frees through callbacks. | `cargo test --locked typed_raise` and `cargo test --locked owned_results` |
-| [0024](adr/0024-permission-aliases.md) | Partial. Byte results accept one or several sources. Field aliases and named lifetimes remain open. | 0023 | [`adr_0024_permission_aliases`](../src/adr_0024_permission_aliases.rs) | Expand aliases with fresh lifetimes. Keep only the declared sources live. Reject ambiguous results and let a window view outlive its wrapper. | `cargo test --locked result_lifetimes` and future `cargo test --locked permission_aliases` |
+| [0024](adr/0024-permission-aliases.md) | Partial. Byte results accept one or several sources. Slice pairs require one exclusive source. Field aliases and named lifetimes remain open. | 0023 | [`adr_0024_permission_aliases`](../src/adr_0024_permission_aliases.rs) | Expand aliases with fresh lifetimes. Keep only the declared sources live. Reject ambiguous results and let a window view outlive its wrapper. | `cargo test --locked result_lifetimes` and future `cargo test --locked permission_aliases` |
 | [0030](adr/0030-generic-scopes.md) | Planned. Scope arguments cannot vary across calls. | 0006, 0029 | `adr_0030_generic_scopes` | Infer policy from handles through helpers, aliases, handlers and callbacks. Reject mixed scopes for one parameter even with identical rules. Accept independent parameters. | Future `cargo test --locked generic_scopes` |
 | [0050](adr/0050-explicit-propagation.md) | Partial. Open callbacks and direct calls forward Panic and typed raises. Mixed calls require a catch. NoRaise bounds cover named callbacks. | 0009, 0016, 0049 | [`adr_0050_explicit_propagation`](../src/adr_0050_explicit_propagation.rs) | Require `?` for forwarded raises and panics, including open effects. Reject `mixed()?` and `mixed()??`. Catch first and propagate each result separately. | `cargo test --locked mixed_calls`, `cargo test --locked panic` and `cargo test --locked callback_bound` |
 | [0051](adr/0051-error-cleanup.md) | Partial. Result errors, panics and typed raises run scheduled frees. Raises through handler methods remain open. | 0016, 0049, 0052 | [`adr_0051_error_cleanup`](../src/adr_0051_error_cleanup.rs) | Release reached owners in reverse order on escaping errors, raises and panics. Preserve owners on local recovery or success. Reject fallible releases and double moves. | `cargo test --locked errdefer` |
 | [0031](adr/0031-grant-identity.md) | Planned. No fresh grant bindings. | 0027, 0030 | `adr_0031_grant_identity` | Preserve one grant through sibling opens and moves. Reject mixed grants, escaping handles and undeclared handler writes. Emit no grant field or comparison. | Future `cargo test --locked grant_identity` |
-| [0056](adr/0056-slice-results.md) | Planned. No borrowed result pairs. | 0024, 0043, 0055 | `adr_0056_slice_results` | Check separation at each return. Keep the parent reserved through both last uses. Require a guard or length promise for indexing. Split `abcdef` at two into `ab` and `cdef`. | Future `cargo test --locked adr_0056_slice_results` |
+| [0056](adr/0056-slice-results.md) | Partial. Direct slice pairs and length promises work in one file. Separate compilation remains open. | 0024, 0043, 0055 | [`adr_0056_slice_results`](../src/adr_0056_slice_results.rs) | Check separation at each return. Keep the parent reserved through both last uses. Require a guard or length promise for indexing. Split `abcdef` at two into `ab` and `cdef`. | `cargo test --locked slice_results` |
 | [0033](adr/0033-checked-paths.md) | Planned. No checked path values. | 0031, 0034, 0035 | `adr_0033_checked_paths` | Keep facts specific to a policy and view. Count zero literal checks and one dynamic check for identical rules. Change one rule and require two checks. Enforce each host open. | Future `cargo test --locked checked_paths` |
 
 ### Proposals awaiting decisions

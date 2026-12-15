@@ -1071,3 +1071,54 @@ fn reusable_indices_validate_once_and_use_the_offset_twice() {
     assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn slice_results_share_caller_storage_without_a_runtime_overlap_test() {
+    let source = include_str!("programs/split-result.alu");
+    let exe = executable("split-result");
+    let file = exe.with_extension("alu");
+    for (program, expected) in [
+        (source.to_owned(), &b"ab\ncdef\nRdef\n<LBRdef>\n"[..]),
+        (
+            source.replace("1..7], 2", "1..7], 6"),
+            b"abcdef\n\n\n<LBcdef>\n",
+        ),
+        (
+            source
+                .replace("1..7], 2", "1..1], 0")
+                .replace("left[1] = b'!';", ""),
+            b"\n\n\n<aBcdef>\n",
+        ),
+    ] {
+        fs::write(&file, &program).unwrap();
+        let dump = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(
+            dump.status.success(),
+            "{}",
+            String::from_utf8_lossy(&dump.stderr)
+        );
+        let code = std::str::from_utf8(&dump.stdout).unwrap();
+        let split = code
+            .split("// splitAt at line")
+            .nth(1)
+            .unwrap()
+            .split("// useBoth at line")
+            .next()
+            .unwrap();
+        assert!(
+            split.contains("SlicePair") && !split.contains("if ("),
+            "{split}"
+        );
+        sanitize(&dump.stdout, &exe);
+        let interpreted = Command::new(ALUNAN).arg("run").arg(&file).output().unwrap();
+        assert_eq!(interpreted.stdout, expected);
+        assert!(interpreted.status.success());
+        assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
+    }
+    fs::remove_file(exe).unwrap();
+    fs::remove_file(file).unwrap();
+}

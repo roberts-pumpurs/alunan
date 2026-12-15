@@ -2,6 +2,7 @@ mod buffers;
 mod bytes;
 mod callbacks;
 mod raises;
+mod slices;
 use crate::adr_0050_explicit_propagation::Route;
 use crate::{adr_0016_typed_blocks::Attempt, defer::Timing};
 mod matching;
@@ -296,6 +297,10 @@ impl Builder<'_> {
                 ));
             }
             match &s.kind {
+                Statement::Unpack(names, expr) => {
+                    self.unpack_slices(names, expr, &s.span)?;
+                    bindings.extend(names);
+                }
                 Statement::Defer(timing, expr) => {
                     if *timing == Timing::OnError
                         && !matches!(kind, BlockKind::Function | BlockKind::Attempt(_))
@@ -644,7 +649,11 @@ impl Builder<'_> {
                     }
                 }
                 Statement::Return(expr) | Statement::Tail(expr) => {
-                    let id = self.expression(expr, Some(self.function.result))?;
+                    let id = if self.function.result == Ty::SlicePair {
+                        self.return_slices(expr)?
+                    } else {
+                        self.expression(expr, Some(self.function.result))?
+                    };
                     let actual = self.ty(id);
                     if actual == Ty::Never {
                         returned = true;
@@ -798,6 +807,12 @@ impl Builder<'_> {
                 let result = self.argument(expr, Ty::Bytes);
                 self.loans.truncate(start);
                 return result;
+            }
+            Kind::Pair(..) => {
+                return Err(Error::new(
+                    span.clone(),
+                    "return the two mutable slices directly",
+                ));
             }
             Kind::Range(..) | Kind::Borrow(_) | Kind::Shared(_) => {
                 return Err(Error::new(
@@ -1105,6 +1120,12 @@ impl Builder<'_> {
             }
             Kind::Call(name, args) => self.call(name, args, span, expected)?,
         };
+        if ty == Ty::SlicePair {
+            return Err(Error::new(
+                span.clone(),
+                "bind both slices with `let (left, right) = ...;`",
+            ));
+        }
         if ty == Ty::Never && self.function.result != Ty::Never && !matches!(op, Op::Abort) {
             self.require(&[Effect::Stall], span, "call returning Never")?;
         }

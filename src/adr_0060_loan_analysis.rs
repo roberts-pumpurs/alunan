@@ -11,6 +11,9 @@ use std::collections::BTreeMap;
 // access matters only if a later use can still reach that loan.
 #[derive(Clone)]
 struct Loan {
+    // A caller cannot recover access to the original exclusive argument
+    // by keeping only a shared reborrow of one of the returned slices.
+    reserved: bool,
     origin: Span,
     when: Conditions,
     region: Option<Region>,
@@ -97,6 +100,10 @@ fn merge_loan(loans: &mut Loans, key: (LocalId, LocalId), incoming: &Loan) -> bo
         return true;
     };
     let mut changed = old.when.merge(&incoming.when);
+    if incoming.reserved && !old.reserved {
+        old.reserved = true;
+        changed = true;
+    }
     if old.region.is_some() && old.region != incoming.region {
         old.region = None;
         changed = true;
@@ -140,6 +147,7 @@ fn transfer(
         new.insert(
             (inst.dest, body.storage(owner)),
             Loan {
+                reserved: false,
                 origin: inst.span.clone(),
                 when: flow.when.clone(),
                 region: match inst.op {
@@ -158,6 +166,7 @@ fn transfer(
                 new.insert(
                     (inst.dest, body.storage(owner)),
                     Loan {
+                        reserved: ty == Ty::SlicePair,
                         origin: inst.span.clone(),
                         when: flow.when.clone(),
                         region: None,
@@ -171,11 +180,13 @@ fn transfer(
         let writable = |ty| {
             matches!(
                 ty,
-                Ty::ByteArray | Ty::ByteRef(crate::ownership::Access::Exclusive)
+                Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(crate::ownership::Access::Exclusive)
             )
         };
-        let mutable = writable(body.locals[view].0);
+        let mutable = loan.reserved || writable(body.locals[view].0);
         let (reads, writes) = match &inst.op {
+            Op::SlicePair(parts) => (parts.contains(&view), false),
+            Op::Part(pair, _) => (*pair == view, false),
             Op::Call(_, args, _) => (
                 args.contains(&view),
                 exclusive(owner) && args.iter().any(|&arg| body.storage(arg) == owner),
@@ -225,11 +236,12 @@ fn transfer(
                 Op::Call(_, args, _) => from.iter().any(|&i| args[i] == view),
                 _ => matches!(
                     ty,
-                    Ty::Bytes | Ty::Arguments | Ty::ByteArray | Ty::ByteRef(_)
+                    Ty::Bytes | Ty::Arguments | Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(_)
                 ),
             };
             if inherited {
                 let mut next = loan.clone();
+                next.reserved |= ty == Ty::SlicePair;
                 next.region = match &inst.op {
                     Op::Slice(_, a, b) => loan.region.as_ref().map(|r| r.slice(*a, *b)),
                     Op::ByteRef(_, i) => loan.region.as_ref().map(|r| r.element(*i)),
@@ -265,6 +277,7 @@ pub fn check(
             initial.loans.insert(
                 (id, id),
                 Loan {
+                    reserved: false,
                     origin: sig.span.clone(),
                     when: Conditions::default(),
                     region: None,

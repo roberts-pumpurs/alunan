@@ -15,6 +15,7 @@ pub enum Ty {
     Arguments,
     Int,
     ByteArray,
+    SlicePair,
     ByteRef(crate::ownership::Access),
     U8,
     Usize,
@@ -101,6 +102,7 @@ impl Ty {
             Self::Bytes => "Bytes",
             Self::Arguments => "&[Bytes]",
             Self::Int => "Int",
+            Self::SlicePair => "(&mut [u8], &mut [u8])",
             Self::ByteArray => "[u8]",
             Self::ByteRef(crate::ownership::Access::Shared) => "&u8",
             Self::ByteRef(crate::ownership::Access::Exclusive) => "&mut u8",
@@ -156,6 +158,7 @@ pub struct Signature {
     pub from: Vec<usize>,
     pub predicates: Vec<(usize, usize)>,
     pub limits: Vec<limits::Parameter>,
+    pub slices: Option<crate::adr_0056_slice_results::Contract>,
     pub result_bound: Option<(Conditions<usize>, limits::Site)>,
     pub needs: Vec<Effect>,
 }
@@ -163,6 +166,7 @@ pub struct Signature {
 impl Signature {
     pub fn matches_operation(&self, op: &Self) -> bool {
         self.result == op.result
+            && self.slices.as_ref().map(|s| s.bounds()) == op.slices.as_ref().map(|s| s.bounds())
             && self.owners == op.owners
             && self.from == op.from
             && self.predicates == op.predicates
@@ -262,6 +266,8 @@ pub enum Op {
     Binary(Binary, LocalId, LocalId),
     Call(Target, Vec<LocalId>, Option<Conditions<LocalId>>),
     Slice(LocalId, LocalId, LocalId),
+    SlicePair([LocalId; 2]),
+    Part(LocalId, usize),
     Read(LocalId),
     CheckRead(LocalId, Conditions<LocalId>),
     SnapshotLimit(LocalId),

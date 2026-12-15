@@ -1,0 +1,6 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn duplicate(buffer: &mut [u8], mid: AtMost(buffer.len()))
+    -> (&mut [u8], &mut [u8]) {
+    (&mut buffer[0..mid], &mut buffer[0..mid])
+}

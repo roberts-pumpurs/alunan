@@ -69,7 +69,8 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::Array(crate::moves::ArrayInit::Copy(src), _) => state[*src].clone(),
         Op::Array(crate::moves::ArrayInit::Fill(_), _) => state[inst.dest].clone(),
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
-        Op::Abort
+        Op::SlicePair(_)
+        | Op::Abort
         | Op::CheckEscape(..)
         | Op::CheckCallbackExit(_)
         | Op::ReserveRelease(_)
@@ -117,7 +118,8 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
             }
         }
         // Independent unknowns overapproximate bytes and call results.
-        Op::IsCase(..)
+        Op::Part(..)
+        | Op::IsCase(..)
         | Op::PanicCode(_)
         | Op::BufferView(_)
         | Op::GetByte(..)
@@ -293,7 +295,8 @@ fn check_with_budget(
             }
             if matches!(
                 inst.op,
-                Op::PanicCode(_)
+                Op::Part(..)
+                    | Op::PanicCode(_)
                     | Op::BufferView(_)
                     | Op::Index(..)
                     | Op::LoadByte(_)

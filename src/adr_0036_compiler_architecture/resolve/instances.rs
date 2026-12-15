@@ -29,6 +29,7 @@ fn calls<'a>(tree: &'a [Stmt], sites: &mut Vec<Site<'a>>) {
                 calls(no, sites);
             }
             Statement::Let(_, _, Initializer::Value(e))
+            | Statement::Unpack(_, e)
             | Statement::Annotated(_, _, _, e)
             | Statement::Defer(_, e)
             | Statement::Increment(_, e)
@@ -86,7 +87,11 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
             expression(a, sites);
             expression(b, sites);
         }
-        Kind::Slice(_, a, b) | Kind::Index(a, b) | Kind::And(a, b) | Kind::Binary(_, a, b) => {
+        Kind::Pair(a, b)
+        | Kind::Slice(_, a, b)
+        | Kind::Index(a, b)
+        | Kind::And(a, b)
+        | Kind::Binary(_, a, b) => {
             expression(a, sites);
             expression(b, sites);
         }

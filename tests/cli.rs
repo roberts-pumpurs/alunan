@@ -476,3 +476,17 @@ fn reusable_indices_report_substitution_and_shorter_refills_in_every_command() {
         "{message}"
     );
 }
+
+#[test]
+fn slice_results_diagnose_an_unused_overlapping_return_before_execution() {
+    let source = include_str!("programs/split-result-overlap.alu");
+    let message = rejection("pair-overlap", source);
+    for note in [
+        "ranges are disjoint",
+        "borrow starts here",
+        "this use still needs the bytes",
+        "buffer[0..mid]",
+    ] {
+        assert!(message.contains(note), "{message}");
+    }
+}

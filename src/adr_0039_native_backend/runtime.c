@@ -8,6 +8,7 @@
 typedef struct { const uint8_t *data; size_t len; } Bytes;
 typedef struct { char **data; size_t len; } Arguments;
 typedef struct { uint8_t *data; size_t len; } Array;
+typedef struct { Array parts[2]; } SlicePair;
 typedef struct { uint8_t *data; size_t len, capacity; } Buffer;
 typedef struct {
     void *context;
