@@ -1122,3 +1122,20 @@ fn slice_results_share_caller_storage_without_a_runtime_overlap_test() {
     fs::remove_file(exe).unwrap();
     fs::remove_file(file).unwrap();
 }
+
+#[test]
+fn byte_catch_releases_a_shared_borrow_after_panic_and_success() {
+    let source = "tests/programs/panic-shared-byte.alu";
+    let exe = executable("panic-byte");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success());
+    sanitize(&dump.stdout, &exe);
+    let interpreted = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert!(interpreted.status.success());
+    assert_eq!(interpreted.stdout, b"a\n");
+    assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
+    fs::remove_file(exe).unwrap();
+}

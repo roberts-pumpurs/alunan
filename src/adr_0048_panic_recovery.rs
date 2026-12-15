@@ -5,11 +5,32 @@ use crate::{
     syntax::{Expr, Kind},
 };
 
+fn read_only(ty: Ty) -> bool {
+    use crate::ownership::Access;
+    match ty {
+        Ty::ByteArray
+        | Ty::ByteRef(Access::Exclusive)
+        | Ty::SlicePair
+        | Ty::Allocator(_)
+        | Ty::Buffer(_) => false,
+        Ty::Result(success, _) => read_only(success.ty()),
+        Ty::ByteRef(Access::Shared)
+        | Ty::Bytes
+        | Ty::Arguments
+        | Ty::Never
+        | Ty::Bool
+        | Ty::Error(_)
+        | Ty::BorrowedError(_)
+        | Ty::Int
+        | Ty::U8
+        | Ty::Usize
+        | Ty::Unit => true,
+    }
+}
+
 pub fn check_catch(sig: &Signature, site: &Span) -> Result<()> {
-    if sig
-        .params
-        .iter()
-        .any(|(_, ty)| matches!(ty, Ty::ByteArray | Ty::Allocator(_) | Ty::Buffer(_)))
+    if !sig.captures.is_empty()
+        || sig.params.iter().any(|(_, ty)| !read_only(*ty))
         || sig.needs.iter().any(|e| {
             !matches!(
                 e,

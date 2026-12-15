@@ -518,3 +518,26 @@ fn graph_cleanup_names_forwarding_handlers_and_rejects_unchecked_graphs() {
     assert!(bad.stdout.is_empty());
     assert_eq!(bad, invoke("check", path));
 }
+
+#[test]
+fn byte_catch_rejects_an_exclusive_argument_on_both_control_paths() {
+    let source = include_str!("programs/panic-mut-byte.alu");
+    for (name, code) in [
+        ("panic-byte", source.to_owned()),
+        (
+            "raise-byte",
+            source
+                .replace("needs Panic", "needs Raise<BoundsError>")
+                .replace("panic(PanicInfo(1))", "Raise.raise(BoundsError)")
+                .replace("CatchPanic", "Catch<BoundsError>"),
+        ),
+    ] {
+        let diagnostic = rejection(name, &code);
+        assert!(
+            diagnostic.contains("read-only validator")
+                && diagnostic.contains("touch(buffer.ptr)")
+                && diagnostic.contains("p: &mut u8"),
+            "{diagnostic}"
+        );
+    }
+}

@@ -1,0 +1,24 @@
+fn validate(p: &u8) -> u8 needs Panic {
+    if p.* == b'!' { panic(PanicInfo(7)) }
+    p.*
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut buffer = [b'!'; 1];
+    let outcome = handle validate(&buffer[0]) with CatchPanic;
+    let caught = match move outcome {
+        Ok(_) => false,
+        Err(info: PanicInfo) => info.code() == 7,
+    };
+    buffer[0] = b'a';
+    let valid = handle validate(&buffer[0]) with CatchPanic;
+    let accepted = match move valid {
+        Ok(byte) => byte == b'a',
+        Err(_: PanicInfo) => false,
+    };
+    if caught && accepted {
+        discard Stdout.line(&buffer[0..1]);
+        return 0;
+    }
+    1
+}

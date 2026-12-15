@@ -152,3 +152,10 @@ those payloads. A [mixed call](../../tests/programs/panic-mixed.alu)
 keeps the returned error separate from a panic. The [native comparison](../research/panic-recovery.md#three-calls-in-the-compiler)
 covers three levels of forwarding. A [named callback](../../tests/programs/callback-raise.alu) can
 forward its panic. Handler methods must recover locally.
+
+[This program](../../tests/programs/panic-mut-byte.alu) exposed a
+missing check at `9a84fb6`. The caller caught a panic and printed
+`z`, the byte written through an exclusive reference before the
+panic. The checker now classifies every argument type, including
+references to individual bytes. Run `cargo test --locked byte_catch`
+for both catch forms and a [shared read](../../tests/programs/panic-shared-byte.alu).

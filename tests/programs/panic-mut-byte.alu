@@ -1,0 +1,10 @@
+fn touch(p: &mut u8) -> Unit needs Panic {
+    p.* = b'z';
+    panic(PanicInfo(1))
+}
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let mut buffer = [b'a'; 1];
+    discard handle touch(buffer.ptr) with CatchPanic;
+    discard Stdout.line(&buffer[0..1]);
+    0
+}

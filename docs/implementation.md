@@ -322,7 +322,10 @@ for the packaged compiler.
   `cargo test --locked graph_cleanup` checks the current source
   positions after a line shift, handler dispatch and rejection of
   invalid programs.
-- [ ] Enforce the read-only catch rule for individual byte references.
+- [x] Enforce read-only catches on byte references. Run
+  `cargo test --locked byte_catch` for the
+  [shared validator](../tests/programs/panic-shared-byte.alu) and the
+  [rejected mutation](../tests/programs/panic-mut-byte.alu).
 - [ ] Extend propagation through handler methods.
 
 ### Verification rules
