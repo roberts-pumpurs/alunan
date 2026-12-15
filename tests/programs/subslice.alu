@@ -1,0 +1,22 @@
+fn tail(x: Bytes) -> Bytes from x {
+    let alias = &x[0..x.len()];
+    if alias.len() == 0 { return alias; }
+    &alias[1..alias.len()]
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Stdout, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move buffer, alloc);
+    discard Stdout.line(tail(buffer.bytes()));
+    let mut data = [b'x'; 4];
+    data[2] = b'y';
+    let part = &data[1..4];
+    let last = tail(part);
+    discard Stdout.line(last);
+    data[1] = b'z';
+    discard Stdout.line(tail(b"abc"));
+    if args.len() > 1 {
+        discard Stdout.line(tail(args[1]));
+    }
+    0
+}

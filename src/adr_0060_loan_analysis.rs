@@ -79,10 +79,21 @@ fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) ->
         flow.forget(inst.dest);
     }
     let loans = &mut flow.loans;
+    if let Op::CheckEscape(view, owner) = inst.op
+        && let Some(loan) = loans.get(&(view, owner))
+    {
+        return Err(Error::new(
+            inst.span.clone(),
+            "borrowed bytes would outlive the array in this branch",
+        )
+        .related(loan.origin.clone(), "borrow starts here"));
+    }
     let ty = body.locals[inst.dest].0;
     let exclusive = |id: LocalId| matches!(body.locals[id].0, Ty::Buffer(_) | Ty::ByteArray);
     let mut new = Loans::new();
-    if let Op::Slice(owner, ..) | Op::BufferView(owner) = inst.op {
+    if let Op::Slice(owner, ..) | Op::BufferView(owner) = inst.op
+        && exclusive(owner)
+    {
         new.insert(
             (inst.dest, owner),
             Loan {
@@ -116,6 +127,7 @@ fn transfer(flow: &mut Flow, inst: &Instruction, body: &Body, from: &[usize]) ->
             Op::Append { buffer, bytes, .. } => (*bytes == view, *buffer == owner),
             Op::Copy(id)
             | Op::Len(id)
+            | Op::Slice(id, ..)
             | Op::Index(id, _)
             | Op::Write(id)
             | Op::CheckPredicate(id, _) => (*id == view, false),
@@ -274,5 +286,43 @@ mod tests {
             let err = compile(s).err().unwrap();
             assert!(err.message.contains("borrowed bytes"), "{err:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod subslices {
+    use crate::compiler::compile;
+
+    #[test]
+    fn original_owner_stays_borrowed_through_slices_and_calls() {
+        let source = include_str!("../tests/programs/subslice.alu");
+        compile(source).unwrap();
+        let stale = include_str!("../tests/programs/stale-subslice.alu");
+        for (src, reason) in [
+            (stale.to_string(), "invalidate borrowed bytes"),
+            (
+                source.replace(
+                    "discard Stdout.line(last)",
+                    "data[1] = b'z'; discard Stdout.line(last)",
+                ),
+                "invalidate borrowed bytes",
+            ),
+            (
+                include_str!("../tests/programs/escaping-arm.alu").to_string(),
+                "outlive the array",
+            ),
+            (
+                source.replace("if alias.len() == 0 { return alias; }", ""),
+                "slice range",
+            ),
+            (
+                source.replace("&alias[1..alias.len()]", "&alias[alias.len()..0]"),
+                "slice range",
+            ),
+        ] {
+            let err = compile(&src).err().unwrap();
+            assert!(err.message.contains(reason), "{err:?}");
+        }
+        compile("fn end(x: Bytes) -> Bytes { &x[x.len()..x.len()] }").unwrap();
     }
 }

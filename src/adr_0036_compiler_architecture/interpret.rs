@@ -364,17 +364,34 @@ impl Program {
                         Value::Result(result.map(|()| 0))
                     }
                     Op::CheckPredicate(..)
+                    | Op::CheckEscape(..)
                     | Op::CheckLive(_)
                     | Op::ForgetCounter
                     | Op::CheckRead(..) => continue,
                     Op::Read(into) => {
                         Value::Result(io.request(HostService::Input, scope.slot(*into), stack))
                     }
-                    Op::Slice(array, start, end) => Value::Slice {
-                        array: scope.slot(*array),
-                        start: get(*start).scalar(),
-                        end: get(*end).scalar(),
-                    },
+                    Op::Slice(source, start, end) => {
+                        let (start, end) = (get(*start).scalar(), get(*end).scalar());
+                        // A returned view may outlive local aliases in this frame.
+                        // Store its range relative to the original owner.
+                        match *get(*source) {
+                            Value::Bytes(bytes) => Value::Bytes(&bytes[start..end]),
+                            Value::Slice {
+                                array, start: base, ..
+                            } => Value::Slice {
+                                array,
+                                start: base + start,
+                                end: base + end,
+                            },
+                            Value::Array(_) => Value::Slice {
+                                array: scope.slot(*source),
+                                start,
+                                end,
+                            },
+                            _ => unreachable!("checked byte slice"),
+                        }
+                    }
                     Op::Array(byte, size) => Value::Array(vec![*byte; *size].into_boxed_slice()),
                     Op::Store(array, index, value) => {
                         let i = get(*index).scalar();

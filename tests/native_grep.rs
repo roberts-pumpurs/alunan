@@ -105,27 +105,7 @@ fn sanitized_native_failures_release_before_diagnostics() {
         "#define main run_program\n{source}\n{}",
         include_str!("native_host.c")
     );
-    let build = run(
-        Command::new("xcrun")
-            .args([
-                "clang",
-                "-std=c11",
-                "-O1",
-                "-fsanitize=address,undefined",
-                "-fno-sanitize-recover=all",
-                "-x",
-                "c",
-                "-",
-                "-o",
-            ])
-            .arg(&exe),
-        harness.as_bytes(),
-    );
-    assert!(
-        build.status.success(),
-        "{}",
-        String::from_utf8_lossy(&build.stderr)
-    );
+    sanitize(harness.as_bytes(), &exe);
     // Read limit, failing request, failing read, failing write, requests, writes.
     for (args, input, out, err) in [
         ("8 1 0 0 0 1", "ark\n", "ark\n", ""),
@@ -294,6 +274,57 @@ fn compound_guards_short_circuit_before_reads_in_both_engines() {
         assert!(interpreted.status.success(), "{interpreted:?}");
         assert_eq!(interpreted.stdout, expected);
         assert_eq!(Command::new(&exe).args(args).output().unwrap(), interpreted);
+    }
+    fs::remove_file(exe).unwrap();
+}
+
+fn sanitize(source: &[u8], exe: &std::path::Path) {
+    let build = run(
+        Command::new("xcrun")
+            .args([
+                "clang",
+                "-std=c11",
+                "-O1",
+                "-fsanitize=address,undefined",
+                "-fno-sanitize-recover=all",
+                "-x",
+                "c",
+                "-",
+                "-o",
+            ])
+            .arg(exe),
+        source,
+    );
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+}
+
+#[test]
+fn subslices_of_empty_buffers_literals_arguments_and_stack_arrays() {
+    let source = "tests/programs/subslice.alu";
+    let exe = executable("subslice");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    for arg in ["", "a", "abcd"] {
+        let result = Command::new(&exe).arg(arg).output().unwrap();
+        let interpreted = Command::new(ALUNAN)
+            .args(["run", source, arg])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result, interpreted);
+        assert!(result.stderr.is_empty());
+        assert_eq!(
+            result.stdout,
+            format!("\nyx\nbc\n{}\n", arg.get(1..).unwrap_or("")).as_bytes()
+        );
     }
     fs::remove_file(exe).unwrap();
 }

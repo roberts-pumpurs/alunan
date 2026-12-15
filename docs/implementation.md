@@ -141,7 +141,10 @@ done
   Run `cargo test --locked boolean_matches`.
 - [x] Carry predicate evidence through compound guards.
   Run `cargo test --locked predicate_guards` and `cargo test --locked compound_guards`.
-- [ ] Track subslices back to the original owner across returned views.
+- [x] Track subslices through aliases and returned views. Reject escaping
+  branch arrays. Run `cargo test --locked subslices` and
+  `cargo test --locked view_last_use`.
+- [ ] Distinguish checked addition overflow from a byte outside the slice.
 
 ### Verification rules
 
@@ -182,7 +185,7 @@ nothing. Update the row when a test lands.
 | [0063](adr/0063-stateful-handlers.md) | Prototype verified for whole locals. Derived views need loan analysis. | 0001, 0012 | [`adr_0063_stateful_handlers`](../src/adr_0063_stateful_handlers/mod.rs) | Keep captures exclusive through argument evaluation. Preserve writes across errors, permit nested reborrows, forget stale bounds and reject overflow at 8192 bytes plus a newline. | `cargo test --locked adr_0063_stateful_handlers` |
 | [0064](adr/0064-streaming-input.md) | Interpreter verified with both entry signatures. | 0034, 0045, 0063 | [`adr_0064_streaming_input`](../src/adr_0064_streaming_input/mod.rs) | Run once per stream. Check the count against the named destination. Retry interruption, reject impossible counts, preserve split lines and stop after failed reads or writes. | `cargo test --locked adr_0064_streaming_input` |
 | [0060](adr/0060-loan-analysis.md) | Partial. Graph checks track byte views through calls and loops. Engine comparison remains. | 0012, 0059 | [`adr_0060_loan_analysis`](../src/adr_0060_loan_analysis.rs) | Track origins across derived views, joins, back edges and error exits. Mark borrow, conflict and last use. Compare loan and access with Polonius. Measure both engines on clean and edited functions. | `cargo test --locked adr_0060_loan_analysis` |
-| [0053](adr/0053-conditional-borrows.md) | Partial. Boolean if and match guards narrow local views. Subslice tests remain open. | 0060 | [`adr_0053_conditional_borrows`](../src/adr_0053_conditional_borrows.rs) | Accept grep's joined view. Reject an early clear through a derived view. Distinguish the same immutable Boolean from another binding or iteration in both `if` and `match`. | `cargo test --locked adr_0053_conditional_borrows` |
+| [0053](adr/0053-conditional-borrows.md) | Partial. Boolean guards narrow local views and subslices. Field loans remain open. | 0060 | [`adr_0053_conditional_borrows`](../src/adr_0053_conditional_borrows.rs) | Accept grep's joined view. Reject an early clear through a derived view. Distinguish the same immutable Boolean from another binding or iteration in both `if` and `match`. | `cargo test --locked adr_0053_conditional_borrows` |
 | [0000](adr/0000-first-compiler.md) | Partial. Both engines pass the pilot in a fresh clone. | 0020, 0025, 0034, 0053, 0064 | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Run unchanged grep from a clean checkout in both engines. Compare bytes, diagnostics, status and failure cleanup with docs/grep.md. | `cargo test --locked --test cli` and `cargo test --locked grep_pilot` |
 | [0039](adr/0039-native-backend.md) | Partial. C11 supports command entries, host services and borrowed handler state. Legacy entry protocols remain interpreted. | 0000, 0036 | [`adr_0039_native_backend`](../src/adr_0039_native_backend/mod.rs) | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | `cargo test --locked --test native_grep` |
 | [0058](adr/0058-tooling-defaults.md) | Partial. Check, run and build share the compiler. Proof reuse works across commands. Optimization comparisons remain open. | 0036, 0039 | [`adr_0058_tooling_defaults`](../src/adr_0058_tooling_defaults.rs) | Reject a hidden write before check, run or build can succeed. Compare diagnostics after cache deletion, optimization changes and a line shift. | `cargo test --locked --test cli` |

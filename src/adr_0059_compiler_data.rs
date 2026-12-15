@@ -116,6 +116,7 @@ pub enum Op {
     Array(u8, usize),
     EmptyBuffer,
     CheckLive(LocalId),
+    CheckEscape(LocalId, LocalId),
     BufferView(LocalId),
     Clear(LocalId),
     Append {

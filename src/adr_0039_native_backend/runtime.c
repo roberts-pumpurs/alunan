@@ -60,9 +60,15 @@ static uint8_t *system_allocate(void *context, size_t size) { return malloc(size
 static void system_release(void *context, uint8_t *block) { free(block); }
 static Allocator system_allocator = {NULL, system_allocate, system_release};
 
+// Even a zero-length subslice must have a valid base for pointer addition.
+static Buffer empty_buffer(void) {
+    static uint8_t empty;
+    return (Buffer){&empty, 0, 0};
+}
+
 static void release(Buffer *b, Allocator *a) {
-    if (b->data) a->release(a->context, b->data);
-    *b = (Buffer){0};
+    if (b->capacity) a->release(a->context, b->data);
+    *b = empty_buffer();
 }
 
 static Result append(Buffer *b, Bytes bytes, Allocator *a) {
@@ -74,7 +80,7 @@ static Result append(Buffer *b, Bytes bytes, Allocator *a) {
         uint8_t *next = a->allocate(a->context, capacity);
         if (!next) return (Result){OUT_OF_MEMORY, 0};
         if (b->len) memcpy(next, b->data, b->len);
-        if (b->data) a->release(a->context, b->data);
+        if (b->capacity) a->release(a->context, b->data);
         b->data = next;
         b->capacity = capacity;
     }

@@ -40,7 +40,8 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
     match &inst.op {
         Op::Array(..) => state[inst.dest].clone(),
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
-        Op::CheckLive(_)
+        Op::CheckEscape(..)
+        | Op::CheckLive(_)
         | Op::EmptyBuffer
         | Op::Free { .. }
         | Op::Clear(_)

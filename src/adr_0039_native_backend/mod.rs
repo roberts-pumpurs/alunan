@@ -109,7 +109,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             local(*start)
         ),
         Op::EmptyBuffer => {
-            return format!("storage_{dst} = (Buffer){{0}}; {dst} = &storage_{dst};");
+            return format!("storage_{dst} = empty_buffer(); {dst} = &storage_{dst};");
         }
         Op::BufferView(x) => format!("(Bytes){{{}->data, {}->len}}", local(*x), local(*x)),
         Op::Clear(x) => return format!("{}->len = 0; {dst} = 0;", local(*x)),
@@ -165,7 +165,11 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             };
             format!("(Result){{{kind}, {code}}}")
         }
-        Op::CheckLive(_) | Op::CheckRead(..) | Op::ForgetCounter | Op::CheckPredicate(..) => {
+        Op::CheckEscape(..)
+        | Op::CheckLive(_)
+        | Op::CheckRead(..)
+        | Op::ForgetCounter
+        | Op::CheckPredicate(..) => {
             unreachable!("proof instructions erased")
         }
     };

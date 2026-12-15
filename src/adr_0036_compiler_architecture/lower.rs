@@ -472,7 +472,17 @@ impl Builder<'_> {
         }
         self.releases.truncate(scope_start);
         for name in bindings {
-            self.names.remove(name);
+            let (owner, _) = self.names.remove(name).unwrap();
+            if let Some(view) = tail
+                && self.ty(view) == Ty::Bytes
+                && self.ty(owner) == Ty::ByteArray
+            {
+                self.emit(
+                    Ty::Unit,
+                    Op::CheckEscape(view, owner),
+                    &stmts.last().unwrap().span,
+                );
+            }
         }
         Ok((returned, tail))
     }
@@ -781,8 +791,8 @@ impl Builder<'_> {
             (_, Ty::ByteArray) => Err(Error::new(span.clone(), "expected `&mut` and a byte array")),
             (Kind::Slice(name, start, end), Ty::Bytes) => {
                 let (array, _) = self.lookup(name, span)?;
-                if self.ty(array) != Ty::ByteArray {
-                    return Err(Error::new(span.clone(), "expected a byte array"));
+                if !matches!(self.ty(array), Ty::ByteArray | Ty::Bytes) {
+                    return Err(Error::new(span.clone(), "expected a byte array or Bytes"));
                 }
                 let start = self.expect(start, Ty::Usize)?;
                 let end = self.expect(end, Ty::Usize)?;
