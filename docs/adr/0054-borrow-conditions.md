@@ -1,0 +1,82 @@
+# 0054. Use scalar comparisons to rule out borrow conflicts
+
+Status: Accepted
+
+## Context
+
+Can `left.clear()` invalidate the bytes that `inspect` reads? Search
+for the borrow, the write and the two values that control them.
+
+```sh
+rg -n 'left\.bytes|left\.clear|index|mid|inspect' docs/adr/0054-borrow-conditions.md
+```
+
+```text
+let line = if index < mid { left.bytes() } else { right.bytes() }
+if mid <= index {
+    left.clear()
+}
+inspect(line)
+```
+
+Assume distinct buffers and immutable `usize` inputs. Follow both
+comparisons. At equality the program borrows `right`, so clearing
+`left` is safe. Changing the first comparison to `<=` breaks that
+guarantee. A reader must now compare two expressions. Saving the
+choice in a [named Boolean](0053-conditional-borrows.md) makes a
+repeated decision easier to find.
+
+## Decision
+
+Use [refinement facts](0034-general-refinements.md) to exclude
+impossible conflicts between a live local borrow and an access.
+Start with immutable Booleans, comparisons of `usize` values and
+conjunctions of those conditions. A programmer can write ordinary
+guards without proof annotations.
+
+1. Find the live borrows that could conflict with the access. Apply
+   ownership, last use, field permissions and the same-Boolean rule
+   first. Grep can already clear `pending` after `report`.
+2. For each remaining conflict, ask whether the conditions that
+   selected the borrow and the conditions reaching the access can
+   hold together. Use only facts established independently before
+   the access. The proposed write cannot justify itself.
+3. Allow the access only when every conflict is impossible. Keep
+   the programmer's guards. Add no hidden branch, runtime tracking
+   or allocation.
+
+The checker must combine comparisons. In the example above,
+`mid <= lower && lower <= index` also permits the clear. Removing
+`mid <= lower` loses the guarantee.
+
+## When a value changes
+
+The comparison selecting a borrow refers to the value at that point.
+Insert `index = next` between the two tests with a mutable local.
+With `index = 0` and `mid = 1`, the first test borrows `left`.
+If `next = 1`, the second test clears that same buffer.
+
+Use reassigned scalars only once the checker tracks the value at
+each use separately. Until then, forget the relationship and retain
+all possible sources. Apply the same restriction at a loop boundary.
+Do not infer that repeated calls see unchanged mutable storage.
+
+Keep the [declared dependencies](0024-permission-aliases.md) across
+calls. A result declared `from { a, b }` can borrow either input.
+The caller cannot infer which one from a comparison in the callee.
+Proving that two parts of one buffer are disjoint is a
+[separate question](../research/disjoint-borrows.md).
+
+## Diagnostics and checks
+
+Use the [per-function work limit](0034-general-refinements.md).
+Reject an inconclusive check and explain the missing relationship.
+When the checker has a concrete conflict, show the conditions, values
+and last use. For the edited `<=` example, zero for both inputs
+selects `left` and also reaches the clear.
+
+Run the [comparison experiment](../research/refinement-borrows.md).
+In the compiler, repeat the cases with an early return and a derived
+view. Check that removing an essential guard causes a diagnostic and
+that native code contains no extra test. Measure the number of
+queries and edit time separately from the solver microbenchmark.

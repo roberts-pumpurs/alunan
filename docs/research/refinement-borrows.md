@@ -3,7 +3,7 @@
 Yes for the two comparisons below. [ADR 0053](../adr/0053-conditional-borrows.md)
 accepts a repeated immutable Boolean, option B. This experiment tests
 option C, where the compiler has to relate different conditions.
-C remains open.
+[ADR 0054](../adr/0054-borrow-conditions.md) accepts this restricted form of C.
 
 ```text
 let line = if index < mid { left.bytes() } else { right.bytes() }
@@ -85,7 +85,7 @@ infers ownership before refinements. These systems illustrate a
 dependency that matters for C. Alunan cannot assume a write is safe
 to establish a fact and then use that fact to authorize the same write.
 
-I would test the following restriction in the first Rust checker.
+Use the following checks in the first Rust implementation.
 
 1. Find live borrows and overlapping accesses with the ordinary
    checker. Apply B first. For [grep](../../examples/grep.alu),
@@ -105,6 +105,6 @@ I would test the following restriction in the first Rust checker.
 
 The experiment does not establish safety for borrowed mutable state,
 loops carrying views across iterations, reborrowing through calls or
-overlapping slices of one allocation. Before accepting C, test whether
-the restricted rule saves real rewrites in the pilot or a second
-program. Measure extra queries and edit times on those programs.
+overlapping slices of one allocation. The [disjoint borrow
+experiment](disjoint-borrows.md) tests the last case separately.
+Measure extra queries and edit times in the pilot and a second program.

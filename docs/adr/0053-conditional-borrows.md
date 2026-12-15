@@ -68,9 +68,9 @@ if takeLeft {
 report(line, pattern)
 ```
 
-Changing `index` later leaves the saved Boolean intact. Proving that
-a different comparison implies the same choice remains an
-[experiment](../research/refinement-borrows.md).
+Changing `index` later leaves the saved Boolean intact.
+[ADR 0054](0054-borrow-conditions.md) also allows different
+comparisons when the compiler can prove they exclude a conflict.
 
 Follow derived views through their [last use](0012-ownership.md)
 on each path. Apply conflicts to [overlapping storage](0023-mixed-field-borrows.md).

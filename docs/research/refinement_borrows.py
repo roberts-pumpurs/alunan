@@ -31,8 +31,8 @@ def expression(node, env):
             return z3.Not(expression(value, env))
         case "comparison", [a, op, b]:
             return COMPARE[op](expression(a, env), expression(b, env))
-        case "expr", [a, "&&", b]:
-            return z3.And(expression(a, env), expression(b, env))
+        case "expr", terms if all(op == "&&" for op in terms[1::2]):
+            return z3.And(*(expression(term, env) for term in terms[::2]))
         case _:
             raise ValueError(node)
 

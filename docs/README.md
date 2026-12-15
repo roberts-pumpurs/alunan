@@ -77,6 +77,7 @@ checks for parsing and cleanup.
 | [0051. Cleanup on failure](adr/0051-error-cleanup.md) | Accepted | Use `errdefer` for an infallible release on error. Keep ownership on success. |
 | [0052. Cleanup on scope exit](adr/0052-defer.md) | Accepted | Use `defer` in any lexical scope. Reserve the binding's final move and allow temporary borrows. |
 | [0053. Conditional borrows](adr/0053-conditional-borrows.md) | Accepted | Infer local borrow sources across branches. Reuse an immutable Boolean to rule out a conflicting source. |
+| [0054. Borrow conditions](adr/0054-borrow-conditions.md) | Accepted | Use established scalar comparisons to rule out conflicts. Reject a write if the checker cannot exclude a live borrow. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -110,6 +111,10 @@ Polonius.
 Can two different comparisons prove that a write is safe? The
 [refinement experiment](research/refinement-borrows.md) checks
 exclusive conditions, a shared boundary and reassigned inputs.
+
+Can two mutable views into the same buffer coexist? The
+[disjoint borrow experiment](research/disjoint-borrows.md) checks
+individual bytes, adjacent ranges and empty slices.
 
 Can grep match a line that contains invalid UTF-8? The
 [strings and bytes research](research/strings-and-bytes.md) traces a
