@@ -61,6 +61,7 @@ pub enum Success {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scalar {
+    Int,
     Unit,
     Bool,
     U8,
@@ -68,6 +69,7 @@ pub enum Scalar {
 }
 
 impl Success {
+    pub const INT: Self = Self::Scalar(Scalar::Int);
     pub const UNIT: Self = Self::Scalar(Scalar::Unit);
     pub const BOOL: Self = Self::Scalar(Scalar::Bool);
     pub const U8: Self = Self::Scalar(Scalar::U8);
@@ -76,6 +78,7 @@ impl Success {
     pub fn from_value(value: Ty) -> Option<Self> {
         Some(match value {
             Ty::Text => Self::Text,
+            Ty::Int => Self::INT,
             Ty::Unit => Self::UNIT,
             Ty::Bool => Self::BOOL,
             Ty::U8 => Self::U8,
@@ -99,6 +102,7 @@ impl Success {
 impl Scalar {
     pub fn ty(self) -> Ty {
         match self {
+            Self::Int => Ty::Int,
             Self::Unit => Ty::Unit,
             Self::Bool => Ty::Bool,
             Self::U8 => Ty::U8,

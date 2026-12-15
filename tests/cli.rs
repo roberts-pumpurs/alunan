@@ -894,3 +894,23 @@ fn checked_paths_require_both_guard_names_and_keep_the_original_loan() {
         "{conflict}"
     );
 }
+
+#[test]
+fn work_count_keeps_int_distinct_from_usize_and_checks_its_range() {
+    let bad = rejection(
+        "work-wrong-count",
+        include_str!("programs/work-wrong-count.alu"),
+    );
+    assert!(
+        bad.contains("expected Result<Int, ReadError>, found Result<usize, ReadError>"),
+        "{bad}"
+    );
+    let overflow = rejection(
+        "work-too-large",
+        &include_str!("programs/work-count.alu").replace("Ok(7)", "Ok(9223372036854775808)"),
+    );
+    assert!(
+        overflow.contains("literal does not fit Int") && overflow.contains("9223372036854775808"),
+        "{overflow}"
+    );
+}

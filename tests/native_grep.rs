@@ -1709,3 +1709,36 @@ fn merged_predicates_choose_literals_and_guarded_arguments_in_both_engines() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn work_count_preserves_int_through_attempt_and_result_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("count.alu");
+    let exe = dir.path().join("count");
+    let count = include_str!("programs/work-count.alu");
+    let max = count.replace("Ok(7)", "Ok(9223372036854775807)").replace(
+        "Ok(n) => n,",
+        "Ok(n) => match n == 9223372036854775807 { true => 7, false => 3 },",
+    );
+    for text in [count, &max] {
+        fs::write(&src, text).unwrap();
+        let dump = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(&src)
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        sanitize(&dump.stdout, &exe);
+        for (args, code) in [(&[][..], 7), (&["fail"][..], 2)] {
+            let reference = Command::new(ALUNAN)
+                .arg("run")
+                .arg(&src)
+                .args(args)
+                .output()
+                .unwrap();
+            assert_eq!(reference.status.code(), Some(code), "{reference:?}");
+            assert!(reference.stdout.is_empty() && reference.stderr.is_empty());
+            assert_eq!(Command::new(&exe).args(args).output().unwrap(), reference);
+        }
+    }
+}

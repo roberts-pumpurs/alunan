@@ -79,3 +79,15 @@ to reach the original error.
    `Both` preserves their order and payloads.
 3. Return an owned buffer from the work and fail cleanup. Reject a caller
    that drops the buffer from `Cleanup` without releasing or transferring it.
+
+## Count results
+
+The [count program](../../tests/programs/work-count.alu) returns
+`Result<Int, ReadError>` alongside an independent cleanup result.
+It uses a fixed cleanup failure to check that the caller can still
+inspect the count. It does not open a file or combine the results.
+
+Run `cargo test --locked work_count`. Both engines preserve 7 and
+the largest positive `Int` on the 64-bit target through a typed
+attempt, `?`, a pair and a match. The checker rejects an out-of-range
+literal inside `Ok` and an [implicit conversion from usize](../../tests/programs/work-wrong-count.alu).

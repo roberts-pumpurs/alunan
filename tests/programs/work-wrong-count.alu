@@ -1,0 +1,3 @@
+fn count(n: usize) -> Result<Int, ReadError> {
+    Ok(n)
+}

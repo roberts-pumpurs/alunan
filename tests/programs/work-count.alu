@@ -1,0 +1,22 @@
+enum CloseError { Failed }
+
+fn count(fail: Bool) -> Result<Int, ReadError> {
+    if fail { return Err(ReadError.Failed); }
+    Ok(7)
+}
+
+fn work(fail: Bool) -> (Result<Int, ReadError>, Result<Unit, CloseError>) {
+    let countResult = attempt -> Result<Int, ReadError> { Ok(count(fail)?) };
+    (move countResult, Err(CloseError.Failed))
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let (result, cleanup) = work(argv.len() > 1);
+    match move cleanup {
+        Ok(_) => 1,
+        Err(CloseError.Failed) => match move result {
+            Ok(n) => n,
+            Err(_: ReadError) => 2,
+        },
+    }
+}

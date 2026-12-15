@@ -1159,7 +1159,7 @@ impl Builder<'_> {
                 let input = self.ty(left);
                 let output = match (op, input) {
                     (Binary::Add | Binary::Sub, Ty::Usize) => Ty::Usize,
-                    (Binary::Eq | Binary::Ne, Ty::Bool | Ty::U8 | Ty::Usize) => Ty::Bool,
+                    (Binary::Eq | Binary::Ne, Ty::Bool | Ty::U8 | Ty::Usize | Ty::Int) => Ty::Bool,
                     (Binary::Lt | Binary::Le | Binary::Ge | Binary::Gt, Ty::Usize) => Ty::Bool,
                     _ => {
                         return Err(Error::new(
@@ -1690,7 +1690,11 @@ impl Builder<'_> {
                     format!("{name} expects one argument"),
                 ));
             };
-            let value = self.expr(arg)?;
+            let expected_value = match expected {
+                Some(Ty::Result(success, _)) => Some(success.ty()),
+                _ => None,
+            };
+            let value = self.expr_with_type(arg, expected_value)?;
             let success = Success::from_value(self.ty(value)).ok_or_else(|| {
                 Error::new(
                     span.clone(),
@@ -1699,7 +1703,7 @@ impl Builder<'_> {
             })?;
             let default = match success {
                 Success::UNIT | Success::BOOL => Errors::WRITE,
-                Success::USIZE => Errors::READ,
+                Success::INT | Success::USIZE => Errors::READ,
                 Success::U8 => Errors::BOUNDS,
                 Success::Text => Errors::UTF8,
                 Success::Buffer(_) => Errors::MEMORY,

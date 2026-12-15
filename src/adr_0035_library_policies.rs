@@ -45,6 +45,7 @@ impl Declaration {
             Ty::Bool => Field::Scalar(Scalar::Bool),
             Ty::U8 => Field::Scalar(Scalar::U8),
             Ty::Usize => Field::Scalar(Scalar::Usize),
+            Ty::Int => Field::Scalar(Scalar::Int),
             Ty::Unit => Field::Scalar(Scalar::Unit),
             Ty::Bytes => Field::View(View::Bytes),
             Ty::Text => Field::View(View::Text),
