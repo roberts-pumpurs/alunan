@@ -756,3 +756,137 @@ fn text_search_releases_pattern_then_source_without_copying_the_match() {
         }
     }
 }
+
+#[test]
+fn owned_strings_release_each_successful_request_even_when_writing_fails() {
+    struct Closed;
+    impl crate::effects::HostOutput for Closed {
+        fn line(&mut self, _: &[u8]) -> io::Result<()> {
+            Err(ErrorKind::BrokenPipe.into())
+        }
+    }
+    for (source, requests) in [
+        (
+            include_str!("../../tests/programs/string-concat.alu"),
+            &[11][..],
+        ),
+        (
+            include_str!("../../tests/programs/string-append.alu"),
+            &[6, 12][..],
+        ),
+    ] {
+        let p = compile(source).unwrap();
+        for failure in 0..=requests.len() + 1 {
+            let fail_write = failure > requests.len();
+            let fail_at = (failure != 0 && !fail_write).then_some(failure);
+            let mut alloc = Counting {
+                fail_at,
+                ..Default::default()
+            };
+            let mut out = vec![];
+            let mut closed = Closed;
+            let status = p.command(
+                &[b"test"],
+                &mut io::empty(),
+                if fail_write { &mut closed } else { &mut out },
+                &mut vec![],
+                &mut alloc,
+            );
+            assert_eq!(
+                status,
+                Some(if fail_write {
+                    2
+                } else if failure == 0 {
+                    0
+                } else {
+                    1
+                })
+            );
+            assert_eq!(
+                out,
+                if failure == 0 { "grep: café\n" } else { "" }.as_bytes()
+            );
+            assert_eq!(
+                alloc.requests,
+                &requests[..fail_at.unwrap_or(requests.len())]
+            );
+            let mut blocks = vec![];
+            if requests.len() == 2 && fail_at != Some(1) {
+                blocks.push("grep: ".as_bytes());
+            }
+            if fail_at.is_none() {
+                blocks.push("grep: café".as_bytes());
+            }
+            assert_eq!(alloc.released, blocks);
+        }
+    }
+}
+
+#[test]
+fn owned_strings_append_whole_code_points_or_preserve_the_original_prefix() {
+    let p = compile(include_str!("../../tests/programs/string-capacity.alu")).unwrap();
+    for (argv, fail_at, status, requests, expected, blocks) in [
+        (
+            &[&b"test"[..]][..],
+            Some(2),
+            0,
+            &[8][..],
+            "grep: é\n",
+            &["grep: é"][..],
+        ),
+        (
+            &[&b"test"[..], &b"x"[..]],
+            Some(2),
+            1,
+            &[7, 14],
+            "grep: \ngrep: \n",
+            &["grep: "],
+        ),
+        (
+            &[&b"test"[..], &b"x"[..]],
+            None,
+            0,
+            &[7, 14],
+            "grep: \ngrep: é\n",
+            &["grep: ", "grep: é"],
+        ),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            p.command(argv, &mut io::empty(), &mut out, &mut vec![], &mut alloc),
+            Some(status)
+        );
+        assert_eq!(out, expected.as_bytes());
+        assert_eq!(alloc.requests, requests);
+        assert_eq!(
+            alloc.released,
+            blocks.iter().map(|b| b.as_bytes()).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn owned_strings_empty_parts_need_no_block_and_still_produce_valid_views() {
+    let p = compile(include_str!("../../tests/programs/string-empty.alu")).unwrap();
+    let mut alloc = Counting {
+        fail_at: Some(1),
+        ..Default::default()
+    };
+    let mut out = vec![];
+    assert_eq!(
+        p.command(
+            &[b"test"],
+            &mut io::empty(),
+            &mut out,
+            &mut vec![],
+            &mut alloc
+        ),
+        Some(0)
+    );
+    assert_eq!(out, "\né\n".as_bytes());
+    assert!(alloc.requests.is_empty() && alloc.released.is_empty());
+}

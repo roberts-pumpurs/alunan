@@ -1,0 +1,20 @@
+fn showDiagnostic<A>(reason: &str, alloc: &mut Allocator<A>)
+    -> Result<Unit, OutOfMemory | WriteError> needs Alloc<A>, Free<A>, Stdout {
+    let mut message = String.empty();
+    let result = attempt -> Result<Unit, OutOfMemory | WriteError> {
+        message.appendGrowing("grep: ", alloc)?;
+        message.appendGrowing(reason, alloc)?;
+        Stdout.line(bytes(message.asStr()))?;
+        Ok(())
+    };
+    String.free(move message, alloc);
+    return move result;
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match showDiagnostic("café", alloc) {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: WriteError) => 2,
+    }
+}

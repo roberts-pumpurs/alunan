@@ -1,0 +1,40 @@
+fn join<A>(parts: &[&str], alloc: &mut Allocator<A>)
+    -> Result<String<A>, OutOfMemory> needs Alloc<A> {
+    String.concat(parts, alloc)
+}
+
+fn saveDiagnostic<A>(reason: &str, alloc: &mut Allocator<A>)
+    -> Result<String<A>, OutOfMemory> needs Alloc<A> {
+    join(&["grep: ", reason], alloc)
+}
+
+fn writeDiagnostic<A>(message: String<A>, alloc: &mut Allocator<A>)
+    -> Result<Unit, WriteError> needs Stdout, Free<A> {
+    let written = Stdout.line(bytes(message.asStr()));
+    String.free(move message, alloc);
+    return move written;
+}
+
+fn show<A>(alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | WriteError | Utf8Error>
+    needs Alloc<A>, Free<A>, Stdout {
+    let mut input = [b'x'; 5];
+    input[0] = b'c';
+    input[1] = b'a';
+    input[2] = b'f';
+    input[3] = b'\xC3';
+    input[4] = b'\xA9';
+    let reason = utf8(&input[0..5])?;
+    let message = saveDiagnostic(reason, alloc)?;
+    input[0] = b'z';
+    writeDiagnostic(move message, alloc)?;
+    Ok(())
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match show(alloc) {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: WriteError) => 2,
+        Err(_: Utf8Error) => 3,
+    }
+}

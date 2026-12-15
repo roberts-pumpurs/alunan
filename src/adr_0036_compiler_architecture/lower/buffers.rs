@@ -3,9 +3,8 @@ use super::{
     Ty,
 };
 use crate::{
-    data::Exit,
+    data::{Exit, Storage, View},
     defer::{Release, Timing},
-    identity,
 };
 
 pub(super) enum Resource {
@@ -18,7 +17,7 @@ impl Builder<'_> {
         let Kind::Move(name) = &expr.kind else {
             return Err(Error::new(
                 expr.span.clone(),
-                "use move to transfer an owned Buffer",
+                "use move to transfer an owned Buffer or String",
             ));
         };
         let (id, _) = self.access(name, &expr.span, Access::Exclusive)?;
@@ -47,17 +46,20 @@ impl Builder<'_> {
         init: &Expr,
         span: &Span,
     ) -> Result<LocalId> {
-        let brand = identity::brand(ty, &self.function.brands)?;
+        let storage = Storage::resolve(ty, &self.function.brands)?;
         if matches!(&init.kind, Kind::Method(receiver, member, args)
-            if matches!(&receiver.kind, Kind::Name(n) if n == "Buffer") && member == "empty" && args.is_empty())
+            if matches!(&receiver.kind, Kind::Name(n) if n == storage.name()) && member == "empty" && args.is_empty())
         {
-            return Ok(self.emit(Ty::Buffer(brand), Op::EmptyBuffer, span));
+            return Ok(self.emit(Ty::Buffer(storage), Op::EmptyBuffer, span));
         }
         let id = self.expr(init)?;
-        if self.ty(id) != Ty::Buffer(brand) {
+        if self.ty(id) != Ty::Buffer(storage) {
             return Err(Error::new(
                 init.span.clone(),
-                "expected an owned buffer with the declared allocator identity",
+                format!(
+                    "expected an owned {} with the declared allocator identity",
+                    storage.name()
+                ),
             ));
         }
         Ok(id)
@@ -91,7 +93,7 @@ impl Builder<'_> {
                         "borrow the buffer with `&mut`",
                     ));
                 }
-                i
+                i.brand
             }
             (_, Resource::Allocator) => {
                 return Err(Error::new(
@@ -125,26 +127,95 @@ impl Builder<'_> {
         Ok(id)
     }
 
-    pub(super) fn append(&mut self, name: &str, args: &[Expr], span: &Span) -> Result<(Ty, Op)> {
-        let (dest, part, alloc) = match (name, args) {
-            ("appendGrowing", [buf, part, alloc]) => (buf, part, Some(alloc)),
-            ("appendWithinCapacity", [buf, part]) => (buf, part, None),
-            ("appendGrowing", _) => {
-                return Err(Error::new(
-                    span.clone(),
-                    "appendGrowing expects a buffer, bytes and an allocator",
-                ));
+    pub(super) fn concat(&mut self, args: &[Expr], span: &Span) -> Result<(Ty, Op)> {
+        let [parts, allocator] = args else {
+            return Err(Error::new(
+                span.clone(),
+                "String.concat expects &[&str] and an allocator",
+            ));
+        };
+        let parts = self.expect(parts, Ty::TextParts)?;
+        let start = self.loans.len();
+        let (allocator, brand) = self.resource(allocator, Resource::Allocator)?;
+        self.loans.truncate(start);
+        self.require(&[Effect::Alloc(Some(brand))], span, "String.concat")?;
+        let owner = Storage {
+            brand,
+            view: View::Text,
+        };
+        Ok((
+            Ty::Result(Success::Buffer(owner), Errors::MEMORY),
+            Op::Concat(parts, allocator),
+        ))
+    }
+
+    pub(super) fn append(
+        &mut self,
+        receiver: Option<&Expr>,
+        name: &str,
+        args: &[Expr],
+        span: &Span,
+    ) -> Result<(Ty, Op)> {
+        let (dest, part, alloc) = match (receiver, name, args) {
+            (Some(dest), "appendGrowing", [part, a]) | (None, "appendGrowing", [dest, part, a]) => {
+                (dest, part, Some(a))
             }
+            (Some(dest), "appendWithinCapacity", [part])
+            | (None, "appendWithinCapacity", [dest, part]) => (dest, part, None),
             _ => {
-                return Err(Error::new(
-                    span.clone(),
-                    "appendWithinCapacity expects a buffer and bytes",
-                ));
+                let message = match (receiver.is_some(), name) {
+                    (true, "appendGrowing") => "appendGrowing expects &str and an allocator",
+                    (true, _) => "appendWithinCapacity expects &str",
+                    (false, "appendGrowing") => {
+                        "appendGrowing expects a buffer, bytes and an allocator"
+                    }
+                    (false, _) => "appendWithinCapacity expects a buffer and bytes",
+                };
+                return Err(Error::new(span.clone(), message));
             }
         };
         let start = self.loans.len();
-        let (buffer, brand) = self.resource(dest, Resource::Buffer)?;
-        let bytes = self.argument(part, Ty::Bytes)?;
+        let (buffer, brand, part_type) = if receiver.is_some() {
+            let Kind::Name(local) = &dest.kind else {
+                return Err(Error::new(
+                    dest.span.clone(),
+                    "append requires a mutable String binding",
+                ));
+            };
+            let (id, mutable) = self.access(local, &dest.span, Access::Exclusive)?;
+            let Ty::Buffer(Storage {
+                brand,
+                view: View::Text,
+            }) = self.ty(id)
+            else {
+                return Err(Error::new(
+                    dest.span.clone(),
+                    "expected a String for this method",
+                ));
+            };
+            if !mutable {
+                return Err(Error::new(
+                    dest.span.clone(),
+                    "append requires a mutable String",
+                ));
+            }
+            self.loans.push(Loan {
+                local: id,
+                access: Access::Exclusive,
+                span: dest.span.clone(),
+            });
+            (id, brand, Ty::Text)
+        } else {
+            let (id, brand) = self.resource(dest, Resource::Buffer)?;
+            if self.ty(id).storage().unwrap().view != View::Bytes {
+                return Err(Error::new(
+                    dest.span.clone(),
+                    format!("raw writes require a Buffer, use message.{name} with &str"),
+                ));
+            }
+            (id, brand, Ty::Bytes)
+        };
+        let bytes = self.argument(part, part_type)?;
         let (allocator, errors) = if let Some(arg) = alloc {
             let allocator = self.allocator_for(brand, arg, &dest.span)?;
             self.require(
@@ -180,21 +251,31 @@ impl Builder<'_> {
                 "Buffer.free expects an owner and allocator",
             ));
         };
-        if !matches!(&receiver.kind, Kind::Name(n) if n == "Buffer") || member != "free" {
+        if !matches!(&receiver.kind, Kind::Name(n) if matches!(n.as_str(),"Buffer"|"String"))
+            || member != "free"
+        {
             return Err(Error::new(
                 expr.span.clone(),
-                "defer requires an infallible Buffer.free",
+                "defer requires an infallible Buffer.free or String.free",
             ));
         }
         let name = crate::moves::moved_owner(owner)?;
         let (buffer, _) = self.access(name, &owner.span, Access::Exclusive)?;
-        let Ty::Buffer(brand) = self.ty(buffer) else {
+        let Ty::Buffer(storage) = self.ty(buffer) else {
             return Err(Error::new(owner.span.clone(), "expected a buffer owner"));
         };
+        let operation = format!("{}.free", storage.name());
+        if !matches!(&receiver.kind, Kind::Name(n) if n==storage.name()) {
+            return Err(Error::new(
+                receiver.span.clone(),
+                format!("use {operation} for this owner"),
+            ));
+        }
+        let brand = storage.brand;
         let start = self.loans.len();
         let allocator = self.allocator_for(brand, alloc, &owner.span)?;
         self.loans.truncate(start);
-        self.require(&[Effect::Free(Some(brand))], &expr.span, "Buffer.free")?;
+        self.require(&[Effect::Free(Some(brand))], &expr.span, &operation)?;
         Ok(Release {
             timing,
             buffer,
@@ -243,8 +324,17 @@ impl Builder<'_> {
 
     pub(super) fn view(&mut self, name: &str, span: &Span) -> Result<LocalId> {
         let (buffer, _) = self.lookup(name, span)?;
-        if !matches!(self.ty(buffer), Ty::Buffer(_)) {
-            return Err(Error::new(span.clone(), "expected a buffer"));
+        if !matches!(
+            self.ty(buffer),
+            Ty::Buffer(Storage {
+                view: View::Bytes,
+                ..
+            })
+        ) {
+            return Err(Error::new(
+                span.clone(),
+                "expected a Buffer, use bytes(message.asStr()) for a String",
+            ));
         }
         self.loans.push(Loan {
             local: buffer,

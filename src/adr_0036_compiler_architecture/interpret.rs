@@ -14,6 +14,7 @@ enum Value<'a> {
     NoView,
     Scalar(usize),
     Bytes(&'a [u8]),
+    TextParts(usize, &'a [LocalId]),
     Arguments(&'a [&'a [u8]]),
     Array(Box<[u8]>),
     SlicePair([(usize, usize, usize); 2]),
@@ -56,6 +57,7 @@ impl Value<'_> {
             Self::Scalar(n) => Self::Scalar(n),
             Self::SlicePair(parts) => Self::SlicePair(parts),
             Self::Bytes(b) => Self::Bytes(b),
+            Self::TextParts(base, parts) => Self::TextParts(base, parts),
             Self::Arguments(a) => Self::Arguments(a),
             Self::Slice { array, start, end } => Self::Slice { array, start, end },
             Self::Result(r) => Self::Result(r),
@@ -451,9 +453,14 @@ impl Program {
             .enumerate()
             .skip(self.signatures[index].captures.len())
         {
-            if let Value::Scalar(n) = stack[*slot] {
+            // Text part arrays refer to frame-relative text slots.
+            if matches!(stack[*slot], Value::Scalar(_))
+                || self.signatures[index].params[i - self.signatures[index].captures.len()].1
+                    == Ty::Text
+            {
+                let value = stack[*slot].copy();
                 *slot = scope.base + i;
-                stack[*slot] = Value::Scalar(n);
+                stack[*slot] = value;
             }
         }
         let mut block = body.entry;
@@ -559,6 +566,19 @@ impl Program {
                     Op::Payload(id) => {
                         Value::Scalar(get(*id).result().expect("checked success arm"))
                     }
+                    Op::TextParts(parts) => Value::TextParts(scope.base, parts),
+                    Op::Concat(id, alloc) => {
+                        let Value::TextParts(base, parts) = *get(*id) else {
+                            unreachable!("checked text parts")
+                        };
+                        let pieces = parts
+                            .iter()
+                            .map(|id| stack[base + id.into_raw().into_u32() as usize].bytes(stack));
+                        match Buffer::concat(pieces, allocators[get(*alloc).allocator()]) {
+                            Ok(buffer) => Value::OwnedSuccess(buffer),
+                            Err(e) => Value::Result(Err(e)),
+                        }
+                    }
                     Op::EmptyBuffer => Value::Buffer(Buffer::default()),
                     Op::MoveBuffer(id) => {
                         Value::Buffer(std::mem::take(stack[scope.slot(*id)].buffer()))
@@ -653,6 +673,7 @@ impl Program {
                         Value::Scalar(0)
                     }
                     Op::Len(x) => Value::Scalar(match get(*x) {
+                        Value::TextParts(_, parts) => parts.len(),
                         Value::Arguments(argv) => argv.len(),
                         other => other.bytes(stack).len(),
                     }),
@@ -674,6 +695,10 @@ impl Program {
                             .ok_or(Failure::BoundsError),
                     ),
                     Op::Index(bytes, i) => match get(*bytes) {
+                        Value::TextParts(base, parts) => {
+                            let id = parts[get(*i).scalar()];
+                            stack[base + id.into_raw().into_u32() as usize].copy()
+                        }
                         Value::Arguments(argv) => Value::Bytes(argv[get(*i).scalar()]),
                         other => Value::Scalar(other.bytes(stack)[get(*i).scalar()] as usize),
                     },

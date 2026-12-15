@@ -53,6 +53,11 @@ fn calls<'a>(tree: &'a [Stmt], sites: &mut Vec<Site<'a>>) {
 
 fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
     match &expr.kind {
+        Kind::TextParts(parts) => {
+            for part in parts {
+                expression(part, sites);
+            }
+        }
         Kind::Call(name, args) => {
             sites.push(Site {
                 name,

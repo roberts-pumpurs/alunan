@@ -1,0 +1,27 @@
+fn first(parts: &[&str]) -> &str from parts {
+    if parts.len() > 0 { parts[0] } else { "" }
+}
+
+fn identity(parts: &[&str]) -> &[&str] from parts { parts }
+
+fn empty<A>(alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | Full | WriteError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let mut a = String.concat(&[], alloc)?;
+    defer String.free(move a, alloc);
+    a.appendWithinCapacity("")?;
+    let b = String.concat(&[a.asStr(), ""], alloc)?;
+    defer String.free(move b, alloc);
+    let joined = identity(&[b.asStr(), "ignored"]);
+    Stdout.line(bytes(first(joined)))?;
+    Stdout.line(bytes(first(&["é", "ignored"])))?;
+    Ok(())
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match empty(alloc) {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: WriteError) => 2,
+        Err(_: Full) => 3,
+    }
+}

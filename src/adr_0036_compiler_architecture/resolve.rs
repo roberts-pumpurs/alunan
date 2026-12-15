@@ -23,6 +23,7 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "Raise"
             | "abort"
             | "Buffer"
+            | "String"
             | "Allocator"
             | "appendGrowing"
             | "appendWithinCapacity"
@@ -81,10 +82,10 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         else {
             return Err(Error::new(span, "callbacks require an ordinary function"));
         };
-        if mutable && t.name != "Buffer" {
+        if mutable && !matches!(t.name.as_str(), "Buffer" | "String") {
             return Err(Error::new(
                 t.span,
-                "mut parameters currently require an owned Buffer",
+                "mut parameters currently require an owned Buffer or String",
             ));
         }
         binding(defs, &param, &span)?;
@@ -104,10 +105,12 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
             "&mut u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Exclusive),
             "&u8" => Ty::ByteRef(crate::ownership::Access::Shared),
             "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
-            "&mut Buffer" => Ty::Buffer(identity::brand(&t, &brands)?),
-            "Buffer" => {
+            "&mut Buffer" | "&mut String" => {
+                Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?)
+            }
+            "Buffer" | "String" => {
                 owners.insert(params.len(), mutable);
-                Ty::Buffer(identity::brand(&t, &brands)?)
+                Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?)
             }
             _ => defs.aliases.ty(&t)?,
         };
@@ -244,7 +247,7 @@ impl Resolved {
             let ty = match (t.name.as_str(), t.args.as_slice()) {
                 ("[u8]", []) => Ty::ByteArray,
                 ("usize", []) => Ty::Usize,
-                ("Buffer", _) => Ty::Buffer(identity::brand(&t, &brands)?),
+                ("Buffer" | "String", _) => Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?),
                 ("Allocator", _) => Ty::Allocator(identity::brand(&t, &brands)?),
                 _ => return Err(Error::new(t.span, "unsupported handler capture type")),
             };

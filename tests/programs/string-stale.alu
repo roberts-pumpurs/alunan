@@ -1,0 +1,10 @@
+fn edit<A>(alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | WriteError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let mut message: String<A> = String.empty();
+    defer String.free(move message, alloc);
+    message.appendGrowing("grep: ", alloc)?;
+    let saved = message.asStr();
+    message.appendGrowing("é", alloc)?;
+    Stdout.line(bytes(saved))?;
+    Ok(())
+}

@@ -1,0 +1,29 @@
+fn test<A>(initial: &str, alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | Full | WriteError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let mut message = String.concat(&[initial], alloc)?;
+    defer String.free(move message, alloc);
+    message.clear();
+    message.appendWithinCapacity("grep: ")?;
+    match message.appendWithinCapacity("é") {
+        Ok(_) => Ok(Stdout.line(bytes(message.asStr()))?),
+        Err(_: Full) => retry(&mut message, alloc),
+    }
+}
+
+fn retry<A>(message: &mut String<A>, alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | Full | WriteError> needs Alloc<A>, Free<A>, Stdout {
+    Stdout.line(bytes(message.asStr()))?;
+    let result = message.appendGrowing("é", alloc);
+    Stdout.line(bytes(message.asStr()))?;
+    (move result)?;
+    Ok(())
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let initial = if args.len() > 1 { "1234567" } else { "12345678" };
+    match test(initial, alloc) {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: WriteError) => 2,
+        Err(_: Full) => 3,
+    }
+}

@@ -122,7 +122,7 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                         .filter(|b| !releases.contains(b))
                         .min_by_key(|i| i.into_raw())
                     {
-                        let mut error = Error::new(inst.span.clone(), "a callback can raise before Buffer.free, schedule cleanup before the call")
+                        let mut error = Error::new(inst.span.clone(), format!("a callback can raise before {}.free, schedule cleanup before the call", body.locals[*buffer].0.storage().unwrap().name()))
                             .related(owners[buffer].clone(), "owner acquired here");
                         if let Some(release) = later_release(body, *buffer, &inst.span) {
                             error =
@@ -204,7 +204,10 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 if let Some(id) = live.iter().min_by_key(|i| i.into_raw()) {
                     let mut error = Error::new(
                         block.span.clone(),
-                        "buffer may leave scope without Buffer.free",
+                        format!(
+                            "owner may leave scope without {}.free",
+                            body.locals[*id].0.storage().unwrap().name()
+                        ),
                     )
                     .related(owners[id].clone(), "owner created here");
                     if let Some(release) = later_release(body, *id, &block.span) {

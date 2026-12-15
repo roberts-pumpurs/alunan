@@ -122,7 +122,10 @@ impl Aliases {
             LimitExpr::Length(name, method) => {
                 let (id, kind) = lookup(name)?;
                 if method != "len"
-                    || !matches!(kind, Ty::ByteArray | Ty::Text | Ty::Bytes | Ty::Arguments)
+                    || !matches!(
+                        kind,
+                        Ty::ByteArray | Ty::Text | Ty::Bytes | Ty::Arguments | Ty::TextParts
+                    )
                 {
                     return Err(Error::new(
                         span.clone(),

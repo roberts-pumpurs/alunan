@@ -352,7 +352,11 @@ for the packaged compiler.
   Run `cargo test --locked text_search` for the
   [two-owner example](../tests/programs/text-search-owner.alu), both
   allocation failures, write failure, early reuse and changed lifetimes.
-- [ ] Build owned UTF-8 strings under ADR 0026.
+- [x] Build [owned UTF-8 strings](../tests/programs/string-concat.alu).
+  Run `cargo test --locked owned_strings` for exact requests, atomic
+  [appends](../tests/programs/string-capacity.alu), stale views, raw
+  writes, failed output and cleanup in both engines.
+- [ ] Resolve parameterized effects and trait dispatch under ADR 0006.
 
 ### Verification rules
 
@@ -410,7 +414,7 @@ nothing. Update the row when a test lands.
 | [0016](adr/0016-typed-blocks.md) | Partial. Typed blocks and nested attempts handle Result. Raises and panic exits remain open. | 0009, 0014, 0017 | [`adr_0016_typed_blocks`](../src/adr_0016_typed_blocks.rs) | Send `?` to the nearest typed attempt. Keep return function-wide. Reject bare success, omitted result types and incompatible inner errors. | `cargo test --locked nested_attempts` |
 | [0018](adr/0018-finish.md) | Planned. No generic finish function. | 0014, 0020 | `adr_0018_finish` | Test all four work and cleanup outcomes. Keep same-type errors ordered and preserve the owner after successful work and failed cleanup. | Future `cargo test --locked finish_outcomes` |
 | [0021](adr/0021-typed-remainders.md) | Planned. No derived field sets. | 0014, 0020 | `adr_0021_typed_remainders` | Split a struct twice. Reject unknown or removed fields, partial moves and implicit projection. Keep new owners in the remainder. | Future `cargo test --locked typed_remainders` |
-| [0026](adr/0026-owned-strings.md) | Planned. No owned string. | 0014, 0025, 0027, 0028 | `adr_0026_owned_strings` | Concatenate "grep: café" in one 11-byte request. Preserve text on full capacity and failed growth. Reject edits with a live view. Release once on write failure. | Future `cargo test --locked owned_strings` |
+| [0026](adr/0026-owned-strings.md) | Prototype verified for empty strings, concat, appends, views and release. | 0014, 0025, 0027, 0028 | [`adr_0026_owned_strings`](../src/adr_0026_owned_strings.rs) | Concatenate "grep: café" in one 11-byte request. Preserve text on full capacity and failed growth. Reject edits with a live view. Release once on write failure. | `cargo test --locked owned_strings` |
 | [0037](adr/0037-incremental-compilation.md) | Partial. Arithmetic traces show per-function reuse. Salsa runs only in the research model. | 0036, 0059 | `adr_0037_incremental_compilation` | Trace per-function reuse. Match fresh checks, spans and execution after body, contract, name, predicate and budget edits. Reused callers must execute the new implementation. | `cargo test --locked incremental_edits` |
 | [0042](adr/0042-reusable-indices.md) | Prototype verified. An ordinary Alunan helper returns the requested offset on success. | 0034, 0041 | [`adr_0042_reusable_indices`](../src/adr_0042_reusable_indices.rs) | Check the requested index once across ordered lengths. Reject substituted zero, unrelated lengths and reuse after a shorter refill. Emit a single integer. | `cargo test --locked reusable_indices` |
 | [0043](adr/0043-refinement-aliases.md) | Prototype verified. Multiple usize arguments, equality, comparisons and conjunctions work. | 0034, 0041 | [`adr_0043_refinement_aliases`](../src/adr_0043_refinement_aliases.rs) | Resolve binders before substitution. Distinguish an 8192-byte count from index 8191. Preserve old limits across assignment. Compare inline and alias C and invalidate edited contracts. | `cargo test --locked refinement_aliases` and `cargo test --locked reusable_indices` |

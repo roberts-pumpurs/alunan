@@ -85,7 +85,8 @@ pub fn erase(body: &mut Body) {
                 | Op::Part(x, _)
                 | Op::ByteRef(x, ByteIndex::First)
                 | Op::LoadByte(x) => rename(x),
-                Op::Index(x, y)
+                Op::Concat(x, y)
+                | Op::Index(x, y)
                 | Op::CheckedAdd(x, y)
                 | Op::WrappingAdd(x, y)
                 | Op::FindText(x, y)
@@ -115,7 +116,7 @@ pub fn erase(body: &mut Body) {
                     rename(bytes);
                     allocator.iter_mut().for_each(rename);
                 }
-                Op::Call(_, args, _) => args.iter_mut().for_each(rename),
+                Op::TextParts(args) | Op::Call(_, args, _) => args.iter_mut().for_each(rename),
                 Op::CheckDecrease(_)
                 | Op::CheckPredicate(..)
                 | Op::BoundLiteral(_)

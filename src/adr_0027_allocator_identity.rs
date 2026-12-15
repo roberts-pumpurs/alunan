@@ -21,7 +21,8 @@ pub fn brand(t: &TypeName, names: &[String]) -> Result<usize> {
 
 pub fn parameter(ty: Ty) -> Option<usize> {
     match ty {
-        Ty::Buffer(i) | Ty::Allocator(i) => Some(i),
+        Ty::Buffer(storage) => Some(storage.brand),
+        Ty::Allocator(i) => Some(i),
         _ => None,
     }
 }
@@ -38,6 +39,14 @@ pub fn instantiate(
         let Some(index) = parameter(*formal) else {
             continue;
         };
+        if let (Ty::Buffer(want), Ty::Buffer(got)) = (*formal, actual)
+            && want.view != got.view
+        {
+            return Err(Error::new(
+                span.clone(),
+                format!("expected {}, found {}", want.name(), got.name()),
+            ));
+        }
         let brand = parameter(actual).expect("checked resource argument");
         if let Some((previous, first)) = bindings[index].clone()
             && previous != brand
@@ -53,10 +62,14 @@ pub fn instantiate(
         }
         bindings[index] = Some((brand, span.clone()));
     }
+    let substitute = |s: crate::data::Storage| crate::data::Storage {
+        brand: bindings[s.brand].as_ref().unwrap().0,
+        ..s
+    };
     let result = match callee.result {
-        Ty::Buffer(i) => Ty::Buffer(bindings[i].as_ref().unwrap().0),
+        Ty::Buffer(i) => Ty::Buffer(substitute(i)),
         Ty::Result(Success::Buffer(i), errors) => {
-            Ty::Result(Success::Buffer(bindings[i].as_ref().unwrap().0), errors)
+            Ty::Result(Success::Buffer(substitute(i)), errors)
         }
         ty => ty,
     };

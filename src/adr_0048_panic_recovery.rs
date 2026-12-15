@@ -19,6 +19,7 @@ fn read_only(ty: Ty) -> bool {
         | Ty::Text
         | Ty::Bytes
         | Ty::Arguments
+        | Ty::TextParts
         | Ty::Never
         | Ty::Bool
         | Ty::Error(_)

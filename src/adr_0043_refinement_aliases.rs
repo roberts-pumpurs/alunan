@@ -128,17 +128,17 @@ impl Aliases {
         if t.name == "Never" && t.args.is_empty() && t.bound.is_none() {
             return Ok(Ty::Never);
         }
-        if t.name == "Buffer" && t.bound.is_none() {
-            return Ok(Ty::Buffer(crate::identity::brand(t, brands)?));
+        if matches!(t.name.as_str(), "Buffer" | "String") && t.bound.is_none() {
+            return Ok(Ty::Buffer(crate::data::Storage::resolve(t, brands)?));
         }
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()
-            && value.name == "Buffer"
+            && matches!(value.name.as_str(), "Buffer" | "String")
             && value.bound.is_none()
             && t.bound.is_none()
         {
             return Ok(Ty::Result(
-                Success::Buffer(crate::identity::brand(value, brands)?),
+                Success::Buffer(crate::data::Storage::resolve(value, brands)?),
                 Errors::parse(error, self)?,
             ));
         }
@@ -158,8 +158,15 @@ impl Aliases {
             return Ok(*ty);
         }
         match (t.name.as_str(), t.args.as_slice()) {
-            ("&[]", [item]) if self.ty(item)? == Ty::U8 => Ok(Ty::Bytes),
-            ("&[]", [item]) if self.ty(item)? == Ty::Bytes => Ok(Ty::Arguments),
+            ("&[]", [item]) => match self.ty(item)? {
+                Ty::U8 => Ok(Ty::Bytes),
+                Ty::Bytes => Ok(Ty::Arguments),
+                Ty::Text => Ok(Ty::TextParts),
+                _ => Err(Error::new(
+                    item.span.clone(),
+                    "expected a slice of u8, Bytes or &str",
+                )),
+            },
             ("Int", []) => Ok(Ty::Int),
             ("Unit", []) => Ok(Ty::Unit),
             ("Bool", []) => Ok(Ty::Bool),

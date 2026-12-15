@@ -34,6 +34,22 @@ impl Buffer {
         self.0.clear();
     }
 
+    pub fn concat<'a>(
+        parts: impl Iterator<Item = &'a [u8]> + Clone,
+        allocator: &mut dyn Allocator,
+    ) -> Result<Self, Failure> {
+        let size = crate::adr_0026_owned_strings::total(parts.clone().map(<[u8]>::len))?;
+        if size == 0 {
+            return Ok(Self::default());
+        }
+        let mut block = allocator.allocate(size)?;
+        assert!(block.is_empty() && block.capacity() >= size);
+        for part in parts {
+            block.extend_from_slice(part);
+        }
+        Ok(Self(block))
+    }
+
     pub fn append(
         &mut self,
         bytes: &[u8],

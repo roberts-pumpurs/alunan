@@ -1429,3 +1429,64 @@ fn text_search_keeps_only_the_source_until_output_and_handles_each_failure() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn owned_strings_match_the_interpreter_and_clean_up_on_native_failures() {
+    let exe = executable("owned-strings");
+    for (program, cases) in [
+        (
+            "concat",
+            &[
+                ("8 0 0 0 1 1", 0, "grep: café\n", 11),
+                ("8 1 0 0 1 0", 1, "", 11),
+                ("8 0 0 1 1 1", 2, "", 11),
+            ][..],
+        ),
+        (
+            "append",
+            &[
+                ("8 0 0 0 2 1", 0, "grep: café\n", 6),
+                ("8 1 0 0 1 0", 1, "", 6),
+                ("8 2 0 0 2 0", 1, "", 6),
+                ("8 0 0 1 2 1", 2, "", 6),
+            ],
+        ),
+        (
+            "capacity",
+            &[
+                ("8 0 0 0 2 2", 0, "grep: \ngrep: é\n", 7),
+                ("8 2 0 0 2 2", 1, "grep: \ngrep: \n", 7),
+                ("8 0 0 0 1 1 no-pattern", 0, "grep: é\n", 8),
+                ("8 0 0 2 2 2", 2, "grep: \n", 7),
+            ],
+        ),
+        ("empty", &[("8 1 0 0 0 2", 0, "\né\n", 0)]),
+    ] {
+        let source = format!("tests/programs/string-{program}.alu");
+        sanitized_command(&source, &exe);
+        for &(args, status, expected, first_size) in cases {
+            let native = Command::new(&exe)
+                .env("ASAN_OPTIONS", "detect_stack_use_after_return=1")
+                .env("ALUNAN_TEST_FIRST_SIZE", first_size.to_string())
+                .args(args.split_whitespace())
+                .output()
+                .unwrap();
+            assert_eq!(
+                native.status.code(),
+                Some(status),
+                "{source} {args} {native:?}"
+            );
+            assert_eq!(native.stdout, expected.as_bytes());
+            assert!(native.stderr.is_empty(), "{native:?}");
+            if status == 0 {
+                let mut command = Command::new(ALUNAN);
+                command.args(["run", &source]);
+                if !args.ends_with("no-pattern") {
+                    command.arg("ark");
+                }
+                assert_eq!(native, command.output().unwrap());
+            }
+        }
+    }
+    fs::remove_file(exe).unwrap();
+}

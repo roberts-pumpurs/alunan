@@ -141,6 +141,20 @@ fn transfer(
     let exclusive =
         |id: LocalId| body.locals[id].0.holds_buffer() || body.locals[id].0 == Ty::ByteArray;
     let mut new = Loans::new();
+    // A list literal borrows both the temporary array in this frame
+    // and each text source. Indexing keeps only the latter loans.
+    if let Op::TextParts(_) = inst.op {
+        new.insert(
+            (inst.dest, inst.dest),
+            Loan {
+                reserved: false,
+                origin: inst.span.clone(),
+                when: flow.when.clone(),
+                region: None,
+                conflicts: BTreeMap::new(),
+            },
+        );
+    }
     if let Op::Slice(owner, ..) | Op::ByteRef(owner, _) | Op::BufferView(owner) = inst.op
         && exclusive(owner)
     {
@@ -185,6 +199,8 @@ fn transfer(
         };
         let mutable = loan.reserved || writable(body.locals[view].0);
         let (reads, writes) = match &inst.op {
+            Op::TextParts(parts) => (parts.contains(&view), false),
+            Op::Concat(parts, _) => (*parts == view, false),
             Op::SlicePair(parts) => (parts.contains(&view), false),
             Op::Part(pair, _) => (*pair == view, false),
             Op::Call(_, args, _) => (
@@ -246,7 +262,10 @@ fn transfer(
                         || matches!(ty, Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(_))
                 }
             };
-            if inherited {
+            let local_list = body.locals[owner].0 == Ty::TextParts
+                && owner.into_raw().into_u32() as usize
+                    >= proofs.signature.captures.len() + proofs.signature.params.len();
+            if inherited && !(local_list && ty != Ty::TextParts) {
                 let mut next = loan.clone();
                 next.reserved |= ty == Ty::SlicePair;
                 next.region = match &inst.op {

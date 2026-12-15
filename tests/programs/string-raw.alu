@@ -1,0 +1,9 @@
+fn corrupt<A>(buffer: &mut Buffer<A>) -> Unit {
+    discard appendWithinCapacity(buffer, b"\xFF");
+}
+
+fn test<A>(alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    let mut message = String.empty();
+    defer String.free(move message, alloc);
+    corrupt(&mut message);
+}

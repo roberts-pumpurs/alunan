@@ -14,6 +14,7 @@ pub enum Ty {
     Text,
     Bytes,
     Arguments,
+    TextParts,
     Int,
     ByteArray,
     SlicePair,
@@ -24,9 +25,10 @@ pub enum Ty {
     Optional(View),
     Result(Success, Errors),
     Allocator(usize),
-    Buffer(usize),
+    Buffer(Storage),
 }
 
+pub use crate::adr_0026_owned_strings::Storage;
 pub use crate::unions::Errors;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +49,7 @@ impl View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Success {
     Text,
-    Buffer(usize),
+    Buffer(Storage),
     Scalar(Scalar),
     Nested(Scalar, Errors),
 }
@@ -107,11 +109,17 @@ impl Ty {
     pub fn borrowed_view(self) -> bool {
         matches!(
             self,
-            Self::Text | Self::Bytes | Self::Arguments | Self::Optional(_)
+            Self::Text | Self::Bytes | Self::Arguments | Self::TextParts | Self::Optional(_)
         ) || self.text_result()
     }
     pub fn holds_buffer(self) -> bool {
-        matches!(self, Self::Buffer(_) | Self::Result(Success::Buffer(_), _))
+        self.storage().is_some()
+    }
+    pub fn storage(self) -> Option<Storage> {
+        match self {
+            Self::Buffer(storage) | Self::Result(Success::Buffer(storage), _) => Some(storage),
+            _ => None,
+        }
     }
     pub fn nested_result(self) -> bool {
         matches!(self, Self::Result(Success::Nested(..), _))
@@ -132,6 +140,7 @@ impl Ty {
             Self::Text => "&str",
             Self::Bytes => "Bytes",
             Self::Arguments => "&[Bytes]",
+            Self::TextParts => "&[&str]",
             Self::Int => "Int",
             Self::SlicePair => "(&mut [u8], &mut [u8])",
             Self::ByteArray => "[u8]",
@@ -141,7 +150,7 @@ impl Ty {
             Self::Usize => "usize",
             Self::Unit => "Unit",
             Self::Allocator(_) => "Allocator",
-            Self::Buffer(_) => "Buffer",
+            Self::Buffer(storage) => storage.name(),
             Self::Result(ok, errors) => {
                 return format!(
                     "Result<{}, {}>",
@@ -296,6 +305,8 @@ pub enum Op {
     WrappingAdd(LocalId, LocalId),
     GetByte(LocalId, LocalId),
     Array(crate::moves::ArrayInit, usize),
+    TextParts(Vec<LocalId>),
+    Concat(LocalId, LocalId),
     EmptyBuffer,
     MoveBuffer(LocalId),
     CheckLive(LocalId),

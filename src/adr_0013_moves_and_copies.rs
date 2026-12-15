@@ -19,6 +19,9 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
         }
     }
     let message = match body.locals[id].0 {
+        Ty::Buffer(s) if s.view == crate::data::View::Text => {
+            "cannot copy a String, use move to transfer ownership"
+        }
         Ty::Buffer(_) | Ty::Allocator(_) => "cannot copy a buffer or allocator",
         Ty::ByteArray => "cannot copy an exclusive reference to an array",
         _ => "copy requires a fixed byte array in this subset",
@@ -33,6 +36,9 @@ pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
         Ty::Result(..) => "use move to transfer a Result",
         Ty::ByteRef(_) => "pass the reference directly or use `.*` to copy its byte",
         Ty::ByteArray => "cannot copy a byte array implicitly, use `copy` for independent storage",
+        Ty::Buffer(s) if s.view == crate::data::View::Text => {
+            "cannot copy a String, use move to transfer ownership"
+        }
         Ty::Buffer(_) | Ty::Allocator(_) => "cannot copy a buffer or allocator",
         _ => return Ok(()),
     };
@@ -44,7 +50,7 @@ pub fn moved_owner(expr: &Expr) -> Result<&str> {
         Kind::Move(name) => Ok(name),
         _ => Err(Error::new(
             expr.span.clone(),
-            "Buffer.free requires an explicit move",
+            "free requires an explicit move",
         )),
     }
 }

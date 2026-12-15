@@ -160,3 +160,28 @@ lines, Rust rejected `s.push_str("é")` with E0502 and `drop(s)` with E0505.
    the final allocation. Reject a return that bypasses it.
 4. Save `message.asStr()`. Reject either append or a release before
    the last use of that view. Reject `copy message`.
+
+## Compiler evidence
+
+Run `cargo test --locked owned_strings`. The interpreter records the
+size and contents of released blocks. The native tests run under
+AddressSanitizer and UndefinedBehaviorSanitizer with a host that checks
+the first request size and counts requests, releases and writes.
+
+- [Concatenation](../../tests/programs/string-concat.alu) takes one
+  11-byte block. Changing the first byte of the input before output
+  leaves the saved diagnostic intact.
+- [Two appends](../../tests/programs/string-append.alu) request six
+  bytes and then twelve under the current doubling policy. The tests
+  fail each request and the write separately.
+- [Seven and eight bytes](../../tests/programs/string-capacity.alu)
+  exercise both sides of the capacity check. `clear()` keeps the block
+  and resets the initialized prefix to empty text.
+- [Empty parts](../../tests/programs/string-empty.alu) exercise borrowed
+  arrays of text views. Returning a local array would outlive its storage.
+  Returning one element can be safe when its source outlives the call.
+
+The checker infers the identity of `String.empty()` when the function
+has one allocator identity. With two identities, use
+`let mut message: String<A> = String.empty();`. The runtime uses the
+same block layout for both owners. Their distinction stays in the checker.

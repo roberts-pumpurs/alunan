@@ -165,6 +165,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::AssumeLimit(..)
         | Op::CheckLimit(..)
         | Op::CheckRead(..) => Int::from_i64(0),
+        Op::TextParts(parts) => Int::from_u64(parts.len() as u64),
         Op::Bytes(bytes) => Int::from_u64(bytes.len() as u64),
         Op::BoundCall(_, _, Some(n)) | Op::BoundLiteral(n) | Op::Constant(n) => {
             Int::from_u64(*n as u64)
@@ -198,7 +199,8 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         }
         // Independent unknowns overapproximate bytes and call results.
         Op::NoView => Int::from_i64(-1),
-        Op::IsSome(_)
+        Op::Concat(..)
+        | Op::IsSome(_)
         | Op::SliceText(..)
         | Op::FindText(..)
         | Op::Utf8(_)

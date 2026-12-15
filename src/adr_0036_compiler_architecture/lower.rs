@@ -211,12 +211,12 @@ impl Builder<'_> {
     fn sequence(&mut self, expr: &Expr) -> Result<LocalId> {
         if let Kind::Name(name) = &expr.kind {
             let (id, _) = self.lookup(name, &expr.span)?;
-            if matches!(self.ty(id), Ty::ByteArray | Ty::Arguments) {
+            if matches!(self.ty(id), Ty::ByteArray | Ty::Arguments | Ty::TextParts) {
                 return Ok(id);
             }
         }
         let id = self.expr(expr)?;
-        if !matches!(self.ty(id), Ty::Bytes | Ty::Text) {
+        if !matches!(self.ty(id), Ty::Bytes | Ty::Text | Ty::TextParts) {
             return Err(Error::new(
                 expr.span.clone(),
                 format!(
@@ -363,7 +363,7 @@ impl Builder<'_> {
                         let value = self.expect(init, Ty::Bytes)?;
                         self.emit(Ty::Unit, Op::CheckPredicate(value, predicate), &init.span);
                         self.emit(Ty::Bytes, Op::Copy(value), &s.span)
-                    } else if ty.name == "Buffer" {
+                    } else if matches!(ty.name.as_str(), "Buffer" | "String") {
                         self.initialize_buffer(ty, init, &s.span)?
                     } else {
                         let expected = self.defs.aliases.result_type(ty, &self.function.brands)?;
@@ -841,6 +841,13 @@ impl Builder<'_> {
                     "a byte borrow must be a direct call argument",
                 ));
             }
+            Kind::TextParts(items) => {
+                let parts = items
+                    .iter()
+                    .map(|e| self.expect(e, Ty::Text))
+                    .collect::<Result<_>>()?;
+                (Ty::TextParts, Op::TextParts(parts))
+            }
             Kind::Text(text) => (Ty::Text, Op::Bytes(text.as_bytes().to_vec())),
             Kind::Bytes(bytes) => (Ty::Bytes, Op::Bytes(bytes.clone())),
             Kind::Constant(n, Ty::Usize) if expected == Some(Ty::Int) => {
@@ -936,23 +943,43 @@ impl Builder<'_> {
             {
                 return self.raise(args, span);
             }
-            Kind::Method(receiver, name, args) if matches!(&receiver.kind, Kind::Name(n) if n == "Buffer") =>
+            Kind::Method(receiver, name, args) if matches!(&receiver.kind, Kind::Name(n) if matches!(n.as_str(),"Buffer"|"String")) =>
             {
-                if name != "free" {
+                let Kind::Name(owner) = &receiver.kind else {
+                    unreachable!()
+                };
+                if owner == "String" && name == "concat" {
+                    self.concat(args, span)?
+                } else if name == "free" {
+                    let release = self.release(expr, Timing::Always)?;
+                    self.check_reserved(release.buffer, span)?;
+                    (Ty::Unit, release.operation())
+                } else if name == "empty"
+                    && args.is_empty()
+                    && owner == "String"
+                    && self.function.brands.len() == 1
+                {
+                    (
+                        Ty::Buffer(Storage {
+                            brand: 0,
+                            view: View::Text,
+                        }),
+                        Op::EmptyBuffer,
+                    )
+                } else {
                     return Err(Error::new(
                         span.clone(),
-                        "use `let mut owner: Buffer<A> = Buffer.empty();`",
+                        format!("use `let mut owner: {owner}<A> = {owner}.empty();`"),
                     ));
                 }
-                let release = self.release(expr, Timing::Always)?;
-                self.check_reserved(release.buffer, span)?;
-                (Ty::Unit, release.operation())
             }
             Kind::Method(receiver, name, args) => {
                 if let Kind::Name(service) = &receiver.kind
                     && let Some(effect) = self.defs.effect(service)
                 {
                     self.request(effect, name, args, span)?
+                } else if matches!(name.as_str(), "appendGrowing" | "appendWithinCapacity") {
+                    self.append(Some(receiver), name, args, span)?
                 } else if matches!(name.as_str(), "offset" | "incomplete") && args.is_empty() {
                     let info = self.expect(receiver, Ty::Error(Errors::UTF8))?;
                     if name == "offset" {
@@ -965,12 +992,9 @@ impl Builder<'_> {
                     (Ty::Usize, Op::PanicCode(info))
                 } else if let Kind::Name(local) = &receiver.kind
                     && args.is_empty()
-                    && matches!(
-                        self.ty(self.lookup(local, &receiver.span)?.0),
-                        Ty::Buffer(_)
-                    )
+                    && let (id, mutable) = self.lookup(local, &receiver.span)?
+                    && let Ty::Buffer(storage) = self.ty(id)
                 {
-                    let (id, mutable) = self.lookup(local, &receiver.span)?;
                     match name.as_str() {
                         "clear" if !mutable => {
                             return Err(Error::new(
@@ -983,14 +1007,15 @@ impl Builder<'_> {
                             (Ty::Unit, Op::Clear(id))
                         }
                         "len" => {
-                            let bytes = self.emit(Ty::Bytes, Op::BufferView(id), span);
+                            let bytes = self.emit(storage.view.ty(), Op::BufferView(id), span);
                             (Ty::Usize, Op::Len(bytes))
                         }
-                        "bytes" => (Ty::Bytes, Op::BufferView(id)),
+                        "bytes" if storage.view == View::Bytes => (Ty::Bytes, Op::BufferView(id)),
+                        "asStr" if storage.view == View::Text => (Ty::Text, Op::BufferView(id)),
                         _ => {
                             return Err(Error::new(
                                 span.clone(),
-                                format!("invalid buffer method `{name}`"),
+                                format!("invalid {} method `{name}`", storage.name()),
                             ));
                         }
                     }
@@ -1019,10 +1044,10 @@ impl Builder<'_> {
                         "cannot index &str, use bytes(text)[i] for a byte",
                     ));
                 }
-                let item = if self.ty(seq) == Ty::Arguments {
-                    Ty::Bytes
-                } else {
-                    Ty::U8
+                let item = match self.ty(seq) {
+                    Ty::Arguments => Ty::Bytes,
+                    Ty::TextParts => Ty::Text,
+                    _ => Ty::U8,
                 };
                 (item, Op::Index(seq, self.expect(index, Ty::Usize)?))
             }
@@ -1496,7 +1521,7 @@ impl Builder<'_> {
             return self.operation(callback.service, 0, provider, name, args, span);
         }
         if matches!(name, "appendGrowing" | "appendWithinCapacity") {
-            return self.append(name, args, span);
+            return self.append(None, name, args, span);
         }
         if matches!(name, "checkedAdd" | "wrappingAdd" | "getByte") {
             let [a, b] = args else {

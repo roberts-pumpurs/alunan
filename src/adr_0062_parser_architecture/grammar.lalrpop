@@ -61,7 +61,7 @@ ParameterType: TypeName = {
 Type: TypeName = {
     <l:@L> "&" <name:Name> <r:@R> =>
         TypeName { bound: None, name: format!("&{name}"), args: vec![], span: l..r },
-    <l:@L> "&" "[" <item:NamedType> "]" <r:@R> =>
+    <l:@L> "&" "[" <item:Type> "]" <r:@R> =>
         TypeName { bound: None, name: "&[]".into(), args: vec![item], span: l..r },
     NamedType,
     <l:@L> <a:NamedType> <rest:("|" <NamedType>)+> <r:@R> =>
@@ -181,6 +181,7 @@ MatchInput: Expr = {
     Expr,
 };
 PostfixKind: Kind = {
+    "&" "[" <items:List<Expr>?> "]" => Kind::TextParts(items.unwrap_or_default()),
     "attempt" "->" <result:Type> <body:Block> => Kind::Block {attempt:true,result,body},
     "->" <result:Type> <body:Block> => Kind::Block {attempt:false,result,body},
     "match" <input:MatchInput> "{" <arms:(<Arm> ",")*> <last:Arm?> "}" =>

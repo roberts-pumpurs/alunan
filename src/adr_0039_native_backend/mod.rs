@@ -17,6 +17,7 @@ fn ty(t: Ty) -> &'static str {
         Ty::Usize => "size_t",
         Ty::Int => "intptr_t",
         Ty::Optional(_) | Ty::Text | Ty::Bytes => "Bytes",
+        Ty::TextParts => "TextParts",
         Ty::Arguments => "Arguments",
         Ty::ByteArray => "Array",
         Ty::SlicePair => "SlicePair",
@@ -159,6 +160,17 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             local(*end),
             local(*start)
         ),
+        Op::TextParts(parts) if parts.is_empty() => "(TextParts){NULL,0}".into(),
+        Op::TextParts(parts) => {
+            let entries = parts
+                .iter()
+                .copied()
+                .map(local)
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("(TextParts){{(Bytes[]){{{entries}}}, {}}}", parts.len())
+        }
+        Op::Concat(parts, a) => format!("concat_text({}, {})", local(*parts), local(*a)),
         Op::EmptyBuffer => {
             return format!("storage_{dst} = empty_buffer(); {dst} = &storage_{dst};");
         }
@@ -450,6 +462,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             .flat_map(|b| &b.instructions)
             .map(|i| &i.op)
     };
+    if operations().any(|op| matches!(op, Op::Concat(..))) {
+        c.push_str(include_str!("strings.c"));
+    }
     if operations().any(|op| matches!(op, Op::Utf8(_))) {
         c.push_str(include_str!("utf8.c"));
     }

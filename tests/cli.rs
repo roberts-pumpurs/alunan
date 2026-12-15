@@ -625,3 +625,22 @@ fn text_search_rejects_reuse_before_the_match_is_printed() {
         assert!(output.contains(label), "{output}");
     }
 }
+
+#[test]
+fn owned_strings_diagnose_raw_writes_and_live_text_in_all_commands() {
+    let output = rejection("string-raw", include_str!("programs/string-raw.alu"));
+    assert!(
+        output.contains("expected Buffer, found String")
+            && output.contains("corrupt(&mut message)"),
+        "{output}"
+    );
+    let output = rejection("string-stale", include_str!("programs/string-stale.alu"));
+    for label in [
+        "message.asStr()",
+        "message.appendGrowing(\"é\"",
+        "bytes(saved)",
+        "invalidate borrowed bytes",
+    ] {
+        assert!(output.contains(label), "{output}");
+    }
+}

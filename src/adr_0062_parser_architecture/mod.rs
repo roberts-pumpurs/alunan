@@ -130,6 +130,7 @@ pub enum Pattern {
 }
 
 pub enum Kind {
+    TextParts(Vec<Expr>),
     Pair(Box<Expr>, Box<Expr>),
     Block {
         attempt: bool,

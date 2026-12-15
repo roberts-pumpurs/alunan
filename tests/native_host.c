@@ -4,6 +4,8 @@
 static int requests, releases, reads, writes, limit, fail_allocation, fail_read, fail_write;
 
 static uint8_t *count_allocate(void *context, size_t n) {
+    const char *size = getenv("ALUNAN_TEST_FIRST_SIZE");
+    if (size && !requests) assert(n == (size_t)atoi(size));
     if (++requests == fail_allocation) return NULL;
     return system_allocate(context, n);
 }

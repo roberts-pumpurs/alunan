@@ -40,7 +40,7 @@ mod adr_0023_mixed_field_borrows {}
 mod adr_0024_permission_aliases;
 mod adr_0025_bytes_and_text;
 #[doc = include_str!("../docs/adr/0026-owned-strings.md")]
-mod adr_0026_owned_strings {}
+mod adr_0026_owned_strings;
 mod adr_0027_allocator_identity;
 mod adr_0028_resource_effects;
 #[doc = include_str!("../docs/adr/0029-scoped-io.md")]

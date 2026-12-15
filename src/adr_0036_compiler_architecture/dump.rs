@@ -131,9 +131,27 @@ impl Program {
             Op::CheckedAdd(x, y) => format!("checkedAdd({}, {})", local(*x), local(*y)),
             Op::WrappingAdd(x, y) => format!("wrappingAdd({}, {})", local(*x), local(*y)),
             Op::GetByte(x, i) => format!("getByte({}, {})", local(*x), local(*i)),
-            Op::EmptyBuffer => "Buffer.empty()".into(),
+            Op::TextParts(items) => format!("&[{}]", locals(items)),
+            Op::Concat(parts, alloc) => {
+                format!("String.concat({}, {})", local(*parts), local(*alloc))
+            }
+            Op::EmptyBuffer => format!("{}.empty()", ty.storage().unwrap().name()),
+            Op::BufferView(x) if ty == Ty::Text => format!("{}.asStr()", local(*x)),
             Op::BufferView(x) => format!("{}.bytes()", local(*x)),
             Op::Clear(x) => format!("{}.clear()", local(*x)),
+            Op::Append {
+                buffer,
+                bytes,
+                allocator,
+            } if body.locals[*bytes].0 == Ty::Text => match allocator {
+                Some(a) => format!(
+                    "{}.appendGrowing({}, {})",
+                    local(*buffer),
+                    local(*bytes),
+                    local(*a)
+                ),
+                None => format!("{}.appendWithinCapacity({})", local(*buffer), local(*bytes)),
+            },
             Op::Append {
                 buffer,
                 bytes,
@@ -154,7 +172,8 @@ impl Program {
                 local(*bytes)
             ),
             Op::Free { buffer, allocator } => format!(
-                "Buffer.free(move {}, {})",
+                "{}.free(move {}, {})",
+                body.locals[*buffer].0.storage().unwrap().name(),
                 local(*buffer),
                 local(*allocator)
             ),
