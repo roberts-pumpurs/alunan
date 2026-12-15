@@ -31,7 +31,7 @@ pub fn compile_saved(
     let start = std::time::Instant::now();
     let resolve::Resolved {
         mut signatures,
-        trees,
+        mut trees,
         mut defs,
     } = resolve::resolve(crate::syntax::parse(source)?)?;
     let instances = resolve::instances::resolve(&mut defs, &mut signatures, &trees)?;
@@ -52,7 +52,7 @@ pub fn compile_saved(
         }
     }
     let (mut bodies, stream_loops): (Vec<_>, Vec<_>) =
-        resolve::instances::lower_all(&defs, &mut signatures, &trees, instances)?
+        resolve::instances::lower_all(&defs, &mut signatures, &mut trees, instances)?
             .into_iter()
             .map(|l| (l.body, l.stream_loops))
             .unzip();

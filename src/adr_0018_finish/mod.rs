@@ -1,0 +1,273 @@
+//! FinishError<T, W, C> has one nominal identity for each resolved triple.
+//! The library body is ordinary Alunan and goes through the caller's checks.
+use crate::{
+    aliases::Aliases,
+    data::{Errors, Scalar, Span, Success, Ty},
+    diagnostic::{Error, Result},
+    recover::{Field, Payload},
+    syntax::{self, Declaration, Function, Parameter, TypeName},
+};
+use std::cell::OnceCell;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Arguments {
+    pub value: Scalar,
+    pub work: Errors,
+    pub cleanup: Errors,
+}
+
+impl Arguments {
+    pub fn from_types(ty: &TypeName, aliases: &Aliases) -> Result<Self> {
+        let [value, work, cleanup] = ty.args.as_slice() else {
+            return Err(Error::new(ty.span.clone(), "expected FinishError<T, W, C>"));
+        };
+        let Some(Success::Scalar(value)) = Success::from_value(aliases.ty(value)?) else {
+            return Err(Error::new(
+                value.span.clone(),
+                "finish currently requires a scalar work value",
+            ));
+        };
+        Ok(Self {
+            value,
+            work: Errors::parse(work, aliases)?,
+            cleanup: Errors::parse(cleanup, aliases)?,
+        })
+    }
+
+    pub fn from_results(work: Ty, cleanup: Ty, span: &Span) -> Result<Self> {
+        let (Ty::Result(Success::Scalar(value), work), Ty::Result(Success::UNIT, cleanup)) =
+            (work, cleanup)
+        else {
+            return Err(Error::new(
+                span.clone(),
+                "finish expects Result<T, W> with a scalar value and Result<Unit, C>",
+            ));
+        };
+        Ok(Self {
+            value,
+            work,
+            cleanup,
+        })
+    }
+
+    fn names(self, aliases: &Aliases) -> [String; 3] {
+        [
+            self.value.ty().name(aliases),
+            self.work.name(aliases),
+            self.cleanup.name(aliases),
+        ]
+    }
+
+    pub fn function(self, aliases: &Aliases, site: &Span) -> Result<Function> {
+        let mut library = syntax::parse(include_str!("finish.alu"))?;
+        let Some(Declaration::Function(mut f)) = library.pop() else {
+            return Err(Error::new(
+                site.clone(),
+                "missing finish library definition",
+            ));
+        };
+        let names = self.names(aliases);
+        let params = std::mem::take(&mut f.header.generics);
+        let replace = |ty: &mut TypeName| {
+            let mut pending = vec![ty];
+            while let Some(t) = pending.pop() {
+                t.span = site.clone();
+                if let Some(i) = params.iter().position(|p| p.name == t.name) {
+                    t.name = names[i].clone();
+                }
+                pending.extend(&mut t.args);
+            }
+        };
+        for param in &mut f.header.params {
+            if let Parameter::Value { ty, .. } = param {
+                replace(ty);
+            }
+        }
+        replace(&mut f.header.result);
+        f.header.name = format!("finish<{}>", names.join(", "));
+        f.header.span = site.clone();
+        Ok(f)
+    }
+}
+
+struct Instance {
+    member: Errors,
+    args: Arguments,
+    name: String,
+    variants: [String; 3],
+}
+
+impl Instance {
+    fn payload(&self, index: usize) -> Option<Payload> {
+        let Arguments {
+            value,
+            work,
+            cleanup,
+        } = self.args;
+        Some(match index {
+            0 => Payload {
+                first: Field::Error(work),
+                second: None,
+            },
+            1 => Payload {
+                first: Field::Scalar(value),
+                second: Some(cleanup),
+            },
+            2 => Payload {
+                first: Field::Error(work),
+                second: Some(cleanup),
+            },
+            _ => return None,
+        })
+    }
+}
+
+// Stable slots let patterns borrow variant names while another declaration
+// requests a new instantiation. The union mask limits the number of slots.
+#[derive(Default)]
+pub struct Instances(OnceCell<Vec<OnceCell<Instance>>>);
+
+impl Instances {
+    fn iter(&self) -> impl Iterator<Item = &Instance> {
+        self.0.get().into_iter().flatten().map_while(OnceCell::get)
+    }
+
+    pub fn enums(&self) -> impl Iterator<Item = (Errors, &str, &[String])> {
+        self.iter()
+            .map(|i| (i.member, i.name.as_str(), i.variants.as_slice()))
+    }
+
+    pub fn payload(&self, member: Errors, index: usize) -> Option<Payload> {
+        self.iter().find(|i| i.member == member)?.payload(index)
+    }
+
+    pub fn select(&self, allowed: Errors, site: &Span) -> Result<Errors> {
+        let mut choices = self.iter().filter(|i| allowed.contains(i.member));
+        match (choices.next(), choices.next()) {
+            (Some(i), None) => Ok(i.member),
+            (None, _) => Err(Error::new(
+                site.clone(),
+                "the expected error set contains no FinishError",
+            )),
+            _ => Err(Error::new(
+                site.clone(),
+                "ambiguous FinishError, name a concrete type alias",
+            )),
+        }
+    }
+
+    pub fn intern(&self, args: Arguments, aliases: &Aliases, site: &Span) -> Result<Errors> {
+        if let Some(i) = self.iter().find(|i| i.args == args) {
+            return Ok(i.member);
+        }
+        for error in [args.work, args.cleanup] {
+            if !aliases.leaf(error) {
+                return Err(Error::new(
+                    site.clone(),
+                    "finish currently requires one built-in or fieldless error type for each operation",
+                ));
+            }
+        }
+        let index = aliases.enums().count();
+        let member = Errors::declared(index, true).ok_or_else(|| {
+            Error::new(
+                site.clone(),
+                "too many enum types for this compiler's error set",
+            )
+        })?;
+        let slots = self.0.get_or_init(|| {
+            (0..Errors::CAPACITY - index)
+                .map(|_| OnceCell::new())
+                .collect()
+        });
+        let next = self.iter().count();
+        let name = format!("FinishError<{}>", args.names(aliases).join(", "));
+        Ok(slots[next]
+            .get_or_init(|| Instance {
+                member,
+                args,
+                name,
+                variants: ["Work".into(), "Cleanup".into(), "Both".into()],
+            })
+            .member)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{allocation::System, compiler::compile};
+    use std::io;
+
+    #[test]
+    fn finish_outcomes_isolate_library_locals_and_share_concrete_types() {
+        let source = r#"
+            effect work { fn check() -> Bool; }
+            effect c { fn count() -> usize; }
+            type First = FinishError<Bool, ReadError, WriteError>;
+            type Second = FinishError<usize, Overflow, WriteError>;
+            fn verify() -> Result<Bool, First> {
+                let read: Result<Bool, ReadError> = Ok(true);
+                let closed: Result<Unit, WriteError> = Ok(());
+                finish(move read, move closed)
+            }
+            fn number() -> Result<usize, Second> {
+                let closed: Result<Unit, WriteError> = Ok(());
+                finish(checkedAdd(1, 2), move closed)
+            }
+            fn main(args: &[Bytes]) -> Int {
+                let item: Result<Bool, ReadError> = Ok(false);
+                let closed: Result<Unit, WriteError> = Ok(());
+                let failed = match finish(move item, move closed) {
+                    Ok(n) => n,
+                    Err(_) => true,
+                };
+                if failed { return 1; }
+                let good = match verify() { Ok(b) => b, Err(_) => false };
+                if !good { return 2; }
+                match number() {
+                    Ok(n) => match n == 3 { true => 0, false => 3 },
+                    Err(_) => 4,
+                }
+            }
+        "#;
+        let p = compile(source).unwrap();
+        assert_eq!(
+            p.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut vec![],
+                &mut vec![],
+                &mut System
+            ),
+            Some(0)
+        );
+        assert_eq!(
+            p.signatures
+                .iter()
+                .filter(|s| s.name.starts_with("finish<"))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn finish_outcomes_require_a_unique_union_member_or_explicit_alias() {
+        let source = r#"
+            type A = FinishError<Bool, ReadError, WriteError>;
+            type B = FinishError<Bool, WriteError, ReadError>;
+            fn status(result: Result<Bool, A | B>) -> Int {
+                match move result {
+                    Ok(_) => 0,
+                    Err(A.Both(_, _)) => 1,
+                    Err(_: A) => 2,
+                    Err(_: B) => 3,
+                }
+            }
+        "#;
+        compile(source).unwrap();
+        let err = compile(&source.replace("A.Both", "FinishError.Both"))
+            .err()
+            .unwrap();
+        assert!(err.message.contains("ambiguous FinishError"), "{err:?}");
+    }
+}

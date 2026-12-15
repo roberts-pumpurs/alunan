@@ -1,0 +1,7 @@
+fn status(result: Result<Int, FinishError<Int, ReadError, WriteError>>) -> Int {
+    match move result {
+        Ok(count) => count,
+        Err(FinishError.Work(_)) => 1,
+        Err(FinishError.Cleanup(_, _)) => 2,
+    }
+}

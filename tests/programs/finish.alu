@@ -1,0 +1,38 @@
+type Combined = FinishError<Int, Utf8Error, Utf8Error>;
+
+fn count(fail: Bool) -> Result<Int, Utf8Error> {
+    if fail { discard utf8(b"ab\xe2")?; }
+    Ok(7)
+}
+
+fn flush(fail: Bool) -> Result<Unit, Utf8Error> {
+    if fail { discard utf8(b"z\xff")?; }
+    Ok(())
+}
+
+fn check(workFails: Bool, cleanupFails: Bool) -> Bool {
+    let a = count(workFails);
+    let b = flush(cleanupFails);
+    let result: Result<Int, Combined> = finish(move a, move b);
+    let failed = match &result {
+        Ok(_) => false,
+        Err(FinishError.Work(w)) => w.offset() == 2,
+        Err(FinishError.Cleanup(n, c)) => n == 7 && c.offset() == 1,
+        Err(FinishError.Both(w, c)) => w.incomplete() && !c.incomplete(),
+    };
+    if failed != (workFails || cleanupFails) { return false; }
+    match move result {
+        Ok(n) => !workFails && !cleanupFails && n == 7,
+        Err(FinishError.Work(w)) => workFails && !cleanupFails && w.incomplete() && w.offset() == 2,
+        Err(FinishError.Cleanup(n, c)) => !workFails && cleanupFails && n == 7 && !c.incomplete() && c.offset() == 1,
+        Err(FinishError.Both(w, c)) => workFails && cleanupFails && w.offset() == 2 && c.offset() == 1,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !check(false, false) { return 1; }
+    if !check(true, false) { return 2; }
+    if !check(false, true) { return 3; }
+    if !check(true, true) { return 4; }
+    0
+}

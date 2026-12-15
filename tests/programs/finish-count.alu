@@ -1,0 +1,51 @@
+enum CloseError { Failed }
+enum OpenError { Denied }
+type Combined = FinishError<Int, ReadError, CloseError>;
+type SearchError = OpenError | Combined;
+
+effect Close {
+    fn close(fail: Bool) -> Result<Unit, CloseError>;
+}
+
+handler Counter(calls: &mut usize) implements Close {
+    fn close(fail: Bool) -> Result<Unit, CloseError> {
+        if calls < 2 { calls += 1; }
+        if fail { return Err(CloseError.Failed); }
+        Ok(())
+    }
+}
+
+fn count(fail: Bool) -> Result<Int, ReadError> {
+    if fail { return Err(ReadError.Failed); }
+    Ok(7)
+}
+
+fn search(opened: Bool, fail: Bool, closeFails: Bool)
+    -> Result<Int, SearchError> needs Close {
+    if !opened { return Err(OpenError.Denied); }
+    let work = count(fail);
+    let closed = Close.close(closeFails);
+    Ok(finish(move work, move closed)?)
+}
+
+fn verify(opened: Bool, fail: Bool, closeFails: Bool) -> Bool {
+    let mut calls = 0;
+    let result = handle search(opened, fail, closeFails) with Counter(&mut calls);
+    if opened && calls != 1 || !opened && calls != 0 { return false; }
+    match move result {
+        Ok(n) => opened && !fail && !closeFails && n == 7,
+        Err(OpenError.Denied) => !opened,
+        Err(Combined.Work(_)) => opened && fail && !closeFails,
+        Err(Combined.Cleanup(n, _)) => opened && !fail && closeFails && n == 7,
+        Err(Combined.Both(_, _)) => opened && fail && closeFails,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !verify(false, true, true) { return 1; }
+    if !verify(true, false, false) { return 2; }
+    if !verify(true, true, false) { return 3; }
+    if !verify(true, false, true) { return 4; }
+    if !verify(true, true, true) { return 5; }
+    0
+}

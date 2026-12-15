@@ -14,6 +14,7 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
     if matches!(
         name,
         "Ok" | "Err"
+            | "FinishError"
             | "None"
             | "Some"
             | "Option"
@@ -48,15 +49,25 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
 }
 
 fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> Result<Signature> {
-    signature_with_parameter(defs, header, captures, None)
+    scoped_signature(defs, header, captures, Scope::Source)
 }
 
-fn signature_with_parameter(
+pub(super) enum Scope<'a> {
+    Source,
+    Effect(&'a str),
+    Library,
+}
+
+pub(super) fn scoped_signature(
     defs: &Definitions,
     header: Header,
     captures: &[(String, Ty)],
-    variable: Option<&str>,
+    scope: Scope<'_>,
 ) -> Result<Signature> {
+    let variable = match scope {
+        Scope::Effect(name) => Some(name),
+        _ => None,
+    };
     let is_variable =
         |t: &TypeName| variable == Some(&t.name) && t.args.is_empty() && t.bound.is_none();
     let Header {
@@ -117,7 +128,9 @@ fn signature_with_parameter(
                 "mut parameters currently require an owned Buffer or String",
             ));
         }
-        binding(defs, &param, &span)?;
+        if !matches!(scope, Scope::Library) {
+            binding(defs, &param, &span)?;
+        }
         if params.iter().any(|(n, _)| *n == param) {
             return Err(Error::new(span, "duplicate parameter"));
         }
@@ -573,7 +586,12 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                 ));
             }
             sources.push(header.from.clone());
-            let op = signature_with_parameter(&out.defs, header, &[], parameter.as_deref())?;
+            let op = scoped_signature(
+                &out.defs,
+                header,
+                &[],
+                parameter.as_deref().map_or(Scope::Source, Scope::Effect),
+            )?;
             if op.needs.iter().any(|e| e.raised().is_none()) {
                 return Err(Error::new(
                     op.span,

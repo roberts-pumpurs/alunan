@@ -17,6 +17,8 @@ enum Alias {
 
 #[derive(Default)]
 pub struct Aliases {
+    pub finish: crate::adr_0018_finish::Instances,
+    wrappers: std::collections::HashSet<Errors>,
     pub records: Vec<crate::adr_0035_library_policies::Declaration>,
     functions: BTreeMap<String, usize>,
     names: BTreeMap<String, Alias>,
@@ -78,6 +80,7 @@ impl Aliases {
                         "payload variant index exceeds the native error tag",
                     ));
                 }
+                self.wrappers.insert(member);
                 pending.push((member, index, variant.payload));
             }
             names.push(variant.name);
@@ -88,13 +91,9 @@ impl Aliases {
     }
 
     pub fn resolve_payloads(&mut self, pending: Vec<(Errors, usize, Vec<TypeName>)>) -> Result<()> {
-        let wrappers = pending
-            .iter()
-            .map(|(e, _, _)| *e)
-            .collect::<std::collections::HashSet<_>>();
         let leaf = |ty: &TypeName| -> Result<Errors> {
             let payload = Errors::parse(ty, self)?;
-            if !payload.single() || wrappers.contains(&payload) {
+            if !self.leaf(payload) {
                 return Err(Error::new(
                     ty.span.clone(),
                     "expected a single built-in error or fieldless error enum as payload",
@@ -123,14 +122,22 @@ impl Aliases {
         Ok(())
     }
 
+    pub fn leaf(&self, member: Errors) -> bool {
+        member.single() && !member.paired() && !self.wrappers.contains(&member)
+    }
+
     pub fn payload(&self, member: Errors, index: usize) -> Option<Payload> {
-        self.payloads.get(&(member, index)).copied()
+        self.payloads
+            .get(&(member, index))
+            .copied()
+            .or_else(|| self.finish.payload(member, index))
     }
 
     pub fn enums(&self) -> impl Iterator<Item = (Errors, &str, &[String])> {
         self.enums
             .iter()
             .map(|(member, name, variants)| (*member, name.as_str(), variants.as_slice()))
+            .chain(self.finish.enums())
     }
 
     pub fn variant(
@@ -344,7 +351,9 @@ pub fn resolve(
             Alias::Predicate(index)
         } else if let Some(index) = aliases.predicate(&t) {
             Alias::Predicate(index)
-        } else if t.name == "|" || aliases.errors(&t.name).is_some() {
+        } else if matches!(t.name.as_str(), "|" | "FinishError")
+            || aliases.errors(&t.name).is_some()
+        {
             Alias::Errors(Errors::parse(&t, aliases)?)
         } else {
             Alias::Value(aliases.ty(&t)?)

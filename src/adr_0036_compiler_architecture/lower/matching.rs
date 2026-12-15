@@ -112,7 +112,7 @@ impl Builder<'_> {
                 if name == "_" {
                     continue;
                 }
-                super::super::resolve::binding(self.defs, name, &arm.span)?;
+                self.binding(name, &arm.span)?;
                 if self.names.contains_key(name) || self.callback(name).is_some() {
                     return Err(Error::new(
                         arm.span.clone(),

@@ -1,0 +1,13 @@
+fn finish<T, W, C>(work: Result<T, W>, cleanup: Result<Unit, C>)
+    -> Result<T, FinishError<T, W, C>> {
+    match move work {
+        Ok(value) => match move cleanup {
+            Ok(_) => Ok(value),
+            Err(c) => Err(FinishError.Cleanup(value, c)),
+        },
+        Err(w) => match move cleanup {
+            Ok(_) => Err(FinishError.Work(w)),
+            Err(c) => Err(FinishError.Both(w, c)),
+        },
+    }
+}

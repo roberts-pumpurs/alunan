@@ -959,3 +959,54 @@ fn paired_errors_check_order_arity_ownership_and_index_proofs() {
         assert!(diagnostic.contains(reason), "{reason}: {diagnostic}");
     }
 }
+
+#[test]
+fn finish_outcomes_require_both_results_and_the_complete_error_set() {
+    let missing = rejection(
+        "finish-missing",
+        include_str!("programs/finish-missing.alu"),
+    );
+    assert!(
+        missing.contains("missing match arm") && missing.contains(".Both(_, _)"),
+        "{missing}"
+    );
+    let count = include_str!("programs/finish-count.alu");
+    for (i, (edit, expected)) in [
+        (
+            count.replace(
+                "finish(move work, move closed)",
+                "finish(work, move closed)",
+            ),
+            "use move to transfer a Result",
+        ),
+        (
+            count.replace(
+                "finish(move work, move closed)",
+                "finish(move closed, move work)",
+            ),
+            "Result<Unit, C>",
+        ),
+        (
+            count.replace("Ok(finish(", "discard move work; Ok(finish("),
+            "use of a moved result",
+        ),
+        (
+            count.replace("OpenError | Combined", "OpenError"),
+            "cannot propagate FinishError<Int, ReadError, CloseError>",
+        ),
+        (
+            count.replace("Int, ReadError, CloseError", "Int, CloseError, ReadError"),
+            "cannot propagate FinishError<Int, ReadError, CloseError>",
+        ),
+        (
+            count.replace("Combined.Both(_, _)", "Combined.Both(_)"),
+            "expects 2 payload bindings",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let diagnostic = rejection(&format!("finish-{i}"), &edit);
+        assert!(diagnostic.contains(expected), "{expected}: {diagnostic}");
+    }
+}

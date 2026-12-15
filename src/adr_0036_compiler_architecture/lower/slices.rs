@@ -44,7 +44,7 @@ impl Builder<'_> {
         span: &Span,
     ) -> Result<()> {
         for name in names {
-            super::super::resolve::binding(self.defs, name, span)?;
+            self.binding(name, span)?;
             if self.names.contains_key(name)
                 || self.callback(name).is_some()
                 || names[0] == names[1]

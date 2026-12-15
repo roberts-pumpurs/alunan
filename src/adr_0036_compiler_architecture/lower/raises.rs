@@ -103,7 +103,7 @@ impl Builder<'_> {
                 return Err(Error::new(arg.span.clone(), "expected an error value"));
             };
             (member, id)
-        } else if let Some((member, op)) = self.error_constructor(arg)? {
+        } else if let Some((member, op)) = self.error_constructor(arg, None)? {
             (member, self.emit(Ty::Error(member), op, &arg.span))
         } else {
             let family = match &arg.kind {

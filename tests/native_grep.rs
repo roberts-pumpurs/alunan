@@ -1768,3 +1768,9 @@ fn paired_errors_keep_cleanup_balanced_on_successful_and_failed_allocations() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn finish_outcomes_preserve_counts_and_same_type_failures_and_close_exactly_once() {
+    compare_sanitized_program("finish", "");
+    compare_sanitized_program("finish-count", "");
+}

@@ -400,8 +400,10 @@ for the packaged compiler.
 - [x] Compare [two-field error layouts](research/error-layout.md#two-fields).
   Run `cargo test --locked paired_errors` for same-type errors, ordered
   payloads, result conversions, failed allocation and bounds checks.
-- [ ] Implement `finish` and check all four outcomes, including the
-  obligation to free or transfer an owner returned with a cleanup error.
+- [x] Check [finish](../src/adr_0018_finish/finish.alu) for scalar work
+  values and leaf errors. Run `cargo test --locked finish_outcomes` for
+  all four outcomes, close counts, missing arms and edits.
+- [ ] Require release or transfer of an owner returned with a cleanup error.
 
 ### Verification rules
 
@@ -457,7 +459,7 @@ nothing. Update the row when a test lands.
 | [0010](adr/0010-discard.md) | Partial. Rejects discarding buffers and results that may own buffers. Other aggregates remain open. | 0009, 0014 | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Reject unused non-unit results and discarded owners. Evaluate `discard` once and propagate only when `?` is present. | `cargo test --locked propagation_skips` and `cargo test --locked owned_results` |
 | [0011](adr/0011-memory-safety.md) | Partial. Bounds and local frees checked. Escaping loans and races remain. | 0012, 0014, 0041 | `adr_0011_memory_safety`, `adr_0060_loan_analysis` | Reject dangling views, invalidating resets, uninitialized reads, races and duplicate releases. Run valid native cases under sanitizers without a collector. | `cargo test --locked reject_unsafe_edits` and future `cargo test --locked memory_safety` |
 | [0016](adr/0016-typed-blocks.md) | Partial. Typed blocks and nested attempts handle Result. Raises and panic exits remain open. | 0009, 0014, 0017 | [`adr_0016_typed_blocks`](../src/adr_0016_typed_blocks.rs) | Send `?` to the nearest typed attempt. Keep return function-wide. Reject bare success, omitted result types and incompatible inner errors. | `cargo test --locked nested_attempts` |
-| [0018](adr/0018-finish.md) | Partial. The concrete Int example preserves both errors. Generic finish and owned payloads remain open. | 0014, 0020 | `adr_0018_finish` | Test all four work and cleanup outcomes. Keep same-type errors ordered and preserve the owner after successful work and failed cleanup. | `cargo test --locked work_count`, `cargo test --locked paired_errors` and future `cargo test --locked finish_outcomes` |
+| [0018](adr/0018-finish.md) | Partial. Scalar work and leaf errors pass. Owned payloads remain open. | 0014, 0020 | [adr_0018_finish](../src/adr_0018_finish/mod.rs) | Test all four work and cleanup outcomes. Keep same-type errors ordered and preserve the owner after successful work and failed cleanup. | `cargo test --locked work_count`, `cargo test --locked paired_errors` and `cargo test --locked finish_outcomes` |
 | [0021](adr/0021-typed-remainders.md) | Planned. No derived field sets. | 0014, 0020 | `adr_0021_typed_remainders` | Split a struct twice. Reject unknown or removed fields, partial moves and implicit projection. Keep new owners in the remainder. | Future `cargo test --locked typed_remainders` |
 | [0026](adr/0026-owned-strings.md) | Prototype verified for empty strings, concat, appends, views and release. | 0014, 0025, 0027, 0028 | [`adr_0026_owned_strings`](../src/adr_0026_owned_strings.rs) | Concatenate "grep: café" in one 11-byte request. Preserve text on full capacity and failed growth. Reject edits with a live view. Release once on write failure. | `cargo test --locked owned_strings` |
 | [0037](adr/0037-incremental-compilation.md) | Partial. Arithmetic traces show per-function reuse. Salsa runs only in the research model. | 0036, 0059 | `adr_0037_incremental_compilation` | Trace per-function reuse. Match fresh checks, spans and execution after body, contract, name, predicate and budget edits. Reused callers must execute the new implementation. | `cargo test --locked incremental_edits` |

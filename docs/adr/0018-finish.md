@@ -109,3 +109,18 @@ constructors, missing or reversed fields, matches and propagation.
 The [buffer program](../../tests/programs/paired-buffer.alu) releases
 the work buffer before returning an error. Carrying a live owner in
 `Cleanup` still needs separate checks.
+
+## Library implementation
+
+Read [finish.alu](../../src/adr_0018_finish/finish.alu) to trace the
+four outcomes. The compiler checks one copy of the body for each
+combination of value, work error and cleanup error types. Aliases for
+the same types share that copy. The graph points to the first call
+that requested it. A local function named `finish` takes precedence.
+
+[finish-count.alu](../../tests/programs/finish-count.alu) counts
+simulated closes and propagates the combined error into a union.
+[finish.alu](../../tests/programs/finish.alu) checks the order of two
+UTF-8 failures. Run `cargo test --locked finish_outcomes` for both
+engines, missing arms, type errors and edits to a previous build.
+Each operation currently needs a single leaf error type.

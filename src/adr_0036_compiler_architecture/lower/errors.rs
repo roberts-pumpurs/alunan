@@ -35,8 +35,13 @@ impl Builder<'_> {
                 "expected an enum type name",
             ));
         };
-        let c =
-            recover::Constructor::resolve(&self.defs.aliases, family, variant, &constructor.span)?;
+        let c = recover::Constructor::resolve(
+            &self.defs.aliases,
+            family,
+            variant,
+            &constructor.span,
+            None,
+        )?;
         let value = self.expr(receiver)?;
         let Ty::Result(ok, errors) = self.ty(value) else {
             return Err(Error::new(
@@ -57,14 +62,24 @@ impl Builder<'_> {
         Ok((Ty::Result(ok, c.member), Op::WrapError(value, c)))
     }
 
-    pub(super) fn error_constructor(&mut self, arg: &Expr) -> Result<Option<(Errors, Op)>> {
+    pub(super) fn error_constructor(
+        &mut self,
+        arg: &Expr,
+        expected: Option<Errors>,
+    ) -> Result<Option<(Errors, Op)>> {
         let Kind::Method(receiver, variant, values) = &arg.kind else {
             return Ok(None);
         };
         let Kind::Name(family) = &receiver.kind else {
             return Ok(None);
         };
-        let c = recover::Constructor::resolve(&self.defs.aliases, family, variant, &arg.span)?;
+        let c = recover::Constructor::resolve(
+            &self.defs.aliases,
+            family,
+            variant,
+            &arg.span,
+            expected,
+        )?;
         if values.len() != c.payload.arity() {
             return Err(Error::new(
                 arg.span.clone(),
@@ -105,5 +120,56 @@ impl Builder<'_> {
             return Ok(self.emit(field.ty(), Op::Failure(failure), &value.span));
         }
         self.expect(value, field.ty())
+    }
+}
+
+impl Builder<'_> {
+    pub(super) fn finish(&mut self, args: &[Expr], span: &Span) -> Result<(Ty, Op)> {
+        let [work, cleanup] = args else {
+            return Err(Error::new(
+                span.clone(),
+                "finish expects two completed results",
+            ));
+        };
+        let work = self.expr(work)?;
+        let cleanup = self.expr(cleanup)?;
+        let args =
+            crate::adr_0018_finish::Arguments::from_results(self.ty(work), self.ty(cleanup), span)?;
+        let member = self
+            .defs
+            .aliases
+            .finish
+            .intern(args, &self.defs.aliases, span)?;
+        let result = Ty::Result(Success::Scalar(args.value), member);
+        let existing = self
+            .signatures
+            .iter()
+            .chain(self.library.iter().map(|(s, _)| s))
+            .position(|s| s.result == result && s.name.starts_with("finish<"));
+        let function = if let Some(id) = existing {
+            id
+        } else {
+            let source = args.function(&self.defs.aliases, span)?;
+            let signature = super::super::resolve::scoped_signature(
+                self.defs,
+                source.header,
+                &[],
+                super::super::resolve::Scope::Library,
+            )?;
+            let id = self.signatures.len() + self.library.len();
+            self.library.push((signature, source.body));
+            id
+        };
+        Ok((
+            result,
+            Op::Call(
+                Target::Function(Call {
+                    function,
+                    providers: vec![],
+                }),
+                vec![work, cleanup],
+                None,
+            ),
+        ))
     }
 }

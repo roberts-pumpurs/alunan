@@ -9,6 +9,7 @@ use crate::{
 pub struct Errors(u64, u64);
 
 impl Errors {
+    pub const CAPACITY: usize = u64::BITS as usize - Self::MEMBERS.len();
     pub const READ: Self = Self(1, 0);
     pub const WRITE: Self = Self(2, 0);
     pub const MEMORY: Self = Self(4, 0);
@@ -50,6 +51,11 @@ impl Errors {
         };
         let mut errors = Self(0, 0);
         for part in parts {
+            if part.name == "FinishError" && part.bound.is_none() {
+                let args = crate::adr_0018_finish::Arguments::from_types(part, aliases)?;
+                errors = errors.union(aliases.finish.intern(args, aliases, &part.span)?);
+                continue;
+            }
             let Some(error) = aliases
                 .errors(&part.name)
                 .filter(|_| part.args.is_empty() && part.bound.is_none())

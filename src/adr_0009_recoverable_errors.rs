@@ -94,8 +94,28 @@ impl Constructor {
         family: &str,
         variant: &str,
         span: &Span,
+        expected: Option<Errors>,
     ) -> Result<Self> {
-        let (member, index) = aliases.variant(family, variant, span)?;
+        let (member, index) = if family == "FinishError" {
+            let allowed = expected.ok_or_else(|| {
+                Error::new(span.clone(), "name a concrete FinishError type alias here")
+            })?;
+            let member = aliases.finish.select(allowed, span)?;
+            let index = aliases
+                .finish
+                .enums()
+                .find(|(e, _, _)| *e == member)
+                .and_then(|(_, _, cases)| cases.iter().position(|v| v == variant))
+                .ok_or_else(|| {
+                    Error::new(
+                        span.clone(),
+                        format!("unknown variant FinishError.{variant}"),
+                    )
+                })?;
+            (member, index)
+        } else {
+            aliases.variant(family, variant, span)?
+        };
         let payload = aliases.payload(member, index).ok_or_else(|| {
             Error::new(
                 span.clone(),

@@ -164,7 +164,13 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             (Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
             (Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
             (Some("Err"), Pattern::Variant(family, variant, names)) if !names.is_empty() => {
-                let c = crate::recover::Constructor::resolve(aliases, family, variant, &arm.span)?;
+                let c = crate::recover::Constructor::resolve(
+                    aliases,
+                    family,
+                    variant,
+                    &arm.span,
+                    Some(errors),
+                )?;
                 if names.len() != c.payload.arity() {
                     return Err(Error::new(
                         arm.span.clone(),
@@ -191,6 +197,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
                 }
                 Case::Variant(member, index)
             }
+            (Some("Err"), Pattern::Binding(_, None)) if errors.single() => Case::Err(errors),
             (Some("Err"), Pattern::Binding(_, Some(name))) => Case::Err(
                 aliases
                     .errors(name)

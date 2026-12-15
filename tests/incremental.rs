@@ -754,3 +754,39 @@ fn paired_errors_check_narrowed_and_missing_index_guards_after_edits() {
         assert_eq!(checked.status.code(), Some(code), "{checked:?}");
     }
 }
+
+#[test]
+fn finish_outcomes_rebuild_specializations_and_reject_swapped_error_types() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/finish-count.alu");
+    for (edit, code, rejected) in [
+        (source.to_owned(), 0, false),
+        (source.replace("Ok(7)", "Ok(8)"), 2, false),
+        (
+            source.replace("Int, ReadError, CloseError", "Int, CloseError, ReadError"),
+            2,
+            true,
+        ),
+        (source.replace("CloseError", "WriteFailure"), 0, false),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        for verb in ["run", "dump-ir", "dump-c"] {
+            let cached = invoke(home, &file, verb, &[]);
+            assert_eq!(cached, invoke(clean.path(), &file, verb, &[]));
+            if rejected {
+                assert!(
+                    String::from_utf8_lossy(&cached.stderr)
+                        .contains("cannot propagate FinishError")
+                );
+            } else {
+                assert!(cached.stderr.is_empty(), "{cached:?}");
+            }
+            if verb == "run" {
+                assert_eq!(cached.status.code(), Some(code), "{cached:?}");
+            }
+        }
+    }
+}

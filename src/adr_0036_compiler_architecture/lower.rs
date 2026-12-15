@@ -31,7 +31,10 @@ enum BlockKind {
     Attempt(Ty),
 }
 
+type LibraryBody = (Signature, Vec<Stmt>);
+
 struct Builder<'a> {
+    library: Vec<LibraryBody>,
     instance: &'a super::resolve::instances::Instance,
     defs: &'a Definitions,
     active: Vec<(Effect, usize)>,
@@ -48,6 +51,7 @@ struct Builder<'a> {
 }
 
 pub struct Lowered {
+    pub library: Vec<LibraryBody>,
     pub body: Body,
     pub stream_loops: Vec<(BlockId, Span)>,
 }
@@ -67,6 +71,7 @@ pub fn lower(
         span: function.span.clone(),
     });
     let mut b = Builder {
+        library: vec![],
         instance,
         defs,
         active: Vec::new(),
@@ -146,12 +151,21 @@ pub fn lower(
         b.normal_return(unit, &function.span)?;
     }
     Ok(Lowered {
+        library: b.library,
         body: b.body,
         stream_loops: b.stream_loops,
     })
 }
 
 impl Builder<'_> {
+    fn binding(&self, name: &str, site: &Span) -> Result<()> {
+        // Library locals have their own namespace. A caller can declare
+        // an effect with the same spelling as a library parameter.
+        if self.instance.library {
+            return Ok(());
+        }
+        super::resolve::binding(self.defs, name, site)
+    }
     fn local(&mut self, ty: Ty) -> LocalId {
         self.body.locals.alloc(Local(ty))
     }
@@ -335,7 +349,7 @@ impl Builder<'_> {
                     self.releases.push(release);
                 }
                 Statement::Annotated(name, mutable, ty, init) => {
-                    super::resolve::binding(self.defs, name, &s.span)?;
+                    self.binding(name, &s.span)?;
                     if self.names.contains_key(name) || self.callback(name).is_some() {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
@@ -391,7 +405,7 @@ impl Builder<'_> {
                     bindings.push(name);
                 }
                 Statement::Let(name, mutable, init) => {
-                    super::resolve::binding(self.defs, name, &s.span)?;
+                    self.binding(name, &s.span)?;
                     if self.names.contains_key(name) || self.callback(name).is_some() {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
@@ -1293,7 +1307,7 @@ impl Builder<'_> {
                         _ => {}
                     }
                 }
-                if let Some((member, op)) = self.error_constructor(arg)? {
+                if let Some((member, op)) = self.error_constructor(arg, Some(errors))? {
                     if !errors.contains(member) {
                         return Err(Error::new(
                             arg.span.clone(),
@@ -1716,9 +1730,15 @@ impl Builder<'_> {
             let ty = Ty::Result(success, errors);
             return Ok((ty, Op::Ok(value)));
         }
-        let function = self
-            .target(name, span)
-            .ok_or_else(|| Error::new(span.clone(), format!("unknown function `{name}`")))?;
+        let Some(function) = self.target(name, span) else {
+            if name == "finish" {
+                return self.finish(args, span);
+            }
+            return Err(Error::new(
+                span.clone(),
+                format!("unknown function `{name}`"),
+            ));
+        };
         self.function_call(function, args, span, Route::Bare)
     }
 

@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 #[derive(Default, Clone)]
 pub struct Instance {
+    pub library: bool,
     pub source: usize,
     pub targets: HashMap<Span, usize>,
 }
@@ -226,6 +227,7 @@ pub fn resolve(
                 let id = signatures.len();
                 signatures.push(sig);
                 instances.push(Instance {
+                    library: false,
                     source: base,
                     ..Instance::default()
                 });
@@ -244,7 +246,7 @@ pub fn resolve(
 pub fn lower_all(
     defs: &Definitions,
     signatures: &mut Vec<Signature>,
-    trees: &[Vec<Stmt>],
+    trees: &mut Vec<Vec<Stmt>>,
     mut instances: Vec<Instance>,
 ) -> Result<Vec<super::super::lower::Lowered>> {
     use crate::data::{Op, Target};
@@ -255,6 +257,34 @@ pub fn lower_all(
         let instance = &instances[i];
         let mut result =
             super::super::lower::lower(defs, signatures, i, &trees[instance.source], instance);
+        if instance.library {
+            let site = &signatures[i].span;
+            result = result.map_err(|e| {
+                Error::new(
+                    site.clone(),
+                    format!("invalid library definition: {}", e.message),
+                )
+            });
+            if let Ok(lowered) = &mut result {
+                for block in lowered.body.blocks.values_mut() {
+                    block.span = site.clone();
+                    for inst in &mut block.instructions {
+                        inst.span = site.clone();
+                    }
+                }
+            }
+        }
+        if let Ok(lowered) = &mut result {
+            for (signature, body) in lowered.library.drain(..) {
+                instances.push(Instance {
+                    source: trees.len(),
+                    library: true,
+                    ..Instance::default()
+                });
+                signatures.push(signature);
+                trees.push(body);
+            }
+        }
         if let Ok(lowered) = &mut result
             && !defs.traits.is_empty()
         {
