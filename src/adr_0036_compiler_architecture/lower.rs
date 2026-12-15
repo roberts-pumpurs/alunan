@@ -19,7 +19,9 @@ use crate::{
 use la_arena::Arena;
 use std::collections::HashMap;
 
+#[derive(Clone, Copy)]
 enum BlockKind {
+    ReturnArm,
     Function,
     Statement,
     Value(Option<Ty>),
@@ -289,7 +291,7 @@ impl Builder<'_> {
         let scope_start = self.releases.len();
         let mut bindings = Vec::new();
         let mut returned = false;
-        for s in stmts {
+        for (position, s) in stmts.iter().enumerate() {
             if returned {
                 return Err(Error::new(
                     s.span.clone(),
@@ -331,7 +333,7 @@ impl Builder<'_> {
                                 "a refined count must be immutable",
                             ));
                         }
-                        for (_, limit) in &mut bound.terms {
+                        for (_, limit) in bound.clauses.iter_mut().flatten() {
                             if let crate::adr_0042_reusable_indices::Limit::Slot(id) = limit {
                                 *id = self.emit(Ty::Usize, Op::SnapshotLimit(*id), &ty.span);
                             }
@@ -576,7 +578,16 @@ impl Builder<'_> {
                     if is_loop {
                         self.loop_exit = Some((no, self.releases.len()));
                     }
-                    let yes_returns = self.statements(body, BlockKind::Statement)?.0;
+                    let branch_kind = if position + 1 == stmts.len()
+                        && matches!(kind, BlockKind::Function | BlockKind::ReturnArm)
+                        && self.function.result != Ty::Unit
+                        && matches!(&s.kind, Statement::If(_,_,other) if !other.is_empty())
+                    {
+                        BlockKind::ReturnArm
+                    } else {
+                        BlockKind::Statement
+                    };
+                    let yes_returns = self.statements(body, branch_kind)?.0;
                     self.loop_exit = outer;
                     let join = match &s.kind {
                         Statement::If(_, _, other) if !other.is_empty() => self.new_block(&s.span),
@@ -598,7 +609,7 @@ impl Builder<'_> {
                     if let Statement::If(_, _, other) = &s.kind
                         && !other.is_empty()
                     {
-                        let no_returns = self.statements(other, BlockKind::Statement)?.0;
+                        let no_returns = self.statements(other, branch_kind)?.0;
                         if !no_returns {
                             self.exit(Exit::Jump(join), &s.span);
                         }
@@ -679,7 +690,7 @@ impl Builder<'_> {
                             .collect();
                         let bound = bound.bind(&params);
                         let op = if actual == Ty::READ
-                            && matches!(bound.terms.as_slice(), [(_, crate::adr_0042_reusable_indices::Limit::Slot(i))] if self.ty(*i) == Ty::ByteArray)
+                            && matches!(bound.single(), Some((_, crate::adr_0042_reusable_indices::Limit::Slot(i))) if self.ty(*i) == Ty::ByteArray)
                         {
                             Op::CheckRead(id, bound)
                         } else {

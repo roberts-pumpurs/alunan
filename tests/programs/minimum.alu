@@ -1,0 +1,11 @@
+fn min(a: usize, b: usize)
+    -> { m: usize | m <= a && m <= b && (m == a || m == b) } {
+    if a <= b { a } else { b }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let source = b"abc";
+    let n = min(source.len(), argv.len());
+    discard Stdout.line(&source[0..n]);
+    0
+}

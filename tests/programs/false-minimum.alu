@@ -1,0 +1,4 @@
+fn lower(a: usize, b: usize)
+    -> { m: usize | m <= a && m <= b && (m == a || m == b) } {
+    0
+}

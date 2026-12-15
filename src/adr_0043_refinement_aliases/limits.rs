@@ -36,7 +36,15 @@ pub fn base(ty: &TypeName) -> Ty {
     }
 }
 
-fn clauses<'a>(
+fn describe(options: Vec<String>) -> String {
+    if options.len() == 1 {
+        options.into_iter().next().unwrap()
+    } else {
+        format!("({})", options.join(" || "))
+    }
+}
+
+fn alternatives<'a>(
     tests: &'a [(LimitExpr, Binary, LimitExpr)],
     binder: &str,
     ty: Ty,
@@ -131,23 +139,29 @@ impl Aliases {
             ));
         }
         let mut conditions = Vec::new();
-        for (op, arg) in clauses(&tests, &binder, Ty::Usize, &body.span)? {
-            let (limit, _) = argument(arg, &body.span, &|n| {
-                parameters
-                    .iter()
-                    .position(|(p, _)| n == p)
-                    .map(|i| (i, Ty::Usize))
-                    .ok_or_else(|| {
-                        Error::new(body.span.clone(), format!("unknown alias parameter `{n}`"))
-                    })
-            })?;
-            conditions.push((op, limit));
+        for clause in &tests {
+            let mut options = vec![];
+            for (op, arg) in alternatives(clause, &binder, Ty::Usize, &body.span)? {
+                let (limit, _) = argument(arg, &body.span, &|n| {
+                    parameters
+                        .iter()
+                        .position(|(p, _)| n == p)
+                        .map(|i| (i, Ty::Usize))
+                        .ok_or_else(|| {
+                            Error::new(body.span.clone(), format!("unknown alias parameter `{n}`"))
+                        })
+                })?;
+                options.push((op, limit));
+            }
+            conditions.push(options);
         }
         self.limits.insert(
             name,
             Definition {
                 arity: parameters.len(),
-                conditions: Conditions { terms: conditions },
+                conditions: Conditions {
+                    clauses: conditions,
+                },
                 span,
             },
         );
@@ -183,12 +197,20 @@ impl Aliases {
                     }
                 };
                 let mut constraints = Vec::new();
-                for (op, arg) in clauses(tests, binder, base(ty), &ty.span)? {
-                    let (limit, label) = argument(arg, &ty.span, &lookup)?;
-                    terms.push(format!("{subject} {} {label}", op.symbol()));
-                    constraints.push((op, limit));
+                for clause in tests {
+                    let mut options = vec![];
+                    let mut labels = vec![];
+                    for (op, arg) in alternatives(clause, binder, base(ty), &ty.span)? {
+                        let (limit, label) = argument(arg, &ty.span, &lookup)?;
+                        labels.push(format!("{subject} {} {label}", op.symbol()));
+                        options.push((op, limit));
+                    }
+                    terms.push(describe(labels));
+                    constraints.push(options);
                 }
-                Conditions { terms: constraints }
+                Conditions {
+                    clauses: constraints,
+                }
             }
             Some(Bound::Apply(_)) | None if ty.args.is_empty() => {
                 let args: &[_] = match &ty.bound {
@@ -217,12 +239,16 @@ impl Aliases {
                     arguments.push(limit);
                     labels.push(label);
                 }
-                for &(op, limit) in &def.conditions.terms {
-                    let label = match limit {
-                        Limit::Literal(n) => n.to_string(),
-                        Limit::Slot(i) => labels[i].clone(),
-                    };
-                    terms.push(format!("{value} {} {label}", op.symbol()));
+                for clause in &def.conditions.clauses {
+                    let mut options = vec![];
+                    for &(op, limit) in clause {
+                        let label = match limit {
+                            Limit::Literal(n) => n.to_string(),
+                            Limit::Slot(i) => labels[i].clone(),
+                        };
+                        options.push(format!("{value} {} {label}", op.symbol()));
+                    }
+                    terms.push(describe(options));
                 }
                 let suffix = if labels.is_empty() {
                     String::new()

@@ -10,23 +10,40 @@ pub enum Limit<T> {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Conditions<T> {
-    pub terms: Vec<(Binary, Limit<T>)>,
+    pub clauses: Vec<Vec<(Binary, Limit<T>)>>,
+}
+
+impl<T> Conditions<T> {
+    pub fn single(&self) -> Option<&(Binary, Limit<T>)> {
+        let [clause] = self.clauses.as_slice() else {
+            return None;
+        };
+        let [test] = clause.as_slice() else {
+            return None;
+        };
+        Some(test)
+    }
 }
 
 impl Conditions<usize> {
     pub fn substitute<T>(&self, argument: impl Fn(usize) -> Limit<T>) -> Conditions<T> {
         Conditions {
-            terms: self
-                .terms
+            clauses: self
+                .clauses
                 .iter()
-                .map(|&(op, limit)| {
-                    (
-                        op,
-                        match limit {
-                            Limit::Literal(n) => Limit::Literal(n),
-                            Limit::Slot(i) => argument(i),
-                        },
-                    )
+                .map(|clause| {
+                    clause
+                        .iter()
+                        .map(|&(op, limit)| {
+                            (
+                                op,
+                                match limit {
+                                    Limit::Literal(n) => Limit::Literal(n),
+                                    Limit::Slot(i) => argument(i),
+                                },
+                            )
+                        })
+                        .collect()
                 })
                 .collect(),
         }
@@ -133,6 +150,43 @@ mod tests {
             let bad = PAIR.replacen(old, new, 1);
             let error = compile(&bad).err().unwrap();
             assert!(error.message.contains(diagnostic), "{error:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod disjunction {
+    use crate::compiler::compile;
+
+    #[test]
+    fn pure_bounds_require_one_alternative_and_every_separate_clause() {
+        let minimum = include_str!("../tests/programs/minimum.alu");
+        compile(minimum).unwrap();
+        let zero = include_str!("../tests/programs/false-minimum.alu");
+        compile(&zero.replace(" && (m == a || m == b)", "")).unwrap();
+        for bad in [
+            zero.to_owned(),
+            minimum.replace("a <= b", "a >= b"),
+            minimum.replace("{ a } else", "{ 0 } else"),
+        ] {
+            let error = compile(&bad).err().unwrap();
+            assert!(error.message.contains("required count bound"), "{error:?}");
+            assert!(matches!(&bad[error.span], "0" | "a" | "b"));
+        }
+    }
+
+    #[test]
+    fn pure_bounds_check_alternatives_after_alias_substitution() {
+        let source = "type Choice(a: usize, b: usize) = { n: usize | (n == a || b == n) };
+          fn index(i: Choice(0, 2)) -> u8 { b\"abc\"[i] }
+          fn pick() -> u8 { index(2) }";
+        compile(source).unwrap();
+        for bad in [
+            source.replace("index(2)", "index(1)"),
+            source.replace("Choice(0, 2)", "Choice(3, 2)"),
+        ] {
+            let error = compile(&bad).err().unwrap();
+            assert!(error.message.contains("cannot prove"), "{error:?}");
         }
     }
 }

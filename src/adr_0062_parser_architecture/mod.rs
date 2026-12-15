@@ -76,6 +76,8 @@ pub struct Header {
     pub span: Span,
 }
 
+pub type LimitClause = Vec<(LimitExpr, Binary, LimitExpr)>;
+
 pub enum Bound {
     Predicate {
         binder: String,
@@ -84,7 +86,7 @@ pub enum Bound {
     },
     Compare {
         binder: String,
-        tests: Vec<(LimitExpr, Binary, LimitExpr)>,
+        tests: Vec<LimitClause>,
     },
     Apply(Vec<LimitExpr>),
 }

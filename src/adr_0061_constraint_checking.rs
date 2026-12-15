@@ -42,26 +42,32 @@ fn satisfies(
     state: &State,
 ) -> Bool {
     use crate::adr_0042_reusable_indices::Limit;
-    let terms = bound
-        .terms
+    let clauses = bound
+        .clauses
         .iter()
-        .map(|(op, limit)| {
-            let n = match limit {
-                Limit::Slot(id) => state[*id].clone(),
-                Limit::Literal(n) => Int::from_u64(*n as u64),
-            };
-            match op {
-                Binary::Eq => value.eq(&n),
-                Binary::Ne => value.ne(&n),
-                Binary::Lt => value.lt(&n),
-                Binary::Le => value.le(&n),
-                Binary::Gt => value.gt(&n),
-                Binary::Ge => value.ge(&n),
-                Binary::Add | Binary::Sub => unreachable!(),
-            }
+        .map(|clause| {
+            let terms = clause
+                .iter()
+                .map(|(op, limit)| {
+                    let n = match limit {
+                        Limit::Slot(id) => state[*id].clone(),
+                        Limit::Literal(n) => Int::from_u64(*n as u64),
+                    };
+                    match op {
+                        Binary::Eq => value.eq(&n),
+                        Binary::Ne => value.ne(&n),
+                        Binary::Lt => value.lt(&n),
+                        Binary::Le => value.le(&n),
+                        Binary::Gt => value.gt(&n),
+                        Binary::Ge => value.ge(&n),
+                        Binary::Add | Binary::Sub => unreachable!(),
+                    }
+                })
+                .collect::<Vec<_>>();
+            Bool::or(&terms)
         })
         .collect::<Vec<_>>();
-    Bool::and(&terms)
+    Bool::and(&clauses)
 }
 
 fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> Int {

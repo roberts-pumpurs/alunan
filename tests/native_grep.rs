@@ -1168,3 +1168,25 @@ fn handler_exits_preserve_exact_catches_and_nested_result_tags() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn pure_bounds_check_both_arms_of_a_minimum_with_no_runtime_contract() {
+    let source = "tests/programs/minimum.alu";
+    let exe = executable("minimum");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    for count in 0..=4 {
+        let args = vec!["x"; count];
+        let reference = run(Command::new(ALUNAN).args(["run", source]).args(&args), b"");
+        assert!(reference.status.success());
+        let mut bytes = b"abc"[..(count + 1).min(3)].to_vec();
+        bytes.push(b'\n');
+        assert_eq!(reference.stdout, bytes);
+        assert_eq!(run(Command::new(&exe).args(args), b""), reference);
+    }
+    fs::remove_file(exe).unwrap();
+}

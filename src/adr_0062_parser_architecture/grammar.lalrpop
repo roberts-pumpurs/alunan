@@ -30,7 +30,7 @@ ReturnType: TypeName = {
 SliceResult: TypeName = {
     <l:@L> <item:MutableBytes> <r:@R> =>
         TypeName { name: item, args: vec![], bound: None, span: l..r },
-    <l:@L> "{" <binder:Name> ":" <item:MutableBytes> "|" <first:LimitTest> <rest:("&&" <LimitTest>)*> "}" <r:@R> =>
+    <l:@L> "{" <binder:Name> ":" <item:MutableBytes> "|" <first:LimitClause> <rest:("&&" <LimitClause>)*> "}" <r:@R> =>
         TypeName { name: item, args: vec![], span: l..r,
             bound: Some(Bound::Compare { binder, tests: std::iter::once(first).chain(rest).collect() }) },
 };
@@ -66,7 +66,7 @@ Type: TypeName = {
     NamedType,
     <l:@L> <a:NamedType> <rest:("|" <NamedType>)+> <r:@R> =>
         TypeName { bound: None, name: "|".into(), args: std::iter::once(a).chain(rest).collect(), span: l..r },
-    <l:@L> "{" <binder:Name> ":" <name:Name> "|" <first:LimitTest> <rest:("&&" <LimitTest>)*> "}" <r:@R> =>
+    <l:@L> "{" <binder:Name> ":" <name:Name> "|" <first:LimitClause> <rest:("&&" <LimitClause>)*> "}" <r:@R> =>
         TypeName { name, args: vec![], span: l..r,
             bound: Some(Bound::Compare { binder, tests: std::iter::once(first).chain(rest).collect() }) },
     <l:@L> "{" <binder:Name> ":" <name:Name> "|" <function:Name> "(" <argument:Name> ")" "}" <r:@R> =>
@@ -74,6 +74,10 @@ Type: TypeName = {
             bound: Some(Bound::Predicate { binder, function, argument }) },
 };
 AliasParam: (String, String) = <Name> ":" <Name>;
+LimitClause: crate::syntax::LimitClause = {
+    <single:LimitTest> => vec![single],
+    "(" <first:LimitTest> <rest:("||" <LimitTest>)+> ")" => std::iter::once(first).chain(rest).collect(),
+};
 LimitTest: (LimitExpr, Binary, LimitExpr) = <Limit> <Comparison> <Limit>;
 Limit: LimitExpr = {
     <n:"number"> => LimitExpr::Literal(n),
@@ -253,6 +257,7 @@ extern {
         "<=" => Token::Fixed("<="),
         ">" => Token::Fixed(">"),
         ">=" => Token::Fixed(">="),
+        "||" => Token::Fixed("||"),
         "&&" => Token::Fixed("&&"),
         "(" => Token::Fixed("("),
         ")" => Token::Fixed(")"),
