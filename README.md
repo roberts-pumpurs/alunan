@@ -48,8 +48,9 @@ printf 'bark\noak\n' | target/alu-grep ark
 target/debug/alunan dump-c examples/grep.alu > target/alu-grep.c
 ```
 
-The executable prints `bark` and exits with status 0. The trace names
-Clang and the SDK. Search the C dump for `// search at line` and
+The executable prints `bark` and exits with status 0. The trace reports proof times,
+Clang and the SDK. Use `target/debug/alunan check examples/grep.alu --trace`
+to see just the checker timings. Search the C dump for `// search at line` and
 `release(` to follow the checked cleanup paths. The first native
 backend accepts an argument slice, an optional allocator and an
 `Int` result. See [the forwarding handler](tests/programs/native-handler.alu) for a

@@ -6,16 +6,23 @@ use std::{env, fs, path::Path};
 
 pub fn command() -> Result<u8, String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let usage = "usage: alunan check FILE | run FILE [ARGS...] | dump-c FILE | build FILE -o OUTPUT [--trace]";
+    let usage = "usage: alunan check FILE [--trace] | run FILE [ARGS...] | dump-c FILE | build FILE -o OUTPUT [--trace]";
     let [cmd, path, rest @ ..] = args.as_slice() else {
         return Err(usage.into());
     };
     let path = Path::new(path);
     let name = path.to_string_lossy();
     let source = fs::read_to_string(path).map_err(|e| format!("{name}: {e}"))?;
-    let program = compiler::compile(&source).map_err(|e| e.render(&name, &source))?;
+    let trace = (cmd == "check" && matches!(rest,[flag] if flag=="--trace"))
+        || (cmd == "build" && matches!(rest,[_,_,flag] if flag=="--trace"));
+    let program = if trace {
+        compiler::compile_with_trace(&source, true)
+    } else {
+        compiler::compile(&source)
+    }
+    .map_err(|e| e.render(&name, &source))?;
     match (cmd.to_str(), rest) {
-        (Some("check"), []) => {}
+        (Some("check"), _) if rest.is_empty() || trace => {}
         (Some("run"), _) => {
             return adr_0000_first_compiler::run(
                 &program,

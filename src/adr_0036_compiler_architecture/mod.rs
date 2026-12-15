@@ -17,6 +17,11 @@ pub struct Program {
 }
 
 pub fn compile(source: &str) -> Result<Program> {
+    compile_with_trace(source, false)
+}
+
+pub fn compile_with_trace(source: &str, trace: bool) -> Result<Program> {
+    let start = std::time::Instant::now();
     let resolve::Resolved {
         signatures,
         trees,
@@ -79,7 +84,7 @@ pub fn compile(source: &str) -> Result<Program> {
         crate::moves::check(body)?;
         crate::cleanup::check(body)?;
         crate::adr_0060_loan_analysis::check(body, sig, &signatures, &defs)?;
-        crate::constraints::check(body)?;
+        crate::constraints::check(body, trace.then_some(sig.name.as_str()))?;
         for block in body.blocks.values_mut() {
             block.instructions.retain(|i| {
                 !matches!(
@@ -91,6 +96,9 @@ pub fn compile(source: &str) -> Result<Program> {
                 )
             });
         }
+    }
+    if trace {
+        eprintln!("checked program in {:?}", start.elapsed());
     }
     Ok(Program {
         signatures,

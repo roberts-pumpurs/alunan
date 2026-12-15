@@ -6,6 +6,7 @@ use crate::{
     diagnostic::{Error, Result},
 };
 use la_arena::ArenaMap;
+use std::time::{Duration, Instant};
 use z3::{
     Fixedpoint, FuncDecl, Params, SatResult, Sort,
     ast::{Ast, Bool, Int, forall_const},
@@ -80,7 +81,13 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
     }
 }
 
-pub fn check(body: &Body) -> Result<()> {
+pub const BUDGET: Duration = Duration::from_secs(5);
+
+pub fn check(body: &Body, trace: Option<&str>) -> Result<()> {
+    check_with_budget(body, trace, BUDGET)
+}
+
+fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Result<()> {
     if !body
         .blocks
         .values()
@@ -88,12 +95,10 @@ pub fn check(body: &Body) -> Result<()> {
     {
         return Ok(());
     }
+    let started = Instant::now();
     let fp = Fixedpoint::new();
     let mut params = Params::new();
     params.set_symbol("engine", "spacer");
-    params.set_u32("timeout", 5000);
-    fp.set_params(&params)
-        .map_err(|e| Error::new(body.blocks[body.entry].span.clone(), e.to_string()))?;
     let int = Sort::int();
     let domain = vec![&int; body.locals.len() + 1];
     let mut blocks = ArenaMap::new();
@@ -208,20 +213,68 @@ pub fn check(body: &Body) -> Result<()> {
             Exit::Return(_) => {}
         }
     }
+    let mut query = |goal: &Bool, span: &Span, mode: &str| -> Result<SatResult> {
+        let remaining = budget.saturating_sub(started.elapsed()).as_millis();
+        // Z3 interprets a zero timeout as unlimited.
+        if remaining == 0 {
+            return Ok(SatResult::Unknown);
+        }
+        params.set_u32("timeout", remaining.try_into().unwrap_or(u32::MAX));
+        fp.set_params(&params)
+            .map_err(|e| Error::new(span.clone(), e.to_string()))?;
+        let start = Instant::now();
+        let result = fp.query(goal);
+        if let Some(name) = trace {
+            eprintln!(
+                "proof {name} bytes {span:?} {mode} {result:?} {:?}",
+                start.elapsed()
+            );
+        }
+        Ok(result)
+    };
+    // Prove all sites at once on success. A possible violation needs
+    // individual queries to recover its precise span and target bound.
+    if checks.len() > 1 {
+        let any = Bool::or(&checks.iter().map(|(v, _, _, _)| v).collect::<Vec<_>>());
+        if query(&any, &body.blocks[body.entry].span, "combined")? == SatResult::Unsat {
+            return Ok(());
+        }
+    }
     for (violation, target, span, message) in checks {
-        if fp.query(&violation) == SatResult::Unsat {
+        if query(&violation, &span, "symbolic")? == SatResult::Unsat {
             continue;
         }
-        match fp.query(&target) {
+        match query(&target, &span, "target")? {
             SatResult::Unsat => {}
             SatResult::Sat => return Err(Error::new(span, message)),
             SatResult::Unknown => {
+                let reason = if budget.saturating_sub(started.elapsed()).as_millis() == 0 {
+                    "function proof budget exhausted"
+                } else {
+                    "solver returned unknown"
+                };
                 return Err(Error::new(
                     span,
-                    format!("inconclusive safety check: {message}"),
+                    format!("inconclusive safety check ({reason}): {message}"),
                 ));
             }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exhausted_budget_identifies_the_unproved_operation() {
+        let source = "fn sum() -> usize { 1 + 2 + 3 }";
+        let program = crate::compiler::compile(source).unwrap();
+        let error = check_with_budget(&program.bodies[0], None, Duration::ZERO).unwrap_err();
+        assert_eq!(&source[error.span], "1 + 2");
+        assert!(error.message.contains("inconclusive safety check"));
+        assert!(error.message.contains("function proof budget exhausted"));
+        assert!(error.message.contains("cannot prove the sum fits usize"));
+    }
 }

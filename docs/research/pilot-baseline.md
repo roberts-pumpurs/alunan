@@ -60,3 +60,25 @@ separately. A complete four-byte line needs zero requests. Reading that
 line one byte at a time takes three requests for capacities 1, 2 and 4.
 The [instrumented host](../../tests/native_host.c) checks the number of
 releases before each diagnostic.
+
+## Arithmetic proof cost
+
+I added timing around each Z3 query and the whole check, then ran
+`target/release/alunan check examples/grep.alu --trace` on the same
+machine. The first run made 12 queries in 682 ms out of 696 ms.
+Proving the increment at bytes 2222..2229 took 278 ms by itself.
+
+I kept the same graph rules and asked whether *any* operation in a
+function could violate its bound. Proving the disjunction impossible
+took three queries for the pilot, one per function with arithmetic
+obligations. The check took 290 ms, including 103 ms for `search` and
+175 ms for `matches`. These are single runs. For a reproducible
+comparison, remove the `if checks.len() > 1` block in
+[the checker](../../src/adr_0061_constraint_checking.rs), rebuild and
+repeat the trace with an empty cache.
+
+Keep the combined query for valid functions. When it cannot prove
+every bound, check each site separately to identify the failing
+operation. The combined query and all retries share five seconds per
+function. A timeout rejects the program. The limit bounds solver work
+approximately because Z3 can return after its timeout.
