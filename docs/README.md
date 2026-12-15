@@ -8,6 +8,8 @@ Make necessary runtime checks explicit and reuse their results.
 Try [ordinary library code](adr/0035-library-policies.md) first.
 Add syntax when a concrete example shows how it improves source
 readability or diagnostics.
+Design tools so [correctness checks run by default](adr/0058-tooling-defaults.md).
+Use the same rules locally and in CI.
 
 [The first compiler will be written in Rust.](adr/0000-first-compiler.md)
 The pilot is a [grep written in Alunan](../examples/grep.alu).
@@ -81,6 +83,7 @@ checks for parsing and cleanup.
 | [0055. Disjoint byte borrows](adr/0055-disjoint-borrows.md) | Accepted | Allow simultaneous borrows of separate bytes or ranges. Prove separation whenever either view is mutable. |
 | [0056. Mutable slice results](adr/0056-slice-results.md) | Accepted | Use ordinary mutable results for separation. Add length refinements when callers need them. Postpone exact ranges in `from`. |
 | [0057. Contract diagnostics](adr/0057-contract-diagnostics.md) | Accepted | Run `alunan check` on the saved program. Check every body and caller against current declarations. Never suggest weakening a contract to fix a body. |
+| [0058. Tooling defaults](adr/0058-tooling-defaults.md) | Accepted | Run required checks by default. Keep the rules consistent across checking, building and running. Justify each new setting with a concrete task. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.

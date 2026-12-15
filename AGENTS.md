@@ -13,3 +13,8 @@ Prefer [compile-time enforcement](docs/adr/0032-compile-time-enforcement.md).
 Avoid runtime storage or branches for facts the compiler establishes.
 Make necessary runtime checks explicit and reuse the result while the
 fact remains true.
+
+Make [correctness the default](docs/adr/0058-tooling-defaults.md).
+Keep required checks in `alunan check` and apply the same rules when
+building or running code. Before adding a setting, show which task
+needs a choice the tool cannot make from the source and target.
