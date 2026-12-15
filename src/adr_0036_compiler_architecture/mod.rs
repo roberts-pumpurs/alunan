@@ -22,11 +22,14 @@ pub fn compile(source: &str) -> Result<Program> {
         trees,
         defs,
     } = resolve::resolve(crate::syntax::parse(source)?)?;
-    let mut bodies = trees
+    let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = trees
         .iter()
         .enumerate()
         .map(|(i, tree)| lower::lower(&defs, &signatures, i, tree))
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .map(|l| (l.body, l.stream_loops))
+        .unzip();
     let main = signatures.iter().find(|f| f.name == "main");
     if let Some(main) = main.or_else(|| signatures.iter().find(|f| f.name == "report"))
         && !main.predicates.is_empty()
@@ -66,6 +69,11 @@ pub fn compile(source: &str) -> Result<Program> {
         }
     }
     crate::termination::check_calls(&bodies)?;
+    for (body, loops) in bodies.iter().zip(stream_loops) {
+        for (head, span) in loops {
+            crate::termination::stream_loop(body, head, &bodies, &span)?;
+        }
+    }
     for (sig, body) in signatures.iter().zip(&mut bodies) {
         crate::refinements::check(sig, body, &signatures)?;
         crate::moves::check(body)?;

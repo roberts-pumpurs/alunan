@@ -30,6 +30,12 @@ struct Builder<'a> {
     body: Body,
     current: BlockId,
     loop_exit: Option<(BlockId, usize)>,
+    stream_loops: Vec<(BlockId, Span)>,
+}
+
+pub struct Lowered {
+    pub body: Body,
+    pub stream_loops: Vec<(BlockId, Span)>,
 }
 
 pub fn lower(
@@ -37,7 +43,7 @@ pub fn lower(
     signatures: &[Signature],
     index: usize,
     tree: &[Stmt],
-) -> Result<Body> {
+) -> Result<Lowered> {
     let function = &signatures[index];
     let mut blocks = Arena::new();
     let entry = blocks.alloc(Block {
@@ -61,6 +67,7 @@ pub fn lower(
         },
         current: entry,
         loop_exit: None,
+        stream_loops: vec![],
     };
     for (name, ty) in &function.captures {
         let local = b.local(*ty);
@@ -83,7 +90,10 @@ pub fn lower(
             format!("{} must return {}", function.name, function.result.name()),
         ));
     }
-    Ok(b.body)
+    Ok(Lowered {
+        body: b.body,
+        stream_loops: b.stream_loops,
+    })
 }
 
 impl Builder<'_> {
@@ -340,12 +350,7 @@ impl Builder<'_> {
                     self.exit(Exit::Jump(head), &s.span);
                     self.current = head;
                     if !self.statements(body, BlockKind::Statement)?.0 {
-                        crate::termination::stream_loop(
-                            &self.body,
-                            head,
-                            self.signatures,
-                            &s.span,
-                        )?;
+                        self.stream_loops.push((head, s.span.clone()));
                         self.require(&[Effect::Stall], &s.span, "stream loop")?;
                         self.exit(Exit::Jump(head), &s.span);
                     }
@@ -384,8 +389,14 @@ impl Builder<'_> {
                         _ => no,
                     };
                     if !yes_returns {
-                        if is_loop {
-                            crate::termination::progress(body, &self.names, cond.span.clone())?;
+                        if let Some(head) = head {
+                            crate::termination::progress(
+                                body,
+                                &self.names,
+                                &self.body,
+                                head,
+                                cond.span.clone(),
+                            )?;
                         }
                         self.exit(Exit::Jump(head.unwrap_or(join)), &s.span);
                     }

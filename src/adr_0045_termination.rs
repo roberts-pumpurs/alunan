@@ -1,27 +1,33 @@
 use crate::{
-    data::{BlockId, Body, Exit, LocalId, Op, Signature, Span, Target, Ty},
+    data::{Binary, BlockId, Body, Exit, LocalId, Op, Span, Target, Ty},
     diagnostic::{Error, Result},
     syntax::{Kind, Statement, Stmt},
 };
 use std::collections::HashMap;
 
-// Handlers can only increment a captured counter. Ordinary assignments
-// inside the loop can undo progress, even in a nested branch.
-fn resets(body: &[Stmt], name: &str) -> bool {
-    body.iter().any(|stmt| match &stmt.kind {
-        Statement::Store(place, _) => matches!(&place.kind, Kind::Name(n) if n == name),
-        Statement::If(_, yes, no) => resets(yes, name) || resets(no, name),
-        Statement::While(_, inner) | Statement::Loop(inner) => resets(inner, name),
-        _ => false,
-    })
-}
-
-pub fn progress(body: &[Stmt], outer: &HashMap<String, (LocalId, bool)>, span: Span) -> Result<()> {
+// Lowering allocates the loop head before any block in its body. A
+// counter must advance unconditionally and no block may reset it.
+pub fn progress(
+    body: &[Stmt],
+    outer: &HashMap<String, (LocalId, bool)>,
+    graph: &Body,
+    head: BlockId,
+    span: Span,
+) -> Result<()> {
     for s in body {
         if let Statement::Increment(name, value) = &s.kind
-            && outer.contains_key(name)
-            && !resets(body, name)
+            && let Some(&(counter, _)) = outer.get(name)
             && matches!(value.kind, Kind::Constant(1.., Ty::Usize))
+            && graph
+                .blocks
+                .iter()
+                .filter(|(id, _)| *id >= head)
+                .flat_map(|(_, b)| &b.instructions)
+                .all(|inst| {
+                    inst.dest != counter
+                        || matches!(inst.op,Op::Binary(Binary::Add,source,_) if source == counter)
+                        || matches!(inst.op, Op::ForgetCounter)
+                })
         {
             return Ok(());
         }
@@ -32,27 +38,14 @@ pub fn progress(body: &[Stmt], outer: &HashMap<String, (LocalId, bool)>, span: S
     ))
 }
 
-// The first supported unbounded loop starts with a fallible input
-// request. Reject a spin or discarded result even in a Stall function.
-pub fn stream_loop(
-    body: &Body,
-    head: BlockId,
-    signatures: &[Signature],
-    span: &Span,
-) -> Result<()> {
+pub fn stream_loop(body: &Body, head: BlockId, bodies: &[Body], span: &Span) -> Result<()> {
     let block = &body.blocks[head];
     if let Exit::Propagate { result, .. } = block.exit
         && body.locals[result].0 == Ty::READ
-        && block.instructions.iter().any(|inst| {
-            inst.dest == result
-                && match &inst.op {
-                    Op::Read(_) | Op::Call(Target::Operation { .. }, ..) => true,
-                    Op::Call(Target::Function(call), ..) => {
-                        !signatures[call.function].needs.is_empty()
-                    }
-                    _ => false,
-                }
-        })
+        && block
+            .instructions
+            .iter()
+            .any(|inst| inst.dest == result && requests_input(&inst.op, bodies))
     {
         return Ok(());
     }
@@ -60,6 +53,22 @@ pub fn stream_loop(
         span.clone(),
         "expected an unconditional read with `?` in the stream loop",
     ))
+}
+
+// Follow unconditional calls only after recursive cycles have been rejected.
+// A declared permission alone says nothing about whether a helper uses it.
+fn requests_input(op: &Op, bodies: &[Body]) -> bool {
+    match op {
+        Op::Read(_) | Op::Call(Target::Operation { .. }, ..) => true,
+        Op::Call(Target::Function(call), ..) => {
+            let callee = &bodies[call.function];
+            callee.blocks[callee.entry]
+                .instructions
+                .iter()
+                .any(|i| requests_input(&i.op, bodies))
+        }
+        _ => false,
+    }
 }
 
 pub fn check_calls(bodies: &[Body]) -> Result<()> {
@@ -101,4 +110,33 @@ pub fn check_calls(bodies: &[Body]) -> Result<()> {
         visit(i, bodies, &mut active, &mut done)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::compiler::compile;
+
+    #[test]
+    fn termination_cycles_include_resets_in_expression_branches() {
+        let s = include_str!("../tests/programs/reset.alu");
+        assert!(compile(s).err().unwrap().message.contains("loop progress"));
+        compile(&s.replace("i = 0;\n            true", "true")).unwrap();
+    }
+
+    #[test]
+    fn termination_cycles_require_an_actual_request_in_a_stream_helper() {
+        let s = "fn read(b: &mut [u8]) -> Result<usize, ReadError> needs Stdin { Ok(0) }
+            fn spin() -> Result<usize, ReadError> needs Stdin, Stall {
+                let mut b = [0u8; 1];
+                loop { discard read(&mut b)?; }
+            }";
+        assert!(
+            compile(s)
+                .err()
+                .unwrap()
+                .message
+                .contains("unconditional read")
+        );
+        compile(&s.replace("Ok(0)", "Stdin.read(&mut b)")).unwrap();
+    }
 }
