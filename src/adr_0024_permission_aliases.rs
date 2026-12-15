@@ -20,7 +20,7 @@ pub fn resolve(
         }
         return Ok(sources);
     }
-    if !matches!(result, Ty::Bytes | Ty::Arguments) {
+    if !matches!(result, Ty::Text | Ty::Bytes | Ty::Arguments) {
         return if names.is_empty() {
             Ok(vec![])
         } else {
@@ -34,7 +34,7 @@ pub fn resolve(
             (!owners.contains_key(&i)
                 && matches!(
                     ty,
-                    Ty::Bytes | Ty::ByteArray | Ty::Buffer(_) | Ty::Arguments
+                    Ty::Text | Ty::Bytes | Ty::ByteArray | Ty::Buffer(_) | Ty::Arguments
                 ))
             .then_some(i)
         })

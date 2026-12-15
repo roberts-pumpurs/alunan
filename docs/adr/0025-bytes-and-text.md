@@ -96,3 +96,22 @@ characters remain open.
 7. Find a match in a buffer with a separately owned pattern. Accept
    releasing the pattern before printing the match. Reject refilling
    the buffer before that same print.
+
+## Literal checks
+
+```sh
+rg -n 'bytes\(|&str|from text' tests/programs/text-literal.alu
+target/debug/alunan dump-ir tests/programs/text-literal.alu
+cargo test --locked utf8_views
+```
+
+The [literal example](../../tests/programs/text-literal.alu) prints
+composed and decomposed accents, a NUL and an empty line. The compiler
+validates each text literal after decoding escapes. A pair of escapes
+such as `"\xC3\xA9"` forms one valid character. A lone `"\xC3"` fails
+at the literal. Byte literals still accept arbitrary byte values.
+
+The graph distinguishes `&str` and `Bytes`. Both have the same native
+pointer and length. `bytes(text)` preserves the loan and byte length
+without scanning the text. A direct [text index](../../tests/programs/text-index.alu)
+reports how to request a byte instead.

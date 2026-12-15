@@ -345,6 +345,9 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             );
         }
         binding(&out.defs, name, span)?;
+        if name == "bytes" && matches!(declaration, Declaration::Function(_)) {
+            return Err(Error::new(span.clone(), "reserved text conversion `bytes`"));
+        }
         match declaration {
             Declaration::Enum {
                 name,

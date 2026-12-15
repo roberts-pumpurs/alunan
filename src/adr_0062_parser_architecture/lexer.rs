@@ -7,6 +7,7 @@ pub enum Token<'a> {
     Number(usize),
     Byte(u8),
     Bytes(Vec<u8>),
+    Text(String),
 }
 
 pub type Spanned<'a> = (usize, Token<'a>, usize);
@@ -24,7 +25,7 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             rest = rest.split_once('\n').map_or("", |(_, after)| after);
             continue;
         }
-        if rest.starts_with("b\"") || rest.starts_with("b'") {
+        if first == b'"' || rest.starts_with("b\"") || rest.starts_with("b'") {
             let (token, size) = literal(rest);
             match token {
                 Ok(token) => tokens.push((start, token, start + size)),
@@ -101,27 +102,42 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
 
 // Keep the closing quote in the token span even when an escape is invalid.
 fn literal(rest: &str) -> (Result<Token<'_>, &'static str>, usize) {
-    let quote = rest.as_bytes()[1];
+    let text = rest.starts_with('"');
+    let start = if text { 1 } else { 2 };
+    let quote = rest.as_bytes()[start - 1];
+    let unfinished = if text {
+        "unterminated text literal"
+    } else {
+        "unterminated byte literal"
+    };
     let mut escaped = false;
-    for (offset, ch) in rest[2..].char_indices() {
-        let i = offset + 2;
+    for (offset, ch) in rest[start..].char_indices() {
+        let i = offset + start;
         if matches!(ch, '\n' | '\r') {
-            return (Err("unterminated byte literal"), i);
+            return (Err(unfinished), i);
         }
         if !escaped && ch as u32 == quote as u32 {
-            let token = decode(&rest[2..i]).and_then(|bytes| match (quote, bytes.as_slice()) {
-                (b'"', _) => Ok(Token::Bytes(bytes)),
-                (_, [byte]) => Ok(Token::Byte(*byte)),
-                _ => Err("expected exactly one byte"),
-            });
+            let token =
+                decode(&rest[start..i], text).and_then(|bytes| match (quote, bytes.as_slice()) {
+                    _ if text => String::from_utf8(bytes).map(Token::Text).map_err(|error| {
+                        if error.utf8_error().error_len().is_some() {
+                            "invalid UTF-8 in text literal"
+                        } else {
+                            "incomplete UTF-8 in text literal"
+                        }
+                    }),
+                    (b'"', _) => Ok(Token::Bytes(bytes)),
+                    (_, [byte]) => Ok(Token::Byte(*byte)),
+                    _ => Err("expected exactly one byte"),
+                });
             return (token, i + 1);
         }
         escaped = !escaped && ch == '\\';
     }
-    (Err("unterminated byte literal"), rest.len())
+    (Err(unfinished), rest.len())
 }
 
-fn decode(text: &str) -> Result<Vec<u8>, &'static str> {
+fn decode(text: &str, unicode: bool) -> Result<Vec<u8>, &'static str> {
     let mut bytes = text.bytes();
     let mut out = Vec::new();
     while let Some(c) = bytes.next() {
@@ -142,9 +158,10 @@ fn decode(text: &str) -> Result<Vec<u8>, &'static str> {
                     };
                     digit()? * 16 + digit()?
                 }
+                _ if unicode => return Err("unknown text escape"),
                 _ => return Err("unknown byte escape"),
             },
-            c if c.is_ascii() => c,
+            c if unicode || c.is_ascii() => c,
             _ => return Err("use \\xNN for non-ASCII bytes"),
         });
     }

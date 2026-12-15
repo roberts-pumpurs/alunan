@@ -236,7 +236,12 @@ fn transfer(
                 Op::Call(_, args, _) => from.iter().any(|&i| args[i] == view),
                 _ => matches!(
                     ty,
-                    Ty::Bytes | Ty::Arguments | Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(_)
+                    Ty::Text
+                        | Ty::Bytes
+                        | Ty::Arguments
+                        | Ty::ByteArray
+                        | Ty::SlicePair
+                        | Ty::ByteRef(_)
                 ),
             };
             if inherited {
@@ -273,7 +278,7 @@ pub fn check(
         .collect::<Vec<_>>();
     let mut initial = Flow::default();
     for &id in &params {
-        if matches!(body.locals[id].0, Ty::Bytes | Ty::Arguments) {
+        if matches!(body.locals[id].0, Ty::Text | Ty::Bytes | Ty::Arguments) {
             initial.loans.insert(
                 (id, id),
                 Loan {

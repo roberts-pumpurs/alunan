@@ -47,3 +47,62 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod text {
+    use crate::compiler::compile;
+    const SOURCE: &str = include_str!("../tests/programs/text-literal.alu");
+
+    #[test]
+    fn utf8_views_require_explicit_conversion_and_preserve_sources() {
+        let dump = compile(SOURCE).unwrap().dump(SOURCE);
+        assert!(
+            dump.contains("&str = \"café\"") && dump.contains("Bytes = bytes("),
+            "{dump}"
+        );
+        for (old, new, reason) in [
+            ("from text", "from other", "escape"),
+            ("from text", "", "from"),
+            ("bytes(text)[3]", "text[3]", "cannot index &str"),
+            ("bytes(text)[3]", "bytes(text)[5]", "byte index"),
+            (
+                "raw(select(text, \"\"))",
+                "select(text, \"\")",
+                "expected Bytes, found &str",
+            ),
+            (
+                "raw(select(text, \"\"))",
+                "raw(b\"abc\")",
+                "expected &str, found Bytes",
+            ),
+            (
+                "text: &str = \"café\"",
+                "text: &str = b\"abc\"",
+                "expected &str",
+            ),
+        ] {
+            let error = compile(&SOURCE.replacen(old, new, 1)).err().unwrap();
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn utf8_views_check_the_decoded_literal_including_escaped_bytes() {
+        for (text, reason) in [
+            (r#""a\xFF""#, "invalid UTF-8"),
+            (r#""\xC3""#, "incomplete UTF-8"),
+            (r#""\xED\xA0\x80""#, "invalid UTF-8"),
+            (r#""\xC0\x80""#, "invalid UTF-8"),
+            (r#""\q""#, "unknown text escape"),
+            (r#""\xA""#, "hex digits"),
+        ] {
+            let src = format!("fn value() -> &str {{ {text} }}");
+            let error = compile(&src).err().unwrap();
+            assert_eq!(&src[error.span.clone()], text);
+            assert!(error.message.contains(reason), "{error:?}");
+        }
+    }
+}

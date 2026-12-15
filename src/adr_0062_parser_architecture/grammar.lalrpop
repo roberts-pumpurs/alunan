@@ -52,8 +52,6 @@ Param: Parameter = {
 ParameterType: TypeName = {
     <l:@L> "&" "mut" <name:Name> <r:@R> =>
         TypeName { bound: None, name: format!("&mut {name}"), args: vec![], span: l..r },
-    <l:@L> "&" <name:Name> <r:@R> =>
-        TypeName { bound: None, name: format!("&{name}"), args: vec![], span: l..r },
     <l:@L> "&" "mut" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
         TypeName { bound: None, name: format!("&mut {name}"), args: vec![brand], span: l..r },
     Type,
@@ -61,6 +59,8 @@ ParameterType: TypeName = {
         TypeName { bound: None, name: format!("&mut [{item}]"), args: vec![], span: l..r },
 };
 Type: TypeName = {
+    <l:@L> "&" <name:Name> <r:@R> =>
+        TypeName { bound: None, name: format!("&{name}"), args: vec![], span: l..r },
     <l:@L> "&" "[" <item:NamedType> "]" <r:@R> =>
         TypeName { bound: None, name: "&[]".into(), args: vec![item], span: l..r },
     NamedType,
@@ -206,6 +206,7 @@ PostfixKind: Kind = {
     "(" ")" => Kind::Constant(0, Ty::Unit),
     "true" => Kind::Constant(1, Ty::Bool),
     "false" => Kind::Constant(0, Ty::Bool),
+    <s:"text"> => Kind::Text(s),
     <s:"bytes"> => Kind::Bytes(s),
     <n:"byte"> => Kind::Constant(n.into(), Ty::U8),
     <n:"number"> => Kind::Constant(n, Ty::Usize),
@@ -217,6 +218,7 @@ extern {
     type Error = &'static str;
     enum Token<'input> {
         "identifier" => Token::Name(<&'input str>),
+        "text" => Token::Text(<String>),
         "bytes" => Token::Bytes(<Vec<u8>>),
         "byte" => Token::Byte(<u8>),
         "&" => Token::Fixed("&"),

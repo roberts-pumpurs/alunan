@@ -143,6 +143,7 @@ pub enum Kind {
     Slice(String, Box<Expr>, Box<Expr>),
     Range(Box<Expr>, Box<Expr>, Box<Expr>),
     Constant(usize, Ty),
+    Text(String),
     Bytes(Vec<u8>),
     Deref(Box<Expr>),
     Not(Box<Expr>),

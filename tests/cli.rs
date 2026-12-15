@@ -592,3 +592,12 @@ fn literal_bounds_reject_underflow_before_entering_the_guest() {
         "{text}"
     );
 }
+
+#[test]
+fn utf8_views_suggest_the_explicit_byte_conversion() {
+    let output = rejection("text-index", include_str!("programs/text-index.alu"));
+    assert!(
+        output.contains("text[3]") && output.contains("bytes(text)[i]"),
+        "{output}"
+    );
+}

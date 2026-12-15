@@ -1,0 +1,18 @@
+fn select(text: &str, other: &str) -> &str from text {
+    text
+}
+
+fn raw(text: &str) -> Bytes from text {
+    bytes(text)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let text: &str = "café";
+    if text.len() == 5 && bytes(text)[3] == b'\xC3' {
+        discard Stdout.line(raw(select(text, "")));
+        discard Stdout.line(bytes("é\0//\xC3\xA9"));
+        discard Stdout.line(bytes(""));
+        return 0;
+    }
+    1
+}

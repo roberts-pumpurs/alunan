@@ -16,7 +16,7 @@ fn ty(t: Ty) -> &'static str {
         Ty::Unit | Ty::U8 => "uint8_t",
         Ty::Usize => "size_t",
         Ty::Int => "intptr_t",
-        Ty::Bytes => "Bytes",
+        Ty::Text | Ty::Bytes => "Bytes",
         Ty::Arguments => "Arguments",
         Ty::ByteArray => "Array",
         Ty::SlicePair => "SlicePair",

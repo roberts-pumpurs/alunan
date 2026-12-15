@@ -70,8 +70,15 @@ impl Program {
         name
     }
 
-    fn operation(&self, op: &Op) -> String {
-        match op {
+    fn operation(&self, inst: &Instruction, body: &Body) -> String {
+        let ty = body.locals[inst.dest].0;
+        match &inst.op {
+            Op::Bytes(bytes) if ty == Ty::Text => {
+                format!("{:?}", std::str::from_utf8(bytes).unwrap())
+            }
+            Op::Copy(x) if ty == Ty::Bytes && body.locals[*x].0 == Ty::Text => {
+                format!("bytes({})", local(*x))
+            }
             Op::Call(target, args, _) => {
                 let callee = match target {
                     Target::Function(call) => format!("call {}", self.call_name(call)),
@@ -244,7 +251,7 @@ impl Program {
                         "  {}: {} = {}  {}",
                         local(inst.dest),
                         body.locals[inst.dest].0.name(&self.aliases),
-                        self.operation(&inst.op),
+                        self.operation(inst, body),
                         location(&inst.span)
                     )
                     .unwrap();

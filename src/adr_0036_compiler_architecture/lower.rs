@@ -208,14 +208,24 @@ impl Builder<'_> {
         stateful::check_access(&self.body, &self.active, binding.0, name, span)?;
         Ok(binding)
     }
-    fn bytes(&mut self, expr: &Expr) -> Result<LocalId> {
+    fn sequence(&mut self, expr: &Expr) -> Result<LocalId> {
         if let Kind::Name(name) = &expr.kind {
             let (id, _) = self.lookup(name, &expr.span)?;
             if matches!(self.ty(id), Ty::ByteArray | Ty::Arguments) {
                 return Ok(id);
             }
         }
-        self.expect(expr, Ty::Bytes)
+        let id = self.expr(expr)?;
+        if !matches!(self.ty(id), Ty::Bytes | Ty::Text) {
+            return Err(Error::new(
+                expr.span.clone(),
+                format!(
+                    "expected Bytes, found {}",
+                    self.ty(id).name(&self.defs.aliases)
+                ),
+            ));
+        }
+        Ok(id)
     }
     fn expect(&mut self, expr: &Expr, ty: Ty) -> Result<LocalId> {
         let id = self.expr_with_type(expr, Some(ty))?;
@@ -718,7 +728,7 @@ impl Builder<'_> {
         for name in bindings {
             let (owner, _) = self.names.remove(name).unwrap();
             if let Some(view) = tail
-                && self.ty(view) == Ty::Bytes
+                && matches!(self.ty(view), Ty::Bytes | Ty::Text)
                 && self.ty(owner) == Ty::ByteArray
                 && self.body.slice_parents.get(owner).is_none()
             {
@@ -831,6 +841,7 @@ impl Builder<'_> {
                     "a byte borrow must be a direct call argument",
                 ));
             }
+            Kind::Text(text) => (Ty::Text, Op::Bytes(text.as_bytes().to_vec())),
             Kind::Bytes(bytes) => (Ty::Bytes, Op::Bytes(bytes.clone())),
             Kind::Constant(n, Ty::Usize) if expected == Some(Ty::Int) => {
                 if *n > isize::MAX as usize {
@@ -968,7 +979,7 @@ impl Builder<'_> {
                         }
                     }
                 } else if name == "len" && args.is_empty() {
-                    (Ty::Usize, Op::Len(self.bytes(receiver)?))
+                    (Ty::Usize, Op::Len(self.sequence(receiver)?))
                 } else {
                     return Err(Error::new(span.clone(), format!("unknown method `{name}`")));
                 }
@@ -985,7 +996,13 @@ impl Builder<'_> {
             }
             Kind::Member(..) => return Err(Error::new(span.clone(), "expected an operation call")),
             Kind::Index(bytes, index) => {
-                let seq = self.bytes(bytes)?;
+                let seq = self.sequence(bytes)?;
+                if self.ty(seq) == Ty::Text {
+                    return Err(Error::new(
+                        span.clone(),
+                        "cannot index &str, use bytes(text)[i] for a byte",
+                    ));
+                }
                 let item = if self.ty(seq) == Ty::Arguments {
                     Ty::Bytes
                 } else {
@@ -1398,6 +1415,12 @@ impl Builder<'_> {
         span: &Span,
         expected: Option<Ty>,
     ) -> Result<(Ty, Op)> {
+        if name == "bytes" {
+            let [text] = args else {
+                return Err(Error::new(span.clone(), "bytes expects one &str"));
+            };
+            return Ok((Ty::Bytes, Op::Copy(self.expect(text, Ty::Text)?)));
+        }
         if name == "abort" {
             if !args.is_empty() {
                 return Err(Error::new(span.clone(), "abort expects no arguments"));

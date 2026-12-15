@@ -121,7 +121,9 @@ impl Aliases {
             }
             LimitExpr::Length(name, method) => {
                 let (id, kind) = lookup(name)?;
-                if method != "len" || !matches!(kind, Ty::ByteArray | Ty::Bytes | Ty::Arguments) {
+                if method != "len"
+                    || !matches!(kind, Ty::ByteArray | Ty::Text | Ty::Bytes | Ty::Arguments)
+                {
                     return Err(Error::new(
                         span.clone(),
                         "only fixed view lengths can supply this limit",

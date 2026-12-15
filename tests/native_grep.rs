@@ -1254,3 +1254,23 @@ fn literal_bounds_match_the_ordinary_call_and_erase_the_proof_call() {
     assert_eq!(run(&mut Command::new(&exe), b""), interpreted);
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn utf8_views_preserve_nul_combining_marks_and_multibyte_literals() {
+    let source = "tests/programs/text-literal.alu";
+    let exe = executable("text-literal");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    let interpreted = run(Command::new(ALUNAN).args(["run", source]), b"");
+    assert!(interpreted.status.success(), "{interpreted:?}");
+    assert_eq!(
+        interpreted.stdout,
+        b"caf\xc3\xa9\ne\xcc\x81\0//\xc3\xa9\n\n"
+    );
+    assert_eq!(run(&mut Command::new(&exe), b""), interpreted);
+    fs::remove_file(exe).unwrap();
+}

@@ -100,6 +100,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
         | Kind::Shared(_)
         | Kind::Move(_)
         | Kind::Constant(..)
+        | Kind::Text(_)
         | Kind::Bytes(_) => {}
     }
 }

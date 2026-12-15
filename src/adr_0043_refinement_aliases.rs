@@ -163,6 +163,7 @@ impl Aliases {
             ("Int", []) => Ok(Ty::Int),
             ("Unit", []) => Ok(Ty::Unit),
             ("Bool", []) => Ok(Ty::Bool),
+            ("&str", []) => Ok(Ty::Text),
             ("Bytes", []) => Ok(Ty::Bytes),
             ("u8", []) => Ok(Ty::U8),
             ("usize", []) => Ok(Ty::Usize),
