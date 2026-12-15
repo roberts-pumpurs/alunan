@@ -1,0 +1,24 @@
+fn build<A>(alloc: &mut Allocator<A>, short: Bool) -> Result<Buffer<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"one", alloc)?;
+    let result = if short {
+        Ok(move buffer)
+    } else {
+        appendGrowing(&mut buffer, b" two", alloc)?;
+        Ok(move buffer)
+    };
+    move result
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match build(alloc, args.len() > 1) {
+        Ok(data) => -> Int {
+            defer Buffer.free(move data, alloc);
+            discard Stdout.line(data.bytes());
+            0
+        },
+        Err(_: OutOfMemory) => 1,
+    }
+}

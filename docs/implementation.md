@@ -175,6 +175,10 @@ done
   Run `cargo test --locked reentrant_arrays` under ASan and UBSan,
   `cargo test --locked native_local_handlers` for both engines and
   `cargo test --locked large_fixed_arrays` for the stack limit.
+- [x] Keep a known Result tag across branch joins when all definitions
+  agree. [Either path](../tests/programs/errdefer-join.alu) can return
+  the owner. A failed second allocation must release the first block.
+  Run `cargo test --locked errdefer` for both engines and the negative cases.
 - [ ] Borrow Result payloads in shared and exclusive matches.
 
 ### Verification rules

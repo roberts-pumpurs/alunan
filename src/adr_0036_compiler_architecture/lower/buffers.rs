@@ -211,11 +211,7 @@ impl Builder<'_> {
             self.cleanup(start, false);
             return;
         }
-        if let Some(failed) = crate::adr_0051_error_cleanup::failure(
-            &self.body,
-            &self.body.blocks[self.current],
-            result,
-        ) {
+        if let Some(failed) = crate::adr_0051_error_cleanup::failure(&self.body, result) {
             self.cleanup(start, failed);
             return;
         }

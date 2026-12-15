@@ -538,3 +538,29 @@ fn owned_results_transfer_one_release_obligation_only_on_success() {
         }
     }
 }
+
+#[test]
+fn errdefer_join_transfers_the_last_allocation_from_either_branch() {
+    let program = compile(include_str!("../../tests/programs/errdefer-join.alu")).unwrap();
+    let args: &[&[u8]] = &[b"program", b"short"];
+    for (argv, fail_at, expected, requests) in [
+        (args, None, &b"one\n"[..], &[3][..]),
+        (&args[..1], None, b"one two\n", &[3, 7]),
+        (&args[..1], Some(1), b"", &[3]),
+        (&args[..1], Some(2), b"", &[3, 7]),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut output = Vec::new();
+        let status = program.command(argv, &mut io::empty(), &mut output, &mut vec![], &mut alloc);
+        assert_eq!(status, Some(u8::from(fail_at.is_some())));
+        assert_eq!(output, expected);
+        assert_eq!(alloc.requests, requests);
+        assert_eq!(
+            alloc.released.len(),
+            requests.len() - usize::from(fail_at.is_some())
+        );
+    }
+}

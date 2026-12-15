@@ -1,4 +1,4 @@
-use crate::data::{Block, Body, LocalId, Op, Ty};
+use crate::data::{Body, LocalId, Op, Ty};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Timing {
@@ -6,30 +6,63 @@ pub enum Timing {
     OnError,
 }
 
-// A constructor establishes its tag statically. Follow the local copies
-// inserted by lowering, stopping at a call or a control-flow join.
-pub fn failure(body: &Body, block: &Block, mut result: LocalId) -> Option<bool> {
+// Result bindings cannot be reassigned. Branches may define the same
+// destination, so all of its definitions must agree on the tag.
+pub fn failure(body: &Body, result: LocalId) -> Option<bool> {
+    use std::collections::{HashMap, HashSet};
     if !matches!(body.locals[result].0, Ty::Result(..)) {
         return Some(false);
     }
-    for inst in block.instructions.iter().rev() {
-        if inst.dest != result {
-            continue;
-        }
-        match inst.op {
-            Op::Ok(_) => return Some(false),
-            Op::Failure(_) => return Some(true),
-            Op::Copy(src) if matches!(body.locals[src].0, Ty::Error(_)) => return Some(true),
-            Op::Copy(src) | Op::Take(src) => result = src,
-            _ => return None,
+    let mut defs = HashMap::new();
+    for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+        if matches!(body.locals[inst.dest].0, Ty::Result(..)) {
+            defs.entry(inst.dest)
+                .or_insert_with(Vec::new)
+                .push(&inst.op);
         }
     }
-    None
+    let mut pending = vec![result];
+    let mut visited = HashSet::new();
+    let mut tag = None;
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id) {
+            continue;
+        }
+        for op in defs.get(&id)? {
+            let failed = match **op {
+                Op::Ok(_) => false,
+                Op::Failure(_) => true,
+                Op::Copy(src) if matches!(body.locals[src].0, Ty::Error(_)) => true,
+                Op::Copy(src) | Op::Take(src) => {
+                    pending.push(src);
+                    continue;
+                }
+                _ => return None,
+            };
+            if tag.replace(failed).is_some_and(|old| old != failed) {
+                return None;
+            }
+        }
+    }
+    tag
 }
 
 #[cfg(test)]
 mod tests {
     use crate::compiler::compile;
+
+    #[test]
+    fn errdefer_follows_known_tags_across_unrelated_branches() {
+        let src = include_str!("../tests/programs/errdefer-join.alu");
+        let before = src.find("let result =").unwrap();
+        let after = src.find("move result").unwrap();
+        let src = format!(
+            "{}let result = Ok(move buffer); if short {{ discard 0; }} {}",
+            &src[..before],
+            &src[after..]
+        );
+        compile(&src).unwrap();
+    }
 
     #[test]
     fn errdefer_requires_a_live_owner_and_a_release_on_success() {

@@ -519,3 +519,34 @@ fn owned_results_match_the_interpreter_under_allocation_and_output_failures() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn errdefer_join_releases_once_on_either_branch_or_allocation_failure() {
+    let exe = executable("errdefer-join");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", "tests/programs/errdefer-join.alu"])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let harness = format!(
+        "#define main run_program\n{}\n{}",
+        String::from_utf8(dump.stdout).unwrap(),
+        include_str!("native_host.c")
+    );
+    sanitize(harness.as_bytes(), &exe);
+    for (args, status, expected) in [
+        ("8 0 0 0 1 1", 0, &b"one\n"[..]),
+        ("8 0 0 0 2 1 long", 0, b"one two\n"),
+        ("8 1 0 0 1 0 long", 1, b""),
+        ("8 2 0 0 2 0 long", 1, b""),
+    ] {
+        let native = Command::new(&exe)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert_eq!(native.stdout, expected);
+        assert!(native.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
+}
