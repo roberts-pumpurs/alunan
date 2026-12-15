@@ -38,9 +38,44 @@ impl Case {
     }
 }
 
-pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<Vec<Case>> {
+#[derive(Clone, Copy)]
+pub enum Test {
+    Bool(bool),
+    Result(Case, Success),
+}
+
+pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<Vec<Test>> {
+    if ty == Ty::Bool {
+        let mut seen = [false; 2];
+        let mut tests = Vec::new();
+        for arm in arms {
+            let (None, Pattern::Bool(value)) = (&arm.variant, &arm.pattern) else {
+                return Err(Error::new(
+                    arm.span.clone(),
+                    "expected true or false for a Bool match",
+                ));
+            };
+            if seen[*value as usize] {
+                return Err(Error::new(
+                    arm.span.clone(),
+                    format!("unreachable duplicate {value} arm"),
+                ));
+            }
+            seen[*value as usize] = true;
+            tests.push(Test::Bool(*value));
+        }
+        for value in [false, true] {
+            if !seen[value as usize] {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("missing match arm for {value}"),
+                ));
+            }
+        }
+        return Ok(tests);
+    }
     let Ty::Result(success, errors) = ty else {
-        return Err(Error::new(span.clone(), "match expects a Result"));
+        return Err(Error::new(span.clone(), "match expects a Bool or Result"));
     };
     let mut remaining = if success == Success::Bool {
         vec![Case::Ok(Some(true)), Case::Ok(Some(false))]
@@ -55,10 +90,10 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
     );
     let mut cases = vec![];
     for arm in arms {
-        let case = match (arm.variant.as_str(), &arm.pattern) {
-            ("Ok", Pattern::Bool(b)) => Case::Ok(Some(*b)),
-            ("Ok", Pattern::Binding(_, None)) => Case::Ok(None),
-            ("Err", Pattern::Binding(_, Some(name))) => Case::Err(
+        let case = match (arm.variant.as_deref(), &arm.pattern) {
+            (Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
+            (Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
+            (Some("Err"), Pattern::Binding(_, Some(name))) => Case::Err(
                 aliases
                     .errors(name)
                     .ok_or_else(|| Error::new(arm.span.clone(), "unknown error member"))?,
@@ -78,7 +113,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
                 "unreachable or invalid Result pattern",
             ));
         }
-        cases.push(case);
+        cases.push(Test::Result(case, success));
     }
     if let Some(missing) = remaining.first() {
         return Err(Error::new(
@@ -128,6 +163,36 @@ mod tests {
         ] {
             let err = compile(&s).err().unwrap();
             assert!(err.message.contains(reason), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn boolean_matches_check_coverage_arm_types_and_selected_loans() {
+        let missing = include_str!("../tests/programs/incomplete-bool.alu");
+        let valid = include_str!("../tests/programs/boolean-match.alu");
+        compile(valid).unwrap();
+        compile(&missing.replace("true => false", "true => false, false => true")).unwrap();
+        for (src, reason) in [
+            (missing.to_string(), "missing match arm for false"),
+            (
+                missing.replace("true => false", "true => false, true => true"),
+                "duplicate true",
+            ),
+            (
+                missing.replace("true => false", "true => false, false => 2"),
+                "same type",
+            ),
+            (
+                missing.replace("true => false", "Ok(true) => false"),
+                "expected true or false",
+            ),
+            (
+                valid.replace("right[0] =", "left[0] ="),
+                "invalidate borrowed bytes",
+            ),
+        ] {
+            let error = compile(&src).err().unwrap();
+            assert!(error.message.contains(reason), "{error:?}");
         }
     }
 }

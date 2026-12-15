@@ -1,11 +1,11 @@
 use super::*;
 use crate::{
-    patterns::{self, Case},
+    patterns::{self, Case, Test},
     syntax::{Arm, Pattern},
 };
 
 impl Builder<'_> {
-    pub(super) fn match_result(
+    pub(super) fn match_expression(
         &mut self,
         input: &Expr,
         arms: &[Arm],
@@ -14,25 +14,23 @@ impl Builder<'_> {
     ) -> Result<LocalId> {
         let value = self.expr(input)?;
         let cases = patterns::coverage(self.ty(value), arms, &self.defs.aliases, span)?;
-        let Ty::Result(success, _) = self.ty(value) else {
-            unreachable!()
-        };
         let join = self.new_block(span);
         let mut result = None;
         for (i, (case, arm)) in cases.into_iter().zip(arms).enumerate() {
             let next = if i + 1 < arms.len() {
                 let next = self.new_block(&arm.span);
-                let test = self.emit(Ty::Bool, Op::IsCase(value, case), &arm.span);
-                let yes = self.new_block(&arm.span);
-                self.exit(
-                    Exit::Branch {
-                        test,
-                        yes,
-                        no: next,
-                    },
-                    &arm.span,
-                );
-                self.current = yes;
+                let current = self.new_block(&arm.span);
+                let (test, yes, no) = match case {
+                    Test::Bool(true) => (value, current, next),
+                    Test::Bool(false) => (value, next, current),
+                    Test::Result(case, _) => (
+                        self.emit(Ty::Bool, Op::IsCase(value, case), &arm.span),
+                        current,
+                        next,
+                    ),
+                };
+                self.exit(Exit::Branch { test, yes, no }, &arm.span);
+                self.current = current;
                 next
             } else {
                 join
@@ -48,8 +46,13 @@ impl Builder<'_> {
                     ));
                 }
                 let id = match case {
-                    Case::Ok(_) => self.emit(success.ty(), Op::Payload(value), &arm.span),
-                    Case::Err(e) => self.emit(Ty::Error(e), Op::Copy(value), &arm.span),
+                    Test::Result(Case::Ok(_), success) => {
+                        self.emit(success.ty(), Op::Payload(value), &arm.span)
+                    }
+                    Test::Bool(_) => unreachable!("Boolean literal has no payload"),
+                    Test::Result(Case::Err(e), _) => {
+                        self.emit(Ty::Error(e), Op::Copy(value), &arm.span)
+                    }
                 };
                 self.names.insert(name.clone(), (id, false));
             }

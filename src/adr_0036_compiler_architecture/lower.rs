@@ -474,7 +474,7 @@ impl Builder<'_> {
     fn expr_with_type(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
         let span = &expr.span;
         let (ty, op) = match &expr.kind {
-            Kind::Match(input, arms) => return self.match_result(input, arms, expected, span),
+            Kind::Match(input, arms) => return self.match_expression(input, arms, expected, span),
             Kind::Move(name) => {
                 let (id, _) = self.lookup(name, span)?;
                 if !matches!(self.ty(id), Ty::Result(..)) {
