@@ -4,6 +4,10 @@ use crate::data::{Binary, Ty};
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
 
 pub Declaration: Declaration = {
+    <l:@L> "trait" <name:Name> <r:@R> "{" <methods:(<Header> ";")*> "}" =>
+        Declaration::Trait {name,methods,span:l..r},
+    <l:@L> "impl" <bound:Name> "for" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
+        Declaration::Impl {bound,record,methods,span:l..r},
     <l:@L> "struct" <name:Name> <marker:("implements" <Name>)?> "{" <field:Name> ":" <ty:Type> ","? "}" <r:@R> =>
         Declaration::Struct {name,marker,field,ty,span:l..r},
     <l:@L> "enum" <name:Name> "{" <variants:(<Variant> ",")*> <last:Variant?> "}" <r:@R> =>
@@ -47,6 +51,8 @@ CaptureType: TypeName = {
 Borrow: StateArg =
     <l:@L> "&" "mut" <name:Name> <r:@R> => StateArg { name, span: l..r };
 Param: Parameter = {
+    <l:@L> "&" <name:Name> <r:@R> =>
+        Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:None,span:l..r}},
     <m:"mut"?> <name:Name> ":" <ty:ParameterType> => Parameter::Value { mutable:m.is_some(), name, ty },
     <l:@L> <name:Name> ":" "fn" "(" <params:List<Type>?> ")" <result:("->" <Type>)?> <variable:("needs" <Name>)?> <r:@R> =>
         Parameter::Callback { name, params: params.unwrap_or_default(), result, variable, span: l..r },
@@ -178,10 +184,6 @@ Pattern: Pattern = {
     <family:Name> "." <variant:Name> => Pattern::Variant(family, variant),
     <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),
 };
-MatchInput: Expr = {
-    <l:@L> "&" <name:Name> <r:@R> => Expr { kind: Kind::Shared(name), span: l..r },
-    Expr,
-};
 PostfixKind: Kind = {
     <name:"constructor"> "{" <field:Name> ":" <value:Expr> ","? "}" =>
         Kind::Construct(name.into(),field,Box::new(value)),
@@ -190,19 +192,20 @@ PostfixKind: Kind = {
     "&" "[" <items:List<Expr>?> "]" => Kind::TextParts(items.unwrap_or_default()),
     "attempt" "->" <result:Type> <body:Block> => Kind::Block {attempt:true,result,body},
     "->" <result:Type> <body:Block> => Kind::Block {attempt:false,result,body},
-    "match" <input:MatchInput> "{" <arms:(<Arm> ",")*> <last:Arm?> "}" =>
+    "match" <input:Expr> "{" <arms:(<Arm> ",")*> <last:Arm?> "}" =>
         Kind::Match(Box::new(input), arms.into_iter().chain(last).collect()),
     "move" <name:Name> => Kind::Move(name),
     "&" "mut" <name:Name> => Kind::Borrow(name),
-    <l:@L> "&" <name:Name> <r:@R> "[" <i:Expr> "]" =>
-        Kind::Index(Box::new(Expr {kind: Kind::Shared(name), span: l..r}), Box::new(i)),
-    "&" <name:Name> "[" <start:Expr> ".." <end:Expr> "]" => Kind::Slice(name, Box::new(start), Box::new(end)),
+    "&" <name:Name> => Kind::Shared(name),
     "handle" <e:Expr> "with" "CatchPanic" => Kind::Catch(Box::new(e), None),
     "handle" <e:Expr> "with" "Catch" "<" <t:Type> ">" => Kind::Catch(Box::new(e), Some(t)),
     "handle" <e:Expr> "with" <l:@L> <handler:Name> <args:("(" <List<Borrow>> ")")?> <r:@R> =>
         Kind::Handle(Box::new(e), handler, args.unwrap_or_default(), l..r),
     <e:Postfix> <l:@L> "?" <r:@R> => Kind::Try(Box::new(e), l..r),
-    <e:Postfix> "[" <a:Expr> ".." <b:Expr> "]" => Kind::Range(Box::new(e), Box::new(a), Box::new(b)),
+    <e:Postfix> "[" <a:Expr> ".." <b:Expr> "]" => match e.kind {
+        Kind::Shared(name)=>Kind::Slice(name,Box::new(a),Box::new(b)),
+        _=>Kind::Range(Box::new(e), Box::new(a), Box::new(b)),
+    },
     <e:Postfix> "[" <i:Expr> "]" => Kind::Index(Box::new(e), Box::new(i)),
     <e:Postfix> "." <name:Name> <args:Arguments> => Kind::Method(Box::new(e), name, args),
     <e:Postfix> "." "*" => Kind::Deref(Box::new(e)),
@@ -244,6 +247,9 @@ extern {
         "Catch" => Token::Fixed("Catch"),
         "CatchPanic" => Token::Fixed("CatchPanic"),
         "constructor" => Token::Constructor(<&'input str>),
+        "trait" => Token::Fixed("trait"),
+        "impl" => Token::Fixed("impl"),
+        "for" => Token::Fixed("for"),
         "struct" => Token::Fixed("struct"),
         "enum" => Token::Fixed("enum"),
         "fn" => Token::Fixed("fn"),

@@ -79,3 +79,27 @@ See [Echo](../../tests/programs/echo-text.alu).
 Run `cargo test --locked matcher_and_emit` for both engines and the
 [wrong handler](../../tests/programs/emit-wrong.alu). The tests also
 compare clean and cached results after changing an effect argument.
+
+## Trait calls in the compiler
+
+Search for `impl Matcher for` in the
+[executable example](../../tests/programs/matcher.alu). The two types
+have identical fields. Their methods test opposite ends of the line.
+The helper `visit` forwards a shared receiver to `check`. The bound
+allows `matcher.matches(line)` and hides the concrete field. At the
+call site, `&a` supplies the type that selects the implementation.
+The handler at `handle run()` checks the sequence of matching numbers.
+
+The checker verifies a generic body even if no type implements its
+bound. Every concrete call names an implementation in the checked
+graph. Run `target/debug/alunan dump-ir tests/programs/matcher.alu`
+and search for `call Matcher<Prefix>` and `request Emit<LineNumber>`.
+See the [dispatch experiment](../research/trait-dispatch.md) for the
+cost of this choice.
+
+The prototype supports one shared, trait-bound receiver per helper.
+Methods take values and return an unrefined scalar without effects.
+A concrete receiver can call a method directly if only one implemented
+trait defines it. The [borrowed matcher](../../tests/programs/matcher-view.alu)
+exercises both call forms. Mutable receivers, associated constants and
+general type parameters remain open.

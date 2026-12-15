@@ -513,3 +513,30 @@ fn matcher_and_emit_rebind_handlers_after_an_effect_argument_edit() {
         }
     }
 }
+
+#[test]
+fn matcher_and_emit_recheck_and_execute_edited_trait_methods() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/matcher.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    for (n, (edit, code)) in [
+        (
+            source.replace("line[0] == self.byte", "line[0] != self.byte"),
+            1,
+        ),
+        (source.replace("line.len() > 0 && line[0]", "line[0]"), 2),
+        (source.to_string(), 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fs::write(&file, edit).unwrap();
+        let run = |root: &Path| invoke(root, &file, "run", &[]);
+        let cached = run(home);
+        assert_eq!(cached, run(&home.join(format!("fresh-{n}"))));
+        assert_eq!(cached.status.code(), Some(code), "{cached:?}");
+    }
+}

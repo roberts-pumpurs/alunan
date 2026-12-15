@@ -123,6 +123,18 @@ impl Families {
     }
 }
 
+pub struct Trait {
+    pub name: String,
+    pub methods: Vec<Signature>,
+    pub implementations: Vec<Implementation>,
+}
+
+pub struct Implementation {
+    pub record: crate::adr_0035_library_policies::Record,
+    pub methods: Vec<usize>,
+    pub span: Span,
+}
+
 #[cfg(test)]
 mod tests {
     use crate::compiler::compile;
@@ -207,5 +219,97 @@ mod tests {
                 fn pick(a:usize,b:usize) -> usize needs Pick<usize> { Pick.get(a,b) }",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn matcher_and_emit_bind_the_method_to_the_type_and_the_request_to_the_handler() {
+        let src = include_str!("../tests/programs/matcher.alu");
+        let p = compile(src).unwrap();
+        let ir = p.dump(src);
+        for name in ["Prefix", "Suffix"] {
+            assert!(
+                ir.contains(&format!("call Matcher<{name}>.matches")),
+                "{ir}"
+            );
+            assert!(ir.contains(&format!("call check<{name}>")), "{ir}");
+        }
+        assert!(ir.contains("request Emit<LineNumber>.emit via p0"));
+        let wrong = src
+            .replace("implements Emit<LineNumber>", "implements Emit<Bytes>")
+            .replace("fn emit(value: LineNumber)", "fn emit(value: Bytes)")
+            .replace("value.value", "value.len()");
+        reject(&wrong, "requires Emit<LineNumber>");
+        reject(
+            &src.replace("visit(&a, b\"bin\"", "visit(a, b\"bin\""),
+            "borrow the Matcher receiver",
+        );
+        reject(
+            &src.replace("matcher.matches(line)", "matcher.extra(line)"),
+            "Matcher has no method extra",
+        );
+        reject(
+            &src.replace("matcher.matches(line)", "matcher.byte == b'a'"),
+            "expected a struct field",
+        );
+        reject(
+            &src.replace("impl Matcher for Suffix", "impl Matcher for Prefix"),
+            "already implements Matcher",
+        );
+        reject(
+            &src.replace(
+                "impl Matcher for Suffix",
+                "impl Matcher for Suffix {} impl Matcher for Suffix",
+            ),
+            "missing Matcher.matches",
+        );
+        reject(
+            &src.replace(
+                "impl Matcher for Suffix {\n    fn matches(&self, line: Bytes)",
+                "impl Matcher for Suffix {\n    fn matches(&self, line: usize)",
+            ),
+            "does not match Matcher.matches",
+        );
+        reject(
+            &src.replace("line.len() > 0 && line[0]", "line[0]"),
+            "byte index",
+        );
+        reject(
+            &src.replace("self.byte", "move self"),
+            "cannot move a shared receiver",
+        );
+    }
+
+    #[test]
+    fn matcher_and_emit_check_unused_helpers_and_borrow_the_receiver_at_the_call() {
+        let missing = include_str!("../tests/programs/matcher-missing.alu");
+        let unused = missing.split("fn main").next().unwrap();
+        compile(unused).unwrap();
+        reject(
+            &unused.replace("matcher.matches(line)", "matcher.matches(3)"),
+            "expected Bytes",
+        );
+        reject(missing, "Offset does not implement Matcher");
+        let src = include_str!("../tests/programs/matcher-view.alu");
+        reject(
+            &src.replace(
+                "if check(&needle, line)",
+                "input[0] = b'b'; if check(&needle, line)",
+            ),
+            "invalidate",
+        );
+        reject(
+            &src.replace(
+                "if check(&needle, line)",
+                "let other = move needle; if check(&needle, line)",
+            ),
+            "moved struct",
+        );
+        reject(
+            &src.replace(
+                "check(&needle, line)",
+                "check(&needle, -> Bytes { input[0] = b'b'; line })",
+            ),
+            "invalidate",
+        );
     }
 }

@@ -672,3 +672,18 @@ fn nominal_structs_diagnose_confused_types_and_moves_on_one_branch() {
         assert!(output.contains(label), "{output}");
     }
 }
+
+#[test]
+fn matcher_and_emit_report_a_missing_implementation_on_the_borrow() {
+    let output = rejection(
+        "matcher-missing",
+        include_str!("programs/matcher-missing.alu"),
+    );
+    for label in [
+        "Offset does not implement Matcher",
+        "check(&n",
+        "receiver type declared here",
+    ] {
+        assert!(output.contains(label), "{output}");
+    }
+}

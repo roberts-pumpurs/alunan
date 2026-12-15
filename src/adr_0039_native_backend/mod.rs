@@ -12,7 +12,8 @@ use std::{collections::BTreeSet, fmt::Write};
 fn ty(t: Ty) -> &'static str {
     match t {
         Ty::Record(r) => ty(r.field.ty()),
-        Ty::Variable => unreachable!("uninstantiated effect"),
+        Ty::Receiver(_, Some(r)) | Ty::SelfRef(r) => ty(r.field.ty()),
+        Ty::Receiver(_, None) | Ty::Variable => unreachable!("uninstantiated effect"),
         Ty::Never => "void",
         Ty::Bool => "_Bool",
         Ty::Unit | Ty::U8 => "uint8_t",
@@ -197,6 +198,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         ),
         Op::Binary(op, x, y) => format!("{} {} {}", local(*x), op.symbol(), local(*y)),
         Op::Not(x) => format!("!{}", local(*x)),
+        Op::Call(Target::Abstract(_), ..) => unreachable!("abstract method in reachable code"),
         Op::Call(Target::Function(call), args, _) => {
             let mut values = args.iter().copied().map(local).collect::<Vec<_>>();
             for p in &call.providers {

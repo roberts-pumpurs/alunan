@@ -1,0 +1,54 @@
+struct LineNumber { value: usize }
+struct Prefix { byte: u8 }
+struct Suffix { byte: u8 }
+
+trait Matcher {
+    fn matches(&self, line: Bytes) -> Bool;
+}
+
+impl Matcher for Prefix {
+    fn matches(&self, line: Bytes) -> Bool {
+        line.len() > 0 && line[0] == self.byte
+    }
+}
+
+impl Matcher for Suffix {
+    fn matches(&self, line: Bytes) -> Bool {
+        line.len() > 0 && line[line.len() - 1] == self.byte
+    }
+}
+
+effect Emit<T> {
+    fn emit(value: T) -> Unit;
+}
+
+handler Check(total: &mut usize) implements Emit<LineNumber> {
+    fn emit(value: LineNumber) -> Unit {
+        if total == 0 && value.value == 1 { total += 1; return (); }
+        if total == 1 && value.value == 3 { total += 1; }
+    }
+}
+
+fn check<M: Matcher>(matcher: &M, line: Bytes, number: LineNumber) -> Unit needs Emit<LineNumber> {
+    if matcher.matches(line) { Emit.emit(move number); }
+}
+
+fn visit<T: Matcher>(m: &T, line: Bytes, n: usize) -> Unit needs Emit<LineNumber> {
+    check(m, line, LineNumber { value: n });
+}
+
+fn run() -> Unit needs Emit<LineNumber> {
+    let a = Prefix { byte: b'b' };
+    let b = Suffix { byte: b'k' };
+    visit(&a, b"bin", 1);
+    visit(&b, b"bin", 2);
+    visit(&b, b"oak", 3);
+    visit(&a, b"oak", 4);
+    visit(&b, b"", 5);
+}
+
+fn main(args: &[Bytes]) -> Int {
+    let mut total = 0;
+    handle run() with Check(&mut total);
+    if total == 2 { 0 } else { 1 }
+}

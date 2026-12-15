@@ -1,0 +1,31 @@
+trait Matcher {
+    fn matches(&self, line: Bytes) -> Bool;
+}
+
+struct Exact { word: Bytes }
+
+impl Matcher for Exact {
+    fn matches(&self, line: Bytes) -> Bool {
+        if line.len() != self.word.len() { return false; }
+        let mut i = 0;
+        while i < line.len() {
+            if line[i] != self.word[i] { return false; }
+            i += 1;
+        }
+        true
+    }
+}
+
+fn check<M: Matcher>(matcher: &M, line: Bytes) -> Bool {
+    matcher.matches(line)
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let mut input = [b'a'; 2];
+    let needle = Exact { word: &input[0..2] };
+    if needle.matches(b"ab") { return 1; }
+    let line = if args.len() > 1 { args[1] } else { b"aa" };
+    if check(&needle, line) { discard Stdout.line(needle.word); }
+    input[1] = b'b';
+    0
+}

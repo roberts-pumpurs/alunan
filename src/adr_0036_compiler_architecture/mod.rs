@@ -34,7 +34,8 @@ pub fn compile_saved(
         trees,
         mut defs,
     } = resolve::resolve(crate::syntax::parse(source)?)?;
-    let instances = resolve::instances::resolve(&mut defs, &mut signatures, &trees)?;
+    let mut instances = resolve::instances::resolve(&mut defs, &mut signatures, &trees)?;
+    resolve::instances::specialize(&mut defs, &mut signatures, &mut instances);
     for sig in &signatures {
         if sig.can_raise() {
             if sig.name == "main"

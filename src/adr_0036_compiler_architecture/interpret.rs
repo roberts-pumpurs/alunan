@@ -720,6 +720,7 @@ impl Program {
                     }
                     Op::Call(target, args, _) => {
                         let (parent, call, state) = match target {
+                            Target::Abstract(_) => unreachable!("checked concrete receiver"),
                             Target::Function(call) => (&scope, call, &[][..]),
                             Target::Operation { provider, slot, .. } => {
                                 match scope.method(*provider, *slot) {

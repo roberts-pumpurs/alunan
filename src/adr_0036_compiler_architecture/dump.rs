@@ -81,6 +81,7 @@ impl Program {
             }
             Op::Call(target, args, _) => {
                 let callee = match target {
+                    Target::Abstract(name) => format!("trait {name}"),
                     Target::Function(call) => format!("call {}", self.call_name(call)),
                     Target::Operation {
                         service,
@@ -100,6 +101,7 @@ impl Program {
             }
             Op::Constant(n) => n.to_string(),
             Op::Bytes(bytes) => format!("b\"{}\"", bytes.escape_ascii()),
+            Op::Copy(x) if matches!(ty, Ty::Receiver(..)) => format!("&{}", local(*x)),
             Op::Copy(x)
                 if let Ty::Record(r) = ty
                     && body.locals[*x].0 != ty =>
@@ -108,7 +110,7 @@ impl Program {
                 format!("{} {{ {}: {} }}", t.name, t.field, local(*x))
             }
             Op::Copy(x)
-                if let Ty::Record(r) = body.locals[*x].0
+                if let Ty::Record(r) | Ty::SelfRef(r) = body.locals[*x].0
                     && body.locals[*x].0 != ty =>
             {
                 format!("{}.{}", local(*x), self.aliases.records[r.id].field)

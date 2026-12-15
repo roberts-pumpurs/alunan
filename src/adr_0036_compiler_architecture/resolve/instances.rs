@@ -8,7 +8,7 @@ use crate::{
 };
 use std::collections::HashMap;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Instance {
     pub source: usize,
     pub targets: HashMap<Span, usize>,
@@ -235,4 +235,34 @@ pub fn resolve(
         caller += 1;
     }
     Ok(instances)
+}
+
+// Keep the abstract helper for checking even if no type implements its
+// bound. Only the concrete copies can be reached from a program entry.
+pub fn specialize(
+    defs: &mut Definitions,
+    signatures: &mut Vec<Signature>,
+    instances: &mut Vec<Instance>,
+) {
+    for base in 0..signatures.len() {
+        let Some((position, (_, Ty::Receiver(bound, None)))) = signatures[base]
+            .params
+            .iter()
+            .enumerate()
+            .find(|(_, (_, t))| matches!(t, Ty::Receiver(..)))
+        else {
+            continue;
+        };
+        let bound = *bound;
+        for implementation in &defs.traits[bound].implementations {
+            let record = implementation.record;
+            let mut sig = signatures[base].clone();
+            sig.params[position].1 = Ty::Receiver(bound, Some(record));
+            sig.name = format!("{}<{}>", sig.name, defs.aliases.records[record.id].name);
+            defs.specializations
+                .insert((base, record.id), signatures.len());
+            signatures.push(sig);
+            instances.push(instances[base].clone());
+        }
+    }
 }

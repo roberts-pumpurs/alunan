@@ -1,4 +1,5 @@
 mod callbacks;
+mod traits;
 use crate::adr_0006_traits_and_effects::Families;
 pub(super) mod instances;
 use crate::{
@@ -68,8 +69,23 @@ fn signature_with_parameter(
         from,
     } = header;
     let mut brands = Vec::new();
+    let mut receiver = None;
     for generic in generics {
         if let Some((bound, span)) = generic.bound {
+            if let Some(id) = defs.traits.iter().position(|t| t.name == bound) {
+                if receiver.is_some()
+                    || !captures.is_empty()
+                    || variable.is_some()
+                    || name == "main"
+                {
+                    return Err(Error::new(
+                        span,
+                        "expected one trait bound on an ordinary helper",
+                    ));
+                }
+                receiver = Some((format!("&{}", generic.name), id));
+                continue;
+            }
             return Err(Error::new(
                 span,
                 format!("`{bound}` requires a callback effect parameter"),
@@ -106,6 +122,13 @@ fn signature_with_parameter(
             return Err(Error::new(span, "duplicate parameter"));
         }
         let parameter = match t.name.as_str() {
+            _ if let Some((param, id)) = &receiver
+                && param == &t.name
+                && t.args.is_empty()
+                && t.bound.is_none() =>
+            {
+                Ty::Receiver(*id, None)
+            }
             _ if is_variable(&t) => Ty::Variable,
             _ if let Some(constraint) = defs.aliases.parameter_bound(&t, &param, &params)? => {
                 limits.push(constraint);
@@ -129,6 +152,18 @@ fn signature_with_parameter(
             _ => defs.aliases.ty(&t)?,
         };
         params.push((param, parameter));
+    }
+    if let Some((parameter, _)) = &receiver
+        && params
+            .iter()
+            .filter(|(_, ty)| matches!(ty, Ty::Receiver(..)))
+            .count()
+            != 1
+    {
+        return Err(Error::new(
+            span,
+            format!("expected exactly one receiver of type {parameter}"),
+        ));
     }
     for (i, brand) in brands.iter().enumerate() {
         let mut resources = params.iter().chain(captures);
@@ -382,9 +417,16 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
     let mut services = Vec::new();
     let mut functions = Vec::new();
     let mut handlers = Vec::new();
+    let mut traits = Vec::new();
+    let mut implementations = Vec::new();
     // Name lookup must not depend on the order of declarations in the file.
     for declaration in declarations {
         let (name, span) = match &declaration {
+            Declaration::Impl { .. } => {
+                implementations.push(declaration);
+                continue;
+            }
+            Declaration::Trait { name, span, .. } => (name, span),
             Declaration::Function(f) => (&f.header.name, &f.header.span),
             Declaration::Struct { name, span, .. }
             | Declaration::Enum { name, span, .. }
@@ -408,6 +450,12 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             ));
         }
         match declaration {
+            Declaration::Impl { .. } => unreachable!(),
+            Declaration::Trait {
+                name,
+                methods,
+                span,
+            } => traits.push((name, methods, span)),
             Declaration::Struct {
                 name,
                 marker,
@@ -534,12 +582,27 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
     for need in functions.iter().flat_map(|f| &f.header.needs) {
         Families::register(&mut out.defs, need, &templates)?;
     }
+    for (name, methods, span) in traits {
+        out.declare_trait(name, methods, span)?;
+    }
     for f in functions {
         let sig = callbacks::resolve(&mut out.defs, f.header)?;
         out.add(sig, f.body);
     }
     for (name, brands, captures, effect, methods, span) in handlers {
         out.handler(name, brands, captures, effect, methods, span)?;
+    }
+    for declaration in implementations {
+        let Declaration::Impl {
+            bound,
+            record,
+            methods,
+            span,
+        } = declaration
+        else {
+            unreachable!()
+        };
+        out.implement(bound, record, methods, span)?;
     }
     out.defs.aliases.validate(&out.signatures)?;
     Ok(out)

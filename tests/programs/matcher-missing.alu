@@ -1,0 +1,14 @@
+trait Matcher {
+    fn matches(&self, line: Bytes) -> Bool;
+}
+
+struct Offset { value: usize }
+
+fn check<M: Matcher>(matcher: &M, line: Bytes) -> Bool {
+    matcher.matches(line)
+}
+
+fn main(args: &[Bytes]) -> Int {
+    let n = Offset { value: 7 };
+    if check(&n, b"ark") { 0 } else { 1 }
+}

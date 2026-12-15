@@ -7,6 +7,8 @@ pub type Span = Range<usize>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ty {
+    Receiver(usize, Option<crate::adr_0035_library_policies::Record>),
+    SelfRef(crate::adr_0035_library_policies::Record),
     Record(crate::adr_0035_library_policies::Record),
     Variable,
     Never,
@@ -111,7 +113,13 @@ impl Ty {
     pub fn borrowed_view(self) -> bool {
         matches!(
             self,
-            Self::Text | Self::Bytes | Self::Arguments | Self::TextParts | Self::Optional(_)
+            Self::Receiver(..)
+                | Self::SelfRef(_)
+                | Self::Text
+                | Self::Bytes
+                | Self::Arguments
+                | Self::TextParts
+                | Self::Optional(_)
         ) || self.text_result()
             || matches!(self, Self::Record(record) if record.field.ty().borrowed_view())
     }
@@ -135,6 +143,10 @@ impl Ty {
     pub const REPORT: Self = Self::Result(Success::BOOL, Errors::WRITE);
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
         match self {
+            Self::Receiver(_, None) => "&M",
+            Self::Receiver(_, Some(r)) | Self::SelfRef(r) => {
+                return format!("&{}", aliases.records[r.id].name);
+            }
             Self::Record(record) => &aliases.records[record.id].name,
             Self::Variable => "type parameter",
             Self::Never => "Never",
@@ -270,6 +282,7 @@ pub type BlockId = Idx<Block>;
 
 #[derive(Hash)]
 pub enum Target {
+    Abstract(String),
     Function(Call),
     Operation {
         service: usize,

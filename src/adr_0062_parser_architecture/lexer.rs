@@ -47,12 +47,11 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
                 .count();
             let word = &rest[..size];
             let token = match word {
-                "CatchPanic" | "Catch" | "struct" | "enum" | "fn" | "let" | "mut" | "return"
-                | "discard" | "true" | "false" | "while" | "if" | "needs" | "loop" | "else"
-                | "effect" | "handler" | "implements" | "handle" | "errdefer" | "copy"
-                | "attempt" | "from" | "match" | "type" | "break" | "with" | "move" | "defer" => {
-                    Token::Fixed(word)
-                }
+                "trait" | "impl" | "for" | "CatchPanic" | "Catch" | "struct" | "enum" | "fn"
+                | "let" | "mut" | "return" | "discard" | "true" | "false" | "while" | "if"
+                | "needs" | "loop" | "else" | "effect" | "handler" | "implements" | "handle"
+                | "errdefer" | "copy" | "attempt" | "from" | "match" | "type" | "break"
+                | "with" | "move" | "defer" => Token::Fixed(word),
                 _ if first.is_ascii_digit() && word.ends_with("u8") => {
                     match word[..size - 2].parse() {
                         Ok(n) => Token::Byte(n),

@@ -14,6 +14,17 @@ lalrpop_mod!(
 );
 
 pub enum Declaration {
+    Trait {
+        name: String,
+        methods: Vec<Header>,
+        span: Span,
+    },
+    Impl {
+        bound: String,
+        record: String,
+        methods: Vec<Function>,
+        span: Span,
+    },
     Struct {
         name: String,
         marker: Option<String>,
@@ -250,12 +261,17 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
     // Functions inside an effect or handler belong to that declaration.
     let mut remaining = tokens.as_slice();
     while !remaining.is_empty() {
-        let group = matches!(remaining[0].1, Token::Fixed("effect" | "handler"));
+        let group = matches!(
+            remaining[0].1,
+            Token::Fixed("effect" | "handler" | "trait" | "impl")
+        );
         let mut depth = 0usize;
         let mut end = remaining.len();
         for (i, (_, token, _)) in remaining.iter().enumerate().skip(1) {
             match token {
-                Token::Fixed("struct" | "enum" | "type" | "effect" | "handler") => {
+                Token::Fixed(
+                    "trait" | "impl" | "struct" | "enum" | "type" | "effect" | "handler",
+                ) => {
                     end = i;
                     break;
                 }

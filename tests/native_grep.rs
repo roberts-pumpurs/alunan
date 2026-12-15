@@ -1518,3 +1518,23 @@ fn nominal_structs_preserve_the_payload_and_loan_in_both_engines() {
     compare_sanitized_program("line-number", "");
     compare_sanitized_program("struct-view", "aa\naa\n");
 }
+
+#[test]
+fn matcher_and_emit_choose_the_implementation_before_execution() {
+    compare_sanitized_program("matcher", "");
+    let src = "tests/programs/matcher-view.alu";
+    let exe = executable("matcher-view");
+    let dump = Command::new(ALUNAN).args(["dump-c", src]).output().unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    for arg in ["aa", "ab", "", "aaa", "a", "é"] {
+        let reference = run(Command::new(ALUNAN).args(["run", src, arg]), b"");
+        assert!(reference.status.success(), "{reference:?}");
+        assert_eq!(
+            reference.stdout,
+            if arg == "aa" { &b"aa\n"[..] } else { b"" }
+        );
+        assert_eq!(run(Command::new(&exe).arg(arg), b""), reference);
+    }
+    fs::remove_file(exe).unwrap();
+}

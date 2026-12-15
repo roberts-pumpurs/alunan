@@ -3,6 +3,7 @@ mod bytes;
 mod callbacks;
 mod raises;
 mod slices;
+mod traits;
 use crate::adr_0050_explicit_propagation::Route;
 use crate::{adr_0016_typed_blocks::Attempt, defer::Timing};
 mod matching;
@@ -827,6 +828,9 @@ impl Builder<'_> {
                     let owner = self.moving_buffer(expr)?;
                     return Ok(self.emit(self.ty(owner), Op::MoveBuffer(owner), span));
                 }
+                if matches!(self.ty(id), Ty::SelfRef(_) | Ty::Receiver(..)) {
+                    return Err(Error::new(span.clone(), "cannot move a shared receiver"));
+                }
                 if !matches!(
                     self.ty(id),
                     Ty::Result(..) | Ty::Optional(_) | Ty::Record(_)
@@ -997,6 +1001,15 @@ impl Builder<'_> {
             Kind::Method(receiver, name, args) => {
                 if let Some(effect) = self.request_effect(receiver)? {
                     self.request(effect, name, args, span)?
+                } else if let Kind::Name(local) = &receiver.kind
+                    && let Some(&(id, _)) = self.names.get(local)
+                    && matches!(
+                        self.ty(id),
+                        Ty::Receiver(..) | Ty::Record(_) | Ty::SelfRef(_)
+                    )
+                {
+                    self.lookup(local, &receiver.span)?;
+                    self.trait_method(id, name, args, span)?
                 } else if matches!(name.as_str(), "appendGrowing" | "appendWithinCapacity") {
                     self.append(Some(receiver), name, args, span)?
                 } else if matches!(name.as_str(), "offset" | "incomplete") && args.is_empty() {
@@ -1070,7 +1083,7 @@ impl Builder<'_> {
                 } else {
                     self.expr(base)?
                 };
-                let Ty::Record(record) = self.ty(id) else {
+                let (Ty::Record(record) | Ty::SelfRef(record)) = self.ty(id) else {
                     return Err(Error::new(
                         span.clone(),
                         "expected a struct field or an operation call",
@@ -1323,6 +1336,7 @@ impl Builder<'_> {
     fn argument(&mut self, arg: &Expr, ty: Ty) -> Result<LocalId> {
         let span = &arg.span;
         match (&arg.kind, ty) {
+            (_, Ty::Receiver(bound, _)) => self.trait_argument(bound, arg),
             (_, Ty::ByteRef(mode)) => self.element_argument(arg, mode),
             (_, Ty::Allocator(_)) => Ok(self.resource(arg, buffers::Resource::Allocator)?.0),
             (_, Ty::Buffer(_)) => Ok(self.resource(arg, buffers::Resource::Buffer)?.0),
@@ -1668,6 +1682,12 @@ impl Builder<'_> {
             crate::adr_0050_explicit_propagation::check(&self.defs.aliases, callee, span, &route)?;
         }
         let values = self.arguments(name, callee, args, span)?;
+        let mut function = function;
+        for (&value, (_, formal)) in values.iter().zip(&callee.params) {
+            if let (Ty::Receiver(..), Ty::Receiver(_, Some(record))) = (formal, self.ty(value)) {
+                function = self.defs.specializations[&(function, record.id)];
+            }
+        }
         let (result, mut providers) = if route == Route::Catch {
             let effects = callee
                 .needs
