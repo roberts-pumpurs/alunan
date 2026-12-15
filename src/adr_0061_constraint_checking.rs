@@ -261,6 +261,9 @@ fn check_with_budget(body: &Body, trace: Option<&str>, budget: Duration) -> Resu
             return Ok(());
         }
     }
+    // A loop body can have an earlier block number than its guard's
+    // right operand. Diagnose inner expressions before their consumers.
+    checks.sort_by_key(|(_, _, span, _)| span.end);
     for (violation, target, span, message) in checks {
         if query(&violation, &span, "symbolic")? == SatResult::Unsat {
             continue;

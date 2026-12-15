@@ -269,3 +269,31 @@ fn conditional_borrows_read_the_selected_array_on_both_paths() {
         fs::remove_file(&exe).unwrap();
     }
 }
+
+#[test]
+fn compound_guards_short_circuit_before_reads_in_both_engines() {
+    let source = "tests/programs/guard-and.alu";
+    let exe = executable("guard");
+    let build = Command::new(ALUNAN)
+        .args(["build", source, "-o"])
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{build:?}");
+    for (args, expected) in [
+        (vec![], &b""[..]),
+        (vec![""], b""),
+        (vec!["data"], b"data\n"),
+        (vec!["data", "extra"], b""),
+    ] {
+        let interpreted = Command::new(ALUNAN)
+            .args(["run", source])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(interpreted.status.success(), "{interpreted:?}");
+        assert_eq!(interpreted.stdout, expected);
+        assert_eq!(Command::new(&exe).args(args).output().unwrap(), interpreted);
+    }
+    fs::remove_file(exe).unwrap();
+}

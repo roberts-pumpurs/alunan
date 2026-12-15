@@ -1,0 +1,12 @@
+type Nonempty = { s: Bytes | present(s) };
+fn present(s: Bytes) -> Bool { s.len() > 0 }
+fn output(s: Nonempty) -> Unit needs Stdout {
+    discard Stdout.line(s);
+}
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    if args.len() > 1 {
+        let value = args[1];
+        if !present(value) && args.len() == 2 { output(value); }
+    }
+    0
+}

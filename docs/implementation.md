@@ -139,7 +139,9 @@ done
   Run `cargo test --locked adr_0053` and `cargo test --locked conditional_borrows`.
 - [x] Lower [Boolean matches](../tests/programs/boolean-match.alu) to the same branches.
   Run `cargo test --locked boolean_matches`.
-- [ ] Carry predicate evidence through compound guards.
+- [x] Carry predicate evidence through compound guards.
+  Run `cargo test --locked predicate_guards` and `cargo test --locked compound_guards`.
+- [ ] Track subslices back to the original owner across returned views.
 
 ### Verification rules
 

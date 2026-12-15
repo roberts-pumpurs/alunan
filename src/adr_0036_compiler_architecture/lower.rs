@@ -162,6 +162,25 @@ impl Builder<'_> {
         }
         Ok(id)
     }
+    // Branch directly from each operand. Materializing a combined Bool
+    // would join paths before the consumer could use the left guard.
+    fn branch(&mut self, expr: &Expr, yes: BlockId, no: BlockId) -> Result<()> {
+        match &expr.kind {
+            Kind::And(left, right) => {
+                let rhs = self.new_block(&right.span);
+                self.branch(left, rhs, no)?;
+                self.current = rhs;
+                self.branch(right, yes, no)
+            }
+            Kind::Not(inner) => self.branch(inner, no, yes),
+            _ => {
+                let test = self.expect(expr, Ty::Bool)?;
+                self.exit(Exit::Branch { test, yes, no }, &expr.span);
+                Ok(())
+            }
+        }
+    }
+
     fn conditional(
         &mut self,
         condition: &Expr,
@@ -169,18 +188,10 @@ impl Builder<'_> {
         no: &[Stmt],
         span: &Span,
     ) -> Result<LocalId> {
-        let test = self.expect(condition, Ty::Bool)?;
         let then_block = self.new_block(span);
         let else_block = self.new_block(span);
         let join = self.new_block(span);
-        self.exit(
-            Exit::Branch {
-                test,
-                yes: then_block,
-                no: else_block,
-            },
-            &condition.span,
-        );
+        self.branch(condition, then_block, else_block)?;
         let mut dest = None;
         for (start, branch) in [(then_block, yes), (else_block, no)] {
             self.current = start;
@@ -383,10 +394,9 @@ impl Builder<'_> {
                     } else {
                         None
                     };
-                    let test = self.expect(cond, Ty::Bool)?;
                     let yes = self.new_block(&cond.span);
                     let no = self.new_block(&cond.span);
-                    self.exit(Exit::Branch { test, yes, no }, &cond.span);
+                    self.branch(cond, yes, no)?;
                     self.current = yes;
                     let outer = self.loop_exit;
                     if is_loop {

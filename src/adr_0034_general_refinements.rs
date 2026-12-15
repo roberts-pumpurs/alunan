@@ -56,15 +56,15 @@ pub fn check(sig: &Signature, body: &Body, functions: &[Signature]) -> Result<()
         .iter()
         .map(|&(i, p)| (params[i], p))
         .collect();
-    let mut incoming = HashMap::from([(body.entry, facts)]);
+    let guards = HashMap::<LocalId, (LocalId, usize, bool)>::new();
+    let mut incoming = HashMap::from([(body.entry, (facts, guards))]);
     let mut work = vec![body.entry];
     while let Some(id) = work.pop() {
         let block = &body.blocks[id];
-        let mut facts = incoming[&id].clone();
-        let mut guards = HashMap::<LocalId, (LocalId, usize, bool)>::new();
+        let (mut facts, mut guards) = incoming[&id].clone();
         for inst in &block.instructions {
             facts.retain(|(value, _)| *value != inst.dest);
-            guards.remove(&inst.dest);
+            guards.retain(|test, (arg, _, _)| *test != inst.dest && *arg != inst.dest);
             match &inst.op {
                 Op::CheckPredicate(arg, pred) if !facts.contains(&(*arg, *pred)) => {
                     let f = &functions[*pred];
@@ -101,14 +101,15 @@ pub fn check(sig: &Signature, body: &Body, functions: &[Signature]) -> Result<()
         let mut visit = |next, extra: Option<(LocalId, usize)>| {
             let mut out = facts.clone();
             out.extend(extra);
-            if let Some(old) = incoming.get_mut(&next) {
-                let n = old.len();
+            if let Some((old, previous)) = incoming.get_mut(&next) {
+                let n = old.len() + previous.len();
                 old.retain(|fact| out.contains(fact));
-                if old.len() == n {
+                previous.retain(|test, guard| guards.get(test) == Some(guard));
+                if old.len() + previous.len() == n {
                     return;
                 }
             } else {
-                incoming.insert(next, out);
+                incoming.insert(next, (out, guards.clone()));
             }
             work.push(next);
         };
@@ -180,6 +181,45 @@ mod tests {
         ] {
             let err = compile(&s).err().unwrap();
             assert!(err.message.contains(reason), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn predicate_guards_survive_short_circuit_edges_and_saved_checks() {
+        let source = include_str!("../tests/programs/guard-and.alu");
+        let saved = source.replace(
+            "if present(value) && args.len() == 2",
+            "let valid = present(value); if args.len() == 2 && valid",
+        );
+        for s in [
+            source.to_owned(),
+            saved.clone(),
+            source.replace(
+                "if present(value) && args.len() == 2 { output(value); }",
+                "if !(present(value) && args.len() == 2) { return 1; } output(value);",
+            ),
+            source.replace(
+                "if present(value) && args.len() == 2 { output(value); }",
+                "let chosen = if present(value) && args.len() == 2 { output(value) } else { () };",
+            ),
+        ] {
+            compile(&s).unwrap();
+        }
+        let wrong = include_str!("../tests/programs/wrong-guard.alu");
+        for s in [
+            wrong.to_string(),
+            saved.replace("let valid", "let mut valid").replace(
+                "if args.len() == 2",
+                "if args.len() > 1 { valid = true; } if args.len() == 2",
+            ),
+            source.replace(
+                "if present(value) && args.len() == 2 { output(value); }",
+                "if present(value) && args.len() == 2 { return 1; } output(value);",
+            ),
+        ] {
+            let error = compile(&s).err().unwrap();
+            assert!(error.message.contains("cannot prove present"), "{error:?}");
+            assert_eq!(&s[error.span], "value");
         }
     }
 }
