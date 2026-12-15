@@ -1,0 +1,6 @@
+fn output<A>(b: &mut Buffer<A>) -> Unit needs Stdout {
+    let view = b.bytes();
+    let alias = view;
+    b.clear();
+    discard Stdout.line(alias);
+}

@@ -68,6 +68,7 @@ Item: Option<Stmt> = {
     <issue:!> ";" => { issues.push(issue.error); None },
 };
 Initializer: Initializer = {
+    "if" <Expr> <Block> "else" <Block> => Initializer::If(<>),
     <e:Expr> => Initializer::Value(e),
     "[" <byte:"byte"> ";" <size:"number"> "]" => Initializer::Array(byte, size),
 };

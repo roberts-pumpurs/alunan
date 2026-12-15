@@ -167,8 +167,8 @@ mod tests {
             "already borrowed",
         );
         reject(
-            "defer Buffer.free(move b, a); let view = b.bytes();",
-            "direct call argument",
+            "defer Buffer.free(move b, a); let view = b.bytes(); b.clear(); discard view.len();",
+            "borrowed bytes",
         );
         let err = compile(
             "fn bad<A>(b: &mut Buffer<A>, a: &mut Allocator<A>) -> Unit needs Free<A> {

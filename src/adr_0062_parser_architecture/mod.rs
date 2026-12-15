@@ -106,6 +106,7 @@ pub struct Stmt {
 }
 
 pub enum Initializer {
+    If(Expr, Vec<Stmt>, Vec<Stmt>),
     Value(Expr),
     Array(u8, usize),
 }

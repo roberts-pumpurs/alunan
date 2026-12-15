@@ -45,6 +45,7 @@ pub fn compile(source: &str) -> Result<Program> {
     for (sig, body) in signatures.iter().zip(&mut bodies) {
         crate::refinements::check(sig, body, &signatures)?;
         crate::cleanup::check(body)?;
+        crate::adr_0060_loan_analysis::check(body)?;
         crate::constraints::check(body)?;
         for block in body.blocks.values_mut() {
             block.instructions.retain(|i| {

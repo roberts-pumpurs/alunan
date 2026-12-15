@@ -1,0 +1,18 @@
+fn main<A>(pattern: Bytes, a: &mut Allocator<A>)
+    -> Result<Bool, OutOfMemory | WriteError> needs Alloc<A>, Free<A>, Stdout {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move buffer, a);
+    let mut array = [b'x'; 2];
+    let part = &array[0..2];
+    let line = if pattern.len() == 0 {
+        part
+    } else {
+        appendGrowing(&mut buffer, pattern, a)?;
+        buffer.bytes()
+    };
+    let alias = line;
+    Stdout.line(alias)?;
+    buffer.clear();
+    array[0] = b'z';
+    Ok(true)
+}

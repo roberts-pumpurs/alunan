@@ -12,6 +12,12 @@ use crate::{
 use la_arena::Arena;
 use std::collections::HashMap;
 
+enum BlockKind {
+    Function,
+    Statement,
+    Value,
+}
+
 struct Builder<'a> {
     defs: &'a Definitions,
     active: Vec<(Effect, usize)>,
@@ -69,7 +75,7 @@ pub fn lower(
             ),
         );
     }
-    let returned = b.statements(tree, true)?;
+    let (returned, _) = b.statements(tree, BlockKind::Function)?;
     if !returned && function.result != Ty::Unit {
         return Err(Error::new(
             function.span.clone(),
@@ -145,7 +151,51 @@ impl Builder<'_> {
         }
         Ok(id)
     }
-    fn statements(&mut self, stmts: &[Stmt], top: bool) -> Result<bool> {
+    fn conditional(
+        &mut self,
+        condition: &Expr,
+        yes: &[Stmt],
+        no: &[Stmt],
+        span: &Span,
+    ) -> Result<LocalId> {
+        let test = self.expect(condition, Ty::Bool)?;
+        let then_block = self.new_block(span);
+        let else_block = self.new_block(span);
+        let join = self.new_block(span);
+        self.exit(
+            Exit::Branch {
+                test,
+                yes: then_block,
+                no: else_block,
+            },
+            &condition.span,
+        );
+        let mut dest = None;
+        for (start, branch) in [(then_block, yes), (else_block, no)] {
+            self.current = start;
+            let (returned, value) = self.statements(branch, BlockKind::Value)?;
+            if returned {
+                continue;
+            }
+            let value = value.ok_or_else(|| {
+                Error::new(span.clone(), "expected a value at the end of the branch")
+            })?;
+            let result = *dest.get_or_insert_with(|| self.local(self.ty(value)));
+            if self.ty(result) != self.ty(value) {
+                return Err(Error::new(
+                    span.clone(),
+                    "if branches must produce the same type",
+                ));
+            }
+            self.assign(result, Op::Copy(value), span);
+            self.exit(Exit::Jump(join), span);
+        }
+        self.current = join;
+        dest.ok_or_else(|| Error::new(span.clone(), "neither branch produces a value"))
+    }
+
+    fn statements(&mut self, stmts: &[Stmt], kind: BlockKind) -> Result<(bool, Option<LocalId>)> {
+        let mut tail = None;
         let scope_start = self.releases.len();
         let mut bindings = Vec::new();
         let mut returned = false;
@@ -197,6 +247,16 @@ impl Builder<'_> {
                                 ));
                             }
                             self.emit(self.ty(src), Op::Copy(src), &s.span)
+                        }
+                        Initializer::If(condition, yes, no) => {
+                            let id = self.conditional(condition, yes, no, &s.span)?;
+                            if *mutable && !matches!(self.ty(id), Ty::Bool | Ty::Usize) {
+                                return Err(Error::new(
+                                    s.span.clone(),
+                                    "only counters and Bool can be reassigned",
+                                ));
+                            }
+                            id
                         }
                         Initializer::Array(byte, size) => {
                             if *size > 1024 * 1024 {
@@ -278,7 +338,7 @@ impl Builder<'_> {
                     let head = self.new_block(&s.span);
                     self.exit(Exit::Jump(head), &s.span);
                     self.current = head;
-                    if !self.statements(body, false)? {
+                    if !self.statements(body, BlockKind::Statement)?.0 {
                         crate::termination::stream_loop(
                             &self.body,
                             head,
@@ -316,7 +376,7 @@ impl Builder<'_> {
                     if is_loop {
                         self.loop_exit = Some((no, self.releases.len()));
                     }
-                    let yes_returns = self.statements(body, false)?;
+                    let yes_returns = self.statements(body, BlockKind::Statement)?.0;
                     self.loop_exit = outer;
                     let join = match &s.kind {
                         Statement::If(_, _, other) if !other.is_empty() => self.new_block(&s.span),
@@ -332,7 +392,7 @@ impl Builder<'_> {
                     if let Statement::If(_, _, other) = &s.kind
                         && !other.is_empty()
                     {
-                        let no_returns = self.statements(other, false)?;
+                        let no_returns = self.statements(other, BlockKind::Statement)?.0;
                         if !no_returns {
                             self.exit(Exit::Jump(join), &s.span);
                         }
@@ -344,7 +404,10 @@ impl Builder<'_> {
                     let id = self.expr(expr)?;
                     discard::check_statement(self.ty(id), *discarded, s.span.clone())?;
                 }
-                Statement::Tail(expr) if !top => {
+                Statement::Tail(expr) if matches!(kind, BlockKind::Value) => {
+                    tail = Some(self.expr(expr)?);
+                }
+                Statement::Tail(expr) if matches!(kind, BlockKind::Statement) => {
                     let id = self.expr(expr)?;
                     discard::check_statement(self.ty(id), false, expr.span.clone())?;
                 }
@@ -379,7 +442,7 @@ impl Builder<'_> {
         for name in bindings {
             self.names.remove(name);
         }
-        Ok(returned)
+        Ok((returned, tail))
     }
 
     fn expr(&mut self, expr: &Expr) -> Result<LocalId> {
@@ -395,7 +458,13 @@ impl Builder<'_> {
                     "only Buffer.free can consume a buffer in this subset",
                 ));
             }
-            Kind::Borrow(_) | Kind::Slice(..) => {
+            Kind::Slice(..) => {
+                let start = self.loans.len();
+                let result = self.argument(expr, Ty::Bytes);
+                self.loans.truncate(start);
+                return result;
+            }
+            Kind::Borrow(_) => {
                 return Err(Error::new(
                     span.clone(),
                     "a byte borrow must be a direct call argument",
@@ -423,7 +492,7 @@ impl Builder<'_> {
                     self.access(name, span, Access::Exclusive)
                 })?;
                 for &id in &captures {
-                    if matches!(self.ty(id), Ty::Buffer(_)) {
+                    if matches!(self.ty(id), Ty::Buffer(_) | Ty::ByteArray) {
                         self.emit(Ty::Unit, Op::CheckLive(id), site);
                     }
                 }
@@ -494,12 +563,7 @@ impl Builder<'_> {
                             let bytes = self.emit(Ty::Bytes, Op::BufferView(id), span);
                             (Ty::Usize, Op::Len(bytes))
                         }
-                        "bytes" => {
-                            return Err(Error::new(
-                                span.clone(),
-                                "buffer bytes must be a direct call argument",
-                            ));
-                        }
+                        "bytes" => (Ty::Bytes, Op::BufferView(id)),
                         _ => {
                             return Err(Error::new(
                                 span.clone(),

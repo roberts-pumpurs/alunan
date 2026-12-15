@@ -9,7 +9,7 @@ use codespan_reporting::{
 pub struct Error {
     pub span: Span,
     pub message: String,
-    related: Option<(Span, String)>,
+    related: Vec<(Span, String)>,
     additional: Vec<Error>,
 }
 
@@ -20,13 +20,13 @@ impl Error {
         Self {
             span,
             message: message.into(),
-            related: None,
+            related: Vec::new(),
             additional: Vec::new(),
         }
     }
 
     pub fn related(mut self, span: Span, message: impl Into<String>) -> Self {
-        self.related = Some((span, message.into()));
+        self.related.push((span, message.into()));
         self
     }
 
@@ -46,7 +46,7 @@ impl Error {
             let mut diag = Diagnostic::error()
                 .with_message(&error.message)
                 .with_label(Label::primary((), error.span.clone()));
-            if let Some((span, note)) = &error.related {
+            for (span, note) in &error.related {
                 diag = diag.with_label(Label::secondary((), span.clone()).with_message(note));
             }
             match term::emit_into_string(&config, &file, &diag) {

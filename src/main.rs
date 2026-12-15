@@ -100,8 +100,7 @@ mod adr_0056_slice_results {}
 mod adr_0057_contract_diagnostics;
 mod adr_0058_tooling_defaults;
 mod adr_0059_compiler_data;
-#[doc = include_str!("../docs/adr/0060-loan-analysis.md")]
-mod adr_0060_loan_analysis {}
+mod adr_0060_loan_analysis;
 mod adr_0061_constraint_checking;
 mod adr_0062_parser_architecture;
 mod adr_0063_stateful_handlers;

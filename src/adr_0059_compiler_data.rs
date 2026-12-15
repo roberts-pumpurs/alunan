@@ -148,6 +148,21 @@ pub enum Exit {
     },
 }
 
+impl Exit {
+    pub fn successors(&self) -> impl Iterator<Item = BlockId> {
+        match *self {
+            Self::Jump(next) => [Some(next), None],
+            Self::Return(_) => [None, None],
+            Self::Branch { yes, no, .. } => [Some(yes), Some(no)],
+            Self::Propagate {
+                success, failure, ..
+            } => [Some(success), Some(failure)],
+        }
+        .into_iter()
+        .flatten()
+    }
+}
+
 pub struct Block {
     pub instructions: Vec<Instruction>,
     pub exit: Exit,
