@@ -45,6 +45,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
         | Op::Clear(_)
         | Op::Append { .. }
         | Op::Store(..)
+        | Op::CheckPredicate(..)
         | Op::CheckRead(..) => Int::from_i64(0),
         Op::Bytes(bytes) => Int::from_u64(bytes.len() as u64),
         Op::Constant(n) => Int::from_u64(*n as u64),

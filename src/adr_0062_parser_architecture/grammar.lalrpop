@@ -1,4 +1,4 @@
-use super::{binary, Declaration, Expr, Function, Header, Initializer, Issue, Kind, ReadBound, StateArg, Statement, Stmt, Token, TypeName};
+use super::{binary, Bound, Declaration, Expr, Function, Header, Initializer, Issue, Kind, ReadBound, StateArg, Statement, Stmt, Token, TypeName};
 use crate::data::{Binary, Ty};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
@@ -43,7 +43,10 @@ Type: TypeName = {
         TypeName { bound: None, name: "|".into(), args: std::iter::once(a).chain(rest).collect(), span: l..r },
     <l:@L> "{" <binder:Name> ":" <name:Name> "|" <variable:Name> "<=" <buffer:Name> "." <method:Name> "(" ")" "}" <r:@R> =>
         TypeName { name, args: vec![], span: l..r,
-            bound: Some(ReadBound { binder, variable, buffer, method }) },
+            bound: Some(Bound::Read(ReadBound { binder, variable, buffer, method })) },
+    <l:@L> "{" <binder:Name> ":" <name:Name> "|" <function:Name> "(" <argument:Name> ")" "}" <r:@R> =>
+        TypeName { name, args: vec![], span: l..r,
+            bound: Some(Bound::Predicate { binder, function, argument }) },
 };
 NamedType: TypeName = <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <r:@R> =>
     TypeName { bound: None, name, args: args.unwrap_or_default(), span: l..r };

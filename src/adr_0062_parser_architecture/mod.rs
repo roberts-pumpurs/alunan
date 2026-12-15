@@ -49,6 +49,15 @@ pub struct Header {
     pub span: Span,
 }
 
+pub enum Bound {
+    Predicate {
+        binder: String,
+        function: String,
+        argument: String,
+    },
+    Read(ReadBound),
+}
+
 pub struct ReadBound {
     pub binder: String,
     pub variable: String,
@@ -57,7 +66,7 @@ pub struct ReadBound {
 }
 
 pub struct TypeName {
-    pub bound: Option<ReadBound>,
+    pub bound: Option<Bound>,
     pub name: String,
     pub args: Vec<TypeName>,
     pub span: Span,

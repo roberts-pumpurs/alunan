@@ -166,7 +166,19 @@ impl Builder<'_> {
                     if self.names.contains_key(name) {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
-                    let id = self.empty(ty, init, &s.span)?;
+                    let id = if let Some(predicate) = self.defs.aliases.predicate(ty) {
+                        if *mutable {
+                            return Err(Error::new(
+                                s.span.clone(),
+                                "a refined view must be immutable",
+                            ));
+                        }
+                        let value = self.expect(init, Ty::Bytes)?;
+                        self.emit(Ty::Unit, Op::CheckPredicate(value, predicate), &init.span);
+                        self.emit(Ty::Bytes, Op::Copy(value), &s.span)
+                    } else {
+                        self.empty(ty, init, &s.span)?
+                    };
                     self.names.insert(name.clone(), (id, *mutable));
                     bindings.push(name);
                 }
@@ -614,6 +626,13 @@ impl Builder<'_> {
                 ));
             }
             values.push(value);
+        }
+        for &(param, predicate) in &callee.predicates {
+            self.emit(
+                Ty::Unit,
+                Op::CheckPredicate(values[param], predicate),
+                &args[param].span,
+            );
         }
         self.loans.truncate(start);
         Ok(values)

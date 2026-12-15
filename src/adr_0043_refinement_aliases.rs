@@ -1,7 +1,7 @@
 use crate::{
     data::{Errors, Success, Ty},
     diagnostic::{Error, Result},
-    syntax::TypeName,
+    syntax::{Bound, Function, TypeName},
 };
 use std::collections::HashMap;
 
@@ -9,6 +9,7 @@ use std::collections::HashMap;
 enum Alias {
     Value(Ty),
     Errors(Errors),
+    Predicate(usize),
 }
 
 #[derive(Default)]
@@ -20,6 +21,35 @@ impl Aliases {
             Some(Alias::Errors(e)) => Some(*e),
             _ => Errors::member(name),
         }
+    }
+
+    pub fn predicate(&self, t: &TypeName) -> Option<usize> {
+        if t.args.is_empty()
+            && t.bound.is_none()
+            && let Some(Alias::Predicate(index)) = self.0.get(&t.name)
+        {
+            return Some(*index);
+        }
+        None
+    }
+
+    pub fn validate(&self, signatures: &[crate::data::Signature]) -> Result<()> {
+        for alias in self.0.values() {
+            if let Alias::Predicate(index) = alias {
+                let f = &signatures[*index];
+                if !matches!(f.params.as_slice(), [(_, Ty::Bytes)])
+                    || f.result != Ty::Bool
+                    || !f.needs.is_empty()
+                    || !f.predicates.is_empty()
+                {
+                    return Err(Error::new(
+                        f.span.clone(),
+                        "expected an effect-free predicate from Bytes to Bool",
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn ty(&self, t: &TypeName) -> Result<Ty> {
@@ -67,14 +97,39 @@ fn ready(t: &TypeName, pending: &[(String, TypeName)]) -> bool {
     !pending.iter().any(|(name, _)| name == &t.name) && t.args.iter().all(|arg| ready(arg, pending))
 }
 
-pub fn resolve(mut pending: Vec<(String, TypeName)>) -> Result<Aliases> {
+pub fn resolve(mut pending: Vec<(String, TypeName)>, functions: &[Function]) -> Result<Aliases> {
     let mut aliases = Aliases::default();
     while !pending.is_empty() {
         let Some(index) = pending.iter().position(|(_, t)| ready(t, &pending)) else {
             return Err(Error::new(pending[0].1.span.clone(), "cyclic type alias"));
         };
-        let (name, t) = pending.remove(index);
-        let alias = if t.name == "|" || aliases.errors(&t.name).is_some() {
+        let (name, mut t) = pending.remove(index);
+        let alias = if let Some(Bound::Predicate {
+            binder,
+            function,
+            argument,
+        }) = &t.bound
+        {
+            if binder != argument {
+                return Err(Error::new(
+                    t.span,
+                    "predicate must refer to the refinement binder",
+                ));
+            }
+            let index = functions
+                .iter()
+                .position(|f| f.header.name == *function)
+                .ok_or_else(|| {
+                    Error::new(t.span.clone(), format!("unknown predicate {function}"))
+                })?;
+            t.bound = None;
+            if aliases.ty(&t)? != Ty::Bytes {
+                return Err(Error::new(t.span, "expected a Bytes refinement"));
+            }
+            Alias::Predicate(index)
+        } else if let Some(index) = aliases.predicate(&t) {
+            Alias::Predicate(index)
+        } else if t.name == "|" || aliases.errors(&t.name).is_some() {
             Alias::Errors(Errors::parse(&t, &aliases)?)
         } else {
             Alias::Value(aliases.ty(&t)?)

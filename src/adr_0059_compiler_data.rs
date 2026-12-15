@@ -65,6 +65,7 @@ pub struct Signature {
     pub captures: Vec<(String, Ty)>,
     pub params: Vec<(String, Ty)>,
     pub result: Ty,
+    pub predicates: Vec<(usize, usize)>,
     pub read_bound: Option<usize>,
     pub needs: Vec<Effect>,
 }
@@ -118,6 +119,7 @@ pub enum Op {
     Slice(LocalId, LocalId, LocalId),
     Read(LocalId),
     CheckRead(LocalId, LocalId),
+    CheckPredicate(LocalId, usize),
     Failure(crate::stream::Failure),
     Write(LocalId),
     Ok(LocalId),

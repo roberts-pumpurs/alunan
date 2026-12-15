@@ -1,0 +1,9 @@
+type Nonempty = { s: Bytes | present(s) };
+fn present(s: Bytes) -> Bool { s.len() > 0 }
+fn useIt(s: Nonempty) -> Bool { s.len() > 0 }
+fn forward(s: Nonempty) -> Bool { useIt(s) }
+fn report(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
+    if !present(a) { return Ok(false); }
+    let checked: Nonempty = a;
+    Ok(forward(checked))
+}

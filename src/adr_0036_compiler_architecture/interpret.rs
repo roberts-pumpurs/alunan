@@ -271,7 +271,10 @@ impl Program {
                         stack[slot] = Value::Buffer(dest);
                         Value::Result(result.map(|()| 0))
                     }
-                    Op::CheckLive(_) | Op::ForgetCounter | Op::CheckRead(..) => continue,
+                    Op::CheckPredicate(..)
+                    | Op::CheckLive(_)
+                    | Op::ForgetCounter
+                    | Op::CheckRead(..) => continue,
                     Op::Read(into) => {
                         let Value::Array(buffer) = &mut stack[scope.slot(*into)] else {
                             unreachable!("checked mutable byte argument")

@@ -39,6 +39,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
             return Err(Error::new(span, "duplicate allocator identity"));
         }
     }
+    let mut predicates = Vec::new();
     let mut params = Vec::new();
     for (param, t) in raw_params {
         binding(defs, &param, &span)?;
@@ -46,6 +47,10 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
             return Err(Error::new(span, "duplicate parameter"));
         }
         let parameter = match t.name.as_str() {
+            _ if let Some(predicate) = defs.aliases.predicate(&t) => {
+                predicates.push((params.len(), predicate));
+                Ty::Bytes
+            }
             "&mut [u8]" => Ty::ByteArray,
             "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
             "&mut Buffer" => Ty::Buffer(identity::brand(&t, &brands)?),
@@ -104,6 +109,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         name,
         params,
         result: defs.aliases.ty(&result)?,
+        predicates,
         read_bound,
         needs,
         span,
@@ -186,6 +192,7 @@ impl Resolved {
             }
             let op = &ops[slot];
             if sig.result != op.result
+                || sig.predicates != op.predicates
                 || sig.read_bound != op.read_bound
                 || !sig
                     .params
@@ -280,7 +287,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             }
         }
     }
-    out.defs.aliases = crate::aliases::resolve(aliases)?;
+    out.defs.aliases = crate::aliases::resolve(aliases, &functions)?;
     for (id, (span, operations)) in services.into_iter().enumerate() {
         if operations.is_empty() {
             return Err(Error::new(span, "an effect needs at least one operation"));
@@ -316,5 +323,6 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
     for (name, brands, captures, effect, methods, span) in handlers {
         out.handler(name, brands, captures, effect, methods, span)?;
     }
+    out.defs.aliases.validate(&out.signatures)?;
     Ok(out)
 }

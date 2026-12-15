@@ -1,0 +1,7 @@
+type Nonempty = { s: Bytes | present(s) };
+fn present(s: Bytes) -> Bool { s.len() > 0 }
+fn useIt(s: Nonempty) -> Bool { s.len() > 0 }
+fn check(a: Bytes, b: Bytes) -> Bool {
+    if !present(a) { return false; }
+    useIt(b)
+}
