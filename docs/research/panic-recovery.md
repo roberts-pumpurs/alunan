@@ -1,0 +1,110 @@
+# Can grep catch a panic and still release its buffer?
+
+After [grep](../../examples/grep.alu) reads `b"ba"`, the next read
+supplies `b"rk\n"`. Suppose a helper panics while inspecting the second
+chunk. The first chunk still belongs to `search`. Can the caller
+recover without an implicit destructor?
+
+## Where the catch goes
+
+The [experiment](complexity/panic.py) parses grep four times with one
+extra call to `validateChunk`. The helper borrows bytes and can return
+`Unit` or raise `Panic`. The local catch converts a panic to an error.
+The following `?` sends it to the nearest `attempt` or function exit.
+
+| Change to the search | Path on failure | Calls to `Buffer.free` on that path |
+| --- | --- | --- |
+| Check after a read. Let the caller catch. | Panic leaves `search`. | 0 |
+| Catch at the check inside `attempt` and use `?`. | Error exits the block. The function continues. | 1 |
+| Check after `attempt` but before the release. Catch and use `?`. | Error returns from the function. | 0 |
+| Check after the release. Let the caller catch. | Panic leaves `search`. | 1 |
+
+Every ordinary return in these runs reached one release. The third
+case shows why proving that every panic has a handler is insufficient.
+The handler can return an error that bypasses cleanup.
+
+Run the experiment at the repository root.
+
+```sh
+uv run --script docs/research/complexity/panic.py
+```
+
+The [finite model](complexity/cleanup.py) explores both sides of branches
+and follows loop exits until it finds no new release counts. It tracks
+one owner. It stops at the function exit for an outer catch. It models
+the combined expression `(handle ... with CatchPanic)?` as one operation
+and treats only `validateChunk` as capable of panic. It does not check
+types, derive effects across calls or execute Alunan. The inputs above
+illustrate one path. The model does not inspect actual bytes.
+
+## What research languages check
+
+### Links checks how often a handler can continue
+
+A continuation is the work left between an operation and its handler.
+For a catch around the whole search, that work includes freeing the
+buffer. A panic discards it. A handler that replays it could free the
+buffer twice. Restricting a handler to *at most once* still permits zero.
+
+In [Soundly Handling Linearity, sections 2 and 4](https://arxiv.org/pdf/2307.09383),
+Tang and colleagues show a file closed twice and describe their fix in
+Links. They track which operations require the handler to continue
+exactly once when the remaining work owns resources. Their more
+expressive inference system is a separate research result. We can
+test a smaller rule for Alunan because a panic always discards the
+remaining work up to its catch.
+
+[Brachthäuser and Leijen's file example](https://www.microsoft.com/en-us/research/wp-content/uploads/2023/11/qualified-effect-types-2018.pdf#page=3)
+illustrates the same problem with callbacks. Their type checker infers
+a restriction on the callback's effects so it cannot throw past the
+close or repeat it. For Alunan, checking the body of `search` alone
+would miss a panic introduced by a caller's choice of reader.
+
+### Effekt shows what a catch adds to a handler
+
+[Effekt's file example](https://effekt-lang.org/docs/concepts/effect-handlers)
+transfers control to a handler that can finish without resuming the
+failed call. Alunan's first [service handlers](../adr/0001-typed-effects.md)
+return a reply to the call. A catch needs a new control rule even if
+we reuse the spelling `handle ... with`. An operation returning
+`Never` cannot accept an ordinary reply.
+
+### PacLang++ gives the handler ownership
+
+[Austral's account of PacLang++](https://austral-lang.org/spec/spec.html#linear-types-exceptions-prior)
+describes the compiler transferring live packets to the catch. Two
+throw sites pose a problem when one owns a packet and the other owns
+two. In grep the analogous difference is a panic before or after a
+buffer moves. The handler would need to know which resources arrived.
+An explicit `Result` variant can express each case in the source.
+This account is secondary. I could not verify the original PacLang++
+paper directly.
+
+### Koka and Linear Haskell arrange cleanup
+
+[Koka's `finally`](https://koka-lang.github.io/koka/doc/book.html#sec-with-finally)
+lets the author supply an action that runs even when a handler never
+resumes. The [GHC linear types proposal](https://ghc-proposals.readthedocs.io/en/latest/proposals/0111-linear-types.html#non-termination-exceptions-catch)
+sketches a different approach. Its `RIO` library registers release
+actions in a table and runs the outstanding ones on failure. That table
+belongs to the library design. A linear argument alone supplies no
+such cleanup.
+
+[Congard, Munch-Maccagnoni and Douence, ESOP 2026](https://link.springer.com/chapter/10.1007/978-3-032-22720-1_8)
+give a formal account of exceptions and resource safety. Their ordered
+calculus uses destructors during unwinding and restricts exception
+payloads to values without resources. Alunan could adopt the payload
+restriction independently. Automatic unwinding would still need a
+policy for a [second failure during close](../adr/0018-finish.md).
+
+## What ownership alone misses
+
+A helper could update a buffer's length, panic before writing its bytes
+and leave the caller holding the only owner. Counting releases cannot
+prove the length is valid. Rust's [`UnwindSafe` documentation](https://doc.rust-lang.org/std/panic/trait.UnwindSafe.html)
+explains how a catch can expose a broken invariant. Even an intact
+buffer says nothing about bytes already sent to a pipe.
+
+[ADR 0048](../adr/0048-panic-recovery.md) proposes testing read-only
+validation first. Compare it with a validator that returns `Result`
+directly before adding catchable panics to the language.

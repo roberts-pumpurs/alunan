@@ -1,0 +1,50 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["lark==1.3.1", "interegular==0.3.3"]
+# ///
+"""Try different catch sites in grep. Model only validateChunk as fallible via Panic."""
+
+from audit import GRAMMAR, PILOT, functions, strict
+from cleanup import check
+
+# The combined form turns only a caught panic into a local Result error.
+parser = strict(
+    GRAMMAR
+    + """
+%extend atom: "validateChunk" "(" expr ")" -> may_panic
+            | "(" "handle" expr "with" "CatchPanic" ")" "?" -> catch_and_propagate
+"""
+)
+
+read = "let n = Input.read(&mut chunk)?"
+release = "Buffer.free(move pending, alloc)"
+validate = "validateChunk(&chunk[0..n])"
+caught = f"(handle {validate} with CatchPanic)?"
+ordinary = {("return", 1)}
+
+
+def probe(name, anchor, replacement, expected):
+    if PILOT.count(anchor) != 1:
+        raise ValueError(f"Expected one occurrence of {anchor}")
+    source = PILOT.replace(anchor, replacement)
+    search = functions(parser.parse(source))["search"]
+    actual = check(search)
+    print(name, sorted(actual))
+    if actual != expected:
+        raise AssertionError(f"{name}: expected {expected}")
+
+
+probe("outside search", read, f"{read}\n{validate}", ordinary | {("panic", 0)})
+probe("inside attempt", read, f"{read}\n{caught}", ordinary)
+probe(
+    "after attempt",
+    release,
+    f"(handle validateChunk(&chunk) with CatchPanic)?\n{release}",
+    ordinary | {("error", 0)},
+)
+probe(
+    "after release",
+    release,
+    f"{release}\nvalidateChunk(&chunk)",
+    ordinary | {("panic", 1)},
+)

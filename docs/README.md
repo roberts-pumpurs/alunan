@@ -71,6 +71,7 @@ checks for parsing and cleanup.
 | [0045. Termination](adr/0045-termination.md) | Accepted | `Stall` means a function may run forever. A loop that provably makes no progress is a compile error. |
 | [0046. No normal return](adr/0046-never.md) | Accepted | Use `-> Never` for an intentional computation that cannot return to its caller. |
 | [0047. Process termination](adr/0047-abort.md) | Proposed | Require `Abort` for calls that can end the process without running cleanup. |
+| [0048. Panic recovery](adr/0048-panic-recovery.md) | Proposed | Catch a panic only where the compiler can account for every owner on the failure path. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -170,6 +171,10 @@ matcher loops and compare a finite chunk with a stream of reads.
 Does catching a panic let grep release its buffer? The [Rust panic
 experiment](research/panics.md) traces the explicit release and the
 destructor under both panic strategies.
+
+Where can grep recover without losing an unfinished line? The
+[panic recovery experiment](research/panic-recovery.md) compares four
+paths through the pilot with approaches from research languages.
 
 ## Development plan
 

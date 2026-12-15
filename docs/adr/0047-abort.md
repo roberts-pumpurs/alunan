@@ -116,10 +116,9 @@ use the damaged allocator before it can stop the process.
 ### Leave the operation out
 
 We can also omit `abort()` entirely for the pilot. No current example
-requires it. If we later want a catchable panic like the
-[handler alternative in ADR 0009](0009-recoverable-errors.md#alternatives),
-we need a rule for every owner between the failure and the catch,
-including resources whose close can fail.
+requires it. [ADR 0048](0048-panic-recovery.md) explores a separate
+catchable panic and accounts for owners between the failure and the
+catch, including resources whose close can fail.
 
 ## Checks for the prototype
 

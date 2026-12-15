@@ -1,0 +1,134 @@
+# 0048. Catch a panic where the owner can still act
+
+Status: Proposed
+
+## Context
+
+Can a validator panic while grep owns an unfinished line? Search the
+[pilot](../../examples/grep.alu) and the proposed change below.
+
+```sh
+rg -n 'Panic|attempt|validateChunk|move pending|move buffer' examples/grep.alu docs/adr/0048-panic-recovery.md
+```
+
+Follow the call to its signature, the nearest catch and the destination
+of each `?`. The pilot has no panic today. In the [four edits to
+grep](../research/panic-recovery.md), moving a catch and its `?` past
+the end of `attempt` changed the release count on failure from one to
+zero.
+
+## Proposal for an experiment
+
+Keep [ordinary failures](0009-recoverable-errors.md) on `Result`.
+Test a separate `Panic` effect for a failed internal assumption.
+[Process abort](0047-abort.md) remains a separate proposal. A catch
+cannot intercept it.
+
+```text
+fn panic(info: PanicInfo) -> Never needs Panic
+fn validateChunk(bytes: Bytes) -> Unit needs Panic
+```
+
+The call to `panic` never returns to its caller. The enclosing
+`handle` expression can finish. Try one built-in handler, `CatchPanic`.
+It wraps a returned value in `Ok(value)` and a panic in `Err(info)`.
+For a call returning `T`, the expression has type `Result<T, PanicInfo>`.
+Catching a function that already returns a result gives a nested
+result. Keep both error paths distinct.
+
+Start with a small error code for `PanicInfo`. It owns no resources
+and borrows no local data. The catch cannot resume or replay the
+failed call. It removes only `Panic` from the expression's effects.
+A handler that changes the result type requires compiler support beyond
+the [ordinary service handlers](0001-typed-effects.md).
+
+### Return the buffer on success
+
+Assume a helper returns a newly filled buffer or an allocation error.
+The validator reads its contents. It has no access to the allocator.
+
+```text
+type BuildError = OutOfMemory | PanicInfo
+
+fn build<A>(alloc: &mut Allocator<A>)
+    -> Result<Buffer<A>, BuildError> needs Alloc<A>, Free<A> {
+    let buffer = makeBuffer(alloc)?
+    let checked = handle validateChunk(buffer.bytes()) with CatchPanic
+    match move checked {
+        Ok(()) => Ok(move buffer)
+        Err(info) => {
+            Buffer.free(move buffer, alloc)
+            Err(move info)
+        }
+    }
+}
+```
+
+The buffer stays in `build` during validation. Success transfers it
+to the caller. Failure ends the borrow and reaches the release. A
+failed allocation creates no owner in `build`. A bare `checked?` in
+place of the match would skip the release and must fail to compile.
+
+For grep, add `PanicInfo` to `SearchError` and handle that variant
+in `main`. Insert the following check inside the existing `attempt`.
+
+```text
+let n = Input.read(&mut chunk)?
+(handle validateChunk(&chunk[0..n]) with CatchPanic)?
+```
+
+A panic becomes an error at the catch. The `?` exits the block, so
+the existing `Buffer.free(move pending, alloc)` still runs. For a
+fallible close, catch before closing and pass the two results to
+[`finish`](0018-finish.md). A panic and a failed close can then reach
+the caller as `FinishError.Both`.
+
+## What the compiler checks
+
+1. Give each call that can panic an extra path to its nearest catch
+   or out of the function. An [`attempt`](0016-typed-blocks.md) alone
+   intercepts only `?`. Require `Panic` on each function where a panic
+   can escape. A function without [`Stall`](0045-termination.md)
+   can still exit through a declared panic. Reject escaping panics
+   in [functions used in types](0044-pure-functions.md).
+2. Check [ownership](0014-explicit-cleanup.md) on that path. Reject
+   any exit that loses a live owner. Owners outside the catch stay
+   available if the protected code only borrows them. A callee that
+   takes ownership must account for it before a panic escapes. A
+   catch in its caller cannot undo a move.
+3. Check callbacks and installed handlers too. If a reader can panic
+   past the release in `search`, reject that installation even when
+   the caller catches around `search`. The prototype can reject such
+   a reader unless it catches its own panic and returns a read error.
+4. Start with read-only validators. Defer recovery across mutable
+   borrows and shared mutable state until we can explain what the
+   caller may safely observe after a partial update. Catching a panic
+   cannot roll back output.
+
+For the first [native experiment](0039-native-backend.md), return a tag
+and either a value or a panic code from calls that may panic. Branch
+on the tag to propagate or catch. This needs no table of live owners
+or implicit destructors. It can still add branches and change the
+calling convention. Measure these costs against an explicit `Result`.
+
+## Why keep this open?
+
+If we own the validator, `fn validateChunk(bytes: Bytes) -> Result<Unit, PanicInfo>`
+gives the same local recovery with less machinery. A catch earns its
+place if several layers of calls can pass a panic to one handler safely.
+The cost for readers is that intervening calls have no `?` to mark the
+exit. Follow their `needs Panic` declarations and any generic effect
+arguments.
+
+## Checks for the prototype
+
+- Run `build` with failed allocation, valid bytes and a panicking
+  validator. Expect no owner, one transferred owner and one release
+  respectively. Delete the release and reject the panic path.
+- Move the buffer into the validator. Reject a panic that abandons it
+  inside the validator even if the caller has a catch.
+- Repeat the [grep experiment](../research/complexity/panic.py) through
+  a generic callback. Report the acquisition, the call that can panic
+  and the skipped release. Check both the interpreter and native code.
+- Compare three nested validators using `Result` and `Panic`. Record
+  the signatures, propagation sites, generated branches and code size.

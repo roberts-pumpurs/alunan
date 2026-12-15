@@ -70,6 +70,10 @@ def step(node, count):
         return {("next", min(count + 1, 2))}
 
     outcomes = sequence(args, count)
+    if op == "may_panic":
+        return outcomes | {("panic", n) for kind, n in outcomes if kind == "next"}
+    if op == "catch_and_propagate":
+        return {("error" if kind == "panic" else kind, n) for kind, n in outcomes}
     if op == "propagate":
         return outcomes | {("error", n) for kind, n in outcomes if kind == "next"}
     if op == "attempt":
