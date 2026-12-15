@@ -4,6 +4,7 @@ use crate::diagnostic::Error;
 pub enum Token<'a> {
     Fixed(&'a str),
     TypeOpen,
+    Constructor(&'a str),
     Name(&'a str),
     Number(usize),
     Byte(u8),
@@ -46,10 +47,10 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
                 .count();
             let word = &rest[..size];
             let token = match word {
-                "CatchPanic" | "Catch" | "enum" | "fn" | "let" | "mut" | "return" | "discard"
-                | "true" | "false" | "while" | "if" | "needs" | "loop" | "else" | "effect"
-                | "handler" | "implements" | "handle" | "errdefer" | "copy" | "attempt"
-                | "from" | "match" | "type" | "break" | "with" | "move" | "defer" => {
+                "CatchPanic" | "Catch" | "struct" | "enum" | "fn" | "let" | "mut" | "return"
+                | "discard" | "true" | "false" | "while" | "if" | "needs" | "loop" | "else"
+                | "effect" | "handler" | "implements" | "handle" | "errdefer" | "copy"
+                | "attempt" | "from" | "match" | "type" | "break" | "with" | "move" | "defer" => {
                     Token::Fixed(word)
                 }
                 _ if first.is_ascii_digit() && word.ends_with("u8") => {
@@ -102,6 +103,22 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
     // Mark its opening angle so ordinary comparisons stay unambiguous.
     let mut angles = Vec::new();
     for i in 0..tokens.len() {
+        // The field colon distinguishes a constructor from the block
+        // after a condition, even when the condition is a single name.
+        if let [
+            (.., Token::Name(name), _),
+            (_, Token::Fixed("{"), _),
+            (_, Token::Name(_), _),
+            (_, Token::Fixed(":"), _),
+            ..,
+        ] = &tokens[i..]
+            && !matches!(
+                i.checked_sub(1).map(|p| &tokens[p].1),
+                Some(Token::Fixed("struct" | "implements"))
+            )
+        {
+            tokens[i].1 = Token::Constructor(name);
+        }
         match tokens[i].1 {
             Token::Fixed("<") => angles.push(i),
             Token::Fixed(">") => {

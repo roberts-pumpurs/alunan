@@ -31,6 +31,7 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
 
 pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
     let message = match ty {
+        Ty::Record(_) => "use move to transfer a struct or copy to duplicate a Copy value",
         Ty::BorrowedError(_) => "cannot take ownership of a borrowed error",
         Ty::Optional(_) => "use move to transfer an Option",
         Ty::Result(..) => "use move to transfer a Result",
@@ -67,9 +68,14 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
         let mut moved = incoming[&id].clone();
         for inst in &block.instructions {
             moved.remove(&inst.dest);
-            if let Op::Take(src) | Op::IsSome(src) | Op::IsCase(src, _) = inst.op {
+            if let Op::Take(src) | Op::IsSome(src) | Op::IsCase(src, _) | Op::Copy(src) = inst.op {
+                if matches!(inst.op, Op::Copy(_)) && !matches!(body.locals[src].0, Ty::Record(_)) {
+                    continue;
+                }
                 if let Some(first) = moved.get(&src) {
-                    let reason = if matches!(body.locals[src].0, Ty::Optional(_)) {
+                    let reason = if matches!(body.locals[src].0, Ty::Record(_)) {
+                        "use of a moved struct"
+                    } else if matches!(body.locals[src].0, Ty::Optional(_)) {
                         "use of a moved Option"
                     } else {
                         "use of a moved result"

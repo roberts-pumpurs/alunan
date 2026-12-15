@@ -55,7 +55,7 @@ mod adr_0032_compile_time_enforcement;
 mod adr_0033_checked_paths {}
 mod adr_0034_general_refinements;
 #[doc = include_str!("../docs/adr/0035-library-policies.md")]
-mod adr_0035_library_policies {}
+mod adr_0035_library_policies;
 mod adr_0036_compiler_architecture;
 #[doc = include_str!("../docs/adr/0037-incremental-compilation.md")]
 mod adr_0037_incremental_compilation {}

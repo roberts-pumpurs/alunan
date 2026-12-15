@@ -100,6 +100,19 @@ impl Program {
             }
             Op::Constant(n) => n.to_string(),
             Op::Bytes(bytes) => format!("b\"{}\"", bytes.escape_ascii()),
+            Op::Copy(x)
+                if let Ty::Record(r) = ty
+                    && body.locals[*x].0 != ty =>
+            {
+                let t = &self.aliases.records[r.id];
+                format!("{} {{ {}: {} }}", t.name, t.field, local(*x))
+            }
+            Op::Copy(x)
+                if let Ty::Record(r) = body.locals[*x].0
+                    && body.locals[*x].0 != ty =>
+            {
+                format!("{}.{}", local(*x), self.aliases.records[r.id].field)
+            }
             Op::Copy(x) => format!("copy {}", local(*x)),
             Op::Take(x) | Op::MoveBuffer(x) => format!("move {}", local(*x)),
             Op::IsCase(x, c) => format!("{} is {}", local(*x), c.name(&self.aliases)),

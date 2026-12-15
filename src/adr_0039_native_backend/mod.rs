@@ -11,6 +11,7 @@ use std::{collections::BTreeSet, fmt::Write};
 
 fn ty(t: Ty) -> &'static str {
     match t {
+        Ty::Record(r) => ty(r.field.ty()),
         Ty::Variable => unreachable!("uninstantiated effect"),
         Ty::Never => "void",
         Ty::Bool => "_Bool",

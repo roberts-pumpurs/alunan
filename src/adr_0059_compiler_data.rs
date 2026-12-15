@@ -7,6 +7,7 @@ pub type Span = Range<usize>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ty {
+    Record(crate::adr_0035_library_policies::Record),
     Variable,
     Never,
     Bool,
@@ -93,7 +94,7 @@ impl Success {
 }
 
 impl Scalar {
-    fn ty(self) -> Ty {
+    pub fn ty(self) -> Ty {
         match self {
             Self::Unit => Ty::Unit,
             Self::Bool => Ty::Bool,
@@ -112,6 +113,7 @@ impl Ty {
             self,
             Self::Text | Self::Bytes | Self::Arguments | Self::TextParts | Self::Optional(_)
         ) || self.text_result()
+            || matches!(self, Self::Record(record) if record.field.ty().borrowed_view())
     }
     pub fn holds_buffer(self) -> bool {
         self.storage().is_some()
@@ -133,6 +135,7 @@ impl Ty {
     pub const REPORT: Self = Self::Result(Success::BOOL, Errors::WRITE);
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
         match self {
+            Self::Record(record) => &aliases.records[record.id].name,
             Self::Variable => "type parameter",
             Self::Never => "Never",
             Self::Bool => "Bool",

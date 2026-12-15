@@ -378,6 +378,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
     let mut out = Resolved::default();
     let mut names = std::collections::HashMap::new();
     let mut aliases = Vec::new();
+    let mut records = std::collections::BTreeMap::new();
     let mut services = Vec::new();
     let mut functions = Vec::new();
     let mut handlers = Vec::new();
@@ -385,7 +386,8 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
     for declaration in declarations {
         let (name, span) = match &declaration {
             Declaration::Function(f) => (&f.header.name, &f.header.span),
-            Declaration::Enum { name, span, .. }
+            Declaration::Struct { name, span, .. }
+            | Declaration::Enum { name, span, .. }
             | Declaration::Alias { name, span, .. }
             | Declaration::Effect { name, span, .. }
             | Declaration::Handler { name, span, .. } => (name, span),
@@ -406,6 +408,33 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             ));
         }
         match declaration {
+            Declaration::Struct {
+                name,
+                marker,
+                field,
+                ty,
+                span,
+            } => {
+                if marker.as_deref().is_some_and(|m| m != "Copy") {
+                    return Err(Error::new(
+                        span,
+                        "only implements Copy is supported on struct declarations",
+                    ));
+                }
+                if field == "ptr" {
+                    return Err(Error::new(span, "ptr is reserved for byte references"));
+                }
+                records.insert(
+                    name.clone(),
+                    crate::adr_0035_library_policies::Declaration {
+                        name: name.clone(),
+                        field,
+                        copy: marker.is_some(),
+                        span,
+                    },
+                );
+                aliases.push((name, ty));
+            }
             Declaration::Enum {
                 name,
                 variants,
@@ -456,7 +485,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             }
         }
     }
-    crate::aliases::resolve(&mut out.defs.aliases, aliases, &functions)?;
+    crate::aliases::resolve(&mut out.defs.aliases, aliases, records, &functions)?;
     let mut templates = std::collections::BTreeMap::new();
     for (span, name, parameter, id, operations) in services {
         let mut sources = vec![];

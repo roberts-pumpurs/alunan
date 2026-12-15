@@ -1,0 +1,8 @@
+struct LineNumber implements Copy { value: usize }
+
+fn consume(number: LineNumber) -> Unit {}
+
+fn stale(number: LineNumber, print: Bool) -> usize {
+    if print { consume(move number); }
+    number.value
+}

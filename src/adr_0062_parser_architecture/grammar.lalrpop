@@ -4,6 +4,8 @@ use crate::data::{Binary, Ty};
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
 
 pub Declaration: Declaration = {
+    <l:@L> "struct" <name:Name> <marker:("implements" <Name>)?> "{" <field:Name> ":" <ty:Type> ","? "}" <r:@R> =>
+        Declaration::Struct {name,marker,field,ty,span:l..r},
     <l:@L> "enum" <name:Name> "{" <variants:(<Variant> ",")*> <last:Variant?> "}" <r:@R> =>
         Declaration::Enum { name, variants: variants.into_iter().chain(last).collect(), span: l..r },
     <l:@L> "type" <name:Name> <parameter:("(" <List<AliasParam>> ")")?> "=" <ty:Type> ";" <r:@R> =>
@@ -181,6 +183,8 @@ MatchInput: Expr = {
     Expr,
 };
 PostfixKind: Kind = {
+    <name:"constructor"> "{" <field:Name> ":" <value:Expr> ","? "}" =>
+        Kind::Construct(name.into(),field,Box::new(value)),
     <l:@L> <name:Name> "type-open" <arg:Type> ">" <r:@R> =>
         Kind::Applied(TypeName { name, args:vec![arg], bound:None,span:l..r }),
     "&" "[" <items:List<Expr>?> "]" => Kind::TextParts(items.unwrap_or_default()),
@@ -239,6 +243,8 @@ extern {
         "from" => Token::Fixed("from"),
         "Catch" => Token::Fixed("Catch"),
         "CatchPanic" => Token::Fixed("CatchPanic"),
+        "constructor" => Token::Constructor(<&'input str>),
+        "struct" => Token::Fixed("struct"),
         "enum" => Token::Fixed("enum"),
         "fn" => Token::Fixed("fn"),
         "effect" => Token::Fixed("effect"),

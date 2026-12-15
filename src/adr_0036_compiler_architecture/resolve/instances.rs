@@ -81,7 +81,8 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
                 expression(&arm.value, sites);
             }
         }
-        Kind::Try(e, _)
+        Kind::Construct(_, _, e)
+        | Kind::Try(e, _)
         | Kind::Deref(e)
         | Kind::Not(e)
         | Kind::Member(e, _)

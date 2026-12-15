@@ -1,0 +1,9 @@
+struct LineNumber { value: usize }
+struct Offset { value: usize }
+
+fn value(number: LineNumber) -> usize { number.value }
+
+fn wrong() -> usize {
+    let offset = Offset { value: 7 };
+    value(move offset)
+}

@@ -1,0 +1,32 @@
+type Line = LineNumber;
+struct LineNumber implements Copy { value: usize, }
+struct Offset { value: usize }
+
+effect Emit<T> {
+    fn emit(number: T) -> Unit;
+}
+
+handler Check(total: &mut usize) implements Emit<LineNumber> {
+    fn emit(number: Line) -> Unit {
+        if total == 0 && number.value == 7 { total += 1; return (); }
+        if total == 1 && number.value == 9 { total += 1; }
+    }
+}
+
+fn report(number: LineNumber) -> Unit needs Emit<Line> {
+    Emit.emit(move number);
+}
+
+fn test() -> Bool needs Emit<LineNumber> {
+    let n = Line { value: 7 };
+    let saved = copy n;
+    report(move n);
+    report(LineNumber { value: saved.value + 2 });
+    saved.value == 7
+}
+
+fn main(args: &[Bytes]) -> Int {
+    let mut total = 0;
+    let valid = handle test() with Check(&mut total);
+    if valid && total == 2 { 0 } else { 1 }
+}

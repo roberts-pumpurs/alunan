@@ -656,3 +656,19 @@ fn matcher_and_emit_report_the_missing_type_through_every_command() {
         assert!(output.contains(label), "{output}");
     }
 }
+
+#[test]
+fn nominal_structs_diagnose_confused_types_and_moves_on_one_branch() {
+    let output = rejection("wrong-line", include_str!("programs/wrong-line.alu"));
+    assert!(
+        output.contains("expected LineNumber, found Offset") && output.contains("move offset"),
+        "{output}"
+    );
+    let output = rejection(
+        "struct-stale",
+        include_str!("programs/struct-after-move.alu"),
+    );
+    for label in ["use of a moved struct", "move number", "number.value"] {
+        assert!(output.contains(label), "{output}");
+    }
+}

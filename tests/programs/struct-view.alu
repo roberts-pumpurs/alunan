@@ -1,0 +1,26 @@
+struct Label implements Copy { text: &str }
+
+fn label(text: &str) -> Label from text {
+    Label { text: text }
+}
+
+fn print(label: Label) -> Result<Unit, WriteError> needs Stdout {
+    Stdout.line(bytes(label.text))
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let mut input = [b'a'; 2];
+    let status = attempt -> Result<Unit, Utf8Error | WriteError> {
+        let first = label(utf8(&input[0..2])?);
+        let second = copy first;
+        print(move first)?;
+        print(move second)?;
+        input[0] = b'b';
+        Ok(())
+    };
+    match move status {
+        Ok(_) => 0,
+        Err(_: WriteError) => 1,
+        Err(_: Utf8Error) => 2,
+    }
+}

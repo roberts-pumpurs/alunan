@@ -404,7 +404,7 @@ impl Builder<'_> {
                                     "expected a mutable counter, Bool, array, buffer or Result",
                                 ));
                             }
-                            if matches!(self.ty(src), Ty::Buffer(_)) {
+                            if matches!(self.ty(src), Ty::Buffer(_) | Ty::Record(_)) {
                                 src
                             } else {
                                 self.emit(self.ty(src), Op::Copy(src), &s.span)
@@ -427,8 +427,20 @@ impl Builder<'_> {
                         }
                         Initializer::Copy(name) => {
                             let (source, _) = self.lookup(name, &s.span)?;
-                            let op = crate::moves::copy_array(&self.body, source, &s.span)?;
-                            self.emit(Ty::ByteArray, op, &s.span)
+                            if let Ty::Record(record) = self.ty(source) {
+                                let decl = &self.defs.aliases.records[record.id];
+                                if !decl.copy {
+                                    return Err(Error::new(
+                                        s.span.clone(),
+                                        format!("{} does not implement Copy", decl.name),
+                                    )
+                                    .related(decl.span.clone(), "move-only struct declared here"));
+                                }
+                                self.emit(Ty::Record(record), Op::Copy(source), &s.span)
+                            } else {
+                                let op = crate::moves::copy_array(&self.body, source, &s.span)?;
+                                self.emit(Ty::ByteArray, op, &s.span)
+                            }
                         }
                         Initializer::Array(byte, size) => {
                             if *size > 1024 * 1024 {
@@ -815,7 +827,10 @@ impl Builder<'_> {
                     let owner = self.moving_buffer(expr)?;
                     return Ok(self.emit(self.ty(owner), Op::MoveBuffer(owner), span));
                 }
-                if !matches!(self.ty(id), Ty::Result(..) | Ty::Optional(_)) {
+                if !matches!(
+                    self.ty(id),
+                    Ty::Result(..) | Ty::Optional(_) | Ty::Record(_)
+                ) {
                     return Err(Error::new(
                         span.clone(),
                         "expected a Result or a buffer consumed by Buffer.free, or an Option",
@@ -1039,7 +1054,31 @@ impl Builder<'_> {
                     "bind or pass the reference, or use `.ptr.*` to read its byte",
                 ));
             }
-            Kind::Member(..) => return Err(Error::new(span.clone(), "expected an operation call")),
+            Kind::Construct(name, field, value) => {
+                let Some(record) = self.defs.aliases.record(name) else {
+                    return Err(Error::new(span.clone(), format!("unknown struct `{name}`")));
+                };
+                self.defs.aliases.records[record.id].check_field(field, span)?;
+                (
+                    Ty::Record(record),
+                    Op::Copy(self.expect(value, record.field.ty())?),
+                )
+            }
+            Kind::Member(base, field) => {
+                let id = if let Kind::Name(name) = &base.kind {
+                    self.lookup(name, &base.span)?.0
+                } else {
+                    self.expr(base)?
+                };
+                let Ty::Record(record) = self.ty(id) else {
+                    return Err(Error::new(
+                        span.clone(),
+                        "expected a struct field or an operation call",
+                    ));
+                };
+                self.defs.aliases.records[record.id].check_field(field, span)?;
+                (record.field.ty(), Op::Copy(id))
+            }
             Kind::Index(bytes, index) => {
                 let seq = self.sequence(bytes)?;
                 if self.ty(seq) == Ty::Text {

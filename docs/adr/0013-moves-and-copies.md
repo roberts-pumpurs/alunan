@@ -82,3 +82,18 @@ same.
    for an `OwnedFd` even though its only field is copyable.
 6. Add an `OwnedFd` field to a struct that declares `implements Copy`.
    Reject the declaration and identify the field that prevents copying.
+
+## Single-field structs in the compiler
+
+Run `cargo test --locked nominal_structs`. A
+[line number](../../tests/programs/line-number.alu) opts into `Copy`.
+Its alias `Line` keeps the same identity through an effect request.
+An [offset](../../tests/programs/wrong-line.alu) with an identical field
+has its own type. Moving a value on [one branch](../../tests/programs/struct-after-move.alu)
+makes a later unconditional field read invalid.
+
+The compiler currently supports one field of type `usize`, `u8`, `Bool`,
+`Unit`, `Bytes` or `&str`. Both execution paths store the field directly.
+Copying a [label](../../tests/programs/struct-view.alu) copies its text
+view and keeps the original loan alive through both uses. Multiple
+fields, owner fields and refined fields still need implementation.

@@ -15,6 +15,7 @@ enum Alias {
 
 #[derive(Default)]
 pub struct Aliases {
+    pub records: Vec<crate::adr_0035_library_policies::Declaration>,
     functions: BTreeMap<String, usize>,
     names: BTreeMap<String, Alias>,
     limits: BTreeMap<String, limits::Definition>,
@@ -22,6 +23,13 @@ pub struct Aliases {
 }
 
 impl Aliases {
+    pub fn record(&self, name: &str) -> Option<crate::adr_0035_library_policies::Record> {
+        match self.names.get(name) {
+            Some(Alias::Value(Ty::Record(r))) => Some(*r),
+            _ => None,
+        }
+    }
+
     pub fn declare_enum(
         &mut self,
         name: String,
@@ -210,6 +218,7 @@ fn dependency<'a>(t: &'a TypeName, pending: &BTreeMap<String, TypeName>) -> Opti
 pub fn resolve(
     aliases: &mut Aliases,
     declarations: Vec<(String, TypeName)>,
+    mut records: BTreeMap<String, crate::adr_0035_library_policies::Declaration>,
     functions: &[Function],
 ) -> Result<()> {
     aliases.functions = functions
@@ -236,7 +245,11 @@ pub fn resolve(
         }
         visiting.remove(&name);
         let mut t = pending.remove(&name).unwrap();
-        let alias = if let Some(Bound::Predicate {
+        let alias = if let Some(record) = records.remove(&name) {
+            let ty = record.resolve(aliases.records.len(), aliases.ty(&t)?)?;
+            aliases.records.push(record);
+            Alias::Value(Ty::Record(ty))
+        } else if let Some(Bound::Predicate {
             binder,
             function,
             argument,
