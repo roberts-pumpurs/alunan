@@ -56,6 +56,11 @@ the release leaves an owner unaccounted for. Calling it twice uses a moved
 value. An existing binding needs an explicit move, as in
 `using(move buf, Buffer.free, countMatches)`.
 
+The callback must return control to `using` for the release to run.
+Reject a callback whose effects allow a [raise](0049-typed-raise.md)
+or [panic](0048-panic-recovery.md) to escape past the release.
+The callback can catch the failure locally and return a `Result`.
+
 In a Rust experiment with the same callback structure, the release ran
 once on success and once on an early error in separate runs. Rust rejected
 a borrowed slice escaping the callback and reuse of the moved buffer.

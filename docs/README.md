@@ -37,7 +37,7 @@ checks for parsing and cleanup.
 | [0011. Memory safety](adr/0011-memory-safety.md) | Accepted | Enforce memory safety at compile time and ship without a garbage collector. |
 | [0012. Ownership](adr/0012-ownership.md) | Accepted | Use Rust-style moves and shared or exclusive borrows. ADR 0014 replaces implicit cleanup. |
 | [0013. Moves and copies](adr/0013-moves-and-copies.md) | Accepted | Mark transfers with `move` and aggregate copies with `copy`. User-defined types must opt into `Copy` and pass the compiler's field checks. |
-| [0014. Explicit cleanup](adr/0014-explicit-cleanup.md) | Accepted | Release or transfer every owned resource exactly once on every normal exit path, including `?`. |
+| [0014. Explicit cleanup](adr/0014-explicit-cleanup.md) | Accepted | Account for every owner on returns, early exits through `?` and transfers to a catch. |
 | [0015. Chained cleanup](adr/0015-chained-cleanup.md) | Proposed | Let a callback borrow a resource and name its release in the same chain. |
 | [0016. Typed blocks](adr/0016-typed-blocks.md) | Accepted | Use `attempt -> Result<T, E> { ... }` for a local error boundary and write `Ok(value)` explicitly. |
 | [0017. Union types](adr/0017-union-types.md) | Accepted | Allow explicit unions of any types. At `?`, the destination must accept every possible source error. |
@@ -70,8 +70,9 @@ checks for parsing and cleanup.
 | [0044. Pure functions in types](adr/0044-pure-functions.md) | Accepted | Use ordinary functions in bounds when the compiler can verify that each call returns a stable value. |
 | [0045. Termination](adr/0045-termination.md) | Accepted | `Stall` means a function may run forever. A loop that provably makes no progress is a compile error. |
 | [0046. No normal return](adr/0046-never.md) | Accepted | Use `-> Never` for an intentional computation that cannot return to its caller. |
-| [0047. Process termination](adr/0047-abort.md) | Proposed | Require `Abort` for calls that can end the process without running cleanup. |
-| [0048. Panic recovery](adr/0048-panic-recovery.md) | Proposed | Catch a panic only where the compiler can account for every owner on the failure path. |
+| [0047. Process termination](adr/0047-abort.md) | Accepted | Require `Abort` for calls that can end the process without running cleanup. |
+| [0048. Panic recovery](adr/0048-panic-recovery.md) | Accepted | Catch a panic only where the compiler can account for every owner on the failure path. |
+| [0049. Typed raises](adr/0049-typed-raise.md) | Accepted | Let libraries use `Raise<E>` to transfer control to a handler for a user-defined error. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -175,6 +176,10 @@ destructor under both panic strategies.
 Where can grep recover without losing an unfinished line? The
 [panic recovery experiment](research/panic-recovery.md) compares four
 paths through the pilot with approaches from research languages.
+
+Can a function return its buffer on success and free it on error?
+The [Zig and C11 experiments](research/typed-raise.md) test error-only
+cleanup and distinguish pattern errors from panics.
 
 ## Development plan
 

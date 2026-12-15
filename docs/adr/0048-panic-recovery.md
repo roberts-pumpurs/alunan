@@ -1,11 +1,11 @@
 # 0048. Catch a panic where the owner can still act
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
 Can a validator panic while grep owns an unfinished line? Search the
-[pilot](../../examples/grep.alu) and the proposed change below.
+[pilot](../../examples/grep.alu) and the validation example below.
 
 ```sh
 rg -n 'Panic|attempt|validateChunk|move pending|move buffer' examples/grep.alu docs/adr/0048-panic-recovery.md
@@ -17,12 +17,13 @@ grep](../research/panic-recovery.md), moving a catch and its `?` past
 the end of `attempt` changed the release count on failure from one to
 zero.
 
-## Proposal for an experiment
+## Decision
 
 Keep [ordinary failures](0009-recoverable-errors.md) on `Result`.
-Test a separate `Panic` effect for a failed internal assumption.
-[Process abort](0047-abort.md) remains a separate proposal. A catch
-cannot intercept it.
+Use the catchable effect `Panic` for a failed internal assumption.
+A catch cannot intercept [process abort](0047-abort.md). Generalize
+the recovery rule to [`Raise<E>`](0049-typed-raise.md) for user-defined
+errors.
 
 ```text
 fn panic(info: PanicInfo) -> Never needs Panic
@@ -30,7 +31,7 @@ fn validateChunk(bytes: Bytes) -> Unit needs Panic
 ```
 
 The call to `panic` never returns to its caller. The enclosing
-`handle` expression can finish. Try one built-in handler, `CatchPanic`.
+`handle` expression can finish. Use the built-in handler `CatchPanic`.
 It wraps a returned value in `Ok(value)` and a panic in `Err(info)`.
 For a call returning `T`, the expression has type `Result<T, PanicInfo>`.
 Catching a function that already returns a result gives a nested
@@ -98,12 +99,12 @@ the caller as `FinishError.Both`.
    catch in its caller cannot undo a move.
 3. Check callbacks and installed handlers too. If a reader can panic
    past the release in `search`, reject that installation even when
-   the caller catches around `search`. The prototype can reject such
-   a reader unless it catches its own panic and returns a read error.
-4. Start with read-only validators. Defer recovery across mutable
-   borrows and shared mutable state until we can explain what the
-   caller may safely observe after a partial update. Catching a panic
-   cannot roll back output.
+   the caller catches around `search`. The reader can catch a panic
+   locally and return a read error instead.
+4. Start with read-only validators. Reject a catch if the protected
+   call can leave a mutable borrow or shared state partially updated.
+   Holding an unrelated allocator reference outside the call is fine.
+   Catching a panic cannot roll back output.
 
 For the first [native experiment](0039-native-backend.md), return a tag
 and either a value or a panic code from calls that may panic. Branch
@@ -111,7 +112,7 @@ on the tag to propagate or catch. This needs no table of live owners
 or implicit destructors. It can still add branches and change the
 calling convention. Measure these costs against an explicit `Result`.
 
-## Why keep this open?
+## Cost for readers
 
 If we own the validator, `fn validateChunk(bytes: Bytes) -> Result<Unit, PanicInfo>`
 gives the same local recovery with less machinery. A catch earns its
@@ -119,6 +120,10 @@ place if several layers of calls can pass a panic to one handler safely.
 The cost for readers is that intervening calls have no `?` to mark the
 exit. Follow their `needs Panic` declarations and any generic effect
 arguments.
+
+[Zig's error cleanup](../research/typed-raise.md#what-zig-cleans-up)
+illustrates how to shorten the failure arm in `build`. The explicit
+match remains the baseline for Alunan.
 
 ## Checks for the prototype
 

@@ -70,6 +70,11 @@ one place to stop several nested calls. With implicit propagation, a reader
 would need to follow the called functions and find the handler to know
 which lines a failure skips. A `fails` clause alone leaves that rule open.
 
+[Typed raises](0049-typed-raise.md) allow a caller to choose a handler
+for several nested calls. Keep the two paths separate. A returned
+`Err` remains a value until the caller acts on it. A raise goes to
+its matching handler. A local `attempt` alone cannot intercept it.
+
 ## Converting errors explicitly
 
 At `?`, the receiving block or function must accept the same error type

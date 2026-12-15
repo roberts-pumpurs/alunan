@@ -105,6 +105,6 @@ prove the length is valid. Rust's [`UnwindSafe` documentation](https://doc.rust-
 explains how a catch can expose a broken invariant. Even an intact
 buffer says nothing about bytes already sent to a pipe.
 
-[ADR 0048](../adr/0048-panic-recovery.md) proposes testing read-only
-validation first. Compare it with a validator that returns `Result`
-directly before adding catchable panics to the language.
+[ADR 0048](../adr/0048-panic-recovery.md) starts with read-only
+validation. [ADR 0049](../adr/0049-typed-raise.md) extends the same
+ownership rule to user-defined errors.

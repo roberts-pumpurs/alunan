@@ -26,9 +26,16 @@ as follows.
 
 | Signature | What the caller knows |
 | --- | --- |
-| `-> Bool` with no `Stall` | The computation finishes and returns a Boolean. |
+| `-> Bool` with no effects | The computation finishes and returns a Boolean. |
+| `-> Bool needs Abort` | It returns a Boolean or ends the process. |
+| `-> Bool needs Panic` or `-> Bool needs Raise<E>` | It returns a Boolean or transfers control to a handler. |
 | `-> Bool needs Stall` | The computation may return a Boolean or keep running. |
 | [`-> Never`](0046-never.md) | The call cannot return normally. |
+
+[Abort](0047-abort.md), [panic](0048-panic-recovery.md) and
+[typed raises](0049-typed-raise.md) describe distinct exits. None by
+itself requires `Stall`. Combine the effects when a function also
+has a path that may run forever.
 
 Infer the requirement from the body. Require `Stall` on a returning
 function when the compiler cannot establish termination for every

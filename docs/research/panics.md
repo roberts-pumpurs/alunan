@@ -92,5 +92,6 @@ Even an uncatchable abort leaves a question about external effects.
 deployment to roll back the transaction on abort. A grep process cannot
 recall a line the next program in the pipeline has already read.
 
-[ADR 0047](../adr/0047-abort.md) proposes a separate effect for ending
-the process and asks whether the compiler should require cleanup first.
+[ADR 0047](../adr/0047-abort.md) allows immediate process abort with
+live owners. [ADR 0048](../adr/0048-panic-recovery.md) requires the
+compiler to account for every owner on the way to a panic handler.

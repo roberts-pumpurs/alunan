@@ -70,4 +70,10 @@ collect the first error and let execution continue at the release.
 
 Accounting for an owner cannot guarantee that an operating system close
 succeeds. Use [`finish`](0018-finish.md) to report a failed close alongside
-the work result. Cancellation and abnormal termination remain open.
+the work result.
+
+Check every [panic](0048-panic-recovery.md) and [typed raise](0049-typed-raise.md)
+that can leave a scope. A handler can continue after that scope ends,
+so it must never lose an owner along the way. Only [process abort](0047-abort.md)
+explicitly permits skipping the release when the process ends.
+Task cancellation remains open.

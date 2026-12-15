@@ -1,0 +1,144 @@
+# 0049. Let libraries raise a typed error to a matching handler
+
+Status: Accepted
+
+## Context
+
+Can a bad pattern skip a buffer release? Can the same handler catch
+a broken internal assumption? Search the example in this record and
+compare it with [grep](../../examples/grep.alu).
+
+```sh
+rg -n 'Raise<|Raise\.raise|Catch<|Panic|checkPattern|Buffer.free' docs/adr/0049-typed-raise.md examples/grep.alu
+```
+
+Follow each call to its `needs` clause. Follow any effect parameter
+to the callback or installed handler. Then find the nearest handler
+for that error type. A search for `?` alone misses these exits.
+
+## Decision
+
+Generalize [catchable panic](0048-panic-recovery.md) to a typed effect
+`Raise<E>`. A library can define its own error type and raise a value of
+that type. Keep [`Result<T, E>`](0009-recoverable-errors.md) for ordinary
+fallible APIs, including the pilot's reads, writes and allocations.
+[Abort](0047-abort.md) always ends the process and cannot be caught.
+
+Use the existing [generic effect](0006-traits-and-effects.md) and
+handler syntax for the experiment. The examples below use working
+names. The compiler must understand that a raise transfers control.
+A service operation returning `Never` alone cannot implement a catch.
+
+```text
+effect Raise<E> {
+    fn raise(error: E) -> Never
+}
+
+enum PatternError {
+    Empty,
+    Newline,
+}
+
+fn checkLength(n: usize) -> Unit needs Raise<PatternError> {
+    if n == 0 {
+        Raise.raise(PatternError.Empty)
+    }
+}
+
+fn checkPattern(bytes: Bytes) -> Unit needs Raise<PatternError> {
+    checkLength(bytes.len())
+    if matches(bytes, b"\n") {
+        Raise.raise(PatternError.Newline)
+    }
+}
+```
+
+Here `E` comes from the argument to `Raise.raise`. The two functions
+must both declare `Raise<PatternError>`. On empty input, execution
+skips the call to `matches`. The caller decides where to recover.
+
+```text
+let checked = handle checkPattern(bytes) with Catch<PatternError>
+```
+
+The handler produces `Result<Unit, PatternError>`. Both raised variants
+reach it. A normal return produces `Ok(())`. No handler can resume
+the failed call or replay the rest of the computation.
+
+### What changes in the type
+
+For a call returning `T`, catching `Raise<E>` gives `Result<T, E>`.
+Remove only the handled effect. Preserve the remaining effects.
+
+| Before `Catch<PatternError>` | After |
+| --- | --- |
+| `Unit needs Raise<PatternError>` | `Result<Unit, PatternError>` |
+| `Bool needs Raise<PatternError>, Panic` | `Result<Bool, PatternError> needs Panic` |
+| `Result<Bool, ReadError> needs Raise<PatternError>` | `Result<Result<Bool, ReadError>, PatternError>` |
+
+Use the [effect identity rule](0006-traits-and-effects.md) to select
+the nearest matching handler. A catch for `ReadError` cannot intercept
+`PatternError`. [Union widening at `?`](0017-union-types.md) applies
+after the catch produces a value. It never picks a handler.
+
+Keep `Panic` and `CatchPanic` searchable for failed internal assumptions.
+They use the same control and ownership rules. Whether to spell them
+as aliases for `Raise<PanicInfo>` and `Catch<PanicInfo>` remains open.
+
+### Who owns the buffer?
+
+```text
+type BuildError = OutOfMemory | PatternError
+
+fn build<A>(alloc: &mut Allocator<A>)
+    -> Result<Buffer<A>, BuildError> needs Alloc<A>, Free<A> {
+    let buffer = makeBuffer(alloc)?
+    let checked = handle checkPattern(buffer.bytes()) with Catch<PatternError>
+    match move checked {
+        Ok(()) => Ok(move buffer)
+        Err(error) => {
+            Buffer.free(move buffer, alloc)
+            Err(move error)
+        }
+    }
+}
+```
+
+The catch ends the borrow while `build` still owns `buffer`. Both arms
+consume that owner. Moving the catch outside `build` would let a raise
+skip the release. Reject that version even if an outer handler exists.
+Likewise, replacing the match with `checked?` followed by `Ok(move buffer)`
+would abandon the owner on a returned error.
+
+Apply the same checks to every intervening function, callback and
+installed handler. Start with error payloads that own no resources
+and borrow no local data. Keep the [restrictions on mutable state](0048-panic-recovery.md#what-the-compiler-checks).
+A caught raise neither undoes a move nor rolls back a write.
+
+### Reading an exit
+
+With `Result`, `checkLength(bytes.len())?` marks the exit at the call.
+With `Raise`, the plain call above can skip the next line. In return,
+several helpers can share one catch without each constructing a
+`Result`. Compare that spelling with an explicit call-site marker
+before settling the syntax. No marker is required by this experiment.
+
+An [`attempt`](0016-typed-blocks.md) alone cannot catch a raise. In
+`(handle checkPattern(bytes) with Catch<PatternError>)?`, the catch
+produces a value first. Only the trailing `?` exits the nearest
+`attempt` or returns from the function. No step schedules cleanup.
+
+## Checks for the prototype
+
+- Remove `Raise<PatternError>` from `checkPattern`. Report the call
+  to `checkLength` and the direct raise. Reject an unhandled effect
+  at the program entry point.
+- Nest two matching catches. Deliver an empty pattern to the inner
+  one. Replace it with a catch for a different error and verify that
+  the outer handler receives the pattern error.
+- Test allocation failure, validation failure and successful transfer.
+  Move the catch outside `build` and report the skipped free. Repeat
+  through a callback with a generic effect parameter.
+- Compare generated code with the [tagged C experiment](../research/typed-raise.md).
+  Preserve both a returned `Err` and a raised error when they have the
+  same payload type. Never flatten nested outcomes implicitly.

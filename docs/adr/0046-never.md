@@ -60,6 +60,12 @@ on every returning path. A release written after `pump()` is
 unreachable. Whether to require release or transfer of all live
 owners before a permanent handoff remains open.
 
+[`abort()`](0047-abort.md), [`panic(info)`](0048-panic-recovery.md)
+and [`Raise.raise(error)`](0049-typed-raise.md) also return `Never`.
+Only `abort()` ends the entire process immediately. A handler can
+finish after a panic or raise, but execution never resumes at the
+operation that raised it. Check owners on the path to the handler.
+
 ## Checks for the prototype
 
 1. Accept `pump` as written. Reject a reachable normal return or

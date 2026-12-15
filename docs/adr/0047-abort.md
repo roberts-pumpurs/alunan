@@ -1,6 +1,6 @@
 # 0047. Make process termination visible with Abort
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -22,7 +22,7 @@ The [Rust experiment](../research/panics.md) shows why catching a panic
 outside the search would change this answer. Unwinding skips the explicit
 release. Alunan has no implicit destructor to take its place.
 
-## Proposal
+## Decision
 
 Keep the pilot on [`Result`](0009-recoverable-errors.md). A broken pipe,
 a failed read and an allocator refusing a request all have error paths.
@@ -81,9 +81,8 @@ fn checkState(broken: Bool) -> Unit needs Abort {
 ```
 
 This function either returns or ends the process. It has no loop and
-needs no [`Stall`](0045-termination.md). If we accept this proposal,
-the return guarantee in ADR 0045 must also require absence of `Abort`.
-A returning function that can also run forever needs `Stall` as well.
+needs no [`Stall`](0045-termination.md). A function that can also
+run forever on another path must declare `Stall` as well.
 
 [An event loop](0046-never.md) and `abort()` both return `Never`.
 Only the latter necessarily ends the process. A `Never` helper that
@@ -91,34 +90,29 @@ declares `Abort` could still choose the event loop on some inputs.
 The checker cannot infer certain process termination from that
 declaration. Keep the existing termination check for those calls.
 
-## May an abort skip a live owner?
+## An abort can skip a live owner
 
-### Allow immediate abort
-
-I recommend allowing an abort while the caller owns a resource.
+Allow immediate process termination while the caller owns a resource.
 Keep [explicit cleanup](0014-explicit-cleanup.md) on every path that
 returns, including every `Err`. If a helper calls `abort()` while
 `search` owns `pending`, the release never runs. A file can likewise
 miss its final write or close. A reviewer must check for `Abort` on
 calls between acquisition and release.
 
-### Require cleanup first
+## Alternative considered
 
-Reject a call that may abort while the caller still owns a resource.
-Apply this at every call, including calls through an effect handler.
-A reader that might abort would be unusable while
-grep owns `pending`, even if that reader never touches the buffer.
+Requiring cleanup first would forbid any call that may abort while
+the caller still owns a resource. This would apply to handlers too.
+Grep could never use a reader that may abort while it owns `pending`,
+even if the reader never touches the buffer.
 It could return an error instead. The caller could then release the
 buffer and decide whether to abort. This preserves a stronger cleanup
 rule. In the corrupt allocator example it could force the caller to
 use the damaged allocator before it can stop the process.
 
-### Leave the operation out
-
-We can also omit `abort()` entirely for the pilot. No current example
-requires it. [ADR 0048](0048-panic-recovery.md) explores a separate
-catchable panic and accounts for owners between the failure and the
-catch, including resources whose close can fail.
+The pilot needs no `abort()`. Use a [catchable panic](0048-panic-recovery.md)
+when a caller must be able to recover. The compiler checks every
+owner on the path to the catch.
 
 ## Checks for the prototype
 
@@ -127,9 +121,8 @@ catch, including resources whose close can fail.
 2. Call `checkState` from a private helper that omits `Abort`. Reject
    the call. Repeat through a generic callback and a reader that
    aborts. Identify the missing effect at the handler installation.
-3. Under the proposed rule, have that reader abort on the second read.
-   Expect zero releases and no return to `main`. Test native code in
-   a child process. Under the stricter alternative, reject the program
-   before execution and point to the owner and the call.
+3. Declare the effect at installation and have that reader abort on
+   the second read. Expect zero releases and no return to `main`.
+   Test native code in a child process.
 4. Reject `Abort` in a [function used in a type](0044-pure-functions.md).
    Reject a handler that tries to turn `abort()` into an `Err`.
