@@ -687,3 +687,26 @@ fn matcher_and_emit_report_a_missing_implementation_on_the_borrow() {
         assert!(output.contains(label), "{output}");
     }
 }
+
+#[test]
+fn library_policies_reject_both_zero_ids_and_unchecked_words() {
+    let output = rejection("zero-id", include_str!("programs/zero-id.alu"));
+    assert_eq!(
+        output.matches("PositiveId requires value > 0").count(),
+        2,
+        "{output}"
+    );
+    for label in [
+        "CustomerId { value: 0 }",
+        "OrderId { value: 0 }",
+        "bound defined here",
+    ] {
+        assert!(output.contains(label), "{output}");
+    }
+    let raw = include_str!("programs/refined-word.alu").replace("if !valid(raw) { return 1; }", "");
+    let output = rejection("unchecked-word", &raw);
+    assert!(
+        output.contains("cannot prove valid") && output.contains("Pattern { word: raw }"),
+        "{output}"
+    );
+}

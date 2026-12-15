@@ -1,0 +1,15 @@
+type PositiveId = { n: usize | n > 0 };
+struct UserId implements Copy { value: PositiveId }
+struct OrderId { value: PositiveId }
+type CustomerId = UserId;
+
+fn index(user: UserId) -> usize { user.value - 1 }
+
+fn main(args: &[Bytes]) -> Int {
+    let n = args.len();
+    if n == 0 { return 1; }
+    let id = CustomerId { value: n };
+    let saved = copy id;
+    let order = OrderId { value: 1 };
+    if index(move id) == saved.value - order.value { 0 } else { 1 }
+}

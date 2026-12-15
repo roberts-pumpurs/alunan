@@ -1538,3 +1538,9 @@ fn matcher_and_emit_choose_the_implementation_before_execution() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn library_policies_use_the_field_proof_in_functions_and_trait_methods() {
+    compare_sanitized_program("positive-id", "");
+    compare_sanitized_program("refined-word", "ark\n");
+}

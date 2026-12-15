@@ -540,3 +540,27 @@ fn matcher_and_emit_recheck_and_execute_edited_trait_methods() {
         assert_eq!(cached.status.code(), Some(code), "{cached:?}");
     }
 }
+
+#[test]
+fn library_policies_recheck_both_sides_of_an_edited_field_bound() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/positive-id.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    for (bound, reason) in [
+        ("n >= 0", "subtraction stays nonnegative"),
+        ("n > 1", "PositiveId requires value > 1"),
+    ] {
+        fs::write(&file, source.replace("n > 0", bound)).unwrap();
+        let cached = invoke(home, &file, "check", &[]);
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(cached, invoke(clean.path(), &file, "check", &[]));
+        assert_eq!(cached.status.code(), Some(2));
+        let diagnostic = String::from_utf8_lossy(&cached.stderr);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert!(trace(home, &file).contains("reuse arithmetic(index)"));
+}

@@ -1,0 +1,24 @@
+type Valid = { x: Bytes | valid(x) };
+struct Pattern { word: Valid }
+struct Header { line: { b: Bytes | b.len() > 0 } }
+
+fn valid(x: Bytes) -> Bool { x.len() > 0 }
+fn print(word: Valid) -> Unit needs Stdout { discard Stdout.line(word); }
+fn send(pattern: Pattern) -> Unit needs Stdout { print(pattern.word); }
+
+trait First {
+    fn first(&self) -> u8;
+}
+
+impl First for Header {
+    fn first(&self) -> u8 { self.line[0] }
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let raw = b"ark";
+    if !valid(raw) { return 1; }
+    let pattern = Pattern { word: raw };
+    send(move pattern);
+    let header = Header { line: raw };
+    if header.first() == b'a' { 0 } else { 1 }
+}

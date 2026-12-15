@@ -26,7 +26,13 @@ impl Field {
     }
 }
 
+pub enum Requirement {
+    Bound(crate::aliases::limits::Parameter),
+    Predicate(usize),
+}
+
 pub struct Declaration {
+    pub requirement: Option<Requirement>,
     pub name: String,
     pub field: String,
     pub copy: bool,
@@ -146,5 +152,24 @@ mod tests {
         assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
         let escape = "struct Header { line: Bytes } fn bad() -> Header { let a = [0u8; 1]; Header { line: &a[0..1] } }";
         assert!(compile(escape).err().unwrap().message.contains("escape"));
+    }
+
+    #[test]
+    fn library_policies_check_field_identity_guards_and_unused_declarations() {
+        let ids = include_str!("../tests/programs/positive-id.alu");
+        let word = include_str!("../tests/programs/refined-word.alu");
+        let helper = "type Above(low: usize) = { i: usize | i > low }; struct Id { n: Above(lower(0)) } fn lower(x: usize) -> usize";
+        for (code, reason) in [
+            (ids.replace("index(move id)", "index(move order)"), "expected UserId, found OrderId"),
+            (ids.replace("if n == 0 { return 1; }", ""), "required count bound"),
+            (word.replace("word: raw", "word: b\"other\""), "cannot prove valid"),
+            (word.replace("Header { line: raw", "Header { line: b\"\""), "required count bound"),
+            ("struct Pattern { word: { b: Bytes | valid(b) } } fn valid(x: Bytes) -> Bool needs Stdout { true }".into(), "effect-free predicate"),
+            (format!("{helper} needs Stdout {{ x }}"), "effect-free usize"),
+            (format!("{helper} {{ let z = Id {{ n: 1 }}; z.n }}"), "cyclic helper"),
+        ] {
+            let err = compile(&code).err().unwrap_or_else(|| panic!("accepted {code}"));
+            assert!(err.message.contains(reason), "{err:?} expected {reason}\n{code}");
+        }
     }
 }

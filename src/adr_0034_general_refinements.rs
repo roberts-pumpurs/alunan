@@ -4,7 +4,12 @@ use std::collections::{HashMap, HashSet};
 
 // A successful guard establishes a fact about one immutable byte view.
 // Re-executing a definition in a loop replaces that view, even at the same slot.
-pub fn check(sig: &Signature, body: &Body, functions: &[Signature]) -> Result<()> {
+pub fn check(
+    sig: &Signature,
+    body: &Body,
+    functions: &[Signature],
+    aliases: &crate::aliases::Aliases,
+) -> Result<()> {
     if !body
         .blocks
         .values()
@@ -56,6 +61,13 @@ pub fn check(sig: &Signature, body: &Body, functions: &[Signature]) -> Result<()
                     }
                 }
                 Op::Copy(src) => {
+                    if body.locals[inst.dest].0 == Ty::Bytes
+                        && let Ty::Record(r) | Ty::SelfRef(r) = body.locals[*src].0
+                        && let Some(crate::adr_0035_library_policies::Requirement::Predicate(p)) =
+                            aliases.records[r.id].requirement
+                    {
+                        facts.insert((inst.dest, p));
+                    }
                     if let Some(&guard) = guards.get(src) {
                         guards.insert(inst.dest, guard);
                     }

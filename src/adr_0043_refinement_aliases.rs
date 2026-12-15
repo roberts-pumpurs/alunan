@@ -1,4 +1,5 @@
 pub mod limits;
+use crate::adr_0035_library_policies::Requirement;
 use crate::{
     data::{Errors, Success, Ty},
     diagnostic::{Error, Result},
@@ -112,21 +113,27 @@ impl Aliases {
     }
 
     pub fn validate(&self, signatures: &[crate::data::Signature]) -> Result<()> {
-        for alias in self.names.values() {
-            if let Alias::Predicate(index) = alias {
-                let f = &signatures[*index];
-                if !matches!(f.params.as_slice(), [(_, Ty::Bytes)])
-                    || f.result != Ty::Bool
-                    || !f.needs.is_empty()
-                    || !f.callbacks.is_empty()
-                    || !f.predicates.is_empty()
-                    || !f.limits.is_empty()
-                {
-                    return Err(Error::new(
-                        f.span.clone(),
-                        "expected an effect-free predicate from Bytes to Bool",
-                    ));
-                }
+        let aliases = self.names.values().filter_map(|alias| match alias {
+            Alias::Predicate(i) => Some(*i),
+            _ => None,
+        });
+        let fields = self.records.iter().filter_map(|r| match r.requirement {
+            Some(Requirement::Predicate(i)) => Some(i),
+            _ => None,
+        });
+        for index in aliases.chain(fields) {
+            let f = &signatures[index];
+            if !matches!(f.params.as_slice(), [(_, Ty::Bytes)])
+                || f.result != Ty::Bool
+                || !f.needs.is_empty()
+                || !f.callbacks.is_empty()
+                || !f.predicates.is_empty()
+                || !f.limits.is_empty()
+            {
+                return Err(Error::new(
+                    f.span.clone(),
+                    "expected an effect-free predicate from Bytes to Bool",
+                ));
             }
         }
         Ok(())
@@ -245,10 +252,12 @@ pub fn resolve(
         }
         visiting.remove(&name);
         let mut t = pending.remove(&name).unwrap();
-        let alias = if let Some(record) = records.remove(&name) {
-            let ty = record.resolve(aliases.records.len(), aliases.ty(&t)?)?;
-            aliases.records.push(record);
-            Alias::Value(Ty::Record(ty))
+        let mut record = records.remove(&name);
+        let mut alias = if let Some(ref mut r) = record
+            && let Some(bound) = aliases.parameter_bound(&t, &r.field, &[])?
+        {
+            r.requirement = Some(Requirement::Bound(bound));
+            Alias::Value(limits::base(&t))
         } else if let Some(Bound::Predicate {
             binder,
             function,
@@ -279,6 +288,19 @@ pub fn resolve(
         } else {
             Alias::Value(aliases.ty(&t)?)
         };
+        if let Some(mut record) = record {
+            let field = match alias {
+                Alias::Predicate(index) => {
+                    record.requirement = Some(Requirement::Predicate(index));
+                    Ty::Bytes
+                }
+                Alias::Value(ty) => ty,
+                Alias::Errors(_) => return Err(Error::new(t.span, "error fields are unsupported")),
+            };
+            let ty = record.resolve(aliases.records.len(), field)?;
+            aliases.records.push(record);
+            alias = Alias::Value(Ty::Record(ty));
+        }
         if matches!(
             name.as_str(),
             "Unit" | "Bool" | "u8" | "usize" | "Int" | "Result"

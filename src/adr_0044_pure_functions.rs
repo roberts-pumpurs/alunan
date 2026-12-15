@@ -68,7 +68,7 @@ impl Eligibility<'_> {
             .values()
             .flat_map(|b| &b.instructions)
         {
-            if let Op::CheckLimit(_, bound) = &inst.op {
+            if let Op::CheckLimit(_, bound) | Op::AssumeLimit(_, bound) = &inst.op {
                 self.conditions(bound, &inst.span)?;
             }
         }
@@ -153,6 +153,7 @@ pub fn validate(
     signatures: &[Signature],
     bodies: &[Body],
     services: &[Service],
+    aliases: &crate::aliases::Aliases,
 ) -> Result<Vec<usize>> {
     let mut check = Eligibility {
         signatures,
@@ -161,6 +162,13 @@ pub fn validate(
         active: vec![false; bodies.len()],
         checked: vec![false; bodies.len()],
     };
+    for record in &aliases.records {
+        if let Some(crate::adr_0035_library_policies::Requirement::Bound(contract)) =
+            &record.requirement
+        {
+            check.conditions(&contract.bound, &contract.site.declaration)?;
+        }
+    }
     for i in 0..bodies.len() {
         check.annotations(i)?;
     }

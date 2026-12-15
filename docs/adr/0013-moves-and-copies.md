@@ -95,5 +95,6 @@ makes a later unconditional field read invalid.
 The compiler currently supports one field of type `usize`, `u8`, `Bool`,
 `Unit`, `Bytes` or `&str`. Both execution paths store the field directly.
 Copying a [label](../../tests/programs/struct-view.alu) copies its text
-view and keeps the original loan alive through both uses. Multiple
-fields, owner fields and refined fields still need implementation.
+view and keeps the original loan alive through both uses. A copy preserves
+the [field refinement](0035-library-policies.md#checked-field-values).
+Multiple fields and owner fields still need implementation.

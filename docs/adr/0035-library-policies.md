@@ -240,3 +240,22 @@ rg -M 170 'same_rule|changed_rule|has_prefix' "$out/policy_library.s"
 3. Define the topic library outside the standard library. Check it
    without adding a compiler rule for topics. Reject a caller that
    has the right topic but lacks the required publisher or effect.
+
+## Checked field values
+
+Run `cargo test --locked library_policies`. The [ID program](../../tests/programs/positive-id.alu)
+uses `usize` because the compiler does not yet support `u64`.
+The guard before `CustomerId { value: n }` proves that the ID is positive.
+The function `index` can subtract one without repeating the guard.
+Both [zero constructors](../../tests/programs/zero-id.alu) fail at the
+initializer. The diagnostic points to the field and the alias definition.
+
+In the [byte example](../../tests/programs/refined-word.alu), `valid(raw)`
+checks the exact view stored in `Pattern`. A later call can pass
+`pattern.word` to a function that requires `Valid`. The compiler also
+checks a length bound on `Header.line` and uses it to prove that the
+method can read byte zero. Both execution paths store only the field.
+
+Changing `n > 0` to `n >= 0` breaks the subtraction. Changing it to
+`n > 1` breaks construction. The incremental test compares the full
+diagnostic against a fresh check for each edit.

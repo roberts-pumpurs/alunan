@@ -4,6 +4,7 @@ mod callbacks;
 mod raises;
 mod slices;
 mod traits;
+use crate::adr_0035_library_policies::Requirement;
 use crate::adr_0050_explicit_propagation::Route;
 use crate::{adr_0016_typed_blocks::Attempt, defer::Timing};
 mod matching;
@@ -1071,11 +1072,21 @@ impl Builder<'_> {
                 let Some(record) = self.defs.aliases.record(name) else {
                     return Err(Error::new(span.clone(), format!("unknown struct `{name}`")));
                 };
-                self.defs.aliases.records[record.id].check_field(field, span)?;
-                (
-                    Ty::Record(record),
-                    Op::Copy(self.expect(value, record.field.ty())?),
-                )
+                let decl = &self.defs.aliases.records[record.id];
+                decl.check_field(field, span)?;
+                let input = self.expect(value, record.field.ty())?;
+                match &decl.requirement {
+                    Some(Requirement::Bound(contract)) => {
+                        let op = Op::CheckLimit(input, contract.bound.bind(&[]));
+                        let proof = self.emit(Ty::Unit, op, &value.span);
+                        self.body.limit_sites.insert(proof, contract.site.clone());
+                    }
+                    Some(Requirement::Predicate(index)) => {
+                        self.emit(Ty::Unit, Op::CheckPredicate(input, *index), &value.span);
+                    }
+                    None => {}
+                }
+                (Ty::Record(record), Op::Copy(input))
             }
             Kind::Member(base, field) => {
                 let id = if let Kind::Name(name) = &base.kind {
@@ -1089,8 +1100,17 @@ impl Builder<'_> {
                         "expected a struct field or an operation call",
                     ));
                 };
-                self.defs.aliases.records[record.id].check_field(field, span)?;
-                (record.field.ty(), Op::Copy(id))
+                let decl = &self.defs.aliases.records[record.id];
+                decl.check_field(field, span)?;
+                let value = self.emit(record.field.ty(), Op::Copy(id), span);
+                if let Some(Requirement::Bound(contract)) = &decl.requirement {
+                    self.emit(
+                        Ty::Unit,
+                        Op::AssumeLimit(value, contract.bound.bind(&[])),
+                        span,
+                    );
+                }
+                return Ok(value);
             }
             Kind::Index(bytes, index) => {
                 let seq = self.sequence(bytes)?;

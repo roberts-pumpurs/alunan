@@ -1,0 +1,7 @@
+type PositiveId = { n: usize | n > 0 };
+struct UserId { value: PositiveId }
+struct OrderId { value: PositiveId }
+type CustomerId = UserId;
+
+fn user() -> UserId { CustomerId { value: 0 } }
+fn order() -> OrderId { OrderId { value: 0 } }

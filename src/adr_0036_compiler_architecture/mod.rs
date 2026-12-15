@@ -94,7 +94,12 @@ pub fn compile_saved(
             }
         }
     }
-    let order = crate::adr_0044_pure_functions::validate(&signatures, &bodies, &defs.services)?;
+    let order = crate::adr_0044_pure_functions::validate(
+        &signatures,
+        &bodies,
+        &defs.services,
+        &defs.aliases,
+    )?;
     for (index, body) in bodies.iter_mut().enumerate() {
         crate::termination::tail_calls(index, &signatures[index], body);
     }
@@ -118,7 +123,7 @@ pub fn compile_saved(
         let signatures = &program.signatures;
         let sig = &signatures[index];
         let body = &mut program.bodies[index];
-        crate::refinements::check(sig, body, signatures)?;
+        crate::refinements::check(sig, body, signatures,&program.aliases)?;
         crate::moves::check(body)?;
         crate::cleanup::check(body, sig, signatures)?;
         let mut proofs = crate::adr_0054_borrow_conditions::Proofs {

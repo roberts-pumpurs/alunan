@@ -475,6 +475,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                 records.insert(
                     name.clone(),
                     crate::adr_0035_library_policies::Declaration {
+                        requirement: None,
                         name: name.clone(),
                         field,
                         copy: marker.is_some(),

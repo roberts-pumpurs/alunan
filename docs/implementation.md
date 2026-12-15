@@ -367,7 +367,12 @@ for the packaged compiler.
 - [x] Limit specialization to the receiver types used by each helper.
   Run `cargo test --locked matcher_and_emit` and the
   [scaling test](research/trait-dispatch.md#which-helpers-need-concrete-copies).
-- [ ] Enforce refinements at struct construction and reuse field guarantees.
+- [x] Check [ID constructors](../tests/programs/positive-id.alu) and
+  [byte fields](../tests/programs/refined-word.alu). Run
+  `cargo test --locked library_policies` for zero, wrong IDs, missing
+  guards, method access and edits to both sides of the contract.
+- [ ] Return and destructure two independent results. Compare the writes
+  in `printPair` and `tryBoth` under the same failing handler in ADR 0009.
 
 ### Verification rules
 
@@ -434,7 +439,7 @@ nothing. Update the row when a test lands.
 | [0057](adr/0057-contract-diagnostics.md) | Partial. Collect missing predicates, unsafe arithmetic sites and independent body errors. Resolution still stops at the first error. | 0034, 0059 | [`adr_0057_contract_diagnostics`](../src/adr_0057_contract_diagnostics.rs) | Mark the return and declaration for a broken promise. Mark every failing caller for a weakened promise, including unused helpers. Distinguish unknown facts from proven violations. | `cargo test --locked both_commands_show_the_conflict` and `cargo test --locked contract_diagnostics` |
 | [0019](adr/0019-cleanup-ownership.md) | Planned. No fallible consuming cleanup. | 0014, 0018 | `adr_0019_cleanup_ownership` | Simulate descriptor reuse after close fails. Never retry a consumed file. Allow only operations on the returned owner and reject dropping a pending close. | Future `cargo test --locked failed_close` |
 | [0022](adr/0022-receiver-fields.md) | Planned. No receiver field permissions. | 0012, 0021 | `adr_0022_receiver_fields` | Permit `hits` on a remainder with count. Reject missing fields, undeclared helper access and conflicts on the listed fields. | Future `cargo test --locked receiver_fields` |
-| [0035](adr/0035-library-policies.md) | Partial. Nominal wrappers and aliases work. Refined fields and policy traits remain open. | 0006, 0034 | [`adr_0035_library_policies`](../src/adr_0035_library_policies.rs) | Accept aliases and reject lookalike structs and zero IDs. Define path and topic policies in libraries. Require a separate issuer capability and effect for each operation. | `cargo test --locked nominal_structs` and future `cargo test --locked library_policies` |
+| [0035](adr/0035-library-policies.md) | Partial. Constructors check numeric bounds and byte predicates. ID examples use usize. Policy constants and generic policy identity remain open. | 0006, 0034 | [`adr_0035_library_policies`](../src/adr_0035_library_policies.rs) | Accept aliases and reject lookalike structs and zero IDs. Define path and topic policies in libraries. Require a separate issuer capability and effect for each operation. | `cargo test --locked nominal_structs` and `cargo test --locked library_policies` |
 | [0038](adr/0038-cache-lifetime.md) | Partial. Versioned arithmetic proofs persist. Other checks rerun. | 0037 | [`adr_0038_cache_lifetime`](../src/adr_0038_cache_lifetime.rs) | Validate versioned entries per worktree. Compare clean results after branch switches, same-size edits, upgrades, concurrent or interrupted writes, deletion and read-only access. | `cargo test --locked disk_cache` |
 | [0044](adr/0044-pure-functions.md) | Prototype verified for numeric alias arguments. Concrete evaluation covers scalar code and block-local constants. | 0043, 0045 | [`adr_0044_pure_functions`](../src/adr_0044_pure_functions.rs) | Verify both guards for a copy bounded by min. Weaken its contract and reject the indirect proof. Reject effectful, partial or cyclic helpers. Emit no type-only call. | `cargo test --locked pure_bounds` and `cargo test --locked literal_bounds` |
 | [0047](adr/0047-abort.md) | Prototype verified. Abort skips guest cleanup and native exit hooks. | 0007, 0046 | [`adr_0047_abort`](../src/adr_0047_abort.rs) | Reject hidden or handled `Abort`. End only the guest in the interpreter. Verify zero releases on abort in a native child and one on read failure. | `cargo test --locked abort` |
