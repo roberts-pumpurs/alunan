@@ -65,6 +65,7 @@ Initializer: Initializer = {
     "[" <byte:"byte"> ";" <size:"number"> "]" => Initializer::Array(byte, size),
 };
 Simple: Statement = {
+    "break" => Statement::Break,
     "let" <m:"mut"?> <name:Name> ":" <ty:NamedType> "=" <rhs:Expr> => Statement::Owner(name, m.is_some(), ty, rhs),
     "defer" <e:Expr> => Statement::Defer(e),
     "let" <m:"mut"?> <name:Name> "=" <value:Initializer> => Statement::Let(name, m.is_some(), value),
@@ -151,6 +152,7 @@ extern {
         "if" => Token::Fixed("if"),
         "|" => Token::Fixed("|"),
         ".." => Token::Fixed(".."),
+        "break" => Token::Fixed("break"),
         "loop" => Token::Fixed("loop"),
         "while" => Token::Fixed("while"),
         "true" => Token::Fixed("true"),

@@ -1,0 +1,17 @@
+fn main<A>(pattern: Bytes, a: &mut Allocator<A>)
+    -> Result<Bool, OutOfMemory> needs Alloc<A>, Free<A>, Stdout {
+    let mut outer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move outer, a);
+    loop {
+        let mut inner: Buffer<A> = Buffer.empty();
+        defer Buffer.free(move inner, a);
+        appendGrowing(&mut inner, b"inner", a)?;
+        while true {
+            break;
+        }
+        appendGrowing(&mut outer, pattern, a)?;
+        break;
+    }
+    discard Stdout.line(outer.bytes());
+    Ok(true)
+}

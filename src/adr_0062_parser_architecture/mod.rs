@@ -104,6 +104,7 @@ pub enum Statement {
     Increment(String, Expr),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
     While(Expr, Vec<Stmt>),
+    Break,
     Loop(Vec<Stmt>),
     Return(Expr),
     Eval(Expr, bool),

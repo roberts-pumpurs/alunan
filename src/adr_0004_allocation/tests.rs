@@ -325,3 +325,24 @@ fn deferred_releases_run_in_reverse_order_at_their_lexical_exit() {
         [b"*".to_vec(), b"*".to_vec(), b"Z".to_vec(), b"abc".to_vec()]
     );
 }
+
+#[test]
+fn break_releases_only_the_scopes_it_leaves() {
+    let p = compile(include_str!("../../tests/programs/break.alu")).unwrap();
+    let mut allocator = Counting::default();
+    let mut out = Vec::new();
+    assert_eq!(
+        p.stream_with_allocators(b"outer", &mut io::empty(), &mut out, &mut [&mut allocator]),
+        Some(Ok(true))
+    );
+    assert_eq!(out, b"outer\n");
+    assert_eq!(allocator.released, [b"inner", b"outer"]);
+    let bad = include_str!("../../tests/programs/bad-break.alu");
+    assert!(
+        compile(bad)
+            .err()
+            .unwrap()
+            .message
+            .contains("break outside a loop")
+    );
+}

@@ -22,6 +22,7 @@ struct Builder<'a> {
     names: HashMap<String, (LocalId, bool)>,
     body: Body,
     current: BlockId,
+    loop_exit: Option<(BlockId, usize)>,
 }
 
 pub fn lower(
@@ -52,6 +53,7 @@ pub fn lower(
             blocks,
         },
         current: entry,
+        loop_exit: None,
     };
     for (name, ty) in &function.captures {
         let local = b.local(*ty);
@@ -149,7 +151,10 @@ impl Builder<'_> {
         let mut returned = false;
         for s in stmts {
             if returned {
-                return Err(Error::new(s.span.clone(), "unreachable after return"));
+                return Err(Error::new(
+                    s.span.clone(),
+                    "unreachable after control transfer",
+                ));
             }
             match &s.kind {
                 Statement::Defer(expr) => {
@@ -247,7 +252,17 @@ impl Builder<'_> {
                     let step = self.expect(expr, Ty::Usize)?;
                     self.assign(dest, Op::Binary(Binary::Add, dest, step), &s.span);
                 }
+                Statement::Break => {
+                    let Some((target, scope)) = self.loop_exit else {
+                        return Err(Error::new(s.span.clone(), "break outside a loop"));
+                    };
+                    self.cleanup(scope);
+                    self.exit(Exit::Jump(target), &s.span);
+                    returned = true;
+                }
                 Statement::Loop(body) => {
+                    let after = self.new_block(&s.span);
+                    let outer = self.loop_exit.replace((after, self.releases.len()));
                     let head = self.new_block(&s.span);
                     self.exit(Exit::Jump(head), &s.span);
                     self.current = head;
@@ -261,7 +276,14 @@ impl Builder<'_> {
                         self.require(&[Effect::Stall], &s.span, "stream loop")?;
                         self.exit(Exit::Jump(head), &s.span);
                     }
-                    returned = true;
+                    self.loop_exit = outer;
+                    // Only a break in this loop can reach its continuation.
+                    returned = !self
+                        .body
+                        .blocks
+                        .values()
+                        .any(|b| matches!(b.exit, Exit::Jump(id) if id == after));
+                    self.current = after;
                 }
                 Statement::If(cond, body, _) | Statement::While(cond, body) => {
                     let is_loop = matches!(s.kind, Statement::While(..));
@@ -278,7 +300,12 @@ impl Builder<'_> {
                     let no = self.new_block(&cond.span);
                     self.exit(Exit::Branch { test, yes, no }, &cond.span);
                     self.current = yes;
+                    let outer = self.loop_exit;
+                    if is_loop {
+                        self.loop_exit = Some((no, self.releases.len()));
+                    }
                     let yes_returns = self.statements(body, false)?;
+                    self.loop_exit = outer;
                     let join = match &s.kind {
                         Statement::If(_, _, other) if !other.is_empty() => self.new_block(&s.span),
                         _ => no,
