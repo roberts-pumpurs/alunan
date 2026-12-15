@@ -368,7 +368,11 @@ impl Builder<'_> {
                             ));
                         }
                         let value = self.expect(init, Ty::Bytes)?;
-                        self.emit(Ty::Unit, Op::CheckPredicate(value, predicate), &init.span);
+                        self.emit(
+                            Ty::Unit,
+                            Op::CheckPredicate(value, predicate, PredicateSite::Value),
+                            &init.span,
+                        );
                         self.emit(Ty::Bytes, Op::Copy(value), &s.span)
                     } else if matches!(ty.name.as_str(), "Buffer" | "String") {
                         self.initialize_buffer(ty, init, &s.span)?
@@ -709,6 +713,13 @@ impl Builder<'_> {
                             ),
                         )
                         .related(self.function.span.clone(), "declared return type"));
+                    }
+                    if let Some(predicate) = self.function.result_predicate {
+                        self.emit(
+                            Ty::Unit,
+                            Op::CheckPredicate(id, predicate, PredicateSite::Return),
+                            &expr.span,
+                        );
                     }
                     if let Some((bound, site)) = &self.function.result_bound {
                         let params: Vec<_> = self
@@ -1093,7 +1104,11 @@ impl Builder<'_> {
                         self.body.limit_sites.insert(proof, contract.site.clone());
                     }
                     Some(Requirement::Predicate(index)) => {
-                        self.emit(Ty::Unit, Op::CheckPredicate(input, *index), &value.span);
+                        self.emit(
+                            Ty::Unit,
+                            Op::CheckPredicate(input, *index, PredicateSite::Value),
+                            &value.span,
+                        );
                     }
                     None => {}
                 }
@@ -1369,7 +1384,7 @@ impl Builder<'_> {
         for &(param, predicate) in &callee.predicates {
             self.emit(
                 Ty::Unit,
-                Op::CheckPredicate(values[param], predicate),
+                Op::CheckPredicate(values[param], predicate, PredicateSite::Value),
                 &args[callee.argument_position(param)].span,
             );
         }

@@ -832,3 +832,33 @@ fn literal_predicates_distinguish_false_unknown_and_exhausted() {
         "{output}"
     );
 }
+
+#[test]
+fn returned_predicates_require_evidence_on_every_return_and_at_each_provider() {
+    let bad = rejection(
+        "return-unchecked",
+        include_str!("programs/return-unchecked.alu"),
+    );
+    for label in [
+        "cannot prove valid for this return value",
+        "declared return type requires this predicate",
+        "return p;",
+        "check this predicate before returning",
+    ] {
+        assert!(bad.contains(label), "{bad}");
+    }
+    let source = include_str!("programs/returned-pattern.alu");
+    for (i,(edit, message)) in [
+        (source.replace("-> SearchPattern", "-> Bytes"),"does not match Choose.select"),
+        (source.replace("choose(p: Bytes) -> Pattern", "choose(p: Bytes) -> Bytes"), "callback `choose` does not match"),
+        (source.replace("choose(p) }","p }"),"cannot prove valid for this return value"),
+        (source.replace("display(checked);","data[1] = b'z'; display(checked);"),"borrowed bytes"),
+        (source.replace("display(apply(&data[0..2], choose));","let saved = apply(&data[0..2], choose); data[0] = b'a'; display(saved);"),"borrowed bytes"),
+        (source.replace("type SearchPattern = Pattern;", "type SearchPattern = { x: Bytes | other(x) }; fn other(x: Bytes) -> Bool { valid(x) }"),"does not match Choose.select"),
+        (source.replace("b\"fallback\"","b\"\""),"valid rejects this byte literal"),
+        (source.replace("fn apply", "fn weaken(x: Bytes, g: fn(Bytes) -> Bytes) -> Pattern { apply(x, g) } fn apply"),"callback `g` does not match"),
+    ].into_iter().enumerate() {
+        let diagnostic = rejection(&format!("return-contract-{i}"), &edit);
+        assert!(diagnostic.contains(message), "{message}: {diagnostic}");
+    }
+}

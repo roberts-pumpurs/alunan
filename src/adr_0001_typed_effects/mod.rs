@@ -106,7 +106,11 @@ impl HostService {
         let [op] = service.operations.as_slice() else {
             return None;
         };
-        if !op.needs.is_empty() || !op.predicates.is_empty() || !op.limits.is_empty() {
+        if !op.needs.is_empty()
+            || !op.predicates.is_empty()
+            || op.result_predicate.is_some()
+            || !op.limits.is_empty()
+        {
             return None;
         }
         match (

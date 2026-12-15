@@ -1,0 +1,33 @@
+type Pattern = { x: Bytes | valid(x) };
+type SearchPattern = Pattern;
+
+fn valid(x: Bytes) -> Bool { x.len() > 0 && x[0] != b'#' }
+
+fn choose(p: Bytes) -> Pattern {
+    if valid(p) { return p; }
+    b"fallback"
+}
+
+effect Choose {
+    fn select(p: Bytes) -> Pattern;
+}
+
+handler Checked implements Choose {
+    fn select(p: Bytes) -> SearchPattern { choose(p) }
+}
+
+fn request(p: Bytes) -> Pattern needs Choose { Choose.select(p) }
+fn apply(p: Bytes, f: fn(Bytes) -> Pattern) -> Pattern { f(p) }
+
+fn display(p: Pattern) -> Unit needs Stdout {
+    discard Stdout.line(p);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut data = [b'a'; 2];
+    let checked = handle request(&data[0..2]) with Checked;
+    display(checked);
+    data[0] = b'#';
+    display(apply(&data[0..2], choose));
+    0
+}

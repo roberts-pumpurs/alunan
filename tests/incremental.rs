@@ -635,3 +635,33 @@ fn literal_predicates_follow_edits_to_a_transitive_callee() {
         }
     }
 }
+
+#[test]
+fn returned_predicates_recheck_callers_after_a_weaker_promise() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/returned-pattern.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    assert!(trace(home, &file).contains("reuse arithmetic(valid)"));
+    for (edit, code) in [
+        (
+            source.replace("-> Pattern needs Choose", "-> Bytes needs Choose"),
+            2,
+        ),
+        (source.replace("if valid(p)", "if !valid(p)"), 2),
+        (source.to_owned(), 0),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let cached = invoke(home, &file, "run", &[]);
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(cached, invoke(clean.path(), &file, "run", &[]));
+        assert_eq!(cached.status.code(), Some(code), "{cached:?}");
+        if code == 0 {
+            assert_eq!(cached.stdout, b"aa\nfallback\n");
+        } else {
+            assert!(String::from_utf8_lossy(&cached.stderr).contains("cannot prove valid"));
+        }
+    }
+}

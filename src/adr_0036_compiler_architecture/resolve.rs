@@ -229,8 +229,15 @@ fn signature_with_parameter(
         needs.push(effect);
     }
     let slices = crate::adr_0056_slice_results::resolve(&defs.aliases, &result, &params)?;
+    let result_predicate = if is_variable(&result) {
+        None
+    } else {
+        defs.aliases.predicate(&result)
+    };
     let (result, result_bound) = if is_variable(&result) {
         (Ty::Variable, None)
+    } else if result_predicate.is_some() {
+        (Ty::Bytes, None)
     } else if slices.is_some() {
         (Ty::SlicePair, None)
     } else if result.name == "(,)" {
@@ -265,6 +272,7 @@ fn signature_with_parameter(
         result,
         from,
         predicates,
+        result_predicate,
         limits,
         slices,
         result_bound,

@@ -226,7 +226,7 @@ fn transfer(
             | Op::Copy(id)
             | Op::Len(id)
             | Op::Write(id)
-            | Op::CheckPredicate(id, _) => (*id == view, false),
+            | Op::CheckPredicate(id, ..) => (*id == view, false),
             Op::Take(id) | Op::MoveBuffer(id) | Op::Clear(id) | Op::Free { buffer: id, .. } => {
                 (false, body.storage(*id) == owner)
             }
@@ -322,10 +322,9 @@ pub fn check(
         let block = &body.blocks[id];
         for inst in &block.instructions {
             let from: &[usize] = match &inst.op {
-                Op::Call(Target::Function(call), ..) => &functions[call.function].from,
-                Op::Call(Target::Operation { service, slot, .. }, ..) => {
-                    &services[*service].operations[*slot].from
-                }
+                Op::Call(target, ..) => target
+                    .signature(functions, services)
+                    .map_or(&[], |sig| sig.from.as_slice()),
                 _ => &[],
             };
             transfer(&mut flow, inst, body, from, proofs)?;

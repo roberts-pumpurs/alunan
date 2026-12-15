@@ -1,4 +1,4 @@
-use crate::data::{Body, Exit, LocalId, Op, Signature, Span, Target, Ty};
+use crate::data::{Body, Exit, LocalId, Op, PredicateSite, Signature, Span, Target, Ty};
 use crate::diagnostic::{Error, Result};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -43,6 +43,7 @@ pub fn check(
     sig: &Signature,
     body: &Body,
     functions: &[Signature],
+    services: &[crate::effects::Service],
     aliases: &crate::aliases::Aliases,
 ) -> Result<Vec<LiteralCheck>> {
     if !body
@@ -77,27 +78,51 @@ pub fn check(
             facts.retain(|(value, _)| *value != inst.dest);
             guards.retain(|test, (arg, _, _)| *test != inst.dest && *arg != inst.dest);
             match &inst.op {
-                Op::CheckPredicate(arg, pred) if !facts.contains(&(*arg, *pred)) => {
+                Op::CheckPredicate(arg, pred, site) if !facts.contains(&(*arg, *pred)) => {
                     if let Some(origin) = literals.get(*arg)
                         && let Op::Bytes(bytes) = &origin.op
                     {
                         pending.entry(inst.dest).or_insert_with(|| LiteralCheck {
                             predicate: *pred,
                             bytes: bytes.clone(),
-                            site: inst.span.clone(),
+                            site: match site {
+                                PredicateSite::Return => sig.span.clone(),
+                                PredicateSite::Value => inst.span.clone(),
+                            },
                             literal: origin.span.clone(),
                         });
                         facts.insert((*arg, *pred));
                         continue;
                     }
                     let f = &functions[*pred];
-                    errors.push(
-                        Error::new(
+                    let error = match site {
+                        PredicateSite::Return => Error::new(
+                            inst.span.clone(),
+                            format!(
+                                "cannot prove {} for this return value on every path",
+                                f.name
+                            ),
+                        )
+                        .related(
+                            sig.span.clone(),
+                            "declared return type requires this predicate",
+                        )
+                        .related(f.span.clone(), "check this predicate before returning"),
+                        PredicateSite::Value => Error::new(
                             inst.span.clone(),
                             format!("cannot prove {} for this argument on every path", f.name),
                         )
                         .related(f.span.clone(), "check this predicate before the call"),
-                    );
+                    };
+                    errors.push(error);
+                }
+                Op::Call(target, ..) if body.locals[inst.dest].0 == Ty::Bytes => {
+                    if let Some(predicate) = target
+                        .signature(functions, services)
+                        .and_then(|callee| callee.result_predicate)
+                    {
+                        facts.insert((inst.dest, predicate));
+                    }
                 }
                 Op::Call(Target::Function(call), args, _)
                     if args.len() == 1 && body.locals[inst.dest].0 == Ty::Bool =>

@@ -1621,3 +1621,8 @@ fn literal_predicates_need_no_runtime_validation() {
     assert!(code.contains("// display at line"));
     assert!(!code.contains("// valid at line") && !code.contains("// hasNewline at line"));
 }
+
+#[test]
+fn returned_predicates_preserve_a_guard_or_fallback_across_handlers_and_callbacks() {
+    compare_sanitized_program("returned-pattern", "aa\nfallback\n");
+}

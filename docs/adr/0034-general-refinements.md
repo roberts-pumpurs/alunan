@@ -176,3 +176,22 @@ frames. A budget failure or an unsupported operation leaves the check
 inconclusive. Use an explicit guard with a failure path in that case.
 The compiler reevaluates literals on every check, including when it
 reuses arithmetic proofs. This catches edits to a predicate's helpers.
+
+## Returned byte views
+
+In [returned-pattern.alu](../../tests/programs/returned-pattern.alu),
+search for `-> Pattern`. The guard in `choose` proves the early return.
+The compiler evaluates the fallback literal. The handler and callback
+both promise the same predicate. The caller can pass either result
+to `display` without another check.
+
+The promise follows the declared result type. Changing `request` to
+return plain `Bytes` removes the fact at its callers. Changing the
+handler alone breaks its agreement with the operation. Two aliases
+for one predicate agree. Two different predicate functions do not.
+
+The result keeps its original borrow. A write to the array before
+`display(checked)` fails. A write after that call is legal and the
+next view needs a fresh guard. Run `cargo test --locked returned_predicates`
+for both engines, provider mismatches, the [unchecked return](../../tests/programs/return-unchecked.alu)
+and edits with a warm cache.

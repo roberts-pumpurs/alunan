@@ -1,0 +1,7 @@
+type Pattern = { x: Bytes | valid(x) };
+fn valid(x: Bytes) -> Bool { x.len() > 0 }
+
+fn wrong(p: Bytes) -> Pattern {
+    if !valid(p) { return p; }
+    p
+}

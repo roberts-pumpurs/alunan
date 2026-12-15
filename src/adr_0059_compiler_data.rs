@@ -219,6 +219,7 @@ pub struct Signature {
     pub result: Ty,
     pub from: Vec<usize>,
     pub predicates: Vec<(usize, usize)>,
+    pub result_predicate: Option<usize>,
     pub limits: Vec<limits::Parameter>,
     pub slices: Option<crate::adr_0056_slice_results::Contract>,
     pub result_bound: Option<(Conditions<usize>, limits::Site)>,
@@ -232,6 +233,7 @@ impl Signature {
             && self.owners == op.owners
             && self.from == op.from
             && self.predicates == op.predicates
+            && self.result_predicate == op.result_predicate
             && self
                 .limits
                 .iter()
@@ -302,6 +304,26 @@ pub enum ByteIndex {
     At(LocalId),
 }
 
+impl Target {
+    pub fn signature<'a>(
+        &self,
+        functions: &'a [Signature],
+        services: &'a [crate::effects::Service],
+    ) -> Option<&'a Signature> {
+        match self {
+            Self::Function(call) => Some(&functions[call.function]),
+            Self::Operation { service, slot, .. } => Some(&services[*service].operations[*slot]),
+            Self::Abstract(_) => None,
+        }
+    }
+}
+
+#[derive(Hash, Clone, Copy)]
+pub enum PredicateSite {
+    Value,
+    Return,
+}
+
 #[derive(Hash)]
 pub enum Op {
     Abort,
@@ -363,7 +385,7 @@ pub enum Op {
     AssumeLimit(LocalId, Conditions<LocalId>),
     CheckLimit(LocalId, Conditions<LocalId>),
     CheckDecrease(Vec<(LocalId, LocalId)>),
-    CheckPredicate(LocalId, usize),
+    CheckPredicate(LocalId, usize, PredicateSite),
     WrapError(LocalId, crate::recover::Constructor),
     UnwrapError(LocalId),
     Failure(crate::stream::Failure),
