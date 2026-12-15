@@ -130,7 +130,8 @@ It also covers the failure of the second allocation in the pair above.
 
 For [grep](../../examples/grep.alu), keep the explicit release after
 `attempt`. The search frees `pending` on success too. An `errdefer`
-alone would leak it on that path.
+alone would leak it on that path. [ADR 0052](0052-defer.md) explores
+an ordinary `defer` that also runs on success.
 
 ## Checks for the prototype
 

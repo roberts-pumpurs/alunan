@@ -1,6 +1,6 @@
 """Finite model of one buffer. Explore both outcomes of each branch.
 An outcome is (control transfer, release count). Two means two or more.
-Only propagated errors and panics trigger errdefer in this model.
+Only propagated errors, raises and panics trigger errdefer in this model.
 No return value inspection, alias tracking, cancellation or divergence checks.
 """
 
@@ -10,7 +10,7 @@ from lark import Tree
 def sequence(nodes, count):
     states = {("next", count)}
     for i, node in enumerate(nodes):
-        if isinstance(node, Tree) and node.data == "errdefer":
+        if isinstance(node, Tree) and node.data in ("defer", "errdefer"):
             # Only paths reaching this declaration acquire the release.
             exits = set()
             for kind, n in states:
@@ -18,7 +18,9 @@ def sequence(nodes, count):
                     exits.add((kind, n))
                     continue
                 for exit_kind, after in sequence(nodes[i + 1 :], n):
-                    if exit_kind in ("error", "panic"):
+                    if exit_kind != "abort" and (
+                        node.data == "defer" or exit_kind in ("error", "panic", "raise")
+                    ):
                         [(result, after)] = step(node.children[0], after)
                         if result != "next":
                             raise ValueError("Expected an infallible buffer release")
@@ -72,6 +74,8 @@ def step(node, count):
         return loop(args[-1], count, op == "while_loop")
     if op == "break_stmt":
         return {("break", count)}
+    if op == "abort":
+        return {("abort", count)}
     if op == "match_expr":
         raise ValueError("The search model has no match arms")
     if (
@@ -80,13 +84,18 @@ def step(node, count):
         and args[0].data == "member"
         and args[0].children == ["Buffer", "free"]
     ):
-        if args[1:] != ["pending", "alloc"]:
+        # The defer experiment preserves explicit moves in its syntax tree.
+        if args[1:] not in (
+            ["pending", "alloc"],
+            [Tree("transfer", ["pending"]), "alloc"],
+        ):
             raise ValueError("Expected the single pilot buffer")
         return {("next", min(count + 1, 2))}
 
     outcomes = sequence(args, count)
-    if op == "may_panic":
-        return outcomes | {("panic", n) for kind, n in outcomes if kind == "next"}
+    if op in ("may_panic", "may_raise"):
+        failure = "panic" if op == "may_panic" else "raise"
+        return outcomes | {(failure, n) for kind, n in outcomes if kind == "next"}
     if op == "catch_and_propagate":
         return {("error" if kind == "panic" else kind, n) for kind, n in outcomes}
     if op == "propagate":

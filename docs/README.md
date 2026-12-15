@@ -75,6 +75,7 @@ checks for parsing and cleanup.
 | [0049. Typed raises](adr/0049-typed-raise.md) | Accepted | Let libraries use `Raise<E>` to transfer control to a handler for a user-defined error. |
 | [0050. Explicit propagation](adr/0050-explicit-propagation.md) | Accepted | Mark forwarded raises and panics with `?`. Catch them explicitly when a call can also return `Err`. |
 | [0051. Cleanup on failure](adr/0051-error-cleanup.md) | Accepted | Use `errdefer` for an infallible release on error. Keep ownership on success. |
+| [0052. Cleanup on scope exit](adr/0052-defer.md) | Proposed | Let `defer` reserve the final move for cleanup while allowing temporary borrows. |
 
 The examples use pseudocode. Each proposal includes a way to test it before
 we settle the syntax or the implementation.
@@ -186,6 +187,10 @@ cleanup and distinguish pattern errors from panics.
 What does `mixed()?` do if the call can raise and return `Err`?
 The [propagation experiment](research/complexity/propagation.py)
 checks two readings against the same signatures.
+
+Can grep still grow a buffer after scheduling its release? The
+[`defer` experiment](research/complexity/defer.py) rewrites the search
+in memory and tests which exits run cleanup and which moves conflict.
 
 ## Development plan
 
