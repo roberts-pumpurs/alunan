@@ -1,0 +1,15 @@
+[package]
+name = "alunan"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+codespan-reporting = { version = "0.13.1", default-features = false, features = ["std"] }
+la-arena = "0.3.1"
+z3 = { version = "0.25.0", features = ["vendored"] }
+
+# Avoid Z3's interactive debug assertions in the compiler process.
+[profile.dev.package.z3-sys]
+opt-level = 2
+debug = false

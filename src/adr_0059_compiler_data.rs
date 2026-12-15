@@ -1,0 +1,100 @@
+use crate::effects::Effect;
+use la_arena::{Arena, Idx};
+use std::ops::Range;
+
+pub type Span = Range<usize>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ty {
+    Bool,
+    Bytes,
+    U8,
+    Usize,
+    Unit,
+    WriteResult,
+    ReportResult,
+}
+
+impl Ty {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Bool => "Bool",
+            Self::Bytes => "Bytes",
+            Self::U8 => "u8",
+            Self::Usize => "usize",
+            Self::Unit => "Unit",
+            Self::WriteResult => "Result<Unit, WriteError>",
+            Self::ReportResult => "Result<Bool, WriteError>",
+        }
+    }
+}
+
+pub struct Signature {
+    pub name: String,
+    pub span: Span,
+    pub params: Vec<(String, Ty)>,
+    pub result: Ty,
+    pub needs: Vec<Effect>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Binary {
+    Add,
+    Sub,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Eq,
+    Ne,
+}
+
+pub type LocalId = Idx<Local>;
+pub struct Local(pub Ty);
+pub type BlockId = Idx<Block>;
+
+pub enum Op {
+    Constant(usize),
+    Copy(LocalId),
+    Len(LocalId),
+    Index(LocalId, LocalId),
+    Not(LocalId),
+    Binary(Binary, LocalId, LocalId),
+    Call(usize, Vec<LocalId>),
+    Write(LocalId),
+    Ok(LocalId),
+}
+
+pub struct Instruction {
+    pub dest: LocalId,
+    pub op: Op,
+    pub span: Span,
+}
+
+pub enum Exit {
+    Return(Option<LocalId>),
+    Jump(BlockId),
+    Branch {
+        test: LocalId,
+        yes: BlockId,
+        no: BlockId,
+    },
+    // The error edge returns the original WriteError to the caller.
+    Propagate {
+        result: LocalId,
+        dest: LocalId,
+        success: BlockId,
+    },
+}
+
+pub struct Block {
+    pub instructions: Vec<Instruction>,
+    pub exit: Exit,
+    pub span: Span,
+}
+
+pub struct Body {
+    pub entry: BlockId,
+    pub locals: Arena<Local>,
+    pub blocks: Arena<Block>,
+}

@@ -1,0 +1,211 @@
+use super::compile;
+use crate::effects::Output;
+use std::io;
+
+const LINE: &str = include_str!("../../examples/line.alu");
+
+fn rejects(source: &str, message: &str, site: &str) {
+    let Err(err) = compile(source) else {
+        panic!("accepted invalid program: {source}")
+    };
+    assert!(err.message.contains(message), "{}", err.message);
+    assert_eq!(&source[err.span], site);
+}
+
+#[test]
+fn report_runs_the_pilot_matcher_on_raw_bytes() {
+    assert!(include_str!("../../examples/grep.alu").ends_with(LINE));
+    let program = compile(LINE).unwrap();
+    let reporter = program.reporter().unwrap();
+    for (line, needle, expected) in [
+        (&b"bark"[..], &b"ark"[..], true),
+        (b"ark ark", b"ark", true),
+        (b"ark", b"ark", true),
+        (b"", b"ark", false),
+        (b"ar", b"ark", false),
+        (b"ARK", b"ark", false),
+        (b"xx\0\xff", b"\0\xff", true),
+        (b"aab", b"ab", true),
+        (b"xxx", b"ark", false),
+    ] {
+        let mut output = Vec::new();
+        assert_eq!(reporter.report(line, needle, &mut output), Ok(expected));
+        let want = if expected {
+            [line, b"\n"].concat()
+        } else {
+            vec![]
+        };
+        assert_eq!(output, want);
+    }
+}
+
+#[test]
+fn require_effect_at_the_request_and_at_the_call() {
+    rejects(
+        &LINE.replace(" needs Output", ""),
+        "requires Output",
+        "Output.line(line)",
+    );
+    let helper = "fn print(b: Bytes) -> Unit needs Output { discard Output.line(b) }";
+    rejects(
+        &format!("fn hidden(b: Bytes) -> Unit {{ print(b) }} {helper}"),
+        "print requires Output",
+        "print(b)",
+    );
+    rejects(
+        "fn unused(b: Bytes) -> Unit { if false { discard Output.line(b) } }",
+        "requires Output",
+        "Output.line(b)",
+    );
+}
+
+#[test]
+fn check_signature_before_execution() {
+    rejects(
+        "fn f(x: Bytes) -> Bool { x.len() }",
+        "expected Bool",
+        "x.len()",
+    );
+    rejects(
+        "fn f(x: Bytes) -> Bool { g(x) } fn g(x: Bool) -> Bool { x }",
+        "expected Bool",
+        "x",
+    );
+    rejects(
+        "fn f() -> Bool { g() } fn g(x: Bool) -> Bool { x }",
+        "expects 1",
+        "g()",
+    );
+    rejects("fn f() -> Bool { true? }", "requires a Result", "?");
+    rejects(
+        "fn f(x: Bytes) -> Unit needs Output { Output.line(x)? }",
+        "cannot propagate",
+        "?",
+    );
+    rejects(
+        "fn f(x: Bytes) -> Bool needs Output { Output.line(x) false }",
+        "unused Result",
+        "Output.line(x)",
+    );
+    rejects("fn f() -> Bool { unknown }", "unknown variable", "unknown");
+}
+
+struct BrokenPipe(usize);
+
+impl Output for BrokenPipe {
+    fn line(&mut self, _: &[u8]) -> io::Result<()> {
+        self.0 += 1;
+        Err(io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+#[test]
+fn propagation_skips_the_next_request_but_discard_does_not() {
+    for (first, count) in [("Output.line(a)?", 1), ("discard Output.line(a)", 2)] {
+        let source = format!(
+            "fn report(a: Bytes,b: Bytes) -> Result<Bool,WriteError> needs Output {{
+            {first}
+            Output.line(b)?
+            Ok(true)
+        }}"
+        );
+        let p = compile(&source).unwrap();
+        let mut handler = BrokenPipe(0);
+        let result = p.reporter().unwrap().report(b"a", b"b", &mut handler);
+        assert_eq!(result, Err(io::ErrorKind::BrokenPipe));
+        assert_eq!(handler.0, count);
+    }
+}
+
+#[test]
+fn short_circuit_skips_a_fallible_helper() {
+    let p = compile(
+        "fn noisy(s: Bytes) -> Result<Bool, WriteError> needs Output {
+        Output.line(s)?
+        Ok(true)
+    }
+    fn report(a: Bytes,b: Bytes) -> Result<Bool, WriteError> needs Output {
+        Ok(false && noisy(a)?)
+    }",
+    )
+    .unwrap();
+    let mut handler = BrokenPipe(0);
+    assert_eq!(
+        p.reporter().unwrap().report(b"a", b"b", &mut handler),
+        Ok(false)
+    );
+    assert_eq!(handler.0, 0);
+}
+
+#[test]
+fn reject_unsafe_edits_to_the_real_loop() {
+    for (old, new, message, site) in [
+        (
+            "if pattern.len() > line.len() {\n        return false\n    }",
+            "",
+            "subtraction",
+            "line.len() - pattern.len()",
+        ),
+        (
+            "start <= line.len() - pattern.len()",
+            "start + pattern.len() <= line.len()",
+            "sum",
+            "start + pattern.len()",
+        ),
+        (
+            "i < pattern.len()",
+            "i <= pattern.len()",
+            "byte index",
+            "line[start + i]",
+        ),
+        (
+            "i < pattern.len() && line[start + i] == pattern[i]",
+            "line[start + i] == pattern[i] && i < pattern.len()",
+            "byte index",
+            "line[start + i]",
+        ),
+        (
+            "if i == pattern.len() {\n            return true\n        }",
+            "",
+            "sum",
+            "start += 1",
+        ),
+    ] {
+        rejects(&LINE.replace(old, new), message, site);
+    }
+}
+
+#[test]
+fn a_loop_cannot_count_a_fresh_local_as_progress() {
+    rejects(
+        "fn f() -> Unit { while true { let mut n = 0 n += 1 } }",
+        "loop progress",
+        "true",
+    );
+    rejects(
+        &LINE.replace("i += 1", "i += 0"),
+        "loop progress",
+        "i < pattern.len() && line[start + i] == pattern[i]",
+    );
+    rejects(
+        "fn a() -> Bool { b() } fn b() -> Bool { a() }",
+        "recursive",
+        "a()",
+    );
+}
+
+#[test]
+fn invalid_source_is_a_diagnostic_including_at_eof() {
+    for source in [
+        "",
+        "fn bad(",
+        "fn bad() -> Bool {",
+        "fn f() -> Bool { ☃ }",
+        "// café\nfn f() -> Bool { true",
+    ] {
+        let Err(error) = compile(source) else {
+            panic!("accepted incomplete program")
+        };
+        assert!(error.render("test.alu", source).contains("error:"));
+    }
+}

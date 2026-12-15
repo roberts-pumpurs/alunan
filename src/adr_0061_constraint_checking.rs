@@ -1,0 +1,179 @@
+//! Each block is a relation over its incoming locals. A rule for each edge
+//! carries their new values to the successor, including loop back edges.
+use crate::{
+    arithmetic::requirement,
+    data::*,
+    diagnostic::{Error, Result},
+};
+use la_arena::ArenaMap;
+use z3::{
+    Fixedpoint, FuncDecl, Params, SatResult, Sort,
+    ast::{Ast, Bool, Int, forall_const},
+};
+
+type State = ArenaMap<LocalId, Int>;
+
+fn at(block: &FuncDecl, values: &State, max: &Int) -> Bool {
+    let mut args: Vec<&dyn Ast> = values.values().map(|x| x as &dyn Ast).collect();
+    args.push(max);
+    block.apply(&args).as_bool().unwrap()
+}
+
+fn rule(fp: &Fixedpoint, vars: &[Int], premise: &Bool, conclusion: &Bool) {
+    let bounds: Vec<&dyn Ast> = vars.iter().map(|x| x as &dyn Ast).collect();
+    fp.add_rule(
+        &forall_const(&bounds, &[], &premise.implies(conclusion)),
+        None,
+    );
+}
+
+fn fits(n: &Int, max: &Int) -> Bool {
+    Bool::and(&[n.ge(0), n.le(max)])
+}
+
+fn flag(b: Bool) -> Int {
+    b.ite(&Int::from_i64(1), &Int::from_i64(0))
+}
+
+fn value(op: &Op, state: &State, vars: &mut Vec<Int>) -> Int {
+    match op {
+        Op::Constant(n) => Int::from_u64(*n as u64),
+        Op::Copy(x) | Op::Len(x) | Op::Ok(x) => state[*x].clone(),
+        Op::Not(x) => flag(state[*x].eq(0)),
+        Op::Binary(op, a, b) => {
+            let (x, y) = (&state[*a], &state[*b]);
+            match op {
+                Binary::Add => x + y,
+                Binary::Sub => x - y,
+                Binary::Lt => flag(x.lt(y)),
+                Binary::Le => flag(x.le(y)),
+                Binary::Gt => flag(x.gt(y)),
+                Binary::Ge => flag(x.ge(y)),
+                Binary::Eq => flag(x.eq(y)),
+                Binary::Ne => flag(x.ne(y)),
+            }
+        }
+        // Independent unknowns overapproximate bytes and call results.
+        Op::Index(..) | Op::Call(..) | Op::Write(_) => {
+            let var = Int::fresh_const("unknown");
+            vars.push(var.clone());
+            var
+        }
+    }
+}
+
+pub fn check(body: &Body) -> Result<()> {
+    if !body
+        .blocks
+        .values()
+        .any(|b| b.instructions.iter().any(|i| requirement(&i.op).is_some()))
+    {
+        return Ok(());
+    }
+    let fp = Fixedpoint::new();
+    let mut params = Params::new();
+    params.set_symbol("engine", "spacer");
+    params.set_u32("timeout", 5000);
+    fp.set_params(&params)
+        .map_err(|e| Error::new(body.blocks[body.entry].span.clone(), e.to_string()))?;
+    let int = Sort::int();
+    let domain = vec![&int; body.locals.len() + 1];
+    let mut blocks = ArenaMap::new();
+    for (n, (id, _)) in body.blocks.iter().enumerate() {
+        let block = FuncDecl::new(format!("block{n}"), &domain, &Sort::bool());
+        fp.register_relation(&block);
+        blocks.insert(id, block);
+    }
+    // A Bytes slot represents its length. Parameters range over all inputs,
+    // including lengths too large for any test machine to allocate.
+    let mut initial = State::new();
+    for (id, _) in body.locals.iter() {
+        initial.insert(id, Int::fresh_const("local"));
+    }
+    let mut locals: Vec<_> = initial.values().cloned().collect();
+    // A symbolic upper bound lets Spacer infer invariants without unrolling
+    // loops to usize::MAX. A failure at a smaller width proves nothing about
+    // the host, so retry those queries with the actual target bound.
+    let max = Int::fresh_const("max");
+    let mut bounds = locals.iter().map(|n| fits(n, &max)).collect::<Vec<_>>();
+    bounds.push(max.ge(1));
+    let inputs = Bool::and(&bounds);
+    locals.push(max.clone());
+    rule(
+        &fp,
+        &locals,
+        &inputs,
+        &at(&blocks[body.entry], &initial, &max),
+    );
+
+    let mut checks = Vec::new();
+    for (id, block) in body.blocks.iter() {
+        let mut state = initial.clone();
+        let mut vars = locals.clone();
+        let mut path = at(&blocks[id], &state, &max);
+        for inst in &block.instructions {
+            let result = value(&inst.op, &state, &mut vars);
+            if let Some(message) = requirement(&inst.op) {
+                let safe = match &inst.op {
+                    Op::Index(bytes, i) => {
+                        Bool::and(&[state[*i].ge(0), state[*i].lt(&state[*bytes])])
+                    }
+                    _ => fits(&result, &max),
+                };
+                let violation = Bool::fresh_const("violation");
+                let target = Bool::fresh_const("target");
+                fp.register_relation(&violation.decl());
+                fp.register_relation(&target.decl());
+                let bad = Bool::and(&[&path, &safe.not()]);
+                rule(&fp, &vars, &bad, &violation);
+                rule(
+                    &fp,
+                    &vars,
+                    &Bool::and(&[bad, max.eq(Int::from_u64(usize::MAX as u64))]),
+                    &target,
+                );
+                checks.push((violation, target, inst.span.clone(), message));
+            }
+            if matches!(inst.op, Op::Call(..) | Op::Index(..) | Op::Write(_)) {
+                path = Bool::and(&[path, fits(&result, &max)]);
+            }
+            state.insert(inst.dest, result);
+        }
+        let edge = |target: BlockId, guard: &Bool, values: &State| {
+            rule(&fp, &vars, guard, &at(&blocks[target], values, &max));
+        };
+        match block.exit {
+            Exit::Branch { test, yes, no } => {
+                let condition = state[test].ne(0);
+                edge(yes, &Bool::and(&[&path, &condition]), &state);
+                edge(no, &Bool::and(&[&path, &condition.not()]), &state);
+            }
+            Exit::Jump(target) => edge(target, &path, &state),
+            Exit::Propagate {
+                result,
+                dest,
+                success,
+            } => {
+                state.insert(dest, state[result].clone());
+                edge(success, &path, &state);
+            }
+            Exit::Return(_) => {}
+        }
+    }
+    for (violation, target, span, message) in checks {
+        if fp.query(&violation) == SatResult::Unsat {
+            continue;
+        }
+        match fp.query(&target) {
+            SatResult::Unsat => {}
+            SatResult::Sat => return Err(Error::new(span, message)),
+            SatResult::Unknown => {
+                return Err(Error::new(
+                    span,
+                    format!("inconclusive safety check: {message}"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}

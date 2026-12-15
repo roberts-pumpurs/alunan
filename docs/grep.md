@@ -1,9 +1,10 @@
 # The grep pilot
 
 [The first program](../examples/grep.alu) reads standard input and prints
-lines that contain a literal pattern. It is a draft for the
-[first compiler](adr/0000-first-compiler.md). We cannot run Alunan yet.
-The `.alu` extension is provisional.
+lines that contain a literal pattern. The [first compiler](adr/0000-first-compiler.md)
+can run its [last two functions](../examples/line.alu) with a Rust input
+loop. Follow the [build instructions](../README.md#run-the-grep-matcher)
+to try the cases below. The full streaming program is still a draft.
 
 For the first tests, use one nonempty byte pattern without a newline. Match
 case exactly. Treat a line feed as the separator and every other byte as

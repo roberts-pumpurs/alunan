@@ -11,7 +11,9 @@ readability or diagnostics.
 Design tools so [correctness checks run by default](adr/0058-tooling-defaults.md).
 Use the same rules locally and in CI.
 
-[The first compiler will be written in Rust.](adr/0000-first-compiler.md)
+The [Rust compiler](adr/0000-first-compiler.md) can check and interpret
+[the line matcher](../examples/line.alu). The [implementation checklist](implementation.md)
+links each decision to its Rust module and tracks what works.
 The pilot is a [grep written in Alunan](../examples/grep.alu).
 What can the compiler promise about a search loop before we run it?
 Can the loop print a line? Can it allocate memory? If it can, who
@@ -88,8 +90,8 @@ checks for parsing and cleanup.
 | [0060. Loan analysis](adr/0060-loan-analysis.md) | Accepted | Track loans on the shared graph. Check owner consumption separately. Use Polonius as a reference and measure both implementations before choosing one. |
 | [0061. Constraint checking](adr/0061-constraint-checking.md) | Accepted | Check the graph and immutable Boolean choices first. Use Z3 for unresolved arithmetic. Revisit solver performance when real programs show a bottleneck. |
 
-The examples use pseudocode. Each proposal includes a way to test it before
-we settle the syntax or the implementation.
+Treat examples in the ADRs as design sketches. The checklist identifies
+the subset the compiler accepts.
 
 ## Language research
 
@@ -248,16 +250,14 @@ experiments can run separately from the work on streaming input.
 
 ### 1. Check one line in memory
 
-Build [`matches` and `report`](adr/0001-typed-effects.md) as syntax trees
-in Rust. Start with read-only byte views, booleans, function calls, a branch
-and a write that can fail. Check and interpret the
-[same typed graph](adr/0036-compiler-architecture.md) for each function.
-The interpreter can use Rust collections.
-Keep its own allocations separate from requests made by the Alunan program.
+The compiler parses [`matches` and `report`](../examples/line.alu) and
+checks and interprets the [same typed graph](adr/0036-compiler-architecture.md).
+The [tests](../src/adr_0036_compiler_architecture/tests.rs) trace
+`Output` through a helper and check that [`?` skips the second write](adr/0009-recoverable-errors.md)
+when the first fails. A [separate test](../src/adr_0004_allocation.rs)
+checks propagation of a declared `Alloc` requirement.
 
-Move on when the checker can trace a forbidden write or allocation through
-a helper. Force the first of two writes to fail and check that
-[`?` skips the second write](adr/0009-recoverable-errors.md). Then try
+Next, try
 a callback that counts or prints matches. This tests whether one search
 loop can preserve the effect guarantees of different callers. Use a callback
 that [may suspend](adr/0005-suspension.md) to check that the compiler catches
