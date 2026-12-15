@@ -269,3 +269,125 @@ fn the_host_retries_interruption_and_rejects_an_impossible_count() {
         Err(Failure::Read(ErrorKind::InvalidData))
     );
 }
+
+const PILOT: &str = include_str!("../../examples/grep.alu");
+
+#[test]
+fn grep_pilot_preserves_bytes_at_each_read_size() {
+    let p = compile(PILOT).unwrap();
+    for (bytes, want) in [
+        (&b""[..], &b""[..]),
+        (b"quiet\n", b""),
+        (b"bark\nark ark\noak\n", b"bark\nark ark\n"),
+        (b"bark", b"bark\n"),
+        (b"ark\r\n", b"ark\r\n"),
+        (b"ark\0\n", b"ark\0\n"),
+        (b"ark\nark\n", b"ark\nark\n"),
+        (b"ark\nbark", b"ark\nbark\n"),
+        (b"xxxxxxxarkyyyyyyy\n", b"xxxxxxxarkyyyyyyy\n"),
+        (b"ark\n\n\nark\xff\n", b"ark\nark\xff\n"),
+    ] {
+        for limit in [1, 8, usize::MAX] {
+            let mut reader = ShortReads {
+                remaining: bytes,
+                limit,
+                fail_at_end: false,
+            };
+            let mut out = vec![];
+            let mut err = vec![];
+            let code = p.command(
+                &[b"grep", b"ark"],
+                &mut reader,
+                &mut out,
+                &mut err,
+                &mut crate::allocation::System,
+            );
+            assert_eq!(code, Some(want.is_empty() as u8), "{err:?}");
+            assert_eq!(out, want);
+            assert!(err.is_empty());
+        }
+    }
+}
+
+#[test]
+fn grep_pilot_validates_before_reading_and_survives_a_failed_diagnostic() {
+    let p = compile(PILOT).unwrap();
+    for argv in [
+        &[&b"grep"[..]][..],
+        &[b"grep", b"a", b"b"],
+        &[b"grep", b""],
+        &[b"grep", b"ark\n"],
+        &[b"grep", b"\nark"],
+    ] {
+        let mut input = &b"unread"[..];
+        let mut out = vec![];
+        let mut err = vec![];
+        assert_eq!(
+            p.command(
+                argv,
+                &mut input,
+                &mut out,
+                &mut err,
+                &mut crate::allocation::System
+            ),
+            Some(2)
+        );
+        assert_eq!(input, b"unread");
+        assert!(out.is_empty());
+        let want = if argv.len() == 2 {
+            &b"grep: expected a nonempty pattern without a newline\n"[..]
+        } else {
+            b"usage: grep PATTERN\n"
+        };
+        assert_eq!(err, want);
+        assert_eq!(
+            p.command(
+                argv,
+                &mut input,
+                &mut out,
+                &mut &mut [][..],
+                &mut crate::allocation::System
+            ),
+            Some(2)
+        );
+    }
+}
+
+#[test]
+fn grep_pilot_rejects_unsafe_changes_before_execution() {
+    for (from, to, reason) in [
+        (
+            "if !validPattern(pattern)",
+            "if false",
+            "cannot prove validPattern",
+        ),
+        ("argv.len() != 2", "argv.len() == 2", "index"),
+        (
+            "if report(line, pattern)?",
+            "pending.clear(); if report(line, pattern)?",
+            "borrowed bytes",
+        ),
+        (
+            "Err(error: WriteError) => fail(b\"grep: write failed\"),",
+            "",
+            "WriteError",
+        ),
+        (
+            "defer Buffer.free(move pending, alloc);",
+            "",
+            "without Buffer.free",
+        ),
+    ] {
+        let err = compile(&PILOT.replace(from, to)).err().unwrap();
+        assert!(err.message.contains(reason), "{err:?}");
+    }
+    let fake = "effect Output { fn line(x: Bool) -> Result<Unit, WriteError>; }
+        fn main(argv: &[Bytes]) -> Int needs Output { discard Output.line(true); 0 }";
+    assert!(
+        compile(fake)
+            .err()
+            .unwrap()
+            .message
+            .contains("requires a handler")
+    );
+}

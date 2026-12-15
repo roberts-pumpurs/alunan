@@ -135,7 +135,7 @@ impl Builder<'_> {
     fn bytes(&mut self, expr: &Expr) -> Result<LocalId> {
         if let Kind::Name(name) = &expr.kind {
             let (id, _) = self.lookup(name, &expr.span)?;
-            if self.ty(id) == Ty::ByteArray {
+            if matches!(self.ty(id), Ty::ByteArray | Ty::Arguments) {
                 return Ok(id);
             }
         }
@@ -477,6 +477,12 @@ impl Builder<'_> {
                 ));
             }
             Kind::Bytes(bytes) => (Ty::Bytes, Op::Bytes(bytes.clone())),
+            Kind::Constant(n, Ty::Usize) if expected == Some(Ty::Int) => {
+                if *n > isize::MAX as usize {
+                    return Err(Error::new(span.clone(), "literal does not fit Int"));
+                }
+                (Ty::Int, Op::Constant(*n))
+            }
             Kind::Constant(value, ty) => (*ty, Op::Constant(*value)),
             Kind::Name(name) => {
                 let (id, mutable) = self.lookup(name, span)?;
@@ -584,10 +590,15 @@ impl Builder<'_> {
                 }
             }
             Kind::Member(..) => return Err(Error::new(span.clone(), "expected an operation call")),
-            Kind::Index(bytes, index) => (
-                Ty::U8,
-                Op::Index(self.bytes(bytes)?, self.expect(index, Ty::Usize)?),
-            ),
+            Kind::Index(bytes, index) => {
+                let seq = self.bytes(bytes)?;
+                let item = if self.ty(seq) == Ty::Arguments {
+                    Ty::Bytes
+                } else {
+                    Ty::U8
+                };
+                (item, Op::Index(seq, self.expect(index, Ty::Usize)?))
+            }
             Kind::Not(value) => (Ty::Bool, Op::Not(self.expect(value, Ty::Bool)?)),
             Kind::Binary(op, a, b) => {
                 let left = self.expr(a)?;

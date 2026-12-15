@@ -2,12 +2,24 @@ use crate::{adr_0025_bytes_and_text::read_line, compiler::Program};
 use std::io::{self, Write};
 
 // Select the input protocol from the checked entry signature.
-pub fn run(program: &Program, pattern: &[u8]) -> Result<u8, String> {
+pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    if let Some(status) = program.command(
+        argv,
+        &mut input,
+        &mut output,
+        &mut io::stderr().lock(),
+        &mut crate::allocation::System,
+    ) {
+        return Ok(status);
+    }
+    let [_, pattern] = argv else {
+        return Err("this entry point expects one pattern".into());
+    };
     if pattern.is_empty() || pattern.contains(&b'\n') {
         return Err("expected a nonempty pattern without a newline".into());
     }
-    let mut input = io::stdin().lock();
-    let mut output = io::stdout().lock();
     let found = if let Some(result) = program.stream(pattern, &mut input, &mut output) {
         use crate::stream::Failure;
         result.map_err(|error| match error {

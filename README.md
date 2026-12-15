@@ -17,12 +17,12 @@ the bundled Z3 solver on the first build.
 
 ```sh
 cargo build --locked
-target/debug/alunan check examples/stream.alu
-printf 'bark\nark ark\noak\n' | target/debug/alunan run examples/stream.alu ark
+target/debug/alunan check examples/grep.alu
+printf 'bark\nark ark\noak\n' | target/debug/alunan run examples/grep.alu ark
 ```
 
 The command prints `bark` and `ark ark` on separate lines.
-[Alunan reads chunks and assembles lines](examples/stream.alu). A match
+[Alunan reads chunks and assembles lines](examples/grep.alu). A match
 can span reads. When a complete line and its newline fit in one read,
 the matcher borrows the bytes directly. It saves partial lines in a
 [growable buffer](docs/adr/0004-allocation.md#runnable-prototype).
@@ -34,7 +34,7 @@ defer Buffer.free(move pending, alloc);
 
 Search for `appendGrowing` to find where grep can request storage.
 The buffer keeps its capacity between lines. If growth fails, grep
-releases the buffer, reports `out of memory` and exits with status 2.
+releases the buffer, reports `grep: out of memory` and exits with status 2.
 
 ## Try a different handler
 
@@ -70,8 +70,11 @@ Expect 0 for a verified match and 1 for a miss. Each input line gets a
 fresh 8192-byte buffer. A matching line longer than 8191 bytes leaves
 no room for the newline and returns a write error with status 2.
 
-The [full grep pilot](examples/grep.alu) still needs argument validation
-and diagnostic handling in Alunan. The runner handles both today.
+The [full pilot](examples/grep.alu) checks the argument count and pattern,
+writes diagnostics and returns the exit status. The host passes the source
+path as `argv[0]` and preserves the remaining arguments as bytes. The
+[stream example](examples/stream.alu) shows how to replace the host
+handlers in source.
 
 See the [implementation checklist](docs/implementation.md) for tests and
 Rust modules, the [design records](docs/README.md) for decisions and the

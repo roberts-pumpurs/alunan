@@ -2,7 +2,7 @@ use super::Program;
 use crate::{
     allocation::{Allocator, Buffer, System},
     data::*,
-    effects::{Call, Effect, HostOutput, Installation, Provider},
+    effects::{Call, Effect, HostOutput, HostService, Installation, Provider},
     stream::Failure,
 };
 use std::io;
@@ -12,6 +12,7 @@ use std::io;
 enum Value<'a> {
     Scalar(usize),
     Bytes(&'a [u8]),
+    Arguments(&'a [&'a [u8]]),
     Array(Box<[u8]>),
     Buffer(Buffer),
     Allocator(usize),
@@ -27,6 +28,7 @@ impl Value<'_> {
         match *self {
             Self::Scalar(n) => Self::Scalar(n),
             Self::Bytes(b) => Self::Bytes(b),
+            Self::Arguments(a) => Self::Arguments(a),
             Self::Slice { array, start, end } => Self::Slice { array, start, end },
             Self::Result(r) => Self::Result(r),
             Self::Array(_) | Self::Allocator(_) | Self::Buffer(_) => {
@@ -90,20 +92,60 @@ impl Scope<'_> {
         self.bindings.get(i).copied().unwrap_or(self.base + i)
     }
 
-    fn method(&self, mut provider: Provider, operation: usize) -> (&Self, &Call, &[LocalId]) {
+    fn method(
+        &self,
+        mut provider: Provider,
+        operation: usize,
+    ) -> Result<(&Self, &Call, &[LocalId]), usize> {
         let mut scope = self;
         loop {
             match provider {
                 Provider::Local(index) => {
                     let handler = &scope.installations[index];
-                    return (scope, &handler.methods[operation], &handler.captures);
+                    return Ok((scope, &handler.methods[operation], &handler.captures));
                 }
                 Provider::Parameter(index) => {
+                    let Some(parent) = scope.parent else {
+                        return Err(index);
+                    };
                     provider = scope.providers[index];
-                    scope = scope
-                        .parent
-                        .expect("a closed entry has no handler parameters");
+                    scope = parent;
                 }
+            }
+        }
+    }
+}
+
+struct Io<'a> {
+    input: &'a mut dyn io::Read,
+    output: &'a mut dyn HostOutput,
+    diagnostics: &'a mut dyn HostOutput,
+}
+
+impl Io<'_> {
+    fn request(
+        &mut self,
+        service: HostService,
+        arg: usize,
+        stack: &mut [Value<'_>],
+    ) -> Result<usize, Failure> {
+        match service {
+            HostService::Input => {
+                let Value::Array(buffer) = &mut stack[arg] else {
+                    unreachable!("checked input array")
+                };
+                crate::stream::read(self.input, buffer)
+            }
+            HostService::Output | HostService::Diagnostics => {
+                let writer = if matches!(service, HostService::Output) {
+                    &mut self.output
+                } else {
+                    &mut self.diagnostics
+                };
+                writer
+                    .line(stack[arg].bytes(stack))
+                    .map(|()| 0)
+                    .map_err(|e| Failure::Write(e.kind()))
             }
         }
     }
@@ -133,8 +175,11 @@ impl Reporter<'_> {
                 },
                 &mut vec![Value::Bytes(line), Value::Bytes(pattern)],
                 &mut [],
-                &mut io::empty(),
-                output,
+                &mut Io {
+                    input: &mut io::empty(),
+                    output,
+                    diagnostics: &mut io::sink(),
+                },
             )
             .result()
             .map(|n| n != 0)
@@ -146,6 +191,40 @@ impl Reporter<'_> {
 }
 
 impl Program {
+    pub fn command(
+        &self,
+        argv: &[&[u8]],
+        input: &mut dyn io::Read,
+        output: &mut dyn HostOutput,
+        diagnostics: &mut dyn HostOutput,
+        allocator: &mut dyn Allocator,
+    ) -> Option<u8> {
+        let entry = self.command?;
+        let mut stack = vec![Value::Arguments(argv)];
+        if self.signatures[entry].params.len() == 2 {
+            stack.push(Value::Allocator(0));
+        }
+        let scope = Scope {
+            parent: None,
+            base: 0,
+            bindings: &[],
+            providers: &[],
+            installations: &self.bodies[entry].installations,
+        };
+        let result = self.execute(
+            entry,
+            scope,
+            &mut stack,
+            &mut [allocator],
+            &mut Io {
+                input,
+                output,
+                diagnostics,
+            },
+        );
+        Some(result.scalar() as u8)
+    }
+
     pub fn stream(
         &self,
         pattern: &[u8],
@@ -181,9 +260,19 @@ impl Program {
             installations: &self.bodies[entry].installations,
         };
         Some(
-            self.execute(entry, scope, &mut stack, allocators, input, output)
-                .result()
-                .map(|n| n != 0),
+            self.execute(
+                entry,
+                scope,
+                &mut stack,
+                allocators,
+                &mut Io {
+                    input,
+                    output,
+                    diagnostics: &mut io::sink(),
+                },
+            )
+            .result()
+            .map(|n| n != 0),
         )
     }
 
@@ -226,8 +315,7 @@ impl Program {
         scope: Scope<'_>,
         stack: &mut Vec<Value<'a>>,
         allocators: &mut [&mut dyn Allocator],
-        input: &mut dyn io::Read,
-        output: &mut dyn HostOutput,
+        io: &mut Io<'_>,
     ) -> Value<'a> {
         let body = &self.bodies[index];
         stack.resize_with(scope.base + body.locals.len(), || Value::Scalar(0));
@@ -280,10 +368,7 @@ impl Program {
                     | Op::ForgetCounter
                     | Op::CheckRead(..) => continue,
                     Op::Read(into) => {
-                        let Value::Array(buffer) = &mut stack[scope.slot(*into)] else {
-                            unreachable!("checked mutable byte argument")
-                        };
-                        Value::Result(crate::stream::read(input, buffer))
+                        Value::Result(io.request(HostService::Input, scope.slot(*into), stack))
                     }
                     Op::Slice(array, start, end) => Value::Slice {
                         array: scope.slot(*array),
@@ -300,10 +385,14 @@ impl Program {
                         buffer[i] = byte;
                         Value::Scalar(0)
                     }
-                    Op::Len(x) => Value::Scalar(get(*x).bytes(stack).len()),
-                    Op::Index(bytes, i) => {
-                        Value::Scalar(get(*bytes).bytes(stack)[get(*i).scalar()] as usize)
-                    }
+                    Op::Len(x) => Value::Scalar(match get(*x) {
+                        Value::Arguments(argv) => argv.len(),
+                        other => other.bytes(stack).len(),
+                    }),
+                    Op::Index(bytes, i) => match get(*bytes) {
+                        Value::Arguments(argv) => Value::Bytes(argv[get(*i).scalar()]),
+                        other => Value::Scalar(other.bytes(stack)[get(*i).scalar()] as usize),
+                    },
                     Op::Not(x) => Value::Scalar((get(*x).scalar() == 0) as usize),
                     Op::Binary(op, a, b) => {
                         let (x, y) = (get(*a).scalar(), get(*b).scalar());
@@ -321,7 +410,20 @@ impl Program {
                     Op::Call(target, args, _) => {
                         let (parent, call, state) = match target {
                             Target::Function(call) => (&scope, call, &[][..]),
-                            Target::Operation { provider, slot } => scope.method(*provider, *slot),
+                            Target::Operation { provider, slot } => {
+                                match scope.method(*provider, *slot) {
+                                    Ok(method) => method,
+                                    Err(index) => {
+                                        let result = io.request(
+                                            self.services[index],
+                                            scope.slot(args[0]),
+                                            stack,
+                                        );
+                                        stack[scope.slot(instr.dest)] = Value::Result(result);
+                                        continue;
+                                    }
+                                }
+                            }
                         };
                         let bindings = state
                             .iter()
@@ -335,16 +437,13 @@ impl Program {
                             providers: &call.providers,
                             installations: &self.bodies[call.function].installations,
                         };
-                        self.execute(call.function, child, stack, allocators, input, output)
+                        self.execute(call.function, child, stack, allocators, io)
                     }
                     Op::Failure(kind) => Value::Result(Err(*kind)),
                     Op::Ok(value) => Value::Result(Ok(get(*value).scalar())),
-                    Op::Write(line) => Value::Result(
-                        output
-                            .line(get(*line).bytes(stack))
-                            .map(|()| 0)
-                            .map_err(|e| Failure::Write(e.kind())),
-                    ),
+                    Op::Write(line) => {
+                        Value::Result(io.request(HostService::Output, scope.slot(*line), stack))
+                    }
                 };
                 stack[scope.slot(instr.dest)] = value;
             }

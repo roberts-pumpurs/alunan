@@ -66,6 +66,8 @@ impl Aliases {
         }
         match (t.name.as_str(), t.args.as_slice()) {
             ("&[]", [item]) if self.ty(item)? == Ty::U8 => Ok(Ty::Bytes),
+            ("&[]", [item]) if self.ty(item)? == Ty::Bytes => Ok(Ty::Arguments),
+            ("Int", []) => Ok(Ty::Int),
             ("Unit", []) => Ok(Ty::Unit),
             ("Bool", []) => Ok(Ty::Bool),
             ("Bytes", []) => Ok(Ty::Bytes),

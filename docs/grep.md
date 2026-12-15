@@ -1,11 +1,11 @@
 # The grep pilot
 
-Run [streaming grep](../examples/stream.alu) with the
+Run [the pilot](../examples/grep.alu) with the
 [build instructions](../README.md#run-the-grep-matcher). It accepts a
 literal byte pattern and reads standard input in chunks. It borrows
 complete lines and [grows a buffer](adr/0004-allocation.md#runnable-prototype)
-for unfinished lines. The [full pilot](../examples/grep.alu) also
-describes argument validation and diagnostics in Alunan.
+for unfinished lines. The pilot validates arguments and writes diagnostics in Alunan.
+Run `cargo test --locked grep_pilot` for the interpreter cases.
 
 For the first tests, use one nonempty byte pattern without a newline. Match
 case exactly. Treat a line feed as the separator and every other byte as
@@ -97,8 +97,8 @@ rg -n 'fn search|defer|move pending|Input.read|appendGrowing|report\(' examples/
 name the owner and its release.
 
 ```text
-let mut pending: Buffer<A> = Buffer.empty()
-defer Buffer.free(move pending, alloc)
+let mut pending: Buffer<A> = Buffer.empty();
+defer Buffer.free(move pending, alloc);
 ```
 
 [`defer`](adr/0052-defer.md) reserves the final move. The loop can
@@ -137,13 +137,13 @@ uv run --script docs/research/complexity/defer.py
   `Diagnostics.line` write all bytes plus a line feed to standard output
   and standard error respectively, or report a write failure.
 - The library supplies `ReadError`, `WriteError` and `OutOfMemory`.
-  The draft assumes these errors own no resources. The host supplies
+  The pilot assumes these errors own no resources. The host supplies
   blocking handlers for the three I/O effects.
 - `Buffer.empty` requests no storage. `appendGrowing` uses the caller's
   allocator for growth and leaves a releasable buffer on failure.
   `bytes()` borrows the initialized region. `clear()` keeps capacity.
   `Buffer.free` consumes the owner and uses the same allocator.
-- The draft uses [byte slices and literals](adr/0025-bytes-and-text.md),
+- The pilot uses [byte slices and literals](adr/0025-bytes-and-text.md),
   `usize` lengths, half-open ranges, checked indexing and short-circuit
   boolean operators. The prototype accepts fixed byte arrays, stream
   loops and allocator arguments. Both `b'\n'` and `10u8` denote line feed. [Literal tests](../tests/programs/bytes.alu)

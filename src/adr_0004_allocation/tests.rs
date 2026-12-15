@@ -346,3 +346,66 @@ fn break_releases_only_the_scopes_it_leaves() {
             .contains("break outside a loop")
     );
 }
+
+#[test]
+fn grep_pilot_reports_failures_after_cleanup_and_stops_writing() {
+    struct Reader<'a>(&'a [u8], usize, bool);
+    impl Read for Reader<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.0.is_empty() && self.2 {
+                return Err(ErrorKind::ConnectionReset.into());
+            }
+            let n = self.1.min(buf.len());
+            self.0.read(&mut buf[..n])
+        }
+    }
+    struct Writer(Vec<u8>, usize);
+    impl crate::effects::HostOutput for Writer {
+        fn line(&mut self, bytes: &[u8]) -> io::Result<()> {
+            self.1 += 1;
+            if self.1 == 2 {
+                return Err(ErrorKind::BrokenPipe.into());
+            }
+            self.0.line(bytes)
+        }
+    }
+    let p = compile(include_str!("../../examples/grep.alu")).unwrap();
+    for (input, limit, fail_at, read_error, want) in [
+        (&b"ark"[..], 8, None, true, "grep: read failed\n"),
+        (b"ark\nark\nark\n", 1, None, false, "grep: write failed\n"),
+        (b"ark\nbark", 8, None, false, "grep: write failed\n"),
+        (b"ark\n", 1, Some(1), false, "grep: out of memory\n"),
+        (b"ark\n", 1, Some(2), false, "grep: out of memory\n"),
+        (b"ark\n", 8, Some(1), false, ""),
+    ] {
+        let mut allocator = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = Writer(vec![], 0);
+        let mut err = vec![];
+        let code = p.command(
+            &[b"grep", b"ark"],
+            &mut Reader(input, limit, read_error),
+            &mut out,
+            &mut err,
+            &mut allocator,
+        );
+        assert_eq!(code, Some(if want.is_empty() { 0 } else { 2 }));
+        assert_eq!(err, want.as_bytes());
+        let failed = usize::from(want.contains("memory"));
+        assert_eq!(allocator.requests.len(), allocator.released.len() + failed);
+        if want.is_empty() {
+            assert!(allocator.requests.is_empty());
+        }
+        let writes = if want.contains("write") {
+            2
+        } else if want.is_empty() {
+            1
+        } else {
+            0
+        };
+        assert_eq!(out.1, writes);
+        assert_eq!(out.0, if writes > 0 { &b"ark\n"[..] } else { b"" });
+    }
+}

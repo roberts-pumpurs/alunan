@@ -12,7 +12,7 @@ Design tools so [correctness checks run by default](adr/0058-tooling-defaults.md
 Use the same rules locally and in CI.
 
 The [Rust compiler](adr/0000-first-compiler.md) can check and interpret
-[streaming grep](../examples/stream.alu). The [implementation checklist](implementation.md)
+[the complete grep pilot](../examples/grep.alu). The [implementation checklist](implementation.md)
 links each decision to its Rust module and tracks what works.
 The pilot is a [grep written in Alunan](../examples/grep.alu).
 What can the compiler promise about a search loop before we run it?

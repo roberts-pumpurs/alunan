@@ -5,12 +5,14 @@ mod resolve;
 use crate::{
     data::*,
     diagnostic::{Error, Result},
-    effects::Effect,
+    effects::{Effect, HostService},
 };
 
 pub struct Program {
     signatures: Vec<Signature>,
     bodies: Vec<Body>,
+    command: Option<usize>,
+    services: Vec<HostService>,
 }
 
 pub fn compile(source: &str) -> Result<Program> {
@@ -33,13 +35,34 @@ pub fn compile(source: &str) -> Result<Program> {
             "host arguments must be validated by the entry point",
         ));
     }
-    if let Some(main) = main
-        && let Some(&effect) = main.needs.iter().find(|e| matches!(e, Effect::User(_)))
-    {
-        return Err(Error::new(
-            main.span.clone(),
-            format!("main requires a handler for {}", defs.name(effect)),
-        ));
+    let command = signatures.iter().position(|f| {
+        f.name == "main"
+            && f.result == Ty::Int
+            && matches!(
+                f.params.as_slice(),
+                [(_, Ty::Arguments)] | [(_, Ty::Arguments), (_, Ty::Allocator(_))]
+            )
+    });
+    let mut services = Vec::new();
+    if let Some(main) = main {
+        for &effect in &main.needs {
+            if let Effect::User(index) = effect {
+                let service = &defs.services[index];
+                let host = command
+                    .and_then(|_| HostService::bind(service))
+                    .ok_or_else(|| {
+                        Error::new(
+                            main.span.clone(),
+                            format!("main requires a handler for {}", service.name),
+                        )
+                        .related(
+                            service.operations[0].span.clone(),
+                            "no matching host service for this declaration",
+                        )
+                    })?;
+                services.push(host);
+            }
+        }
     }
     crate::termination::check_calls(&bodies)?;
     for (sig, body) in signatures.iter().zip(&mut bodies) {
@@ -60,7 +83,12 @@ pub fn compile(source: &str) -> Result<Program> {
             });
         }
     }
-    Ok(Program { signatures, bodies })
+    Ok(Program {
+        signatures,
+        bodies,
+        command,
+        services,
+    })
 }
 
 #[cfg(test)]

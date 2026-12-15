@@ -78,6 +78,36 @@ pub struct Installation {
     pub span: Span,
 }
 
+#[derive(Clone, Copy)]
+pub enum HostService {
+    Input,
+    Output,
+    Diagnostics,
+}
+
+impl HostService {
+    pub fn bind(service: &Service) -> Option<Self> {
+        let [op] = service.operations.as_slice() else {
+            return None;
+        };
+        if !op.predicates.is_empty() {
+            return None;
+        }
+        match (
+            service.name.as_str(),
+            op.name.as_str(),
+            op.params.as_slice(),
+            op.result,
+            op.read_bound,
+        ) {
+            ("Input", "read", [(_, Ty::ByteArray)], Ty::READ, Some(0)) => Some(Self::Input),
+            ("Output", "line", [(_, Ty::Bytes)], Ty::WRITE, None) => Some(Self::Output),
+            ("Diagnostics", "line", [(_, Ty::Bytes)], Ty::WRITE, None) => Some(Self::Diagnostics),
+            _ => None,
+        }
+    }
+}
+
 pub trait HostOutput {
     fn line(&mut self, bytes: &[u8]) -> io::Result<()>;
 }
