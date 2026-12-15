@@ -4,16 +4,24 @@ use crate::{
 };
 
 pub fn success_type(result: Ty, caller: &Signature, site: Span) -> Result<Ty> {
-    let success = match result {
-        Ty::WriteResult => Ty::Unit,
-        Ty::ReportResult => Ty::Bool,
+    let (success, errors) = match result {
+        Ty::WriteResult => (Ty::Unit, "WriteError"),
+        Ty::ReportResult => (Ty::Bool, "WriteError"),
+        Ty::ReadResult => (Ty::Usize, "ReadError"),
+        Ty::SearchResult => (Ty::Bool, "ReadError | WriteError"),
         _ => return Err(Error::new(site, "`?` requires a Result value")),
     };
-    if !matches!(caller.result, Ty::ReportResult | Ty::WriteResult) {
+    let allowed = match caller.result {
+        Ty::SearchResult => true,
+        Ty::WriteResult | Ty::ReportResult => matches!(result, Ty::ReportResult | Ty::WriteResult),
+        Ty::ReadResult => result == Ty::ReadResult,
+        _ => false,
+    };
+    if !allowed {
         return Err(
-            Error::new(site, "cannot propagate WriteError here").related(
+            Error::new(site, format!("cannot propagate {errors} here")).related(
                 caller.span.clone(),
-                "this function cannot return WriteError",
+                format!("this function cannot return {errors}"),
             ),
         );
     }

@@ -1,0 +1,88 @@
+effect Input {
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError>;
+}
+
+effect Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError>;
+}
+
+handler StandardInput implements Input {
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError> needs Stdin {
+        Stdin.read(&mut into)
+    }
+}
+
+handler Terminal implements Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError> needs Stdout {
+        Stdout.line(bytes)
+    }
+}
+
+fn main(pattern: Bytes) -> Result<Bool, ReadError | WriteError>
+    needs Stdin, Stdout, Stall {
+    handle (handle search(pattern) with StandardInput) with Terminal
+}
+
+fn search(pattern: Bytes) -> Result<Bool, ReadError | WriteError>
+    needs Input, Output, Stall {
+    let mut chunk = [0u8; 8192];
+    let mut pending = [0u8; 1048576];
+    let mut used = 0;
+    let mut found = false;
+    loop {
+        let n = Input.read(&mut chunk)?;
+        if n == 0 {
+            if used > 0 && report(&pending[0..used], pattern)? {
+                found = true;
+            }
+            return Ok(found);
+        }
+
+        let mut i = 0;
+        while i < n {
+            if chunk[i] == 10u8 {
+                if report(&pending[0..used], pattern)? {
+                    found = true;
+                }
+                used = 0;
+            } else {
+                if used >= pending.len() {
+                    return Err(ReadError.LineTooLong);
+                }
+                pending[used] = chunk[i];
+                used += 1;
+            }
+            i += 1;
+        }
+    }
+}
+
+fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Output {
+    if !matches(line, pattern) {
+        return Ok(false);
+    }
+
+    Output.line(line)?;
+    Ok(true)
+}
+
+fn matches(line: Bytes, pattern: Bytes) -> Bool {
+    if pattern.len() > line.len() {
+        return false;
+    }
+
+    let mut start = 0;
+    while start <= line.len() - pattern.len() {
+        let mut i = 0;
+        while i < pattern.len() && line[start + i] == pattern[i] {
+            i += 1;
+        }
+        if i == pattern.len() {
+            return true;
+        }
+        start += 1;
+    }
+    false
+}

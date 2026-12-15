@@ -5,6 +5,8 @@ use std::io::{self, Write};
 pub enum Effect {
     Alloc,
     Stdout,
+    Stdin,
+    Stall,
     User(usize),
 }
 
@@ -30,6 +32,8 @@ pub struct Definitions {
 impl Definitions {
     pub fn effect(&self, name: &str) -> Option<Effect> {
         match name {
+            "Stdin" => Some(Effect::Stdin),
+            "Stall" => Some(Effect::Stall),
             "Stdout" => Some(Effect::Stdout),
             "Alloc" => Some(Effect::Alloc),
             _ => self
@@ -43,6 +47,8 @@ impl Definitions {
     pub fn name(&self, effect: Effect) -> &str {
         match effect {
             Effect::Alloc => "Alloc",
+            Effect::Stdin => "Stdin",
+            Effect::Stall => "Stall",
             Effect::Stdout => "Stdout",
             Effect::User(index) => &self.services[index].name,
         }

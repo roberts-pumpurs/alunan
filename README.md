@@ -17,19 +17,28 @@ the bundled Z3 solver on the first build.
 
 ```sh
 cargo build --locked
-target/debug/alunan check examples/line.alu
-printf 'bark\nark ark\noak\n' | target/debug/alunan run examples/line.alu ark
+target/debug/alunan check examples/stream.alu
+printf 'bark\nark ark\noak\n' | target/debug/alunan run examples/stream.alu ark
 ```
 
-The command prints `bark` and `ark ark` on separate lines. Rust reads
-standard input. Alunan [searches each line and requests output](examples/line.alu).
+The command prints `bark` and `ark ark` on separate lines.
+[Alunan reads chunks and assembles lines](examples/stream.alu). A match
+can span reads. The [streaming example](docs/adr/0064-streaming-input.md)
+accepts lines up to 1 MiB excluding the newline. A longer line stops
+the search with status 2.
 
 ## Try a different handler
 
 `report` requires `Output`. The [matcher](examples/line.alu) defines two
 handlers for it. In `main`, change `with Terminal` to `with BrokenPipe`.
-Run the command above again. The first matching line now triggers a
-write error and exit status 2. A nonmatching line never requests output.
+Try the per-line example after that edit.
+
+```sh
+printf 'bark\n' | target/debug/alunan run examples/line.alu ark
+```
+
+The first matching line triggers a write error and exit status 2.
+A nonmatching line never requests output.
 
 `BrokenPipe` needs no host services, so you can also remove `needs Stdout`
 from `main`. Switch back to `Terminal` with that permission still absent
@@ -52,8 +61,8 @@ Expect 0 for a verified match and 1 for a miss. Each input line gets a
 fresh 8192-byte buffer. A matching line longer than 8191 bytes leaves
 no room for the newline and returns a write error with status 2.
 
-The [full grep pilot](examples/grep.alu) still needs streaming input,
-ownership checks and explicit allocation.
+The [full grep pilot](examples/grep.alu) still needs growable buffers,
+explicit allocation and cleanup checks.
 
 See the [implementation checklist](docs/implementation.md) for tests and
 Rust modules, the [design records](docs/README.md) for decisions and the

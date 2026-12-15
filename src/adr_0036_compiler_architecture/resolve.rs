@@ -6,20 +6,50 @@ use crate::{
 };
 
 pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()> {
-    if matches!(name, "Ok" | "Err" | "WriteError") || defs.effect(name).is_some() {
+    if matches!(name, "Ok" | "Err" | "WriteError" | "ReadError") || defs.effect(name).is_some() {
         return Err(Error::new(span.clone(), format!("reserved name `{name}`")));
     }
     Ok(())
 }
 
 fn ty(t: &TypeName) -> Result<Ty> {
+    if t.bound.is_some() {
+        return Err(Error::new(
+            t.span.clone(),
+            "expected a read count refinement on the return type",
+        ));
+    }
     match (t.name.as_str(), t.args.as_slice()) {
         ("Unit", []) => Ok(Ty::Unit),
         ("Bool", []) => Ok(Ty::Bool),
         ("Bytes", []) => Ok(Ty::Bytes),
         ("u8", []) => Ok(Ty::U8),
         ("usize", []) => Ok(Ty::Usize),
-        ("Result", [value, err]) if err.name == "WriteError" && err.args.is_empty() => {
+        ("Result", [value, err])
+            if err.name == "ReadError"
+                && err.args.is_empty()
+                && err.bound.is_none()
+                && ty(value)? == Ty::Usize =>
+        {
+            Ok(Ty::ReadResult)
+        }
+        ("Result", [value, err])
+            if err.name == "|"
+                && ty(value)? == Ty::Bool
+                && err
+                    .args
+                    .iter()
+                    .all(|e| e.args.is_empty() && e.bound.is_none())
+                && matches!(
+                    (err.args[0].name.as_str(), err.args[1].name.as_str()),
+                    ("ReadError", "WriteError") | ("WriteError", "ReadError")
+                ) =>
+        {
+            Ok(Ty::SearchResult)
+        }
+        ("Result", [value, err])
+            if err.name == "WriteError" && err.args.is_empty() && err.bound.is_none() =>
+        {
             match ty(value)? {
                 Ty::Unit => Ok(Ty::WriteResult),
                 Ty::Bool => Ok(Ty::ReportResult),
@@ -39,7 +69,7 @@ fn signature(defs: &Definitions, header: Header) -> Result<Signature> {
         span,
         params: raw_params,
         needs: raw_needs,
-        result,
+        mut result,
     } = header;
     let mut params = Vec::new();
     for (param, t) in raw_params {
@@ -47,11 +77,19 @@ fn signature(defs: &Definitions, header: Header) -> Result<Signature> {
         if params.iter().any(|(n, _)| *n == param) {
             return Err(Error::new(span, "duplicate parameter"));
         }
-        params.push((param, ty(&t)?));
+        let parameter = if t.name == "&mut [u8]" {
+            Ty::ByteArray
+        } else {
+            ty(&t)?
+        };
+        params.push((param, parameter));
     }
     let mut needs = Vec::new();
     for t in raw_needs {
-        let Some(effect) = defs.effect(&t.name).filter(|_| t.args.is_empty()) else {
+        let Some(effect) = defs
+            .effect(&t.name)
+            .filter(|_| t.args.is_empty() && t.bound.is_none())
+        else {
             return Err(Error::new(
                 t.span,
                 format!("unsupported effect `{}`", t.name),
@@ -62,11 +100,13 @@ fn signature(defs: &Definitions, header: Header) -> Result<Signature> {
         }
         needs.push(effect);
     }
+    let read_bound = crate::refinements::read_bound(&mut result, &params)?;
     Ok(Signature {
         captures: Vec::new(),
         name,
         params,
         result: ty(&result)?,
+        read_bound,
         needs,
         span,
     })
@@ -110,6 +150,9 @@ impl Resolved {
                     format!("duplicate handler capture `{binding_name}`"),
                 ));
             }
+            if t.bound.is_some() {
+                return Err(Error::new(t.span, "unexpected refinement on a capture"));
+            }
             let ty = match (t.name.as_str(), t.args.as_slice()) {
                 ("[u8]", []) => Ty::ByteArray,
                 ("usize", []) => Ty::Usize,
@@ -135,6 +178,7 @@ impl Resolved {
             }
             let op = &ops[slot];
             if sig.result != op.result
+                || sig.read_bound != op.read_bound
                 || !sig
                     .params
                     .iter()

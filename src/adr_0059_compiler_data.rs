@@ -14,6 +14,8 @@ pub enum Ty {
     Unit,
     WriteResult,
     ReportResult,
+    ReadResult,
+    SearchResult,
 }
 
 impl Ty {
@@ -26,6 +28,8 @@ impl Ty {
             Self::Usize => "usize",
             Self::Unit => "Unit",
             Self::WriteResult => "Result<Unit, WriteError>",
+            Self::ReadResult => "Result<usize, ReadError>",
+            Self::SearchResult => "Result<Bool, ReadError | WriteError>",
             Self::ReportResult => "Result<Bool, WriteError>",
         }
     }
@@ -37,6 +41,7 @@ pub struct Signature {
     pub captures: Vec<(String, Ty)>,
     pub params: Vec<(String, Ty)>,
     pub result: Ty,
+    pub read_bound: Option<usize>,
     pub needs: Vec<Effect>,
 }
 
@@ -71,8 +76,11 @@ pub enum Op {
     ForgetCounter,
     Not(LocalId),
     Binary(Binary, LocalId, LocalId),
-    Call(Target, Vec<LocalId>),
-    WriteError(std::io::ErrorKind),
+    Call(Target, Vec<LocalId>, Option<LocalId>),
+    Slice(LocalId, LocalId, LocalId),
+    Read(LocalId),
+    CheckRead(LocalId, LocalId),
+    Failure(crate::stream::Failure),
     Write(LocalId),
     Ok(LocalId),
 }
@@ -91,7 +99,7 @@ pub enum Exit {
         yes: BlockId,
         no: BlockId,
     },
-    // The error edge returns the original WriteError to the caller.
+    // The error edge returns the original error to the caller.
     Propagate {
         result: LocalId,
         dest: LocalId,

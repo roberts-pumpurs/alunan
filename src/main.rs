@@ -20,8 +20,7 @@ mod adr_0009_recoverable_errors;
 mod adr_0010_discard;
 #[doc = include_str!("../docs/adr/0011-memory-safety.md")]
 mod adr_0011_memory_safety {}
-#[doc = include_str!("../docs/adr/0012-ownership.md")]
-mod adr_0012_ownership {}
+mod adr_0012_ownership;
 #[doc = include_str!("../docs/adr/0013-moves-and-copies.md")]
 mod adr_0013_moves_and_copies {}
 #[doc = include_str!("../docs/adr/0014-explicit-cleanup.md")]
@@ -63,8 +62,7 @@ mod adr_0031_grant_identity {}
 mod adr_0032_compile_time_enforcement {}
 #[doc = include_str!("../docs/adr/0033-checked-paths.md")]
 mod adr_0033_checked_paths {}
-#[doc = include_str!("../docs/adr/0034-general-refinements.md")]
-mod adr_0034_general_refinements {}
+mod adr_0034_general_refinements;
 #[doc = include_str!("../docs/adr/0035-library-policies.md")]
 mod adr_0035_library_policies {}
 mod adr_0036_compiler_architecture;
@@ -114,11 +112,14 @@ mod adr_0060_loan_analysis {}
 mod adr_0061_constraint_checking;
 mod adr_0062_parser_architecture;
 mod adr_0063_stateful_handlers;
+mod adr_0064_streaming_input;
 
 use adr_0001_typed_effects as effects;
 use adr_0007_explicit_effects as explicit;
 use adr_0009_recoverable_errors as recover;
 use adr_0010_discard as discard;
+use adr_0012_ownership as ownership;
+use adr_0034_general_refinements as refinements;
 use adr_0036_compiler_architecture as compiler;
 use adr_0041_indexing_and_arithmetic as arithmetic;
 use adr_0045_termination as termination;
@@ -127,6 +128,7 @@ use adr_0059_compiler_data as data;
 use adr_0061_constraint_checking as constraints;
 use adr_0062_parser_architecture as syntax;
 use adr_0063_stateful_handlers as stateful;
+use adr_0064_streaming_input as stream;
 
 fn main() -> std::process::ExitCode {
     match adr_0058_tooling_defaults::command() {

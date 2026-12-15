@@ -97,3 +97,23 @@ fn both_commands_show_the_conflict_and_the_handler_borrow() {
     assert!(diagnostic.contains("Read.at(n)"));
     assert!(diagnostic.contains("Table(&mut n)"));
 }
+
+#[test]
+fn streaming_main_reassembles_a_match_across_the_read_boundary() {
+    let mut input = vec![b'x'; 8191];
+    input.extend_from_slice(b"ark\0\xff\nquiet\nbark");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_alunan"))
+        .args(["run", "examples/stream.alu", "ark"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&input).unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert_eq!(result.status.code(), Some(0), "{:?}", result.stderr);
+    let mut expected = vec![b'x'; 8191];
+    expected.extend_from_slice(b"ark\0\xff\nbark\n");
+    assert_eq!(result.stdout, expected);
+    assert!(result.stderr.is_empty());
+}

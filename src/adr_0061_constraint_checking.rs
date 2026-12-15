@@ -38,7 +38,8 @@ fn flag(b: Bool) -> Int {
 fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
     match &inst.op {
         Op::Array(..) => state[inst.dest].clone(),
-        Op::Store(..) => Int::from_i64(0),
+        Op::Slice(_, start, end) => &state[*end] - &state[*start],
+        Op::Store(..) | Op::CheckRead(..) => Int::from_i64(0),
         Op::Constant(n) => Int::from_u64(*n as u64),
         Op::Copy(x) | Op::Len(x) | Op::Ok(x) => state[*x].clone(),
         Op::Not(x) => flag(state[*x].eq(0)),
@@ -56,7 +57,12 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>) -> Int {
             }
         }
         // Independent unknowns overapproximate bytes and call results.
-        Op::Index(..) | Op::Call(..) | Op::WriteError(_) | Op::ForgetCounter | Op::Write(_) => {
+        Op::Index(..)
+        | Op::Call(..)
+        | Op::Failure(_)
+        | Op::Read(_)
+        | Op::ForgetCounter
+        | Op::Write(_) => {
             let var = Int::fresh_const("unknown");
             vars.push(var.clone());
             var
@@ -127,6 +133,12 @@ pub fn check(body: &Body) -> Result<()> {
             let result = value(inst, &state, &mut vars);
             if let Some(message) = requirement(&inst.op) {
                 let safe = match &inst.op {
+                    Op::CheckRead(result, into) => state[*result].le(&state[*into]),
+                    Op::Slice(array, start, end) => Bool::and(&[
+                        state[*start].ge(0),
+                        state[*start].le(&state[*end]),
+                        state[*end].le(&state[*array]),
+                    ]),
                     Op::Index(bytes, i) | Op::Store(bytes, i, _) => {
                         Bool::and(&[state[*i].ge(0), state[*i].lt(&state[*bytes])])
                     }
@@ -143,9 +155,23 @@ pub fn check(body: &Body) -> Result<()> {
             }
             if matches!(
                 inst.op,
-                Op::Call(..) | Op::Index(..) | Op::Write(_) | Op::WriteError(_) | Op::ForgetCounter
+                Op::Call(..)
+                    | Op::Index(..)
+                    | Op::Write(_)
+                    | Op::Failure(_)
+                    | Op::Read(_)
+                    | Op::ForgetCounter
             ) {
                 path = Bool::and(&[path, fits(&result, &max)]);
+            }
+            // The host checks its reader. User methods prove this postcondition
+            // on each return. An error carries no count, so zero models it.
+            match &inst.op {
+                Op::Read(into) | Op::Call(_, _, Some(into)) => {
+                    path = Bool::and(&[path, result.le(&state[*into])]);
+                }
+                Op::Failure(_) => path = Bool::and(&[path, result.eq(0)]),
+                _ => {}
             }
             state.insert(inst.dest, result);
         }

@@ -12,7 +12,7 @@ Design tools so [correctness checks run by default](adr/0058-tooling-defaults.md
 Use the same rules locally and in CI.
 
 The [Rust compiler](adr/0000-first-compiler.md) can check and interpret
-[the line matcher](../examples/line.alu). The [implementation checklist](implementation.md)
+[streaming grep](../examples/stream.alu). The [implementation checklist](implementation.md)
 links each decision to its Rust module and tracks what works.
 The pilot is a [grep written in Alunan](../examples/grep.alu).
 What can the compiler promise about a search loop before we run it?
@@ -91,6 +91,7 @@ checks for parsing and cleanup.
 | [0061. Constraint checking](adr/0061-constraint-checking.md) | Accepted | Check the graph and immutable Boolean choices first. Use Z3 for unresolved arithmetic. Revisit solver performance when real programs show a bottleneck. |
 | [0062. Parser architecture](adr/0062-parser-architecture.md) | Accepted | Generate a parser with LALRPOP, terminate simple statements with semicolons and reject files with recovered errors. |
 | [0063. Stateful handlers](adr/0063-stateful-handlers.md) | Accepted for the prototype | Borrow counters and byte arrays for one handled expression. Check exclusive access at compile time. |
+| [0064. Streaming input](adr/0064-streaming-input.md) | Accepted for the prototype | Let Alunan read chunks, prove the returned count fits the destination and preserve split lines. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
@@ -253,7 +254,7 @@ tests branches, loop iterations, early exits and conflicting moves.
 
 For the [smallest path to the pilot](complexity-audit.md#smallest-implementation-sequence),
 start with the two functions below. The callback, suspension and trait
-experiments can run separately from the work on streaming input.
+experiments can run separately from the work on growable buffers.
 
 ### 1. Check one line in memory
 
@@ -278,10 +279,10 @@ different matcher types.
 
 ### 2. Implement a grep command
 
-Write the pilot as text and implement enough of the parser and diagnostics
-to run it. Use [the grep cases](grep.md) as the behavior tests. Implement
-the byte comparisons and scan loop in Alunan. Keep the host interface small
-enough to audit each read, write and allocation.
+[Streaming grep](../examples/stream.alu) now controls the read loop.
+The [input tests](../src/adr_0064_streaming_input/tests.rs) split matches
+across reads and inject I/O errors. Next, replace the fixed line limit
+with an explicit allocator and repeat [the grep cases](grep.md).
 
 Test the [ownership rules](adr/0012-ownership.md) against the
 [memory safety checks](adr/0011-memory-safety.md).

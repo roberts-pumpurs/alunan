@@ -2,6 +2,8 @@ use crate::data::{Binary, Op};
 
 pub fn requirement(op: &Op) -> Option<&'static str> {
     match op {
+        Op::CheckRead(..) => Some("cannot prove the read count fits the destination"),
+        Op::Slice(..) => Some("cannot prove the slice range is ordered and within the array"),
         Op::Index(..) | Op::Store(..) => {
             Some("cannot prove the byte index is below the slice length")
         }

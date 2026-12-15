@@ -1,4 +1,4 @@
-use super::{binary, Declaration, Expr, Function, Header, Initializer, Issue, Kind, StateArg, Statement, Stmt, Token, TypeName};
+use super::{binary, Declaration, Expr, Function, Header, Initializer, Issue, Kind, ReadBound, StateArg, Statement, Stmt, Token, TypeName};
 use crate::data::{Binary, Ty};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
@@ -21,13 +21,26 @@ Capture: (String, TypeName) = <Name> ":" "&" "mut" <CaptureType>;
 CaptureType: TypeName = {
     Type,
     <l:@L> "[" <item:Name> "]" <r:@R> =>
-        TypeName { name: format!("[{item}]"), args: vec![], span: l..r },
+        TypeName { bound: None, name: format!("[{item}]"), args: vec![], span: l..r },
 };
 Borrow: StateArg =
     <l:@L> "&" "mut" <name:Name> <r:@R> => StateArg { name, span: l..r };
-Param: (String, TypeName) = <Name> ":" <Type>;
-Type: TypeName = <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <r:@R> =>
-    TypeName { name, args: args.unwrap_or_default(), span: l..r };
+Param: (String, TypeName) = <Name> ":" <ParameterType>;
+ParameterType: TypeName = {
+    Type,
+    <l:@L> "&" "mut" "[" <item:Name> "]" <r:@R> =>
+        TypeName { bound: None, name: format!("&mut [{item}]"), args: vec![], span: l..r },
+};
+Type: TypeName = {
+    NamedType,
+    <l:@L> <a:NamedType> "|" <b:NamedType> <r:@R> =>
+        TypeName { bound: None, name: "|".into(), args: vec![a,b], span: l..r },
+    <l:@L> "{" <binder:Name> ":" <name:Name> "|" <variable:Name> "<=" <buffer:Name> "." <method:Name> "(" ")" "}" <r:@R> =>
+        TypeName { name, args: vec![], span: l..r,
+            bound: Some(ReadBound { binder, variable, buffer, method }) },
+};
+NamedType: TypeName = <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <r:@R> =>
+    TypeName { bound: None, name, args: args.unwrap_or_default(), span: l..r };
 Name: String = <s:"identifier"> => s.to_owned();
 List<T>: Vec<T> = <first:T> <rest:("," <T>)*> =>
     std::iter::once(first).chain(rest).collect();
@@ -57,7 +70,8 @@ Simple: Statement = {
     <discard:"discard"?> <e:Expr> => Statement::Eval(e, discard.is_some()),
 };
 Control: Statement = {
-    "if" <Expr> <Block> => Statement::If(<>),
+    "if" <test:Expr> <yes:Block> <no:("else" <Block>)?> => Statement::If(test, yes, no.unwrap_or_default()),
+    "loop" <body:Block> => Statement::Loop(body),
     "while" <Expr> <Block> => Statement::While(<>),
 };
 
@@ -86,6 +100,8 @@ Unary: Expr = {
 };
 Postfix: Expr = <l:@L> <kind:PostfixKind> <r:@R> => Expr { kind, span: l..r };
 PostfixKind: Kind = {
+    "&" "mut" <name:Name> => Kind::Borrow(name),
+    "&" <name:Name> "[" <start:Expr> ".." <end:Expr> "]" => Kind::Slice(name, Box::new(start), Box::new(end)),
     "handle" <e:Expr> "with" <l:@L> <handler:Name> <args:("(" <List<Borrow>> ")")?> <r:@R> =>
         Kind::Handle(Box::new(e), handler, args.unwrap_or_default(), l..r),
     <e:Postfix> <l:@L> "?" <r:@R> => Kind::Try(Box::new(e), l..r),
@@ -122,7 +138,11 @@ extern {
         "mut" => Token::Fixed("mut"),
         "return" => Token::Fixed("return"),
         "discard" => Token::Fixed("discard"),
+        "else" => Token::Fixed("else"),
         "if" => Token::Fixed("if"),
+        "|" => Token::Fixed("|"),
+        ".." => Token::Fixed(".."),
+        "loop" => Token::Fixed("loop"),
         "while" => Token::Fixed("while"),
         "true" => Token::Fixed("true"),
         "false" => Token::Fixed("false"),

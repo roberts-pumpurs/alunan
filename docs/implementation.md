@@ -4,7 +4,7 @@ Start with the [build and run commands](../README.md#run-the-grep-matcher).
 Run `cargo test --locked` from the repository root. If CMake is missing
 and you have uv, prefix the Cargo command with `uv run --no-project --with cmake`.
 
-## Check and run a line of grep
+## Check and run grep
 
 - [x] Parse the [runnable matcher](../examples/line.alu) directly from source.
       A test compares `Output`, `report` and `matches` with [the pilot](../examples/grep.alu).
@@ -37,18 +37,28 @@ types and effects and builds a control-flow graph for each function.
 The arithmetic checker and [interpreter](../src/adr_0036_compiler_architecture/interpret.rs)
 read that same graph.
 
-The pilot runner calls `main(Bytes, Bytes) -> Result<Bool, WriteError>`
-once per line. Without `main`, it can run `report` with the same signature.
-The entry point must supply all user-defined handlers.
-Rust reads the input, grows the line buffer and allocates interpreter frames.
-Those allocations lie outside Alunan's effect checks. Exit status is 0 for
-a match, 1 for no match and 2 for an error.
+## Stream input
+
+- [x] Run [the streaming matcher](../examples/stream.alu) once per stream.
+      Borrow a fixed array across a helper and an input handler. Check the
+      returned count against the destination length.
+- [x] [Test](../src/adr_0064_streaming_input/tests.rs) matches split across
+      short reads, a final line without a newline, read and write failures,
+      and a stateful replacement for stdin. Reject overlapping mutable
+      arguments and out-of-bounds slices.
+- [x] Require `Stall` for the stream loop and propagate it through calls.
+
+The [runner](../src/adr_0000_first_compiler.rs) selects the input protocol
+by signature. It calls `main(Bytes) -> Result<Bool, ReadError | WriteError>`
+once. For `main(Bytes, Bytes) -> Result<Bool, WriteError>` or a standalone
+`report` with that signature, Rust supplies one line at a time.
+Rust allocates the interpreter frames and their arrays outside Alunan's
+effect checks. Exit status is 0 for a match, 1 for no match and 2 for an error.
 
 ## Next milestones
 
 - [ ] Check a callback with and without an `Output` requirement.
 - [ ] Support type parameters on effects.
-- [ ] Read into a fixed buffer through `Input`. Test a pattern split across reads.
 - [ ] Track borrows, moves and outstanding owners on the graph. Reject a
       buffer clear while a later write still needs its bytes.
 - [ ] Grow the pending line through an explicit allocator. Inject read,
@@ -75,7 +85,7 @@ add a behavior test. Check off only the behavior the test demonstrates.
 
 | Decision | Rust module | Coverage |
 | --- | --- | --- |
-| [0000. First compiler](adr/0000-first-compiler.md) | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Rust host runs the line matcher. Streaming remains in Rust. |
+| [0000. First compiler](adr/0000-first-compiler.md) | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Selects the stream or line entry point by signature. |
 | [0001. Typed effects](adr/0001-typed-effects.md) | [`adr_0001_typed_effects`](../src/adr_0001_typed_effects/mod.rs) | Source effects, named handlers and `handle … with`. Generic callbacks remain open. |
 | [0002. Definition identity](adr/0002-definition-identity.md) | `adr_0002_definition_identity` | Proposed |
 | [0003. Compile-time evaluation](adr/0003-compile-time-evaluation.md) | `adr_0003_compile_time_evaluation` | Proposed |
@@ -84,10 +94,10 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0006. Traits and effects](adr/0006-traits-and-effects.md) | `adr_0006_traits_and_effects` | Planned |
 | [0007. Explicit effects](adr/0007-explicit-effects.md) | [`adr_0007_explicit_effects`](../src/adr_0007_explicit_effects.rs) | Checks effect requirements on requests, calls and handler installations. |
 | [0008. Source readability](adr/0008-source-readability.md) | `adr_0008_source_readability` | Principle. Search the module names and source declarations. |
-| [0009. Recoverable errors](adr/0009-recoverable-errors.md) | [`adr_0009_recoverable_errors`](../src/adr_0009_recoverable_errors.rs) | Propagates `WriteError` with `?` for `Bool` and `Unit` results. |
+| [0009. Recoverable errors](adr/0009-recoverable-errors.md) | [`adr_0009_recoverable_errors`](../src/adr_0009_recoverable_errors.rs) | Propagates read and write errors with `?` into compatible results. |
 | [0010. Unused return values](adr/0010-discard.md) | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Requires explicit discard for unused non-unit expression statements. |
 | [0011. Memory safety](adr/0011-memory-safety.md) | `adr_0011_memory_safety` | Planned |
-| [0012. Ownership](adr/0012-ownership.md) | `adr_0012_ownership` | Planned |
+| [0012. Ownership](adr/0012-ownership.md) | [`adr_0012_ownership`](../src/adr_0012_ownership.rs) | Checks shared and exclusive byte arguments for the duration of a call. |
 | [0013. Moves and copies](adr/0013-moves-and-copies.md) | `adr_0013_moves_and_copies` | Planned |
 | [0014. Explicit cleanup](adr/0014-explicit-cleanup.md) | `adr_0014_explicit_cleanup` | Planned |
 | [0015. Chained cleanup](adr/0015-chained-cleanup.md) | `adr_0015_chained_cleanup` | Proposed |
@@ -100,7 +110,7 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0022. Receiver fields](adr/0022-receiver-fields.md) | `adr_0022_receiver_fields` | Planned |
 | [0023. Mixed field borrows](adr/0023-mixed-field-borrows.md) | `adr_0023_mixed_field_borrows` | Planned |
 | [0024. Permission aliases and lifetimes](adr/0024-permission-aliases.md) | `adr_0024_permission_aliases` | Planned |
-| [0025. Bytes and text](adr/0025-bytes-and-text.md) | [`adr_0025_bytes_and_text`](../src/adr_0025_bytes_and_text.rs) | Raw line bytes, lengths and indexing. No text conversion yet. |
+| [0025. Bytes and text](adr/0025-bytes-and-text.md) | [`adr_0025_bytes_and_text`](../src/adr_0025_bytes_and_text.rs) | Raw line bytes, lengths, indexing and array slices. No text conversion yet. |
 | [0026. Owned strings](adr/0026-owned-strings.md) | `adr_0026_owned_strings` | Planned |
 | [0027. Allocator identity](adr/0027-allocator-identity.md) | `adr_0027_allocator_identity` | Planned |
 | [0028. Resource effects](adr/0028-resource-effects.md) | `adr_0028_resource_effects` | Planned |
@@ -109,7 +119,7 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0031. Grant identity](adr/0031-grant-identity.md) | `adr_0031_grant_identity` | Planned |
 | [0032. Compile-time enforcement](adr/0032-compile-time-enforcement.md) | `adr_0032_compile_time_enforcement` | Principle. See the [static index checks](../src/adr_0041_indexing_and_arithmetic.rs). |
 | [0033. Checked paths](adr/0033-checked-paths.md) | `adr_0033_checked_paths` | Planned |
-| [0034. General refinements](adr/0034-general-refinements.md) | `adr_0034_general_refinements` | Planned |
+| [0034. General refinements](adr/0034-general-refinements.md) | [`adr_0034_general_refinements`](../src/adr_0034_general_refinements.rs) | Resolves the [read bound](adr/0064-streaming-input.md) by parameter position. General predicates remain open. |
 | [0035. Library policies](adr/0035-library-policies.md) | `adr_0035_library_policies` | Principle. Library APIs still need a compiler implementation. |
 | [0036. Compiler architecture](adr/0036-compiler-architecture.md) | [`adr_0036_compiler_architecture`](../src/adr_0036_compiler_architecture/mod.rs) | Parses source, checks it and interprets the typed graph. |
 | [0037. Incremental compilation](adr/0037-incremental-compilation.md) | `adr_0037_incremental_compilation` | Planned |
@@ -120,7 +130,7 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0042. Reusable indices](adr/0042-reusable-indices.md) | `adr_0042_reusable_indices` | Planned |
 | [0043. Refinement aliases](adr/0043-refinement-aliases.md) | `adr_0043_refinement_aliases` | Planned |
 | [0044. Pure functions in types](adr/0044-pure-functions.md) | `adr_0044_pure_functions` | Planned |
-| [0045. Termination](adr/0045-termination.md) | [`adr_0045_termination`](../src/adr_0045_termination.rs) | Requires a positive counter step on loop back edges. Rejects recursion. No `Stall` yet. |
+| [0045. Termination](adr/0045-termination.md) | [`adr_0045_termination`](../src/adr_0045_termination.rs) | Checks bounded counters and requires `Stall` on stream loops. Rejects recursion. |
 | [0046. No normal return](adr/0046-never.md) | `adr_0046_never` | Planned |
 | [0047. Process termination](adr/0047-abort.md) | `adr_0047_abort` | Planned |
 | [0048. Panic recovery](adr/0048-panic-recovery.md) | `adr_0048_panic_recovery` | Planned |
@@ -137,5 +147,6 @@ add a behavior test. Check off only the behavior the test demonstrates.
 | [0059. Compiler data](adr/0059-compiler-data.md) | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Typed arenas for locals and blocks, instructions and source spans. No query cache yet. |
 | [0060. Loan analysis](adr/0060-loan-analysis.md) | `adr_0060_loan_analysis` | Planned |
 | [0061. Constraint checking](adr/0061-constraint-checking.md) | [`adr_0061_constraint_checking`](../src/adr_0061_constraint_checking.rs) | Z3 checks arithmetic and fixed array bounds. A borrowed counter loses its old bounds after `handle`. |
-| [0062. Parser architecture](adr/0062-parser-architecture.md) | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | [Grammar](../src/adr_0062_parser_architecture/grammar.lalrpop) for the runnable matcher, byte offsets and error recovery. Streaming syntax remains open. |
+| [0062. Parser architecture](adr/0062-parser-architecture.md) | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | [Grammar](../src/adr_0062_parser_architecture/grammar.lalrpop) for the runnable matchers, byte offsets and error recovery. |
 | [0063. Stateful handlers](adr/0063-stateful-handlers.md) | [`adr_0063_stateful_handlers`](../src/adr_0063_stateful_handlers/mod.rs) | Checks exclusive handler borrows of counters and fixed byte arrays. General loan analysis remains open. |
+| [0064. Streaming input](adr/0064-streaming-input.md) | [`adr_0064_streaming_input`](../src/adr_0064_streaming_input/mod.rs) | Host reads, error reporting and [stream tests](../src/adr_0064_streaming_input/tests.rs). The example caps each line at 1 MiB. |

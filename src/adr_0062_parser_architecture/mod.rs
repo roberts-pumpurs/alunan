@@ -42,7 +42,15 @@ pub struct Header {
     pub span: Span,
 }
 
+pub struct ReadBound {
+    pub binder: String,
+    pub variable: String,
+    pub buffer: String,
+    pub method: String,
+}
+
 pub struct TypeName {
+    pub bound: Option<ReadBound>,
     pub name: String,
     pub args: Vec<TypeName>,
     pub span: Span,
@@ -60,6 +68,8 @@ pub struct StateArg {
 
 pub enum Kind {
     Name(String),
+    Borrow(String),
+    Slice(String, Box<Expr>, Box<Expr>),
     Constant(usize, Ty),
     Not(Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
@@ -86,8 +96,9 @@ pub enum Statement {
     Let(String, bool, Initializer),
     Store(Expr, Expr),
     Increment(String, Expr),
-    If(Expr, Vec<Stmt>),
+    If(Expr, Vec<Stmt>, Vec<Stmt>),
     While(Expr, Vec<Stmt>),
+    Loop(Vec<Stmt>),
     Return(Expr),
     Eval(Expr, bool),
     Tail(Expr),

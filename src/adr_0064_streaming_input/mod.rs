@@ -1,0 +1,22 @@
+use std::io;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    Read(io::ErrorKind),
+    LineTooLong,
+    Write(io::ErrorKind),
+}
+
+pub fn read(input: &mut dyn io::Read, into: &mut [u8]) -> Result<usize, Failure> {
+    loop {
+        match input.read(into) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(Failure::Read(e.kind())),
+            Ok(n) if n <= into.len() => return Ok(n),
+            Ok(_) => return Err(Failure::Read(io::ErrorKind::InvalidData)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

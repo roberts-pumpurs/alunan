@@ -1,17 +1,26 @@
 use crate::{
-    data::{Body, LocalId, Op, Span, Target, Ty},
+    data::{BlockId, Body, Exit, LocalId, Op, Signature, Span, Target, Ty},
     diagnostic::{Error, Result},
     syntax::{Kind, Statement, Stmt},
 };
 use std::collections::HashMap;
 
-// Only += can change an existing counter, including through a handler.
-// A positive unconditional step on a bounded outer local guarantees
-// progress once arithmetic has been checked.
+// Handlers can only increment a captured counter. Ordinary assignments
+// inside the loop can undo progress, even in a nested branch.
+fn resets(body: &[Stmt], name: &str) -> bool {
+    body.iter().any(|stmt| match &stmt.kind {
+        Statement::Store(place, _) => matches!(&place.kind, Kind::Name(n) if n == name),
+        Statement::If(_, yes, no) => resets(yes, name) || resets(no, name),
+        Statement::While(_, inner) | Statement::Loop(inner) => resets(inner, name),
+        _ => false,
+    })
+}
+
 pub fn progress(body: &[Stmt], outer: &HashMap<String, (LocalId, bool)>, span: Span) -> Result<()> {
     for s in body {
         if let Statement::Increment(name, value) = &s.kind
             && outer.contains_key(name)
+            && !resets(body, name)
             && matches!(value.kind, Kind::Constant(1.., Ty::Usize))
         {
             return Ok(());
@@ -20,6 +29,36 @@ pub fn progress(body: &[Stmt], outer: &HashMap<String, (LocalId, bool)>, span: S
     Err(Error::new(
         span,
         "cannot prove loop progress on every back edge",
+    ))
+}
+
+// The first supported unbounded loop starts with a fallible input
+// request. Reject a spin or discarded result even in a Stall function.
+pub fn stream_loop(
+    body: &Body,
+    head: BlockId,
+    signatures: &[Signature],
+    span: &Span,
+) -> Result<()> {
+    let block = &body.blocks[head];
+    if let Exit::Propagate { result, .. } = block.exit
+        && body.locals[result].0 == Ty::ReadResult
+        && block.instructions.iter().any(|inst| {
+            inst.dest == result
+                && match &inst.op {
+                    Op::Read(_) | Op::Call(Target::Operation { .. }, ..) => true,
+                    Op::Call(Target::Function(call), ..) => {
+                        !signatures[call.function].needs.is_empty()
+                    }
+                    _ => false,
+                }
+        })
+    {
+        return Ok(());
+    }
+    Err(Error::new(
+        span.clone(),
+        "expected an unconditional read with `?` in the stream loop",
     ))
 }
 
@@ -35,7 +74,7 @@ pub fn check_calls(bodies: &[Body]) -> Result<()> {
             .values()
             .flat_map(|b| &b.instructions)
             .filter_map(|inst| {
-                if let Op::Call(Target::Function(call), _) = &inst.op {
+                if let Op::Call(Target::Function(call), ..) = &inst.op {
                     Some((call.function, &inst.span))
                 } else {
                     None

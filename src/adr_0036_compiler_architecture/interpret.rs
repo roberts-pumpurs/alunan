@@ -2,6 +2,7 @@ use super::Program;
 use crate::{
     data::*,
     effects::{Call, Effect, HostOutput, Installation, Provider},
+    stream::Failure,
 };
 use std::io;
 
@@ -12,7 +13,12 @@ enum Value<'a> {
     Scalar(usize),
     Bytes(&'a [u8]),
     Array(Box<[u8]>),
-    Result(Result<usize, io::ErrorKind>),
+    Slice {
+        array: usize,
+        start: usize,
+        end: usize,
+    },
+    Result(Result<usize, Failure>),
 }
 impl Value<'_> {
     fn scalar(&self) -> usize {
@@ -21,14 +27,20 @@ impl Value<'_> {
         };
         *x
     }
-    fn bytes(&self) -> &[u8] {
+    fn bytes<'a>(&'a self, stack: &'a [Value<'_>]) -> &'a [u8] {
         match self {
             Self::Bytes(x) => x,
             Self::Array(x) => x,
+            Self::Slice { array, start, end } => {
+                let Value::Array(bytes) = &stack[*array] else {
+                    unreachable!("checked slice")
+                };
+                &bytes[*start..*end]
+            }
             _ => unreachable!("checked bytes"),
         }
     }
-    fn result(&self) -> Result<usize, io::ErrorKind> {
+    fn result(&self) -> Result<usize, Failure> {
         let Self::Result(r) = self else {
             unreachable!("checked Result")
         };
@@ -41,17 +53,17 @@ impl Value<'_> {
 struct Scope<'a> {
     parent: Option<&'a Scope<'a>>,
     base: usize,
-    captures: &'a [usize],
+    bindings: &'a [usize],
     providers: &'a [Provider],
     installations: &'a [Installation],
 }
 
 impl Scope<'_> {
-    // Captures are the first locals in a method. They refer directly to the
-    // installer's stack slots, even across a forwarded operation or early exit.
+    // Captures point into the installer. Arguments point into the caller.
+    // Lowering snapshots mutable scalar reads before evaluating later args.
     fn slot(&self, id: LocalId) -> usize {
         let i = id.into_raw().into_u32() as usize;
-        self.captures.get(i).copied().unwrap_or(self.base + i)
+        self.bindings.get(i).copied().unwrap_or(self.base + i)
     }
 
     fn method(&self, mut provider: Provider, operation: usize) -> (&Self, &Call, &[LocalId]) {
@@ -91,20 +103,55 @@ impl Reporter<'_> {
                 Scope {
                     parent: None,
                     base: 0,
-                    captures: &[],
+                    bindings: &[],
                     providers: &[],
                     installations: &self.program.bodies[self.entry].installations,
                 },
-                &[Value::Bytes(line), Value::Bytes(pattern)],
-                &mut Vec::new(),
+                &mut vec![Value::Bytes(line), Value::Bytes(pattern)],
+                &mut io::empty(),
                 output,
             )
             .result()
             .map(|n| n != 0)
+            .map_err(|error| match error {
+                Failure::Write(kind) => kind,
+                _ => unreachable!("checked WriteError result"),
+            })
     }
 }
 
 impl Program {
+    pub fn stream(
+        &self,
+        pattern: &[u8],
+        input: &mut dyn io::Read,
+        output: &mut dyn HostOutput,
+    ) -> Option<Result<bool, Failure>> {
+        let entry = self.signatures.iter().position(|f| {
+            f.name == "main"
+                && matches!(f.params.as_slice(), [(_, Ty::Bytes)])
+                && f.result == Ty::SearchResult
+        })?;
+        let scope = Scope {
+            parent: None,
+            base: 0,
+            bindings: &[],
+            providers: &[],
+            installations: &self.bodies[entry].installations,
+        };
+        Some(
+            self.execute(
+                entry,
+                scope,
+                &mut vec![Value::Bytes(pattern)],
+                input,
+                output,
+            )
+            .result()
+            .map(|n| n != 0),
+        )
+    }
+
     pub fn reporter(&self) -> Result<Reporter<'_>, &'static str> {
         let entry = self
             .signatures
@@ -122,6 +169,11 @@ impl Program {
         {
             return Err("run requires (Bytes, Bytes) -> Result<Bool, WriteError>");
         }
+        if sig.needs.contains(&Effect::Stdin) {
+            return Err(
+                "stdin requires a streaming main(Bytes) -> Result<Bool, ReadError | WriteError>",
+            );
+        }
         if sig.needs.iter().any(|e| matches!(e, Effect::User(_))) {
             return Err("run requires a handler for each user-defined effect at the entry point");
         }
@@ -135,14 +187,12 @@ impl Program {
         &self,
         index: usize,
         scope: Scope<'_>,
-        params: &[Value<'a>],
         stack: &mut Vec<Value<'a>>,
+        input: &mut dyn io::Read,
         output: &mut dyn HostOutput,
     ) -> Value<'a> {
         let body = &self.bodies[index];
         stack.resize(scope.base + body.locals.len(), Value::Scalar(0));
-        let start = scope.base + scope.captures.len();
-        stack[start..start + params.len()].clone_from_slice(params);
         let mut block = body.entry;
         let result = 'run: loop {
             let code = &body.blocks[block];
@@ -151,7 +201,18 @@ impl Program {
                 let value = match &instr.op {
                     Op::Constant(n) => Value::Scalar(*n),
                     Op::Copy(x) => get(*x).clone(),
-                    Op::ForgetCounter => continue,
+                    Op::ForgetCounter | Op::CheckRead(..) => continue,
+                    Op::Read(into) => {
+                        let Value::Array(buffer) = &mut stack[scope.slot(*into)] else {
+                            unreachable!("checked mutable byte argument")
+                        };
+                        Value::Result(crate::stream::read(input, buffer))
+                    }
+                    Op::Slice(array, start, end) => Value::Slice {
+                        array: scope.slot(*array),
+                        start: get(*start).scalar(),
+                        end: get(*end).scalar(),
+                    },
                     Op::Array(byte, size) => Value::Array(vec![*byte; *size].into_boxed_slice()),
                     Op::Store(array, index, value) => {
                         let i = get(*index).scalar();
@@ -162,9 +223,9 @@ impl Program {
                         buffer[i] = byte;
                         Value::Scalar(0)
                     }
-                    Op::Len(x) => Value::Scalar(get(*x).bytes().len()),
+                    Op::Len(x) => Value::Scalar(get(*x).bytes(stack).len()),
                     Op::Index(bytes, i) => {
-                        Value::Scalar(get(*bytes).bytes()[get(*i).scalar()] as usize)
+                        Value::Scalar(get(*bytes).bytes(stack)[get(*i).scalar()] as usize)
                     }
                     Op::Not(x) => Value::Scalar((get(*x).scalar() == 0) as usize),
                     Op::Binary(op, a, b) => {
@@ -180,29 +241,32 @@ impl Program {
                             Binary::Ne => (x != y) as usize,
                         })
                     }
-                    Op::Call(target, args) => {
+                    Op::Call(target, args, _) => {
                         let (parent, call, state) = match target {
                             Target::Function(call) => (&scope, call, &[][..]),
                             Target::Operation { provider, slot } => scope.method(*provider, *slot),
                         };
-                        let captures = state.iter().map(|&id| parent.slot(id)).collect::<Vec<_>>();
+                        let bindings = state
+                            .iter()
+                            .map(|&id| parent.slot(id))
+                            .chain(args.iter().map(|&id| scope.slot(id)))
+                            .collect::<Vec<_>>();
                         let child = Scope {
                             base: stack.len(),
-                            captures: &captures,
+                            bindings: &bindings,
                             parent: Some(parent),
                             providers: &call.providers,
                             installations: &self.bodies[call.function].installations,
                         };
-                        let inputs = args.iter().copied().map(get).cloned().collect::<Vec<_>>();
-                        self.execute(call.function, child, &inputs, stack, output)
+                        self.execute(call.function, child, stack, input, output)
                     }
-                    Op::WriteError(kind) => Value::Result(Err(*kind)),
+                    Op::Failure(kind) => Value::Result(Err(*kind)),
                     Op::Ok(value) => Value::Result(Ok(get(*value).scalar())),
                     Op::Write(line) => Value::Result(
                         output
-                            .line(get(*line).bytes())
+                            .line(get(*line).bytes(stack))
                             .map(|()| 0)
-                            .map_err(|e| e.kind()),
+                            .map_err(|e| Failure::Write(e.kind())),
                     ),
                 };
                 stack[scope.slot(instr.dest)] = value;
