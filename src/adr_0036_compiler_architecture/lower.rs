@@ -315,24 +315,27 @@ impl Builder<'_> {
                     if self.names.contains_key(name) || self.callback(name).is_some() {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
-                    let upper = self.defs.aliases.upper(ty, name, |n| {
+                    let conditions = self.defs.aliases.conditions(ty, name, |n| {
                         let (id, _) = self.lookup(n, &ty.span)?;
                         Ok((id, self.ty(id)))
                     })?;
-                    let id = if let Some((mut bound, site)) = upper {
+                    let id = if let Some((mut bound, site)) = conditions {
                         if *mutable {
                             return Err(Error::new(
                                 ty.span.clone(),
                                 "a refined count must be immutable",
                             ));
                         }
-                        if let crate::aliases::limits::Limit::Slot(id) = &mut bound.limit {
-                            *id = self.emit(Ty::Usize, Op::SnapshotLimit(*id), &ty.span);
+                        for (_, limit) in &mut bound.terms {
+                            if let crate::adr_0042_reusable_indices::Limit::Slot(id) = limit {
+                                *id = self.emit(Ty::Usize, Op::SnapshotLimit(*id), &ty.span);
+                            }
                         }
-                        let value = self.expect(init, Ty::Usize)?;
+                        let base = crate::aliases::limits::base(ty);
+                        let value = self.expect(init, base)?;
                         let proof = self.emit(Ty::Unit, Op::CheckLimit(value, bound), &init.span);
                         self.body.limit_sites.insert(proof, site);
-                        self.emit(Ty::Usize, Op::Copy(value), &s.span)
+                        self.emit(base, Op::Copy(value), &s.span)
                     } else if let Some(predicate) = self.defs.aliases.predicate(ty) {
                         if *mutable {
                             return Err(Error::new(
@@ -667,7 +670,7 @@ impl Builder<'_> {
                             .collect();
                         let bound = bound.bind(&params);
                         let op = if actual == Ty::READ
-                            && matches!(bound.limit, crate::aliases::limits::Limit::Slot(i) if self.ty(i) == Ty::ByteArray)
+                            && matches!(bound.terms.as_slice(), [(_, crate::adr_0042_reusable_indices::Limit::Slot(i))] if self.ty(*i) == Ty::ByteArray)
                         {
                             Op::CheckRead(id, bound)
                         } else {

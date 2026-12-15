@@ -119,3 +119,9 @@ The solver represents an error by a negative number. This lets
 `firstIndex(0)` return `Err(BoundsError)` even though no index fits.
 Only a successful scalar extraction establishes the strict bound.
 The interpreter and native code keep the usual tagged result.
+
+The [column comparison](../../tests/programs/reusable-indices.alu)
+also checks a two-argument alias. The checker resolves each name to
+its parameter position before it substitutes the caller's arguments.
+Run `cargo test --locked reusable_indices` to check the equality and
+upper bound independently.

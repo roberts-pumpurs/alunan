@@ -461,3 +461,18 @@ fn refinement_aliases_show_the_failed_argument_and_expanded_condition() {
         assert!(message.contains(note), "{message}");
     }
 }
+
+#[test]
+fn reusable_indices_report_substitution_and_shorter_refills_in_every_command() {
+    let source = include_str!("programs/reusable-indices.alu").replace("Ok(raw)", "Ok(0)");
+    let message = rejection("wrong-offset", &source);
+    assert!(
+        message.contains("result == raw && result < limit") && message.contains("Ok(0)"),
+        "{message}"
+    );
+    let message = rejection("refill-index", include_str!("programs/refill-index.alu"));
+    assert!(
+        message.contains("cannot prove the byte index") && message.contains("line[i]"),
+        "{message}"
+    );
+}

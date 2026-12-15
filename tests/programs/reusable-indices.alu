@@ -1,0 +1,37 @@
+type CheckedIndex(raw: usize, limit: usize) = { i: usize | i == raw && i < limit };
+type IndexBelow(limit: usize) = { i: usize | i < limit };
+
+fn checkIndex(raw: usize, limit: usize) -> Result<CheckedIndex(raw, limit), BoundsError> {
+    if raw < limit { return Ok(raw); }
+    Err(BoundsError)
+}
+
+fn byteAt(bytes: Bytes, i: IndexBelow(bytes.len())) -> u8 {
+    bytes[i]
+}
+
+fn sameColumn(left: Bytes, right: { b: Bytes | left.len() <= b.len() }, raw: usize)
+    -> Result<Bool, BoundsError> {
+    let i = checkIndex(raw, left.len())?;
+    Ok(byteAt(left, i) == byteAt(right, i))
+}
+
+fn show(raw: usize, limit: usize) -> Unit needs Stdout {
+    let result = checkIndex(raw, limit);
+    let label = match move result {
+        Ok(i) => match i == raw { true => b"same", false => b"changed" },
+        Err(_: BoundsError) => b"bounds",
+    };
+    discard Stdout.line(label);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    show(3, 4);
+    show(4, 4);
+    show(0, 0);
+    let compared = sameColumn(b"ax", b"ayz", 1);
+    match move compared {
+        Ok(equal) => match equal { true => 1, false => 0 },
+        Err(_: BoundsError) => 2,
+    }
+}

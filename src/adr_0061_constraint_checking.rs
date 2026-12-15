@@ -36,17 +36,32 @@ fn flag(b: Bool) -> Int {
     b.ite(&Int::from_i64(1), &Int::from_i64(0))
 }
 
-fn satisfies(value: &Int, bound: crate::aliases::limits::Upper<LocalId>, state: &State) -> Bool {
-    use crate::aliases::limits::Limit;
-    let limit = match bound.limit {
-        Limit::Slot(id) => state[id].clone(),
-        Limit::Literal(n) => Int::from_u64(n as u64),
-    };
-    if bound.strict {
-        value.lt(&limit)
-    } else {
-        value.le(&limit)
-    }
+fn satisfies(
+    value: &Int,
+    bound: &crate::adr_0042_reusable_indices::Conditions<LocalId>,
+    state: &State,
+) -> Bool {
+    use crate::adr_0042_reusable_indices::Limit;
+    let terms = bound
+        .terms
+        .iter()
+        .map(|(op, limit)| {
+            let n = match limit {
+                Limit::Slot(id) => state[*id].clone(),
+                Limit::Literal(n) => Int::from_u64(*n as u64),
+            };
+            match op {
+                Binary::Eq => value.eq(&n),
+                Binary::Ne => value.ne(&n),
+                Binary::Lt => value.lt(&n),
+                Binary::Le => value.le(&n),
+                Binary::Gt => value.gt(&n),
+                Binary::Ge => value.ge(&n),
+                Binary::Add | Binary::Sub => unreachable!(),
+            }
+        })
+        .collect::<Vec<_>>();
+    Bool::and(&terms)
 }
 
 fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> Int {
@@ -223,7 +238,7 @@ fn check_with_budget(
             } else {
                 value(inst, &state, &mut vars, &max)
             };
-            if let Op::AssumeLimit(value, bound) = inst.op {
+            if let Op::AssumeLimit(value, ref bound) = inst.op {
                 path = Bool::and(&[path, satisfies(&state[value], bound, &state)]);
             }
             if let Some(message) = requirement(&inst.op) {
@@ -239,7 +254,7 @@ fn check_with_budget(
                     }
                     Op::CheckLimit(value, bound) | Op::CheckRead(value, bound) => {
                         let n = &state[*value];
-                        let satisfied = satisfies(n, *bound, &state);
+                        let satisfied = satisfies(n, bound, &state);
                         if matches!(body.locals[*value].0, Ty::Result(..)) {
                             fits(n, &max).implies(&satisfied)
                         } else {
@@ -295,7 +310,7 @@ fn check_with_budget(
                 match &inst.op {
                     Op::Read(into) => ok = Bool::and(&[ok, result.le(&state[*into])]),
                     Op::Call(_, _, Some(bound)) => {
-                        ok = Bool::and(&[ok, satisfies(&result, *bound, &state)])
+                        ok = Bool::and(&[ok, satisfies(&result, bound, &state)])
                     }
                     _ => {}
                 }

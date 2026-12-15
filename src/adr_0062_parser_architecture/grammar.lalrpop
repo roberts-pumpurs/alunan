@@ -6,7 +6,7 @@ grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
 pub Declaration: Declaration = {
     <l:@L> "enum" <name:Name> "{" <variants:(<Variant> ",")*> <last:Variant?> "}" <r:@R> =>
         Declaration::Enum { name, variants: variants.into_iter().chain(last).collect(), span: l..r },
-    <l:@L> "type" <name:Name> <parameter:("(" <AliasParam> ")")?> "=" <ty:Type> ";" <r:@R> =>
+    <l:@L> "type" <name:Name> <parameter:("(" <List<AliasParam>> ")")?> "=" <ty:Type> ";" <r:@R> =>
         Declaration::Alias { name, parameter, ty, span: l..r },
     <f:Function> => Declaration::Function(f),
     <l:@L> "effect" <name:Name> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
@@ -53,15 +53,15 @@ Type: TypeName = {
     NamedType,
     <l:@L> <a:NamedType> <rest:("|" <NamedType>)+> <r:@R> =>
         TypeName { bound: None, name: "|".into(), args: std::iter::once(a).chain(rest).collect(), span: l..r },
-    <l:@L> "{" <binder:Name> ":" <name:Name> "|" <variable:Name> <strict:Upper> <limit:Limit> "}" <r:@R> =>
+    <l:@L> "{" <binder:Name> ":" <name:Name> "|" <first:LimitTest> <rest:("&&" <LimitTest>)*> "}" <r:@R> =>
         TypeName { name, args: vec![], span: l..r,
-            bound: Some(Bound::Compare { binder, variable, strict, limit }) },
+            bound: Some(Bound::Compare { binder, tests: std::iter::once(first).chain(rest).collect() }) },
     <l:@L> "{" <binder:Name> ":" <name:Name> "|" <function:Name> "(" <argument:Name> ")" "}" <r:@R> =>
         TypeName { name, args: vec![], span: l..r,
             bound: Some(Bound::Predicate { binder, function, argument }) },
 };
 AliasParam: (String, String) = <Name> ":" <Name>;
-Upper: bool = { "<" => true, "<=" => false };
+LimitTest: (LimitExpr, Binary, LimitExpr) = <Limit> <Comparison> <Limit>;
 Limit: LimitExpr = {
     <n:"number"> => LimitExpr::Literal(n),
     <name:Name> => LimitExpr::Name(name),
@@ -70,7 +70,7 @@ Limit: LimitExpr = {
 NamedType: TypeName = {
     <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <r:@R> =>
         TypeName { bound: None, name, args: args.unwrap_or_default(), span: l..r },
-    <l:@L> <name:Name> "(" <limit:Limit> ")" <r:@R> =>
+    <l:@L> <name:Name> "(" <limit:List<Limit>> ")" <r:@R> =>
         TypeName { bound: Some(Bound::Apply(limit)), name, args: vec![], span: l..r },
 };
 Variant: (String, crate::data::Span) = <l:@L> <n:Name> <r:@R> => (n, l..r);

@@ -112,17 +112,14 @@ impl HostService {
             op.name.as_str(),
             op.params.as_slice(),
             op.result,
-            op.result_bound.as_ref().map(|p| p.0),
+            op.result_bound.as_ref().map(|p| p.0.terms.as_slice()),
         ) {
             (
                 "Input",
                 "read",
                 [(_, Ty::ByteArray)],
                 Ty::READ,
-                Some(crate::aliases::limits::Upper {
-                    strict: false,
-                    limit: crate::aliases::limits::Limit::Slot(0),
-                }),
+                Some([(crate::data::Binary::Le, crate::adr_0042_reusable_indices::Limit::Slot(0))]),
             ) => Some(Self::Input),
             ("Output", "line", [(_, Ty::Bytes)], Ty::WRITE, None) => Some(Self::Output),
             ("Diagnostics", "line", [(_, Ty::Bytes)], Ty::WRITE, None) => Some(Self::Diagnostics),

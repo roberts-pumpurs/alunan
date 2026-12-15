@@ -2,38 +2,16 @@
 //! and constants enter the proof graph. Source names stay in diagnostics.
 use super::Aliases;
 use crate::{
-    data::{LocalId, Span, Ty},
+    adr_0042_reusable_indices::{Conditions, Limit, reverse, symbol},
+    data::{Binary, Span, Ty},
     diagnostic::{Error, Result},
     syntax::{Bound, LimitExpr, TypeName},
 };
 
 pub(super) struct Definition {
-    strict: bool,
+    arity: usize,
+    conditions: Conditions<usize>,
     span: Span,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Limit<T> {
-    Literal(usize),
-    Slot(T),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Upper<T> {
-    pub strict: bool,
-    pub limit: Limit<T>,
-}
-
-impl Upper<usize> {
-    pub fn bind(self, values: &[LocalId]) -> Upper<LocalId> {
-        Upper {
-            strict: self.strict,
-            limit: match self.limit {
-                Limit::Literal(n) => Limit::Literal(n),
-                Limit::Slot(i) => Limit::Slot(values[i]),
-            },
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -46,15 +24,90 @@ pub struct Site {
 #[derive(Clone)]
 pub struct Parameter {
     pub index: usize,
-    pub bound: Upper<usize>,
+    pub bound: Conditions<usize>,
     pub site: Site,
+}
+
+pub fn base(ty: &TypeName) -> Ty {
+    if ty.name == "Bytes" {
+        Ty::Bytes
+    } else {
+        Ty::Usize
+    }
+}
+
+fn clauses<'a>(
+    tests: &'a [(LimitExpr, Binary, LimitExpr)],
+    binder: &str,
+    ty: Ty,
+    span: &Span,
+) -> Result<Vec<(Binary, &'a LimitExpr)>> {
+    let subject = |arg: &LimitExpr| match arg {
+        LimitExpr::Name(n) => ty == Ty::Usize && n == binder,
+        LimitExpr::Length(n, method) => ty == Ty::Bytes && n == binder && method == "len",
+        _ => false,
+    };
+    tests
+        .iter()
+        .map(|(left, op, right)| {
+            let (op, other) = if subject(left) {
+                (*op, right)
+            } else if subject(right) {
+                (reverse(*op), left)
+            } else {
+                let requirement = if ty == Ty::Bytes {
+                    format!("expected a comparison with {binder}.len()")
+                } else {
+                    format!("expected a read count bounded using its binder `{binder}`")
+                };
+                return Err(Error::new(span.clone(), requirement));
+            };
+            if matches!(other, LimitExpr::Name(n) | LimitExpr::Length(n, _) if n == binder) {
+                return Err(Error::new(
+                    span.clone(),
+                    "expected a distinct usize binder and outer limit",
+                ));
+            }
+            Ok((op, other))
+        })
+        .collect()
+}
+
+fn argument<T>(
+    arg: &LimitExpr,
+    span: &Span,
+    lookup: &impl Fn(&str) -> Result<(T, Ty)>,
+) -> Result<(Limit<T>, String)> {
+    match arg {
+        LimitExpr::Literal(n) => Ok((Limit::Literal(*n), n.to_string())),
+        LimitExpr::Name(name) => {
+            let (id, kind) = lookup(name)?;
+            if kind != Ty::Usize {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("expected a usize limit, found `{name}`"),
+                ));
+            }
+            Ok((Limit::Slot(id), name.clone()))
+        }
+        LimitExpr::Length(name, method) => {
+            let (id, kind) = lookup(name)?;
+            if method != "len" || !matches!(kind, Ty::ByteArray | Ty::Bytes | Ty::Arguments) {
+                return Err(Error::new(
+                    span.clone(),
+                    "only fixed view lengths can supply this limit",
+                ));
+            }
+            Ok((Limit::Slot(id), format!("{name}.len()")))
+        }
+    }
 }
 
 impl Aliases {
     pub fn declare_limit(
         &mut self,
         name: String,
-        (param, ty): (String, String),
+        parameters: Vec<(String, String)>,
         body: TypeName,
         span: Span,
     ) -> Result<()> {
@@ -64,106 +117,130 @@ impl Aliases {
         ) {
             return Err(Error::new(span, format!("cannot redefine {name}")));
         }
-        let Some(Bound::Compare {
-            binder,
-            variable,
-            strict,
-            limit: LimitExpr::Name(limit),
-        }) = body.bound
-        else {
-            return Err(Error::new(
-                body.span,
-                "expected a usize comparison with the alias parameter",
-            ));
+        let Some(Bound::Compare { binder, tests }) = body.bound else {
+            return Err(Error::new(body.span, "expected a usize refinement"));
         };
-        if ty != "usize"
-            || body.name != "usize"
-            || binder != variable
-            || param != limit
-            || binder == param
+        if body.name != "usize"
+            || parameters.iter().enumerate().any(|(i, (name, ty))| {
+                ty != "usize" || name == &binder || parameters[..i].iter().any(|(n, _)| n == name)
+            })
         {
             return Err(Error::new(
                 body.span,
-                format!("expected a distinct usize binder compared with `{param}`"),
+                "expected a distinct usize binder and unique usize parameters",
             ));
         }
-        self.limits.insert(name, Definition { strict, span });
+        let mut conditions = Vec::new();
+        for (op, arg) in clauses(&tests, &binder, Ty::Usize, &body.span)? {
+            let (limit, _) = argument(arg, &body.span, &|n| {
+                parameters
+                    .iter()
+                    .position(|(p, _)| n == p)
+                    .map(|i| (i, Ty::Usize))
+                    .ok_or_else(|| {
+                        Error::new(body.span.clone(), format!("unknown alias parameter `{n}`"))
+                    })
+            })?;
+            conditions.push((op, limit));
+        }
+        self.limits.insert(
+            name,
+            Definition {
+                arity: parameters.len(),
+                conditions: Conditions { terms: conditions },
+                span,
+            },
+        );
         Ok(())
     }
 
-    pub fn upper<T>(
+    pub fn conditions<T: Copy>(
         &self,
         ty: &TypeName,
         value: &str,
-        lookup: impl FnOnce(&str) -> Result<(T, Ty)>,
-    ) -> Result<Option<(Upper<T>, Site)>> {
-        let (strict, argument, definition) = match &ty.bound {
-            Some(Bound::Apply(limit)) => {
-                let def = self.limits.get(&ty.name).ok_or_else(|| {
-                    Error::new(
-                        ty.span.clone(),
-                        format!("unknown value-parameterized alias `{}`", ty.name),
-                    )
-                })?;
-                (def.strict, limit, Some(def.span.clone()))
+        lookup: impl Fn(&str) -> Result<(T, Ty)>,
+    ) -> Result<Option<(Conditions<T>, Site)>> {
+        let mut definition = None;
+        let mut prefix = String::new();
+        let mut terms = Vec::new();
+        let bound = match &ty.bound {
+            Some(Bound::Compare { binder, tests }) => {
+                let subject = match ty.name.as_str() {
+                    "Bytes" => format!("{value}.len()"),
+                    "usize" => value.to_owned(),
+                    _ if matches!(
+                        self.names.get(&ty.name),
+                        Some(super::Alias::Value(Ty::Usize))
+                    ) =>
+                    {
+                        value.to_owned()
+                    }
+                    _ => {
+                        return Err(Error::new(
+                            ty.span.clone(),
+                            "expected a usize or Bytes refinement",
+                        ));
+                    }
+                };
+                let mut constraints = Vec::new();
+                for (op, arg) in clauses(tests, binder, base(ty), &ty.span)? {
+                    let (limit, label) = argument(arg, &ty.span, &lookup)?;
+                    terms.push(format!("{subject} {} {label}", symbol(op)));
+                    constraints.push((op, limit));
+                }
+                Conditions { terms: constraints }
             }
-            Some(Bound::Compare {
-                binder,
-                variable,
-                strict,
-                limit,
-            }) => {
-                if binder != variable
-                    || !(ty.name == "usize"
-                        || matches!(
-                            self.names.get(&ty.name),
-                            Some(super::Alias::Value(Ty::Usize))
-                        ))
-                    || matches!(limit, LimitExpr::Name(n) | LimitExpr::Length(n, _) if n == binder)
-                {
+            Some(Bound::Apply(_)) | None if ty.args.is_empty() => {
+                let args: &[_] = match &ty.bound {
+                    Some(Bound::Apply(args)) => args,
+                    _ => &[],
+                };
+                let Some(def) = self.limits.get(&ty.name) else {
+                    if args.is_empty() {
+                        return Ok(None);
+                    }
                     return Err(Error::new(
                         ty.span.clone(),
-                        "expected a usize binder compared with an outer limit",
+                        format!("unknown value-parameterized alias `{}`", ty.name),
+                    ));
+                };
+                if args.len() != def.arity {
+                    return Err(Error::new(
+                        ty.span.clone(),
+                        format!("{} requires {} value arguments", ty.name, def.arity),
                     ));
                 }
-                (*strict, limit, None)
+                let mut arguments = vec![];
+                let mut labels = vec![];
+                for arg in args {
+                    let (limit, label) = argument(arg, &ty.span, &lookup)?;
+                    arguments.push(limit);
+                    labels.push(label);
+                }
+                for &(op, limit) in &def.conditions.terms {
+                    let label = match limit {
+                        Limit::Literal(n) => n.to_string(),
+                        Limit::Slot(i) => labels[i].clone(),
+                    };
+                    terms.push(format!("{value} {} {label}", symbol(op)));
+                }
+                let suffix = if labels.is_empty() {
+                    String::new()
+                } else {
+                    format!("({})", labels.join(", "))
+                };
+                prefix = format!("{}{suffix} requires ", ty.name);
+                definition = Some(def.span.clone());
+                def.conditions.substitute(|i| arguments[i])
             }
             _ => return Ok(None),
         };
-        let (limit, label) = match argument {
-            LimitExpr::Literal(n) => (Limit::Literal(*n), n.to_string()),
-            LimitExpr::Name(name) => {
-                let (id, kind) = lookup(name)?;
-                if kind != Ty::Usize {
-                    return Err(Error::new(
-                        ty.span.clone(),
-                        format!("expected a usize limit, found `{name}`"),
-                    ));
-                }
-                (Limit::Slot(id), name.clone())
-            }
-            LimitExpr::Length(name, method) => {
-                let (id, kind) = lookup(name)?;
-                if method != "len" || !matches!(kind, Ty::ByteArray | Ty::Bytes | Ty::Arguments) {
-                    return Err(Error::new(
-                        ty.span.clone(),
-                        "only fixed view lengths can supply this limit",
-                    ));
-                }
-                (Limit::Slot(id), format!("{name}.len()"))
-            }
-        };
-        let op = if strict { "<" } else { "<=" };
-        let mut requirement = format!("{value} {op} {label}");
-        if definition.is_some() {
-            requirement = format!("{}({label}) requires {requirement}", ty.name);
-        }
         Ok(Some((
-            Upper { strict, limit },
+            bound,
             Site {
                 declaration: ty.span.clone(),
                 definition,
-                requirement,
+                requirement: prefix + &terms.join(" && "),
             },
         )))
     }
@@ -174,7 +251,7 @@ impl Aliases {
         value: &str,
         params: &[(String, Ty)],
     ) -> Result<Option<Parameter>> {
-        let resolved = self.upper(ty, value, |name| {
+        let resolved = self.conditions(ty, value, |name| {
             params
                 .iter()
                 .enumerate()
@@ -198,30 +275,21 @@ impl Aliases {
         &self,
         result: &mut TypeName,
         params: &[(String, Ty)],
-    ) -> Result<Option<(Upper<usize>, Site)>> {
+    ) -> Result<Option<(Conditions<usize>, Site)>> {
         let value = match result.args.as_mut_slice() {
             [ok, _] if result.name == "Result" => ok,
             _ => result,
         };
-        if let Some(Bound::Compare {
-            binder, variable, ..
-        }) = &value.bound
-            && binder != variable
-        {
-            return Err(Error::new(
-                value.span.clone(),
-                "expected a read count bounded using its own binder",
-            ));
-        }
         let Some(contract) = self.parameter_bound(value, "result", params)? else {
             return Ok(None);
         };
         value.bound = None;
-        value.name = "usize".into();
+        if base(value) == Ty::Usize {
+            value.name = "usize".into();
+        }
         Ok(Some((contract.bound, contract.site)))
     }
 }
-
 #[cfg(test)]
 mod tests {
     use crate::compiler::compile;

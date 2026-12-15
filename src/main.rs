@@ -64,7 +64,7 @@ mod adr_0039_native_backend;
 mod adr_0040_compiler_distribution;
 mod adr_0041_indexing_and_arithmetic;
 #[doc = include_str!("../docs/adr/0042-reusable-indices.md")]
-mod adr_0042_reusable_indices {}
+mod adr_0042_reusable_indices;
 mod adr_0043_refinement_aliases;
 #[doc = include_str!("../docs/adr/0044-pure-functions.md")]
 mod adr_0044_pure_functions {}

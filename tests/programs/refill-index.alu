@@ -1,0 +1,14 @@
+type CheckedIndex(raw: usize, limit: usize) = { i: usize | i == raw && i < limit };
+
+fn checkIndex(raw: usize, limit: usize) -> Result<CheckedIndex(raw, limit), BoundsError> {
+    if raw < limit { return Ok(raw); }
+    Err(BoundsError)
+}
+
+fn reuse(chunk: &mut [u8]) -> Result<u8, BoundsError | ReadError> needs Stdin {
+    let n = Stdin.read(&mut chunk)?;
+    let i = checkIndex(5, n)?;
+    let next = Stdin.read(&mut chunk)?;
+    let line = &chunk[0..next];
+    Ok(line[i])
+}

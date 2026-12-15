@@ -21,7 +21,7 @@ pub enum Declaration {
     },
     Alias {
         name: String,
-        parameter: Option<(String, String)>,
+        parameter: Option<Vec<(String, String)>>,
         ty: TypeName,
         span: Span,
     },
@@ -84,11 +84,9 @@ pub enum Bound {
     },
     Compare {
         binder: String,
-        variable: String,
-        strict: bool,
-        limit: LimitExpr,
+        tests: Vec<(LimitExpr, Binary, LimitExpr)>,
     },
-    Apply(LimitExpr),
+    Apply(Vec<LimitExpr>),
 }
 
 pub enum LimitExpr {

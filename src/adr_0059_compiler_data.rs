@@ -1,5 +1,5 @@
-use crate::aliases::limits::{self, Upper};
 use crate::effects::{Call, Effect, Installation, Provider};
+use crate::{adr_0042_reusable_indices::Conditions, aliases::limits};
 use la_arena::{Arena, Idx};
 use std::ops::Range;
 
@@ -156,7 +156,7 @@ pub struct Signature {
     pub from: Vec<usize>,
     pub predicates: Vec<(usize, usize)>,
     pub limits: Vec<limits::Parameter>,
-    pub result_bound: Option<(Upper<usize>, limits::Site)>,
+    pub result_bound: Option<(Conditions<usize>, limits::Site)>,
     pub needs: Vec<Effect>,
 }
 
@@ -169,9 +169,9 @@ impl Signature {
             && self
                 .limits
                 .iter()
-                .map(|p| (p.index, p.bound))
-                .eq(op.limits.iter().map(|p| (p.index, p.bound)))
-            && self.result_bound.as_ref().map(|p| p.0) == op.result_bound.as_ref().map(|p| p.0)
+                .map(|p| (p.index, &p.bound))
+                .eq(op.limits.iter().map(|p| (p.index, &p.bound)))
+            && self.result_bound.as_ref().map(|p| &p.0) == op.result_bound.as_ref().map(|p| &p.0)
             && self
                 .params
                 .iter()
@@ -260,13 +260,13 @@ pub enum Op {
     ForgetCounter,
     Not(LocalId),
     Binary(Binary, LocalId, LocalId),
-    Call(Target, Vec<LocalId>, Option<Upper<LocalId>>),
+    Call(Target, Vec<LocalId>, Option<Conditions<LocalId>>),
     Slice(LocalId, LocalId, LocalId),
     Read(LocalId),
-    CheckRead(LocalId, Upper<LocalId>),
+    CheckRead(LocalId, Conditions<LocalId>),
     SnapshotLimit(LocalId),
-    AssumeLimit(LocalId, Upper<LocalId>),
-    CheckLimit(LocalId, Upper<LocalId>),
+    AssumeLimit(LocalId, Conditions<LocalId>),
+    CheckLimit(LocalId, Conditions<LocalId>),
     CheckDecrease(Vec<(LocalId, LocalId)>),
     CheckPredicate(LocalId, usize),
     Failure(crate::stream::Failure),

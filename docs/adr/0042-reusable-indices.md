@@ -113,3 +113,15 @@ restriction out of ordinary byte indexing.
    `right.len() < left.len()`. Accept both reads again.
 4. Repeat the refill cases. Separately reject a refill while the
    caller still needs a borrowed match.
+
+## Compiler checks
+
+Run `cargo test --locked reusable_indices`. The [column comparison](../../tests/programs/reusable-indices.alu)
+defines both helpers in Alunan. The generated C compares the index to
+the limit once in `checkIndex`. The caller tests the result tag and
+passes the same integer to both reads. The test runs both engines.
+
+The [refill program](../../tests/programs/refill-index.alu) fails at
+`line[i]`. Adding a guard on `next > 5` suffices because the successful
+result equals 5. Removing `i == raw` from the alias makes that guard
+insufficient. The incremental test compares the diagnostic with a clean check.

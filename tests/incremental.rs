@@ -256,3 +256,27 @@ fn refinement_aliases_invalidate_both_the_handler_and_its_callers() {
         "{log}"
     );
 }
+
+#[test]
+fn reusable_indices_drop_a_cached_equality_when_the_contract_weakens() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("indices.alu");
+    let source = include_str!("programs/refill-index.alu").replace(
+        "Ok(line[i])",
+        "if next > 5 { return Ok(line[i]); } Err(BoundsError)",
+    );
+    fs::write(&file, &source).unwrap();
+    trace(home, &file);
+    assert!(trace(home, &file).contains("reuse arithmetic(reuse)"));
+    fs::write(&file, source.replace("i == raw && ", "")).unwrap();
+    let check = |root: &Path| invoke(root, &file, "check", &[]);
+    let cached = check(home);
+    assert_eq!(cached.status.code(), Some(2));
+    assert_eq!(cached, check(&home.join("clean")));
+    assert!(
+        String::from_utf8(cached.stderr)
+            .unwrap()
+            .contains("line[i]")
+    );
+}

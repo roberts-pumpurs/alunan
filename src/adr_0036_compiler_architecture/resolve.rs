@@ -88,7 +88,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         let parameter = match t.name.as_str() {
             _ if let Some(constraint) = defs.aliases.parameter_bound(&t, &param, &params)? => {
                 limits.push(constraint);
-                Ty::Usize
+                crate::aliases::limits::base(&t)
             }
             _ if let Some(predicate) = defs.aliases.predicate(&t) => {
                 predicates.push((params.len(), predicate));
@@ -352,6 +352,11 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                 span,
             } => {
                 out.defs.aliases.declare_limit(name, parameter, ty, span)?;
+            }
+            Declaration::Alias { name, ty, span, .. }
+                if matches!(ty.bound, Some(crate::syntax::Bound::Compare { .. })) =>
+            {
+                out.defs.aliases.declare_limit(name, vec![], ty, span)?;
             }
             Declaration::Alias { name, ty, .. } => aliases.push((name, ty)),
             Declaration::Function(f) => functions.push(f),

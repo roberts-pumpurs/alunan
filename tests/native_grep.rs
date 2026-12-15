@@ -1041,3 +1041,33 @@ fn refinement_aliases_erase_to_the_same_c_as_inline_bounds() {
     fs::remove_file(exe).unwrap();
     fs::remove_file(expanded).unwrap();
 }
+
+#[test]
+fn reusable_indices_validate_once_and_use_the_offset_twice() {
+    let file = "tests/programs/reusable-indices.alu";
+    let exe = executable("columns");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", file])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let code = std::str::from_utf8(&dump.stdout).unwrap();
+    let checks = code
+        .split("// checkIndex at line")
+        .nth(1)
+        .unwrap()
+        .split("// show at line")
+        .next()
+        .unwrap();
+    assert_eq!(checks.matches(" < ").count(), 1);
+    let access = checks.split("// byteAt at line").nth(1).unwrap();
+    assert_eq!(access.matches("if (").count(), 1);
+    assert!(access.contains(".error != OK"));
+    assert_eq!(access.matches(" = f1(").count(), 2);
+    sanitize(&dump.stdout, &exe);
+    let interpreted = Command::new(ALUNAN).args(["run", file]).output().unwrap();
+    assert!(interpreted.status.success());
+    assert_eq!(interpreted.stdout, b"same\nbounds\nbounds\n");
+    assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
+    fs::remove_file(exe).unwrap();
+}
