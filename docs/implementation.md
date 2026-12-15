@@ -126,7 +126,8 @@ done
 - [x] Resolve `from` by parameter position. The [return-view program](../tests/programs/return-view.alu)
   changes its pattern while the result still borrows the line. Moving
   the line mutation above the print fails. Run `cargo test --locked result_lifetimes`.
-- [ ] Resolve aliases consistently in typed locals and read contracts.
+- [x] Resolve aliases in typed locals and read contracts. Run
+  `cargo test --locked aliases_apply`.
 - [ ] Compare native and interpreted local handlers. Measure the first
   end-to-end build and runtime baselines.
 

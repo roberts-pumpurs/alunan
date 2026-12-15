@@ -127,7 +127,7 @@ pub enum Initializer {
 
 pub enum Statement {
     Let(String, bool, Initializer),
-    Owner(String, bool, TypeName, Expr),
+    Annotated(String, bool, TypeName, Expr),
     Defer(Expr),
     Store(Expr, Expr),
     Increment(String, Expr),

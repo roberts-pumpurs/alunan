@@ -222,7 +222,7 @@ impl Builder<'_> {
                     let release = self.release(expr)?;
                     self.releases.push(release);
                 }
-                Statement::Owner(name, mutable, ty, init) => {
+                Statement::Annotated(name, mutable, ty, init) => {
                     super::resolve::binding(self.defs, name, &s.span)?;
                     if self.names.contains_key(name) {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
@@ -237,8 +237,18 @@ impl Builder<'_> {
                         let value = self.expect(init, Ty::Bytes)?;
                         self.emit(Ty::Unit, Op::CheckPredicate(value, predicate), &init.span);
                         self.emit(Ty::Bytes, Op::Copy(value), &s.span)
-                    } else {
+                    } else if ty.name == "Buffer" {
                         self.empty(ty, init, &s.span)?
+                    } else {
+                        let expected = self.defs.aliases.ty(ty)?;
+                        if *mutable && !matches!(expected, Ty::Usize | Ty::Bool) {
+                            return Err(Error::new(
+                                s.span.clone(),
+                                "only counters and Bool can be reassigned",
+                            ));
+                        }
+                        let value = self.expect(init, expected)?;
+                        self.emit(expected, Op::Copy(value), &s.span)
                     };
                     self.names.insert(name.clone(), (id, *mutable));
                     bindings.push(name);

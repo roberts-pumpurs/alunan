@@ -3,7 +3,7 @@ use crate::{
     diagnostic::{Error, Result},
     syntax::{Bound, Function, TypeName},
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy)]
 enum Alias {
@@ -13,7 +13,7 @@ enum Alias {
 }
 
 #[derive(Default)]
-pub struct Aliases(HashMap<String, Alias>);
+pub struct Aliases(BTreeMap<String, Alias>);
 
 impl Aliases {
     pub fn errors(&self, name: &str) -> Option<Errors> {
@@ -95,17 +95,35 @@ impl Aliases {
     }
 }
 
-fn ready(t: &TypeName, pending: &[(String, TypeName)]) -> bool {
-    !pending.iter().any(|(name, _)| name == &t.name) && t.args.iter().all(|arg| ready(arg, pending))
+fn dependency<'a>(t: &'a TypeName, pending: &BTreeMap<String, TypeName>) -> Option<&'a TypeName> {
+    if pending.contains_key(&t.name) {
+        Some(t)
+    } else {
+        t.args.iter().find_map(|arg| dependency(arg, pending))
+    }
 }
 
-pub fn resolve(mut pending: Vec<(String, TypeName)>, functions: &[Function]) -> Result<Aliases> {
+pub fn resolve(declarations: Vec<(String, TypeName)>, functions: &[Function]) -> Result<Aliases> {
     let mut aliases = Aliases::default();
-    while !pending.is_empty() {
-        let Some(index) = pending.iter().position(|(_, t)| ready(t, &pending)) else {
-            return Err(Error::new(pending[0].1.span.clone(), "cyclic type alias"));
-        };
-        let (name, mut t) = pending.remove(index);
+    let mut pending = declarations.into_iter().collect::<BTreeMap<_, _>>();
+    let mut path = Vec::new();
+    let mut visiting = BTreeSet::new();
+    while let Some((first, _)) = pending.first_key_value() {
+        let name = path.pop().unwrap_or_else(|| first.clone());
+        visiting.insert(name.clone());
+        if let Some(dep) = dependency(&pending[&name], &pending) {
+            if visiting.contains(&dep.name) {
+                return Err(Error::new(
+                    dep.span.clone(),
+                    format!("cyclic type alias through {}", dep.name),
+                ));
+            }
+            path.push(name);
+            path.push(dep.name.clone());
+            continue;
+        }
+        visiting.remove(&name);
+        let mut t = pending.remove(&name).unwrap();
         let alias = if let Some(Bound::Predicate {
             binder,
             function,
@@ -146,4 +164,37 @@ pub fn resolve(mut pending: Vec<(String, TypeName)>, functions: &[Function]) -> 
         aliases.0.insert(name, alias);
     }
     Ok(aliases)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{allocation::System, compiler::compile};
+    use std::io;
+
+    #[test]
+    fn aliases_apply_in_local_annotations_and_read_contracts() {
+        let s = include_str!("../tests/programs/aliases.alu");
+        let p = compile(s).unwrap();
+        assert_eq!(
+            p.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut vec![],
+                &mut vec![],
+                &mut System
+            ),
+            Some(0)
+        );
+        let bad = s.replace("ok: Accepted", "ok: Count");
+        assert!(
+            compile(&bad)
+                .err()
+                .unwrap()
+                .message
+                .contains("expected usize")
+        );
+        let cycle = "type First = Second; type Second = Third; type Third = Second;";
+        let error = compile(cycle).err().unwrap();
+        assert_eq!(error.span.start, cycle.rfind("Second").unwrap());
+    }
 }

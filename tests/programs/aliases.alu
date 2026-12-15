@@ -1,0 +1,17 @@
+type Count = usize;
+type InputFailure = ReadError;
+type Accepted = Bool;
+
+fn read(into: &mut [u8]) -> Result<{ n: Count | n <= into.len() }, InputFailure> {
+    Ok(into.len())
+}
+fn main(args: &[Bytes]) -> Int {
+    let mut b = [0u8; 3];
+    let length: Result<Count, InputFailure> = read(&mut b);
+    let ok: Accepted = match move length {
+        Ok(n) => n == 3,
+        Err(e: InputFailure) => false,
+    };
+    if ok { return 0; }
+    1
+}

@@ -103,7 +103,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
         }
         needs.push(effect);
     }
-    let read_bound = crate::refinements::read_bound(&mut result, &params)?;
+    let read_bound = crate::refinements::read_bound(&mut result, &params, &defs.aliases)?;
     let result = defs.aliases.ty(&result)?;
     let from = crate::adr_0024_permission_aliases::resolve(&params, result, &from, &span)?;
     Ok(Signature {

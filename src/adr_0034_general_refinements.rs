@@ -6,15 +6,16 @@ use crate::{
 
 // Resolve { n: usize | n <= into.len() } to the position of 'into'.
 // Operation and method signatures can use different parameter names.
-pub fn read_bound(result: &mut TypeName, params: &[(String, Ty)]) -> Result<Option<usize>> {
+pub fn read_bound(
+    result: &mut TypeName,
+    params: &[(String, Ty)],
+    aliases: &crate::aliases::Aliases,
+) -> Result<Option<usize>> {
     let Some(bound) = result.args.first_mut().and_then(|value| value.bound.take()) else {
         return Ok(None);
     };
     if let crate::syntax::Bound::Read(bound) = bound
-        && result.name == "Result"
-        && let [value, error] = result.args.as_slice()
-        && value.name == "usize"
-        && error.name == "ReadError"
+        && aliases.ty(result)? == Ty::READ
         && bound.binder == bound.variable
         && bound.method == "len"
         && bound.buffer != bound.binder

@@ -28,8 +28,8 @@ pub fn moved_owner(expr: &Expr) -> Result<&str> {
 // fresh definition in a loop makes that slot available again.
 pub fn check(body: &crate::data::Body) -> Result<()> {
     use crate::data::Op;
-    use std::collections::{BTreeMap, BTreeSet};
-    let mut incoming = BTreeMap::from([(body.entry, BTreeSet::new())]);
+    use std::collections::BTreeMap;
+    let mut incoming = BTreeMap::from([(body.entry, BTreeMap::new())]);
     let mut work = vec![body.entry];
     while let Some(id) = work.pop() {
         let block = &body.blocks[id];
@@ -37,15 +37,16 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
         for inst in &block.instructions {
             moved.remove(&inst.dest);
             if let Op::Take(src) = inst.op
-                && !moved.insert(src)
+                && let Some(first) = moved.insert(src, inst.span.clone())
             {
-                return Err(Error::new(inst.span.clone(), "use of a moved result"));
+                return Err(Error::new(inst.span.clone(), "use of a moved result")
+                    .related(first, "first moved here"));
             }
         }
         for next in block.exit.successors() {
             if let Some(old) = incoming.get_mut(&next) {
                 let before = old.len();
-                old.extend(&moved);
+                old.extend(moved.clone());
                 if before == old.len() {
                     continue;
                 }
