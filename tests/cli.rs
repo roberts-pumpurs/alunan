@@ -408,3 +408,18 @@ fn disjoint_writes_preserve_the_first_conflict_across_a_safe_write() {
         assert!(message.contains(text), "{message}");
     }
 }
+
+#[test]
+fn mutable_slices_report_both_ranges_and_the_call() {
+    let source = include_str!("programs/split-overlap.alu");
+    let message = rejection("split-overlap", source);
+    for text in [
+        "&mut data[0..3]",
+        "&mut data[2..5]",
+        "borrow starts here",
+        "this use still needs the bytes",
+        "ranges are disjoint",
+    ] {
+        assert!(message.contains(text), "{message}");
+    }
+}

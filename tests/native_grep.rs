@@ -880,3 +880,55 @@ fn disjoint_writes_change_the_original_array_without_runtime_overlap_checks() {
     assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn mutable_slices_change_only_the_requested_bytes_in_both_engines() {
+    let source = "tests/programs/split-input.alu";
+    let exe = executable("split-input");
+    sanitized_command(source, &exe);
+    for (input, expected) in [
+        (
+            b"abcdef".as_slice(),
+            b".L.R....\nR.\nabcd\n.R.abcd.\n".as_slice(),
+        ),
+        (b"\x00\xff", b".L.R....\nR.\n\x00\xff\n.R.\x00\xff...\n"),
+        (b"", b".L.R....\nR.\n\n.R.R....\n"),
+    ] {
+        let interpreted = run(Command::new(ALUNAN).args(["run", source]), input);
+        assert!(interpreted.status.success(), "{interpreted:?}");
+        assert_eq!(interpreted.stdout, expected);
+        let native = run(
+            Command::new(&exe).args(["8", "0", "0", "0", "0", "4"]),
+            input,
+        );
+        assert_eq!(native, interpreted);
+    }
+    let failure = Command::new(&exe)
+        .args(["8", "0", "1", "0", "0", "2"])
+        .output()
+        .unwrap();
+    assert_eq!(failure.status.code(), Some(2));
+    assert_eq!(failure.stdout, b".L.R....\n.R.R....\n");
+    assert!(failure.stderr.is_empty());
+    let source = "tests/programs/split-indices.alu";
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let code = std::str::from_utf8(&dump.stdout).unwrap();
+    let swap = code
+        .split("// swapAt at line")
+        .nth(1)
+        .unwrap()
+        .split("// main at line")
+        .next()
+        .unwrap();
+    assert_eq!(swap.matches("if (").count(), 3, "{swap}");
+    sanitize(&dump.stdout, &exe);
+    let interpreted = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert!(interpreted.status.success());
+    assert_eq!(interpreted.stdout, b".R.L\n.L.R\n");
+    assert_eq!(Command::new(&exe).output().unwrap(), interpreted);
+    fs::remove_file(exe).unwrap();
+}

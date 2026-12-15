@@ -41,6 +41,7 @@ impl Region {
 #[derive(Clone, PartialEq, Eq)]
 pub enum Write {
     Byte(LocalId),
+    Slice(Region),
     Whole,
 }
 
@@ -51,6 +52,10 @@ impl Write {
             Self::Byte(id) => {
                 let i = term(*id);
                 Bool::and(&[a.le(&i), i.lt(&b)])
+            }
+            Self::Slice(other) => {
+                let (c, d) = other.bounds(&mut term);
+                Bool::and(&[a.lt(&b), c.lt(&d), a.lt(&d), c.lt(&b)])
             }
             Self::Whole => a.lt(&b),
         }
@@ -130,5 +135,133 @@ mod tests {
                 .message
                 .contains("invalidate borrowed bytes")
         );
+    }
+}
+
+#[cfg(test)]
+mod mutable {
+    use crate::{allocation::System, compiler::compile};
+    use std::io;
+
+    fn reject(source: &str, reason: &str) {
+        let error = compile(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert!(error.message.contains(reason), "{source}: {error:?}");
+    }
+
+    #[test]
+    fn mutable_slices_match_explicit_byte_sets_for_every_pair() {
+        let ranges = (0..=3)
+            .flat_map(|start| (start..=3).map(move |end| start..end))
+            .collect::<Vec<_>>();
+        let source = include_str!("../tests/programs/split-overlap.alu");
+        for a in &ranges {
+            for b in &ranges {
+                let src = source
+                    .replace("0..3", &format!("{a:?}"))
+                    .replace("2..5", &format!("{b:?}"));
+                let conflict = a.clone().any(|i| b.contains(&i));
+                if conflict {
+                    reject(&src, "ranges are disjoint");
+                } else {
+                    compile(&src).unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mutable_slices_require_current_indices_and_valid_endpoints() {
+        let swap = include_str!("../tests/programs/split-indices.alu");
+        compile(swap).unwrap();
+        compile(&swap.replace("i != j", "i < j")).unwrap();
+        reject(&swap.replace(" && i != j", ""), "ranges are disjoint");
+        let reassigned = swap
+            .replace("swap(&mut data", "let mut k = j; k = i; swap(&mut data")
+            .replace("[j..j+1]", "[k..k+1]");
+        reject(&reassigned, "ranges are disjoint");
+        let source = include_str!("../tests/programs/split-input.alu");
+        reject(&source.replace("2..2", "9..9"), "slice range");
+        reject(
+            &source.replace("&mut chunk[used..n]", "&mut chunk[0..n]"),
+            "ranges are disjoint",
+        );
+        reject(
+            &source.replace("let mut data", "let data"),
+            "expected a mutable byte array",
+        );
+        reject(
+            &source.replace("&mut data[1..3]", "data[1..3]"),
+            "expected `&mut`",
+        );
+        // An untaken subtraction imposes no constraint on the parameter.
+        reject(
+            "fn test(i: usize) -> usize {
+            if i > 0 { discard i - 1; }
+            let mut a = [0u8; 1];
+            let line = &a[0..1];
+            if i == 0 { a[0] = 1u8; }
+            line.len()
+        }",
+            "ranges are disjoint",
+        );
+    }
+
+    #[test]
+    fn mutable_slices_reserve_their_bytes_across_later_arguments_and_returns() {
+        let template = "fn read(a: &mut [u8]) -> Bytes { &a[0..a.len()] }
+            fn first(a: &mut [u8], b: Bytes) -> Unit {}
+            fn second(b: Bytes, a: &mut [u8]) -> Unit {}
+            fn byte(a: &mut [u8], b: u8) -> Unit {}
+            fn test() -> Unit {
+                let mut a = [0u8; 2];
+                BODY
+            }";
+        for body in [
+            "first(&mut a[0..1], &a[0..1]);",
+            "second(&a[0..1], &mut a[0..1]);",
+            "first(&mut a[0..1], read(&mut a[0..1]));",
+            "byte(&mut a[0..1], a[0]);",
+            "let old = &a[0..1]; byte(&mut a[0..1], old[0]);",
+        ] {
+            reject(&template.replace("BODY", body), "ranges are disjoint");
+            let safe = body.replace("&mut a[0..1]", "&mut a[1..2]").replacen(
+                "read(&mut a[1..2])",
+                "read(&mut a[0..1])",
+                1,
+            );
+            compile(&template.replace("BODY", &safe)).unwrap();
+        }
+        reject(
+            &template.replace(
+                "BODY",
+                "let view = read(&mut a[0..1]); a[0] = 0u8; discard view.len();",
+            ),
+            "invalidate borrowed bytes",
+        );
+        reject(
+            "fn read(a: &mut [u8]) -> Bytes { &a[0..a.len()] }
+             fn bad() -> Bytes { let mut a = [0u8; 2]; read(&mut a[0..1]) }",
+            "escape",
+        );
+    }
+
+    #[test]
+    fn mutable_slices_limit_each_host_request_and_propagate_failure() {
+        struct Fail;
+        impl io::Read for Fail {
+            fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
+                assert_eq!(data, b"R...");
+                Err(io::ErrorKind::Other.into())
+            }
+        }
+        let program = compile(include_str!("../tests/programs/split-input.alu")).unwrap();
+        let mut output = vec![];
+        assert_eq!(
+            program.command(&[b"test"], &mut Fail, &mut output, &mut vec![], &mut System),
+            Some(2)
+        );
+        assert_eq!(output, b".L.R....\n.R.R....\n");
     }
 }

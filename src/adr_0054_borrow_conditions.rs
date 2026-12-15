@@ -21,6 +21,7 @@ enum Input<'a> {
     Parameter(&'a str),
     Constant(usize),
     Snapshot,
+    Derived,
 }
 
 // Only a single definition in the entry block or a parameter has
@@ -44,6 +45,8 @@ fn inputs<'a>(body: &Body, signature: &'a Signature) -> BTreeMap<LocalId, Input<
             defined.insert(id);
         }
     }
+    let mut derived = BTreeMap::new();
+    let mut unstable = std::collections::BTreeSet::new();
     for (block, code) in body.blocks.iter() {
         for inst in &code.instructions {
             let id = inst.dest;
@@ -52,11 +55,33 @@ fn inputs<'a>(body: &Body, signature: &'a Signature) -> BTreeMap<LocalId, Input<
             }
             if !defined.insert(id) || matches!(inst.op, Op::ForgetCounter) {
                 inputs.remove(&id);
+                unstable.insert(id);
             } else if let Op::Constant(n) = inst.op {
                 inputs.insert(id, Input::Constant(n));
             } else if block == body.entry && !repeated_entry {
                 inputs.insert(id, Input::Snapshot);
             }
+            if matches!(
+                inst.op,
+                Op::Binary(Binary::Add | Binary::Sub, ..) | Op::Copy(_)
+            ) {
+                derived.insert(id, &inst.op);
+            }
+        }
+    }
+    // Expressions refer to earlier operands. A repeated expression
+    // remains stable if each of its inputs is stable across iterations.
+    for (dest, op) in derived {
+        if unstable.contains(&dest) {
+            continue;
+        }
+        let stable = match op {
+            Op::Copy(x) => inputs.contains_key(x),
+            Op::Binary(_, x, y) => inputs.contains_key(x) && inputs.contains_key(y),
+            _ => unreachable!(),
+        };
+        if stable {
+            inputs.insert(dest, Input::Derived);
         }
     }
     inputs
@@ -100,12 +125,28 @@ impl Proofs<'_> {
                 .entry(id)
                 .or_insert_with(|| {
                     let x = Int::fresh_const("input");
-                    solver.assert(x.ge(0));
-                    solver.assert(x.le(Int::from_u64(usize::MAX as u64)));
+                    if !matches!(stable[&id], Input::Derived) {
+                        solver.assert(x.ge(0));
+                        solver.assert(x.le(Int::from_u64(usize::MAX as u64)));
+                    }
                     x
                 })
                 .clone()
         };
+        // These are mathematical equalities only. A subtraction in an
+        // untaken branch must never imply its result is nonnegative.
+        for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+            if !matches!(stable.get(&inst.dest), Some(Input::Derived)) {
+                continue;
+            }
+            let value = match inst.op {
+                Op::Copy(x) => term(x),
+                Op::Binary(Binary::Add, x, y) => term(x) + term(y),
+                Op::Binary(Binary::Sub, x, y) => term(x) - term(y),
+                _ => unreachable!(),
+            };
+            solver.assert(term(inst.dest).eq(value));
+        }
         for (op, a, b, positive, span) in guards {
             let (left, right) = (term(a), term(b));
             let predicate = match op {
@@ -158,16 +199,14 @@ impl Proofs<'_> {
                 if let Some(model) = solver.get_model() {
                     let values = terms
                         .iter()
-                        .map(|(id, x)| {
+                        .filter_map(|(id, x)| {
                             let Input::Parameter(name) = stable[id] else {
                                 return None;
                             };
                             Some(format!("{name} = {}", model.eval(x, true)?.as_u64()?))
                         })
-                        .collect::<Option<Vec<_>>>();
-                    if let Some(values) = values
-                        && !values.is_empty()
-                    {
+                        .collect::<Vec<_>>();
+                    if !values.is_empty() {
                         error.message.push_str(&format!(
                             " (numeric guards overlap for {})",
                             values.join(", ")

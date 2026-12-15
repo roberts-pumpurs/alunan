@@ -1,0 +1,10 @@
+fn pair(left: &mut [u8], right: &mut [u8]) -> Unit {
+    if left.len() > 0 { left[0] = b'L'; }
+    if right.len() > 0 { right[0] = b'R'; }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut data = [b'.'; 5];
+    pair(&mut data[0..3], &mut data[2..5]);
+    0
+}

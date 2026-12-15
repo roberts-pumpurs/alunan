@@ -133,6 +133,19 @@ struct Io<'a> {
     diagnostics: &'a mut dyn HostOutput,
 }
 
+fn writable<'a>(stack: &'a mut [Value<'_>], slot: usize) -> &'a mut [u8] {
+    // Slice creation flattens every derived offset to its backing array.
+    let (parent, range) = match stack[slot] {
+        Value::Slice { array, start, end } => (array, start..end),
+        Value::Array(ref bytes) => (slot, 0..bytes.len()),
+        _ => unreachable!("checked mutable byte view"),
+    };
+    let Value::Array(bytes) = &mut stack[parent] else {
+        unreachable!("checked byte array")
+    };
+    &mut bytes[range]
+}
+
 impl Io<'_> {
     fn request(
         &mut self,
@@ -141,12 +154,7 @@ impl Io<'_> {
         stack: &mut [Value<'_>],
     ) -> Result<usize, Failure> {
         match service {
-            HostService::Input => {
-                let Value::Array(buffer) = &mut stack[arg] else {
-                    unreachable!("checked input array")
-                };
-                crate::stream::read(self.input, buffer)
-            }
+            HostService::Input => crate::stream::read(self.input, writable(stack, arg)),
             HostService::Output | HostService::Diagnostics => {
                 let writer = if matches!(service, HostService::Output) {
                     &mut self.output
@@ -495,10 +503,7 @@ impl Program {
                     Op::Store(array, index, value) => {
                         let i = get(*index).scalar();
                         let byte = get(*value).scalar() as u8;
-                        let Value::Array(buffer) = &mut stack[scope.slot(*array)] else {
-                            unreachable!("checked byte array")
-                        };
-                        buffer[i] = byte;
+                        writable(stack, scope.slot(*array))[i] = byte;
                         Value::Scalar(0)
                     }
                     Op::Len(x) => Value::Scalar(match get(*x) {

@@ -80,6 +80,11 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
         | Kind::Member(e, _)
         | Kind::Handle(e, ..)
         | Kind::Catch(e, _) => expression(e, sites),
+        Kind::Range(source, a, b) => {
+            expression(source, sites);
+            expression(a, sites);
+            expression(b, sites);
+        }
         Kind::Slice(_, a, b) | Kind::Index(a, b) | Kind::And(a, b) | Kind::Binary(_, a, b) => {
             expression(a, sites);
             expression(b, sites);

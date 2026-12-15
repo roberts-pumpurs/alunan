@@ -190,3 +190,40 @@ for the same 4,917 pairs.
 
 The probe does not check lifetimes, discover aliasing between different
 bindings or generate code. The byte rule alone cannot settle those cases.
+
+## Compiler checks
+
+Run these commands from the repository root.
+
+```sh
+cargo test --locked disjoint_writes
+cargo test --locked mutable_slices
+cargo build --locked
+printf 'abcdef' | target/debug/alunan run tests/programs/split-input.alu
+target/debug/alunan dump-c tests/programs/split-indices.alu
+```
+
+[The input example](../../tests/programs/split-input.alu) passes
+`data[1..7]` to `fill`. The two-byte prefix occupies bytes 1 and 2.
+The reader can change bytes 3 through 6. Both engines print the
+following lines, including a final LF.
+
+```text
+.L.R....
+R.
+abcd
+.R.abcd.
+```
+
+The [range test](../../src/adr_0055_disjoint_borrows.rs) constructs
+all ten ordered ranges within three bytes and checks all 100 pairs
+against explicit sets of byte indices. The
+[native test](../../tests/native_grep.rs) also checks the empty view
+inside a nonempty one, raw bytes and read failure under sanitizers.
+
+For the swap, the solver uses `i != j` and the mathematical endpoints
+`i+1` and `j+1`. Bounds and overflow still need separate proofs.
+An arithmetic expression in an untaken branch cannot establish a fact
+about a parameter elsewhere. The compiler loses precision if a join
+merges different offsets or a function returns a view with an unknown
+start. It reserves the parent in those cases.

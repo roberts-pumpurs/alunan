@@ -139,7 +139,8 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             return format!("{populate}; {dst} = (Array){{storage_{dst}, {n}}};");
         }
         Op::Slice(x, start, end) => format!(
-            "(Bytes){{{}.data + {}, {} - {}}}",
+            "({}){{{}.data + {}, {} - {}}}",
+            ty(body.locals[inst.dest].0),
             local(*x),
             local(*start),
             local(*end),

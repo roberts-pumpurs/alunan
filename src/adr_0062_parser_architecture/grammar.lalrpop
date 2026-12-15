@@ -155,6 +155,7 @@ PostfixKind: Kind = {
     "handle" <e:Expr> "with" <l:@L> <handler:Name> <args:("(" <List<Borrow>> ")")?> <r:@R> =>
         Kind::Handle(Box::new(e), handler, args.unwrap_or_default(), l..r),
     <e:Postfix> <l:@L> "?" <r:@R> => Kind::Try(Box::new(e), l..r),
+    <e:Postfix> "[" <a:Expr> ".." <b:Expr> "]" => Kind::Range(Box::new(e), Box::new(a), Box::new(b)),
     <e:Postfix> "[" <i:Expr> "]" => Kind::Index(Box::new(e), Box::new(i)),
     <e:Postfix> "." <name:Name> <args:Arguments> => Kind::Method(Box::new(e), name, args),
     <e:Postfix> "." <name:Name> => Kind::Member(Box::new(e), name),

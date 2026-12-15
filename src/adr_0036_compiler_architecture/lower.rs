@@ -706,7 +706,7 @@ impl Builder<'_> {
                 self.loans.truncate(start);
                 return result;
             }
-            Kind::Borrow(_) | Kind::Shared(_) => {
+            Kind::Range(..) | Kind::Borrow(_) | Kind::Shared(_) => {
                 return Err(Error::new(
                     span.clone(),
                     "a byte borrow must be a direct call argument",
@@ -1085,6 +1085,24 @@ impl Builder<'_> {
                     && self.defs.effect(n).is_none() =>
             {
                 self.view(n, span)
+            }
+            (Kind::Range(base, start, end), Ty::ByteArray) => {
+                let Kind::Borrow(name) = &base.kind else {
+                    return Err(Error::new(
+                        span.clone(),
+                        "expected `&mut` before the array range",
+                    ));
+                };
+                // A whole-array exclusive loan would conflict with an
+                // adjacent range. The flow pass checks this exact slice
+                // through the last argument and the call.
+                let (array, mutable) = self.lookup(name, span)?;
+                if !mutable || self.ty(array) != Ty::ByteArray {
+                    return Err(Error::new(span.clone(), "expected a mutable byte array"));
+                }
+                let start = self.expect(start, Ty::Usize)?;
+                let end = self.expect(end, Ty::Usize)?;
+                Ok(self.emit(Ty::ByteArray, Op::Slice(array, start, end), span))
             }
             (Kind::Borrow(name), Ty::ByteArray) => {
                 let (id, mutable) = self.access(name, span, Access::Exclusive)?;

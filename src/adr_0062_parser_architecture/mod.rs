@@ -133,6 +133,7 @@ pub enum Kind {
     Shared(String),
     Move(String),
     Slice(String, Box<Expr>, Box<Expr>),
+    Range(Box<Expr>, Box<Expr>, Box<Expr>),
     Constant(usize, Ty),
     Bytes(Vec<u8>),
     Not(Box<Expr>),

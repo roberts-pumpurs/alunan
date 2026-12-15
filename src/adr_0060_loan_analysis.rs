@@ -153,7 +153,7 @@ fn transfer(
     if let Op::Call(_, args, _) = &inst.op {
         for &index in from {
             let owner = args[index];
-            if exclusive(owner) {
+            if exclusive(owner) && !loans.keys().any(|&(view, _)| view == owner) {
                 new.insert(
                     (inst.dest, body.storage(owner)),
                     Loan {
@@ -167,32 +167,36 @@ fn transfer(
         }
     }
     for (&(view, owner), loan) in loans.iter_mut() {
+        let mutable = body.locals[view].0 == Ty::ByteArray;
         let (reads, writes) = match &inst.op {
             Op::Call(_, args, _) => (
                 args.contains(&view),
                 exclusive(owner) && args.iter().any(|&arg| body.storage(arg) == owner),
             ),
             Op::Append { buffer, bytes, .. } => (*bytes == view, body.storage(*buffer) == owner),
-            Op::Copy(id)
-            | Op::Len(id)
-            | Op::Slice(id, ..)
-            | Op::GetByte(id, _)
-            | Op::Index(id, _)
-            | Op::Write(id)
-            | Op::CheckPredicate(id, _) => (*id == view, false),
+            Op::Slice(id, ..) => (
+                *id == view,
+                *id == owner && (mutable || ty == Ty::ByteArray),
+            ),
+            Op::GetByte(id, _) | Op::Index(id, _) => (*id == view, *id == owner && mutable),
+            Op::Array(crate::moves::ArrayInit::Copy(id), _) => (false, *id == owner && mutable),
+            Op::Read(id) => (*id == view, *id == owner),
+            Op::Copy(id) | Op::Len(id) | Op::Write(id) | Op::CheckPredicate(id, _) => {
+                (*id == view, false)
+            }
             Op::Take(id)
             | Op::MoveBuffer(id)
             | Op::Clear(id)
             | Op::Free { buffer: id, .. }
             | Op::Store(id, ..)
-            | Op::Read(id)
             | Op::CheckLive(id) => (false, body.storage(*id) == owner),
             _ => (false, false),
         };
         if writes {
             let overlap = loan.region.clone().map(|view| {
                 let write = match inst.op {
-                    Op::Store(_, i, _) => Write::Byte(i),
+                    Op::Store(_, i, _) | Op::Index(_, i) | Op::GetByte(_, i) => Write::Byte(i),
+                    Op::Slice(_, a, b) => Write::Slice(Region::new(a, b)),
                     _ => Write::Whole,
                 };
                 (view, write)
