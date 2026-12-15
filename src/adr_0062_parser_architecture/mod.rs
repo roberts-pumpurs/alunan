@@ -178,6 +178,7 @@ pub enum Kind {
     Not(Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     And(Box<Expr>, Box<Expr>),
+    Or(Box<Expr>, Box<Expr>),
     Catch(Box<Expr>, Option<TypeName>),
     Handle(Box<Expr>, String, Vec<StateArg>, Span),
     Member(Box<Expr>, String),

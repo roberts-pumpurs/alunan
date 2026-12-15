@@ -211,3 +211,36 @@ fn invalid_source_is_a_diagnostic_including_at_eof() {
         assert!(error.render("test.alu", source).contains("error:"));
     }
 }
+
+#[test]
+fn compound_guards_skip_or_propagate_a_fallible_right_operand() {
+    let src = r#"
+        fn noisy(s: Bytes) -> Result<Bool, WriteError> needs Stdout {
+            Stdout.line(s)?;
+            Ok(false)
+        }
+        fn report(a: Bytes,b: Bytes) -> Result<Bool, WriteError> needs Stdout {
+            Ok(a.len() == 0 || noisy(a)?)
+        }
+    "#;
+    let program = compile(src).unwrap();
+    let report = program.reporter().unwrap();
+    let mut handler = BrokenPipe(0);
+    assert_eq!(report.report(b"", b"", &mut handler), Ok(true));
+    assert_eq!(handler.0, 0);
+    assert_eq!(
+        report.report(b"x", b"", &mut handler),
+        Err(io::ErrorKind::BrokenPipe)
+    );
+    assert_eq!(handler.0, 1);
+    let no_permission = src
+        .replace("a.len() == 0 ||", "true ||")
+        .replace("needs Stdout {\n            Ok", "{\n            Ok");
+    assert!(
+        compile(&no_permission)
+            .err()
+            .unwrap()
+            .message
+            .contains("requires Stdout")
+    );
+}

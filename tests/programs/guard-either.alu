@@ -1,0 +1,7 @@
+type Valid = { x: Bytes | valid(x) };
+fn valid(x: Bytes) -> Bool { x.len() > 0 }
+fn send(x: Valid) -> Unit needs Stdout { discard Stdout.line(x); }
+
+fn report(a: Bytes, b: Bytes) -> Unit needs Stdout {
+    if valid(a) || valid(b) { send(a); }
+}

@@ -185,3 +185,15 @@ rg -M 180 'checked|plain|both_scopes|one_scope|log_name' "$out/scoped_paths.s"
    a cached build with a clean build.
 5. Remove the directory argument or declare only the append effect
    in `record`. Reject either edit before running the program.
+
+## Guard evaluation
+
+The [two-predicate example](../../tests/programs/guard-or.alu) checks
+ordinary byte views. In `if !present(raw) || !allowed(raw)` the right
+operand runs only if the left is false. After the early return both
+facts hold. The [alternative guard](../../tests/programs/guard-either.alu)
+allows either input to pass. It cannot establish that the first did.
+
+Run `cargo test --locked compound_guards`. The output test also checks
+that `&&` binds more tightly than `||`. The example does not exercise
+generic policy identities, shared matching rules or directory authority.

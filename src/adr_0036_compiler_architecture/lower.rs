@@ -249,9 +249,13 @@ impl Builder<'_> {
     // would join paths before the consumer could use the left guard.
     fn branch(&mut self, expr: &Expr, yes: BlockId, no: BlockId) -> Result<()> {
         match &expr.kind {
-            Kind::And(left, right) => {
+            Kind::And(left, right) | Kind::Or(left, right) => {
                 let rhs = self.new_block(&right.span);
-                self.branch(left, rhs, no)?;
+                if matches!(expr.kind, Kind::Or(..)) {
+                    self.branch(left, yes, rhs)?;
+                } else {
+                    self.branch(left, rhs, no)?;
+                }
                 self.current = rhs;
                 self.branch(right, yes, no)
             }
@@ -1155,17 +1159,21 @@ impl Builder<'_> {
                 let right = self.expect(b, input)?;
                 (output, Op::Binary(*op, left, right))
             }
-            Kind::And(a, b) => {
-                let test = self.expect(a, Ty::Bool)?;
-                let result = self.emit(Ty::Bool, Op::Copy(test), &a.span);
-                let yes = self.new_block(&b.span);
-                let no = self.new_block(span);
-                self.exit(Exit::Branch { test, yes, no }, &a.span);
-                self.current = yes;
+            Kind::And(a, b) | Kind::Or(a, b) => {
+                let short = matches!(expr.kind, Kind::Or(..));
+                let result = self.emit(Ty::Bool, Op::Constant(usize::from(short)), &a.span);
+                let right = self.new_block(&b.span);
+                let join = self.new_block(span);
+                if short {
+                    self.branch(a, join, right)?;
+                } else {
+                    self.branch(a, right, join)?;
+                }
+                self.current = right;
                 let rhs = self.expect(b, Ty::Bool)?;
                 self.assign(result, Op::Copy(rhs), &b.span);
-                self.exit(Exit::Jump(no), &b.span);
-                self.current = no;
+                self.exit(Exit::Jump(join), &b.span);
+                self.current = join;
                 return Ok(result);
             }
             Kind::Try(inner, question) => {

@@ -378,8 +378,11 @@ for the packaged compiler.
   Run `cargo test --locked map_err` and `cargo test --locked owned_results`
   for payloads, aliases, failed I/O, ownership and index proofs. See the
   [layout comparison](research/error-layout.md).
-- [ ] Short-circuit `||` in policy guards. Preserve each predicate on the
-  path where both checks succeed, as in ADR 0033.
+- [x] Short-circuit `||` in [policy guards](../tests/programs/guard-or.alu).
+  Run `cargo test --locked compound_guards` for precedence, skipped
+  effects, error propagation and reachable facts.
+- [ ] Check literal byte views against user predicates at compile time.
+  Distinguish invalid inputs from an inconclusive proof in ADR 0034.
 
 ### Verification rules
 

@@ -772,3 +772,21 @@ fn map_err_requires_conversion_and_complete_payload_patterns() {
         assert!(err.contains(reason), "{err}");
     }
 }
+
+#[test]
+fn compound_guards_cannot_use_an_alternative_as_a_guarantee() {
+    let diagnostic = rejection("guard-either", include_str!("programs/guard-either.alu"));
+    assert!(
+        diagnostic.contains("cannot prove valid") && diagnostic.contains("send(a)"),
+        "{diagnostic}"
+    );
+    let guard = include_str!("programs/guard-or.alu");
+    let diagnostic = rejection(
+        "guard-or-unchecked",
+        &guard.replace("args.len() < 2 ||", "args.len() < 2 &&"),
+    );
+    assert!(
+        diagnostic.contains("cannot prove the byte index") && diagnostic.contains("args[1].len()"),
+        "{diagnostic}"
+    );
+}

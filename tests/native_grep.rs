@@ -1578,3 +1578,33 @@ fn map_err_preserves_source_payloads_and_skips_later_requests() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn compound_guards_check_the_right_operand_only_after_a_false_left_operand() {
+    let source = "tests/programs/guard-or.alu";
+    let exe = executable("guard-or");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    for (args, code, expected) in [
+        (vec![], 0, &b""[..]),
+        (vec![""], 0, b""),
+        (vec!["#skip"], 1, b""),
+        (vec!["line"], 0, b"line\n"),
+        (vec!["line", "extra"], 0, b"fallback\nline\n"),
+    ] {
+        let reference = Command::new(ALUNAN)
+            .args(["run", source])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(reference.status.code(), Some(code), "{reference:?}");
+        assert_eq!(reference.stdout, expected);
+        assert!(reference.stderr.is_empty());
+        assert_eq!(Command::new(&exe).args(args).output().unwrap(), reference);
+    }
+    fs::remove_file(exe).unwrap();
+}

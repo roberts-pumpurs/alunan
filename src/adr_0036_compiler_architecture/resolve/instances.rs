@@ -97,6 +97,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
         | Kind::Slice(_, a, b)
         | Kind::Index(a, b)
         | Kind::And(a, b)
+        | Kind::Or(a, b)
         | Kind::Binary(_, a, b) => {
             expression(a, sites);
             expression(b, sites);

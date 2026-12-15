@@ -1,0 +1,23 @@
+type Present = { s: Bytes | present(s) };
+type Allowed = { s: Bytes | allowed(s) };
+
+fn present(s: Bytes) -> Bool { s.len() > 0 }
+fn allowed(s: Bytes) -> Bool { s.len() == 0 || s[0] != b'#' }
+
+fn send(line: Present, checked: Allowed) -> Unit needs Stdout {
+    discard Stdout.line(line);
+}
+
+fn fallback() -> Bool needs Stdout {
+    discard Stdout.line(b"fallback");
+    true
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    if args.len() < 2 || args[1].len() == 0 { return 0; }
+    let raw = args[1];
+    if !present(raw) || !allowed(raw) { return 1; }
+    let selected = args.len() == 2 || raw.len() > 0 && fallback();
+    if selected { send(raw, raw); }
+    0
+}

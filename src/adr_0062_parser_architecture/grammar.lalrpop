@@ -149,7 +149,13 @@ Control: Statement = {
 };
 
 Expr: Expr = {
-    <left:Expr> "&&" <right:Compare> => Expr {
+    <left:Expr> "||" <right:Conjunction> => Expr {
+        span: left.span.start..right.span.end, kind: Kind::Or(Box::new(left), Box::new(right)),
+    },
+    Conjunction,
+};
+Conjunction: Expr = {
+    <left:Conjunction> "&&" <right:Compare> => Expr {
         span: left.span.start..right.span.end, kind: Kind::And(Box::new(left), Box::new(right)),
     },
     Compare,
