@@ -1,0 +1,30 @@
+struct SearchState { file: &str, pattern: Bytes, count: usize, buffer: Bytes }
+
+fn longest<'a>(left: &'a [u8], right: &'a [u8]) -> &'a [u8] {
+    if left.len() >= right.len() { left } else { right }
+}
+
+impl SearchState {
+    fn scan<'buf>(self only { &pattern, &'buf buffer, &mut count }) -> Option<&'buf [u8]> {
+        if self.pattern.len() > self.buffer.len() { return None; }
+        self.count = 1;
+        Some(self.buffer)
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut data = [b'x'; 4];
+    data[2] = b'a';
+    let mut state = SearchState {
+        pattern: &data[0..1], buffer: &data[2..4], file: "log", count: 0
+    };
+    let hit = state.scan();
+    data[0] = b'z';
+    if state.count != 1 { return 1; }
+    discard match move hit {
+        Some(view) => Stdout.line(longest(view, &data[0..1])),
+        None => Stdout.line(b"missing"),
+    };
+    data[2] = b'b';
+    0
+}

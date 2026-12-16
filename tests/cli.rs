@@ -1661,3 +1661,20 @@ fn borrowed_patterns_preserve_permissions_and_report_conflicts() {
         );
     }
 }
+
+#[test]
+fn named_lifetimes_report_the_unlisted_field_in_every_command() {
+    let bad = include_str!("programs/named-lifetime-wrong.alu");
+    for src in [
+        bad.to_owned(),
+        bad.replace("select<'buf>", "select")
+            .replace("&'buf buffer", "&buffer")
+            .replace("&'buf [u8]", "&[u8] from row.buffer"),
+    ] {
+        let diagnostic = rejection("named-lifetime", &src);
+        assert!(
+            diagnostic.contains("`row.prefix` is outside the declared return sources"),
+            "{diagnostic}"
+        );
+    }
+}

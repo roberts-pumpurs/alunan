@@ -19,9 +19,15 @@ pub fn parameter(
     source: Record,
     fields: &[crate::adr_0023_mixed_field_borrows::Field],
 ) -> Result<Ty> {
+    if let Some((_, site)) = fields.iter().find_map(|f| f.lifetime.as_ref()) {
+        return Err(Error::new(
+            site.clone(),
+            "declare named lifetimes in the function signature",
+        ));
+    }
     let names = fields
         .iter()
-        .map(|(field, _)| field.clone())
+        .map(|field| field.name.clone())
         .collect::<Vec<_>>();
     let selected = aliases.records.select(source, Selection::Only, &names)?;
     let decl = aliases.records.get(selected);
@@ -32,8 +38,9 @@ pub fn parameter(
             .filter_map(|(i, f)| {
                 fields
                     .iter()
-                    .any(|((name, _), access)| {
-                        *name == f.name && *access == crate::ownership::Access::Exclusive
+                    .any(|field| {
+                        field.name.0 == f.name
+                            && field.access == crate::ownership::Access::Exclusive
                     })
                     .then_some(i)
             })

@@ -1,0 +1,4 @@
+struct Row { prefix: Bytes, buffer: Bytes }
+fn select<'buf>(row: Row only { &prefix, &'buf buffer }) -> &'buf [u8] {
+    row.prefix
+}

@@ -183,8 +183,7 @@ declaration adds no runtime parameter.
 Run `cargo test --locked permission_aliases` for direct calls, methods,
 [generic effects](../../tests/programs/permission-effect.alu), wrong
 sources and signature edits. [Mixed aliases](../../tests/programs/mixed-fields.alu) can update
-a counter while returning a view. Named lifetimes and borrowing
-storage owned by a field remain open. A call returning a
+a counter while returning a view. Borrowing storage owned by a field remains open. A call returning a
 struct of views still keeps every declared source live for each view.
 
 [Two sources](../../tests/programs/permission-ranges.alu) can share
@@ -193,3 +192,24 @@ byte 1. Merging both ranges by owner alone rejected that write. The
 loan checker now keeps the instruction that created each range in the
 loan key. A repeated visit to one instruction in a loop can still merge
 its ranges. The key exists only during checking.
+
+## Named input lifetimes
+
+In [the named scanner](../../tests/programs/named-lifetimes.alu),
+search for `'buf` in the signature of `scan`. Only the buffer supplies
+that lifetime. The count can change and the caller can reuse the
+pattern bytes before printing. Adding `'buf` to the pattern borrow
+makes that same write fail. In `longest`, both inputs share `'a`.
+The caller must protect both, even when it knows which one is longer.
+
+The [resolver](../../src/adr_0024_permission_aliases.rs) translates
+each output lifetime to its input names before it checks the body.
+Choose either a lifetime name or `from` for one output. An operation
+and its handler can use different names when they select the same
+inputs. An [unlisted field](../../tests/programs/named-lifetime-wrong.alu)
+fails at the return expression.
+
+Run `cargo test --locked named_lifetimes`. The two spellings of the
+scanner emit identical C. The incremental test adds the second source
+and compares the error against a clean check. Stored references and
+lifetimes in callback types still need separate checks.

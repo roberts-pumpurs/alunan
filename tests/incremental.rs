@@ -1141,3 +1141,35 @@ fn method_exits_recheck_the_receiver_after_a_permission_edit() {
         }
     }
 }
+
+#[test]
+fn named_lifetimes_erase_to_the_same_code_and_recheck_new_dependencies() {
+    let source = include_str!("programs/named-lifetimes.alu");
+    let explicit = source
+        .replace(
+            "longest<'a>(left: &'a [u8], right: &'a [u8]) -> &'a [u8]",
+            "longest(left: &[u8], right: &[u8]) -> &[u8] from { left, right }",
+        )
+        .replace(
+            "scan<'buf>(self only { &pattern, &'buf buffer, &mut count }) -> Option<&'buf [u8]>",
+            "scan(self only { &pattern, &buffer, &mut count }) -> Option<&[u8] from self.buffer>",
+        );
+    let changed = source.replace("&pattern,", "&'buf pattern,");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    fs::write(&file, explicit).unwrap();
+    let expected = invoke(dir.path(), &file, "dump-c", &[]);
+    assert!(expected.status.success(), "{expected:?}");
+    for (edit, ok) in [(source, true), (changed.as_str(), false), (source, true)] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        let cached = invoke(dir.path(), &file, "dump-c", &[]);
+        assert_eq!(cached, invoke(clean.path(), &file, "dump-c", &[]));
+        if ok {
+            assert_eq!(cached, expected);
+        } else {
+            assert_eq!(cached.status.code(), Some(2));
+            assert!(String::from_utf8_lossy(&cached.stderr).contains("invalidate borrowed bytes"));
+        }
+    }
+}

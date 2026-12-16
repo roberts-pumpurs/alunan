@@ -5,7 +5,11 @@ use crate::{
 };
 use std::cell::RefCell;
 
-pub type Field = ((String, Span), Access);
+pub struct Field {
+    pub name: (String, Span),
+    pub access: Access,
+    pub lifetime: Option<(String, Span)>,
+}
 
 // Indices are relative to the selected fields in declaration order.
 // Equal lists share a signature and native layout regardless of spelling.

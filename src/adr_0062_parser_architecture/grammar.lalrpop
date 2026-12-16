@@ -25,7 +25,11 @@ pub Declaration: Declaration = {
         Declaration::Handler { name, brands: brands.unwrap_or_default(), captures: captures.unwrap_or_default(), effect, methods, span: l..r },
 };
 Function: Function = <header:Header> <body:Block> => Function { header, body };
-Generic: Generic = <name:Name> <bound:(":" <BoundName>)?> => Generic { name, bound };
+Lifetime: (String, crate::data::Span) = <l:@L> <name:"lifetime"> <r:@R> => (name.to_owned(), l..r);
+Generic: Generic = {
+    <name:Name> <bound:(":" <BoundName>)?> => Generic { name, bound },
+    <name:"lifetime"> => Generic { name:name.to_owned(), bound:None },
+};
 Header: Header = {
     <start:@L> "fn" <name:Name> <generics:("<" <List<Generic>> ">")?> "(" <params:List<Param>?> ")" "->"
     <output:Output> <needs:("needs" <List<Type>>)?> <end:@R> =>
@@ -37,8 +41,17 @@ Output: (TypeName, Vec<String>) = {
     <l:@L> <name:Name> "<" <item:Type> "from" <sources:Sources> ">" <r:@R> =>
         (TypeName { name, args:vec![item], bound:None, span:l..r },sources),
 };
+NamedReference: TypeName = {
+    <l:@L> "&" <life:Lifetime> <name:Name> <r:@R> =>
+        TypeName { bound: Some(Bound::Lifetime(life.0, life.1)), name: format!("&{name}"), args: vec![], span: l..r },
+    <l:@L> "&" <life:Lifetime> "[" <item:Type> "]" <r:@R> =>
+        TypeName { bound: Some(Bound::Lifetime(life.0, life.1)), name: "&[]".into(), args: vec![item], span: l..r },
+};
 ReturnType: TypeName = {
     Type,
+    NamedReference,
+    <l:@L> <name:Name> "<" <first:NamedReference> <rest:("," <Type>)*> ">" <r:@R> =>
+        TypeName { name, args:std::iter::once(first).chain(rest).collect(), bound:None, span:l..r },
     <l:@L> "(" <a:Type> "," <b:Type> ")" <r:@R> =>
         TypeName { name: "(,)".into(), args: vec![a,b], bound: None, span: l..r },
     <l:@L> "(" <a:SliceResult> "," <b:SliceResult> ")" <r:@R> =>
@@ -64,8 +77,8 @@ Borrow: StateArg =
     <l:@L> "&" "mut" <name:Name> <r:@R> => StateArg { name, span: l..r };
 BorrowedFields: Vec<crate::adr_0023_mixed_field_borrows::Field> = "{" <first:BorrowedField> <rest:("," <BorrowedField>)*> ","? "}" =>
     std::iter::once(first).chain(rest).collect();
-BorrowedField: crate::adr_0023_mixed_field_borrows::Field = "&" <m:"mut"?> <field:BoundName> =>
-    (field, if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared});
+BorrowedField: crate::adr_0023_mixed_field_borrows::Field = "&" <lifetime:Lifetime?> <m:"mut"?> <name:BoundName> =>
+    crate::adr_0023_mixed_field_borrows::Field { name, lifetime, access: if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared} };
 Param: Parameter = {
     <l:@L> <name:Name> "only" <fields:BorrowedFields> <r:@R> =>
         Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:Some(Bound::BorrowFields(fields)),span:l..r}},
@@ -78,6 +91,9 @@ Param: Parameter = {
         Parameter::Callback { name, params: params.unwrap_or_default(), result, variable, span: l..r },
 };
 ParameterType: TypeName = {
+    NamedReference,
+    <l:@L> "&" <life:Lifetime> "mut" "[" <item:Name> "]" <r:@R> =>
+        TypeName { bound: Some(Bound::Lifetime(life.0,life.1)), name: format!("&mut [{item}]"), args: vec![], span: l..r },
     <l:@L> "&" "mut" <name:Name> <r:@R> =>
         TypeName { bound: None, name: format!("&mut {name}"), args: vec![], span: l..r },
     <l:@L> "&" "mut" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
@@ -275,6 +291,7 @@ extern {
     type Error = &'static str;
     enum Token<'input> {
         "type-open" => Token::TypeOpen,
+        "lifetime" => Token::Lifetime(<&'input str>),
         "identifier" => Token::Name(<&'input str>),
         "text" => Token::Text(<String>),
         "bytes" => Token::Bytes(<Vec<u8>>),

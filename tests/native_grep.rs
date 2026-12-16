@@ -1932,3 +1932,8 @@ fn method_exits_forward_through_a_mutable_receiver_to_exact_catches() {
 fn borrowed_patterns_keep_disjoint_fields_live_until_their_own_last_use() {
     compare_sanitized_program("borrow-pattern", "line\n");
 }
+
+#[test]
+fn named_lifetimes_keep_the_matching_buffer_live_after_mutating_the_count() {
+    compare_sanitized_program("named-lifetimes", "ax\n");
+}

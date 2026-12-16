@@ -11,6 +11,101 @@ pub struct Source {
     pub field: Option<usize>,
 }
 
+// Normalize before registering effects, handlers or callback instances.
+// A named output has exactly the same sources as an explicit from list.
+pub fn resolve_lifetimes(declaration: &mut crate::syntax::Declaration) -> Result<()> {
+    use crate::syntax::Declaration;
+    match declaration {
+        Declaration::Function(f) => name_sources(&mut f.header),
+        Declaration::Impl { methods, .. } | Declaration::Handler { methods, .. } => methods
+            .iter_mut()
+            .try_for_each(|f| name_sources(&mut f.header)),
+        Declaration::Trait { methods, .. }
+        | Declaration::Effect {
+            operations: methods,
+            ..
+        } => methods.iter_mut().try_for_each(name_sources),
+        _ => Ok(()),
+    }
+}
+
+fn name_sources(header: &mut Header) -> Result<()> {
+    use crate::{data::Span, syntax::TypeName};
+    let mut declared = std::collections::BTreeSet::new();
+    for generic in &header.generics {
+        if generic.name.starts_with('\'') && !declared.insert(generic.name.clone()) {
+            return Err(Error::new(
+                header.span.clone(),
+                format!("duplicate lifetime `{}`", generic.name),
+            ));
+        }
+    }
+    header.generics.retain(|g| !g.name.starts_with('\''));
+    let check = |name: &str, site: &Span| {
+        if declared.contains(name) {
+            Ok(())
+        } else {
+            Err(Error::new(
+                site.clone(),
+                format!(
+                    "undeclared lifetime `{name}`, add it to the parameters of `{}`",
+                    header.name
+                ),
+            ))
+        }
+    };
+    fn take(ty: &mut TypeName) -> Option<(String, Span)> {
+        if let Some(Bound::Lifetime(name, site)) = &mut ty.bound {
+            let life = (std::mem::take(name), site.clone());
+            ty.bound = None;
+            Some(life)
+        } else {
+            None
+        }
+    }
+    let output = take(&mut header.result).or_else(|| header.result.args.first_mut().and_then(take));
+    if let Some((name, site)) = &output {
+        check(name, site)?;
+        if !header.from.is_empty() {
+            return Err(Error::new(
+                site.clone(),
+                "choose one return lifetime spelling, a name or `from`",
+            ));
+        }
+    }
+    let mut input = |life: (String, Span), source: String| -> Result<()> {
+        check(&life.0, &life.1)?;
+        if output.as_ref().is_some_and(|(name, _)| *name == life.0) {
+            header.from.push(source);
+        }
+        Ok(())
+    };
+    for param in &mut header.params {
+        let Parameter::Value { name, ty, .. } = param else {
+            continue;
+        };
+        if let Some(life) = take(ty) {
+            input(life, name.clone())?;
+        }
+        if let Some(Bound::BorrowFields(fields)) = &mut ty.bound {
+            for field in fields {
+                if let Some(life) = field.lifetime.take() {
+                    input(life, format!("{name}.{}", field.name.0))?;
+                }
+            }
+        }
+    }
+    if let Some((name, site)) = output
+        && header.from.is_empty()
+    {
+        return Err(Error::new(
+            site,
+            format!("no borrowed input supplies lifetime `{name}`"),
+        ));
+    }
+    Ok(())
+}
+
 // A permission list can cover the entire receiver. Its calling convention
 // then matches &self, but each field still has its own lifetime.
 pub struct Contract {
@@ -276,5 +371,81 @@ mod permissions {
             .err()
             .unwrap();
         assert!(err.message.contains("row.c"), "{err:?}");
+    }
+}
+
+#[cfg(test)]
+mod lifetimes {
+    use crate::compiler::compile;
+
+    #[test]
+    fn named_lifetimes_are_local_to_each_signature() {
+        let source = include_str!("../tests/programs/permission-effect.alu")
+            .replace(
+                "visit(row: Access, value: T) -> Bytes from row.line",
+                "visit<'a>(row: Row only { &'a line, &prefix }, value: T) -> &'a [u8]",
+            )
+            .replace(
+                "visit(input: Access, value: usize) -> Bytes from input.line",
+                "visit<'b>(input: Row only { &prefix, &'b line }, value: usize) -> &'b [u8]",
+            );
+        compile(&source).unwrap();
+        for (src, reason) in [
+            (
+                source.replace("&'b line", "&'a line"),
+                "undeclared lifetime `'a`",
+            ),
+            (
+                source.replace("&'b line", "&line"),
+                "no borrowed input supplies",
+            ),
+            (
+                source.replace("visit<'b>", "visit<'b, 'b>"),
+                "duplicate lifetime",
+            ),
+            (
+                source.replace("&prefix, &'b line", "&'b prefix, &line"),
+                "does not match",
+            ),
+            (
+                source.replace("&'b [u8] {", "&'b [u8] from input.line {"),
+                "one return lifetime",
+            ),
+            (
+                source.replace(
+                    "type Access = Row only { &line",
+                    "type Access = Row only { &'a line",
+                ),
+                "function signature",
+            ),
+        ] {
+            let error = compile(&src).err().unwrap();
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn named_lifetimes_hold_each_possible_source_across_the_call() {
+        let src = "
+            fn choose<'a>(left: &'a [u8], right: &'a [u8], first: Bool) -> &'a [u8] {
+                if first { left } else { right }
+            }
+            fn test(first: Bool) -> usize {
+                let mut a = [0u8; 1];
+                let mut b = [0u8; 1];
+                let hit = choose(&a[0..1], &b[0..1], first);
+                hit.len()
+            }";
+        compile(src).unwrap();
+        for data in ["a", "b"] {
+            let bad = src.replace("hit.len()", &format!("{data}[0] = 1u8; hit.len()"));
+            let e = compile(&bad).err().unwrap();
+            assert!(e.message.contains("invalidate borrowed bytes"), "{e:?}");
+        }
+        compile("fn id<'text>(a: &'text str) -> &'text str { a }").unwrap();
+        compile("fn read<'buf>(a: &'buf mut [u8]) -> &'buf [u8] { &a[0..a.len()] }").unwrap();
     }
 }

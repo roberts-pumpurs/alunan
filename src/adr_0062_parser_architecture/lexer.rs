@@ -6,6 +6,7 @@ pub enum Token<'a> {
     TypeOpen,
     Constructor(&'a str),
     Name(&'a str),
+    Lifetime(&'a str),
     Number(usize),
     Byte(u8),
     Bytes(Vec<u8>),
@@ -40,7 +41,18 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             rest = &rest[size..];
             continue;
         }
-        let (token, size) = if first.is_ascii_alphanumeric() || first == b'_' {
+        let (token, size) = if first == b'\''
+            && rest
+                .as_bytes()
+                .get(1)
+                .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
+        {
+            let size = 1 + rest[1..]
+                .bytes()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                .count();
+            (Token::Lifetime(&rest[..size]), size)
+        } else if first.is_ascii_alphanumeric() || first == b'_' {
             let size = rest
                 .bytes()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == b'_')
