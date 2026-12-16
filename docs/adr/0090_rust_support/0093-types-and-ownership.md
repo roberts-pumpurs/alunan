@@ -107,3 +107,14 @@ a constructor.
    destruction per acquired owner. Reject a second move.
 4. Reject a handle from another crate version and a constructor with
    no usable release. Reject boxing in a core-only image.
+
+## Prototype evidence
+
+Run `cargo test --locked --test packages rust_sees_the_same_byte`.
+The [test](../../../tests/packages/rust.rs) lends bytes 1 through 3 of
+a local array to Rust. Rust records the address of the second byte
+as an integer. Alunan changes that byte and lends bytes 2 through 4.
+Rust checks that the first byte of this slice has the recorded address
+and returns its new value. The [checksum commands](../../../examples/rust-checksum/README.md)
+also pass an empty slice. The supported loan is shared and ends at
+return. Mutable Rust loans and opaque owners remain open.

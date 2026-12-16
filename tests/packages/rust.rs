@@ -647,3 +647,45 @@ fn rust_logging_invalidates_review_and_fails_the_native_import_check() {
         "previous build"
     );
 }
+
+#[test]
+fn rust_sees_the_same_byte_at_overlapping_slice_offsets() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    // Compare addresses only while the original array is still live.
+    write(
+        dir,
+        "checksums/src/lib.rs",
+        r#"#![no_std]
+use core::sync::atomic::{AtomicUsize, Ordering};
+static SECOND: AtomicUsize = AtomicUsize::new(0);
+
+pub fn remember(data: &[u8]) -> u32 {
+    SECOND.store(data[1..].as_ptr().addr(), Ordering::Relaxed);
+    u32::from(data[1])
+}
+
+pub fn compare(data: &[u8]) -> u32 {
+    if data.as_ptr().addr() == SECOND.swap(0, Ordering::Relaxed) {
+        u32::from(data[0])
+    } else {
+        0
+    }
+}"#,
+    );
+    write(
+        dir,
+        "src/main.alu",
+        r#"use foreign rust::checksums::{remember, compare};
+
+fn main() -> Int needs Foreign<rust::checksums>, Abort, Stall {
+    let mut bytes = [0u8; 5];
+    bytes[2] = 41u8;
+    if remember(&bytes[1..4]) != 41u32 { return 1; }
+    bytes[2] = 42u8;
+    if compare(&bytes[2..5]) != 42u32 { return 2; }
+    0
+}"#,
+    );
+    ok(dir, &["run"]);
+}
