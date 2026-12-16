@@ -115,7 +115,11 @@ NamedType: TypeName = {
 BoundName: (String, crate::data::Span) = <l:@L> <n:Name> <r:@R> => (n, l..r);
 Variant: crate::syntax::Variant = <l:@L> <name:Name> <payload:("(" <List<Type>> ")")?> <r:@R> =>
     crate::syntax::Variant { name, payload: payload.unwrap_or_default(), span:l..r };
-Name: String = <s:"identifier"> => s.to_owned();
+Name: String = {
+    <s:"identifier"> => s.to_owned(),
+    "only" => "only".into(),
+    "without" => "without".into(),
+};
 Field<T>: (String, T) = <name:Name> ":" <value:T> => (name, value);
 Fields<T>: Vec<(String, T)> = <first:Field<T>> <rest:("," <Field<T>>)*> ","? =>
     std::iter::once(first).chain(rest).collect();

@@ -103,15 +103,6 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
     let mut angles = Vec::new();
     let mut scopes = Vec::new();
     for i in 0..tokens.len() {
-        if let [
-            (_, Token::Name(_) | Token::Fixed(">"), _),
-            (_, Token::Name(word @ ("only" | "without")), _),
-            (_, Token::Fixed("{"), _),
-            ..,
-        ] = &tokens[i..]
-        {
-            tokens[i + 1].1 = Token::Fixed(word);
-        }
         // The field colon distinguishes a constructor from the block
         // after a condition, even when the condition is a single name.
         if let [
@@ -129,6 +120,7 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             tokens[i].1 = Token::Constructor(name);
         }
         match tokens[i].1 {
+            Token::Name(word @ ("only" | "without")) => tokens[i].1 = Token::Fixed(word),
             Token::Fixed("<") => angles.push(i),
             Token::Fixed(">") => {
                 if let Some(open) = angles.pop()

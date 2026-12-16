@@ -154,4 +154,21 @@ mod tests {
         }
         compile(&source).unwrap();
     }
+
+    #[test]
+    fn typed_remainders_keep_selector_names_usable_in_expressions() {
+        compile(
+            "
+        struct Row { only: usize, without: usize }
+        type Last = Row only { without };
+        fn test(a: usize, only: usize, without: usize) -> Bool {
+            if a < without && a > only { return true; }
+            if a > without { return false; }
+            let row = Row { only: only, without: without };
+            row.only == row.without
+        }
+    ",
+        )
+        .unwrap();
+    }
 }
