@@ -11,8 +11,9 @@ and its own place in [decisions by layer](../README.md). The folder
 takes its number from the first record. The compiler [resolves declared dependencies](0091-cargo-integration.md#prototype-evidence)
 and [rejects build scripts and procedural macros](0098-build-execution.md#prototype-evidence).
 The [checksum commands](../../../examples/rust-checksum/README.md)
-exercise both import modes on native targets. The compiler accepts
-one safe signature, `fn(&[u8]) -> u32`, and one reviewed implementation.
+exercise both import modes on native targets. The [hex decoder](../../../examples/rust-hex/README.md)
+lends mutable bytes and [returns an error code](../0128-rust-error-codes.md).
+Only the shared checksum has a review record.
 
 ## Decisions in this series
 

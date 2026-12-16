@@ -147,6 +147,7 @@ struct Tree {
     facilities: Set<String>,
 }
 pub struct Crate {
+    pub bridge: Option<crate::adr_0091_cargo_integration::Bridge>,
     pub rust: rust::Bindings,
     pub exports: Set<String>,
     pub trusted: Set<usize>,
@@ -465,7 +466,7 @@ impl Tree {
                                 rust::Mode::Foreign
                             },
                             dependency,
-                            symbol: None,
+                            native: None,
                             path: import.path,
                             site: m.fail(site, "Rust import"),
                         });
@@ -841,6 +842,24 @@ pub fn load(
     }
     // All application and dependency modules precede bundled library files.
     let package_modules = tree.modules.len();
+    let bridge = if tree.rust.calls.is_empty() {
+        None
+    } else {
+        let bridge = crate::adr_0091_cargo_integration::Bridge::check(
+            graph.ok_or("Rust imports need a package")?,
+            selection.ok_or("Rust imports need a resolved package")?,
+            &mut tree.rust,
+        )?;
+        // Err(_) still needs the return type even if the caller never names it.
+        if tree.rust.calls.iter().any(|call| {
+            call.native
+                .as_ref()
+                .is_some_and(|n| n.signature.output == rust::Output::ResultU32)
+        }) {
+            tree.facilities.insert(rust::RUST_ERROR.into());
+        }
+        Some(bridge)
+    };
     let mut files = vec![];
     let mut trusted = Set::new();
     let mut available = prelude::SOURCES.iter().collect::<Vec<_>>();
@@ -897,6 +916,7 @@ pub fn load(
         });
     }
     Ok(Crate {
+        bridge,
         rust: tree.rust,
         files,
         trusted,

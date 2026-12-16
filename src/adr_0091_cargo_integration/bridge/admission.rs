@@ -9,7 +9,7 @@ use crate::adr_0092_binding_generation::Mode;
 use std::{borrow::Cow, collections::BTreeSet, fs};
 
 const COMMIT: &str = "739adecd444342128b4ef32cbbd8352856cb1651";
-pub(super) const DIGEST: &str = "e46f581aa4da2bc5c600ecf85ae22cf3bb3235a470304e4d037bfc8bb3a85a0a";
+pub(super) const DIGEST: &str = "8eb04d796f3c0cb4ecc3b08e992fbc839dfe394ca2900504ce1ce1c4c860119f";
 
 pub(super) fn check_compiler(tools: &Tools) -> Result<(), String> {
     let mut rustc = tools.rustc();
@@ -65,6 +65,9 @@ pub(super) fn prepare<'a>(
             &source[..],
             include_bytes!("../bridge.rs"),
             include_bytes!("units.rs"),
+            include_bytes!("../workspace.rs"),
+            include_bytes!("../../adr_0092_binding_generation.rs"),
+            include_bytes!("../../adr_0092_binding_generation/discovery.rs"),
         ] {
             hasher.update(blake3::hash(bytes).as_bytes());
         }

@@ -3,6 +3,8 @@
 mod bridge;
 mod metadata;
 pub use bridge::Bridge;
+#[cfg(test)]
+mod tests;
 mod workspace;
 
 use crate::adr_0068_packages::{Graph, Root, relative};

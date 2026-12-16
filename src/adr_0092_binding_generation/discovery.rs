@@ -1,5 +1,6 @@
 //! rustdoc IDs are document-local. Resolve the public spelling first and
 //! check the resulting item, even if a re-export crossed a private module.
+use super::{Access, Output, Signature};
 use serde::{Deserialize, de::IgnoredAny};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,6 +16,20 @@ struct Version {
 pub struct Document {
     root: Id,
     index: BTreeMap<Id, Item>,
+    paths: BTreeMap<Id, ItemPath>,
+    external_crates: BTreeMap<Id, ExternalCrate>,
+}
+
+#[derive(Deserialize)]
+struct ItemPath {
+    crate_id: Id,
+    path: Vec<String>,
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct ExternalCrate {
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -53,7 +68,7 @@ struct Export {
 #[derive(Deserialize)]
 struct Function {
     header: Header,
-    sig: Signature,
+    sig: FunctionType,
     generics: Generics,
 }
 
@@ -78,7 +93,7 @@ struct Generics {
 }
 
 #[derive(Deserialize)]
-struct Signature {
+struct FunctionType {
     inputs: Vec<(String, Type)>,
     output: Option<Type>,
     is_c_variadic: bool,
@@ -90,7 +105,30 @@ enum Type {
     Primitive { primitive: String },
     Reference { borrowed_ref: Reference },
     Slice { slice: Box<Type> },
+    Named { resolved_path: NamedType },
     Other(IgnoredAny),
+}
+
+#[derive(Deserialize)]
+struct NamedType {
+    id: Id,
+    args: Arguments,
+}
+
+#[derive(Deserialize)]
+struct Arguments {
+    angle_bracketed: Parameters,
+}
+
+#[derive(Deserialize)]
+struct Parameters {
+    args: Vec<Argument>,
+    constraints: Vec<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct Argument {
+    r#type: Type,
 }
 
 #[derive(Deserialize)]
@@ -105,13 +143,45 @@ impl Type {
         matches!(self,Self::Primitive {primitive} if primitive == name)
     }
 
-    fn bytes(&self) -> bool {
-        matches!(self,Self::Reference{borrowed_ref:r} if !r.is_mutable && r.lifetime.is_none()
-            && matches!(&*r.r#type, Self::Slice{slice} if slice.primitive("u8")))
+    fn bytes(&self) -> Option<Access> {
+        let Self::Reference { borrowed_ref: r } = self else {
+            return None;
+        };
+        if r.lifetime.is_some()
+            || !matches!(&*r.r#type, Self::Slice{slice} if slice.primitive("u8"))
+        {
+            return None;
+        }
+        Some(if r.is_mutable {
+            Access::Exclusive
+        } else {
+            Access::Shared
+        })
     }
 }
 
 impl Document {
+    fn output(&self, ty: &Type) -> Option<Output> {
+        if ty.primitive("u32") {
+            return Some(Output::U32);
+        }
+        let Type::Named { resolved_path } = ty else {
+            return None;
+        };
+        let path = self.paths.get(&resolved_path.id)?;
+        let params = &resolved_path.args.angle_bracketed;
+        if path.kind != "enum"
+            || path.path != ["core", "result", "Result"]
+            || self.external_crates.get(&path.crate_id)?.name != "core"
+            || !params.constraints.is_empty()
+            || params.args.len() != 2
+            || !params.args.iter().all(|arg| arg.r#type.primitive("u32"))
+        {
+            return None;
+        }
+        Some(Output::ResultU32)
+    }
+
     pub fn parse(json: &[u8], producer: &str) -> Result<Self, String> {
         let version: Version = serde_json::from_slice(json)
             .map_err(|e| format!("{producer}: missing rustdoc schema: {e}"))?;
@@ -187,7 +257,7 @@ impl Document {
         Ok(explicit)
     }
 
-    pub fn checksum(&self, path: &[String]) -> Result<(), String> {
+    pub fn signature(&self, path: &[String]) -> Result<Signature, String> {
         let mut current = self.root;
         for (i, name) in path.iter().enumerate() {
             let matches = self.lookup(current, name, i + 1 == path.len(), &mut BTreeSet::new())?;
@@ -205,18 +275,30 @@ impl Document {
             .function
             .as_ref()
             .ok_or("expected a Rust function")?;
+        let unsupported = || {
+            "expected a safe Rust fn(&[u8]) or fn(&mut [u8]) returning u32 or Result<u32, u32>"
+                .to_string()
+        };
         if f.header.is_unsafe
             || f.header.is_async
             || !matches!(&f.header.abi,Abi::Named(name) if name=="Rust")
             || f.sig.is_c_variadic
             || !f.generics.params.is_empty()
             || !f.generics.where_predicates.is_empty()
-            || !matches!(&f.sig.inputs[..], [(_,arg)] if arg.bytes())
-            || !f.sig.output.as_ref().is_some_and(|ty| ty.primitive("u32"))
         {
-            return Err("expected a safe Rust fn(&[u8]) -> u32".into());
+            return Err(unsupported());
         }
-        Ok(())
+        let [(_, arg)] = f.sig.inputs.as_slice() else {
+            return Err(unsupported());
+        };
+        let access = arg.bytes().ok_or_else(unsupported)?;
+        let output = f
+            .sig
+            .output
+            .as_ref()
+            .and_then(|ty| self.output(ty))
+            .ok_or_else(unsupported)?;
+        Ok(Signature { access, output })
     }
 }
 

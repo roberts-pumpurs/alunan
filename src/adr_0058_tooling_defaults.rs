@@ -3,7 +3,7 @@ use crate::{
     adr_0040_compiler_distribution as distribution,
     adr_0068_packages::{Graph, Root},
     adr_0069_compilation_targets as targets, adr_0091_cargo_integration as cargo, compiler,
-    explicit::sources::Sources,
+    explicit::sources::{LoadedRoot, Sources},
 };
 use std::{
     env,
@@ -94,28 +94,15 @@ fn check(
     opts: &Options,
     rust: Option<&cargo::Resolution>,
 ) -> Result<Checked, String> {
-    let (sources, declarations, mut visibility) =
-        Sources::load_root(&root, graph, rust.map(|r| &r.selection))?;
-    let check_bridge = |bindings: &mut crate::adr_0092_binding_generation::Bindings| {
-        let resolution = rust.ok_or("Rust imports need a resolved package")?;
-        cargo::Bridge::check(
-            graph.ok_or("Rust imports need a package")?,
-            &resolution.selection,
-            bindings,
-        )
-    };
-    // A reviewed contract needs its evidence before effect checking. For
-    // ordinary imports diagnose missing permissions before invoking rustc.
-    let mut bridge = visibility
-        .rust
-        .calls
-        .iter()
-        .any(|call| call.mode == crate::adr_0092_binding_generation::Mode::Reviewed)
-        .then(|| check_bridge(&mut visibility.rust))
-        .transpose()?;
+    let LoadedRoot {
+        sources,
+        declarations,
+        visibility,
+        bridge,
+    } = Sources::load_root(&root, graph, rust.map(|r| &r.selection))?;
     let modules = visibility.modular;
     let cache = crate::adr_0038_cache_lifetime::Cache::for_source(&root.file);
-    let mut program = compiler::compile_observed(
+    let program = compiler::compile_observed(
         declarations,
         visibility,
         opts.trace,
@@ -143,9 +130,6 @@ fn check(
             root.file.display(),
             compiler::ENTRY_ERROR
         ));
-    }
-    if bridge.is_none() && !program.aliases.visibility.rust.calls.is_empty() {
-        bridge = Some(check_bridge(&mut program.aliases.visibility.rust)?);
     }
     Ok(Checked {
         bridge,

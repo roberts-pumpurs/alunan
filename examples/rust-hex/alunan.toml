@@ -1,0 +1,6 @@
+[package]
+name = "rust-hex"
+version = "0.1.0"
+
+[rust.dependencies]
+hex = { package = "hex-in-place", path = "codec" }

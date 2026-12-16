@@ -9,7 +9,8 @@ use super::{
 };
 use crate::{
     adr_0069_compilation_targets::{self as targets, Backend},
-    adr_0092_binding_generation::{Bindings, Document},
+    adr_0092_binding_generation::{Bindings, Document, Mode, Native, Output, Signature},
+    ownership::Access,
 };
 use std::{collections::BTreeMap, fmt::Write, fs, path::PathBuf};
 
@@ -99,19 +100,18 @@ impl Build<'_> {
         let dir = self.workspace.path();
         let manifest = dir.join("Cargo.toml");
         let mut cargo = fs::read_to_string(&manifest).map_err(|e| e.to_string())?;
-        cargo.push_str("\n[profile.release]\npanic=\"abort\"\n");
+        // Linux's prebuilt core groups bounds checks with unwinding code.
+        // ThinLTO keeps the live panic path and drops unused personality references.
+        cargo.push_str("\n[profile.release]\npanic=\"abort\"\nlto=\"thin\"\n");
         fs::write(&manifest, &cargo).map_err(|e| e.to_string())?;
         let mut docs = BTreeMap::new();
         let mut adapters = BTreeMap::new();
+        let mut signatures = Vec::with_capacity(bindings.calls.len());
         let mut report = format!(
-            "Rust {CHANNEL}, {} release, panic=abort, core runtime\n",
+            "Rust {CHANNEL}, {} release, panic=abort, lto=thin, core runtime\n",
             self.target
         );
-        if bindings
-            .calls
-            .iter()
-            .any(|call| call.mode == crate::adr_0092_binding_generation::Mode::Foreign)
-        {
+        if bindings.calls.iter().any(|call| call.mode == Mode::Foreign) {
             report.push_str(
                 "Foreign calls can use ambient process authority beyond the named host effects.\n",
             );
@@ -133,8 +133,21 @@ impl Build<'_> {
                     e.insert(Document::parse(&json, CHANNEL)?)
                 }
             };
-            doc.checksum(&call.path)
+            let signature = doc
+                .signature(&call.path)
                 .map_err(|e| format!("{} {}: {e}", call.site, call.path.join("::")))?;
+            if call.mode == Mode::Reviewed
+                && signature
+                    != (Signature {
+                        access: Access::Shared,
+                        output: Output::U32,
+                    })
+            {
+                return Err("unreviewed Rust signature".into());
+            }
+            signatures.push(signature);
+            let input = signature.rust_input();
+            let output = signature.rust_output();
             let rust_path = call
                 .path
                 .iter()
@@ -146,24 +159,24 @@ impl Build<'_> {
                 .or_insert_with(|| String::from("#![no_std]\n"));
             writeln!(
                 source,
-                r#"pub fn invoke_{i}(bytes: &[u8]) -> u32 {{
-    let f: fn(&[u8]) -> u32 = alu_{}::{rust_path};
+                r#"pub fn invoke_{i}(bytes: {input}) -> {output} {{
+    let f: fn({input}) -> {output} = alu_{}::{rust_path};
     f(bytes)
 }}"#,
                 dep.alias
             )
             .unwrap();
             let contract = match call.mode {
-                crate::adr_0092_binding_generation::Mode::Foreign => {
+                Mode::Foreign => {
                     format!("needs {}, Abort, Stall", dep.effect)
                 }
-                crate::adr_0092_binding_generation::Mode::Reviewed => {
+                Mode::Reviewed => {
                     format!("reviewed byte-sum v1 {}", admission::DIGEST)
                 }
             };
             writeln!(
                 report,
-                "{} rust::{}::{} as fn(Bytes) -> u32 {contract}",
+                "{} rust::{}::{} as {signature} {contract}",
                 call.site,
                 dep.alias,
                 call.path.join("::")
@@ -189,28 +202,19 @@ extern "C" { fn abort() -> !; }
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! { unsafe { abort() } }
 "#,
         );
-        for (index, call) in bindings.calls.iter_mut().enumerate() {
+        for (index, (call, signature)) in bindings.calls.iter_mut().zip(signatures).enumerate() {
             let dep = &bindings.dependencies[call.dependency];
             let adapter = dep.adapter;
             let key = format!(
-                "v1 {CHANNEL} {} {fingerprint} {adapter} {index} {} {} {:?}",
+                "v2 {CHANNEL} {} {fingerprint} {adapter} {index} {} {} {:?} {signature:?}",
                 self.target,
                 dep.alias,
                 call.path.join("::"),
                 call.mode
             );
             let symbol = format!("alu_rust_{}", blake3::hash(key.as_bytes()).to_hex());
-            writeln!(
-                root,
-                r#"#[no_mangle]
-pub unsafe extern "C" fn {symbol}(data: *const u8, len: usize) -> u32 {{
-    if len > isize::MAX as usize {{ unsafe {{ abort() }} }}
-    let bytes = if len == 0 {{ &[] }} else {{ unsafe {{ core::slice::from_raw_parts(data,len) }} }};
-    alunan_adapter_{adapter}::invoke_{index}(bytes)
-}}"#
-            )
-            .unwrap();
-            call.symbol = Some(symbol);
+            write_entry(&mut root, &symbol, signature, adapter, index);
+            call.native = Some(Native { signature, symbol });
         }
         fs::write(dir.join("lib.rs"), &root).map_err(|e| e.to_string())?;
         fs::write(
@@ -266,4 +270,40 @@ pub unsafe extern "C" fn {symbol}(data: *const u8, len: usize) -> u32 {{
             Err(e) => Err(e),
         }
     }
+}
+
+// The C caller lends one initialized range for the duration of this call.
+// A result has two disjoint output slots. Only the selected slot is written.
+fn write_entry(
+    root: &mut String,
+    symbol: &str,
+    signature: Signature,
+    adapter: usize,
+    index: usize,
+) {
+    let (ptr, empty, from_raw) = match signature.access {
+        Access::Shared => ("*const u8", "&[]", "from_raw_parts"),
+        Access::Exclusive => ("*mut u8", "&mut []", "from_raw_parts_mut"),
+    };
+    let tail = match signature.output {
+        Output::U32 => ") -> u32",
+        Output::ResultU32 => ", ok: *mut u32, err: *mut u32) -> u8",
+    };
+    writeln!(root, r#"#[no_mangle]
+pub unsafe extern "C" fn {symbol}(data: {ptr}, len: usize{tail} {{
+    if len > isize::MAX as usize {{ unsafe {{ abort() }} }}
+    let bytes = if len == 0 {{ {empty} }} else {{ unsafe {{ core::slice::{from_raw}(data, len) }} }};"#).unwrap();
+    let call = format!("alunan_adapter_{adapter}::invoke_{index}(bytes)");
+    match signature.output {
+        Output::U32 => writeln!(root, "    {call}").unwrap(),
+        Output::ResultU32 => writeln!(
+            root,
+            r#"    match {call} {{
+        Ok(value) => {{ unsafe {{ ok.write(value) }}; 0 }}
+        Err(code) => {{ unsafe {{ err.write(code) }}; 1 }}
+    }}"#
+        )
+        .unwrap(),
+    }
+    root.push_str("}\n");
 }

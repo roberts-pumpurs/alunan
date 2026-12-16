@@ -1,0 +1,33 @@
+use core::bytes::copyBytes;
+use core::rust::RustError;
+use foreign rust::hex::decode;
+
+fn decodeKey(data: &mut [u8]) -> Result<u32, RustError>
+    needs Foreign<rust::hex>, Abort, Stall {
+    let size = decode(&mut data)?;
+    Ok(size)
+}
+
+fn main() -> Int needs Foreign<rust::hex>, Abort, Stall {
+    let mut bytes = [0u8; 10];
+    copyBytes(b"[37Fa213D]", &mut bytes);
+    match decodeKey(&mut bytes[1..9]) {
+        Ok(n) => { if n != 4u32 { return 1; } },
+        Err(_) => { return 2; },
+    };
+    if bytes[1] != 55u8 || bytes[2] != 250u8 || bytes[3] != 33u8 || bytes[4] != 61u8 { return 3; }
+    if bytes[0] != b'[' || bytes[9] != b']' { return 4; }
+
+    copyBytes(b"FE0z", &mut bytes[1..5]);
+    match decodeKey(&mut bytes[1..5]) {
+        Ok(_) => { return 5; },
+        Err(RustError.Code(offset)) => {
+            if offset != 3u32 || bytes[1] != 254u8 { return 6; }
+        },
+    };
+    match decode(&mut bytes[0..0]) {
+        Ok(n) => { if n != 0u32 { return 7; } },
+        Err(_) => { return 8; },
+    };
+    0
+}

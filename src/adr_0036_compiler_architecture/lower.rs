@@ -2383,29 +2383,49 @@ impl Builder<'_> {
         if let Some((index, import)) = self.defs.aliases.visibility.rust.function(name) {
             let dep = &self.defs.aliases.visibility.rust.dependencies[import.dependency];
             let path = format!("rust::{}::{}", dep.alias, import.path.join("::"));
+            use crate::adr_0092_binding_generation::{Mode, Output, RUST_ERROR};
+            let signature = import
+                .native
+                .as_ref()
+                .ok_or_else(|| Error::new(span.clone(), "missing checked Rust binding"))?
+                .signature;
             let [arg] = args else {
                 return Err(Error::new(
                     span.clone(),
-                    format!("{path} expects one Bytes argument"),
+                    format!("{path} expects {signature}"),
                 ));
             };
-            match import.mode {
-                crate::adr_0092_binding_generation::Mode::Foreign => {
-                    self.require(
-                        &[Effect::Foreign(dep.instance), Effect::Abort, Effect::Stall],
-                        span,
-                        &path,
-                    )?;
-                }
-                crate::adr_0092_binding_generation::Mode::Reviewed if import.symbol.is_none() => {
-                    return Err(Error::new(span.clone(), "unverified Rust review"));
-                }
-                crate::adr_0092_binding_generation::Mode::Reviewed => {}
+            if import.mode == Mode::Foreign {
+                self.require(
+                    &[Effect::Foreign(dep.instance), Effect::Abort, Effect::Stall],
+                    span,
+                    &path,
+                )?;
             }
             let depth = self.loans.len();
-            let input = self.argument(arg, Ty::Bytes)?;
+            if signature.input() == Ty::Bytes
+                && matches!(arg.kind, Kind::Borrow(_) | Kind::Range(..))
+            {
+                return Err(Error::new(
+                    arg.span.clone(),
+                    format!("{path} expects shared Bytes, found an exclusive loan"),
+                ));
+            }
+            let input = self
+                .argument(arg, signature.input())
+                .map_err(|e| e.related(span.clone(), format!("{path} has type {signature}")))?;
             self.loans.truncate(depth);
-            return Ok((Ty::U32, Op::Rust(index, input)));
+            let result = match signature.output {
+                Output::U32 => Ty::U32,
+                Output::ResultU32 => Ty::Result(
+                    ResultShape::Scalar(Scalar::U32),
+                    self.defs
+                        .aliases
+                        .errors(RUST_ERROR)
+                        .ok_or_else(|| Error::new(span.clone(), "missing core::rust::RustError"))?,
+                ),
+            };
+            return Ok((result, Op::Rust(index, input)));
         }
         if name == "Some" {
             let [item] = args else {

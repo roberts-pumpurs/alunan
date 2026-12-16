@@ -147,7 +147,13 @@ still applies. A fixture adds a call to `putchar`. The reviewed import
 fails admission. The foreign import passes source checking and fails
 at link verification. The previous executable survives.
 
-The Rust bridge uses the release profile in both debug and release
-builds of Alunan. An unoptimized Rust profile, allocator providers and
+The Rust bridge uses the release profile with ThinLTO in both debug
+and release builds of Alunan. Without link-time optimization, the
+[hex decoder](../../../examples/rust-hex/README.md) pulled a reference
+to `rust_eh_personality` into the link on both Linux architectures.
+ThinLTO dropped that reference and kept the abort handler. The final
+link must still resolve every required symbol.
+
+An unoptimized Rust profile, allocator providers and
 complete attribution of native object code remain open. Checking dynamic
 imports cannot bound the behavior of arbitrary foreign instructions.

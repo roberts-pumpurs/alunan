@@ -689,3 +689,168 @@ fn main() -> Int needs Foreign<rust::checksums>, Abort, Stall {
     );
     ok(dir, &["run"]);
 }
+
+fn hex_command() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for (name, source) in [
+        (
+            "alunan.toml",
+            include_str!("../../examples/rust-hex/alunan.toml"),
+        ),
+        (
+            "alunan.lock",
+            include_str!("../../examples/rust-hex/alunan.lock"),
+        ),
+        (
+            "codec/Cargo.toml",
+            include_str!("../../examples/rust-hex/codec/Cargo.toml"),
+        ),
+        (
+            "codec/src/lib.rs",
+            include_str!("../../examples/rust-hex/codec/src/lib.rs"),
+        ),
+        (
+            "src/main.alu",
+            include_str!("../../examples/rust-hex/src/main.alu"),
+        ),
+    ] {
+        write(dir, name, source);
+    }
+    tmp
+}
+
+#[test]
+fn rust_decoder_preserves_the_mutated_prefix_and_propagates_the_bad_offset() {
+    let tmp = hex_command();
+    let dir = tmp.path();
+    let host = report(dir, &["--locked"]);
+    assert!(
+        host.contains("rust::hex::decode as fn(&mut [u8]) -> Result<u32, RustError>"),
+        "{host}"
+    );
+    ok(dir, &["run", "--locked"]);
+    let source = fs::read_to_string(dir.join("src/main.alu")).unwrap();
+    write(
+        dir,
+        "src/main.alu",
+        &source.replace("offset != 3u32", "offset != 2u32"),
+    );
+    assert_eq!(command(dir, &["run", "--locked"]).status.code(), Some(6));
+}
+
+#[test]
+fn rust_mutation_conflicts_with_live_views_on_both_return_paths() {
+    let tmp = hex_command();
+    let dir = tmp.path();
+    let program = r#"use foreign rust::hex::decode;
+fn main() -> Int needs Foreign<rust::hex>, Abort, Stall {
+    let mut bytes = [0u8; 8];
+    let retained = &bytes[0..4];
+    match decode(&mut bytes[4..8]) {
+        Ok(_) => 1,
+        Err(_) => { if retained[0] == 0u8 { 0 } else { 2 } },
+    }
+}"#;
+    write(dir, "src/main.alu", program);
+    ok(dir, &["run", "--locked"]);
+    for arg in ["&mut bytes", "&mut bytes[3..8]"] {
+        let overlap = program.replace("&mut bytes[4..8]", arg);
+        write(dir, "src/main.alu", &overlap);
+        err(dir, &["check", "--locked"], "borrow");
+        let success = overlap
+            .replace(
+                "Ok(_) => 1",
+                "Ok(_) => { if retained[0] == 0u8 { 1 } else { 2 } }",
+            )
+            .replace(
+                "Err(_) => { if retained[0] == 0u8 { 0 } else { 2 } }",
+                "Err(_) => 0",
+            );
+        write(dir, "src/main.alu", &success);
+        err(dir, &["check", "--locked"], "borrow");
+    }
+    write(
+        dir,
+        "src/main.alu",
+        &program.replace("&mut bytes[4..8]", "retained"),
+    );
+    err(dir, &["check", "--locked"], "expected `&mut`");
+}
+
+#[test]
+fn rust_result_preserves_zero_and_max_codes_on_the_error_path() {
+    let tmp = hex_command();
+    let dir = tmp.path();
+    write(
+        dir,
+        "codec/src/lib.rs",
+        r#"#![no_std]
+pub fn read(data: &[u8]) -> Result<u32, u32> {
+    match data { [] => Err(0), [0] => Err(u32::MAX), _ => Ok(u32::MAX) }
+}
+pub fn clear(data: &mut [u8]) -> u32 {
+    data.fill(0);
+    data.len() as u32
+}"#,
+    );
+    let source = r#"use core::rust::RustError;
+use foreign rust::hex::{read, clear};
+
+fn main() -> Int needs Foreign<rust::hex>, Abort, Stall {
+    let mut bytes = [1u8; 1];
+    match read(&bytes[0..1]) {
+        Ok(value) => { if value != 4294967295u32 { return 1; } },
+        Err(_) => { return 2; },
+    };
+    if clear(&mut bytes) != 1u32 { return 3; }
+    match read(&bytes[0..1]) {
+        Ok(_) => { return 4; },
+        Err(RustError.Code(code)) => { if code != 4294967295u32 { return 5; } },
+    };
+    match read(b"") {
+        Ok(_) => 6,
+        Err(RustError.Code(code)) => { if code == 0u32 { 0 } else { 7 } },
+    }
+}"#;
+    write(dir, "src/main.alu", source);
+    ok(dir, &["run", "--locked"]);
+    write(
+        dir,
+        "src/main.alu",
+        &source.replace(
+            "if code == 0u32 { 0 } else { 7 }",
+            "if bytes[1] == 0u8 { 0 } else { 7 }",
+        ),
+    );
+    err(dir, &["check", "--locked"], "index");
+}
+
+#[test]
+fn rust_api_edits_recheck_the_call_even_when_the_lock_is_unchanged() {
+    let tmp = hex_command();
+    let dir = tmp.path();
+    ok(dir, &["check", "--locked"]);
+    for (source, reason) in [
+        ("pub fn decode(_: &mut [u8]) -> u32 { 0 }", "Result"),
+        (
+            "pub fn decode(_: &[u8]) -> Result<u32, u32> { Ok(0) }",
+            "rust::hex::decode expects shared Bytes",
+        ),
+        (
+            "pub fn decode(_: &mut [u8]) -> Result<u32, u64> { Err(1) }",
+            "safe Rust fn",
+        ),
+        (
+            "pub enum Result<A, B> { Ok(A), Err(B) }\npub fn decode(_: &mut [u8]) -> Result<u32, u32> { Result::Ok(0) }",
+            "safe Rust fn",
+        ),
+        (
+            "pub fn decode(_: &'static mut [u8]) -> Result<u32, u32> { Ok(0) }",
+            "safe Rust fn",
+        ),
+    ] {
+        write(dir, "codec/src/lib.rs", &format!("#![no_std]\n{source}"));
+        err(dir, &["check", "--locked"], reason);
+    }
+}

@@ -108,7 +108,7 @@ fn ownership_model_inventory_checks_source_sites_across_erasure() {
             package: Default::default(),
             binary: Some("inventory".into()),
         };
-        let (_, declarations, visibility) = if kinds.contains(&"Rust") {
+        let loaded = if kinds.contains(&"Rust") {
             let file = root.file.canonicalize().unwrap();
             let graph = crate::adr_0068_packages::Graph::at(&file).unwrap();
             let roots = graph
@@ -121,8 +121,8 @@ fn ownership_model_inventory_checks_source_sites_across_erasure() {
         };
         let mut before = Sites::new();
         let program = compile_observed(
-            declarations,
-            visibility,
+            loaded.declarations,
+            loaded.visibility,
             false,
             None,
             None,

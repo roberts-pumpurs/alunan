@@ -116,5 +116,7 @@ a local array to Rust. Rust records the address of the second byte
 as an integer. Alunan changes that byte and lends bytes 2 through 4.
 Rust checks that the first byte of this slice has the recorded address
 and returns its new value. The [checksum commands](../../../examples/rust-checksum/README.md)
-also pass an empty slice. The supported loan is shared and ends at
-return. Mutable Rust loans and opaque owners remain open.
+also pass an empty slice. The [hex decoder](../../../examples/rust-hex/README.md)
+borrows a mutable subrange. The tests keep a disjoint view alive and
+reject an overlapping view used after either return path. Both loan
+kinds end at return. Rust owners remain open.

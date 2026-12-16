@@ -118,22 +118,29 @@ impl Visibility {
     }
 }
 
+pub struct LoadedRoot {
+    pub sources: Sources,
+    pub declarations: Vec<Declaration>,
+    pub visibility: Visibility,
+    pub bridge: Option<crate::adr_0091_cargo_integration::Bridge>,
+}
+
 impl Sources {
     pub fn load_root(
         root: &crate::adr_0068_packages::Root,
         graph: Option<&crate::adr_0068_packages::Graph>,
         rust: Option<&crate::adr_0091_cargo_integration::Selection>,
-    ) -> std::result::Result<(Self, Vec<Declaration>, Visibility), String> {
-        if graph.is_some() || crate::adr_0067_modules::uses_modules(&root.file)? {
-            Self::from_crate(crate::adr_0067_modules::load(root, graph, rust)?)
-        } else {
-            Self::load(&root.file)
+    ) -> std::result::Result<LoadedRoot, String> {
+        if graph.is_none() && !crate::adr_0067_modules::uses_modules(&root.file)? {
+            let (sources, declarations, visibility) = Self::load(&root.file)?;
+            return Ok(LoadedRoot {
+                sources,
+                declarations,
+                visibility,
+                bridge: None,
+            });
         }
-    }
-
-    pub fn from_crate(
-        krate: crate::adr_0067_modules::Crate,
-    ) -> std::result::Result<(Self, Vec<Declaration>, Visibility), String> {
+        let krate = crate::adr_0067_modules::load(root, graph, rust)?;
         let mut sources = Self {
             text: String::new(),
             files: vec![],
@@ -195,7 +202,12 @@ impl Sources {
         }
         crate::adr_0067_modules::check_exports(&declarations, &visibility, &krate.exports)
             .map_err(|e| e.render_files(&sources))?;
-        Ok((sources, declarations, visibility))
+        Ok(LoadedRoot {
+            sources,
+            declarations,
+            visibility,
+            bridge: krate.bridge,
+        })
     }
 
     pub fn load(root: &Path) -> std::result::Result<(Self, Vec<Declaration>, Visibility), String> {

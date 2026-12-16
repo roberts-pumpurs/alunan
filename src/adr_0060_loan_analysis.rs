@@ -522,6 +522,7 @@ fn transfer(
                 Op::GetByte(id, _)
                 | Op::Index(id, _)
                 | Op::Array(crate::moves::ArrayInit::Copy(id), _) => *id == owner && mutable,
+                Op::Rust(_, id) => exclusive(*id) && *id == owner,
                 Op::Read(id) | Op::FileRead(_, id) => *id == owner,
                 Op::Swap(places) => places
                     .iter()

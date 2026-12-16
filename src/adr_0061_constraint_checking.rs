@@ -736,7 +736,6 @@ fn check_with_budget(
                 inst.op,
                 Op::Bits(..)
                     | Op::Field(..)
-                    | Op::Rust(..)
                     | Op::Utf8Offset(_)
                     | Op::Utf8Incomplete(_)
                     | Op::PanicCode(_)
@@ -764,6 +763,7 @@ fn check_with_budget(
                 inst.op,
                 Op::Read(_)
                     | Op::FileRead(..)
+                    | Op::Rust(..)
                     | Op::FileAppendSome(..)
                     | Op::GetByte(..)
                     | Op::Part(..)

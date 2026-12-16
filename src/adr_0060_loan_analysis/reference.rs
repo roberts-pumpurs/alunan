@@ -120,6 +120,12 @@ impl Translation {
                         read(*bytes);
                         writes.push((*buffer, point));
                     }
+                    Op::Rust(_, src) => {
+                        read(*src);
+                        if body.locals[*src].0 == Ty::ByteArray {
+                            writes.push((*src, point));
+                        }
+                    }
                     Op::Call(target, args, _) => {
                         assert!(!view(x), "returned sources outside the comparison");
                         if let Target::Function(call) = target {

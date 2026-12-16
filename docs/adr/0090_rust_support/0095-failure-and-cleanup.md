@@ -114,3 +114,14 @@ arm64 macOS. The Alunan ownership checker still needs these cases.
   its allocator and release obligation. Reject a discarded owner.
 * Exercise a panic in a subprocess. Verify termination without crossing
   into an Alunan catch. Reject incompatible panic strategy at binding.
+
+## Prototype evidence
+
+The [hex decoder](../../../examples/rust-hex/README.md) returns
+`Result<u32, u32>`. [ADR 0128](../0128-rust-error-codes.md) defines
+the error mapping. The [boundary test](../../../src/adr_0091_cargo_integration/tests.rs)
+links a C caller to the generated Rust archive and checks that the
+inactive slot keeps its original value. It then links the generated
+Alunan caller to a producer that returns tag 2 and checks for SIGABRT.
+This covers scalar results. Owner transfer and cleanup still need
+their own checks.

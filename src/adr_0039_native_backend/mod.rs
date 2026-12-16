@@ -1138,15 +1138,44 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     }
     c.push_str(include_str!("runtime.c"));
     for (index, import) in program.aliases.visibility.rust.calls.iter().enumerate() {
-        let symbol = import
-            .symbol
+        use crate::adr_0092_binding_generation::{Output, RUST_ERROR};
+        let native = import
+            .native
             .as_ref()
             .ok_or("missing checked Rust binding")?;
-        writeln!(
-            c,
-            "extern uint32_t {symbol}(const uint8_t *, size_t);\n#define alu_rust_{index} {symbol}"
-        )
-        .unwrap();
+        let symbol = &native.symbol;
+        let ptr = match native.signature.access {
+            crate::ownership::Access::Shared => "const uint8_t *",
+            crate::ownership::Access::Exclusive => "uint8_t *",
+        };
+        match native.signature.output {
+            Output::U32 => writeln!(
+                c,
+                "extern uint32_t {symbol}({ptr}, size_t);\n#define alu_rust_{index} {symbol}"
+            )
+            .unwrap(),
+            Output::ResultU32 => {
+                let (member, variant) = program
+                    .aliases
+                    .variant(RUST_ERROR, "Code", &(0..0))
+                    .map_err(|e| e.message)?;
+                let error = tag(member);
+                let variant = variant + 1;
+                writeln!(
+                    c,
+                    r#"extern uint8_t {symbol}({ptr}, size_t, uint32_t *, uint32_t *);
+static Result alu_rust_{index}({ptr}data, size_t len) {{
+    uint32_t ok, err;
+    switch ({symbol}(data, len, &ok, &err)) {{
+    case 0: return (Result){{.value = ok}};
+    case 1: return (Result){{.error = {error}, .variant = {variant}, .value = err}};
+    default: abort();
+    }}
+}}"#
+                )
+                .unwrap();
+            }
+        }
     }
     writeln!(c,"_Static_assert(sizeof(void*) == {} && sizeof(size_t) == sizeof(void*) && sizeof(intptr_t) == sizeof(void*) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, \"unexpected target layout\");",crate::adr_0069_compilation_targets::current().bits/8).unwrap();
     // An installation needs its interface even if the body never

@@ -42,6 +42,7 @@ pub const SOURCES: &[Source] = &[
         ..library!("std::board::chipA", "sensor", ; "SensorPort", "ProbeRead", "ProbeWrite")
     },
     library!("std::hal::i2c", "i2c", ; "BusError", "I2cWriteRead"),
+    library!("core::rust", "rust", ; "RustError"),
     library!("core::bytes", "find", "find"),
     library!(
         "core::bytes",

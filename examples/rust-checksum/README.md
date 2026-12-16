@@ -47,9 +47,10 @@ The [manifest](alunan.toml) enables only `digest` and leaves defaults
 off. The crate has no dependencies or build script. The review applies
 to the optimized core bridge with panic set to abort on arm64 macOS,
 arm64 Linux and x86-64 Linux. The compiler checks the rustc commit.
-It hashes the crate manifest, library source, bridge generator and
-build checks in that order. The record pins the BLAKE3 hash of the
-four binary hashes.
+It hashes the crate manifest, library source, bridge generator, build
+checks, Cargo workspace generator, signature mapping and rustdoc reader
+in that order. The record pins the BLAKE3 hash of the seven binary
+hashes. The bridge uses ThinLTO.
 
 The call lends one shared slice for its duration. A nonempty Alunan
 slice lies within a live allocation on these targets and its byte

@@ -125,7 +125,10 @@ The [reader](../../../src/adr_0092_binding_generation/discovery.rs)
 accepts rustdoc JSON version 61 from `nightly-2026-11-25`. It follows
 public paths, aliases and glob exports within one library. It rejects
 unresolved external origins and checks the requested function for a
-safe, synchronous Rust ABI with one shared byte slice and a u32 result.
+safe, synchronous Rust ABI with one shared or exclusive byte slice.
+The result can be a u32 or [a u32 success or error](../0128-rust-error-codes.md).
+The module loader resolves the signature before checking the Alunan
+arguments and the caller's result handling.
 
 The [generator](../../../src/adr_0091_cargo_integration/bridge.rs)
 compiles the typed Rust call before building the static library.

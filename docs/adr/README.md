@@ -111,6 +111,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0049. Typed raises](0049-typed-raise.md)
 * [0050. Explicit propagation](0050-explicit-propagation.md)
 * [0095. Foreign failure and cleanup](0090_rust_support/0095-failure-and-cleanup.md)
+* [0128. Rust error codes](0128-rust-error-codes.md)
 
 ## Library contracts
 
