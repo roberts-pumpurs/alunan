@@ -150,8 +150,7 @@ pub fn check(
                 }
                 Op::OpenFile {
                     path,
-                    dir,
-                    pattern: Some(rule),
+                    pattern: Some((record, rule)),
                     ..
                 } => {
                     // A join may introduce a dynamic origin after an earlier
@@ -176,10 +175,7 @@ pub fn check(
                         })
                         .min_by_key(|span| span.start);
                     if let Some(literal) = invalid {
-                        let Ty::AppendDir(policy) = body.locals[*dir].0 else {
-                            unreachable!()
-                        };
-                        let name = policy.name(aliases, &sig.file_parameters);
+                        let name = &aliases.records.get(*record).name;
                         return Err(Error::new(
                             literal.clone(),
                             format!("path does not match {name}.pattern"),

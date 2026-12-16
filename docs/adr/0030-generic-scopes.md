@@ -207,3 +207,32 @@ arguments](../../tests/programs/callback-files-swapped.alu) fails in
 `relay`, even if nobody calls it. The diagnostic points to both
 callback types. Run `cargo test --locked callback_files` for the
 two declaration orders, both destinations and failures on either writer.
+
+## Returning an opened file
+
+In [open-generic.alu](../../tests/programs/open-generic.alu),
+`openLog` takes `&AppendDir<S>` and returns
+`Result<AppendFile<S>, OpenError>`. Follow the success value through
+`acquire` and `record` to `writeAndClose`. The last call takes the
+owner and needs both append and close permissions. A failed open
+skips both operations. [Mixing two policies](../../tests/programs/open-mixed.alu)
+fails even if the caller has both close permissions.
+
+[open-callback.alu](../../tests/programs/open-callback.alu) passes
+`openLog` through two helpers and passes `writeAndClose` as a separate
+callback. Search for `needs F` and follow each callback argument to
+find which permission the caller needs. The two functions use separate
+effect parameters even though both spell them `F`.
+
+The compiler checks the generic body first. When a call supplies a
+concrete directory, the [resolver](../../src/adr_0036_compiler_architecture/resolve/instances.rs)
+checks one body per combination of directory policies. This lets a
+literal fail under `Audit` and pass under `Logs` at the same open.
+The extra bodies cost compile time. The native directory holds only
+the host context and open function. A writer needs no path pattern.
+
+Run `cargo test --locked generic_directory`. Both execution paths
+exercise the five outcomes from [ADR 0029](0029-scoped-io.md).
+The native tests count one match on a dynamic name and zero on a
+literal. A policy edit behind a forwarded callback produces the
+same diagnostic with and without saved proofs.

@@ -11,7 +11,8 @@ impl Builder<'_> {
             ));
         };
         let (id, _) = self.lookup(name, &arg.span)?;
-        if self.ty(id) != ty {
+        if !matches!((ty,self.ty(id)), (Ty::AppendDir(want),Ty::AppendDir(got)) if want.accepts(got))
+        {
             return Err(self.mismatch(&arg.span, ty, self.ty(id)));
         }
         Ok(id)
@@ -50,21 +51,29 @@ impl Builder<'_> {
         )?;
         let dir = self.directory_argument(receiver, Ty::AppendDir(policy))?;
         let path = self.argument(&args[0], Ty::Bytes)?;
-        let Policy::Named(record) = policy else {
-            unreachable!("concrete directory")
+        let (errors, denied) = self.file_error("OpenError", "Denied", site)?;
+        let ty = Ty::Result(ResultShape::File(policy), errors);
+        let Some(record) = self.instance.directory(policy) else {
+            return Ok((
+                ty,
+                Op::Call(
+                    Target::Abstract("AppendDir.openAppend".into()),
+                    vec![dir, path],
+                    None,
+                ),
+            ));
         };
         let rule = self
             .defs
             .constants
             .get(record, "pattern", site)?
             .expect("PathPolicy declaration");
-        let (errors, denied) = self.file_error("OpenError", "Denied", site)?;
         Ok((
-            Ty::Result(ResultShape::File(policy), errors),
+            ty,
             Op::OpenFile {
                 dir,
                 path,
-                pattern: Some(rule),
+                pattern: Some((record, rule)),
                 denied,
             },
         ))

@@ -37,7 +37,7 @@ impl Signature {
     // The effect set at a call stays distinct from a returned Result.
     pub fn outcome(&self) -> Result<Ty> {
         let Some(success) =
-            ResultShape::from_value(self.result).filter(|_| !self.result.holds_buffer())
+            ResultShape::from_value(self.result).filter(|_| !self.result.owns_resource())
         else {
             return Err(Error::new(
                 self.span.clone(),

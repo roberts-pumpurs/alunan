@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 #[derive(Default, Clone)]
 pub struct Instance {
+    pub directories: Vec<(usize, Record)>,
     pub library: bool,
     pub source: usize,
     pub targets: HashMap<Span, usize>,
@@ -336,6 +337,67 @@ pub fn resolve(
     Ok(instances)
 }
 
+impl Instance {
+    pub fn directory(&self, policy: crate::adr_0030_generic_scopes::Policy) -> Option<Record> {
+        use crate::adr_0030_generic_scopes::Policy;
+        match policy {
+            Policy::Named(r) => Some(r),
+            Policy::Parameter(i) => self
+                .directories
+                .iter()
+                .find(|(slot, _)| *slot == i)
+                .map(|&(_, r)| r),
+        }
+    }
+}
+
+// Specialize only directory inputs. Writers need no pattern. Keep the
+// template signature so repeated parameters and local annotations still
+// use the same abstract policy during checking.
+#[derive(Default)]
+struct Directories(HashMap<(usize, Vec<usize>), usize>);
+impl Directories {
+    fn bind(
+        &mut self,
+        caller: usize,
+        target: &mut usize,
+        args: impl Iterator<Item = Ty>,
+        signatures: &mut Vec<Signature>,
+        instances: &mut Vec<Instance>,
+    ) {
+        use crate::adr_0030_generic_scopes::Policy;
+        let base = *target;
+        let sig = &signatures[base];
+        if sig.file_parameters.is_empty() {
+            return;
+        }
+        let mut bindings = vec![];
+        for ((_, formal), actual) in sig.params.iter().zip(args) {
+            if let Ty::AppendDir(Policy::Parameter(i)) = *formal {
+                let Ty::AppendDir(p) = actual else {
+                    unreachable!("checked directory argument")
+                };
+                let Some(record) = instances[caller].directory(p) else {
+                    return;
+                };
+                bindings.push((i, record));
+            }
+        }
+        if bindings.is_empty() {
+            return;
+        }
+        let key = (base, bindings.iter().map(|(_, r)| r.id).collect());
+        *target = *self.0.entry(key).or_insert_with(|| {
+            let id = signatures.len();
+            let mut instance = instances[base].clone();
+            instance.directories = bindings;
+            instances.push(instance);
+            signatures.push(signatures[base].clone());
+            id
+        });
+    }
+}
+
 // Check every source body, including generic helpers with no callers.
 // Lowering fixes the receiver type even through a forwarding helper.
 // Queue each concrete (helper, record) once, before checking recursion.
@@ -347,6 +409,7 @@ pub fn lower_all(
 ) -> Result<Vec<super::super::lower::Lowered>> {
     use crate::data::{Op, Target};
     let mut variants = HashMap::new();
+    let mut directories = Directories::default();
     let mut results = Vec::with_capacity(instances.len());
     while results.len() < instances.len() {
         let i = results.len();
@@ -410,6 +473,24 @@ pub fn lower_all(
                     instances.push(instances[base].clone());
                     id
                 });
+            }
+        }
+        if let Ok(lowered) = &mut result {
+            let body = &mut lowered.body;
+            for inst in body.blocks.values_mut().flat_map(|b| &mut b.instructions) {
+                if let Op::Call(Target::Function(call), args, _) = &mut inst.op {
+                    directories.bind(
+                        i,
+                        &mut call.function,
+                        args.iter().map(|&id| body.locals[id].0),
+                        signatures,
+                        &mut instances,
+                    );
+                }
+            }
+            for (slot, types) in lowered.directory_callbacks.drain(..) {
+                let target = &mut body.installations[slot].methods[0].function;
+                directories.bind(i, target, types.into_iter(), signatures, &mut instances);
             }
         }
         results.push(result);

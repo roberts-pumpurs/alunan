@@ -1,0 +1,20 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Audit implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects LogWriter<S> = FsOpenAppend<S>, FsAppend<S>, FsClose<S>;
+type Combined = FinishError<Unit, WriteError, CloseError>;
+type LogError = OpenError | Combined;
+
+fn write<S>(logs: &AppendDir<S>, file: AppendFile<S>) -> Result<Unit, CloseError>
+    needs FsClose<S> {
+    AppendFile.close(move file)
+}
+
+fn record(logs: &AppendDir<Logs>, audit: &AppendDir<Audit>, name: Bytes)
+    -> Result<Unit, OpenError | CloseError> needs FsOpenAppend<Logs>, FsClose<Logs>, FsClose<Audit> {
+    let file = logs.openAppend(name)?;
+    write(audit, move file)?;
+    Ok(())
+}

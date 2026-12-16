@@ -55,7 +55,7 @@ pub fn effect(effect: Effect, lookup: impl FnOnce(usize) -> usize) -> Effect {
 // A callback service numbers its identities by first use. Compare
 // signatures in that order, then charge effects in the caller's order.
 pub fn callback_order(actual: &Signature, expected: &Signature) -> Option<Vec<usize>> {
-    if actual.brands.is_empty() {
+    if actual.brands.is_empty() && actual.owners.is_empty() {
         return actual.matches_operation(expected).then(Vec::new);
     }
     let mut order = Vec::new();

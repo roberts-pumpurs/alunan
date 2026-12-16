@@ -132,12 +132,13 @@ StoredParameter: TypeName = {
         TypeName { name, args:vec![], span:l..r, bound:Some(Bound::Stored(
             Some(if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}), args)) },
 };
-CallbackType: TypeName = {
-    FieldType,
-    StoredParameter,
+BorrowedGeneric: TypeName = {
+    <l:@L> "&" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
+        TypeName { bound: None, name: format!("&{name}"), args: vec![brand], span: l..r },
     <l:@L> "&" "mut" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
-        TypeName { name:format!("&mut {name}"), args:vec![brand], span:l..r, bound:None },
+        TypeName { bound: None, name: format!("&mut {name}"), args: vec![brand], span: l..r },
 };
+CallbackType: TypeName = { FieldType, StoredParameter, BorrowedGeneric };
 ParameterType: TypeName = {
     StoredParameter,
     NamedReference,
@@ -145,10 +146,7 @@ ParameterType: TypeName = {
         TypeName { bound: Some(Bound::Lifetime(life.0,life.1)), name: format!("&mut [{item}]"), args: vec![], span: l..r },
     <l:@L> "&" "mut" <name:Name> <r:@R> =>
         TypeName { bound: None, name: format!("&mut {name}"), args: vec![], span: l..r },
-    <l:@L> "&" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
-        TypeName { bound: None, name: format!("&{name}"), args: vec![brand], span: l..r },
-    <l:@L> "&" "mut" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
-        TypeName { bound: None, name: format!("&mut {name}"), args: vec![brand], span: l..r },
+    BorrowedGeneric,
     Type,
     <l:@L> "&" "mut" "[" <item:Name> "]" <r:@R> =>
         TypeName { bound: None, name: format!("&mut [{item}]"), args: vec![], span: l..r },

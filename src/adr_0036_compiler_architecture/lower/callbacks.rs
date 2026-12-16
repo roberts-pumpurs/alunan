@@ -180,7 +180,9 @@ impl Builder<'_> {
         let expected = scopes::callback(expected, caller_policy);
         let mut policies = vec![None; actual.file_parameters.len()];
         for ((_, ty), (_, expected)) in actual.params.iter().zip(&expected.params) {
-            if let (Ty::AppendFile(Policy::Parameter(i)), Ty::AppendFile(p)) = (*ty, *expected) {
+            if let (Some(Policy::Parameter(i)), Some(p)) =
+                (ty.file_policy(), expected.file_policy())
+            {
                 policies[i].get_or_insert(p);
             }
         }
@@ -236,6 +238,14 @@ impl Builder<'_> {
             self.check_providers(&providers, &arg.span)?;
         }
         let slot = self.body.installations.len();
+        if actual
+            .params
+            .iter()
+            .any(|(_, ty)| matches!(ty, Ty::AppendDir(_)))
+        {
+            self.directory_callbacks
+                .push((slot, actual.params.iter().map(|(_, ty)| *ty).collect()));
+        }
         self.body.installations.push(Installation {
             service: formal.service,
             captures: vec![],

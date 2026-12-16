@@ -1797,3 +1797,26 @@ fn scoped_io_open_rechecks_the_pattern_and_close_on_source_edits() {
         }
     }
 }
+
+#[test]
+fn generic_directory_rechecks_the_rule_behind_a_forwarded_callback() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let good = include_str!("programs/open-callback.alu")
+        .replace("openAppend(name)", r#"openAppend(b"api/today.log")"#);
+    let bad = good.replace("*/*.log", "security/*.log");
+    for (i, (source, status)) in [(&good, 0), (&bad, 2), (&good, 0)].into_iter().enumerate() {
+        fs::write(&file, source).unwrap();
+        let out = invoke(dir.path(), &file, "dump-c", &[]);
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert_eq!(
+            out,
+            invoke(&dir.path().join(format!("clean{i}")), &file, "dump-c", &[])
+        );
+        if status == 2 {
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("path does not match Logs.pattern")
+            );
+        }
+    }
+}

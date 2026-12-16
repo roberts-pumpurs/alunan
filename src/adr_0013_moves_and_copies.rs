@@ -114,7 +114,9 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
                     continue;
                 }
                 if let Some(first) = moved.get(&src) {
-                    let reason = if matches!(body.locals[src].0, Ty::Record(_)) {
+                    let reason = if matches!(body.locals[src].0, Ty::OwnedFile(_)) {
+                        "use of a closed or moved file"
+                    } else if matches!(body.locals[src].0, Ty::Record(_)) {
                         "use of a moved struct"
                     } else if matches!(body.locals[src].0, Ty::Union(_)) {
                         "use of a moved union"

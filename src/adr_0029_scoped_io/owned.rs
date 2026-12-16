@@ -58,36 +58,52 @@ fn scoped_io_open_closes_once_on_each_exit_and_preserves_both_failures() {
     );
     let joined=RAW.replace("logs.openAppend(name)?", "if data.len() > 0 { logs.openAppend(name)? } else { logs.openAppend(b\"api/today.log\")? }");
     for src in [RAW, &expanded, HANDLED, &direct, &joined] {
-        let program = compile(src).unwrap();
-        for status in 0..=4 {
-            let host = Host {
-                fail: status,
-                calls: RefCell::default(),
-                bytes: RefCell::new(b"prefix".to_vec()),
-            };
-            let actual = program.command_with_files(
-                &[b"test", b"api/today.log", b"\x00\xff"],
-                &mut io::empty(),
-                &mut io::sink(),
-                &mut io::sink(),
-                &mut NoHeap,
-                Grants {
-                    directories: &[&host],
-                    ..Default::default()
-                },
-            );
-            assert_eq!(actual.unwrap().unwrap(), status, "{src}");
-            assert_eq!(
-                host.calls.into_inner(),
-                if status == 1 { "o" } else { "owc" }
-            );
-            let expected: &[u8] = if matches!(status, 0 | 3) {
-                b"prefix\x00\xff"
-            } else {
-                b"prefix"
-            };
-            assert_eq!(host.bytes.into_inner(), expected);
-        }
+        outcomes(src);
+    }
+}
+
+const GENERIC: &str = include_str!("../../tests/programs/open-generic.alu");
+const CALLBACK: &str = include_str!("../../tests/programs/open-callback.alu");
+
+#[test]
+fn generic_directory_preserves_owners_through_results_helpers_and_callbacks() {
+    outcomes(GENERIC);
+    outcomes(CALLBACK);
+    let forward=GENERIC.replace("fn record<S>", "fn pass<T>(r: Result<AppendFile<T>,OpenError>) -> Result<AppendFile<T>,OpenError> {move r} fn record<S>")
+        .replace("let file = acquire(logs, name)?;", "let result: Result<AppendFile<S>,OpenError> = acquire(logs,name); let file: AppendFile<S> = pass(move result)?;");
+    outcomes(&forward);
+}
+
+fn outcomes(src: &str) {
+    let program = compile(src).unwrap();
+    for status in 0..=4 {
+        let host = Host {
+            fail: status,
+            calls: RefCell::default(),
+            bytes: RefCell::new(b"prefix".to_vec()),
+        };
+        let actual = program.command_with_files(
+            &[b"test", b"api/today.log", b"\x00\xff"],
+            &mut io::empty(),
+            &mut io::sink(),
+            &mut io::sink(),
+            &mut NoHeap,
+            Grants {
+                directories: &[&host],
+                ..Default::default()
+            },
+        );
+        assert_eq!(actual.unwrap().unwrap(), status, "{src}");
+        assert_eq!(
+            host.calls.into_inner(),
+            if status == 1 { "o" } else { "owc" }
+        );
+        let expected: &[u8] = if matches!(status, 0 | 3) {
+            b"prefix\x00\xff"
+        } else {
+            b"prefix"
+        };
+        assert_eq!(host.bytes.into_inner(), expected);
     }
 }
 
@@ -259,5 +275,109 @@ fn scoped_io_open_requires_a_live_owner_and_per_operation_permissions() {
             err.message.contains(reason),
             "expected {reason}, got {err:?}\n{src}"
         );
+    }
+}
+
+#[test]
+fn generic_directory_requires_the_right_policy_even_when_patterns_match() {
+    let mixed = include_str!("../../tests/programs/open-mixed.alu");
+    let err = compile(mixed).err().unwrap();
+    assert_eq!(
+        err.message,
+        "file policy mismatch in write: expected Audit, found Logs"
+    );
+    assert_eq!(&mixed[err.span.clone()], "move file");
+    assert_eq!(&mixed[err.labels()[0].0.clone()], "audit");
+    compile(&mixed.replace("write(audit,", "write(logs,")).unwrap();
+    for (src, reason) in [
+        (
+            GENERIC.replace("needs FsAppend<T>, FsClose<T>", "needs FsAppend<T>"),
+            "AppendFile.close requires FsClose<T>",
+        ),
+        (
+            GENERIC.replace(
+                "let written = file.append(data);",
+                "let written = file.append(data); discard AppendFile.close(move file);",
+            ),
+            "closed or moved file",
+        ),
+        (
+            GENERIC.replace(
+                "needs LogWriter<Logs>",
+                "needs FsOpenAppend<Logs>, FsAppend<Logs>",
+            ),
+            "record requires FsClose<Logs>",
+        ),
+        (
+            CALLBACK.replace(
+                "needs LogWriter<Logs>",
+                "needs FsOpenAppend<Logs>, FsAppend<Logs>",
+            ),
+            "writeAndClose requires FsClose<Logs>",
+        ),
+        (
+            CALLBACK.replace("needs FsOpenAppend<S>, F", "needs F"),
+            "openLog requires FsOpenAppend<S>",
+        ),
+        (
+            CALLBACK.replace("Ok(save(move file, data)?)", "Ok(())"),
+            "owner may leave scope without AppendFile.close",
+        ),
+        (
+            CALLBACK.replace(
+                "Ok(save(move file, data)?)",
+                "save(move file, data)?; Ok(save(move file, data)?)",
+            ),
+            "closed or moved file",
+        ),
+        (
+            GENERIC.replace("Ok(move file)", "Err(OpenError.Denied)"),
+            "owner may leave scope without AppendFile.close",
+        ),
+    ] {
+        let error = compile(&src)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {src}"));
+        assert!(
+            error.message.contains(reason),
+            "expected {reason}, got {error:?}\n{src}"
+        );
+    }
+}
+
+#[test]
+fn generic_directory_selects_the_caller_pattern_at_each_instantiation() {
+    for src in [GENERIC, CALLBACK] {
+        let both=src.replace("enum OpenError", r#"struct Audit implements PathPolicy { const pattern: Bytes = b"security/*.log" } enum OpenError"#)
+            .replace("fn main(argv: &[Bytes], dir: &AppendDir<Logs>) -> Int needs LogWriter<Logs>", "fn main(argv: &[Bytes], dir: &AppendDir<Logs>, audit: &AppendDir<Audit>) -> Int needs LogWriter<Logs>, LogWriter<Audit>")
+            .replace("    match record(dir,",if src==GENERIC{"    discard record(audit, argv[1],argv[2]); match record(dir,"}else{"    discard record(audit, argv[1],argv[2],writeAndClose); match record(dir,"});
+        let p = compile(&both).unwrap();
+        for (path, expected) in [
+            ("api/today.log", ["owc", ""]),
+            ("security/today.log", ["o", "o"]),
+            ("api/a.txt", ["", ""]),
+        ] {
+            let hosts = [0, 0].map(|fail| Host {
+                fail,
+                bytes: RefCell::default(),
+                calls: RefCell::default(),
+            });
+            let status = p.command_with_files(
+                &[b"test", path.as_bytes(), b"hi"],
+                &mut io::empty(),
+                &mut io::sink(),
+                &mut io::sink(),
+                &mut NoHeap,
+                Grants {
+                    directories: &[&hosts[0], &hosts[1]],
+                    ..Default::default()
+                },
+            );
+            assert_eq!(status.unwrap().unwrap(), u8::from(path != "api/today.log"));
+            assert_eq!(hosts.map(|h| h.calls.into_inner()), expected);
+        }
+        let literal = both.replace("openAppend(name)", r#"openAppend(b"api/today.log")"#);
+        let err = compile(&literal).err().unwrap();
+        assert_eq!(err.message, "path does not match Audit.pattern");
     }
 }

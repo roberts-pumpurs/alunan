@@ -5,7 +5,7 @@ use crate::{
     diagnostic::{Error, Result},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Record {
     pub id: usize,
     pub width: usize,

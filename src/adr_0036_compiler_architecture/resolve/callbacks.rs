@@ -139,7 +139,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         operation.name = "invoke".into();
         let op = signature(defs, operation, &[])?;
         if let CallbackEffects::Open(var) = &effects
-            && op.result.holds_buffer()
+            && op.result.owns_resource()
             && !matches!(op.result, Ty::Result(..))
         {
             return Err(Error::new(
@@ -214,7 +214,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
     for (brands, files, mut callback) in callbacks {
         for name in files {
             let input = sig.params.iter().position(|(_,ty)| {
-                matches!(ty, Ty::AppendFile(crate::adr_0030_generic_scopes::Policy::Parameter(i)) if sig.file_parameters[*i] == name)
+                matches!(ty.file_policy(), Some(crate::adr_0030_generic_scopes::Policy::Parameter(i)) if sig.file_parameters[i] == name)
             }).ok_or_else(|| Error::new(callback.span.clone(), format!("no parameter supplies callback file policy `{name}`")))?;
             callback.file_inputs.push(input);
         }

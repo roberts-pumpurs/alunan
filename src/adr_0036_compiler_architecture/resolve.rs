@@ -2,6 +2,7 @@ mod callbacks;
 mod traits;
 use crate::adr_0006_traits_and_effects::Families;
 use crate::adr_0024_permission_aliases::Contract;
+use crate::adr_0029_scoped_io::append;
 pub(super) mod instances;
 use crate::{
     data::{Signature, Span, Ty},
@@ -250,9 +251,7 @@ pub(super) fn scoped_signature(
             "&mut [u8]" => Ty::ByteArray,
             "&mut u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Exclusive),
             "&u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Shared),
-            "&AppendDir" => {
-                Ty::AppendDir(crate::adr_0029_scoped_io::append::policy(defs, &t, &[])?)
-            }
+            "&AppendDir" => Ty::AppendDir(append::policy(defs, &t, &file_parameters)?),
             "&mut AppendFile" => Ty::AppendFile(crate::adr_0029_scoped_io::append::policy(
                 defs,
                 &t,
@@ -267,9 +266,9 @@ pub(super) fn scoped_signature(
                 owners.insert(params.len(), mutable);
                 Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?)
             }
-            "Result" => {
-                let ty = defs.aliases.result_type(&t, &brands)?;
-                if ty.holds_buffer() {
+            "AppendFile" | "Result" => {
+                let ty = append::value_type(defs, &t, &brands, &file_parameters)?;
+                if ty.owns_resource() {
                     owners.insert(params.len(), mutable);
                 }
                 ty
@@ -423,7 +422,10 @@ pub(super) fn scoped_signature(
         (Ty::ResultPair(pair), None)
     } else {
         let bound = defs.aliases.result_bound(&mut result, &params)?;
-        (defs.aliases.result_type(&result, &brands)?, bound)
+        (
+            append::value_type(defs, &result, &brands, &file_parameters)?,
+            bound,
+        )
     };
     if let Some(p) = &policy
         && (brands.contains(&p.name) || params.iter().any(|(n, _)| *n == p.name))

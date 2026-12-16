@@ -1104,7 +1104,10 @@ impl Program {
                     Op::Ok(value) if body.locals[instr.dest].0.nested_result() => {
                         Value::NestedSuccess(get(*value).result())
                     }
-                    Op::Ok(value) if body.locals[instr.dest].0.record_result() => {
+                    Op::Ok(value)
+                        if body.locals[instr.dest].0.record_result()
+                            || body.locals[instr.dest].0.file_result() =>
+                    {
                         stack[scope.slot(*value)].take_owned()
                     }
                     Op::Ok(value) if matches!(body.locals[*value].0, Ty::Buffer(_)) => {
@@ -1127,9 +1130,13 @@ impl Program {
                             unreachable!()
                         };
                         let path = get(*path).bytes(stack);
-                        host.filter(|_| pattern.as_ref().is_none_or(|p| append::matches(p, path)))
-                            .and_then(|d| d.open_append(path))
-                            .map_or_else(|| Value::plain(Err(*denied)), Value::File)
+                        host.filter(|_| {
+                            pattern
+                                .as_ref()
+                                .is_none_or(|(_, p)| append::matches(p, path))
+                        })
+                        .and_then(|d| d.open_append(path))
+                        .map_or_else(|| Value::plain(Err(*denied)), Value::File)
                     }
                     Op::CloseFile(owner, failed) => {
                         let Value::File(file) = stack[scope.slot(*owner)].take_owned() else {

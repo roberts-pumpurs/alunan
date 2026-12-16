@@ -96,6 +96,7 @@ impl ResultShape {
             Ty::Bool => Self::BOOL,
             Ty::U8 => Self::U8,
             Ty::Usize => Self::USIZE,
+            Ty::OwnedFile(policy) => Self::File(policy),
             Ty::Buffer(brand) => Self::Buffer(brand),
             Ty::Record(r) if r.brand.is_some() && !r.borrowed => Self::Record(r),
             Ty::Result(Self::Scalar(s), e) => Self::Nested(s, e),
@@ -287,7 +288,7 @@ impl Ty {
             Self::Result(ok, errors) => {
                 return format!(
                     "Result<{}, {}>",
-                    ok.ty().name(aliases),
+                    ok.ty().scoped_name(aliases, file_parameters),
                     errors.name(aliases)
                 );
             }
@@ -542,7 +543,10 @@ pub enum Op {
     OpenFile {
         dir: LocalId,
         path: LocalId,
-        pattern: Option<std::sync::Arc<[u8]>>,
+        pattern: Option<(
+            crate::adr_0035_library_policies::Record,
+            std::sync::Arc<[u8]>,
+        )>,
         denied: crate::stream::Failure,
     },
     CloseFile(LocalId, crate::stream::Failure),

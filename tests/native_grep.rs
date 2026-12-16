@@ -2834,11 +2834,6 @@ fn callback_files_bind_only_the_requested_writer() {
 
 #[test]
 fn scoped_io_open_preserves_prefix_and_closes_once_even_after_write_and_close_fail() {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-    let tmp = tempfile::tempdir().unwrap();
-    let src = tmp.path().join("test.alu");
-    let exe = tmp.path().join("test");
-    let path = tmp.path().join("existing.log");
     let raw = include_str!("programs/open-append.alu");
     let handled = include_str!("programs/open-handler.alu");
     let direct = handled.replace(
@@ -2862,63 +2857,86 @@ fn scoped_io_open_preserves_prefix_and_closes_once_even_after_write_and_close_fa
         (&literal, false),
         (&direct, false),
     ] {
-        fs::write(&src, program).unwrap();
-        let dump = Command::new(ALUNAN)
-            .arg("dump-c")
-            .arg(&src)
+        check_directory(program, dynamic);
+    }
+}
+
+#[test]
+fn generic_directory_preserves_pattern_and_close_outcomes_through_callbacks() {
+    for source in [
+        include_str!("programs/open-generic.alu"),
+        include_str!("programs/open-callback.alu"),
+    ] {
+        check_directory(source, true);
+        check_directory(
+            &source.replace("openAppend(name)", r#"openAppend(b"api/today.log")"#),
+            false,
+        );
+    }
+}
+
+fn check_directory(program: &str, dynamic: bool) {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("test.alu");
+    let exe = tmp.path().join("test");
+    let path = tmp.path().join("existing.log");
+    fs::write(&src, program).unwrap();
+    let dump = Command::new(ALUNAN)
+        .arg("dump-c")
+        .arg(&src)
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let c = String::from_utf8(dump.stdout).unwrap();
+    assert_eq!(c.matches(" = path_matches(").count(), usize::from(dynamic));
+    let body = format!(
+        "#define ALUNAN_EMBEDDED\n{c}\n{}",
+        include_str!("directory_host.c")
+    );
+    sanitize(body.as_bytes(), &exe);
+    let run = |name: &str, fail: i32, status: i32, calls: &[u8]| {
+        fs::write(&path, b"old").unwrap();
+        let out = Command::new(&exe)
+            .arg(&path)
+            .arg(fail.to_string())
+            .arg(name)
+            .arg(OsStr::from_bytes(b"\xffhit"))
             .output()
             .unwrap();
-        assert!(dump.status.success(), "{dump:?}");
-        let c = String::from_utf8(dump.stdout).unwrap();
-        assert_eq!(c.matches(" = path_matches(").count(), usize::from(dynamic));
-        let body = format!(
-            "#define ALUNAN_EMBEDDED\n{c}\n{}",
-            include_str!("directory_host.c")
-        );
-        sanitize(body.as_bytes(), &exe);
-        let run = |name: &str, fail: i32, status: i32, calls: &[u8]| {
-            fs::write(&path, b"old").unwrap();
-            let out = Command::new(&exe)
-                .arg(&path)
-                .arg(fail.to_string())
-                .arg(name)
-                .arg(OsStr::from_bytes(b"\xffhit"))
-                .output()
-                .unwrap();
-            assert_eq!(out.status.code(), Some(status), "{out:?}");
-            assert_eq!(out.stdout, calls);
-            assert!(out.stderr.is_empty(), "{out:?}");
-            let expected: &[u8] = if matches!(status, 0 | 3) {
-                b"old\xffhit"
-            } else {
-                b"old"
-            };
-            assert_eq!(fs::read(&path).unwrap(), expected);
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert_eq!(out.stdout, calls);
+        assert!(out.stderr.is_empty(), "{out:?}");
+        let expected: &[u8] = if matches!(status, 0 | 3) {
+            b"old\xffhit"
+        } else {
+            b"old"
         };
-        for status in 0..=4 {
-            run(
-                "api/today.log",
-                status,
-                status,
-                if status == 1 { b"o" } else { b"owc" },
-            );
+        assert_eq!(fs::read(&path).unwrap(), expected);
+    };
+    for status in 0..=4 {
+        run(
+            "api/today.log",
+            status,
+            status,
+            if status == 1 { b"o" } else { b"owc" },
+        );
+    }
+    if dynamic {
+        for name in [
+            "today.log",
+            "../today.log",
+            "api/old/today.log",
+            "api/.today.log",
+            "api/today.LOG",
+            "api/config.toml",
+            "api/.log",
+            "/today.log",
+            "",
+        ] {
+            run(name, 0, 1, b"");
         }
-        if dynamic {
-            for name in [
-                "today.log",
-                "../today.log",
-                "api/old/today.log",
-                "api/.today.log",
-                "api/today.LOG",
-                "api/config.toml",
-                "api/.log",
-                "/today.log",
-                "",
-            ] {
-                run(name, 0, 1, b"");
-            }
-            run("api/missing.log", 0, 1, b"o");
-            run("other/today.log", 0, 1, b"o");
-        }
+        run("api/missing.log", 0, 1, b"o");
+        run("other/today.log", 0, 1, b"o");
     }
 }

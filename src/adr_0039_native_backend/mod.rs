@@ -459,7 +459,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             let open = format!("open_append({}, {path}, {denial})", local(*dir));
             match pattern {
                 None => open,
-                Some(rule) => format!(
+                Some((_, rule)) => format!(
                     "path_matches({}, {path}) ? {open} : {denial}",
                     literal(rule)
                 ),
@@ -490,6 +490,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 "({}){{.error=OK, .inner={value}}}",
                 ty(body.locals[inst.dest].0)
             )
+        }
+        Op::Ok(x) if body.locals[inst.dest].0.file_result() => {
+            format!("(OpenResult){{.file={}}}", local(*x))
         }
         Op::Ok(x) if body.locals[inst.dest].0.record_result() => format!(
             "({}){{.error=OK, .record={}}}",

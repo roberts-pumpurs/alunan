@@ -1,7 +1,7 @@
 use crate::{
     adr_0035_library_policies::Record,
     aliases::Aliases,
-    data::{Signature, Span, Ty},
+    data::{ResultShape, Signature, Span, Ty},
     diagnostic::{Error, Result},
     effects::Effect,
     syntax::TypeName,
@@ -34,30 +34,59 @@ impl Policy {
 // Infer the kind of an unbounded generic from its file inputs. An
 // effect alone cannot introduce a handle or determine its policy.
 pub fn supplies(ty: &TypeName, name: &str) -> bool {
-    matches!(ty.name.as_str(), "AppendFile" | "&mut AppendFile")
-        && matches!(ty.args.as_slice(), [arg] if arg.name == name)
+    let ty = match (ty.name.as_str(), ty.args.as_slice()) {
+        ("Result", [value, _]) if value.name == "AppendFile" => value,
+        _ => ty,
+    };
+    matches!(
+        ty.name.as_str(),
+        "AppendFile" | "&mut AppendFile" | "&AppendDir"
+    ) && matches!(ty.args.as_slice(), [arg] if arg.name == name)
+}
+
+impl Ty {
+    pub fn file_policy(self) -> Option<Policy> {
+        match self {
+            Self::AppendDir(p)
+            | Self::OwnedFile(p)
+            | Self::AppendFile(p)
+            | Self::Result(ResultShape::File(p), _) => Some(p),
+            _ => None,
+        }
+    }
+
+    pub fn substitute_file(mut self, lookup: impl FnOnce(usize) -> Policy) -> Self {
+        if let Self::AppendDir(p)
+        | Self::OwnedFile(p)
+        | Self::AppendFile(p)
+        | Self::Result(ResultShape::File(p), _) = &mut self
+            && let Policy::Parameter(i) = *p
+        {
+            *p = lookup(i);
+        }
+        self
+    }
 }
 
 // Each call binds the callee's parameters to policies in the caller's
-// scope. Only the required effects change. Both engines share one body.
+// scope. Substitute the result as well as each permission.
 pub fn instantiate(
     aliases: &Aliases,
     caller: &Signature,
     callee: &Signature,
     args: &[(Ty, &Span)],
     effects: &mut [Effect],
-) -> Result<()> {
+    result: Ty,
+) -> Result<Ty> {
     if callee.file_parameters.is_empty() {
-        return Ok(());
+        return Ok(result);
     }
     let mut bindings: Vec<Option<(Policy, Span)>> = vec![None; callee.file_parameters.len()];
     for ((_, ty), &(actual, span)) in callee.captures.iter().chain(&callee.params).zip(args) {
-        let Ty::AppendFile(Policy::Parameter(i)) = *ty else {
+        let Some(Policy::Parameter(i)) = ty.file_policy() else {
             continue;
         };
-        let (Ty::AppendFile(got) | Ty::OwnedFile(got)) = actual else {
-            unreachable!("checked file argument")
-        };
+        let got = file(actual);
         if let Some((want, first)) = &bindings[i] {
             if *want != got {
                 let name = |p: Policy| p.name(aliases, &caller.file_parameters);
@@ -83,19 +112,17 @@ pub fn instantiate(
             bindings[i] = Some((got, span.clone()));
         }
     }
+    let lookup = |i: usize| bindings[i].as_ref().expect("scope has a file input").0;
     for effect in effects {
         if let Effect::File(op, Policy::Parameter(i)) = *effect {
-            *effect = Effect::File(op, bindings[i].as_ref().expect("scope has a file input").0);
+            *effect = Effect::File(op, lookup(i));
         }
     }
-    Ok(())
+    Ok(result.substitute_file(lookup))
 }
 
 pub fn file(ty: Ty) -> Policy {
-    let Ty::AppendFile(policy) = ty else {
-        unreachable!("checked file input")
-    };
-    policy
+    ty.file_policy().expect("checked file input")
 }
 
 // Resolve both sides of a named callback in the caller's scope. A repeated
@@ -110,10 +137,9 @@ pub fn callback<'a>(
     }
     let mut resolved = sig.clone();
     for (_, ty) in &mut resolved.params {
-        if let Ty::AppendFile(Policy::Parameter(i)) = *ty {
-            *ty = Ty::AppendFile(lookup(i));
-        }
+        *ty = ty.substitute_file(&lookup);
     }
+    resolved.result = resolved.result.substitute_file(&lookup);
     for effect in &mut resolved.needs {
         if let Effect::File(op, Policy::Parameter(i)) = *effect {
             *effect = Effect::File(op, lookup(i));

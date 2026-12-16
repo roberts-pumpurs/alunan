@@ -57,6 +57,7 @@ impl Signature {
 type LibraryBody = (Signature, Vec<Stmt>);
 
 struct Builder<'a> {
+    directory_callbacks: Vec<(usize, Vec<Ty>)>,
     library: Vec<LibraryBody>,
     instance: &'a super::resolve::instances::Instance,
     defs: &'a Definitions,
@@ -77,6 +78,7 @@ struct Builder<'a> {
 }
 
 pub struct Lowered {
+    pub directory_callbacks: Vec<(usize, Vec<Ty>)>,
     pub library: Vec<LibraryBody>,
     pub body: Body,
     pub stream_loops: Vec<(BlockId, Span)>,
@@ -97,6 +99,7 @@ pub fn lower(
         span: function.span.clone(),
     });
     let mut b = Builder {
+        directory_callbacks: vec![],
         library: vec![],
         instance,
         defs,
@@ -186,6 +189,7 @@ pub fn lower(
     }
     b.held.resolve(&mut b.body);
     Ok(Lowered {
+        directory_callbacks: b.directory_callbacks,
         library: b.library,
         body: b.body,
         stream_loops: b.stream_loops,
@@ -483,11 +487,20 @@ impl Builder<'_> {
                     } else if matches!(ty.name.as_str(), "Buffer" | "String") {
                         self.initialize_buffer(ty, init, &s.span)?
                     } else {
-                        let expected = self.defs.aliases.result_type(ty, &self.brands)?;
+                        let expected = crate::adr_0029_scoped_io::append::value_type(
+                            self.defs,
+                            ty,
+                            &self.brands,
+                            &self.function.file_parameters,
+                        )?;
                         if *mutable
                             && !matches!(
                                 expected,
-                                Ty::Usize | Ty::Bool | Ty::Record(_) | Ty::Result(..)
+                                Ty::Usize
+                                    | Ty::Bool
+                                    | Ty::Record(_)
+                                    | Ty::OwnedFile(_)
+                                    | Ty::Result(..)
                             )
                         {
                             return Err(Error::new(
@@ -982,7 +995,12 @@ impl Builder<'_> {
                 result,
                 body,
             } => {
-                let ty = self.defs.aliases.result_type(result, &self.brands)?;
+                let ty = crate::adr_0029_scoped_io::append::value_type(
+                    self.defs,
+                    result,
+                    &self.brands,
+                    &self.function.file_parameters,
+                )?;
                 crate::adr_0046_never::value(ty, &result.span)?;
                 let dest = self.local(ty);
                 let join = self.new_block(span);
@@ -1180,6 +1198,7 @@ impl Builder<'_> {
                             method,
                             &types,
                             &mut effects,
+                            method.result,
                         )?;
                         // Check control effects where the request is made.
                         // Ordinary services come from the installer.
@@ -1612,8 +1631,14 @@ impl Builder<'_> {
         let mut values = Vec::new();
         for (index, (_, ty)) in callee.params.iter().enumerate() {
             let arg = argument(index);
-            if let Ty::Result(want, errors) = *ty
-                && ty.holds_buffer()
+            if let Ty::OwnedFile(want) = *ty {
+                let value = self.expr(arg)?;
+                if !matches!(self.ty(value), Ty::OwnedFile(got) if want.accepts(got)) {
+                    return Err(self.mismatch(&arg.span, *ty, self.ty(value)));
+                }
+                values.push(value);
+            } else if let Ty::Result(want, errors) = *ty
+                && ty.owns_resource()
             {
                 // A move produces a fresh Result slot. Match the shape here,
                 // then infer its allocator alongside the other arguments.
@@ -1621,6 +1646,9 @@ impl Builder<'_> {
                 let value = self.expr_with_type(arg, expected)?;
                 let actual = self.ty(value);
                 let matches = match (want, actual) {
+                    (ResultShape::File(want), Ty::Result(ResultShape::File(got), e)) => {
+                        want.accepts(got) && errors == e
+                    }
                     (ResultShape::Buffer(want), Ty::Result(ResultShape::Buffer(got), e)) => {
                         got.view == want.view && errors == e
                     }
@@ -1885,11 +1913,15 @@ impl Builder<'_> {
         let mut result = op.result;
         if self.defs.services[id].callback && !op.file_parameters.is_empty() {
             let (callback, _) = self.callback(name).unwrap();
+            let lookup = |i: usize| {
+                crate::adr_0030_generic_scopes::file(
+                    self.function.params[callback.file_inputs[i]].1,
+                )
+            };
+            result = result.substitute_file(lookup);
             for ((arg, &value), (_, formal)) in args.iter().zip(&values).zip(&op.params) {
-                if let Ty::AppendFile(crate::adr_0030_generic_scopes::Policy::Parameter(i)) =
-                    *formal
-                {
-                    let expected = self.function.params[callback.file_inputs[i]].1;
+                if formal.file_policy().is_some() {
+                    let expected = formal.substitute_file(lookup);
                     if expected != self.ty(value) {
                         let display = |ty: Ty| {
                             ty.scoped_name(&self.defs.aliases, &self.function.file_parameters)
@@ -2094,9 +2126,15 @@ impl Builder<'_> {
                 ResultShape::Text => Errors::UTF8,
                 ResultShape::Buffer(_) | ResultShape::Record(_) => Errors::MEMORY,
                 ResultShape::Nested(_, errors) => errors,
-                ResultShape::File(_) => {
-                    unreachable!("file constructors require an explicit error type")
-                }
+                ResultShape::File(_) => match expected {
+                    Some(Ty::Result(_, errors)) => errors,
+                    _ => {
+                        return Err(Error::new(
+                            span.clone(),
+                            "declare a Result error type for this file owner",
+                        ));
+                    }
+                },
             };
             let errors = match expected {
                 Some(Ty::Result(_, errors)) => errors,
@@ -2167,12 +2205,13 @@ impl Builder<'_> {
                 .map(|(i, &id)| (self.ty(id), &callee.argument_at(receiver, args, i).span))
                 .collect::<Vec<_>>();
             let (result, mut effects) = crate::identity::instantiate(callee, &self.brands, &types)?;
-            crate::adr_0030_generic_scopes::instantiate(
+            let result = crate::adr_0030_generic_scopes::instantiate(
                 &self.defs.aliases,
                 self.function,
                 callee,
                 &types,
                 &mut effects,
+                result,
             )?;
             (result, std::borrow::Cow::Owned(effects))
         };

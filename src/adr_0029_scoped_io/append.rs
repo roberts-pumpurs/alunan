@@ -67,6 +67,24 @@ pub fn denied(_: &[u8]) -> std::io::Result<()> {
     Err(std::io::ErrorKind::PermissionDenied.into())
 }
 
+pub fn value_type(
+    defs: &Definitions,
+    ty: &TypeName,
+    brands: &[String],
+    parameters: &[String],
+) -> Result<crate::data::Ty> {
+    use crate::data::{Errors, ResultShape, Ty};
+    match (ty.name.as_str(), ty.args.as_slice()) {
+        ("AppendFile", _) => Ok(Ty::OwnedFile(policy(defs, ty, parameters)?)),
+        ("Result", [value, error]) if value.name == "AppendFile" && ty.bound.is_none() => {
+            let p = policy(defs, value, parameters)?;
+            let errors = Errors::parse(error, &defs.aliases)?;
+            Ok(Ty::Result(ResultShape::File(p), errors))
+        }
+        _ => defs.aliases.result_type(ty, brands),
+    }
+}
+
 pub fn policy(defs: &Definitions, ty: &TypeName, parameters: &[String]) -> Result<Policy> {
     let [arg] = ty.args.as_slice() else {
         return Err(Error::new(

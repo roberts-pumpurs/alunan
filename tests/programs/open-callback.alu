@@ -1,0 +1,49 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects LogWriter<S> = FsOpenAppend<S>, FsAppend<S>, FsClose<S>;
+type Combined = FinishError<Unit, WriteError, CloseError>;
+type LogError = OpenError | Combined;
+
+fn openLog<S>(dir: &AppendDir<S>, name: Bytes) -> Result<AppendFile<S>, OpenError>
+    needs FsOpenAppend<S> {
+    dir.openAppend(name)
+}
+
+fn through<P, E: NoRaise>(dir: &AppendDir<P>, path: Bytes,
+    get: fn(&AppendDir<P>, Bytes) -> Result<AppendFile<P>, OpenError> needs E)
+    -> Result<AppendFile<P>, OpenError> needs E {
+    get(dir, path)
+}
+
+fn relay<T, F: NoRaise>(dir: &AppendDir<T>, name: Bytes,
+    open: fn(&AppendDir<T>, Bytes) -> Result<AppendFile<T>, OpenError> needs F)
+    -> Result<AppendFile<T>, OpenError> needs F {
+    through(dir, name, open)
+}
+
+fn writeAndClose<T>(mut file: AppendFile<T>, data: Bytes) -> Result<Unit, Combined>
+    needs FsAppend<T>, FsClose<T> {
+    let written = file.append(data);
+    let closed = AppendFile.close(move file);
+    finish(move written, move closed)
+}
+
+fn record<S, F: NoRaise>(logs: &AppendDir<S>, name: Bytes, data: Bytes,
+    save: fn(AppendFile<S>, Bytes) -> Result<Unit, Combined> needs F)
+    -> Result<Unit, LogError> needs FsOpenAppend<S>, F {
+    let file = relay(logs, name, openLog)?;
+    Ok(save(move file, data)?)
+}
+
+fn main(argv: &[Bytes], dir: &AppendDir<Logs>) -> Int needs LogWriter<Logs> {
+    if argv.len() < 3 { return 5; }
+    match record(dir, argv[1], argv[2], writeAndClose) {
+        Ok(_) => 0,
+        Err(OpenError.Denied) => 1,
+        Err(Combined.Work(_)) => 2,
+        Err(Combined.Cleanup(_, _)) => 3,
+        Err(Combined.Both(_, _)) => 4,
+    }
+}
