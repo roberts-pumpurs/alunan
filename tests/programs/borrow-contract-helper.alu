@@ -1,0 +1,21 @@
+type AtMost(limit: usize) = { x: usize | x <= limit };
+
+fn min(a: usize, b: usize)
+    -> { m: usize | m <= a && m <= b && (m == a || m == b) } {
+    if a <= b { a } else { b }
+}
+
+fn replace(data: &mut [u8], index: { k: usize | k < data.len() },
+           end: AtMost(min(index, data.len()))) -> Unit needs Stdout {
+    let line = &data[0..end];
+    data[index] = b'!';
+    discard Stdout.line(line);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut buffer = [b'x'; 4];
+    replace(&mut buffer, 0, 0);
+    replace(&mut buffer, 2, 2);
+    discard Stdout.line(&buffer[0..4]);
+    0
+}

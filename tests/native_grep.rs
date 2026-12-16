@@ -3933,6 +3933,8 @@ fn length_guard_preserves_only_the_loop_choice_and_write_conditions() {
 
 #[test]
 fn borrow_contract_checks_the_write_without_adding_a_runtime_test() {
+    check_guarded_output("borrow-contract-literal", 0, &["xx\nxx!"]);
+    check_guarded_output("borrow-contract-helper", 0, &["\n!x\n!x!x"]);
     check_guarded_output("borrow-contract", 2, &["xx\nxx!x\nL\nR"]);
 }
 

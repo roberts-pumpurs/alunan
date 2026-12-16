@@ -1,0 +1,19 @@
+type AtMost(limit: usize) = { x: usize | x <= limit };
+
+fn last(n: usize) -> usize {
+    if n > 0 { n } else { 0 }
+}
+
+fn replace(data: &mut [u8], index: { k: usize | 2 <= k && k < data.len() },
+           end: AtMost(last(3))) -> Unit needs Stdout {
+    let line = &data[0..end];
+    data[index] = b'!';
+    discard Stdout.line(line);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut buffer = [b'x'; 3];
+    replace(&mut buffer, 2, 2);
+    discard Stdout.line(&buffer[0..3]);
+    0
+}

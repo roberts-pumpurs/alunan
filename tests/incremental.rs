@@ -4926,3 +4926,75 @@ fn path_choice_checks_every_literal_regardless_of_arm_order() {
         "{diagnostic}"
     );
 }
+
+#[test]
+fn borrow_contract_helper_rechecks_promises_and_requirements() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/borrow-contract-helper.alu");
+    for edit in [
+        source.to_owned(),
+        source.replace("min(index, data.len())", "min(min(index, 3), data.len())"),
+        source.replace("min(index, data.len())", "min(data.len(), index)"),
+    ] {
+        fs::write(&file, edit).unwrap();
+        trace(home, &file);
+        let warm = trace(home, &file);
+        assert!(warm.contains("reuse borrow(replace)"), "{warm}");
+        let cached = invoke(home, &file, "run", &[]);
+        assert!(cached.status.success(), "{cached:?}");
+        assert_eq!(cached, invoke(&home.join("clean"), &file, "run", &[]));
+    }
+    for edit in [
+        include_str!("programs/borrow-contract-helper-weak.alu").to_owned(),
+        source.replace("min(index, data.len())", "min(data.len(), 3)"),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(
+            diagnostic.contains("invalidate borrowed bytes") && diagnostic.contains("data[index]"),
+            "{diagnostic}"
+        );
+    }
+    for (edit, site) in [
+        (
+            source.replace("a: usize,", "a: { k: usize | k > 0 },"),
+            "a > 0",
+        ),
+        (source.replace("2, 2", "2, 3"), "replace(&mut buffer, 2, 3)"),
+        (
+            source.replace("if a <= b { a } else { b }", "b"),
+            "result <= a",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(
+            diagnostic.contains("cannot prove the required count bound")
+                && diagnostic.contains(site),
+            "{diagnostic}"
+        );
+    }
+}
+
+#[test]
+fn borrow_contract_literal_uses_the_current_answer_before_cache_lookup() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/borrow-contract-literal.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    let warm = trace(home, &file);
+    assert!(
+        warm.contains("evaluate bound last = 2") && warm.contains("reuse borrow(replace)"),
+        "{warm}"
+    );
+    let overlap = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/borrow-contract-literal-overlap.alu"),
+    );
+    assert!(overlap.contains("index = 2, end = 3"), "{overlap}");
+    fs::write(&file, source).unwrap();
+    assert!(trace(home, &file).contains("reuse borrow(replace)"));
+}

@@ -170,28 +170,30 @@ pub fn compile_saved(
         let checks = crate::refinements::check(sig, body, signatures, &program.interfaces, &program.aliases, &rules)?;
         crate::moves::check(body)?;
         crate::cleanup::check(body, sig, signatures, &program.interfaces, &program.aliases)?;
+        crate::adr_0044_pure_functions::expand(body, signatures)?;
+        let exhausted = program.evaluate_bounds(index, &ready, trace);
+        let explain = |error: Error| match &exhausted {
+            Some(site) => error.related(site.clone(), "inconclusive literal evaluation, work limit reached here, used the helper contract"),
+            None => error,
+        };
+        let signatures = &program.signatures;
+        let sig = &signatures[index];
+        let body = &mut program.bodies[index];
         let mut proofs = crate::adr_0054_borrow_conditions::Proofs {
             signature: sig,
             cache,
             remaining: crate::constraints::BUDGET,
             trace,
         };
-        crate::adr_0060_loan_analysis::check(body, &mut proofs, signatures, &program.interfaces,&program.aliases)?;
-        crate::adr_0044_pure_functions::expand(body, signatures)?;
+        crate::adr_0060_loan_analysis::check(body, &mut proofs, signatures, &program.interfaces, &program.aliases).map_err(explain)?;
         let remaining = proofs.remaining;
-        let exhausted = program.evaluate_bounds(index, &ready, trace);
-        let sig = &program.signatures[index];
-        let body = &mut program.bodies[index];
         let forwarding = crate::constraints::check(
             body,
             &sig.span,
             trace.then_some(sig.name.as_str()),
             cache,
             remaining,
-        ).map_err(|error| match exhausted {
-            Some(site) => error.related(site, "inconclusive literal evaluation, work limit reached here, used the helper contract"),
-            None => error,
-        })?;
+        ).map_err(explain)?;
         transfers.extend(forwarding.into_iter().map(|(to, site)| crate::termination::Transfer { from: index, to, site }));
         crate::adr_0032_compile_time_enforcement::erase(body, &checks.redundant);
         ready[index] = body.callees().all(|(callee, _)| ready[callee]);

@@ -101,7 +101,10 @@ fn inputs<'a>(body: &'a Body, signature: &'a Signature) -> BTreeMap<LocalId, Inp
                 continue;
             }
             let value = match &inst.op {
-                Op::Constant(n) | Op::Array(_, n) => Some(Input::Constant(*n)),
+                Op::Constant(n)
+                | Op::BoundLiteral(n)
+                | Op::BoundCall(_, _, Some(n))
+                | Op::Array(_, n) => Some(Input::Constant(*n)),
                 Op::Bytes(bytes) => Some(Input::Constant(bytes.len())),
                 Op::TextParts(parts) => Some(Input::Constant(parts.len())),
                 _ if !repeated.contains(&block) => Some(Input::Snapshot(max)),
@@ -147,27 +150,32 @@ fn parameter_bounds(
     if signature.limits.is_empty() {
         return Vec::new();
     }
-    let params: Vec<_> = body
-        .locals
+    // Lowering emits the parameter assumptions before the function body.
+    // Expansion puts each helper's requirements, result and promises in
+    // this same prefix. A requirement still needs its own arithmetic proof.
+    body.blocks[body.entry]
+        .instructions
         .iter()
-        .skip(signature.captures.len())
-        .take(signature.params.len())
-        .map(|(id, _)| id)
-        .collect();
-    let parameter = |id: &LocalId| matches!(stable.get(id), Some(Input::Parameter(..)));
-    signature
-        .limits
-        .iter()
-        .filter_map(|contract| {
-            let subject = params[contract.index];
-            if !parameter(&subject) {
+        .take_while(|inst| {
+            matches!(
+                inst.op,
+                Op::BoundLiteral(_) | Op::BoundCall(..) | Op::AssumeLimit(..) | Op::CheckLimit(..)
+            )
+        })
+        .filter_map(|inst| {
+            let Op::AssumeLimit(subject, ref bound) = inst.op else {
+                return None;
+            };
+            if !stable.contains_key(&subject) {
                 return None;
             }
-            let mut bound = contract.bound.bind(&params);
+            let mut bound = bound.clone();
             bound.clauses.retain(|clause| {
                 clause.iter().all(|(_, limit)| match limit {
                     Limit::Literal(_) => true,
-                    Limit::Slot(id) => parameter(id),
+                    Limit::Slot(id) => stable.contains_key(id),
+                    // The loan reference compares graphs before expansion.
+                    // An unexpanded helper supplies no proof for this clause.
                     Limit::Call(..) => false,
                 })
             });

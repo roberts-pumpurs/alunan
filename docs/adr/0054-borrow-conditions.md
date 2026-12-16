@@ -146,8 +146,8 @@ The second function permits two values for `i`. Zero skips the
 write. The full length selects the other array. The checker uses
 the same comparisons for both the borrow and the call. It can
 use a clause about incoming parameters while those values remain
-stable. If an alternative calls a helper whose result the borrow
-checker cannot establish, it skips the whole disjunction.
+stable. If a clause mentions a parameter that can change, the
+checker drops the whole disjunction.
 
 Run `cargo test --locked borrow_contract`. The tests cover all nine
 pairs of alternatives drawn from zero, one and the length. They
@@ -172,3 +172,25 @@ cannot reconstruct. A choice inside the loop can change on each visit.
 
 Run `cargo test --locked length_guard` for both arm orders, a `match`,
 and edits that use the length of either input in the second guard.
+
+## Helpers in parameter bounds
+
+In [borrow-contract-helper.alu](../../tests/programs/borrow-contract-helper.alu),
+can `data[index] = b'!'` change the borrowed prefix? Search for
+`end` and the return type of `min`. The prefix ends at or before
+the minimum. The minimum cannot exceed `index`. [Dropping that
+promise](../../tests/programs/borrow-contract-helper-weak.alu)
+allows `index = 0` and `end = 1` under the declared contract.
+
+The compiler expands the [helper contracts](0044-pure-functions.md)
+before checking loans. The borrow proof uses the assumptions on
+entry. The arithmetic checker still checks the helper body, the
+requirements on its inputs and each call to `replace`.
+
+With [constant inputs](../../tests/programs/borrow-contract-literal.alu)
+the interpreter can supply the answer before the compiler looks up
+a proof. [Changing the body](../../tests/programs/borrow-contract-literal-overlap.alu)
+changes `last(3)` from two to three. A write at index two can then
+overlap the prefix. Run `cargo test --locked borrow_contract` to
+compare warm and clean checks. Both valid examples emit zero C
+branches and no calls to the numeric helpers.
