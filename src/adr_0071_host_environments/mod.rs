@@ -7,6 +7,8 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+pub mod wasi;
+
 pub const PREFIX: &str = "zzAluHost";
 pub const SERVE: &str = "zzAluHostServe";
 pub const CONNECT: &str = "zzAluHostWithConnection";
@@ -98,13 +100,20 @@ pub fn device(aliases: &crate::aliases::Aliases, ty: Ty) -> Option<&'static str>
         .map(name)
 }
 
-pub fn native(program: &Program) -> bool {
+fn launch_resource(program: &Program) -> bool {
     program.command.is_some_and(|i| {
         program.signatures[i].params.iter().any(|(_, ty)| {
             matches!(ty, Ty::AppendDir(scope) if program.aliases.visibility.modular || scope.read_only)
                 || device(&program.aliases, *ty).is_some()
         })
-    }) || program.services.iter().any(|s| matches!(s, HostService::Native))
+    })
+}
+pub fn native(program: &Program) -> bool {
+    launch_resource(program)
+        || program
+            .services
+            .iter()
+            .any(|s| matches!(s, HostService::Native))
 }
 pub fn trusted(sig: &Signature, visibility: &crate::explicit::sources::Visibility) -> bool {
     sig.name == PARALLEL && visibility.toolchain(&sig.span)
@@ -345,7 +354,9 @@ pub fn emit(
             .values()
             .flat_map(|b| &b.instructions)
         {
-            if let Op::Call(Target::Operation { service, slot, .. }, ..) = &inst.op {
+            if matches!(inst.op, Op::Read(_)) {
+                names.insert("Stdin");
+            } else if let Op::Call(Target::Operation { service, slot, .. }, ..) = &inst.op {
                 let s = &program.interfaces[*service];
                 if !s.callback && program.aliases.visibility.toolchain(&s.operations[0].span) {
                     bindings.insert((*service, *slot));
@@ -409,10 +420,7 @@ pub fn emit(
         if version == "0.3.3" {
             c.push_str("#define P3\n");
         }
-        let stdin = program
-            .command
-            .is_some_and(|i| program.signatures[i].needs.contains(&Effect::Stdin));
-        if names.contains("Entropy") || stdin && version == "0.2.12" {
+        if names.contains("Entropy") || names.contains("Stdin") && version == "0.2.12" {
             c.push_str("#define USE_LIST\n");
         }
         c.push_str(include_str!("wasi.c"));
@@ -455,28 +463,47 @@ pub fn emit(
     bindings
 }
 
-fn reachable(program: &Program, main: usize) -> impl Iterator<Item = (usize, String)> {
-    walk(program, vec![(main, "main".to_owned())])
+// Save one predecessor per body. Only diagnostics and explain need
+// to reconstruct a source path. Each root points to itself.
+struct Calls {
+    order: Vec<usize>,
+    parent: Vec<Option<usize>>,
 }
 
-fn walk(
-    program: &Program,
-    mut pending: Vec<(usize, String)>,
-) -> impl Iterator<Item = (usize, String)> {
-    let mut seen = BTreeSet::new();
-    std::iter::from_fn(move || {
-        while let Some((i, chain)) = pending.pop() {
-            if seen.insert(i) {
-                for (next, _) in program.bodies[i].callees() {
-                    let callee = &program.signatures[next].name;
-                    let label = crate::adr_0067_modules::readable(callee);
-                    pending.push((next, format!("{chain} -> {label}")));
-                }
-                return Some((i, chain));
+impl Calls {
+    fn walk(program: &Program, roots: impl IntoIterator<Item = usize>) -> Self {
+        let mut pending = roots.into_iter().map(|i| (i, i)).collect::<Vec<_>>();
+        let mut order = Vec::new();
+        let mut parent = vec![None; program.bodies.len()];
+        while let Some((i, from)) = pending.pop() {
+            if parent[i].is_none() {
+                parent[i] = Some(from);
+                order.push(i);
+                pending.extend(program.bodies[i].callees().map(|(next, _)| (next, i)));
             }
         }
-        None
-    })
+        Self { order, parent }
+    }
+
+    fn chain(&self, program: &Program, mut i: usize) -> String {
+        let mut names = Vec::new();
+        loop {
+            names.push(crate::adr_0067_modules::readable(
+                &program.signatures[i].name,
+            ));
+            let from = self.parent[i].unwrap();
+            if from == i {
+                break;
+            }
+            i = from;
+        }
+        names.reverse();
+        names.join(" -> ")
+    }
+}
+
+pub fn reachable(program: &Program, entry: usize) -> Vec<usize> {
+    Calls::walk(program, [entry]).order
 }
 
 // Check every source body, including dependencies and private helpers.
@@ -492,16 +519,17 @@ pub fn validate_bindings(
         .enumerate()
         .rev()
         .filter(|(_, sig)| program.aliases.visibility.package_source(&sig.span))
-        .map(|(i, sig)| (i, crate::adr_0067_modules::readable(&sig.name)))
-        .collect();
+        .map(|(i, _)| i);
+    let calls = Calls::walk(program, roots);
     let mut needs_provider = false;
-    for (i, chain) in walk(program, roots) {
+    for &i in &calls.order {
         for request in requests(program, i) {
             if !request.host {
                 continue;
             }
             needs_provider = true;
             if !target.supports(request.service) {
+                let chain = calls.chain(program, i);
                 return Err(crate::diagnostic::Error::new(
                     request.site.clone(),
                     format!(
@@ -608,9 +636,11 @@ pub fn missing_binding(
     service: &str,
     message: String,
 ) -> crate::diagnostic::Error {
-    for (i, chain) in reachable(program, main) {
+    let calls = Calls::walk(program, [main]);
+    for &i in &calls.order {
         for request in requests(program, i) {
             if request.host && request.service == service {
+                let chain = calls.chain(program, i);
                 let op = request.operation();
                 return crate::diagnostic::Error::new(
                     request.site.clone(),
@@ -688,8 +718,10 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
             .visibility
             .location(span, 1 + source[..span.start].matches('\n').count())
     };
-    for (i, chain) in reachable(program, main) {
+    let calls = Calls::walk(program, [main]);
+    for &i in &calls.order {
         let sig = &program.signatures[i];
+        let chain = calls.chain(program, i);
         writeln!(out, "reachable {chain} at {}", locate(&sig.span)).unwrap();
         for request in requests(program, i) {
             let op = request.operation();
@@ -703,7 +735,7 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
             }
         }
     }
-    if native(program) || target.starts_with("wasm32-wasi") && !operations.is_empty() {
+    if !operations.is_empty() || launch_resource(program) {
         writeln!(
             out,
             "provider {target} v1 {}",

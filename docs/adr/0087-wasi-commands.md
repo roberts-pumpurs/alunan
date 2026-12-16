@@ -31,10 +31,21 @@ removes unused operations. An empty main imports nothing. The
 The embedding must supply binary streams. A terminal that transcodes
 bytes cannot meet this contract.
 
+Before installing a command, the [component check](../../src/adr_0071_host_environments/wasi.rs)
+reads the outer imports and exports. It allows the versioned interfaces
+for reachable operations and their stream types. It requires the selected
+version of `wasi:cli/run` as the sole export. The linker can remove a call
+and its import. Nested modules resolve their imports inside the component.
+The [provider review](0074-trusted-declarations.md) still covers the code
+behind each interface.
+
 The [adapter](../../src/adr_0071_host_environments/wasi.c) allows
 one transfer at a time. Cap stream calls at 4096 bytes and entropy
 calls at 256. One 4096-byte scratch array holds a returned byte list
 until the caller copies it. The adapter has no application allocator.
+Only a reachable entropy call or a 0.2 input read needs the list buffer.
+Declaring `needs Stdin` alone keeps the same initial memory size as an
+empty command.
 The 0.2 adapter acquires a stream on first use and drops it on error,
 EOF or command return. The 0.3 adapter retains the input stream and
 completion future. On early return it drops the read end and waits for
@@ -53,3 +64,7 @@ Run `python3 tests/wasi.py` after `cargo build --locked` with the
 and Node.js on PATH. The [clock checks](0118-clock-domains.md) use Node.js
 to supply controlled readings. The test inspects the exact imports, exits with unread input,
 then checks repeated EOF and binary transfers across chunk boundaries.
+Search `check_unexpected_import` in [the test](../../tests/wasi.py) for
+the link failure case. It substitutes a valid stdout component while
+building a stdin reader. The compiler names the extra interface and
+leaves the previous executable in place.

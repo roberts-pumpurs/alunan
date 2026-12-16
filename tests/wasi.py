@@ -1,13 +1,21 @@
 """Run from the repo root with zig, wasm-tools, wasmtime and node on PATH."""
-from pathlib import Path
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 alu = Path(sys.argv[1] if len(sys.argv) > 1 else "target/debug/alunan").resolve()
 sources = {
     "core": "fn main() -> Unit {}",
+    "unused": """use std::io::{Stdin, Stdout};
+fn helper() -> Unit needs Stdin {
+    let mut buffer = [0u8; 1];
+    discard Stdin.read(&mut buffer);
+}
+fn main() -> Unit needs Stdin, Stdout {}""",
     "bits": Path("tests/programs/unsigned-bits.alu").read_text(),
     "signed": Path("tests/programs/signed-record.alu").read_text(),
     "signed-int": Path("tests/library/signed-int.alu").read_text(),
@@ -42,12 +50,37 @@ def run(*cmd, data=b""):
     return subprocess.run(cmd, input=data, capture_output=True, timeout=30, check=True).stdout
 
 
+def check_unexpected_import(tmp, target):
+    # Substitute a valid stdout command at link time. A stdin command
+    # allows the same stream support, but cannot acquire stdout.
+    tools = tmp / target
+    tools.mkdir()
+    wrapper = tools / "wasm-tools"
+    wrapper.write_text("""#!/bin/sh
+if [ "$1 $2" = "component new" ]; then
+    cp "$REPLACEMENT" "$5"
+else
+    exec "$REAL_TOOLS" "$@"
+fi
+""")
+    wrapper.chmod(0o755)
+    env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}",
+               REAL_TOOLS=shutil.which("wasm-tools"), REPLACEMENT=str(tmp / "line"))
+    out = tmp / "early"
+    previous = out.read_bytes()
+    result = subprocess.run([alu, "build", "--target", target, tmp / "early.alu", "-o", out],
+                            check=False, capture_output=True, env=env, timeout=30)
+    assert result.returncode == 2 and b"unexpected WASI import wasi:cli/stdout@" in result.stderr, result
+    assert out.read_bytes() == previous
+
+
 def verify(tmp, profile, version):
     target = f"wasm32-wasi{profile}"
     io = {"io/error", "io/streams"} if profile == "p2" else {"cli/types"}
     clocks = {"clocks/monotonic-clock", "clocks/wall-clock" if profile == "p2" else "clocks/system-clock"}
     uses = {
         "core": set(),
+        "unused": set(),
         "bits": set(),
         "signed": set(),
         "signed-int": set(),
@@ -61,6 +94,7 @@ def verify(tmp, profile, version):
         "streams": io | clocks | {"cli/stdin", "cli/stdout", "random/random"},
     }
     uses.update({name: set() for name in statuses})
+    memory_pages = {}
     for name, source in sources.items():
         src = tmp / f"{name}.alu"
         src.write_text(source)
@@ -70,9 +104,16 @@ def verify(tmp, profile, version):
         assert f"export wasi:cli/run@{version};" in wit
         imports = set(re.findall(r"^\s*import ([^;]+);", wit, re.MULTILINE))
         assert imports == {f"wasi:{item}@{version}" for item in uses[name]}, wit
+        if name in {"core", "unused"}:
+            wat = run("wasm-tools", "print", component)
+            assert b'export "cabi_realloc"' not in wat
+            memory_pages[name] = re.findall(rb"\(memory \(;0;\) (\d+)\)", wat)
+            for args in [[], ["--target", target]]:
+                plan = run(alu, "explain", "--host", src, *args)
+                assert b"provider " not in plan and b"binding " not in plan, plan
         cmd = [alu, "run", "--target", target, src]
         if name in statuses:
-            result = subprocess.run(cmd, capture_output=True, timeout=30)
+            result = subprocess.run(cmd, check=False, capture_output=True, timeout=30)
             assert result.returncode == (0 if statuses[name] == 0 else 1), result
             assert not result.stdout and not result.stderr, result
         elif name in {"clock", "io"}:
@@ -94,7 +135,9 @@ def verify(tmp, profile, version):
                 assert run(*cmd, data=data) == data
         else:
             assert run(*cmd) == b""
-    print(target, "imports, core codecs, early exit, binary streams, transfer failures, clocks and entropy passed")
+    assert memory_pages["core"] and memory_pages["core"] == memory_pages["unused"], memory_pages
+    check_unexpected_import(tmp, target)
+    print(target, "imports, link rejection, core codecs, early exit, binary streams, transfer failures, clocks and entropy passed")
 
 
 with tempfile.TemporaryDirectory() as work:

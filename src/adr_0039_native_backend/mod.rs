@@ -1088,17 +1088,13 @@ pub fn outbound_slots(program: &Program, entry: usize) -> usize {
 
 pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     let (entry, protocol) = entry::select(program)?;
-    let mut used = BTreeSet::new();
+    let used = crate::host::reachable(program, entry)
+        .into_iter()
+        .collect::<BTreeSet<_>>();
     let mut methods = BTreeSet::new();
     let mut callbacks = BTreeSet::new();
-    let mut pending = vec![entry];
-    while let Some(i) = pending.pop() {
-        if !used.insert(i) {
-            continue;
-        }
-        let body = &program.bodies[i];
-        pending.extend(body.callees().map(|(callee, _)| callee));
-        for h in &body.installations {
+    for &i in &used {
+        for h in &program.bodies[i].installations {
             for call in &h.methods {
                 if program.interfaces[h.service].callback {
                     callbacks.insert((call.function, h.captures.len()));

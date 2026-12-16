@@ -35,6 +35,7 @@ dependencies = [
  "serde",
  "tempfile",
  "toml",
+ "wasmparser",
  "z3",
 ]
 
@@ -911,6 +912,16 @@ checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
+]
+
+[[package]]
+name = "wasmparser"
+version = "0.264.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fef67d509e777f18cd3854c71b8ed194dec928860e306f620077d9b7c9b32224"
+dependencies = [
+ "bitflags",
+ "semver",
 ]
 
 [[package]]
