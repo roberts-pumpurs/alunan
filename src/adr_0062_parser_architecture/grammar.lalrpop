@@ -65,8 +65,8 @@ Generic: Generic = {
 };
 Header: Header = {
     <start:@L> "fn" <name:Name> <generics:("<" <List<Generic>> ">")?> "(" <params:List<Param>?> ")" "->"
-    <output:Output> <needs:("needs" <List<Type>>)?> <end:@R> =>
-        Header { name, generics: generics.unwrap_or_default(), params: params.unwrap_or_default(), result:output.0,
+    <output:Output> <needs:("needs" <List<Type>>)?> <forbids:"restrictions"?> <end:@R> =>
+        Header { forbids:forbids.unwrap_or_default(), name, generics: generics.unwrap_or_default(), params: params.unwrap_or_default(), result:output.0,
             from: output.1, needs: needs.unwrap_or_default().into_iter().map(|ty| Need { ty, alias:None }).collect(), span: start..end },
 };
 Output: (TypeName, Vec<String>) = {
@@ -121,8 +121,8 @@ Param: Parameter = {
     <l:@L> "&" <name:Name> <r:@R> =>
         Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:None,span:l..r}},
     <m:"mut"?> <name:Name> ":" <ty:ParameterType> => Parameter::Value { mutable:m.is_some(), name, ty },
-    <l:@L> <name:Name> ":" "fn" <lifetimes:("<" <List<Lifetime>> ">")?> "(" <params:List<CallbackType>?> ")" <result:("->" <ViewResult>)?> <variable:("needs" <Name>)?> <r:@R> =>
-        Parameter::Callback { name, lifetimes:lifetimes.unwrap_or_default(), params: params.unwrap_or_default(), result, variable, span: l..r },
+    <l:@L> <name:Name> ":" "fn" <lifetimes:("<" <List<Lifetime>> ">")?> "(" <params:List<ParameterType>?> ")" <result:("->" <ViewResult>)?> <variable:("needs" <Name>)?> <forbids:"restrictions"?> <r:@R> =>
+        Parameter::Callback { forbids:forbids.unwrap_or_default(), name, lifetimes:lifetimes.unwrap_or_default(), params: params.unwrap_or_default(), result, variable, span: l..r },
 };
 StoredParameter: TypeName = {
     <l:@L> <name:Name> "<" <args:(<Lifetime> ",")+> <brand:NamedType> ">" <r:@R> =>
@@ -142,7 +142,6 @@ BorrowedGeneric: TypeName = {
     <l:@L> "&" "mut" <name:Name> "<" <args:List<NamedType>> ">" <r:@R> =>
         TypeName { bound: None, name: format!("&mut {name}"), args, span: l..r },
 };
-CallbackType: TypeName = { FieldType, StoredParameter, BorrowedGeneric };
 ParameterType: TypeName = {
     StoredParameter,
     NamedReference,
@@ -422,6 +421,7 @@ extern {
         "implements" => Token::Fixed("implements"),
         "handle" => Token::Fixed("handle"),
         "with" => Token::Fixed("with"),
+        "restrictions" => Token::Restrictions(<Vec<String>>),
         "needs" => Token::Fixed("needs"),
         "let" => Token::Fixed("let"),
         "mut" => Token::Fixed("mut"),

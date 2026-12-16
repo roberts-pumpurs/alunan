@@ -106,6 +106,7 @@ impl<'a> Builder<'a> {
                 format!("{} has no method {name}", contract.name),
             ));
         };
+        crate::restrictions::require(method, self.function, span)?;
         if method.can_raise() {
             crate::adr_0050_explicit_propagation::check(&self.defs.aliases, method, span, &route)?;
         } else if route != Route::Bare {

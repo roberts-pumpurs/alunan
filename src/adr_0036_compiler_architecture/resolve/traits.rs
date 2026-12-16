@@ -252,6 +252,7 @@ impl Resolved {
                     .related(decl.span.clone(), "trait method declared here"));
                 }
             }
+            crate::restrictions::require(&sig, decl, &sig.span)?;
             if !sig.matches_operation(decl) {
                 return Err(Error::new(
                     sig.span,

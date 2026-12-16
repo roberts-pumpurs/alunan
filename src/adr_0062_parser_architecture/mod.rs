@@ -121,6 +121,7 @@ pub enum Parameter {
         params: Vec<TypeName>,
         result: Option<TypeName>,
         variable: Option<String>,
+        forbids: Vec<String>,
         span: Span,
     },
 }
@@ -136,6 +137,7 @@ pub struct Need {
 }
 
 pub struct Header {
+    pub forbids: Vec<String>,
     pub generics: Vec<Generic>,
     pub name: String,
     pub params: Vec<Parameter>,

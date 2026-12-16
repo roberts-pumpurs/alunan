@@ -1,0 +1,23 @@
+fn touch(dest: &mut [u8]) -> usize {
+    if dest.len() > 0 { dest[0] = b'a'; }
+    dest.len()
+}
+fn visitTwice(dest: &mut [u8], visit: fn(&mut [u8]) -> usize) -> Bool {
+    let n = visit(&mut dest);
+    let m = visit(&mut dest);
+    n == m && m == 4
+}
+fn outer(view: &mut [u8], label: Bytes) -> Bytes from label { label }
+fn keep(dest: &mut [u8], text: Bytes, select: fn<'a>(&mut [u8], &'a [u8]) -> &'a [u8]) -> Bytes from text {
+    let first = select(&mut dest, text);
+    discard select(&mut dest, text);
+    first
+}
+fn main() -> Int {
+    let mut buf = [0u8; 4];
+    if !visitTwice(&mut buf, touch) { return 1; }
+    let text = keep(&mut buf, b"abc", outer);
+    buf[1] = b'b';
+    if text.len() == 3 && buf[0] == b'a' { return 0; }
+    2
+}

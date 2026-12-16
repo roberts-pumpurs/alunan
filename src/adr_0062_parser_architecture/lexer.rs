@@ -4,6 +4,7 @@ use crate::diagnostic::Error;
 pub enum Token<'a> {
     Fixed(&'a str),
     TypeOpen,
+    Restrictions(Vec<String>),
     CallOpen,
     Constructor(&'a str),
     Name(&'a str),
@@ -249,7 +250,39 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             _ => {}
         }
     }
-    tokens
+    if tokens.iter().all(|t| t.1 != Token::Name("forbids")) {
+        return tokens;
+    }
+    // A parameter after a callback restriction starts with name and colon.
+    // Keep that comma outside the list.
+    let mut out = Vec::new();
+    let mut iter = tokens.into_iter();
+    while let Some((start, token, end)) = iter.next() {
+        if token != Token::Name("forbids") {
+            out.push((start, token, end));
+            continue;
+        }
+        let mut words = vec![];
+        let mut last = end;
+        while let Some((_, Token::Name(word), end)) = iter.as_slice().first() {
+            words.push((*word).into());
+            last = *end;
+            iter.next();
+            let mut probe = iter.as_slice().iter();
+            if !matches!(probe.next(), Some((_, Token::Fixed(","), _)))
+                || !matches!(probe.next(), Some((_, Token::Name(_), _)))
+                || matches!(probe.next(), Some((_, Token::Fixed(":"), _)))
+            {
+                break;
+            }
+            iter.next();
+        }
+        if words.is_empty() {
+            errors.push(Error::new(start..end, "expected an execution restriction"))
+        }
+        out.push((start, Token::Restrictions(words), last));
+    }
+    out
 }
 
 // Keep the closing quote in the token span even when an escape is invalid.

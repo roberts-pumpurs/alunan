@@ -127,6 +127,7 @@ impl Definition {
             }
         }
         (
+            &sig.forbids,
             sig.brands.len(),
             &sig.owners,
             sig.result,

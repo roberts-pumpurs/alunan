@@ -156,6 +156,12 @@ fn compile_observed(
         crate::termination::tail_calls(index, &signatures[index], body);
     }
     let call_order = crate::termination::check_calls(&signatures, &mut bodies)?;
+    crate::restrictions::check(
+        &signatures,
+        &bodies,
+        &defs.services,
+        &defs.aliases.visibility,
+    )?;
     crate::adr_0005_suspension::check(&signatures, &bodies)?;
     for (body, loops) in bodies.iter().zip(stream_loops) {
         for (head, span) in loops {

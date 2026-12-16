@@ -266,3 +266,47 @@ fn main() -> Int needs WallNow, MonoNow, Entropy, Stdout {
     );
     assert_eq!(ok(dir, &["run", "app.alu"]).stdout, b"ok");
 }
+
+#[test]
+fn fresh_callback_loans_survive_only_through_the_declared_result_source() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = include_str!("fresh.alu");
+    write(dir, "calls.alu", src);
+    ok(dir, &["run", "calls.alu"]);
+    ok(dir, &["build", "calls.alu", "-o", "calls"]);
+    assert!(Command::new(dir.join("calls")).status().unwrap().success());
+    let saved = src
+        .replace("fn<'a>(&mut [u8], &'a [u8])", "fn<'a>(&'a mut [u8], Bytes)")
+        .replace("from label { label }", "from view { &view[0..view.len()] }")
+        .replace("Bytes from text", "Bytes from dest");
+    write(dir, "calls.alu", &saved);
+    err(
+        dir,
+        &["check", "calls.alu"],
+        "exclusive access would invalidate borrowed bytes",
+    );
+}
+
+#[test]
+fn stronger_restrictions_forward_without_changing_the_callback_abi() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = "fn call(cb: fn() -> Int forbids Wait) -> Int forbids Wait { cb() }
+        fn pass(f: fn() -> Int forbids Wait, Suspend) -> Int forbids Wait { call(f) }
+        fn zero() -> Int forbids Wait, Suspend { 0 }
+        fn main() -> Int { pass(zero) }";
+    write(dir, "calls.alu", src);
+    ok(dir, &["build", "calls.alu", "-o", "calls"]);
+    assert!(Command::new(dir.join("calls")).status().unwrap().success());
+    write(
+        dir,
+        "calls.alu",
+        "use std::io::Stdout; fn main() -> Unit needs Stdout forbids Stdout {}",
+    );
+    err(
+        dir,
+        &["check", "calls.alu"],
+        "both needs and forbids Stdout",
+    );
+}

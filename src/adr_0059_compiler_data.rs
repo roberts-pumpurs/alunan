@@ -460,6 +460,7 @@ impl Callback {
 
 #[derive(Clone)]
 pub struct Signature {
+    pub forbids: crate::restrictions::Promises,
     pub policy: Option<crate::adr_0035_library_policies::constants::Parameter>,
     pub callbacks: Vec<Callback>,
     pub brands: Vec<String>,

@@ -906,6 +906,19 @@ fn interfaces(
 ) {
     for &i in required {
         let service = &program.interfaces[i];
+        // Execution promises affect substitution, but introduce no ABI field.
+        if service.callback
+            && let Some(j) = required.range(..i).find(|&&j| {
+                let other = &program.interfaces[j];
+                let op = &service.operations[0];
+                other.callback
+                    && op.needs == other.operations[0].needs
+                    && op.matches_operation(&other.operations[0])
+            })
+        {
+            writeln!(c, "typedef S{j} S{i};").unwrap();
+            continue;
+        }
         writeln!(c, "// {}\ntypedef struct {{", service.name).unwrap();
         for (slot, op) in service.operations.iter().enumerate() {
             let mut args = vec![std::borrow::Cow::Borrowed("void *")];

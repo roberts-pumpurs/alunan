@@ -46,6 +46,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             params,
             result,
             variable,
+            forbids,
             span,
         } = param
         else {
@@ -110,6 +111,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             }
         }
         let mut operation = Header {
+            forbids,
             name: name.clone(),
             generics: lifetimes
                 .into_iter()
@@ -168,7 +170,11 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         let service = defs
             .services
             .iter()
-            .position(|s| s.callback && op.matches_operation(&s.operations[0]))
+            .position(|s| {
+                s.callback
+                    && op.forbids == s.operations[0].forbids
+                    && op.matches_operation(&s.operations[0])
+            })
             .unwrap_or_else(|| {
                 let id = defs.services.len();
                 defs.services.push(Service {

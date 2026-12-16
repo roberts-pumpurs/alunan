@@ -163,7 +163,10 @@ fn interface(defs: &mut Definitions, base: usize, needs: Vec<Effect>) -> usize {
     let mut op = defs.services[base].operations[0].clone();
     op.needs = needs;
     if let Some(id) = defs.services.iter().position(|s| {
-        s.callback && s.operations[0].needs == op.needs && op.matches_operation(&s.operations[0])
+        s.callback
+            && op.forbids == s.operations[0].forbids
+            && s.operations[0].needs == op.needs
+            && op.matches_operation(&s.operations[0])
     }) {
         return id;
     }

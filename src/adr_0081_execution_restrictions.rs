@@ -1,0 +1,223 @@
+//! An implementation must promise at least as much as its interface.
+//! Local handling changes the required provider, never the active promises.
+use crate::{
+    data::*,
+    diagnostic::{Error, Result},
+    effects::{Effect, Provider, Service},
+};
+use std::collections::BTreeSet;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Behavior {
+    Wait,
+    Stall,
+    Suspend,
+    Panic,
+    Abort,
+    Alloc,
+    Free,
+    Reset,
+    Raise,
+    Stdin,
+    Stdout,
+}
+pub type Promises = BTreeSet<Behavior>;
+
+pub fn parse(words: Vec<String>, site: &Span) -> Result<Promises> {
+    use Behavior::*;
+    let mut promises = Promises::new();
+    for word in words {
+        let rule = match word.as_str() {
+            "Wait" => Wait,
+            "Stall" => Stall,
+            "Suspend" => Suspend,
+            "Panic" => Panic,
+            "Abort" => Abort,
+            "Alloc" => Alloc,
+            "Free" => Free,
+            "Reset" => Reset,
+            "Raise" => Raise,
+            "Stdin" => Stdin,
+            "Stdout" => Stdout,
+            _ => {
+                return Err(Error::new(
+                    site.clone(),
+                    format!("unknown execution restriction {word}"),
+                ));
+            }
+        };
+        if !promises.insert(rule) {
+            return Err(Error::new(
+                site.clone(),
+                format!("duplicate restriction {word}"),
+            ));
+        }
+    }
+    Ok(promises)
+}
+pub fn require(actual: &Signature, expected: &Signature, site: &Span) -> Result<()> {
+    if let Some(rule) = expected.forbids.difference(&actual.forbids).next() {
+        return Err(Error::new(
+            site.clone(),
+            format!("{} must promise forbids {rule:?}", actual.name),
+        )
+        .related(
+            expected.span.clone(),
+            format!("{} requires this guarantee", expected.name),
+        )
+        .related(actual.span.clone(), "missing execution promise"));
+    }
+    Ok(())
+}
+pub fn declaration(sig: &Signature, defs: &crate::effects::Definitions) -> Result<()> {
+    use Behavior::*;
+    for effect in &sig.needs {
+        let rule = match effect {
+            Effect::Panic => Panic,
+            Effect::Abort => Abort,
+            Effect::Suspend => Suspend,
+            Effect::Stall => Stall,
+            Effect::Raise(_) => Raise,
+            Effect::Alloc(_) => Alloc,
+            Effect::Free(_) => Free,
+            Effect::Reset => Reset,
+            Effect::Stdout => Stdout,
+            Effect::Stdin => Stdin,
+            Effect::User(i) if defs.services[*i].name == "zzAluHostStdout" => Stdout,
+            Effect::User(_) | Effect::File(..) => continue,
+        };
+        if sig.forbids.contains(&rule) {
+            return Err(Error::new(
+                sig.span.clone(),
+                format!("{} both needs and forbids {rule:?}", sig.name),
+            ));
+        }
+    }
+    Ok(())
+}
+pub fn check(
+    signatures: &[Signature],
+    bodies: &[Body],
+    services: &[Service],
+    visibility: &crate::explicit::sources::Visibility,
+) -> Result<()> {
+    use Behavior::*;
+    for (sig, body) in signatures.iter().zip(bodies) {
+        if sig.forbids.is_empty() {
+            continue;
+        }
+        for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+            let span = &body.sites[inst.site];
+            let deny = |rule: Behavior, op: &str| -> Result<()> {
+                if sig.forbids.contains(&rule) {
+                    return Err(Error::new(
+                        span.clone(),
+                        format!("{op} violates forbids {rule:?}"),
+                    )
+                    .related(sig.span.clone(), "execution restricted here"));
+                }
+                Ok(())
+            };
+            match &inst.op {
+                Op::Call(target, ..) => {
+                    let Some(callee) = target.signature(signatures, services) else {
+                        continue;
+                    };
+                    if let Target::Operation {
+                        provider,
+                        service,
+                        slot,
+                    } = *target
+                    {
+                        if let Provider::Local(i) = provider {
+                            let selected =
+                                &signatures[body.installations[i].methods[slot].function];
+                            require(selected, sig, span)?;
+                        } else if visibility.toolchain(&callee.span) {
+                            let name = crate::host::name(&services[service].name);
+                            if name == "Stdout" {
+                                deny(Stdout, name)?;
+                            }
+                            if name != "Encoding"
+                                && !(name == "Threads" && callee.name == "stopping")
+                            {
+                                deny(Wait, name)?;
+                            }
+                        } else {
+                            require(callee, sig, span)?;
+                        }
+                    } else {
+                        require(callee, sig, span)?;
+                    }
+                }
+                Op::Read(_) => {
+                    deny(Wait, "read")?;
+                    deny(Stdin, "read")?;
+                }
+                Op::Write(_) => {
+                    deny(Wait, "write")?;
+                    deny(Stdout, "write")?;
+                }
+                Op::OpenFile { .. } | Op::CloseFile(..) | Op::FileAppend(..) => {
+                    deny(Wait, "file operation")?
+                }
+                Op::Append {
+                    allocator: Some(_), ..
+                }
+                | Op::Concat(..) => {
+                    deny(Alloc, "allocation")?;
+                    deny(Wait, "allocator")?;
+                }
+                Op::Free { .. } => {
+                    deny(Free, "release")?;
+                    deny(Wait, "allocator release")?;
+                }
+                Op::Abort => deny(Abort, "abort")?,
+                Op::Reset(_) => deny(Reset, "reset")?,
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::compiler::compile;
+    #[test]
+    fn restrictions_cross_calls_local_handlers_and_callback_arguments() {
+        let src="effect Log { fn see() -> Unit; }
+        handler Immediate implements Log { fn see() -> Unit forbids Wait, Suspend {} }
+        fn visit<E: NoRaise>(work: fn() needs E forbids Wait, Suspend) -> Unit needs E forbids Wait { work(); }
+        fn record() -> Unit forbids Wait, Suspend { handle Log.see() with Immediate; }
+        fn main() -> Unit { visit(record); }";
+        compile(src).unwrap();
+        for change in [
+            src.replace("see() -> Unit forbids Wait, Suspend {}", "see() -> Unit {}"),
+            src.replace(
+                "fn record() -> Unit forbids Wait, Suspend",
+                "fn record() -> Unit forbids Wait",
+            ),
+            src.replace(
+                "work: fn() needs E forbids Wait, Suspend",
+                "work: fn() needs E forbids Suspend",
+            ),
+        ] {
+            let e = compile(&change).err().unwrap();
+            assert!(e.message.contains("forbids"), "{e:?}");
+        }
+    }
+    #[test]
+    fn restrictions_apply_even_to_hidden_or_unreached_waits() {
+        for src in [
+            "fn f() -> Unit needs Stdout forbids Wait { if false { discard Stdout.line(b\"x\"); } }",
+            "fn f() -> Unit needs Suspend forbids Suspend {}",
+            "fn helper() -> Unit {} fn f() -> Unit forbids Wait { helper(); }",
+            "effect Log { fn see() -> Unit; } fn f() -> Unit needs Log forbids Wait { Log.see(); }",
+            "fn may() -> Unit needs Panic {} fn f() -> Unit forbids Panic { discard handle may() with CatchPanic; }",
+        ] {
+            let e = compile(src).err().unwrap();
+            assert!(e.message.contains("forbids"), "{e:?}");
+        }
+    }
+}

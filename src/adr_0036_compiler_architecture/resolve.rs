@@ -88,6 +88,7 @@ pub(super) fn scoped_signature(
         span,
         params: raw_params,
         needs: raw_needs,
+        forbids,
         mut result,
         from: _,
     } = header;
@@ -446,6 +447,7 @@ pub(super) fn scoped_signature(
         ));
     }
     let mut sig = Signature {
+        forbids: crate::restrictions::parse(forbids, &span)?,
         policy,
         callbacks: vec![],
         brands,
@@ -464,6 +466,7 @@ pub(super) fn scoped_signature(
         needs,
         span,
     };
+    crate::restrictions::declaration(&sig, defs)?;
     sig.from = contract.resolve(&sig, &defs.aliases)?;
     Ok(sig)
 }
@@ -580,6 +583,7 @@ impl Resolved {
                 return Err(Error::new(sig.span, format!("control effects must match {effect}.{}, catch undeclared exits inside the handler", op.name))
                     .related(op.span.clone(), "declare the same Panic and Raise effects here and on the method"));
             }
+            crate::restrictions::require(&sig, op, &sig.span)?;
             if !sig.matches_operation(op) {
                 return Err(Error::new(
                     sig.span,

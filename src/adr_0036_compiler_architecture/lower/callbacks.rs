@@ -120,7 +120,9 @@ impl<'a> Builder<'a> {
                 )
                 .related(bound.clone(), "callback must exclude Panic and Raise"));
             }
-            if actual.service != formal.service
+            let forwarded = &self.defs.services[actual.service].operations[0];
+            crate::restrictions::require(forwarded, expected, &arg.span)?;
+            if (!forwarded.matches_operation(expected) || forwarded.needs != expected.needs)
                 || matches!(formal.effects, CallbackEffects::Pure)
                     && !matches!(actual.effects, CallbackEffects::Pure)
             {
@@ -175,6 +177,7 @@ impl<'a> Builder<'a> {
                     format!("expected a function, found `{name}`"),
                 )
             })?;
+        crate::restrictions::require(actual, expected, &arg.span)?;
         if actual.policy.is_some() || !actual.callbacks.is_empty() {
             return Err(contract_mismatch(actual, &actual.span));
         }
