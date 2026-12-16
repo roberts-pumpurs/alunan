@@ -25,6 +25,7 @@ def sequence(path, source, edited):
 
 
 for name, original, edit in [
+    ("tests/programs/guarded-snapshot.alu", "mid <= index", "index >= mid"),
     ("examples/grep.alu", "start <=", "start == 0 && start <="),
     ("tests/programs/guarded-view.alu", "mid <= lower && lower <= index", "mid <= index"),
 ]:

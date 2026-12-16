@@ -1715,3 +1715,23 @@ fn resolution_diagnostics_preserve_first_declarations_and_recheck_all_signatures
     assert_eq!(result, invoke(&home.join("clean"), &file, "run", &[]));
     assert!(result.status.success(), "{result:?}");
 }
+
+#[test]
+fn guarded_snapshot_is_rechecked_after_a_counter_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let good = include_str!("programs/guarded-snapshot.alu");
+    let bad = include_str!("programs/guarded-snapshot-reset.alu");
+    for (source, status) in [(good, 0), (bad, 2), (good, 0)] {
+        fs::write(&file, source).unwrap();
+        let check = invoke(home, &file, "check", &[]);
+        assert_eq!(check, invoke(&home.join("clean"), &file, "check", &[]));
+        assert_eq!(check.status.code(), Some(status), "{check:?}");
+        if status == 0 {
+            assert_eq!(trace(home, &file).matches("borrow proof choose").count(), 1);
+        } else {
+            assert!(String::from_utf8_lossy(&check.stderr).contains("invalidate borrowed bytes"));
+        }
+    }
+}

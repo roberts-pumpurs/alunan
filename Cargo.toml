@@ -12,6 +12,7 @@ lalrpop = { version = "0.23.2", default-features = false }
 lalrpop-util = { version = "0.23.2", default-features = false, features = ["std"] }
 codespan-reporting = { version = "0.13.1", default-features = false, features = ["std"] }
 la-arena = "0.3.1"
+petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
 z3 = { version = "0.25.0", features = ["vendored"] }
 blake3 = "1.8.7"
 tempfile = "3.27.0"

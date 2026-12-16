@@ -1,0 +1,15 @@
+fn choose(args: &[Bytes], mid: usize) -> Unit needs Stdout {
+    if mid == 0 { return (); }
+    let mut index = args.len();
+    let mut left = [b'L'; 1];
+    let mut right = [b'R'; 1];
+    let line = if index < mid { &left[0..1] } else { &right[0..1] };
+    index = mid;
+    if mid <= index { left[0] = b'x'; }
+    discard Stdout.line(line);
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    choose(args, 2);
+    0
+}

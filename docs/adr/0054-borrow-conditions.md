@@ -80,3 +80,16 @@ In the compiler, repeat the cases with an early return and a derived
 view. Check that removing an essential guard causes a diagnostic and
 that native code contains no extra test. Measure the number of
 queries and edit time separately from the solver microbenchmark.
+
+## Saved counts
+
+Search for `index` in [guarded-snapshot.alu](../../tests/programs/guarded-snapshot.alu).
+Both comparisons use one count taken after an early return.
+[Assigning a new count](../../tests/programs/guarded-snapshot-reset.alu)
+breaks the proof. A block outside a control-flow cycle executes at
+most once per call, even when it follows a loop. The checker can use
+a single definition there as a stable input. It keeps repeated reads
+of a changing loop counter independent.
+
+Run `cargo test --locked guarded_snapshot`. The [measurements](../research/refinement-borrows.md#snapshots-outside-the-entry-block)
+include query counts and the cost of checking an edit.

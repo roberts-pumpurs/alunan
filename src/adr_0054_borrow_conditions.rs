@@ -24,14 +24,31 @@ enum Input<'a> {
     Derived,
 }
 
-// Only a single definition in the entry block or a parameter has
-// one stable identity for this activation. Literals are loop invariant.
+// A block can execute twice in one invocation only if it lies on a cycle.
+// Include self-loops, but keep snapshots taken after a loop has finished.
+fn repeated_blocks(body: &Body) -> std::collections::BTreeSet<BlockId> {
+    use petgraph::{algo::kosaraju_scc, graph::DiGraph};
+    let mut graph = DiGraph::new();
+    let mut nodes = la_arena::ArenaMap::new();
+    for (id, _) in body.blocks.iter() {
+        nodes.insert(id, graph.add_node(id));
+    }
+    for (id, block) in body.blocks.iter() {
+        for next in block.exit.successors() {
+            graph.add_edge(nodes[id], nodes[next], ());
+        }
+    }
+    kosaraju_scc(&graph)
+        .into_iter()
+        .filter(|group| group.len() > 1 || graph.contains_edge(group[0], group[0]))
+        .flatten()
+        .map(|node| graph[node])
+        .collect()
+}
+
 // Reassignment and handler writes invalidate the slot.
 fn inputs<'a>(body: &Body, signature: &'a Signature) -> BTreeMap<LocalId, Input<'a>> {
-    let repeated_entry = body
-        .blocks
-        .values()
-        .any(|b| b.exit.successors().any(|next| next == body.entry));
+    let repeated = repeated_blocks(body);
     let mut inputs = BTreeMap::new();
     let mut defined = std::collections::BTreeSet::new();
     for ((id, _), (name, ty)) in body
@@ -48,6 +65,13 @@ fn inputs<'a>(body: &Body, signature: &'a Signature) -> BTreeMap<LocalId, Input<
     let mut derived = BTreeMap::new();
     let mut unstable = std::collections::BTreeSet::new();
     for (block, code) in body.blocks.iter() {
+        // The success edge of `?` defines a fresh local without an instruction.
+        if let Exit::Propagate { dest, .. } = code.exit
+            && body.locals[dest].0 == Ty::Usize
+            && !repeated.contains(&block)
+        {
+            inputs.insert(dest, Input::Snapshot);
+        }
         for inst in &code.instructions {
             let id = inst.dest;
             if body.locals[id].0 != Ty::Usize {
@@ -58,7 +82,7 @@ fn inputs<'a>(body: &Body, signature: &'a Signature) -> BTreeMap<LocalId, Input<
                 unstable.insert(id);
             } else if let Op::Constant(n) = inst.op {
                 inputs.insert(id, Input::Constant(n));
-            } else if block == body.entry && !repeated_entry {
+            } else if !repeated.contains(&block) {
                 inputs.insert(id, Input::Snapshot);
             }
             if matches!(
@@ -306,5 +330,54 @@ mod tests {
             error.message.contains("inconclusive safety check"),
             "{error:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod snapshots {
+    use crate::compiler::compile;
+    const SOURCE: &str = include_str!("../tests/programs/guarded-snapshot.alu");
+
+    #[test]
+    fn guarded_snapshot_survives_early_exits_completed_loops_and_propagation() {
+        let after = SOURCE.replace(
+            "if mid == 0 { return (); }",
+            "let mut n = 0; while n < mid { n += 1; }",
+        );
+        let propagated = SOURCE
+            .split("fn main")
+            .next()
+            .unwrap()
+            .replace("-> Unit needs", "-> Result<Unit, Overflow> needs")
+            .replace("return ();", "return Ok(());")
+            .replace(
+                "let index = args.len();",
+                "let index = checkedAdd(args.len(), 1)?;",
+            )
+            .replace("Stdout.line(line);", "Stdout.line(line); Ok(())");
+        for source in [SOURCE, &after, &propagated] {
+            compile(source).unwrap();
+            let bad = source.replace("index < mid", "index <= mid");
+            let err = compile(&bad).err().unwrap();
+            assert!(err.message.contains("ranges are disjoint"), "{err:?}");
+            assert_eq!(&bad[err.span], "left[0]");
+        }
+    }
+
+    #[test]
+    fn guarded_snapshot_keeps_repeated_calls_and_reassignments_separate() {
+        let repeated = SOURCE
+            .replace(
+                "if mid == 0 { return (); }",
+                "let mut n = 0; while n < mid { n += 1;",
+            )
+            .replace("let index = args.len();", "let index = n;")
+            .replace("Stdout.line(line);", "Stdout.line(line); }");
+        let reset = include_str!("../tests/programs/guarded-snapshot-reset.alu");
+        for source in [reset, &repeated] {
+            let err = compile(source).err().unwrap();
+            assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
+            assert_eq!(&source[err.span], "left[0]");
+        }
     }
 }

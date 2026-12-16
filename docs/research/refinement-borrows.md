@@ -144,8 +144,27 @@ query. A repeated check of the smaller program still makes one query
 because the cache stores only arithmetic proofs. The native test counts
 three conditional branches in the emitted C, one for each source test.
 
-The compiler relates parameters, literals and single assignments in
-the entry block. Treat later snapshots and loop-carried values as
-independent until the checker can prove that they agree. A diagnostic
-can show inputs that satisfy the displayed comparisons. Other conditions
-may still prevent execution from reaching that code.
+## Snapshots outside the entry block
+
+At `4bb8091`, an early return before `let index = args.len();` made
+the [guarded snapshot](../../tests/programs/guarded-snapshot.alu) fail.
+The checker treated the same saved count as two unrelated numbers.
+The new checker derives a graph from the block exits. It uses
+`petgraph::algo::kosaraju_scc` to find cycles, including self-loops.
+Every block outside a cycle runs at most once per invocation. A
+single definition there keeps its identity. The same applies to the
+success value of `?`. Reassignment still invalidates the slot.
+
+Run `cargo build --locked --release` and `python3 docs/research/pilot/guards.py`.
+The snapshot took 37.62 ms with an empty cache, 5.75 ms unchanged and
+38.59 ms after reversing the comparison to `index >= mid`. Each made
+one borrow query. Grep made zero. In the same run its medians were
+632.38 ms, 4.87 ms and 56.88 ms. These timings include arithmetic
+proofs and process startup. They do not isolate graph construction.
+The release binary grew from 28,047,248 to 28,331,792 bytes on this
+Mac. The existing parser build already used petgraph. Linking it into
+the compiler gives an iterative cycle check without keeping an extra
+graph in the checked program.
+
+A diagnostic can show inputs that satisfy the displayed comparisons.
+Other conditions may still prevent execution from reaching that code.

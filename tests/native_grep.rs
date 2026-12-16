@@ -2675,26 +2675,21 @@ fn callback_owner_returns_storage_by_value_and_closes_it_once() {
     );
 }
 
-#[test]
-fn handler_slices_write_only_inside_the_installed_views() {
-    let source = "tests/programs/handler-slices.alu";
-    let exe = executable("handler-slices");
+fn check_guarded_output(name: &str, branches: usize, lines: &[&str]) {
+    let source = format!("tests/programs/{name}.alu");
+    let exe = executable(name);
     let dump = Command::new(ALUNAN)
-        .args(["dump-c", source])
+        .args(["dump-c", &source])
         .output()
         .unwrap();
     assert!(dump.status.success(), "{dump:?}");
     let code = std::str::from_utf8(&dump.stdout).unwrap();
-    // Two nonempty checks and the source guard on mid.
-    assert_eq!(code.matches("; else goto ").count(), 3);
+    assert_eq!(code.matches("; else goto ").count(), branches);
     sanitize(&dump.stdout, &exe);
-    for (n, expected) in [".LR...", ".L.R..", ".L..R.", ".L....", "......"]
-        .iter()
-        .enumerate()
-    {
+    for (n, expected) in lines.iter().enumerate() {
         let args = vec!["x"; n];
         let reference = Command::new(ALUNAN)
-            .args(["run", source])
+            .args(["run", &source])
             .args(&args)
             .output()
             .unwrap();
@@ -2706,26 +2701,21 @@ fn handler_slices_write_only_inside_the_installed_views() {
 }
 
 #[test]
+fn handler_slices_write_only_inside_the_installed_views() {
+    // Two nonempty checks and the source guard on mid.
+    check_guarded_output(
+        "handler-slices",
+        3,
+        &[".LR...", ".L.R..", ".L..R.", ".L....", "......"],
+    );
+}
+
+#[test]
 fn byte_choice_uses_source_guards_and_updates_the_selected_byte() {
-    let source = "tests/programs/byte-choice.alu";
-    let exe = executable("byte-choice");
-    let dump = Command::new(ALUNAN)
-        .args(["dump-c", source])
-        .output()
-        .unwrap();
-    assert!(dump.status.success(), "{dump:?}");
-    let code = std::str::from_utf8(&dump.stdout).unwrap();
-    assert_eq!(code.matches("; else goto ").count(), 5);
-    sanitize(&dump.stdout, &exe);
-    for (args, expected) in [(vec![], b".ZXX\n"), (vec!["one"], b".XYX\n")] {
-        let reference = Command::new(ALUNAN)
-            .args(["run", source])
-            .args(&args)
-            .output()
-            .unwrap();
-        assert!(reference.status.success(), "{reference:?}");
-        assert_eq!(reference.stdout, expected);
-        assert_eq!(Command::new(&exe).args(args).output().unwrap(), reference);
-    }
-    fs::remove_file(exe).unwrap();
+    check_guarded_output("byte-choice", 5, &[".ZXX", ".XYX"]);
+}
+
+#[test]
+fn guarded_snapshot_emits_only_the_three_source_conditions() {
+    check_guarded_output("guarded-snapshot", 3, &["L", "R", "R"]);
 }
