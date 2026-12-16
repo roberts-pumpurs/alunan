@@ -8,25 +8,22 @@ use std::{
 const PILOT: &str = include_str!("../examples/grep.alu");
 
 fn invoke(home: &Path, file: &Path, cmd: &str, args: &[&str]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_alunan"))
+    // Preload the small input. A rejected edit can exit before a parent write.
+    let input = if cmd == "run" {
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(b"bark\nark\n").unwrap();
+        Stdio::from(reader)
+    } else {
+        Stdio::null()
+    };
+    Command::new(env!("CARGO_BIN_EXE_alunan"))
         .env("HOME", home)
         .arg(cmd)
         .arg(file)
         .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    if cmd == "run" {
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"bark\nark\n")
-            .unwrap();
-    }
-    child.wait_with_output().unwrap()
+        .stdin(input)
+        .output()
+        .unwrap()
 }
 
 fn trace(home: &Path, file: &Path) -> String {
