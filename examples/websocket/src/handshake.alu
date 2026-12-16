@@ -33,20 +33,33 @@ fn validKey(key: { b: Bytes | b.len() == 24 }) -> Bool {
     last == b'A' || last == b'Q' || last == b'g' || last == b'w'
 }
 
-enum LineError { Invalid, TooLong }
+enum HeaderError { Invalid, TooLong, UnsupportedVersion }
+
+fn validVersion(value: Bytes) -> Bool {
+    if value.len() == 0 || value.len() > 3 { return false; }
+    if value.len() > 1 && value[0] == b'0' { return false; }
+    let mut i = 0;
+    while i < value.len() {
+        if value[i] < b'0' || value[i] > b'9' { return false; }
+        i += 1;
+    }
+    if value.len() < 3 { return true; }
+    if value[0] != b'2' { return value[0] == b'1'; }
+    value[1] < b'5' || (value[1] == b'5' && value[2] <= b'5')
+}
 
 fn line(stream: &TcpStream, into: &mut [u8])
-    -> Result<{ n: usize | n <= into.len() }, LineError | ReceiveFailure> needs NetReceive, Stall, Suspend {
+    -> Result<{ n: usize | n <= into.len() }, HeaderError | ReceiveFailure> needs NetReceive, Stall, Suspend {
     let mut i = 0;
     while i < into.len() {
         readExact(stream, &mut into[i..i + 1])?;
         if into[i] == 10u8 {
-            if i == 0 || into[i - 1] != 13u8 { return Err(LineError.Invalid); }
+            if i == 0 || into[i - 1] != 13u8 { return Err(HeaderError.Invalid); }
             return Ok(i + 1);
         }
         i += 1;
     }
-    Err(LineError.TooLong)
+    Err(HeaderError.TooLong)
 }
 
 fn token(data: Bytes, expected: Bytes) -> Bool needs Stall {
@@ -126,29 +139,35 @@ fn opening(first: Bytes, client: Bool) -> Bool {
     equal(&first[0..4], b"GET ") && validTarget(&first[4..first.len() - 9]) && equal(&first[first.len() - 9..first.len()], b" HTTP/1.1")
 }
 
-fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8]) -> Bool needs NetReceive, Stall, Suspend {
+fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8])
+    -> Result<Unit, HeaderError | ReceiveFailure> needs NetReceive, Stall, Suspend {
     let mut buf = [0u8; 8192];
-    let first = match line(stream, &mut buf) { Ok(n) => n, Err(_) => {return false;}, };
-    if first < 2 || !opening(&buf[0..first - 2], client) { return false; }
+    let first = line(stream, &mut buf)?;
+    if first < 2 || !opening(&buf[0..first - 2], client) { return Err(HeaderError.Invalid); }
     let mut left = 16384;
     let mut connection = false;
     let mut upgrade = false;
     let mut version = client;
+    let mut supported = true;
     let mut host = client;
     let mut found = false;
     while left > 0 {
-        let len = match line(stream, &mut buf) { Ok(n) => n, Err(_) => {return false;}, };
-        if len < 2 || len > left { return false; }
-        if len == 2 { return host && version && connection && upgrade && found; }
+        let len = line(stream, &mut buf)?;
+        if len < 2 || len > left { return Err(HeaderError.Invalid); }
+        if len == 2 {
+            if !host || !version || !connection || !upgrade || !found { return Err(HeaderError.Invalid); }
+            if !supported { return Err(HeaderError.UnsupportedVersion); }
+            return Ok(());
+        }
         left -= len;
         let end = len - 2;
         let sep = separator(&buf[0..end]);
-        if sep == 0 || sep >= end { return false; }
+        if sep == 0 || sep >= end { return Err(HeaderError.Invalid); }
         let name = &buf[0..sep];
         let value = trim(&buf[sep + 1..end]);
-        if !validValue(value) { return false; }
-        if equalAscii(name, b"Transfer-Encoding") { return false; }
-        if equalAscii(name, b"Content-Length") && !equal(value, b"0") { return false; }
+        if !validValue(value) { return Err(HeaderError.Invalid); }
+        if equalAscii(name, b"Transfer-Encoding") { return Err(HeaderError.Invalid); }
+        if equalAscii(name, b"Content-Length") && !equal(value, b"0") { return Err(HeaderError.Invalid); }
         if equalAscii(name, b"Connection") {
             connection = connection || token(value, b"Upgrade");
         }
@@ -156,40 +175,51 @@ fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8]) -> Bool needs Net
             upgrade = upgrade || token(value, b"websocket");
         }
         if !client && equalAscii(name, b"Host") {
-            if host || !validHost(value) { return false; }
+            if host || !validHost(value) { return Err(HeaderError.Invalid); }
             host = true;
         }
         if !client && equalAscii(name, b"Sec-WebSocket-Version") {
-            if version || !equal(value, b"13") { return false; }
+            if version || !validVersion(value) { return Err(HeaderError.Invalid); }
+            supported = equal(value, b"13");
             version = true;
         }
         if !client && equalAscii(name, b"Sec-WebSocket-Key") {
-            if found || value.len() != 24 || !validKey(value) || !digest(value, &mut proof) { return false; }
+            if found || value.len() != 24 || !validKey(value) || !digest(value, &mut proof) { return Err(HeaderError.Invalid); }
             found = true;
         }
         if client && equalAscii(name, b"Sec-WebSocket-Accept") {
-            if found || !equal(value, &proof[0..proof.len()]) { return false; }
+            if found || !equal(value, &proof[0..proof.len()]) { return Err(HeaderError.Invalid); }
             found = true;
         }
         if client && (equalAscii(name, b"Sec-WebSocket-Extensions")
-            || equalAscii(name, b"Sec-WebSocket-Protocol")) { return false; }
+            || equalAscii(name, b"Sec-WebSocket-Protocol")) { return Err(HeaderError.Invalid); }
     }
-    false
+    Err(HeaderError.TooLong)
 }
 
-pub fn acceptUpgrade(stream: &TcpStream) -> Result<Bool, SendFailure> needs NetReceive, NetSend, Stall, Suspend {
+pub fn acceptUpgrade(stream: &TcpStream)
+    -> Result<Bool, ReceiveFailure | SendFailure> needs NetReceive, NetSend, Stall, Suspend {
     let mut proof = [0u8; 28];
-    if !headers(stream, false, &mut proof) {
-        discard sendAll(stream, b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-        return Ok(false);
-    }
+    match headers(stream, false, &mut proof) {
+        Ok(_) => {},
+        Err(e: ReceiveFailure) => { return Err(move e); },
+        Err(HeaderError.UnsupportedVersion) => {
+            sendAll(stream, b"HTTP/1.1 426 Upgrade Required\r\nUpgrade: websocket\r\nConnection: Upgrade, close\r\nSec-WebSocket-Version: 13\r\nContent-Length: 0\r\n\r\n")?;
+            return Ok(false);
+        },
+        Err(_: HeaderError) => {
+            sendAll(stream, b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")?;
+            return Ok(false);
+        },
+    };
     sendAll(stream, b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: ")?;
     sendAll(stream, &proof[0..28])?;
     sendAll(stream, b"\r\n\r\n")?;
     Ok(true)
 }
 
-pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes) -> Result<Bool, RandomError | SendFailure> needs Entropy, NetReceive, NetSend, Stall, Suspend {
+pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes)
+    -> Result<Bool, RandomError | SendFailure | ReceiveFailure> needs Entropy, NetReceive, NetSend, Stall, Suspend {
     if !validHost(host) || !validTarget(path) { return Ok(false); }
     let mut salt = [0u8; 16];
     let mut key = [0u8; 24];
@@ -203,5 +233,9 @@ pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes) -> Result<Bo
     sendAll(stream, b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")?;
     sendAll(stream, &key[0..24])?;
     sendAll(stream, b"\r\n\r\n")?;
-    Ok(headers(stream, true, &mut proof))
+    match headers(stream, true, &mut proof) {
+        Ok(_) => Ok(true),
+        Err(_: HeaderError) => Ok(false),
+        Err(e: ReceiveFailure) => Err(move e),
+    }
 }

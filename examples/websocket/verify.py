@@ -203,8 +203,35 @@ def frame(op, data):
     return header + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data))
 
 
+async def rejected_upgrades(port):
+    for version in [b"0", b"12", b"100", b"255", None]:
+        reader, writer = await asyncio.open_connection(HOST, port)
+        try:
+            if version is None:
+                writer.write(upgrade()[:-1])
+            else:
+                writer.write(upgrade().replace(b"Version: 13", b"Version: " + version))
+            writer.write_eof()
+            reply = await asyncio.wait_for(reader.read(), 2)
+            if version is None:
+                assert reply == b"", reply
+            else:
+                headers, body = reply.split(b"\r\n\r\n", 1)
+                lines = headers.lower().split(b"\r\n")
+                assert lines[0].startswith(b"http/1.1 426 "), reply
+                assert b"sec-websocket-version: 13" in lines, reply
+                assert b"upgrade: websocket" in lines and not body, reply
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+
 async def invalid_headers(port):
     for old, new in [
+        (b"Version: 13", b"Version: 13\r\nSec-WebSocket-Version: 12"),
+        (b"Version: 13", b"Version: 013"),
+        (b"Version: 13", b"Version: 256"),
+        (b"Version: 13", b"Version: 13, 12"),
         (b"GET /", b"GET /not valid"),
         (b"GET /", b"GET /#fragment"),
         (b"keep-alive, Upgrade", b"keep-alive Upgrade"),
@@ -423,6 +450,7 @@ async def exercise(port, proc):
     print(f"worker count {workers}, plus launcher", flush=True)
     await parallel_handshakes(port, proc.pid, workers)
     await capacity(port, proc.pid, workers)
+    await rejected_upgrades(port)
     await invalid_headers(port)
     assert await client(port, "hello") == b"hello"
     async with connect(uri, proxy=None) as peer:
@@ -462,7 +490,7 @@ async def exercise(port, proc):
         await asyncio.sleep(.1)
         proc.send_signal(signal.SIGTERM)
         assert await asyncio.wait_for(proc.wait(), 4) == 0
-        await asyncio.wait_for(reader.read(), 1)
+        assert await asyncio.wait_for(reader.read(), 1) == b""
         partial.close()
         await partial.wait_closed()
     for reader, writer in incomplete:

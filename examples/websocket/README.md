@@ -51,6 +51,13 @@ codes and UTF-8. It accepts up to 16 KiB of headers with an 8 KiB line
 limit. Neither endpoint negotiates extensions, subprotocols or TLS.
 Use this example on a trusted local network. It has no authentication.
 
+The server accepts WebSocket version 13. A well-formed request for
+another version gets HTTP 426 with `Sec-WebSocket-Version: 13`, as
+described in [RFC 6455 section 4.2.2](https://www.rfc-editor.org/rfc/rfc6455.html#section-4.2.2).
+A missing, repeated or malformed version gets HTTP 400. If the peer
+ends input or shutdown interrupts a read during the upgrade, the
+server closes the stream without sending an HTTP error.
+
 ## Build for Linux
 
 Put Zig 0.14.1 on PATH. The compiler uses zig cc with glibc 2.28 as

@@ -41,7 +41,12 @@ call that reported no bytes. On shutdown it checks the stop request
 before retrying a blocked standard stream transfer. A successful short
 transfer still reports its count.
 
-Only a cancelled read or wait prompts the server to send 1001. A
+During [HTTP upgrade](../../examples/websocket/src/handshake.alu),
+a failed read propagates as `ReceiveFailure`. The server sends no
+response on that path. The parser reports `HeaderError` separately.
+A failed write of an HTTP error response still returns `SendFailure`.
+
+After upgrade, only a cancelled read or wait prompts the server to send 1001. A
 failed send ends the callback. A peer close or protocol error already
 has its own reply. If the client has sent a close, a malformed response
 ends the exchange without a second close. No endpoint can promise
