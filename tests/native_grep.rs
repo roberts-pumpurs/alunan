@@ -4084,3 +4084,26 @@ fn selected_storage_views_keep_the_arena_separate_from_host_allocations() {
         ],
     );
 }
+
+#[test]
+fn selected_storage_clear_changes_only_the_chosen_field() {
+    check_guarded_output("selected-storage-mut-result", 3, &["right", "left"]);
+    check_guarded_output("selected-storage-mut-method", 1, &["left\n", "\nright"]);
+    check_guarded_output(
+        "selected-storage-mut",
+        1,
+        &["right\n\nleft\n", "left\n\n\nright"],
+    );
+    check_guarded_output("selected-storage-mut-text", 4, &["right", "left"]);
+    check_release_order(
+        "tests/programs/selected-storage-mut.alu",
+        "4",
+        &[
+            ("8 0 0 0 2 4 none", 0, "21", "right\n\nleft\n\n"),
+            ("8 2 0 0 2 4 none", 0, "1", "\n\nleft\n\n"),
+            ("8 0 0 0 2 4", 0, "21", "left\n\n\nright\n"),
+            ("8 1 0 0 2 4", 0, "2", "\n\n\nright\n"),
+            ("8 0 0 1 2 4", 0, "21", "\n\nright\n"),
+        ],
+    );
+}

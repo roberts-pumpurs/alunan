@@ -1,0 +1,22 @@
+struct Pair<A> { left: Buffer<A>, right: Buffer<A> }
+impl Pair {
+    fn choose(self only { &mut left, &mut right }, first: Bool) -> Unit {
+        let p = if first { &mut self.left } else { &mut self.right };
+        p.*.clear();
+    }
+}
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let first = argv.len() > 1;
+    let a: Buffer<A> = Buffer.empty();
+    let b: Buffer<A> = Buffer.empty();
+    let mut row = Pair { left: move a, right: move b };
+    discard appendGrowing(&mut row.left, b"left", alloc);
+    discard appendGrowing(&mut row.right, b"right", alloc);
+    row.choose(first);
+    discard Stdout.line(row.left.bytes());
+    discard Stdout.line(row.right.bytes());
+    let { left, right } = move row;
+    Buffer.free(move right, alloc);
+    Buffer.free(move left, alloc);
+    0
+}

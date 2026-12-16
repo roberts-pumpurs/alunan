@@ -902,13 +902,20 @@ for the packaged compiler.
   different allocators in either branch order. Accept selecting byte
   views after projecting each field. Run `cargo test --locked selected_storage`.
 
-- [ ] Select an exclusive storage field with `if` or `match` under
+- [x] [Select an exclusive storage field with `if` or `match`](adr/0053-conditional-borrows.md#selecting-a-mutable-storage-field) under
   ADRs 0023, 0053 and 0060. After checking both field types in
   `lower/records.rs`, carry the selected address in `interpret.rs`
   and the native backend. Check direct writes and derived views
   in `adr_0060_loan_analysis.rs`. Accept clearing the selected
   field through `p.*`. Reject changing it before a view's last read.
   Run `cargo test --locked selected_storage`.
+
+- [ ] Append through a selected storage field under ADRs 0026, 0027,
+  0053 and 0060. After mutable field selection, update `lower/buffers.rs`
+  and `adr_0060_loan_analysis.rs`. Check the allocator before growth.
+  Allow writes within capacity without an allocator. Reject borrowing
+  the destination as the source. Compare both engines on allocation
+  failure and verify release order. Run `cargo test --locked selected_storage`.
 
 ### Verification rules
 
@@ -949,7 +956,7 @@ nothing. Update the row when a test lands.
 | [0063](adr/0063-stateful-handlers.md) | A handler and its caller can write disjoint sibling slices. Both must be bound before installation. | 0001, 0012 | [`adr_0063_stateful_handlers`](../src/adr_0063_stateful_handlers/mod.rs) | Keep captures exclusive through argument evaluation. Preserve writes across errors, permit nested reborrows, forget stale bounds and reject overflow at 8192 bytes plus a newline. | `cargo test --locked adr_0063_stateful_handlers`, `cargo test --locked handler_slices` and `cargo test --locked handler_sibling` |
 | [0064](adr/0064-streaming-input.md) | Both engines verified with command, stream and per-line signatures. | 0034, 0045, 0063 | [`adr_0064_streaming_input`](../src/adr_0064_streaming_input/mod.rs) | Run once per stream. Check the count against the named destination. Retry interruption, reject impossible counts, preserve split lines and stop after failed reads or writes. | `cargo test --locked adr_0064_streaming_input` |
 | [0060](adr/0060-loan-analysis.md) | Partial. Verified for byte views, alias reads and whole writes on the common subset. Alunan handles path conditions and byte ranges. | 0012, 0059 | [`adr_0060_loan_analysis`](../src/adr_0060_loan_analysis.rs) | Track origins across derived views, joins, back edges and error exits. Mark borrow, conflict and last use. Compare loan and access with Polonius. Measure both engines on clean and edited functions. | `cargo test --locked adr_0060_loan_analysis` and [release timings](research/polonius.md) |
-| [0053](adr/0053-conditional-borrows.md) | Partial. Boolean guards narrow views, subslices and named field loans. Fresh byte and scalar field references retain guards through if and match. Shared references to buffer and string fields preserve the selected loan. Mutable storage selection remains open. | 0060 | [`adr_0053_conditional_borrows`](../src/adr_0053_conditional_borrows.rs) | Accept grep's joined view. Reject an early clear through a derived view. Distinguish the same immutable Boolean from another binding or iteration in both `if` and `match`. | `cargo test --locked adr_0053_conditional_borrows` and `cargo test --locked -- byte_choice selected_field`, `cargo test --locked selected_storage` |
+| [0053](adr/0053-conditional-borrows.md) | Partial. Boolean guards narrow views, subslices and named field loans. Fresh byte and scalar field references retain guards through if and match. Shared and mutable references preserve the selected buffer or string loan through the last read of a derived view. | 0060 | [`adr_0053_conditional_borrows`](../src/adr_0053_conditional_borrows.rs) | Accept grep's joined view. Reject an early clear through a derived view. Distinguish the same immutable Boolean from another binding or iteration in both `if` and `match`. | `cargo test --locked adr_0053_conditional_borrows` and `cargo test --locked -- byte_choice selected_field`, `cargo test --locked selected_storage` |
 | [0000](adr/0000-first-compiler.md) | Partial. Both engines pass the pilot in a fresh clone. | 0020, 0025, 0034, 0053, 0064 | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Run unchanged grep from a clean checkout in both engines. Compare bytes, diagnostics, status and failure cleanup with docs/grep.md. | `cargo test --locked --test cli` and `cargo test --locked grep_pilot` |
 | [0039](adr/0039-native-backend.md) | Prototype verified on arm64 macOS. C11 handles commands, streams, per-line entries and borrowed handler state. | 0000, 0036 | [`adr_0039_native_backend`](../src/adr_0039_native_backend/mod.rs) | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | `cargo test --locked --test native_grep` |
 | [0058](adr/0058-tooling-defaults.md) | Verified for single files and imported functions. Both Clang optimization levels pass the pilot. | 0036, 0039 | [`adr_0058_tooling_defaults`](../src/adr_0058_tooling_defaults.rs) | Reject a hidden write before check, run or build can succeed. Compare diagnostics after cache deletion and a line shift. Compare native behavior at -O0 and -O2. | `cargo test --locked -- tooling_defaults native_grep_matches incremental_edits` |

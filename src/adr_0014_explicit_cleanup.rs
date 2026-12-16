@@ -230,6 +230,7 @@ pub fn check(
                     buffer: crate::data::Place { local: buffer, .. },
                     ..
                 }
+                | Op::FieldAddress(buffer, _)
                 | Op::FieldView(buffer, _)
                 | Op::BufferView(buffer)
                 | Op::Clear(crate::data::Place { local: buffer, .. }) => check_use(*buffer)?,

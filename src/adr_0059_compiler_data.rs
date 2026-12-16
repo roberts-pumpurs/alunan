@@ -67,7 +67,7 @@ pub enum Ty {
     RecoveryPair(crate::adr_0035_library_policies::Record, Errors),
     FieldRef,
     SelectedField(Scalar, crate::ownership::Access),
-    SelectedStorage(Storage),
+    SelectedStorage(View, crate::ownership::Access),
     ResultRef,
     ByteRef(crate::ownership::Access),
     U8,
@@ -208,7 +208,7 @@ impl Ty {
                 | Self::Arguments
                 | Self::TextParts
                 | Self::ByteArray
-                | Self::SelectedStorage(_)
+                | Self::SelectedStorage(_, crate::ownership::Access::Shared)
         )
     }
 
@@ -233,7 +233,7 @@ impl Ty {
         matches!(
             self,
             Self::Receiver(..)
-                | Self::SelectedStorage(_)
+                | Self::SelectedStorage(..)
                 | Self::Fields(..)
                 | Self::SelfRef(..)
                 | Self::Text
@@ -351,7 +351,14 @@ impl Ty {
                 };
                 return format!("&{mode}{}", scalar.ty().name(aliases));
             }
-            Self::SelectedStorage(storage) => return format!("&{}", storage.name()),
+            Self::SelectedStorage(view, mode) => {
+                let access = if mode == crate::ownership::Access::Exclusive {
+                    "mut "
+                } else {
+                    ""
+                };
+                return format!("&{access}{}", view.owner_name());
+            }
             Self::FieldRef => "field reference",
             Self::ResultRef => "borrowed result",
             Self::Variable => "type parameter",

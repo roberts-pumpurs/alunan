@@ -283,7 +283,10 @@ impl Builder<'_> {
 
     fn assign(&mut self, dest: LocalId, op: Op, span: &Span) {
         if let Op::Copy(src) = op
-            && matches!(self.ty(src), Ty::SelectedField(..) | Ty::SelectedStorage(_))
+            && matches!(
+                self.ty(dest),
+                Ty::SelectedField(..) | Ty::SelectedStorage(..)
+            )
         {
             let places = self.selections[src].clone();
             self.selections.entry(dest).or_default().extend(places);
@@ -412,6 +415,19 @@ impl Builder<'_> {
         }
     }
 
+    // Every arm must borrow from the same allocator. A permission can
+    // hide its name, in which case only the same receiver proves equality.
+    fn storage_source(&self, id: LocalId) -> LocalId {
+        self.selections
+            .get(id)
+            .and_then(|places| places.first())
+            .map_or_else(|| self.held.root(id), |place| place.local)
+    }
+
+    fn field_allocator(&self, id: LocalId) -> Option<usize> {
+        self.ty(self.storage_source(id)).record().unwrap().brand
+    }
+
     fn check_branch_type(
         &self,
         dest: LocalId,
@@ -420,13 +436,22 @@ impl Builder<'_> {
         message: &str,
     ) -> Result<()> {
         let (expected, actual) = (self.ty(dest), self.ty(value));
-        if expected == actual {
-            return Ok(());
+        if expected != actual {
+            return Err(Error::new(site.clone(), message));
         }
-        if let (Ty::SelectedStorage(a), Ty::SelectedStorage(b)) = (expected, actual)
-            && a.view == b.view
+        if let Ty::SelectedStorage(view, access) = expected
+            && self.selections.get(dest).is_some()
+            && self.storage_source(dest) != self.storage_source(value)
+            && (self.field_allocator(dest).is_none()
+                || self.field_allocator(dest) != self.field_allocator(value))
         {
-            let read = match a.view {
+            if access == Access::Exclusive {
+                return Err(Error::new(
+                    site.clone(),
+                    "select mutable fields on one receiver or name the same allocator on both inputs",
+                ));
+            }
+            let read = match view {
                 View::Bytes => "bytes",
                 View::Text => "asStr",
             };
@@ -434,11 +459,11 @@ impl Builder<'_> {
                 site.clone(),
                 format!(
                     "cannot select &{} fields from different allocators, call `.{read}()` in each branch to select a view",
-                    a.name()
+                    view.owner_name()
                 ),
             ));
         }
-        Err(Error::new(site.clone(), message))
+        Ok(())
     }
 
     fn conditional(

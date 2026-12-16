@@ -1,0 +1,21 @@
+struct Pair<A> { left: String<A>, right: String<A> }
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let first = argv.len() > 1;
+    let a: String<A> = String.empty();
+    let b: String<A> = String.empty();
+    let mut row = Pair { left: move a, right: move b };
+    discard row.left.appendGrowing("left", alloc);
+    discard row.right.appendGrowing("right", alloc);
+    let p = match first { true => &mut row.left, false => &mut row.right };
+    let line = p.*.asStr();
+    let other = if first { &mut row.right } else { &mut row.left };
+    other.*.clear();
+    discard Stdout.line(bytes(line));
+    p.*.clear();
+    let empty = p.*.len() == 0 && other.*.len() == 0;
+    let { left, right } = move row;
+    String.free(move right, alloc);
+    String.free(move left, alloc);
+    if empty { 0 } else { 1 }
+}

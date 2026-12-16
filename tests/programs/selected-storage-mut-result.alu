@@ -1,0 +1,28 @@
+struct Pair<A> { left: Buffer<A>, right: Buffer<A> }
+fn release<A>(row: Pair<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    let { left, right } = move row;
+    Buffer.free(move right, alloc);
+    Buffer.free(move left, alloc);
+}
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let first = argv.len() > 1;
+    let a: Buffer<A> = Buffer.empty();
+    let b: Buffer<A> = Buffer.empty();
+    let mut row = Pair { left: move a, right: move b };
+    discard appendGrowing(&mut row.left, b"left", alloc);
+    discard appendGrowing(&mut row.right, b"right", alloc);
+    let mut result = Ok(move row);
+    let line = match &mut result {
+        Ok(r) => {
+            let p = if first { &mut r.left } else { &mut r.right };
+            p.*.bytes()
+        },
+        Err(_: OutOfMemory) => b"",
+    };
+    discard Stdout.line(line);
+    match move result {
+        Ok(r) => release(move r, alloc),
+        Err(_: OutOfMemory) => (),
+    };
+    0
+}

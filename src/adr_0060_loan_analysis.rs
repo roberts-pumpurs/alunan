@@ -174,7 +174,13 @@ fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
             return std::slice::from_ref(x).iter().copied().chain(Some(*y));
         }
         Op::LendFields(x, _)
+        | Op::BufferView(x)
+        | Op::Clear(Place {
+            local: x,
+            field: None,
+        })
         | Op::Field(x, _)
+        | Op::FieldAddress(x, _)
         | Op::FieldView(x, _)
         | Op::Part(x, _)
         | Op::Concat(x, _)
@@ -288,8 +294,16 @@ fn transfer(
         .related(loan.origin.clone(), "borrow starts here"));
     }
     let ty = body.locals[inst.dest].0;
-    let exclusive =
-        |id: LocalId| body.locals[id].0.storage().is_some() || body.locals[id].0 == Ty::ByteArray;
+    let selected = |ty| {
+        matches!(
+            ty,
+            Ty::SelectedStorage(_, crate::ownership::Access::Exclusive)
+        )
+    };
+    let exclusive = |id: LocalId| {
+        let ty = body.locals[id].0;
+        ty.storage().is_some() || ty == Ty::ByteArray || selected(ty)
+    };
     let mut new = Loans::new();
     // A list literal borrows both the temporary array in this frame
     // and each text source. Indexing keeps only the latter loans.
@@ -404,7 +418,8 @@ fn transfer(
         if let Some(held) = body.held.get(origin.site) {
             // A selected reference carries its original field loan through
             // each copy at a join. Its slot can have several origins.
-            let event = if matches!(body.locals[view].0, Ty::SelectedField(..))
+            let event = if (matches!(body.locals[view].0, Ty::SelectedField(..))
+                || selected(body.locals[view].0))
                 && view_inputs(&inst.op).any(|x| x == view)
             {
                 Event::Use
@@ -420,8 +435,16 @@ fn transfer(
                         Some(held.place),
                         aliases,
                     )?;
-                    if matches!(ty, Ty::SelectedField(..)) {
+                    if matches!(ty, Ty::SelectedField(..)) || selected(ty) {
                         merge_loan(&mut new, (Place::whole(inst.dest), origin), loan);
+                    } else if matches!(inst.op, Op::BufferView(_)) {
+                        // Keep the guarded source as well as the new loan of
+                        // the reference itself. Either can invalidate the bytes.
+                        let source = Origin {
+                            owner: held.place,
+                            site: inst.dest,
+                        };
+                        merge_loan(&mut new, (Place::whole(inst.dest), source), loan);
                     }
                 }
                 Event::Conflict => {
@@ -446,6 +469,7 @@ fn transfer(
         let mutable = loan.reserved || writable(body.locals[view].0);
         let reads = match &inst.op {
             Op::LendFields(_, indices) => place.field.is_none_or(|i| indices.contains(&i)),
+            Op::FieldAddress(_, i) => place.field.is_none_or(|f| f == *i),
             Op::Field(_, i) | Op::FieldView(_, i) => {
                 ty.borrowed_view() && place.field.is_none_or(|f| f == *i)
             }

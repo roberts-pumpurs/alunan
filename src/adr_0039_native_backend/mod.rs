@@ -49,7 +49,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
             };
             return format!("{qualifier}{} *", ty(scalar.ty())).into();
         }
-        Ty::FieldRef | Ty::ResultRef | Ty::SelectedStorage(_) => {
+        Ty::FieldRef | Ty::ResultRef | Ty::SelectedStorage(_, crate::ownership::Access::Shared) => {
             unreachable!("erased field reference")
         }
         Ty::Union(set) => {
@@ -106,7 +106,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Result(ResultShape::Buffer(_), _) => "BufferResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) if paired(t) => "WideResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
-        Ty::Buffer(_) => "Buffer *",
+        Ty::Buffer(_) | Ty::SelectedStorage(_, crate::ownership::Access::Exclusive) => "Buffer *",
         Ty::AppendFile(_) => "Writer",
         Ty::OwnedFile(_) => "OwnedFile",
         Ty::Capability(..) => "Capability",

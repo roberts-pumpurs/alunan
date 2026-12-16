@@ -170,7 +170,7 @@ The [string example](../../tests/programs/selected-storage-text.alu)
 selects a field with `match`. Use `p.*.asStr()` to borrow the text
 and `p.*.len()` to read its byte count. Both arms must lend the same
 owner type with the same allocator identity. The shared reference
-permits no writes. Selecting a mutable storage field remains open.
+permits no writes.
 
 The compiler can read the address and length at the choice because
 the shared loan prevents changes through the last use. Each engine
@@ -193,3 +193,30 @@ calls `.bytes()` in each branch. The resulting `Bytes` carries a
 borrow of the selected field. It needs no allocator. Even if the
 host refuses the first allocation, the five bytes in the local arena
 remain available. Run `cargo test --locked selected_storage`.
+
+## Selecting a mutable storage field
+
+Which buffer does `p.*.clear()` change? Search
+[selected-storage-mut.alu](../../tests/programs/selected-storage-mut.alu)
+for `let p` and `first`. Each arm lends the address of a buffer header.
+Both engines read the current length at each use. The generated C
+branches once to select the address. It carries no field tag.
+
+The [string example](../../tests/programs/selected-storage-mut-text.alu)
+clears the opposite field while a view of the selected text is live.
+[Clearing the selected field](../../tests/programs/selected-storage-mut-stale.alu)
+must wait until after the last read, even through a subslice.
+The same rule applies to a write by field name.
+
+A [method](../../tests/programs/selected-storage-mut-method.alu)
+can select two fields on one receiver even when its permissions
+hide the allocator name. The compiler used to assume that name
+was present and panic. For [two receivers](../../tests/programs/selected-storage-mut-hidden.alu)
+the signature must establish the same allocator on both.
+
+In [a borrowed result](../../tests/programs/selected-storage-mut-result.alu),
+follow `line` back through `p` and `Ok(r)` to `result`. Tracking only
+the field lost the borrow of the enclosing result. That allowed a
+[release before the last read](../../tests/programs/selected-storage-mut-result-stale.alu).
+The checker now carries the result loan through the address and
+each derived view. Run `cargo test --locked selected_storage`.

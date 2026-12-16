@@ -80,10 +80,10 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
         if let Some(&dir) = grants.get(old) {
             remap.insert(old, remap[dir]);
         } else if removed.get(old).is_none() {
-            // Selection emits a BorrowPlace in each arm. Once those loans
-            // are checked, only the immutable view crosses the join.
+            // A shared selection keeps an immutable view. A mutable
+            // selection needs the address of the original buffer header.
             let ty = match local.0 {
-                Ty::SelectedStorage(storage) => storage.view.ty(),
+                Ty::SelectedStorage(view, crate::ownership::Access::Shared) => view.ty(),
                 ty => ty,
             };
             remap.insert(old, body.locals.alloc(Local(ty)));

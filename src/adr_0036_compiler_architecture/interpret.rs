@@ -368,11 +368,25 @@ fn field_slot(stack: &[Value<'_>], mut slot: usize, mut field: usize) -> (usize,
     }
 }
 
-fn storage_at<'a>(stack: &'a mut [Value<'_>], slot: usize, field: Option<usize>) -> &'a mut Buffer {
-    let Some(i) = field else {
-        return stack[slot].buffer();
+fn field_view<'a>(stack: &[Value<'a>], slot: usize, field: usize) -> Value<'a> {
+    let (slot, field) = field_slot(stack, slot, field);
+    let (Value::Record(fields) | Value::RecordFailure(fields, _)) = &stack[slot] else {
+        unreachable!("checked storage field")
     };
-    let (slot, field) = field_slot(stack, slot, i);
+    Value::FieldView {
+        slot,
+        field,
+        start: 0,
+        end: fields[field].bytes(stack).len(),
+    }
+}
+
+fn storage_at<'a>(stack: &'a mut [Value<'_>], slot: usize, field: Option<usize>) -> &'a mut Buffer {
+    let (slot, field) = match (field, &stack[slot]) {
+        (Some(i), _) => field_slot(stack, slot, i),
+        (None, Value::FieldAddress(owner, index)) => (*owner, *index),
+        (None, _) => return stack[slot].buffer(),
+    };
     let (Value::Record(fields) | Value::RecordFailure(fields, _)) = &mut stack[slot] else {
         unreachable!("checked storage field")
     };
@@ -748,20 +762,7 @@ impl Program {
                         fields[*index].take_owned()
                     }
                     Op::LendFields(src, indices) => Value::Fields(scope.slot(*src), indices),
-                    Op::FieldView(src, index) => {
-                        let (slot, field) = field_slot(stack, scope.slot(*src), *index);
-                        let (Value::Record(fields) | Value::RecordFailure(fields, _)) =
-                            &stack[slot]
-                        else {
-                            unreachable!()
-                        };
-                        Value::FieldView {
-                            slot,
-                            field,
-                            start: 0,
-                            end: fields[field].bytes(stack).len(),
-                        }
-                    }
+                    Op::FieldView(src, index) => field_view(stack, scope.slot(*src), *index),
                     Op::Field(src, index) => {
                         let (slot, field) = field_slot(stack, scope.slot(*src), *index);
                         let (Value::Record(fields) | Value::RecordFailure(fields, _)) =
@@ -960,10 +961,13 @@ impl Program {
                     Op::MoveBuffer(id) => {
                         Value::Buffer(std::mem::take(stack[scope.slot(*id)].buffer()))
                     }
-                    Op::BufferView(id) => Value::Slice {
-                        array: scope.slot(*id),
-                        start: 0,
-                        end: get(*id).bytes(stack).len(),
+                    Op::BufferView(id) => match *get(*id) {
+                        Value::FieldAddress(slot, index) => field_view(stack, slot, index),
+                        _ => Value::Slice {
+                            array: scope.slot(*id),
+                            start: 0,
+                            end: get(*id).bytes(stack).len(),
+                        },
                     },
                     Op::Swap([a, b]) => {
                         let mut saved =

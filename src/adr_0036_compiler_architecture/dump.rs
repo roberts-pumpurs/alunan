@@ -132,6 +132,7 @@ impl Program {
                 let mode = if matches!(
                     ty,
                     Ty::SelectedField(_, crate::ownership::Access::Exclusive)
+                        | Ty::SelectedStorage(_, crate::ownership::Access::Exclusive)
                 ) {
                     "mut "
                 } else {

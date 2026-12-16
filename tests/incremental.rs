@@ -5440,3 +5440,80 @@ fn selected_storage_preserves_both_allocator_parameters_before_projecting_views(
         }
     }
 }
+
+#[test]
+fn selected_storage_protects_the_address_and_each_derived_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/selected-storage-mut.alu");
+    let text = include_str!("programs/selected-storage-mut-text.alu");
+    let borrowed = include_str!("programs/selected-storage-mut-result.alu");
+    let shared = borrowed.replace("&mut r.", "&r.");
+    for program in [source, text, borrowed, &shared] {
+        fs::write(&file, program).unwrap();
+        trace(home, &file);
+        for args in [&[][..], &["first"][..]] {
+            let run = invoke(home, &file, "run", args);
+            assert!(run.status.success(), "{run:?}");
+            assert_eq!(run, invoke(&home.join("clean"), &file, "run", args));
+        }
+    }
+    let conflict = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/selected-storage-mut-stale.alu"),
+    );
+    for label in [
+        "borrow starts here",
+        "p.*.clear()",
+        "Stdout.line(part)",
+        "this use still needs the bytes",
+    ] {
+        assert!(conflict.contains(label), "{conflict}");
+    }
+    let start = source.split_once("let line =").unwrap().0;
+    let end = &source[source.find("let { left").unwrap()..];
+    for (edit, reason) in [
+        (
+            include_str!("programs/selected-storage-mut-result-stale.alu")
+                .replace("&mut r.", "&r."),
+            "invalidate borrowed bytes",
+        ),
+        (
+            include_str!("programs/selected-storage-mut-result-stale.alu").to_owned(),
+            "invalidate borrowed bytes",
+        ),
+        (
+            include_str!("programs/selected-storage-mut-hidden.alu").to_owned(),
+            "name the same allocator",
+        ),
+        (
+            format!("{start}row.left.clear(); p.*.clear(); {end}"),
+            "conflicting borrow of field",
+        ),
+        (
+            format!(
+                "{start}let line = p.*.bytes(); row.left.clear(); discard Stdout.line(line); {end}"
+            ),
+            "invalidate borrowed bytes",
+        ),
+        (
+            format!(
+                "{start}let line = p.*.bytes(); let {{ left, right }} = move row; discard Stdout.line(line); Buffer.free(move left,alloc); Buffer.free(move right,alloc); 0 }}"
+            ),
+            "invalidate borrowed bytes",
+        ),
+        (
+            text.replace("if first { &mut row.right }", "if first { &mut row.left }"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace("p.*.clear()", "p.clear()"),
+            "use `p.*.clear()`",
+        ),
+    ] {
+        let error = rejected_edits(home, &file, &edit);
+        assert!(error.contains(reason), "{error}");
+    }
+}

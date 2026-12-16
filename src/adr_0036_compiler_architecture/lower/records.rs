@@ -619,8 +619,10 @@ impl Builder<'_> {
             return Ok(None);
         };
         let (id, _) = self.binding_info(name, &expr.span)?;
-        if matches!(self.ty(id), Ty::SelectedStorage(_)) {
-            let message = if access == Access::Exclusive {
+        if let Ty::SelectedStorage(_, mode) = self.ty(id) {
+            let message = if mode == Access::Exclusive {
+                "use `.*.clear()`, `.*.bytes()` or `.*.asStr()` on a selected storage field"
+            } else if access == Access::Exclusive {
                 "cannot write through a shared field reference"
             } else {
                 "cannot copy an owned field through a reference, use `.*.bytes()` or `.*.asStr()`"
@@ -747,16 +749,22 @@ impl Builder<'_> {
         };
         let (op, view) = if let Kind::Name(name) = &reference.kind
             && let Some(&(id, _)) = self.names.get(name)
-            && let Ty::SelectedStorage(storage) = self.ty(id)
+            && let Ty::SelectedStorage(view, mode) = self.ty(id)
         {
-            if access == Access::Exclusive {
+            if access == Access::Exclusive && mode != access {
                 return Err(Error::new(
                     site.clone(),
                     "cannot write through a shared field reference",
                 ));
             }
             if !matches!(receiver.kind, Kind::Deref(_)) {
-                let read = match storage.view {
+                if method == "clear" {
+                    return Err(Error::new(
+                        site.clone(),
+                        format!("use `{name}.*.clear()` to clear the borrowed field"),
+                    ));
+                }
+                let read = match view {
                     View::Bytes => "bytes",
                     View::Text => "asStr",
                 };
@@ -767,10 +775,17 @@ impl Builder<'_> {
                     ),
                 ));
             }
-            if method == "len" {
-                return Ok(Some((Ty::Usize, Op::Len(id))));
+            if method == "clear" {
+                return Ok(Some((Ty::Unit, Op::Clear(Place::whole(id)))));
             }
-            (Op::Copy(id), storage.view)
+            if mode == Access::Exclusive {
+                (Op::BufferView(id), view)
+            } else {
+                if method == "len" {
+                    return Ok(Some((Ty::Usize, Op::Len(id))));
+                }
+                (Op::Copy(id), view)
+            }
         } else {
             let Some((place, view)) = self.storage_field(receiver, access, false)? else {
                 return Ok(None);
@@ -840,23 +855,25 @@ impl Builder<'_> {
         let i = place.field.unwrap();
         let record = self.ty(place.local).record().unwrap();
         let field = &self.defs.aliases.records.get(record).fields[i];
-        // The declaration numbers the field's allocator locally. A
-        // choice compares references in the enclosing function.
-        let field_ty = crate::identity::substitute(field.ty, |_| record.brand.unwrap());
-        let (ty, op) = match ResultShape::from_value(field_ty) {
+        let (ty, op) = match ResultShape::from_value(field.ty) {
             Some(ResultShape::Scalar(scalar)) => (
                 Ty::SelectedField(scalar, loan.access),
                 Op::FieldAddress(alias, i),
             ),
             // A shared loan freezes the initialized prefix through its last
             // use. Both engines can carry that view directly across the join.
-            Some(ResultShape::Buffer(storage)) if loan.access == Access::Shared => {
-                (Ty::SelectedStorage(storage), Op::FieldView(alias, i))
-            }
+            Some(ResultShape::Buffer(storage)) if loan.access == Access::Shared => (
+                Ty::SelectedStorage(storage.view, loan.access),
+                Op::FieldView(alias, i),
+            ),
+            Some(ResultShape::Buffer(storage)) => (
+                Ty::SelectedStorage(storage.view, loan.access),
+                Op::FieldAddress(alias, i),
+            ),
             _ => {
                 return Err(Error::new(
                     site.clone(),
-                    "select a scalar field or a shared reference to a Buffer or String field",
+                    "select a scalar, Buffer or String field",
                 ));
             }
         };
