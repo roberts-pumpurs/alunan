@@ -49,16 +49,30 @@ pub fn progress(
     let mut guards = vec![guard];
     while let Some(test) = guards.pop() {
         let mut candidate = |expr: &Expr, increasing: bool| {
-            if let Kind::Name(name) = &expr.kind
-                && let Some(&(id, true)) = outer.get(name)
-                && graph.locals[id].0.is_counter()
-                && !candidates.iter().any(|&(other, _)| id == other)
-            {
+            let (name, length) = match &expr.kind {
+                Kind::Name(name) => (name, false),
+                Kind::Method(base, method, args) if method == "len" && args.is_empty() => {
+                    let Kind::Name(name) = &base.kind else { return };
+                    (name, true)
+                }
+                _ => return,
+            };
+            let Some(&(id, _)) = outer.get(name) else {
+                return;
+            };
+            let ty = graph.locals[id].0;
+            let tracked = if length {
+                ty.has_stable_length()
+            } else {
+                ty.is_counter()
+            };
+            if tracked && !candidates.iter().any(|&(other, _)| id == other) {
                 candidates.push((id, increasing));
             }
         };
         match &test.kind {
             Kind::And(a, b) | Kind::Or(a, b) => guards.extend([b.as_ref(), a.as_ref()]),
+            Kind::Not(inner) => guards.push(inner.as_ref()),
             Kind::Binary(Binary::Lt | Binary::Le, a, b) => {
                 candidate(a, true);
                 candidate(b, false);
@@ -67,13 +81,12 @@ pub fn progress(
                 candidate(a, false);
                 candidate(b, true);
             }
-            Kind::Binary(Binary::Ne, a, b) => {
-                if matches!(b.kind, Kind::Constant(0, _)) {
-                    candidate(a, false);
-                }
-                if matches!(a.kind, Kind::Constant(0, _)) {
-                    candidate(b, false);
-                }
+            Kind::Binary(Binary::Eq | Binary::Ne, a, b) => {
+                // Equality permits approaching a fixed target from either
+                // side. Keep the target in each step so only iterations of
+                // the same search can compose in the repetition proof.
+                candidate(a, false);
+                candidate(b, false);
             }
             _ => {}
         }
@@ -87,12 +100,20 @@ pub fn progress(
     let mut snapshots = Vec::new();
     let mut pairs = Vec::new();
     for (id, increasing) in candidates {
-        let prior = graph.locals.alloc(Local(graph.locals[id].0));
-        snapshots.push(Instruction {
-            dest: prior,
-            op: Op::SnapshotLimit(id),
-            site: graph.sites.record(&guard.span),
-        });
+        let ty = graph.locals[id].0;
+        let prior = if ty.has_stable_length() {
+            // The same slot denotes the length on both sides. Reading
+            // the view here could bypass a short-circuit guard.
+            id
+        } else {
+            let prior = graph.locals.alloc(Local(ty));
+            snapshots.push(Instruction {
+                dest: prior,
+                op: Op::SnapshotLimit(id),
+                site: graph.sites.record(&guard.span),
+            });
+            prior
+        };
         pairs.push(LoopCounter {
             before: prior,
             after: id,
@@ -470,6 +491,30 @@ mod tests {
         compile(stride).unwrap();
         let err = compile(&stride.replace("step == 0 || ", "")).err().unwrap();
         assert!(err.message.contains("loop progress"), "{err:?}");
+    }
+
+    #[test]
+    fn loop_progress_rejects_exchanging_the_two_guard_values() {
+        let cycle = "fn exchange(a: usize, b: usize) -> Unit {
+            let mut left = a;
+            let mut right = b;
+            while left != right {
+                let prior = left;
+                left = right;
+                right = prior;
+            }
+        }";
+        for guard in [
+            "left != right",
+            "!(right == left)",
+            "left < right || right < left",
+        ] {
+            let source = cycle.replace("left != right", guard);
+            let error = compile(&source).err().unwrap();
+            assert!(error.message.contains("loop progress"), "{error:?}");
+            assert_eq!(&source[error.span], guard);
+            compile(&source.replace("right = prior;", "right = left;")).unwrap();
+        }
     }
 
     #[test]

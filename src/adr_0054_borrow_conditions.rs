@@ -28,20 +28,6 @@ enum Input<'a> {
     Derived(&'a Op),
 }
 
-// A view contributes its length. A mutable buffer has no stable
-// length of its own. Each BufferView instruction takes a fresh snapshot.
-fn sequence(ty: Ty) -> bool {
-    matches!(
-        ty,
-        Ty::Bytes
-            | Ty::Text
-            | Ty::Arguments
-            | Ty::TextParts
-            | Ty::ByteArray
-            | Ty::SelectedStorage(_)
-    )
-}
-
 // A proof about a count above u32::MAX can change after a type edit.
 // Store the domain in the same input that the cache hashes.
 fn maximum(ty: Ty) -> Option<u64> {
@@ -50,7 +36,7 @@ fn maximum(ty: Ty) -> Option<u64> {
         Ty::U32 => Some(u32::MAX.into()),
         Ty::U64 => Some(u64::MAX),
         Ty::Usize => Some(usize::MAX as u64),
-        _ if sequence(ty) => Some(usize::MAX as u64),
+        _ if ty.has_stable_length() => Some(usize::MAX as u64),
         _ => None,
     }
 }
@@ -90,7 +76,7 @@ fn inputs<'a>(body: &'a Body, signature: &'a Signature) -> BTreeMap<LocalId, Inp
                 // Multiple arms can initialize one immutable view. Outside
                 // a cycle only one arm runs, so keep its length as a fresh
                 // snapshot without equating it to any particular source.
-                let selected = sequence(body.locals[id].0)
+                let selected = body.locals[id].0.has_stable_length()
                     && matches!(inst.op, Op::Copy(_))
                     && !repeated.contains(&block)
                     && matches!(
@@ -384,7 +370,7 @@ impl Proofs<'_> {
                             let Input::Parameter(name, _) = stable[id] else {
                                 return None;
                             };
-                            let suffix = if sequence(body.locals[*id].0) {
+                            let suffix = if body.locals[*id].0.has_stable_length() {
                                 ".len()"
                             } else {
                                 ""

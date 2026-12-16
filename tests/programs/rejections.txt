@@ -112,6 +112,7 @@ literal-repeat-invalid.alu valid rejects this byte literal
 literal-underflow.alu cannot prove the required count bound
 loop-progress-sum-cycle.alu cannot prove loop progress on every back edge
 loop-progress-sum-underflow.alu cannot prove the subtraction stays nonnegative
+loop-progress-target-stalled.alu cannot prove loop progress on every back edge
 loop-stalled.alu cannot prove loop progress on every back edge
 map-err-missing.alu cannot propagate WriteError here
 match-block-escape.alu borrowed bytes would outlive the array in this branch

@@ -1,0 +1,21 @@
+fn seek(start: usize, target: usize) -> { n: usize | n == target } {
+    let mut i = start;
+    while i != target {
+        if i < target { i += 1; } else { i -= 0; }
+    }
+    i
+}
+
+fn align(start: usize, line: Bytes) -> { n: usize | n == line.len() } {
+    let mut i = start;
+    while !(line.len() == i) {
+        if i < line.len() { i += 1; } else { i -= 1; }
+    }
+    i
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if seek(argv.len(), 3) != 3 { return 1; }
+    if align(argv.len(), b"abc") != 3 { return 2; }
+    if align(0, b"") == 0 { 0 } else { 3 }
+}

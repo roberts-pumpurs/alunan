@@ -188,6 +188,20 @@ impl Scalar {
 }
 
 impl Ty {
+    // A view's length stays fixed. Each BufferView instruction takes
+    // a fresh snapshot because the underlying buffer can grow or clear.
+    pub fn has_stable_length(self) -> bool {
+        matches!(
+            self,
+            Self::Bytes
+                | Self::Text
+                | Self::Arguments
+                | Self::TextParts
+                | Self::ByteArray
+                | Self::SelectedStorage(_)
+        )
+    }
+
     pub fn is_counter(self) -> bool {
         matches!(self, Self::Usize | Self::U32 | Self::U64)
     }

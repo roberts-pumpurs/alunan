@@ -161,7 +161,7 @@ direction. In [the stalled loop](../../tests/programs/subtract-assign-stalled.al
 the handler subtracts the one the caller just added. Lending the
 counter to a handler rules out this shortcut.
 
-For the general proof the compiler reads mutable `usize`, `u32` and `u64` counters
+For the general proof the compiler reads `usize`, `u32` and `u64` counters
 in guard order. It treats `i < n` as increasing `i` or decreasing `n`,
 and `left != 0` as decreasing `left`. It compares the counters before
 the guard with their values on every path back to the guard. The first
@@ -192,6 +192,20 @@ an infeasible path. Report a failed proof in that case. The checker
 still rejects some terminating loops, including cases with `Stall`.
 Run `cargo test --locked loop_progress` and compare the
 [64 variants](../research/termination.md#repeated-counter-states).
+
+### Keeping a fixed target
+
+In [seek](../../tests/programs/loop-progress-target.alu), search for
+`i != target`. The counter increases below the target and decreases
+above it. A step from 1 to 2 with target 3 cannot be followed by a step
+from 2 to 1 with target 1. Keeping the target in the tuple rules out
+this apparent cycle.
+
+The same proof works for `!(line.len() == i)`. The length of a view
+stays fixed. A buffer can grow or clear, so the checker does not use
+its length as a fixed target. [Leaving the counter unchanged](../../tests/programs/loop-progress-target-stalled.alu)
+or swapping two unequal counters still fails the progress check.
+Run `cargo test --locked loop_progress`.
 
 ## Alternative and cost
 

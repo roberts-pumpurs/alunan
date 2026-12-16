@@ -4009,3 +4009,8 @@ fn loop_progress_reduction_matches_a_reference_through_the_break_boundary() {
         .collect::<Vec<_>>();
     compare_statuses("loop-progress-sum", &statuses);
 }
+
+#[test]
+fn loop_progress_target_accepts_starts_below_at_and_above_each_target() {
+    compare_statuses("loop-progress-target", &[0; 7]);
+}

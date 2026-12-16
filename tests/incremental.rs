@@ -5118,3 +5118,42 @@ fn loop_progress_rechecks_repetition_after_an_update_changes() {
     assert!(cached.status.success(), "{cached:?}");
     assert_eq!(cached, invoke(&home.join("clean"), &file, "run", &["x"]));
 }
+
+#[test]
+fn loop_progress_preserves_the_target_across_steps_and_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/loop-progress-target.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    let warm = trace(home, &file);
+    assert!(
+        warm.contains("reuse arithmetic(seek)") && warm.contains("reuse arithmetic(align)"),
+        "{warm}"
+    );
+    for (edit, guard) in [
+        (
+            include_str!("programs/loop-progress-target-stalled.alu").to_owned(),
+            "i != target",
+        ),
+        (
+            source.replace("i < line.len() { i += 1", "i < line.len() { i += 0"),
+            "!(line.len() == i)",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(
+            diagnostic.contains("cannot prove loop progress") && diagnostic.contains(guard),
+            "{diagnostic}"
+        );
+    }
+    fs::write(
+        &file,
+        source.replace("i != target", "i < target || i > target"),
+    )
+    .unwrap();
+    let run = invoke(home, &file, "run", &[]);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run, invoke(&home.join("clean"), &file, "run", &[]));
+}

@@ -856,11 +856,18 @@ for the packaged compiler.
   queries after the ordered comparison fails. Preserve cycle rejection,
   arithmetic diagnostics and timeouts. Run `cargo test --locked loop_progress`
   and `python3 docs/research/pilot/loop_measures.py target/debug/alunan`.
-- [ ] Keep fixed guard operands in counter repetition proofs under
+- [x] [Keep fixed guard operands](adr/0045-termination.md#keeping-a-fixed-target) in counter repetition proofs under
   ADRs 0045 and 0061. In `adr_0045_termination.rs` recognize equality
   guards and preserve the target while a counter approaches it from
   either side. Reject a step that cycles. Run
   `cargo test --locked loop_progress`.
+
+- [ ] Reuse proofs of nonincreasing mutual tail calls under ADRs
+  0038, 0045 and 0061. After classifying calls in
+  `adr_0061_constraint_checking.rs`, save the result in
+  `adr_0038_cache_lifetime.rs`. Rebuild the cycle check from current
+  call sites. Compare warm and clean diagnostics after another function
+  changes. Run `cargo test --locked mutual_tail`.
 
 ### Verification rules
 
