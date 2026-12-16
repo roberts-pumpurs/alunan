@@ -11,7 +11,12 @@ use std::collections::BTreeMap;
 /// Interface identities use resolved types so aliases share a handler.
 /// Only concrete interfaces reach the interpreter and native backend.
 #[derive(Default)]
-pub struct Families(BTreeMap<String, Vec<(Ty, usize)>>);
+pub struct Families(BTreeMap<String, Family>);
+
+struct Family {
+    policy: Option<Parameter>,
+    entries: Vec<(Ty, usize)>,
+}
 
 impl crate::syntax::Need {
     pub fn register(
@@ -27,8 +32,10 @@ impl crate::syntax::Need {
                     .as_ref()
                     .is_some_and(|(b, _)| defs.constants.contains(b))
             })
-            .map(|g| g.name.as_str());
-        Families::register(defs, &self.ty, templates, policy).map_err(|error| match &self.alias {
+            .and_then(Generic::policy);
+        Families::register(defs, &self.ty, templates, policy.as_ref()).map_err(|error| match &self
+            .alias
+        {
             Some(site) => error.related(site.clone(), "effect alias declared here"),
             None => error,
         })
@@ -36,24 +43,45 @@ impl crate::syntax::Need {
 }
 
 impl Families {
-    pub fn declare(&mut self, name: &str) {
-        self.0.insert(name.into(), Vec::new());
+    pub fn declare(&mut self, name: &str, generic: &Generic) {
+        self.0.insert(
+            name.into(),
+            Family {
+                policy: generic.policy(),
+                entries: Vec::new(),
+            },
+        );
     }
 
     pub fn contains(&self, name: &str) -> bool {
         self.0.contains_key(name)
     }
 
-    fn argument(defs: &Definitions, t: &TypeName, policy: Option<(&str, Ty)>) -> Result<Ty> {
+    pub fn argument(defs: &Definitions, t: &TypeName, policy: Option<&Parameter>) -> Result<Ty> {
         if let [argument] = t.args.as_slice()
             && t.bound.is_none()
         {
-            if let Some((name, ty)) = policy
-                && argument.name == name
+            if let Some(expected) = &defs.families.0[&t.name].policy {
+                if !argument.args.is_empty() || argument.bound.is_some() {
+                    return Err(Error::new(
+                        argument.span.clone(),
+                        format!("expected a policy implementing {}", expected.contract),
+                    ));
+                }
+                let actual = defs.constants.instantiate(
+                    &defs.aliases,
+                    expected,
+                    policy,
+                    &(argument.name.clone(), argument.span.clone()),
+                )?;
+                return Ok(actual.map_or(Ty::Variable, Ty::Record));
+            }
+            if let Some(p) = policy
+                && argument.name == p.name
                 && argument.args.is_empty()
                 && argument.bound.is_none()
             {
-                return Ok(ty);
+                return Ok(p.record.map_or(Ty::Variable, Ty::Record));
             }
             return defs.aliases.ty(argument);
         }
@@ -67,13 +95,13 @@ impl Families {
         defs: &mut Definitions,
         t: &TypeName,
         templates: &BTreeMap<String, Vec<(Signature, Contract)>>,
-        policy: Option<&str>,
+        policy: Option<&Parameter>,
     ) -> Result<()> {
         let Some(template) = templates.get(&t.name) else {
             return Ok(());
         };
-        let ty = Self::argument(defs, t, policy.map(|name| (name, Ty::Variable)))?;
-        let entries = defs.families.0.get_mut(&t.name).unwrap();
+        let ty = Self::argument(defs, t, policy)?;
+        let entries = &mut defs.families.0.get_mut(&t.name).unwrap().entries;
         if entries.iter().any(|&(other, _)| other == ty) {
             return Ok(());
         }
@@ -93,6 +121,9 @@ impl Families {
                 ));
             }
             let mut op = op.clone();
+            if let Ty::Record(record) = ty {
+                op.specialize_checks(record);
+            }
             for (_, kind) in &mut op.params {
                 if *kind == Ty::Variable {
                     *kind = ty;
@@ -125,22 +156,27 @@ impl Families {
         let ty = Ty::Record(record);
         for effect in needs.iter_mut() {
             let Effect::User(id) = *effect else { continue };
-            let Some((name, entries)) = defs
+            let Some((name, family)) = defs
                 .families
                 .0
                 .iter_mut()
-                .find(|(_, entries)| entries.contains(&(Ty::Variable, id)))
+                .find(|(_, family)| family.entries.contains(&(Ty::Variable, id)))
             else {
                 continue;
             };
+            let entries = &mut family.entries;
             let concrete = if let Some((_, index)) = entries.iter().find(|(t, _)| *t == ty) {
                 *index
             } else {
                 let index = defs.services.len();
+                let mut operations = defs.services[id].operations.clone();
+                for op in &mut operations {
+                    op.specialize_checks(record);
+                }
                 defs.services.push(Service {
                     callback: false,
                     name: format!("{name}<{}>", ty.name(&defs.aliases)),
-                    operations: defs.services[id].operations.clone(),
+                    operations,
                 });
                 entries.push((ty, index));
                 index
@@ -160,7 +196,7 @@ impl Families {
     pub fn symbolic(&self, id: usize) -> Option<&str> {
         self.0
             .iter()
-            .find(|(_, entries)| entries.contains(&(Ty::Variable, id)))
+            .find(|(_, family)| family.entries.contains(&(Ty::Variable, id)))
             .map(|(name, _)| name.as_str())
     }
 
@@ -171,12 +207,9 @@ impl Families {
                 format!("expected a parameterized effect, found {}", t.name),
             ));
         };
-        let ty = Self::argument(
-            defs,
-            t,
-            policy.map(|p| (p.name.as_str(), p.record.map_or(Ty::Variable, Ty::Record))),
-        )?;
+        let ty = Self::argument(defs, t, policy)?;
         entries
+            .entries
             .iter()
             .find(|(kind, _)| *kind == ty)
             .map(|&(_, id)| Effect::User(id))
@@ -204,6 +237,7 @@ impl Families {
         needs: &[Effect],
     ) -> Result<Effect> {
         let mut choices = self.0[name]
+            .entries
             .iter()
             .map(|&(_, id)| Effect::User(id))
             .filter(|e| needs.contains(e) || active.iter().any(|(provided, _)| provided == e));
@@ -245,6 +279,59 @@ mod tests {
             err.message.contains(reason),
             "{err:?} expected {reason}\n{src}"
         );
+    }
+
+    #[test]
+    fn policy_operation_checks_the_bound_on_handlers_aliases_and_calls() {
+        let src = include_str!("../tests/programs/policy-operation.alu");
+        reject(
+            include_str!("../tests/programs/policy-operation-wrong.alu"),
+            "Log does not match Publish<Logs>.send",
+        );
+        for (old, new, expected) in [
+            (
+                "b\"metrics\"",
+                "b\"audit\"",
+                "allowed<Metrics> rejects this byte literal",
+            ),
+            (
+                "if allowed<P>(raw)",
+                "if allowed<Metrics>(raw)",
+                "cannot prove allowed",
+            ),
+            (
+                "Topic<App>",
+                "Bytes",
+                "does not match Publish<Metrics>.send",
+            ),
+            (
+                "Topic<Metrics> needs",
+                "Topic<Audit> needs",
+                "does not match Publish<Metrics>.send",
+            ),
+            (
+                "effects Posting",
+                "struct Wrong { raw: Bytes } effects Bad = Publish<Wrong>; effects Posting",
+                "Wrong does not implement TopicPolicy",
+            ),
+            (
+                "effects Posting",
+                "trait Other {const prefix: Bytes} fn wrong<P: Other>() -> Unit needs Publish<P> {} effects Posting",
+                "expected TopicPolicy, found Other",
+            ),
+            (
+                "effect Publish<S: TopicPolicy>",
+                "effect Publish<S: Other>",
+                "unknown constant trait `Other`",
+            ),
+            (
+                "fn main",
+                r#"fn unused() -> Unit needs Publish<Audit> { discard Publish<Audit>.send(b"m"); } fn main"#,
+                "allowed<Audit> rejects this byte literal",
+            ),
+        ] {
+            reject(&src.replace(old, new), expected);
+        }
     }
 
     #[test]

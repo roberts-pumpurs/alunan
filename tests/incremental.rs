@@ -1500,3 +1500,14 @@ fn policy_refinement_rechecks_a_literal_when_the_type_changes_its_prefix() {
         "topicMatches<Metrics> rejects this byte literal",
     );
 }
+
+#[test]
+fn policy_operation_rechecks_the_handlers_return_contract() {
+    let source = include_str!("programs/policy-operation.alu");
+    compare_erased_names(
+        source,
+        &source.replace("Topic<App>", "Topic<Metrics>"),
+        &source.replace("Topic<Metrics> needs", "Topic<Audit> needs"),
+        "Log does not match Publish<Metrics>.send",
+    );
+}

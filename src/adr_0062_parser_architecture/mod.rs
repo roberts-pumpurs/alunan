@@ -79,7 +79,7 @@ pub enum Declaration {
     },
     Effect {
         name: String,
-        parameter: Option<String>,
+        parameter: Option<Generic>,
         operations: Vec<Header>,
         span: Span,
     },

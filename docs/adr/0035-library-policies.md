@@ -309,3 +309,20 @@ Run `cargo test --locked policy_generic`. The [guarded read](../../tests/program
 returns the first byte for `Metrics` and raises `BoundsError` for the
 empty prefix. The tests compare the interpreter with sanitized native
 code and compare cached checks with clean checks after a type edit.
+
+## Refined operations
+
+[The publisher](../../tests/programs/policy-operation.alu) declares
+`effect Publish<S: TopicPolicy>`. Search for `Topic<S>` to see the
+contract on both the input and the returned view. The `Log` handler
+uses `App` and `Metrics`, two names for one policy. [A handler using
+another policy](../../tests/programs/policy-operation-wrong.alu)
+fails at its method declaration.
+
+Run `cargo test --locked policy_operation`. The native test counts
+zero runtime checks for the literal `b"metrics"`. With an argument,
+`relay` checks the prefix once. Passing the returned view to the
+second request reuses the result. The tests also reject an invalid
+policy on an unused effect alias. This program writes to standard
+output. A publisher that reaches an external destination still needs
+an issuer and a capability.

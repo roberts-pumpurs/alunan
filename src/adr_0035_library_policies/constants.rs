@@ -24,6 +24,16 @@ pub struct Parameter {
     pub record: Option<Record>,
 }
 
+impl crate::syntax::Generic {
+    pub fn policy(&self) -> Option<Parameter> {
+        self.bound.as_ref().map(|(contract, _)| Parameter {
+            name: self.name.clone(),
+            contract: contract.clone(),
+            record: None,
+        })
+    }
+}
+
 struct Values {
     contract: String,
     name: String,

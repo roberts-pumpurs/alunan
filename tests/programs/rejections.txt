@@ -72,6 +72,7 @@ partial-bound.alu cannot prove the required count bound
 permission-wrong-source.alu borrowed bytes could escape their owner, `row.pattern` is outside the declared return sources
 policy-effect-wrong.alu log<Logs> requires Publish<Logs>
 policy-generic-wrong.alu Logs does not implement TopicPolicy
+policy-operation-wrong.alu Log does not match Publish<Logs>.send
 policy-refinement-wrong.alu cannot prove matches<Logs> for this argument on every path
 policy-wrong.alu log requires Publish<Logs>
 raise-wrong.alu validate requires Catch<PatternError> here

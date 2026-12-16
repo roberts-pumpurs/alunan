@@ -1643,7 +1643,7 @@ fn checked_paths_count_dynamic_matches_before_and_after_a_rule_edit() {
         ),
     ] {
         fs::write(&src, program).unwrap();
-        count_prefix_checks(&src, &exe);
+        count_matcher_calls(&src, &exe, "startsWith");
         for arg in ["api/hits.log", "security/hits.log", ""] {
             let reference = Command::new(ALUNAN)
                 .arg("run")
@@ -2223,7 +2223,7 @@ fn effect_sets_charge_the_expanded_permissions_through_handlers_and_callbacks() 
     fs::remove_file(exe).unwrap();
 }
 
-fn count_prefix_checks(src: &std::path::Path, exe: &std::path::Path) {
+fn count_matcher_calls(src: &std::path::Path, exe: &std::path::Path, name: &str) {
     let dump = Command::new(ALUNAN)
         .arg("dump-c")
         .arg(src)
@@ -2231,9 +2231,9 @@ fn count_prefix_checks(src: &std::path::Path, exe: &std::path::Path) {
         .unwrap();
     assert!(dump.status.success(), "{dump:?}");
     let c = String::from_utf8(dump.stdout).unwrap();
-    let (before, matcher) = c.split_once("// startsWith at line").unwrap();
+    let (before, matcher) = c.split_once(&format!("// {name} at line")).unwrap();
     let counted = format!(
-        "#include <stdio.h>\n{before}// startsWith at line{}",
+        "#include <stdio.h>\n{before}// {name} at line{}",
         matcher.replacen('{', "{ fputc('M', stderr);", 1)
     );
     sanitize(counted.as_bytes(), exe);
@@ -2256,7 +2256,7 @@ fn policy_constants_share_checks_without_sharing_handlers() {
         ),
     ] {
         fs::write(&src, program).unwrap();
-        count_prefix_checks(&src, &exe);
+        count_matcher_calls(&src, &exe, "startsWith");
         for arg in ["", "app", "app/", "app/hits", "audit/hits"] {
             let reference = Command::new(ALUNAN)
                 .arg("run")
@@ -2311,7 +2311,7 @@ fn policy_refinement_checks_only_dynamic_inputs_and_reuses_equal_prefixes() {
             "b\"audit\";\n    const prefix: Bytes = b\"audit/\"",
         );
         fs::write(&src, if same { source } else { &changed }).unwrap();
-        count_prefix_checks(&src, &exe);
+        count_matcher_calls(&src, &exe, "startsWith");
         for arg in ["app", "app/", "audit/hits", "app/test"] {
             let reference = Command::new(ALUNAN)
                 .arg("run")
@@ -2341,5 +2341,33 @@ fn policy_refinement_checks_only_dynamic_inputs_and_reuses_equal_prefixes() {
             assert_eq!(native.stdout, reference.stdout);
             assert_eq!(native.stderr, vec![b'M'; calls], "{arg} same={same}");
         }
+    }
+}
+
+#[test]
+fn policy_operation_checks_the_input_once_for_two_requests() {
+    let src = "tests/programs/policy-operation.alu";
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("topic");
+    count_matcher_calls(src.as_ref(), &exe, "allowed<Metrics>");
+    for args in [&[][..], &[""], &["audit"], &["m"], &["mark"]] {
+        let reference = Command::new(ALUNAN)
+            .args(["run", src])
+            .args(args)
+            .output()
+            .unwrap();
+        let native = Command::new(&exe).args(args).output().unwrap();
+        assert!(reference.status.success(), "{reference:?}");
+        let mut out = String::from("metrics\n");
+        if let [arg] = args
+            && arg.starts_with('m')
+        {
+            out += &format!("{arg}\n{arg}\n");
+        }
+        assert_eq!(native.status, reference.status);
+        assert!(reference.stderr.is_empty());
+        assert_eq!(reference.stdout, out.as_bytes());
+        assert_eq!(native.stdout, reference.stdout);
+        assert_eq!(native.stderr, vec![b'M'; args.len()]);
     }
 }

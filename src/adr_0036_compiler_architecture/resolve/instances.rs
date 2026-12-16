@@ -157,12 +157,7 @@ fn interface(defs: &mut Definitions, base: usize, needs: Vec<Effect>) -> usize {
 
 fn specialize(defs: &mut Definitions, sig: &mut Signature, record: Record) {
     sig.policy.as_mut().unwrap().record = Some(record);
-    for (_, predicate) in &mut sig.predicates {
-        predicate.specialize(record);
-    }
-    if let Some(predicate) = &mut sig.result_predicate {
-        predicate.specialize(record);
-    }
+    sig.specialize_checks(record);
     Families::specialize(defs, &mut sig.needs, record);
     sig.name = format!("{}<{}>", sig.name, defs.aliases.records.get(record).name);
 }
@@ -185,15 +180,16 @@ pub fn resolve(
         .collect::<HashMap<_, _>>();
     let mut variants = HashMap::new();
     let mut caller = 0;
-    let mut checks: Vec<_> = defs
-        .services
-        .iter()
-        .flat_map(|s| &s.operations)
-        .flat_map(Signature::checks)
-        .collect();
+    let mut checks = vec![];
+    let mut checked_services = 0;
     while caller < instances.len() {
         let mut sites = Sites::default();
         calls(&trees[instances[caller].source], &mut sites);
+        // Specializing a helper may have introduced a new service.
+        for service in &defs.services[checked_services..] {
+            checks.extend(service.operations.iter().flat_map(Signature::checks));
+        }
+        checked_services = defs.services.len();
         let source = &signatures[caller];
         checks.extend(source.checks());
         for annotation in sites.annotations {

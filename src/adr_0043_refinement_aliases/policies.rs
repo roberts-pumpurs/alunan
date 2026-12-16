@@ -33,6 +33,15 @@ impl Predicate {
 }
 
 impl Signature {
+    pub fn specialize_checks(&mut self, record: Record) {
+        for (_, predicate) in &mut self.predicates {
+            predicate.specialize(record);
+        }
+        if let Some(predicate) = &mut self.result_predicate {
+            predicate.specialize(record);
+        }
+    }
+
     pub fn checks(&self) -> impl Iterator<Item = Predicate> + '_ {
         self.predicates
             .iter()

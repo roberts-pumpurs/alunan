@@ -1,0 +1,35 @@
+trait TopicPolicy { const prefix: Bytes }
+struct Metrics implements TopicPolicy { const prefix: Bytes = b"m" }
+struct Audit implements TopicPolicy { const prefix: Bytes = b"a" }
+type App = Metrics;
+
+fn allowed<P: TopicPolicy>(raw: Bytes) -> Bool {
+    P.prefix.len() == 1 && raw.len() > 0 && raw[0] == P.prefix[0]
+}
+type Topic<P: TopicPolicy> = { b: Bytes | allowed<P>(b) };
+
+effect Publish<S: TopicPolicy> {
+    fn send(topic: Topic<S>) -> Topic<S>;
+}
+
+handler Log implements Publish<Metrics> {
+    fn send(topic: Topic<App>) -> Topic<Metrics> needs Stdout {
+        discard Stdout.line(topic);
+        topic
+    }
+}
+
+effects Posting<S> = Publish<S>;
+
+fn relay<P: TopicPolicy>(raw: Bytes) -> Unit needs Posting<P> {
+    if allowed<P>(raw) {
+        let saved = Publish<P>.send(raw);
+        discard Publish<P>.send(saved);
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    discard handle Publish<App>.send(b"metrics") with Log;
+    if argv.len() > 1 { handle relay<Metrics>(argv[1]) with Log; }
+    0
+}

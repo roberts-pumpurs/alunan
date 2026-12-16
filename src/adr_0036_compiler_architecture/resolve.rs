@@ -56,7 +56,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
 
 pub(super) enum Scope<'a> {
     Source,
-    Effect(&'a str),
+    Effect(&'a crate::syntax::Generic),
     Method(crate::adr_0035_library_policies::Record),
     Library,
 }
@@ -68,7 +68,7 @@ pub(super) fn scoped_signature(
     scope: Scope<'_>,
 ) -> Result<Signature> {
     let variable = match scope {
-        Scope::Effect(name) => Some(name),
+        Scope::Effect(g) if g.bound.is_none() => Some(&g.name),
         _ => None,
     };
     let is_variable =
@@ -85,7 +85,10 @@ pub(super) fn scoped_signature(
     } = header;
     let mut brands = Vec::new();
     let mut receiver = None;
-    let mut policy = None;
+    let mut policy = match scope {
+        Scope::Effect(g) => g.policy(),
+        _ => None,
+    };
     for generic in generics {
         if let Some((bound, span)) = generic.bound {
             if defs.constants.contains(&bound) {
@@ -716,8 +719,8 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 operations,
                 span,
             } => {
-                let id = if parameter.is_some() {
-                    out.defs.families.declare(&name);
+                let id = if let Some(generic) = &parameter {
+                    out.defs.families.declare(&name, generic);
                     None
                 } else {
                     let id = out.defs.services.len();
@@ -740,6 +743,17 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
         out.defs
             .aliases
             .declare_policy(name, parameter, contract, ty, span)?;
+    }
+    for (_, _, parameter, _, _) in &services {
+        if let Some(g) = parameter
+            && let Some((bound, span)) = &g.bound
+            && !out.defs.constants.contains(bound)
+        {
+            return Err(Error::new(
+                span.clone(),
+                format!("unknown constant trait `{bound}`"),
+            ));
+        }
     }
     let sets = sets.resolve(&out.defs)?;
     for header in functions
@@ -787,7 +801,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 &out.defs,
                 header,
                 &[],
-                parameter.as_deref().map_or(Scope::Source, Scope::Effect),
+                parameter.as_ref().map_or(Scope::Source, Scope::Effect),
             )?;
             if op.needs.iter().any(|e| e.raised().is_none()) {
                 return Err(Error::new(

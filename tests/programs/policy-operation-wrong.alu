@@ -1,0 +1,9 @@
+trait TopicPolicy { const prefix: Bytes }
+struct Logs implements TopicPolicy { const prefix: Bytes = b"x" }
+struct Audit implements TopicPolicy { const prefix: Bytes = b"x" }
+fn nonempty<S: TopicPolicy>(raw: Bytes) -> Bool { raw.len() > 0 }
+type Topic<P: TopicPolicy> = { b: Bytes | nonempty<P>(b) };
+effect Publish<P: TopicPolicy> { fn send(topic: Topic<P>) -> Unit; }
+handler Log implements Publish<Logs> {
+    fn send(topic: Topic<Audit>) -> Unit {}
+}

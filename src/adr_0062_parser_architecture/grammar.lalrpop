@@ -35,7 +35,7 @@ pub Declaration: Declaration = {
     <f:Function> => Declaration::Function(f),
     <l:@L> "effects" <name:Name> <parameter:("<" <Name> ">")?> "=" <members:List<Type>> ";" <r:@R> =>
         Declaration::Effects { name, parameter, members, span: l..r },
-    <l:@L> "effect" <name:Name> <parameter:("<" <Name> ">")?> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
+    <l:@L> "effect" <name:Name> <parameter:("<" <TypeParameter> ">")?> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
         Declaration::Effect { name, parameter, operations, span: l..r },
     <l:@L> "handler" <name:Name> <brands:("<" <List<Name>> ">")?> <captures:("(" <List<Capture>> ")")?> "implements" <effect:NamedType> <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Handler { name, brands: brands.unwrap_or_default(), captures: captures.unwrap_or_default(), effect, methods, span: l..r },
@@ -54,8 +54,9 @@ StoredLifetimes: Vec<(String, crate::data::Span)> =
 FieldType: TypeName = { Type, NamedReference };
 Function: Function = <header:Header> <body:Block> => Function { header, body };
 Lifetime: (String, crate::data::Span) = <l:@L> <name:"lifetime"> <r:@R> => (name.to_owned(), l..r);
+TypeParameter: Generic = <name:Name> <bound:(":" <BoundName>)?> => Generic { name, bound };
 Generic: Generic = {
-    <name:Name> <bound:(":" <BoundName>)?> => Generic { name, bound },
+    TypeParameter,
     <name:"lifetime"> => Generic { name:name.to_owned(), bound:None },
 };
 Header: Header = {

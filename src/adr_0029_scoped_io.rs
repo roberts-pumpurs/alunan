@@ -112,7 +112,11 @@ impl Member {
                     if name == "Raise" {
                         crate::adr_0049_typed_raise::effect(&defs.aliases, &ty)?;
                     } else {
-                        defs.aliases.ty(&ty)?;
+                        let mut applied = named(name.clone(), span.clone());
+                        applied.args.push(ty);
+                        crate::adr_0006_traits_and_effects::Families::argument(
+                            defs, &applied, None,
+                        )?;
                     }
                 }
             }
