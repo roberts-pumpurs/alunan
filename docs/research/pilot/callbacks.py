@@ -1,4 +1,4 @@
-"""Run from the repo root. Optionally pass the compiler at 87baba0."""
+"""Run from the repo root. Optionally pass compilers at 87baba0 and 7abf47a."""
 from itertools import combinations
 from pathlib import Path
 import subprocess
@@ -42,8 +42,16 @@ def assembly(code):
     ).stdout
 
 
-# Compare the two real compilers on the same calls, including a handler
-# that borrows storage. The former syntax omits just the new bound.
+def native(code, exe):
+    subprocess.run(
+        ["xcrun", "clang", "-O2", "-std=c11", "-x", "c", "-", "-o", exe],
+        input=code, check=True,
+    )
+    return subprocess.check_output([exe])
+
+
+if len(sys.argv) > 3:
+    raise SystemExit("usage: callbacks.py [compiler-at-87baba0 [compiler-at-7abf47a]]")
 current = "target/release/alunan"
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "writer.alu"
@@ -54,12 +62,21 @@ with tempfile.TemporaryDirectory() as tmp:
         output = compile_with(current, "run", path)
         assert output == (b"line\nline\n" if name == "callback-result" else b"one two\n")
         print(name, len(code), "C bytes", output)
+        exe = Path(tmp) / "writer"
+        assert native(code, exe) == output
+        if len(sys.argv) == 3:
+            explicit = compile_with(sys.argv[2], "dump-c", path)
+            assert compile_with(sys.argv[2], "run", path) == output
         path.write_text(source.replace(": NoRaise", ""))
         missing = subprocess.run([current, "check", path], capture_output=True)
         assert missing.returncode == 2 and b"E: NoRaise" in missing.stderr
-        if len(sys.argv) == 2:
+        if len(sys.argv) >= 2:
             previous = compile_with(sys.argv[1], "dump-c", path)
             print("87baba0", len(previous), "C bytes", "identical C", previous == code)
-            assert assembly(code) == assembly(previous)
-            assert output == compile_with(sys.argv[1], "run", path)
-            print("identical optimized assembly and interpreter output at 87baba0")
+            assert output == compile_with(sys.argv[1], "run", path) == native(previous, exe)
+            print("identical output, identical current assembly", assembly(code) == assembly(previous))
+            if len(sys.argv) == 3:
+                # The original pair uses the same Result layout.
+                assert explicit == previous
+                assert assembly(explicit) == assembly(previous)
+                print("identical C and optimized assembly at 87baba0 and 7abf47a")

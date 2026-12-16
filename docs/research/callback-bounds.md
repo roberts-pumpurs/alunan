@@ -31,31 +31,38 @@ restriction on both callbacks. The explicit bound survives the edit.
 
 ## Compare the compiled writers
 
-To reproduce the earlier compiler, build it in a temporary directory.
+Build both historical compilers to isolate the effect of the bound.
 Run the following commands at the repository root with CMake on PATH.
 
 ```sh
 old=$(mktemp -d)
 git archive 87baba0 | tar -xf - -C "$old"
 cargo build --locked --release --manifest-path "$old/Cargo.toml"
+bound=$(mktemp -d)
+git archive 7abf47a | tar -xf - -C "$bound"
+cargo build --locked --release --manifest-path "$bound/Cargo.toml"
 cargo build --locked --release
-python3 docs/research/pilot/callbacks.py "$old/target/release/alunan"
+python3 docs/research/pilot/callbacks.py "$old/target/release/alunan" "$bound/target/release/alunan"
 ```
 
-The previous compiler inferred the restriction for each individual
+The compiler at `87baba0` inferred the restriction for each individual
 Result callback. Removing `: NoRaise` was the only source change for
-that compiler. The original comparison at `7abf47a` produced identical C
-for the two programs. Adding the slice pair declaration and removing
-proof slots later changed the generated source. The script now reports
-both sizes and compares the assembly from Clang with `-O2`.
+that compiler. The comparison with `7abf47a` checks identical C and
+identical optimized assembly. Both use the same result layout.
 
-| Program | C bytes at `87baba0` | C bytes after slot removal | Optimized arm64 assembly |
-| --- | ---: | ---: | --- |
-| Terminal writer | 5,235 | 5,281 | Identical |
-| Captured allocator | 6,306 | 6,314 | Identical |
+| Program | C bytes at both historical revisions | C bytes at `43b297e` |
+| --- | ---: | ---: |
+| Terminal writer | 5,235 | 6,525 |
+| Captured allocator | 6,306 | 7,558 |
 
-Both interpreters printed two lines for the terminal writer and
-`one two` for the captured allocator. The fixed lists above are a model only.
+At `b42b70b` the [nested error layout](error-layout.md#nested-scalar-causes)
+moved the error tag to bits 16 through 23 on arm64 macOS. Clang
+now tests a byte mask where it previously tested a 32-bit register.
+Both writers therefore have different assembly from the original pair.
+The script reports that difference and checks the current compiler
+against the original outputs. All three interpreters and the native
+programs printed two lines for the terminal writer and `one two` for
+the captured allocator. The fixed lists above are a model only.
 
 Run `cargo test --locked callback` for the failure cases. The tests
 include the first and second writes failing, allocation failure,
