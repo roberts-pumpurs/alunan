@@ -925,6 +925,10 @@ fn paired_errors_check_order_arity_ownership_and_index_proofs() {
             "Failed.Cleanup field 1 requires Int",
         ),
         (
+            include_str!("programs/paired-wrong.alu").to_owned(),
+            "expected Int, found WriteError",
+        ),
+        (
             program.replace("Both(w, c)) => w.", "Both(w)) => w."),
             "expects 2 payload bindings",
         ),

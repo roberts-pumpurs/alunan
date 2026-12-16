@@ -124,6 +124,14 @@ impl Builder<'_> {
             let failure = recover::failure(&self.defs.aliases, value, error)?;
             return Ok(self.emit(ty, Op::Failure(failure), &value.span));
         }
+        if let Kind::Member(receiver, _) = &value.kind
+            && let Kind::Name(family) = &receiver.kind
+            && !self.names.contains_key(family)
+            && let Some(actual) = self.defs.aliases.errors(family)
+        {
+            recover::failure(&self.defs.aliases, value, actual)?;
+            return Err(self.mismatch(&value.span, ty, Ty::Error(actual)));
+        }
         self.expect(value, ty)
     }
 }

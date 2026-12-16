@@ -1,0 +1,98 @@
+attempt-handler.alu cannot prove the byte index is below the slice length
+attempt-narrow.alu cannot propagate BoundsError here
+attempt-unsafe.alu cannot prove the byte index is below the slice length
+bad-break.alu break outside a loop
+bad-escape.alu expected two hex digits after \x
+borrow-pair-stale.alu conflicting borrow of result 2 of the pair
+borrow-pattern-stale.alu conflicting borrow of field `count`
+borrow-rest-stale.alu conflicting borrow of field `active`
+borrow-result-stale.alu exclusive access would invalidate borrowed bytes
+byte-alias.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for i = 0, j = 0)
+callback-bound-panic.alu callback `write` declares Panic, which violates NoRaise
+callback-lifetime-wrong.alu callback `pick` does not match the parameter `f`
+callback-result-open.alu bridge returns a Result and the forwarded callback can raise, require `F: NoRaise`
+callback-skips-free.alu a callback can raise before Buffer.free, schedule cleanup before the call
+conditional-conflict.alu exclusive access would invalidate borrowed bytes
+contract-callers.alu cannot prove present for this argument on every path
+contract-returns.alu cannot prove the read count fits the destination
+copy-owner.alu cannot copy a buffer or allocator
+count-index.alu cannot prove the required count bound
+cyclic.alu cyclic type alias through Both
+early-clear.alu exclusive access would invalidate borrowed bytes
+emit-wrong.alu report requires Emit<usize>
+empty-ptr.alu cannot prove the view is nonempty for `.ptr`, guard the borrow with `.len() > 0`
+enum-missing.alu missing match arm for Err(PatternError.Newline)
+errdefer-leak.alu owner may leave scope without Buffer.free
+escaping-arm.alu borrowed bytes would outlive the array in this branch
+false-minimum.alu cannot prove the required count bound
+field-growth-wrong.alu allocator identity mismatch in fill: expected S, found P
+field-storage-stale.alu exclusive access would invalidate borrowed bytes
+field-writes-stale.alu exclusive access would invalidate borrowed bytes
+finish-discard.alu cannot discard the cleanup owner, bind and release or transfer it
+finish-missing.alu missing match arm for Err(FinishError<Int, ReadError, WriteError>.Both(_, _))
+guard-either.alu cannot prove valid for this argument on every path
+handler-skips-free.alu owner may leave scope without Buffer.free
+handoff-dead-break.alu free or transfer the buffer before this permanent handoff, cannot establish a reachable break
+handoff-leak.alu free or transfer the buffer before this permanent handoff
+held-whole.alu conflicting borrow of field `buffer`
+hidden-abort.alu stop requires Abort
+hidden-callback.alu print requires Stdout
+hidden-suspension.alu Writer.record requires Suspend
+incomplete-bool.alu missing match arm for false
+incomplete.alu missing match arm for Err(error: WriteError)
+literal-invalid.alu valid rejects this byte literal
+literal-underflow.alu cannot prove the required count bound
+map-err-missing.alu cannot propagate WriteError here
+matcher-missing.alu Offset does not implement Matcher
+merged-unchecked.alu cannot prove valid for this return value on every path
+method-catch-write.alu catch requires a read-only validator
+method-growth-wrong.alu allocator identity mismatch in State.append: expected Q, found P
+missing-rule.alu cannot prove auditName for this argument on every path
+mixed-stale.alu cannot prove the byte index is below the slice length
+move-borrowed.alu cannot transfer a borrowed buffer
+named-lifetime-wrong.alu borrowed bytes could escape their owner, `row.prefix` is outside the declared return sources
+named-slice-conflict.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint
+nested-overflow.alu cannot prove the byte index is below the slice length
+nested-result-missing-marker.alu expected Result<u8, BoundsError>, found Result<Result<u8, BoundsError>, BoundsError>
+never-break.alu pump can fall through, but Never rules out a normal return
+overlapping-guards.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for index = 0, mid = 0, lower = 0)
+overlapping-write.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint
+owned-field-leak.alu owner may leave scope without releasing or transferring field `payload` in State without { count }
+owned-wildcard.alu cannot discard a buffer owner in Ok(_), bind and release it
+pair-reuse.alu use of a moved result
+paired-wrong.alu expected Int, found WriteError
+panic-forward.alu validate can panic, add `?` to forward it or handle the call with CatchPanic
+panic-leak.alu owner may leave scope without Buffer.free
+panic-mut-byte.alu catch requires a read-only validator
+partial-bound.alu cannot prove the required count bound
+permission-wrong-source.alu borrowed bytes could escape their owner, `row.pattern` is outside the declared return sources
+raise-wrong.alu validate requires Catch<PatternError> here
+receiver-missing.alu SearchState without { count } lacks required field `count`
+record-wrong-guard.alu cannot prove the byte index is below the slice length
+refill-index.alu cannot prove the byte index is below the slice length
+remainder-removed.alu State without { file } has no field `file`
+repeated-state.alu cannot prove recursive calls decrease the usize arguments in declaration order
+reset.alu cannot prove loop progress on every back edge
+result-transfer-wrong.alu allocator identity mismatch in release: expected X, found Y
+return-unchecked.alu cannot prove valid for this return value on every path
+split-overlap.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint
+split-result-overlap.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for mid = 1)
+stale-subslice.alu exclusive access would invalidate borrowed bytes
+stored-allocator-wrong.alu borrowed bytes could escape their owner, `self.data` is outside the declared return sources
+string-raw.alu expected Buffer, found String
+string-stale.alu exclusive access would invalidate borrowed bytes
+struct-after-move.alu use of a moved struct
+text-index.alu cannot index &str, use bytes(text)[i] for a byte
+text-search-refill.alu exclusive access would invalidate borrowed bytes
+unchecked-offset.alu cannot prove the byte index is below the slice length
+utf8-refill.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint
+weak-bound.alu cannot prove the required count bound
+window-escape.alu borrowed bytes could escape their owner
+window-parameter-wrong.alu borrowed bytes could escape their owner, `view.bytes` is outside the declared return sources
+work-wrong-count.alu expected Result<Int, ReadError>, found Result<usize, ReadError>
+wrong-guard.alu cannot prove present for this argument on every path
+wrong-line.alu expected LineNumber, found Offset
+wrong-return-allocator.alu allocator identity mismatch: expected Y, found X
+wrong-source.alu borrowed bytes could escape their owner
+wrong-view.alu cannot prove present for this argument on every path
+zero-id.alu cannot prove the required count bound
