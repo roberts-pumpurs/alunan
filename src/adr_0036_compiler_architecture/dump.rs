@@ -169,7 +169,14 @@ impl Program {
             Op::Take(x) | Op::MoveBuffer(x) => format!("move {}", local(*x)),
             Op::Inject(x, s) => format!("union {} as {}", local(*x), s.ty().name(&self.aliases)),
             Op::IsMember(x, s) => format!("{} is {}", local(*x), s.ty().name(&self.aliases)),
-            Op::IsCase(x, c) => format!("{} is {}", local(*x), c.name(&self.aliases)),
+            Op::IsCase(x, c) => format!(
+                "{} is {}",
+                local(*x),
+                c.name(
+                    &self.aliases,
+                    matches!(body.locals[*x].0, Ty::Error(_) | Ty::BorrowedError(_))
+                )
+            ),
             Op::ScalarError(x, c) => format!("{}({})", c.name(&self.aliases), local(*x)),
             Op::WrapError(x, c) => format!("{}.mapErr({})", local(*x), c.name(&self.aliases)),
             Op::Recovery([a, b]) => format!("Err(({}, {}))", local(*a), local(*b)),
@@ -276,7 +283,8 @@ impl Program {
             Op::Write(x) => format!("Stdout.line({})", local(*x)),
             Op::Ok(x) => format!("Ok({})", local(*x)),
             Op::Failure(crate::stream::Failure::Variant(e, n)) => {
-                crate::patterns::Case::Variant(*e, *n).name(&self.aliases)
+                crate::patterns::Case::Variant(*e, *n)
+                    .name(&self.aliases, matches!(ty, Ty::Error(_)))
             }
             Op::Failure(reason) => format!("Err({reason:?})"),
             Op::Abort => "abort()".into(),

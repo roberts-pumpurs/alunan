@@ -1,0 +1,53 @@
+enum Issue { Empty, At(usize) }
+type Problem = Issue | Utf8Error;
+enum Wrapped { Inner(Problem) }
+
+fn read(i: usize) -> Result<Unit, Problem> {
+    if i == 1 { return Err(Issue.At(17)); }
+    if i == 2 { return Err(Issue.Empty); }
+    if i == 3 { discard utf8(b"a\xe2")?; }
+    Ok(())
+}
+
+fn relay(i: usize) -> Result<Unit, Wrapped> {
+    match read(i) {
+        Ok(_) => Ok(()),
+        Err(problem) => Err(Wrapped.Inner(move problem)),
+    }
+}
+
+fn verify(i: usize) -> Bool {
+    let result = relay(i);
+    let valid = match &result {
+        Ok(_) => i == 0,
+        Err(Wrapped.Inner(problem)) => match &problem {
+            Issue.Empty => i == 2,
+            Issue.At(offset) => offset == 17 && i == 1,
+            e: Utf8Error => i == 3 && e.incomplete() && e.offset() == 1,
+        },
+    };
+    if !valid { return false; }
+    match move result {
+        Ok(_) => i == 0,
+        Err(Wrapped.Inner(problem)) => {
+            let fromInput = match &problem {
+                _: Issue => true,
+                _: Utf8Error => false,
+            };
+            match move problem {
+                Issue.At(n) => fromInput && i == 1 && n == 17,
+                Issue.Empty => fromInput && i == 2,
+                e: Utf8Error => !fromInput && i == 3 && e.offset() == 1,
+            }
+        },
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut i = 0;
+    while i < 4 {
+        if !verify(i) { return 1; }
+        i += 1;
+    }
+    0
+}

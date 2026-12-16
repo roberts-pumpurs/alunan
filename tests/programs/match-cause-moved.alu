@@ -1,0 +1,11 @@
+enum Issue { Empty }
+
+fn inspect(value: Result<Unit, Issue>) -> Bool {
+    match move value {
+        Ok(_) => true,
+        Err(e) => {
+            let seen = match move e { Issue.Empty => true };
+            match &e { Issue.Empty => seen }
+        },
+    }
+}

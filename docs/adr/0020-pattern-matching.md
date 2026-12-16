@@ -180,3 +180,29 @@ array](../../tests/programs/match-block-escape.alu) cannot leave it.
 Run `cargo test --locked match_block`. The interpreter and native
 tests count allocations, releases and writes. Both fail each
 allocation and each write in turn.
+
+## Matching a bound error
+
+What offset did the decoder report? In [match-cause.alu](../../tests/programs/match-cause.alu),
+search for `Wrapped.Inner(problem)` and `Issue.At(offset)`.
+The outer pattern binds an error. The inner match needs only the
+variants of `Issue` and the `Utf8Error` member. The earlier match
+already ruled out `Ok`.
+
+```text
+match &problem {
+    Issue.Empty => false,
+    Issue.At(offset) => offset == 17,
+    e: Utf8Error => e.incomplete(),
+}
+```
+
+Use `match &problem` for inspection. Use `match move problem` to take
+the error and transfer a selected member with `Err(move e)`.
+A borrow of the outer result also borrows its errors. The checker
+rejects moving those errors and [using a moved error](../../tests/programs/match-cause-moved.alu)
+even when a single variant needs no runtime test.
+
+Run `cargo test --locked match_cause` for edits to a nested enum,
+a missing payload, a typed binding outside the union, and transfers
+through a borrowed or owned match.

@@ -107,7 +107,13 @@ pub(crate) fn steps(body: &Body, block: BlockId) -> impl Iterator<Item = Step> +
             }
             | Op::FieldView(src, _)
             | Op::Field(src, _) => Some(src),
-            Op::Copy(src) if matches!(body.locals[src].0, Ty::Record(_) | Ty::Union(_)) => {
+            Op::CheckLive(src) if matches!(body.locals[src].0, Ty::Error(_)) => Some(src),
+            Op::Copy(src)
+                if matches!(
+                    body.locals[src].0,
+                    Ty::Record(_) | Ty::Union(_) | Ty::Error(_)
+                ) =>
+            {
                 Some(src)
             }
             _ => None,
@@ -143,6 +149,7 @@ impl Conflict {
             Ty::OwnedFile(_) => "use of a closed or moved file",
             Ty::Record(_) => "use of a moved struct",
             Ty::Union(_) => "use of a moved union",
+            Ty::Error(_) => "use of a moved error",
             Ty::Optional(_) => "use of a moved Option",
             _ => "use of a moved result",
         };

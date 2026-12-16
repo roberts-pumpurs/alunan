@@ -3171,3 +3171,64 @@ fn match_block_rechecks_arm_scopes_loan_exits_and_tail_types() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(home, &file, "run", &[]), valid);
 }
+
+#[test]
+fn match_cause_keeps_nested_patterns_exhaustive_across_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/match-cause.alu");
+    fs::write(&file, source).unwrap();
+    let valid = invoke(home, &file, "run", &[]);
+    assert!(valid.status.success(), "{valid:?}");
+    for (from, to, reason) in [
+        (
+            "Issue.Empty => i == 2,",
+            "",
+            "missing match arm for Issue.Empty",
+        ),
+        (
+            "At(usize)",
+            "At(usize), Lost(Bool)",
+            "missing match arm for Issue.Lost(_)",
+        ),
+        ("Issue.At(offset)", "Issue.At", "bind the payload"),
+        (
+            "match &problem",
+            "match move problem",
+            "cannot move a borrowed error",
+        ),
+        (
+            "match move problem",
+            "match problem",
+            "inspect the error with",
+        ),
+        (
+            "Issue.At(n)",
+            "Err(Issue.At(n))",
+            "match the error directly",
+        ),
+        ("_: Utf8Error", "_: WriteError", "outside the error union"),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &source.replace(from, to));
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+    let moved = include_str!("programs/match-cause-moved.alu");
+    for last in [
+        "match &e { Issue.Empty => seen }",
+        "match move e { Issue.Empty => seen }",
+        "-> Bool { let r: Result<Unit, Issue> = Err(e); discard move r; seen }",
+    ] {
+        let diagnostic = rejected_edits(
+            home,
+            &file,
+            &moved.replace("match &e { Issue.Empty => seen }", last),
+        );
+        assert!(
+            diagnostic.contains("use of a moved error") && diagnostic.contains("first moved here"),
+            "{diagnostic}"
+        );
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]), valid);
+}

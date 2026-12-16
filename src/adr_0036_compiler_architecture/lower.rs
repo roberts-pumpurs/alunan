@@ -1101,6 +1101,9 @@ impl Builder<'_> {
             }
             Kind::Move(name) => {
                 let (id, _) = self.access(name, span, Access::Exclusive)?;
+                if matches!(self.ty(id), Ty::BorrowedError(_)) {
+                    return Err(Error::new(span.clone(), "cannot move a borrowed error"));
+                }
                 if self.ty(id) == Ty::ResultRef {
                     return Err(Error::new(
                         span.clone(),
@@ -1130,6 +1133,7 @@ impl Builder<'_> {
                 if !matches!(
                     self.ty(id),
                     Ty::Result(..)
+                        | Ty::Error(_)
                         | Ty::OwnedFile(_)
                         | Ty::ResultPair(_)
                         | Ty::Optional(_)
@@ -1203,6 +1207,9 @@ impl Builder<'_> {
             Kind::Name(name) => {
                 let (id, mutable) = self.lookup(name, span)?;
                 crate::moves::check_copy(self.ty(id), span)?;
+                if matches!(self.ty(id), Ty::Error(_)) {
+                    self.emit(Ty::Unit, Op::CheckLive(id), span);
+                }
                 // A later argument can install a handler that changes this counter.
                 if !mutable {
                     return Ok(id);
@@ -1612,11 +1619,12 @@ impl Builder<'_> {
                     let reason = self.error_field(reason, Ty::Error(errors))?;
                     return Ok(self.emit(ty, Op::Recovery([owner, reason]), span));
                 }
-                if let Kind::Name(name) = &arg.kind
+                if let Kind::Name(name) | Kind::Move(name) = &arg.kind
                     && let Some(&(id, _)) = self.names.get(name)
                 {
                     match self.ty(id) {
                         Ty::Error(member) => {
+                            let id = self.expr(arg)?;
                             if !errors.contains(member) {
                                 return Err(Error::new(
                                     arg.span.clone(),

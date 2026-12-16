@@ -49,13 +49,14 @@ impl Builder<'_> {
                 }
                 (id, place)
             };
-            if !matches!(self.ty(id), Ty::Result(..) | Ty::Optional(_) | Ty::Union(_)) {
+            let error = matches!(self.ty(id), Ty::Error(_) | Ty::BorrowedError(_));
+            if !error && !matches!(self.ty(id), Ty::Result(..) | Ty::Optional(_) | Ty::Union(_)) {
                 return Err(Error::new(
                     input.span.clone(),
-                    "borrowed match expects a Result, Option or union",
+                    "borrowed match expects a Result, Option, union or error",
                 ));
             }
-            if exclusive {
+            if exclusive || error {
                 self.emit(Ty::Unit, Op::CheckLive(id), &input.span);
             }
             self.loans.push(Loan {
@@ -65,7 +66,18 @@ impl Builder<'_> {
             });
             id
         } else {
-            self.expr(input)?
+            let id = self.expr(input)?;
+            if matches!(self.ty(id), Ty::Error(_))
+                && let Kind::Name(name) = &input.kind
+            {
+                return Err(Error::new(
+                    input.span.clone(),
+                    format!(
+                        "inspect the error with `match &{name}` or consume it with `match move {name}`"
+                    ),
+                ));
+            }
+            id
         };
         if borrow.is_some() && self.ty(value).file_result() {
             return Err(Error::new(
@@ -124,7 +136,7 @@ impl Builder<'_> {
             // Consume an owned Result once before projecting several
             // error fields. A borrowed arm keeps the original owner.
             let mut input = value;
-            if let Test::Result(case, ResultShape::Recovery(_)) = case
+            if let Test::Result(case, Some(ResultShape::Recovery(_))) = case
                 && borrow.is_none()
                 && bindings[0] == "_"
             {
@@ -138,7 +150,7 @@ impl Builder<'_> {
             }
             if let Test::Result(
                 case,
-                ResultShape::Buffer(_) | ResultShape::Record(_) | ResultShape::File(_),
+                Some(ResultShape::Buffer(_) | ResultShape::Record(_) | ResultShape::File(_)),
             ) = case
             {
                 let ignored = bindings.iter().all(|n| n == "_");
@@ -193,23 +205,27 @@ impl Builder<'_> {
                     ));
                 }
                 let id = match case {
-                    Test::Result(case, success @ ResultShape::Buffer(_))
+                    Test::Result(case, Some(success @ ResultShape::Buffer(_)))
                         if borrow.is_some() && index == 0 && case.binds_owner() =>
                     {
                         let id = self.local(success.ty());
                         self.body.borrowed_buffers.insert(id, value);
                         id
                     }
-                    Test::Result(Case::Err(e), ResultShape::Recovery(_)) if index == 1 => {
+                    Test::Result(Case::Err(e), Some(ResultShape::Recovery(_))) if index == 1 => {
                         self.emit(error_type(e), Op::UnwrapError(value, index), &arm.span)
                     }
-                    Test::Result(Case::Err(_), ResultShape::Recovery(r)) if borrow.is_none() => {
+                    Test::Result(Case::Err(_), Some(ResultShape::Recovery(r)))
+                        if borrow.is_none() =>
+                    {
                         self.emit(Ty::Record(r), Op::UnwrapError(value, index), &arm.span)
                     }
-                    Test::Result(Case::Ok(_), ResultShape::Recovery(_)) if borrow.is_some() => {
+                    Test::Result(Case::Ok(_), Some(ResultShape::Recovery(_)))
+                        if borrow.is_some() =>
+                    {
                         self.emit(Ty::Unit, Op::Constant(0), &arm.span)
                     }
-                    Test::Result(c, shape)
+                    Test::Result(c, Some(shape))
                         if borrow.is_some()
                             && index == 0
                             && let Some(r) = c.record_owner(shape) =>
@@ -227,7 +243,7 @@ impl Builder<'_> {
                         self.emit(Ty::SelfRef(r, writes), projection, &arm.span)
                     }
                     Test::Result(Case::Ok(_), success) => {
-                        self.emit(success.ty(), Op::Payload(value), &arm.span)
+                        self.emit(success.unwrap().ty(), Op::Payload(value), &arm.span)
                     }
                     Test::Member(s) => self.emit(s.ty(), Op::Payload(value), &arm.span),
                     Test::Some(ty) => self.emit(ty, Op::Payload(value), &arm.span),
@@ -238,7 +254,7 @@ impl Builder<'_> {
                         let ty = match c.payload.field(index) {
                             recover::Field::Error(e) => error_type(e),
                             recover::Field::Value(set) => set.shape().ty(),
-                            recover::Field::Owner(_) => success.ty(),
+                            recover::Field::Owner(_) => success.unwrap().ty(),
                         };
                         self.emit(ty, Op::UnwrapError(input, index), &arm.span)
                     }

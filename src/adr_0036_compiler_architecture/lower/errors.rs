@@ -130,7 +130,7 @@ impl Builder<'_> {
 
     pub(super) fn error_field(&mut self, value: &Expr, ty: Ty) -> Result<LocalId> {
         if let Ty::Error(error) = ty {
-            if let Kind::Name(name) = &value.kind
+            if let Kind::Name(name) | Kind::Move(name) = &value.kind
                 && self.names.contains_key(name)
             {
                 let id = self.expr(value)?;

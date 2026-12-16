@@ -56,24 +56,29 @@ impl Case {
         }
     }
 
-    pub fn name(self, aliases: &Aliases) -> String {
-        match self {
-            Self::Ok(Some(b)) => format!("Ok({b})"),
-            Self::Ok(None) => "Ok(_)".into(),
-            Self::Err(e) => format!("Err(error: {})", e.name(aliases)),
+    pub fn name(self, aliases: &Aliases, direct: bool) -> String {
+        let pattern = match self {
+            Self::Ok(Some(b)) => return format!("Ok({b})"),
+            Self::Ok(None) => return "Ok(_)".into(),
+            Self::Err(e) => format!("error: {}", e.name(aliases)),
             Self::Wrapped(c) => {
                 let pattern = if c.payload.second.is_some() {
                     "_, _"
                 } else {
                     "_"
                 };
-                format!("Err({}({pattern}))", c.name(aliases))
+                format!("{}({pattern})", c.name(aliases))
             }
             Self::Variant(e, index) => {
                 let (_, name, variants) =
                     aliases.enums().find(|(member, _, _)| *member == e).unwrap();
-                format!("Err({name}.{})", variants[index])
+                format!("{name}.{}", variants[index])
             }
+        };
+        if direct {
+            pattern
+        } else {
+            format!("Err({pattern})")
         }
     }
 }
@@ -84,7 +89,7 @@ pub enum Test {
     Some(Ty),
     None,
     Bool(bool),
-    Result(Case, ResultShape),
+    Result(Case, Option<ResultShape>),
 }
 
 pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<Vec<Test>> {
@@ -180,13 +185,20 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         }
         return Ok(tests);
     }
-    let Ty::Result(success, errors) = ty else {
-        return Err(Error::new(span.clone(), "match expects a Bool or Result"));
+    let (success, errors) = match ty {
+        Ty::Result(shape, errors) => (Some(shape), errors),
+        Ty::Error(errors) | Ty::BorrowedError(errors) => (None, errors),
+        _ => {
+            return Err(Error::new(
+                span.clone(),
+                "match expects a Bool, Result, Option, union or error",
+            ));
+        }
     };
-    let mut remaining = if success == ResultShape::BOOL {
-        vec![Case::Ok(Some(true)), Case::Ok(Some(false))]
-    } else {
-        vec![Case::Ok(None)]
+    let mut remaining = match success {
+        Some(ResultShape::BOOL) => vec![Case::Ok(Some(true)), Case::Ok(Some(false))],
+        Some(_) => vec![Case::Ok(None)],
+        None => vec![],
     };
     remaining.extend(
         Errors::MEMBERS
@@ -208,64 +220,32 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             ));
         }
     }
+    let invalid = if success.is_none() {
+        "unreachable or invalid error pattern"
+    } else {
+        "unreachable or invalid Result pattern"
+    };
     let mut cases = vec![];
     for arm in arms {
-        let case = match (arm.variant.as_deref(), &arm.pattern) {
-            (Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
-            (Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
-            (Some("Err"), Pattern::Pair(_)) if matches!(success, ResultShape::Recovery(_)) => {
-                Case::Err(errors)
-            }
-            (Some("Err"), _) if matches!(success, ResultShape::Recovery(_)) => {
+        let case = match (success, arm.variant.as_deref(), &arm.pattern) {
+            (Some(_), Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
+            (Some(_), Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
+            (Some(ResultShape::Recovery(_)), Some("Err"), Pattern::Pair(_)) => Case::Err(errors),
+            (Some(ResultShape::Recovery(_)), Some("Err"), _) => {
                 return Err(Error::new(
                     arm.span.clone(),
                     "match Err((owner, error)) to preserve the cleanup owner",
                 ));
             }
-            (Some("Err"), Pattern::Variant(family, variant, names)) if !names.is_empty() => {
-                let c = crate::recover::Constructor::resolve(
-                    aliases,
-                    family,
-                    variant,
-                    &arm.span,
-                    Some(errors),
-                )?;
-                if names.len() != c.payload.arity() {
-                    return Err(Error::new(
-                        arm.span.clone(),
-                        format!(
-                            "{family}.{variant} expects {} payload bindings",
-                            c.payload.arity()
-                        ),
-                    ));
-                }
-                Case::Wrapped(c)
-            }
-            (Some("Err"), Pattern::Variant(family, variant, _)) => {
-                let (member, index) = aliases.variant(family, variant, &arm.span)?;
-                if let Some(payload) = aliases.payload(member, index) {
-                    let pattern = if payload.second.is_some() {
-                        "_, _"
-                    } else {
-                        "_"
-                    };
-                    return Err(Error::new(
-                        arm.span.clone(),
-                        format!("bind the payload with {family}.{variant}({pattern}) or use names"),
-                    ));
-                }
-                Case::Variant(member, index)
-            }
-            (Some("Err"), Pattern::Binding(_, None)) => Case::Err(errors),
-            (Some("Err"), Pattern::Binding(_, Some(name))) => Case::Err(
-                aliases
-                    .errors(name)
-                    .ok_or_else(|| Error::new(arm.span.clone(), "unknown error member"))?,
-            ),
+            (Some(_), Some("Err"), _) | (None, None, _) => error_pattern(arm, aliases, errors)?,
             _ => {
                 return Err(Error::new(
                     arm.span.clone(),
-                    "expected Ok(value) or Err(error: Type)",
+                    if success.is_none() {
+                        "match the error directly with a variant or a typed binding"
+                    } else {
+                        "expected Ok(value) or Err(error: Type)"
+                    },
                 ));
             }
         };
@@ -275,7 +255,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             return Err(Error::new(
                 arm.span.clone(),
                 format!(
-                    "unreachable or invalid Result pattern, {} is outside the error union",
+                    "{invalid}, {} is outside the error union",
                     group.except(errors).name(aliases)
                 ),
             ));
@@ -288,24 +268,76 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             _ => *c != case,
         });
         if remaining.len() == before {
-            return Err(Error::new(
-                arm.span.clone(),
-                "unreachable or invalid Result pattern",
-            ));
+            return Err(Error::new(arm.span.clone(), invalid));
         }
         cases.push(Test::Result(case, success));
     }
     if let Some(missing) = remaining.first() {
         return Err(Error::new(
             span.clone(),
-            if matches!(success, ResultShape::Recovery(_)) && !matches!(missing, Case::Ok(_)) {
+            if matches!(success, Some(ResultShape::Recovery(_))) && !matches!(missing, Case::Ok(_))
+            {
                 "missing match arm for Err((owner, error))".to_owned()
             } else {
-                format!("missing match arm for {}", missing.name(aliases))
+                format!(
+                    "missing match arm for {}",
+                    missing.name(aliases, success.is_none())
+                )
             },
         ));
     }
     Ok(cases)
+}
+
+fn error_pattern(arm: &Arm, aliases: &Aliases, errors: Errors) -> Result<Case> {
+    Ok(match &arm.pattern {
+        Pattern::Variant(family, variant, names) if !names.is_empty() => {
+            let c = crate::recover::Constructor::resolve(
+                aliases,
+                family,
+                variant,
+                &arm.span,
+                Some(errors),
+            )?;
+            if names.len() != c.payload.arity() {
+                return Err(Error::new(
+                    arm.span.clone(),
+                    format!(
+                        "{family}.{variant} expects {} payload bindings",
+                        c.payload.arity()
+                    ),
+                ));
+            }
+            Case::Wrapped(c)
+        }
+        Pattern::Variant(family, variant, _) => {
+            let (member, index) = aliases.variant(family, variant, &arm.span)?;
+            if let Some(payload) = aliases.payload(member, index) {
+                let pattern = if payload.second.is_some() {
+                    "_, _"
+                } else {
+                    "_"
+                };
+                return Err(Error::new(
+                    arm.span.clone(),
+                    format!("bind the payload with {family}.{variant}({pattern}) or use names"),
+                ));
+            }
+            Case::Variant(member, index)
+        }
+        Pattern::Binding(_, None) => Case::Err(errors),
+        Pattern::Binding(_, Some(name)) => Case::Err(
+            aliases
+                .errors(name)
+                .ok_or_else(|| Error::new(arm.span.clone(), "unknown error member"))?,
+        ),
+        _ => {
+            return Err(Error::new(
+                arm.span.clone(),
+                "expected an error variant or a typed binding",
+            ));
+        }
+    })
 }
 
 #[cfg(test)]
@@ -618,5 +650,36 @@ mod borrowed_pairs {
         compile(src).unwrap();
         let err = compile(&src.replace("if !flag", "if flag")).err().unwrap();
         assert!(err.message.contains("conflicting borrow"), "{err:?}");
+    }
+}
+
+#[cfg(test)]
+mod causes {
+    use crate::compiler::compile;
+
+    #[test]
+    fn match_cause_only_an_owned_arm_can_forward_the_error() {
+        let source = r#"
+            enum Issue { Empty, Bad(usize) }
+            type Problem = Issue | Utf8Error;
+            fn filter(r: Result<Unit, Problem>) -> Result<Unit, Issue> {
+                match move r {
+                    Ok(_) => Ok(()),
+                    Err(problem) => match move problem {
+                        _: Utf8Error => Ok(()),
+                        e: Issue => Err(move e),
+                    },
+                }
+            }
+        "#;
+        compile(source).unwrap();
+        for (replacement, reason) in [
+            ("match &problem", "borrowed error"),
+            ("match problem", "inspect the error"),
+        ] {
+            let code = source.replace("match move problem", replacement);
+            let error = compile(&code).err().unwrap();
+            assert!(error.message.contains(reason), "{error:?}");
+        }
     }
 }

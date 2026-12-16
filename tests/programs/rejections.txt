@@ -87,6 +87,7 @@ literal-underflow.alu cannot prove the required count bound
 loop-stalled.alu cannot prove loop progress on every back edge
 map-err-missing.alu cannot propagate WriteError here
 match-block-escape.alu borrowed bytes would outlive the array in this branch
+match-cause-moved.alu use of a moved error
 matcher-missing.alu Offset does not implement Matcher
 merged-unchecked.alu cannot prove valid for this return value on every path
 method-catch-write.alu catch requires a read-only validator

@@ -289,6 +289,8 @@ ArmBody: Vec<Stmt> = {
     <expr:Expr> => vec![Stmt { span: expr.span.clone(), kind: Statement::Tail(expr) }],
 };
 Arm: Arm = {
+    <l:@L> <pattern:VariantPattern> <r:@R> "=>" <body:ArmBody> =>
+        Arm { variant: None, pattern, body, span: l..r },
     <l:@L> <name:Name> ":" <member:Name> <r:@R> "=>" <body:ArmBody> =>
         Arm { variant: None, pattern: Pattern::Binding(name, Some(member)), body, span: l..r },
     <l:@L> <variant:Name> "=>" <body:ArmBody> <r:@R> =>
@@ -302,10 +304,12 @@ BoolPattern: Pattern = {
     "true" => Pattern::Bool(true),
     "false" => Pattern::Bool(false),
 };
+VariantPattern: Pattern =
+    <family:Name> "." <variant:Name> <binding:("(" <List<Name>> ")")?> => Pattern::Variant(family, variant, binding.unwrap_or_default());
 Pattern: Pattern = {
     "(" <a:Name> "," <b:Name> ")" => Pattern::Pair([a,b]),
     BoolPattern,
-    <family:Name> "." <variant:Name> <binding:("(" <List<Name>> ")")?> => Pattern::Variant(family, variant, binding.unwrap_or_default()),
+    VariantPattern,
     <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),
 };
 PostfixKind: Kind = {
