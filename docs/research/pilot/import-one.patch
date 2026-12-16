@@ -1,0 +1,26 @@
+--- finish-recovery.alu
++++ finish-recovery.alu
+@@ -52 +52 @@
+-                        WorkError.Partial(n) => { if busyAgain && n == 3 && number == 7 { 4 } else { 8 } },
++                        WorkError.Partial(n) => { if busyAgain && n == 3 && number == 7 { 12 } else { 8 } },
+--- support/database.alu
++++ support/database.alu
+@@ -20 +20,6 @@
+-            let ticket = PendingClose { number: 7, data: move data };
++            let size = data.len();
++            let number = match checkedAdd(size, 3) {
++                Ok(sum) => sum,
++                Err(_) => size,
++            };
++            let ticket = PendingClose { number: number, data: move data };
+--- support/partition.alu
++++ support/partition.alu
+@@ -6 +6,2 @@
+-    (&mut data[0..mid], &mut data[mid..n])
++    let cut = n - mid;
++    (&mut data[cut..n], &mut data[0..cut])
+--- support/rules.alu
++++ support/rules.alu
+@@ -2 +2 @@
+-    line.len() > 0 && line[0] == b'a'
++    line.len() > 0 && (line[0] == b'a' || line[0] == b'A')

@@ -753,10 +753,9 @@ for the packaged compiler.
   arrays under ADR 0061. Check valid programs and require identical
   diagnostics for invalid operations. Run `cargo test --locked` and
   `python3 docs/research/pilot/target_proofs.py` with release compilers.
-- [ ] Measure cross-file source discovery under ADR 0008. Give two
+- [x] [Measure cross-file source discovery](research/pilot-baseline.md#finding-and-editing-code-across-imports) under ADR 0008. Give two
   independent readers the same three edits without file names.
   Replay first attempts with `python3 docs/research/pilot/import_edits.py`.
-
 - [x] [Resolve callback identities inside cleanup errors](adr/0027-allocator-identity.md#callbacks-with-a-retry-handle)
   under ADRs 0018, 0019, 0027 and 0050. Run
   `cargo test --locked finish_recovery_callback`.
@@ -782,7 +781,7 @@ nothing. Update the row when a test lands.
 
 | ADR | Status and gap | Requires | Rust module | Acceptance criteria | Verification |
 | --- | --- | --- | --- | --- | --- |
-| [0008](adr/0008-source-readability.md) | Principle. Two readers passed three local edits each. Cross-file discovery remains open. | none | `adr_0008_source_readability` | Trace an allocation to its caller. Record searches, declarations followed, edit accuracy and remaining runtime dependencies for each design. | `rg -n -e Alloc -e appendGrowing -e pending examples/grep.alu` |
+| [0008](adr/0008-source-readability.md) | Principle. Two readers passed three local edits each. Two more passed three edits each across imports. | none | `adr_0008_source_readability` | Trace an allocation to its caller. Record searches, declarations followed, edit accuracy and remaining runtime dependencies for each design. | `rg -n -e Alloc -e appendGrowing -e pending examples/grep.alu` |
 | [0032](adr/0032-compile-time-enforcement.md) | Principle. Count proofs and grant bindings leave no extra slots or C declarations. | none | `adr_0032_compile_time_enforcement`, `adr_0039_native_backend` | Compare native layouts and instructions with plain equivalents. Validate unchanged data once across two helpers. Reject stale facts and recheck host access on each open. | `cargo test --locked static_erasure` and `cargo test --locked grant_identity` |
 | [0062](adr/0062-parser-architecture.md) | Partial. Typed and inferred bindings accept conditionals. Match arms accept blocks. | none | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | Parse the unchanged pilot. Preserve byte offsets and the next declaration after damaged statements. Reject syntax errors before execution. Distinguish a tail value from a discarded statement. | `cargo test --locked adr_0062_parser_architecture` and `cargo test --locked typed_initializer` |
 | [0059](adr/0059-compiler-data.md) | Partial. Typed arenas include a source table for instructions and exits. [Path checks and cleanup errors](research/compiler-data.md#file-policies-and-instruction-size) use declaration indices. Loan facts and declarations still carry ranges. | 0062 | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Keep loan and refinement facts outside the graph. Reject a read reached from the wrong guard edge. Reuse unchanged checks after line shifts and render current spans. | `cargo test --locked reject_unsafe_edits_to_the_real_loop` and `cargo test --locked -- checked_open_line_shifts source_sites` |

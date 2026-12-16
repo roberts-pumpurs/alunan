@@ -197,3 +197,42 @@ cargo build --locked --release
 python3 docs/research/pilot/target_proofs.py "$work/original" "$work/retry" target/release/alunan
 python3 docs/research/pilot/target_proofs.py --corpus "$work/original" target/release/alunan
 ```
+
+## Finding and editing code across imports
+
+Two independent Codex sessions received the [same three tasks](pilot/import-task.txt)
+at `18e45e4`. Neither saw the parent conversation or compiler feedback.
+The prompt gave the directory and operation names. The readers had to
+find the files. Both began with a search like this one.
+
+```sh
+rg -n 'reportLine|\bpartition\b|PendingClose\.retry|WorkError\.Partial' tests/programs
+```
+
+The [first reader](pilot/import-one.patch) ran three searches and
+read ten Alunan files in full. The [second reader](pilot/import-two.patch)
+ran six searches and read thirteen. Both found the same seven files
+for the three edits. The other files provided examples of checked
+addition, subtraction, matching and boolean guards. The submitted
+patches differed only in the binding for the successful sum.
+
+| Edit | Declarations followed | First attempts passed |
+| --- | --- | ---: |
+| Accept uppercase A | `main`, `reportLine`, `selected`, `startsWithA` | 2 of 2 |
+| Return the last bytes first | `main`, `partition`, `AtMost` | 2 of 2 |
+| Compute a ticket and change the double failure status | `main`, `shutdown`, `openDatabase`, `Database.close`, `PendingClose.retry` | 2 of 2 |
+
+Both readers questioned whether the checker could prove
+`n - (n - mid) == mid` through a local variable. Both programs passed
+that check. The scorer ran each first attempt and replayed the saved
+patches. It checked empty and full splits, a three-byte database in
+place of the four-byte example, all four work and close outcomes,
+and failed allocations under sanitizers. To exercise overflow it
+substituted the largest `usize` at the size binding.
+
+Run `cargo build --locked` and `python3 docs/research/pilot/import_edits.py`.
+For a new attempt, pass its directory as an argument. The overflow
+probe expects the size binding used by these two readers.
+
+This sample covers three small edits with named operations. It does
+not measure discovery from an error report or compare different models.

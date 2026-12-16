@@ -32,3 +32,10 @@ alone would miss that connection.
 
 The compiler checks the guarantee. The source should tell a reader where
 to look for the evidence. Editor hints can shorten the search.
+
+## Cross-file edits
+
+Two readers found the private predicate behind `reportLine` and the
+owner behind `FinishError.Both` using text search. Both also found
+the implementation of `partition`. See [the prompts, searches and
+scoring method](../research/pilot-baseline.md#finding-and-editing-code-across-imports).
