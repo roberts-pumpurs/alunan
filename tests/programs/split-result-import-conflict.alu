@@ -1,0 +1,11 @@
+import "support/partition.alu";
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut bytes = [b'.'; 8];
+    let (left, right) = partition(&mut bytes[1..7], 2);
+    left[1] = b'!';
+    let suffix = &right[0..right.len()];
+    bytes[1] = b'A';
+    discard Stdout.line(suffix);
+    0
+}

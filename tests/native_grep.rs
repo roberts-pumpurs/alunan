@@ -3725,3 +3725,8 @@ fn finish_recovery_keeps_the_count_or_work_error_alongside_the_ticket() {
         }
     }
 }
+
+#[test]
+fn slice_results_import_preserves_subrange_writes_through_the_library_call() {
+    compare_sanitized_program("split-result-import", "cdef\n<A!cdef>\n");
+}

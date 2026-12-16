@@ -121,4 +121,20 @@ declared bounds and checks the helper's promises. The compiler removes
 these lengths before execution. The tests compare the generated C
 and interpreter frame sizes with and without a forwarding promise.
 
-Separate compilation and general tuple values remain open.
+## Imported slice results
+
+In [the caller](../../tests/programs/split-result-import.alu), search
+for `partition`. [The signature](../../tests/programs/support/partition.alu)
+promises a two-byte first result at this call. The caller can write
+`left[1]`. It can also write outside the argument while `suffix` is
+live. [Writing inside the argument](../../tests/programs/split-result-import-conflict.alu)
+has to wait until the last use of `suffix`.
+
+Run `cargo test --locked slice_results_import`. Moving the first
+result to the end of the input changes the printed suffix from
+`cdef` to `abcd`. Both engines use the new body. The caller reuses
+its arithmetic and borrow proofs. Overlapping the returned ranges
+fails in the library. Removing the length promise fails in the caller.
+
+Both files still compile in one invocation. Independent compilation
+of library objects and general tuple values remain open.

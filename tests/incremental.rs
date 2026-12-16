@@ -4062,3 +4062,73 @@ fn finish_recovery_rechecks_both_errors_the_handle_and_the_allocator() {
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }
+
+#[test]
+fn slice_results_import_uses_the_contract_and_runs_the_current_body() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let lib = home.join("support/partition.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    let caller = include_str!("programs/split-result-import.alu");
+    let split = include_str!("programs/support/partition.alu");
+    let rotated = split.replace(
+        "data[0..mid], &mut data[mid..n]",
+        "data[n-mid..n], &mut data[0..n-mid]",
+    );
+    fs::write(&file, caller).unwrap();
+    for (body, expected) in [
+        (split, "cdef\n<A!cdef>\n"),
+        (rotated.as_str(), "abcd\n<Abcde!>\n"),
+    ] {
+        fs::write(&lib, body).unwrap();
+        let log = trace(home, &file);
+        if body == rotated {
+            assert!(
+                log.contains("reuse arithmetic(main)")
+                    && log.contains("reuse borrow(main)")
+                    && log.contains("rerun arithmetic(partition)"),
+                "{log}"
+            );
+        }
+        let cached = invoke(home, &file, "run", &[]);
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(cached, invoke(clean.path(), &file, "run", &[]));
+        assert!(cached.status.success());
+        assert_eq!(cached.stdout, expected.as_bytes());
+        let build = invoke(
+            home,
+            &file,
+            "build",
+            &["-o", home.join("split").to_str().unwrap()],
+        );
+        assert!(build.status.success(), "{build:?}");
+        assert_eq!(Command::new(home.join("split")).output().unwrap(), cached);
+    }
+    fs::write(&lib, split.replace("data[mid..n]", "data[0..n]")).unwrap();
+    let overlap = rejected_edits(home, &file, caller);
+    assert!(
+        overlap.contains("partition.alu:6:") && overlap.contains("ranges are disjoint"),
+        "{overlap}"
+    );
+    fs::write(
+        &lib,
+        split.replace("{ left: &mut [u8] | left.len() == mid }", "&mut [u8]"),
+    )
+    .unwrap();
+    let missing = rejected_edits(home, &file, caller);
+    assert!(
+        missing.contains("cannot prove the byte index") && missing.contains("left[1]"),
+        "{missing}"
+    );
+    fs::write(&lib, split).unwrap();
+    let conflict = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/split-result-import-conflict.alu"),
+    );
+    assert!(
+        conflict.contains("invalidate borrowed bytes") && conflict.contains("Stdout.line(suffix)"),
+        "{conflict}"
+    );
+}

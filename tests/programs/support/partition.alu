@@ -1,0 +1,7 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+pub fn partition(data: &mut [u8], mid: AtMost(data.len()))
+    -> ({ left: &mut [u8] | left.len() == mid }, &mut [u8]) from data {
+    let n = data.len();
+    (&mut data[0..mid], &mut data[mid..n])
+}
