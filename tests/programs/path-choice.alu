@@ -1,0 +1,27 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Audit implements PathPolicy { const pattern: Bytes = b"api/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects Access<S> = FsOpenAppend<S>, FsClose<S>;
+
+fn record(logs: &AppendDir<Logs>, audit: &AppendDir<Audit>, raw: Bytes)
+    -> Result<Unit, OpenError | CloseError> needs Access<Logs>, Access<Audit> {
+    let path = if raw.len() == 0 { b"api/hits.log" } else { raw };
+    let file = logs.openAppend(path)?;
+    AppendFile.close(move file)?;
+    let fixed = if raw.len() == 0 { b"api/empty.log" } else { b"api/hits.log" };
+    let next = audit.openChecked(fixed)?;
+    AppendFile.close(move next)?;
+    Ok(())
+}
+
+fn main(argv: &[Bytes], logs: &AppendDir<Logs>, audit: &AppendDir<Audit>)
+    -> Int needs Access<Logs>, Access<Audit> {
+    if argv.len() < 2 { return 5; }
+    match record(logs, audit, argv[1]) {
+        Err(OpenError.Denied) => 2,
+        Err(CloseError.Failed) => 4,
+        Ok(_) => 0,
+    }
+}

@@ -29,6 +29,10 @@ enum Origin {
 struct Evidence(HashMap<Origin, HashSet<usize>>);
 
 impl Evidence {
+    fn dynamic() -> Self {
+        Self(HashMap::from([(Origin::Dynamic, HashSet::new())]))
+    }
+
     fn literal(id: LocalId) -> Self {
         Self(HashMap::from([(Origin::Literal(id), HashSet::new())]))
     }
@@ -102,6 +106,7 @@ pub fn check(
     let mut redundant = HashSet::new();
     let mut literals = la_arena::ArenaMap::new();
     let mut pending = BTreeMap::new();
+    let mut paths = BTreeMap::new();
     let params: Vec<_> = body
         .locals
         .iter()
@@ -193,28 +198,12 @@ pub fn check(
                     let (Some(evidence), Some((record, rule))) = (evidence, rule) else {
                         continue;
                     };
-                    let invalid = evidence
-                        .0
-                        .keys()
-                        .filter_map(|origin| {
-                            let Origin::Literal(id) = origin else {
-                                return None;
-                            };
-                            let (bytes, literal) = literals[*id];
-                            (!crate::adr_0029_scoped_io::append::matches(rule, bytes))
-                                .then_some(literal)
-                        })
-                        .min_by_key(|span| span.start);
-                    if let Some(literal) = invalid {
-                        let name = &aliases.records.get(record).name;
-                        return Err(Error::new(
-                            literal.clone(),
-                            format!("path does not match {name}.pattern"),
-                        )
-                        .related(
-                            body.sites[inst.site].clone(),
-                            "directory policy applies at this open",
-                        ));
+                    // A join can discover the same literal on several visits.
+                    // Check each literal once for each open it reaches.
+                    for origin in evidence.0.keys() {
+                        if let Origin::Literal(id) = *origin {
+                            paths.insert((inst.dest, id), (record, rule, inst.site));
+                        }
                     }
                 }
                 Op::CheckPredicate(arg, pred, site) => {
@@ -332,12 +321,19 @@ pub fn check(
                 Op::Copy(src) | Op::Take(src) => {
                     if let Some(record) = body.locals[inst.dest].0.record() {
                         for i in 0..record.width {
+                            let field = Place::field(inst.dest, i);
                             if let Some(proof) = facts.get(&Place::field(*src, i)).cloned() {
-                                facts.insert(Place::field(inst.dest, i), proof);
+                                facts.insert(field, proof);
+                            } else if aliases.records.get(record).fields[i].ty == Ty::Bytes {
+                                facts.insert(field, Evidence::dynamic());
                             }
                         }
                     } else if let Some(inherited) = facts.get(&Place::whole(*src)).cloned() {
                         facts.insert(dest, inherited);
+                    } else if body.locals[inst.dest].0 == Ty::Bytes {
+                        // Each arm copies its value into the same result.
+                        // A missing entry would erase the other arm's literals.
+                        facts.insert(dest, Evidence::dynamic());
                     }
                     if let Some(&guard) = guards.get(src) {
                         guards.insert(inst.dest, guard);
@@ -394,6 +390,22 @@ pub fn check(
                 visit(failure, None);
             }
             Exit::Diverge | Exit::Return(_) => {}
+        }
+    }
+    for ((_, id), (record, rule, site)) in paths {
+        let (bytes, literal) = literals[id];
+        if !crate::adr_0029_scoped_io::append::matches(rule, bytes) {
+            let name = &aliases.records.get(record).name;
+            errors.push(
+                Error::new(
+                    literal.clone(),
+                    format!("path does not match {name}.pattern"),
+                )
+                .related(
+                    body.sites[site].clone(),
+                    "directory policy applies at this open",
+                ),
+            );
         }
     }
     Error::combine(errors).map_or_else(

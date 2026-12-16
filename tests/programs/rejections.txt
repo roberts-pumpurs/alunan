@@ -154,6 +154,7 @@ panic-leak.alu owner may leave scope without Buffer.free
 panic-mut-byte.alu catch requires a read-only validator
 parse-offset-missing.alu cannot propagate ParseError here
 partial-bound.alu cannot prove the required count bound
+path-choice-invalid.alu path does not match Logs.pattern
 pending-close-catch.alu catch requires a read-only validator
 pending-close-index.alu cannot prove the byte index is below the slice length
 pending-close-lost.alu cannot discard the cleanup owner, bind and release or transfer it

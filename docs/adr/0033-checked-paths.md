@@ -263,3 +263,25 @@ A failed first guard skips the second matcher.
 backing array after the open and before close. Moving that write before
 the open invalidates the borrowed name. The host must consume the name
 during the call. A returned file keeps no reference to it.
+
+## Names selected by a branch
+
+In [path-choice.alu](../../tests/programs/path-choice.alu), search for
+`openAppend(path)`. One arm supplies a literal. The other supplies
+unchecked bytes. The compiler checks the literal against `Logs.pattern`
+and keeps the runtime matcher at the open. Both arms of `fixed` supply
+valid literals, so `audit.openChecked(fixed)` needs no matcher.
+
+Before this change, swapping the arms could turn an invalid literal
+into an accepted program. The checker dropped the literal when the
+first arm it visited had no facts about the dynamic input. It now
+tracks that input explicitly, including in a record field. It checks
+each literal at each open it reaches, even after finding another
+invalid name.
+
+Run `cargo test --locked path_choice` for the [three invalid
+names](../../tests/programs/path-choice-invalid.alu), a nested choice
+and edits that reverse the arms. Run `cargo test --locked checked_open`
+for both engines. With `../hits.log` the host sees no opens. With
+`api/hits.log` it sees two opens and two closes. The native test
+counts one matcher call in either case.

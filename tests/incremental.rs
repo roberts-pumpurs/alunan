@@ -4869,3 +4869,60 @@ fn length_guard_join_keeps_only_the_selected_length() {
         );
     }
 }
+
+#[test]
+fn path_choice_checks_every_literal_regardless_of_arm_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/path-choice.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    let invalid = include_str!("programs/path-choice-invalid.alu");
+    let arms = r#"{ b"api/hits.txt" } else { raw }"#;
+    let field = invalid
+        .replace(
+            "fn record(",
+            "struct Row implements Copy { path: Bytes }\nfn record(",
+        )
+        .replace(
+            arms,
+            r#"{ Row { path: b"api/hits.txt" } } else { Row { path: raw } }"#,
+        )
+        .replace("openAppend(path)", "openAppend(path.path)");
+    for edit in [
+        invalid.to_owned(),
+        invalid.replace(arms, r#"{ raw } else { b"api/hits.txt" }"#),
+        field,
+        invalid.replace(
+            arms,
+            r#"{ b"api/hits.txt" } else { if raw.len() == 1 { raw } else { b"api/other.log" } }"#,
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(
+            diagnostic.starts_with("error: path does not match Logs.pattern"),
+            "{diagnostic}"
+        );
+        assert_eq!(
+            diagnostic
+                .matches("error: path does not match Audit.pattern")
+                .count(),
+            2,
+            "{diagnostic}"
+        );
+        assert_eq!(
+            diagnostic
+                .matches("directory policy applies at this open")
+                .count(),
+            3,
+            "{diagnostic}"
+        );
+    }
+    let missing = source.replace("logs.openAppend(path)", "logs.openChecked(path)");
+    let diagnostic = rejected_edits(home, &file, &missing);
+    assert!(
+        diagnostic.contains("openChecked requires a name checked against Logs.pattern"),
+        "{diagnostic}"
+    );
+}

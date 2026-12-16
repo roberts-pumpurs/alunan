@@ -34,7 +34,21 @@ pub fn cases() -> Vec<Case> {
         status: 0,
         trace: "AaBb",
     };
+    let choice = include_str!("../programs/path-choice.alu");
     vec![
+        ok(choice.into(), 1),
+        Case {
+            path: "../hits.log",
+            status: 2,
+            trace: "",
+            ..ok(choice.into(), 1)
+        },
+        Case {
+            fail: 'B',
+            status: 2,
+            trace: "AaB",
+            ..ok(choice.into(), 1)
+        },
         ok(OPEN.into(), 1),
         ok(literal(), 0),
         ok(
