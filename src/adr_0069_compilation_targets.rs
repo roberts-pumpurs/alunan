@@ -5,9 +5,24 @@ use std::sync::OnceLock;
 
 pub const NATIVE: &str = env!("ALUNAN_TARGET");
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LinuxAbi {
+    Aarch64,
+    X86_64,
+}
+
+impl LinuxAbi {
+    pub fn zig(self) -> &'static str {
+        match self {
+            Self::Aarch64 => "aarch64-linux-gnu.2.28",
+            Self::X86_64 => "x86_64-linux-gnu.2.28",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
     Darwin,
-    Linux(&'static str),
+    Linux(LinuxAbi),
     Wasi(&'static str),
     Thumb,
 }
@@ -38,12 +53,12 @@ const TARGETS: &[Target] = &[
     Target {
         name: "aarch64-unknown-linux-gnu",
         bits: 64,
-        backend: Backend::Linux("aarch64-linux-gnu.2.28"),
+        backend: Backend::Linux(LinuxAbi::Aarch64),
     },
     Target {
         name: "x86_64-unknown-linux-gnu",
         bits: 64,
-        backend: Backend::Linux("x86_64-linux-gnu.2.28"),
+        backend: Backend::Linux(LinuxAbi::X86_64),
     },
     Target {
         name: "wasm32-wasip2",

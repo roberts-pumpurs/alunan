@@ -1,0 +1,225 @@
+//! Inspect dynamic references before replacing a native executable.
+//! The admitted adapter still determines arguments (for example the
+//! openat2 operation passed to syscall) and the scope of each resource.
+use super::{HostService, Program, Ty, native, reachable, requests};
+use crate::adr_0069_compilation_targets::{Backend, LinuxAbi, Target};
+use object::{Architecture, BinaryFormat, NameOrOrdinal, Object, ObjectKind};
+use std::{collections::BTreeSet, path::Path};
+
+pub fn verify(program: &Program, path: &Path, target: Target) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let image = object::File::parse(&*bytes).map_err(|e| e.to_string())?;
+    let (format, arch, libraries): (_, _, &[&str]) = match target.backend {
+        Backend::Darwin => (
+            BinaryFormat::MachO,
+            Architecture::Aarch64,
+            &["/usr/lib/libSystem.B.dylib"],
+        ),
+        Backend::Linux(LinuxAbi::Aarch64) => (
+            BinaryFormat::Elf,
+            Architecture::Aarch64,
+            &["libc.so.6", "libpthread.so.0", "ld-linux-aarch64.so.1"],
+        ),
+        Backend::Linux(LinuxAbi::X86_64) => (
+            BinaryFormat::Elf,
+            Architecture::X86_64,
+            &["libc.so.6", "libpthread.so.0", "ld-linux-x86-64.so.2"],
+        ),
+        Backend::Wasi(_) | Backend::Thumb => {
+            return Err(format!("no native import profile for {}", target.name));
+        }
+    };
+    if image.format() != format
+        || image.architecture() != arch
+        || !image.is_little_endian()
+        || !image.is_64()
+        || image.kind() != ObjectKind::Executable
+    {
+        return Err(format!("expected a {} executable", target.name));
+    }
+    for library in image.import_libraries().map_err(|e| e.to_string())? {
+        let library = library.map_err(|e| e.to_string())?;
+        let name = std::str::from_utf8(library.name()).map_err(|e| e.to_string())?;
+        if !libraries.contains(&name) {
+            return Err(format!("unexpected native library {name}"));
+        }
+    }
+    let allowed = imports(program, target.backend)?;
+    for import in image.imports().map_err(|e| e.to_string())? {
+        let import = import.map_err(|e| e.to_string())?;
+        let NameOrOrdinal::Name(bytes) = import.name() else {
+            return Err("expected named native import".into());
+        };
+        let mut name = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+        if format == BinaryFormat::MachO {
+            name = name
+                .strip_prefix('_')
+                .ok_or_else(|| format!("unexpected native import {name}"))?;
+        }
+        if !allowed.contains(name) {
+            return Err(format!("unexpected native import {name}"));
+        }
+    }
+    Ok(())
+}
+
+fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>, String> {
+    let darwin = backend == Backend::Darwin;
+    // The compiler can lower ordinary copies, comparisons and failure
+    // paths to these calls even in a core-only command.
+    let mut names = BTreeSet::from([
+        "abort",
+        "_Exit",
+        "bcmp",
+        "bzero",
+        "memcmp",
+        "memchr",
+        "memcpy",
+        "memmove",
+        "memset",
+        "__stack_chk_fail",
+        "__stack_chk_guard",
+    ]);
+    if darwin {
+        names.extend([
+            "__chkstk_darwin",
+            "__memcpy_chk",
+            "__memmove_chk",
+            "__memset_chk",
+            "__error",
+            "_tlv_bootstrap",
+        ]);
+    } else {
+        names.extend(["__libc_start_main", "__errno_location", "__tls_get_addr"]);
+    }
+    let entry = if let Some(i) = program.command {
+        i
+    } else {
+        // The two standalone search runners accept an argv pattern
+        // and print diagnostics. The line runner buffers partial lines.
+        names.extend([
+            "strlen",
+            "fprintf",
+            "signal",
+            if darwin { "__stderrp" } else { "stderr" },
+        ]);
+        if let Some(i) = program.stream_entry(1) {
+            i
+        } else {
+            names.extend(["read", "strerror", "malloc", "free"]);
+            program.reporter_entry()?
+        }
+    };
+    for (_, ty) in &program.signatures[entry].params {
+        match ty {
+            Ty::Arguments => {
+                names.insert("strlen");
+            }
+            Ty::Allocator(_) => names.extend(["malloc", "free"]),
+            Ty::AppendDir(_) if native(program) => {
+                names.extend(["getenv", "strncmp", "open", "close"])
+            }
+            Ty::AppendFile(_) | Ty::AppendDir(_) | Ty::Capability(..) => {
+                names.insert("signal");
+            }
+            _ => {}
+        }
+    }
+    // Standalone commands may receive the original stream interfaces.
+    for service in &program.services {
+        match service {
+            HostService::Input => names.extend(["read", "signal"]),
+            HostService::Output | HostService::Diagnostics => names.extend(["write", "signal"]),
+            HostService::Native | HostService::Request(_) => {}
+        }
+    }
+    for i in reachable(program, entry) {
+        for request in requests(program, i).into_iter().filter(|r| r.host) {
+            match request.service {
+                "Stdin" => names.extend(["read"]),
+                "Stdout" => names.extend(["write", "signal"]),
+                "Entropy" => names.extend([if darwin { "getentropy" } else { "getrandom" }]),
+                "MonoNow" | "WallNow" => names.extend(["clock_gettime"]),
+                "FsOpenRead" | "FsOpenAppend" => {
+                    names.extend(["strchr", "fcntl", "close"]);
+                    if darwin {
+                        names.extend(["openat", "fstat"]);
+                    } else {
+                        names.extend(["syscall", "__fxstat"]);
+                    }
+                }
+                "FsRead" => names.extend(["read"]),
+                "FsAppend" => names.extend(["write"]),
+                "FsSync" => names.extend(["fsync"]),
+                "FsClose" => names.extend(["close"]),
+                "Threads" => {
+                    if matches!(request.method, Some("count" | "parallel")) {
+                        if darwin {
+                            names.insert("sysconf");
+                        } else {
+                            names.extend([
+                                "sched_getaffinity",
+                                "__sched_cpualloc",
+                                "__sched_cpucount",
+                                "__sched_cpufree",
+                            ]);
+                        }
+                    }
+                    if request.method == Some("parallel") {
+                        names.extend([
+                            "getenv",
+                            "strcmp",
+                            "calloc",
+                            "free",
+                            "pthread_attr_init",
+                            "pthread_attr_setstacksize",
+                            "pthread_attr_destroy",
+                            "pthread_create",
+                            "pthread_join",
+                            "pthread_mutex_destroy",
+                            "pthread_mutex_lock",
+                            "pthread_mutex_unlock",
+                        ]);
+                    }
+                }
+                "NetAccept" | "NetConnect" => {
+                    // Both scopes configure cancellation, deadlines and nonblocking sockets.
+                    names.extend([
+                        "getenv",
+                        "strchr",
+                        "inet_pton",
+                        "signal",
+                        "sigaction",
+                        "sigemptyset",
+                        "socket",
+                        "fcntl",
+                        "setsockopt",
+                        "poll",
+                        "clock_gettime",
+                    ]);
+                    if request.service == "NetAccept" {
+                        names.extend([
+                            "bind",
+                            "listen",
+                            "accept",
+                            "sysconf",
+                            "mmap",
+                            "mprotect",
+                            "munmap",
+                            "getcontext",
+                            "makecontext",
+                            "swapcontext",
+                        ]);
+                    } else {
+                        names.extend(["connect", "getsockopt"]);
+                    }
+                }
+                "NetReceive" => names.extend(["recv"]),
+                "NetSend" => names.extend(["send"]),
+                "NetClose" => names.extend(["close"]),
+                other => return Err(format!("no native import profile for {other}")),
+            }
+        }
+    }
+    Ok(names)
+}

@@ -20,7 +20,7 @@ tempfile = "3.27.0"
 toml = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 semver = "1.0.28"
-object = { version = "0.40.0", default-features = false, features = ["read_core", "elf", "std"] }
+object = { version = "0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 wasmparser = { version = "0.264.0", default-features = false, features = ["component-model"] }
 
 # Avoid Z3's interactive debug assertions in the compiler process.

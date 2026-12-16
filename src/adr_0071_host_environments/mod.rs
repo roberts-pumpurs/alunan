@@ -7,6 +7,7 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+pub mod linked;
 pub mod wasi;
 
 pub const PREFIX: &str = "zzAluHost";
@@ -354,15 +355,22 @@ pub fn emit(
             .values()
             .flat_map(|b| &b.instructions)
         {
-            if matches!(inst.op, Op::Read(_)) {
-                names.insert("Stdin");
-            } else if let Op::Call(Target::Operation { service, slot, .. }, ..) = &inst.op {
-                let s = &program.interfaces[*service];
-                if !s.callback && program.aliases.visibility.toolchain(&s.operations[0].span) {
+            match &inst.op {
+                Op::Read(_) => names.insert("Stdin"),
+                Op::FileRead(..) => names.insert("FsRead"),
+                Op::FileAppend(..) => names.insert("FsAppend"),
+                Op::FileAppendSome(..) => names.insert("FsAppendSome"),
+                Op::SyncFile(..) => names.insert("FsSync"),
+                Op::Call(Target::Operation { service, slot, .. }, ..) => {
+                    let s = &program.interfaces[*service];
+                    if s.callback || !program.aliases.visibility.toolchain(&s.operations[0].span) {
+                        continue;
+                    }
                     bindings.insert((*service, *slot));
-                    names.insert(name(&s.name));
+                    names.insert(name(&s.name))
                 }
-            }
+                _ => continue,
+            };
         }
     }
     if crate::adr_0069_compilation_targets::current().backend
@@ -458,6 +466,21 @@ pub fn emit(
             .iter()
             .any(|(_, ty)| matches!(ty, Ty::AppendDir(_)))
     }) {
+        // Taking a function's address in a table can keep its imports alive
+        // even when the program never calls that slot.
+        for (operation, slot, callback) in [
+            ("FsRead", "READ", "read_regular"),
+            ("FsAppend", "APPEND", "append_regular"),
+            ("FsAppendSome", "PREFIX", "append_prefix"),
+            ("FsSync", "SYNC", "sync_regular"),
+        ] {
+            let value = if names.contains(operation) {
+                callback
+            } else {
+                "NULL"
+            };
+            c.push_str(&format!("#define ALU_FILE_{slot} {value}\n"));
+        }
         c.push_str(include_str!("files.c"));
     }
     bindings

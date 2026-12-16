@@ -20,6 +20,7 @@ pub fn build(c: &str, output: &Path, trace: bool) -> Result<(), String> {
     match target.backend {
         Backend::Darwin => {}
         Backend::Linux(abi) => {
+            let abi = abi.zig();
             let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
             let src = temp.path().join("unit.c");
             std::fs::write(&src, c).map_err(|e| e.to_string())?;

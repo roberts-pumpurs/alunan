@@ -124,7 +124,7 @@ static int grant_read(void *ctx, Bytes name, OwnedFile *file) {
   int status = open_regular(*(int *)ctx, name, O_RDONLY, &fd);
   if (status)
     return status;
-  *file = (OwnedFile){.reader = {(void *)(intptr_t)fd, read_regular},
+  *file = (OwnedFile){.reader = {(void *)(intptr_t)fd, ALU_FILE_READ},
                       .close = close_regular};
   return 0;
 }
@@ -133,8 +133,8 @@ static int grant_append(void *ctx, Bytes name, OwnedFile *file) {
   int status = open_regular(*(int *)ctx, name, O_WRONLY | O_APPEND, &fd);
   if (status)
     return status;
-  *file = (OwnedFile){.writer = {(void *)(intptr_t)fd, append_regular,
-                                 append_prefix, sync_regular},
+  *file = (OwnedFile){.writer = {(void *)(intptr_t)fd, ALU_FILE_APPEND,
+                                 ALU_FILE_PREFIX, ALU_FILE_SYNC},
                       .close = close_regular};
   return 0;
 }

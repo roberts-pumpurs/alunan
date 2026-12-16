@@ -173,10 +173,14 @@ impl Checked {
         let stage = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
         let exe = stage.path().join(name);
         distribution::build(&c, &exe, opts.trace).map_err(|e| format!("target {target}: {e}"))?;
-        if let targets::Backend::Wasi(version) = targets::current().backend {
-            crate::host::wasi::verify(program, &exe, version)
-                .map_err(|e| format!("target {target}: {e}"))?;
+        match targets::current().backend {
+            targets::Backend::Wasi(version) => crate::host::wasi::verify(program, &exe, version),
+            targets::Backend::Darwin | targets::Backend::Linux(_) => {
+                crate::host::linked::verify(program, &exe, targets::current())
+            }
+            targets::Backend::Thumb => Ok(()), // The firmware linker already checks the load map.
         }
+        .map_err(|e| format!("target {target}: {e}"))?;
         std::fs::rename(&exe, &out)
             .map_err(|e| format!("cannot install {}: {e}", out.display()))?;
         Ok(out)

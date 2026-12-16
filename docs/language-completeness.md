@@ -82,6 +82,8 @@ The [binding check](adr/0071-host-environments.md#prototype-evidence)
 checks concrete host calls in private helpers and selected dependencies
 even when the entry never calls them. `explain --host` follows calls from
 the entry to report the grants needed at launch.
+The [link checks](adr/0071-host-environments.md#linked-imports) reject
+unexpected native symbols and WASI interfaces before installing a build.
 
 The POSIX provider implements the operations behind the eleven
 [first milestone requests](host/contracts.md#operation-list). Wall
@@ -108,6 +110,10 @@ Run `cargo test --locked` and `cargo test --release --locked`.
 Build the release compiler before running
 `python3 docs/research/pilot/corpus.py`. The corpus compares
 standalone fixtures. The two workspaces have their own live checks.
+Run `python3 tests/native-imports.py` with Zig on PATH for both Linux
+targets. On arm64 macOS it also uses Xcode's command line tools. The
+[test](../tests/native-imports.py) substitutes executables that write
+to stdout or sync a file and checks that the original file survives.
 
 | Target | Evidence |
 | --- | --- |

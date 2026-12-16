@@ -217,6 +217,32 @@ entry resets a local arena, calls `String.concat` and frees the result.
 The report shows the storage operations. The arena supplies the bytes
 without a host allocator.
 
+### Linked imports
+
+Why would a copy routine import `fsync`? Search
+`rg -n 'FsSync|ALU_FILE_SYNC|sync_regular' src/adr_0071_host_environments`.
+Taking a function's address in an append-file callback table kept the
+function and its imports in some builds. The [emitter](../../src/adr_0071_host_environments/mod.rs)
+now fills each read, append, counted append and sync slot only when a
+reachable operation uses it. Search the [copy case](../../tests/library/copy-errors.alu)
+for `transfers` and follow the call to `copy`. It appends bytes without
+requesting a sync.
+
+The [native check](../../src/adr_0071_host_environments/linked.rs) reads the
+staged Mach-O or ELF executable. It checks the target layout, dynamic
+libraries and imported symbols against the ABI, launch inputs and
+reachable requests. For example, a server needs `accept` and the client
+needs `connect`. Both need `clock_gettime` for socket deadlines.
+The [WASI check](0087-wasi-commands.md) checks versioned interfaces.
+An unexpected import fails the build before the new file replaces the
+previous executable.
+
+These checks inspect external names. Reviewers still have to follow the
+[file adapter](../../src/adr_0071_host_environments/files.c) to see which
+operation it passes to Linux `syscall`, or which directory it uses.
+A new compiler or SDK can introduce another support symbol. Review that
+symbol against the target ABI before extending the list.
+
 ## Follow-up decisions
 
 [Program entry points](0072-program-entry-points.md) specify the entry
