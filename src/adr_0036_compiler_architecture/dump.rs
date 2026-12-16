@@ -186,6 +186,7 @@ impl Program {
                 format!("{}({}, {})", c.name(&self.aliases), local(*a), local(*b))
             }
             Op::UnwrapError(x, index) => format!("error payload {}[{index}]", local(*x)),
+            Op::ReadSuccess(x) => format!("read-success {}", local(*x)),
             Op::Payload(x) => format!("payload {}", local(*x)),
             Op::NoView => "None".into(),
             Op::IsSome(x) => format!("{} is Some", local(*x)),

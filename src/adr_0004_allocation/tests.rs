@@ -1647,8 +1647,17 @@ fn check_send_releases(program: &crate::compiler::Program, cases: &[SendCase]) {
 
 #[test]
 fn private_field_moves_the_only_allocation_into_retry() {
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs/private-field.alu");
+    check_database_close("private-field");
+}
+
+#[test]
+fn recovery_value_keeps_the_allocation_until_the_retry() {
+    check_database_close("recovery-value");
+}
+
+fn check_database_close(program: &str) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("tests/programs/{program}.alu"));
     let (_, declarations, visibility) = crate::explicit::sources::Sources::load(&path).unwrap();
     let program = crate::compiler::compile_saved(declarations, visibility, false, None).unwrap();
     for (argc, fail_at, status) in [(2, None, 0), (1, None, 2), (1, Some(1), 1)] {

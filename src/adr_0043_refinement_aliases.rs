@@ -306,13 +306,19 @@ impl Aliases {
                 ));
             };
             let errors = Errors::parse(reason, self)?;
-            if self.ty(value)? != Ty::Unit || !self.leaf(errors) {
+            let Some(ResultShape::Scalar(scalar)) = ResultShape::from_value(self.ty(value)?) else {
                 return Err(Error::new(
-                    t.span.clone(),
-                    "expected Result<Unit, (Owner, E)> with one error type without payloads",
+                    value.span.clone(),
+                    "expected a scalar success value with a cleanup owner",
+                ));
+            };
+            if !self.leaf(errors) {
+                return Err(Error::new(
+                    reason.span.clone(),
+                    "a cleanup owner requires one error type without payloads",
                 ));
             }
-            return Ok(Ty::Result(ResultShape::Recovery(record), errors));
+            return Ok(Ty::Result(ResultShape::Recovery(record, scalar), errors));
         }
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()

@@ -171,7 +171,7 @@ pub fn check(
                 {
                     check_use(*src)?
                 }
-                Op::UnwrapError(src, 1) => check_use(*src)?,
+                Op::ReadSuccess(src) | Op::UnwrapError(src, 1) => check_use(*src)?,
                 Op::Recovery([src, _])
                 | Op::PairError([src, _], _)
                 | Op::Take(src)

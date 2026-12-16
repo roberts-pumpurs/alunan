@@ -53,7 +53,7 @@ impl Builder<'_> {
                 "mapErr requires a Result value",
             ));
         };
-        if matches!(ok, ResultShape::Recovery(_)) {
+        if matches!(ok, ResultShape::Recovery(..)) {
             return Err(Error::new(
                 receiver.span.clone(),
                 "match Err((owner, error)) to preserve the cleanup owner before mapping the error",

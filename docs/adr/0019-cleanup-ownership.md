@@ -125,8 +125,8 @@ returns a `PendingClose` on failure. Only that type's methods are available.
 The program borrows the handle, clears its buffer, retries twice and
 releases the buffer even if the last retry fails.
 
-The compiler accepts `Result<Unit, (Owner<A>, E)>` for structs that own
-storage and contain no borrowed views. Here `E` is a built-in error or
+The compiler accepts `Result<T, (Owner<A>, E)>` when `T` is a scalar
+and the owner holds storage without borrowed views. Here `E` is a built-in error or
 an enum without payloads. A consuming match must bind the owner.
 [Ignoring it](../../tests/programs/pending-close-lost.alu) fails at
 the pattern. A borrowed match leaves the owner in the result. The
@@ -139,6 +139,20 @@ the handle as a success payload would tell the solver that minus one
 fits in a `usize`. That contradiction hid an [unsafe index](../../tests/programs/pending-close-index.alu).
 Run `cargo test --locked pending_close` for the index and its guarded
 version, both close outcomes, allocation failure and repeated retries.
+
+## Returning a count on success
+
+In [recovery-value.alu](../../tests/programs/recovery-value.alu),
+`closeAndCount` returns the number of bytes closed. Search for
+`match &outcome` to see where `confirm` reads that count. The later
+`(move outcome)?` returns the same ticket and reason on failure.
+On success, `confirm` returns a `Bool`. The two functions use the
+same result layout. The count and flag fit in the word that holds
+the error code on failure.
+
+Run `cargo test --locked recovery_value`. The tests cover the
+[wrong success type](../../tests/programs/recovery-value-wrong.alu),
+a missing boolean arm, a changed owner and allocation failure.
 
 ## Private fields on retry handles
 

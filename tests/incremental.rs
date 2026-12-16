@@ -3921,3 +3921,44 @@ fn private_field_remainders_and_lifetime_sources_do_not_grant_field_access() {
     let err = rejected_edits(home, &file, &early);
     assert!(err.contains("invalidate borrowed bytes"), "{err}");
 }
+
+#[test]
+fn recovery_value_rechecks_success_type_and_ticket_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    fs::write(
+        home.join("support/database.alu"),
+        include_str!("programs/support/database.alu"),
+    )
+    .unwrap();
+    let src = include_str!("programs/recovery-value.alu");
+    fs::write(&file, src).unwrap();
+    trace(home, &file);
+    for (edit, reason) in [
+        (
+            include_str!("programs/recovery-value-wrong.alu").to_owned(),
+            "expected usize, found Bool",
+        ),
+        (
+            src.replace("Err((ticket, reason))", "Err((_, reason))"),
+            "cannot discard the cleanup owner",
+        ),
+        (
+            src.replace("Bool, (PendingClose", "Bool, (Database"),
+            "propagation must preserve the cleanup owner",
+        ),
+        (
+            src.replace("Ok(false) => 3,", ""),
+            "missing match arm for Ok(false)",
+        ),
+        (
+            src.replace("outcome: Result<usize", "outcome: Result<u64"),
+            "confirm expects Result<u64",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

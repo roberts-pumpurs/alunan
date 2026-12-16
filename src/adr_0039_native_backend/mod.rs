@@ -64,7 +64,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         },
         Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
-        Ty::Result(ResultShape::Recovery(r), _) => return format!("Recovery{}", r.id).into(),
+        Ty::Result(ResultShape::Recovery(r, _), _) => return format!("Recovery{}", r.id).into(),
         Ty::Result(ResultShape::Record(r), e) if e.owns() => {
             return format!("WideRecordResult{}", r.id).into();
         }
@@ -312,7 +312,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Payload(x) if matches!(body.locals[inst.dest].0, Ty::Union(_)) => {
             union_payload(local(*x), body.locals[inst.dest].0)
         }
-        Op::UnwrapError(x, _) | Op::Payload(x) if body.locals[inst.dest].0 == Ty::Float => {
+        Op::UnwrapError(x, _) | Op::ReadSuccess(x) | Op::Payload(x)
+            if body.locals[inst.dest].0 == Ty::Float =>
+        {
             format!("float_value({}.value)", local(*x))
         }
         Op::Payload(x) | Op::UnwrapError(x, 0) if body.locals[*x].0.file_result() => {
@@ -411,7 +413,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::FindText(x, y) => format!("find_text({}, {})", local(*x), local(*y)),
         Op::Utf8(x) => format!("validate_utf8({})", local(*x)),
         Op::Utf8Incomplete(x) => format!("{}.error == UTF8_INCOMPLETE", local(*x)),
-        Op::Utf8Offset(x) | Op::PanicCode(x) | Op::Payload(x) => format!("{}.value", local(*x)),
+        Op::Utf8Offset(x) | Op::PanicCode(x) | Op::ReadSuccess(x) | Op::Payload(x) => {
+            format!("{}.value", local(*x))
+        }
         Op::Inject(id, member) => format!(
             "({}){{.tag={}, .value={}}}",
             ty(body.locals[inst.dest].0),

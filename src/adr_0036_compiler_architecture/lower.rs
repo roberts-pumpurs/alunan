@@ -1608,7 +1608,7 @@ impl Builder<'_> {
                         "Err requires an expected Result type",
                     ));
                 };
-                if let ResultShape::Recovery(record) = success {
+                if let ResultShape::Recovery(record, _) = success {
                     let Kind::Pair(owner, reason) = &arg.kind else {
                         return Err(Error::new(
                             arg.span.clone(),
@@ -1746,8 +1746,11 @@ impl Builder<'_> {
                     (ResultShape::Buffer(want), Ty::Result(ResultShape::Buffer(got), e)) => {
                         got.view == want.view && errors == e
                     }
-                    (ResultShape::Recovery(want), Ty::Result(ResultShape::Recovery(got), e))
-                    | (ResultShape::Record(want), Ty::Result(ResultShape::Record(got), e)) => {
+                    (
+                        ResultShape::Recovery(want, a),
+                        Ty::Result(ResultShape::Recovery(got, b), e),
+                    ) => a == b && got.accepted_by(want) && errors == e,
+                    (ResultShape::Record(want), Ty::Result(ResultShape::Record(got), e)) => {
                         got.accepted_by(want) && errors == e
                     }
                     _ => false,
@@ -2249,9 +2252,10 @@ impl Builder<'_> {
                 _ => None,
             };
             let value = self.expr_with_type(arg, expected_value)?;
-            if let Some(ty @ Ty::Result(ResultShape::Recovery(_), _)) = expected
-                && self.ty(value) == Ty::Unit
-            {
+            if let Some(ty @ Ty::Result(ResultShape::Recovery(_, scalar), _)) = expected {
+                if self.ty(value) != scalar.ty() {
+                    return Err(self.mismatch(&arg.span, scalar.ty(), self.ty(value)));
+                }
                 return Ok((ty, Op::Ok(value)));
             }
             let success = ResultShape::from_value(self.ty(value)).ok_or_else(|| {
@@ -2264,7 +2268,7 @@ impl Builder<'_> {
                 )
             })?;
             let default = match success {
-                ResultShape::Recovery(_) | ResultShape::UNIT | ResultShape::BOOL => Errors::WRITE,
+                ResultShape::Recovery(..) | ResultShape::UNIT | ResultShape::BOOL => Errors::WRITE,
                 ResultShape::Union(_)
                 | ResultShape::INT
                 | ResultShape::USIZE

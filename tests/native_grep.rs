@@ -3634,9 +3634,18 @@ fn trait_exit_preserves_raised_and_returned_variants_across_dispatch() {
 
 #[test]
 fn private_field_cleanup_releases_on_direct_close_and_retry() {
+    check_database_close("tests/programs/private-field.alu");
+}
+
+#[test]
+fn recovery_value_reads_the_count_and_propagates_only_the_ticket_on_failure() {
+    check_database_close("tests/programs/recovery-value.alu");
+}
+
+fn check_database_close(program: &str) {
     let dir = tempfile::tempdir().unwrap();
     let exe = dir.path().join("retry");
-    sanitized_command("tests/programs/private-field.alu", &exe);
+    sanitized_command(program, &exe);
     for (args, status) in [
         ("8 0 0 0 1 0", 0),
         ("8 0 0 0 1 0 none", 2),

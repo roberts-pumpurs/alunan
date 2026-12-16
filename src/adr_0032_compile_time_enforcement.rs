@@ -113,6 +113,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::ScalarError(x, _)
                 | Op::WrapError(x, _)
                 | Op::UnwrapError(x, _)
+                | Op::ReadSuccess(x)
                 | Op::Payload(x)
                 | Op::IsSome(x)
                 | Op::Utf8(x)

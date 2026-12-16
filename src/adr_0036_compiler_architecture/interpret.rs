@@ -930,7 +930,7 @@ impl Program {
                         };
                         Value::Scalar(usize::from(code))
                     }
-                    Op::Payload(id) => {
+                    Op::ReadSuccess(id) | Op::Payload(id) => {
                         Value::Scalar(get(*id).result().expect("checked success arm"))
                     }
                     Op::TextParts(parts) => Value::TextParts(scope.base, parts),

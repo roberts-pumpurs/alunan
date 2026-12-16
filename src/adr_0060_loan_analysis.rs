@@ -191,6 +191,7 @@ fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         | Op::Ok(x)
         | Op::ScalarError(x, _)
         | Op::WrapError(x, _)
+        | Op::ReadSuccess(x)
         | Op::Payload(x)
         | Op::UnwrapError(x, _)
         | Op::SnapshotLimit(x)

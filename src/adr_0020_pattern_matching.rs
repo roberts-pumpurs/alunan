@@ -28,7 +28,7 @@ impl Case {
         shape: ResultShape,
     ) -> Option<crate::adr_0035_library_policies::Record> {
         match shape {
-            ResultShape::Recovery(r) if matches!(self, Self::Err(_)) => Some(r),
+            ResultShape::Recovery(r, _) if matches!(self, Self::Err(_)) => Some(r),
             ResultShape::Record(r) if self.binds_owner() => Some(r),
             _ => None,
         }
@@ -222,7 +222,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         }
     };
     let mut remaining = match success {
-        Some(ResultShape::BOOL) => vec![Case::Ok(Some(true)), Case::Ok(Some(false))],
+        Some(s) if s.ty() == Ty::Bool => vec![Case::Ok(Some(true)), Case::Ok(Some(false))],
         Some(ResultShape::Union(set)) => set
             .members()
             .map(|s| Case::OkMember(Scalars::one(s)))
@@ -263,8 +263,8 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             }
             (Some(_), Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
             (Some(_), Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
-            (Some(ResultShape::Recovery(_)), Some("Err"), Pattern::Pair(_)) => Case::Err(errors),
-            (Some(ResultShape::Recovery(_)), Some("Err"), _) => {
+            (Some(ResultShape::Recovery(..)), Some("Err"), Pattern::Pair(_)) => Case::Err(errors),
+            (Some(ResultShape::Recovery(..)), Some("Err"), _) => {
                 return Err(Error::new(
                     arm.span.clone(),
                     "match Err((owner, error)) to preserve the cleanup owner",
@@ -309,7 +309,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
     if let Some(missing) = remaining.first() {
         return Err(Error::new(
             span.clone(),
-            if matches!(success, Some(ResultShape::Recovery(_))) && !matches!(missing, Case::Ok(_))
+            if matches!(success, Some(ResultShape::Recovery(..))) && !matches!(missing, Case::Ok(_))
             {
                 "missing match arm for Err((owner, error))".to_owned()
             } else {

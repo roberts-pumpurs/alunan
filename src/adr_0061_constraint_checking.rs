@@ -259,6 +259,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::SetInfoExit(x, _)
         | Op::Inject(x, _)
         | Op::WrapError(x, _)
+        | Op::ReadSuccess(x)
         | Op::Payload(x)
         | Op::Copy(x)
         | Op::Len(x)
@@ -533,12 +534,13 @@ fn check_with_budget(
                     | Op::FileAppend(..)
                     | Op::Write(_)
                     | Op::ForgetCounter
-            ) || matches!(inst.op, Op::Payload(_) | Op::UnwrapError(..))
-                && !matches!(
-                    body.locals[inst.dest].0,
-                    Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_)
-                )
-            {
+            ) || matches!(
+                inst.op,
+                Op::Payload(_) | Op::ReadSuccess(_) | Op::UnwrapError(..)
+            ) && !matches!(
+                body.locals[inst.dest].0,
+                Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_)
+            ) {
                 path = Bool::and(&[path, fits(&result, &max)]);
             }
             if matches!(

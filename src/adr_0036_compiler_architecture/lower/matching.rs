@@ -119,9 +119,9 @@ impl Builder<'_> {
             // Consume an owned Result once before projecting several
             // error fields. A borrowed arm keeps the original owner.
             let mut input = value;
-            if let Test::Result(case, Some(ResultShape::Recovery(_))) = case
+            if let Test::Result(case, Some(ResultShape::Recovery(_, scalar))) = case
                 && borrow.is_none()
-                && bindings[0] == "_"
+                && bindings.first().is_none_or(|name| name == "_")
             {
                 if matches!(case, Case::Err(_)) {
                     return Err(Error::new(
@@ -129,7 +129,7 @@ impl Builder<'_> {
                         "cannot discard the cleanup owner, bind and release or transfer it",
                     ));
                 }
-                self.emit(Ty::Unit, Op::Payload(value), &arm.span);
+                self.emit(scalar.ty(), Op::Payload(value), &arm.span);
             }
             if let Test::Result(
                 case,
@@ -201,18 +201,18 @@ impl Builder<'_> {
                         self.body.borrowed_buffers.insert(id, value);
                         id
                     }
-                    Test::Result(Case::Err(e), Some(ResultShape::Recovery(_))) if index == 1 => {
+                    Test::Result(Case::Err(e), Some(ResultShape::Recovery(..))) if index == 1 => {
                         self.emit(error_type(e), Op::UnwrapError(value, index), &arm.span)
                     }
-                    Test::Result(Case::Err(_), Some(ResultShape::Recovery(r)))
+                    Test::Result(Case::Err(_), Some(ResultShape::Recovery(r, _)))
                         if borrow.is_none() =>
                     {
                         self.emit(Ty::Record(r), Op::UnwrapError(value, index), &arm.span)
                     }
-                    Test::Result(Case::Ok(_), Some(ResultShape::Recovery(_)))
+                    Test::Result(Case::Ok(_), Some(ResultShape::Recovery(_, scalar)))
                         if borrow.is_some() =>
                     {
-                        self.emit(Ty::Unit, Op::Constant(0), &arm.span)
+                        self.emit(scalar.ty(), Op::ReadSuccess(value), &arm.span)
                     }
                     Test::Result(c, Some(shape))
                         if borrow.is_some()

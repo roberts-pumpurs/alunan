@@ -107,8 +107,8 @@ impl View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResultShape {
     File(FileScope),
-    // Unit on success, an owned record and a leaf error on failure.
-    Recovery(crate::adr_0035_library_policies::Record),
+    // A scalar on success, an owned record and a leaf error on failure.
+    Recovery(crate::adr_0035_library_policies::Record, Scalar),
     Text,
     Record(crate::adr_0035_library_policies::Record),
     Buffer(Storage),
@@ -159,7 +159,7 @@ impl ResultShape {
     pub fn ty(self) -> Ty {
         match self {
             Self::File(p) => Ty::OwnedFile(p),
-            Self::Recovery(_) => Ty::Unit,
+            Self::Recovery(_, s) => s.ty(),
             Self::Text => Ty::Text,
             Self::Buffer(brand) => Ty::Buffer(brand),
             Self::Record(r) => Ty::Record(r),
@@ -234,7 +234,7 @@ impl Ty {
     pub fn owned_record(self) -> Option<crate::adr_0035_library_policies::Record> {
         match self {
             Self::Record(r)
-            | Self::Result(ResultShape::Record(r) | ResultShape::Recovery(r), _)
+            | Self::Result(ResultShape::Record(r) | ResultShape::Recovery(r, _), _)
                 if r.brand.is_some() =>
             {
                 Some(r)
@@ -244,7 +244,7 @@ impl Ty {
     }
     pub fn recovery(self) -> Option<crate::adr_0035_library_policies::Record> {
         match self {
-            Self::Result(ResultShape::Recovery(r), _) => Some(r),
+            Self::Result(ResultShape::Recovery(r, _), _) => Some(r),
             _ => None,
         }
     }
@@ -360,9 +360,10 @@ impl Ty {
             }
             Self::Allocator(_) => "Allocator",
             Self::Buffer(storage) => storage.name(),
-            Self::Result(ResultShape::Recovery(r), errors) => {
+            Self::Result(ResultShape::Recovery(r, scalar), errors) => {
                 return format!(
-                    "Result<Unit, ({}, {})>",
+                    "Result<{}, ({}, {})>",
+                    scalar.ty().name(aliases),
                     Self::Record(r).name(aliases),
                     errors.name(aliases)
                 );
@@ -567,6 +568,7 @@ pub enum Op {
     IsMember(LocalId, crate::unions::Scalars),
     IsCase(LocalId, crate::patterns::Case),
     Payload(LocalId),
+    ReadSuccess(LocalId),
     PanicCode(LocalId),
     SetInfoExit(LocalId, InfoExit),
     IsInfoExit(LocalId, InfoExit),
