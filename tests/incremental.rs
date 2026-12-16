@@ -1595,3 +1595,14 @@ fn loop_progress_rechecks_a_branch_after_a_zero_step_edit() {
         "cannot prove loop progress on every back edge",
     );
 }
+
+#[test]
+fn effect_transfer_rechecks_reordered_parameters_and_erases_the_alias() {
+    let source = include_str!("programs/effect-transfer.alu");
+    compare_erased_names(
+        source,
+        &source.replace("needs Save<Y, X>", "needs Alloc<Y>, Free<Y>, Free<X>"),
+        &source.replace("Transfer<Source, Dest>", "Transfer<Dest, Source>"),
+        "String.concat requires Alloc<Y>",
+    );
+}

@@ -2200,12 +2200,22 @@ static int sizes[] = {{{sizes}}};
 
 #[test]
 fn effect_sets_charge_the_expanded_permissions_through_handlers_and_callbacks() {
-    let source = "tests/programs/effect-sets.alu";
-    let exe = executable("effect-sets");
+    check_effect_allocations("effect-sets", "found\n");
+}
+
+#[test]
+fn effect_transfer_releases_the_destination_after_a_write_failure() {
+    check_effect_allocations("effect-transfer", "café\n");
+}
+
+fn check_effect_allocations(name: &str, success: &str) {
+    let path = format!("tests/programs/{name}.alu");
+    let source = path.as_str();
+    let exe = executable(name);
     sanitized_command(source, &exe);
     let reference = Command::new(ALUNAN).args(["run", source]).output().unwrap();
     for (args, status, expected) in [
-        ("8 0 0 0 1 1", 0, "found\n"),
+        ("8 0 0 0 1 1", 0, success),
         ("8 1 0 0 1 0", 1, ""),
         ("8 0 0 1 1 1", 0, ""),
     ] {

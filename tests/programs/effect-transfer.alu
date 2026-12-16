@@ -1,0 +1,31 @@
+effects Transfer<From, To> = Store<To>, Free<From>;
+effects Store<A> = Alloc<A>, Free<A>;
+effects Save<Dest, Source> = Transfer<Source, Dest>, Free<Dest>;
+
+fn save<X, Y>(text: String<X>, local: &mut Allocator<X>, saved: &mut Allocator<Y>)
+    -> Result<String<Y>, OutOfMemory> needs Save<Y, X> {
+    defer String.free(move text, local);
+    String.concat(&[text.asStr()], saved)
+}
+
+fn keep<A>(pool: &mut Arena, saved: &mut Allocator<A>)
+    -> Result<String<A>, OutOfMemory> needs Alloc, Free {
+    with allocator(pool) as scratch<S> {
+        let local = String.concat(&["café"], scratch)?;
+        save(move local, scratch, saved)
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc, Free, Reset, Stdout {
+    let mut pool = Arena.fixed(5);
+    let result = keep(&mut pool, alloc);
+    pool.reset();
+    match move result {
+        Ok(text) => -> Int {
+            defer String.free(move text, alloc);
+            discard Stdout.line(bytes(text.asStr()));
+            0
+        },
+        Err(_) => 1,
+    }
+}

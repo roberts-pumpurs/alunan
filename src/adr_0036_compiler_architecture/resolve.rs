@@ -707,11 +707,11 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
             } => handlers.push((name, brands, captures, effect, methods, span)),
             Declaration::Effects {
                 name,
-                parameter,
+                parameters,
                 members,
                 span,
             } => {
-                sets.declare(name, parameter, members, span);
+                sets.declare(name, parameters, members, span);
             }
             Declaration::Effect {
                 name,

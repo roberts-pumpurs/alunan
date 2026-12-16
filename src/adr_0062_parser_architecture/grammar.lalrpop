@@ -33,8 +33,8 @@ pub Declaration: Declaration = {
     <l:@L> "type" <name:Name> "<" <parameter:Name> ":" <contract:Name> ">" "=" <ty:Type> ";" <r:@R> =>
         Declaration::PolicyAlias { name, parameter, contract, ty, span:l..r },
     <f:Function> => Declaration::Function(f),
-    <l:@L> "effects" <name:Name> <parameter:("<" <Name> ">")?> "=" <members:List<Type>> ";" <r:@R> =>
-        Declaration::Effects { name, parameter, members, span: l..r },
+    <l:@L> "effects" <name:Name> <parameters:("<" <List<Name>> ">")?> "=" <members:List<Type>> ";" <r:@R> =>
+        Declaration::Effects { name, parameters: parameters.unwrap_or_default(), members, span: l..r },
     <l:@L> "effect" <name:Name> <parameter:("<" <TypeParameter> ">")?> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
         Declaration::Effect { name, parameter, operations, span: l..r },
     <l:@L> "handler" <name:Name> <brands:("<" <List<Name>> ">")?> <captures:("(" <List<Capture>> ")")?> "implements" <effect:NamedType> <r:@R> "{" <methods:Function*> "}" =>

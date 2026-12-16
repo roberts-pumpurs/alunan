@@ -180,8 +180,8 @@ same permission. The program still has to install `Console` for
 
 The [resolver](../../src/adr_0029_scoped_io.rs) checks every alias,
 including unused declarations. It rejects cycles and expands the
-members before checking handlers and calls. An alias can take one
-named argument. `Growth<A>` and `Growth<B>` stay distinct when the
+members before checking handlers and calls. An alias can take several
+named arguments. `Growth<A>` and `Growth<B>` stay distinct when the
 caller supplies different allocator identities. Overlapping aliases
 share one provider per resolved effect. Repeating an effect twice
 directly in `needs` still reports a duplicate.
@@ -190,6 +190,16 @@ Run `cargo test --locked effect_sets`. Adding `Reset` to `LogWriter`
 makes the call to `report` fail. Writing the expanded permissions by
 hand produces identical C. The example uses an in-memory string and
 standard output. It does not exercise filesystem grants.
+
+Search for `Save<Y, X>` in [the transfer example](../../tests/programs/effect-transfer.alu).
+It expands to `Transfer<X, Y>, Free<Y>`. The helper needs `Free<X>`
+to release the local string and `Alloc<Y>, Free<Y>` to build its
+replacement. Reversing the arguments makes `String.concat` fail to
+type check. Run `cargo test --locked effect_transfer` to check the
+diagnostic and compare the generated C with the explicit permissions.
+With four bytes in the arena, the local string fails before the saved
+allocator receives a request. With five, it receives one request for
+five bytes. The caller releases those bytes even if output fails.
 
 ## Executable name checks
 

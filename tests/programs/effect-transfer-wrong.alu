@@ -1,0 +1,9 @@
+effects Transfer<From, To> = Store<To>, Free<From>;
+effects Store<A> = Alloc<A>, Free<A>;
+effects Save<Dest, Source> = Transfer<Source, Dest>, Free<Dest>;
+
+fn save<X, Y>(text: String<X>, local: &mut Allocator<X>, saved: &mut Allocator<Y>)
+    -> Result<String<Y>, OutOfMemory> needs Save<X, Y> {
+    defer String.free(move text, local);
+    String.concat(&[text.asStr()], saved)
+}

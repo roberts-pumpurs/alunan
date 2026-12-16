@@ -1435,3 +1435,33 @@ fn deferred_owner_frees_updated_fields_after_scratch_on_each_exit() {
         assert_eq!(out.2, output.as_bytes());
     }
 }
+
+#[test]
+fn effect_transfer_charges_the_saved_allocator_only_after_local_success() {
+    let source = include_str!("../../tests/programs/effect-transfer.alu");
+    for (size, fail_at, status) in [(4, None, 1), (5, Some(1), 1), (5, None, 0)] {
+        let p = compile(&source.replace("fixed(5)", &format!("fixed({size})"))).unwrap();
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            p.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(status)
+        );
+        assert_eq!(alloc.requests, if size == 4 { vec![] } else { vec![5] });
+        if status == 0 {
+            assert_eq!(out, "café\n".as_bytes());
+            assert_eq!(alloc.released, ["café".as_bytes()]);
+        } else {
+            assert!(out.is_empty() && alloc.released.is_empty());
+        }
+    }
+}

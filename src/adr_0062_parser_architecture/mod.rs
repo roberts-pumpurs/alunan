@@ -73,7 +73,7 @@ pub enum Declaration {
     Function(Function),
     Effects {
         name: String,
-        parameter: Option<String>,
+        parameters: Vec<String>,
         members: Vec<TypeName>,
         span: Span,
     },

@@ -9,7 +9,7 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 struct Declaration {
-    parameter: Option<String>,
+    parameters: Vec<String>,
     members: Vec<TypeName>,
     span: Span,
 }
@@ -20,7 +20,7 @@ pub struct Sets(BTreeMap<String, Declaration>);
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Argument {
     None,
-    Parameter,
+    Parameter(usize),
     Named(String),
 }
 
@@ -31,7 +31,7 @@ struct Member {
 }
 
 struct Set {
-    parameter: Option<String>,
+    arity: usize,
     members: Vec<Member>,
     span: Span,
 }
@@ -48,48 +48,44 @@ fn named(name: String, span: Span) -> TypeName {
     }
 }
 
-fn argument(t: &TypeName, parameter: Option<&str>) -> Result<Argument> {
-    match (t.bound.is_none(), t.args.as_slice()) {
-        (true, []) => Ok(Argument::None),
-        (true, [arg]) if arg.args.is_empty() && arg.bound.is_none() => {
-            if Some(arg.name.as_str()) == parameter {
-                Ok(Argument::Parameter)
-            } else {
-                Ok(Argument::Named(arg.name.clone()))
-            }
-        }
-        _ => Err(Error::new(
+fn argument(t: &TypeName, parameters: &[String]) -> Result<Argument> {
+    if !t.args.is_empty() || t.bound.is_some() {
+        return Err(Error::new(
             t.span.clone(),
-            "an effect alias accepts at most one named argument per member",
-        )),
+            "expected a named effect argument",
+        ));
     }
+    Ok(match parameters.iter().position(|name| name == &t.name) {
+        Some(i) => Argument::Parameter(i),
+        None => Argument::Named(t.name.clone()),
+    })
 }
 
 impl Set {
-    fn apply(&self, t: &TypeName, parameter: Option<&str>) -> Result<Vec<Member>> {
-        let arg = argument(t, parameter)?;
-        if self.parameter.is_some() != (arg != Argument::None) {
-            let count = if self.parameter.is_some() {
-                "one argument"
-            } else {
-                "no arguments"
+    fn apply(&self, t: &TypeName, parameters: &[String]) -> Result<Vec<Member>> {
+        if t.bound.is_some() || self.arity != t.args.len() {
+            let count = match self.arity {
+                0 => "no arguments".to_owned(),
+                1 => "one argument".to_owned(),
+                n => format!("{n} arguments"),
             };
             return Err(
                 Error::new(t.span.clone(), format!("{} requires {count}", t.name))
                     .related(self.span.clone(), "effect alias declared here"),
             );
         }
-        Ok(self
-            .members
+        let args = t
+            .args
             .iter()
-            .cloned()
-            .map(|mut member| {
-                if member.argument == Argument::Parameter {
-                    member.argument = arg.clone();
-                }
-                member
-            })
-            .collect())
+            .map(|arg| argument(arg, parameters))
+            .collect::<Result<Vec<_>>>()?;
+        let mut members = self.members.clone();
+        for member in &mut members {
+            if let Argument::Parameter(i) = member.argument {
+                member.argument = args[i].clone();
+            }
+        }
+        Ok(members)
     }
 }
 
@@ -106,7 +102,7 @@ impl Member {
         } else if name == "Raise" || defs.families.contains(name) {
             match &self.argument {
                 Argument::None => return Err(error(format!("{name} requires one argument"))),
-                Argument::Parameter => {}
+                Argument::Parameter(_) => {}
                 Argument::Named(value) => {
                     let ty = named(value.clone(), span.clone());
                     if name == "Raise" {
@@ -141,14 +137,14 @@ impl Sets {
     pub fn declare(
         &mut self,
         name: String,
-        parameter: Option<String>,
+        parameters: Vec<String>,
         members: Vec<TypeName>,
         span: Span,
     ) {
         self.0.insert(
             name,
             Declaration {
-                parameter,
+                parameters,
                 members,
                 span,
             },
@@ -185,16 +181,33 @@ impl Sets {
                     continue;
                 }
                 active.remove(name);
+                let parameters = &decl.parameters;
+                for (i, param) in parameters.iter().enumerate() {
+                    if parameters[..i].contains(param) {
+                        return Err(Error::new(
+                            decl.span.clone(),
+                            format!("duplicate effect alias parameter `{param}`"),
+                        ));
+                    }
+                }
                 let mut seen = BTreeSet::new();
                 let mut members = vec![];
                 for t in &decl.members {
-                    let parameter = decl.parameter.as_deref();
                     let expanded = if let Some(set) = result.0.get(&t.name) {
-                        set.apply(t, parameter)?
+                        set.apply(t, parameters)?
                     } else {
                         vec![Member {
                             name: t.name.clone(),
-                            argument: argument(t, parameter)?,
+                            argument: match (t.bound.is_none(), t.args.as_slice()) {
+                                (true, []) => Argument::None,
+                                (true, [arg]) => argument(arg, parameters)?,
+                                _ => {
+                                    return Err(Error::new(
+                                        t.span.clone(),
+                                        format!("{} accepts at most one named argument", t.name),
+                                    ));
+                                }
+                            },
                         }]
                     };
                     for member in expanded {
@@ -204,18 +217,18 @@ impl Sets {
                         }
                     }
                 }
-                if let Some(param) = &decl.parameter
-                    && !members.iter().any(|m| m.argument == Argument::Parameter)
-                {
-                    return Err(Error::new(
-                        decl.span.clone(),
-                        format!("unused effect alias parameter `{param}`"),
-                    ));
+                for (i, param) in parameters.iter().enumerate() {
+                    if !members.iter().any(|m| m.argument == Argument::Parameter(i)) {
+                        return Err(Error::new(
+                            decl.span.clone(),
+                            format!("unused effect alias parameter `{param}`"),
+                        ));
+                    }
                 }
                 result.0.insert(
                     name.clone(),
                     Set {
-                        parameter: decl.parameter.clone(),
+                        arity: parameters.len(),
                         members,
                         span: decl.span.clone(),
                     },
@@ -245,7 +258,7 @@ impl Resolved {
             if let Some(set) = self.0.get(&t.name) {
                 header
                     .needs
-                    .extend(set.apply(t, None)?.into_iter().map(|member| Need {
+                    .extend(set.apply(t, &[])?.into_iter().map(|member| Need {
                         ty: member.at(&t.span),
                         alias: Some(set.span.clone()),
                     }));
@@ -382,5 +395,87 @@ mod tests {
             ),
             Some(0)
         );
+    }
+
+    #[test]
+    fn effect_transfer_substitutes_each_parameter_before_merging_permissions() {
+        let src = include_str!("../tests/programs/effect-transfer.alu");
+        let expected = [
+            Effect::Alloc(Some(1)),
+            Effect::Free(Some(1)),
+            Effect::Free(Some(0)),
+        ];
+        for alias in ["Save<Y, X>", "Transfer<X, Y>", "Save<Y, Y>, Free<X>"] {
+            let p = compile(&src.replace("Save<Y, X>", alias)).unwrap();
+            let save = p.signatures.iter().find(|f| f.name == "save").unwrap();
+            assert_eq!(save.needs, expected, "{alias}");
+        }
+        let wrong = include_str!("../tests/programs/effect-transfer-wrong.alu");
+        let err = compile(wrong).err().unwrap();
+        assert_eq!(err.message, "String.concat requires Alloc<Y>");
+        assert_eq!(&wrong[err.span], "String.concat(&[text.asStr()], saved)");
+    }
+
+    #[test]
+    fn effect_transfer_checks_unused_parameters_arity_and_cycles() {
+        for (src, reason) in [
+            (
+                "effects Bad<A, A> = Free<A>;",
+                "duplicate effect alias parameter `A`",
+            ),
+            (
+                "effects Bad<A, B> = Free<A>;",
+                "unused effect alias parameter `B`",
+            ),
+            (
+                "effects Bad<A, B> = Free<A, B>;",
+                "Free accepts at most one",
+            ),
+            (
+                "effects Both<A, B> = Free<A>, Free<B>; effects Bad<S> = Both<S>;",
+                "Both requires 2 arguments",
+            ),
+            (
+                "effects Both<A, B> = Free<A>, Free<B>; fn f() -> Unit needs Both<X, Y, Z> {}",
+                "Both requires 2 arguments",
+            ),
+            (
+                "effects Both<A, B> = Free<A>, Free<B>; effects Bad<S> = Both<S, T<S>>;",
+                "expected a named effect argument",
+            ),
+            (
+                "effects Both<A, B> = Free<A>, Free<B>; effects Bad<S, T> = Both<S, S>;",
+                "unused effect alias parameter",
+            ),
+            (
+                "effects One<A, B> = Two<B, A>; effects Two<X, Y> = One<X, Y>;",
+                "cyclic effect alias",
+            ),
+        ] {
+            let err = compile(src)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {src}"));
+            assert!(err.message.contains(reason), "{err:?} for {src}");
+        }
+    }
+
+    #[test]
+    fn effect_transfer_combines_type_and_allocator_arguments_through_a_callback() {
+        let src = SOURCE.replace("effects PrintWith<S> = Growth<S>, LogWriter;",
+            "effects PrintWith<S, T> = Both<T, S>, Terminal; effects Both<Line, Heap> = Output<Line>, Growth<Heap>;")
+            .replace("needs PrintWith<A>", "needs PrintWith<A, Bytes>");
+        let p = compile(&src).unwrap();
+        let mut out = vec![];
+        assert_eq!(
+            p.command(
+                &[b"test"],
+                &mut std::io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut crate::allocation::System
+            ),
+            Some(0)
+        );
+        assert_eq!(out, b"found\n");
     }
 }
