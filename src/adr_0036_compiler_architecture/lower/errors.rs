@@ -144,6 +144,40 @@ impl Builder<'_> {
         Ok(Some((c.member, op)))
     }
 
+    // A retry error fixes the allocator, even when it is the only
+    // argument of a generic call. Compare in the caller's namespace.
+    pub(super) fn retry_error(&mut self, payload: &Expr, result: Ty) -> Result<(Ty, Op)> {
+        let Ty::Result(ResultShape::Recovery(record, _), errors) = result else {
+            unreachable!("retry error requires a recovery result")
+        };
+        let (source, expected, reason) = match &payload.kind {
+            Kind::Move(_) => (payload, Ty::RecoveryPair(record, errors), None),
+            Kind::Pair(owner, reason) => (owner.as_ref(), Ty::Record(record), Some(reason)),
+            _ => {
+                return Err(Error::new(
+                    payload.span.clone(),
+                    "return the cleanup owner with Err((move owner, error))",
+                ));
+            }
+        };
+        let owner = self.expr(source)?;
+        let actual = self.ty(owner);
+        let Some(brand) = crate::identity::parameter(actual) else {
+            return Err(self.mismatch(&source.span, expected, actual));
+        };
+        let expected = crate::identity::substitute(expected, |_| brand);
+        if actual != expected {
+            return Err(self.mismatch(&source.span, expected, actual));
+        }
+        let op = if let Some(reason) = reason {
+            let code = self.error_field(reason, Ty::Error(errors))?;
+            Op::Recovery([owner, code])
+        } else {
+            Op::Take(owner)
+        };
+        Ok((crate::identity::substitute(result, |_| brand), op))
+    }
+
     pub(super) fn error_field(&mut self, value: &Expr, ty: Ty) -> Result<LocalId> {
         if let Ty::RecoveryPair(record, errors) = ty
             && let Kind::Pair(owner, reason) = &value.kind

@@ -1841,3 +1841,8 @@ fn named_release_frees_the_original_or_replacement_allocation_once() {
         assert_eq!(output.2, bytes.as_bytes());
     }
 }
+
+#[test]
+fn inline_retry_transfers_the_same_allocation_through_both_calls() {
+    check_database_close("inline-retry");
+}

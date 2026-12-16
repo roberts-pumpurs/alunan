@@ -1,0 +1,15 @@
+import "support/database.alu";
+
+fn consume<B>(result: Result<Unit, (PendingClose<B>, CloseError)>, alloc: &mut Allocator<B>)
+    -> Unit needs Free<B> {
+    match move result {
+        Ok(_) => {},
+        Err((ticket, _)) => PendingClose.retry(move ticket, alloc),
+    }
+}
+
+fn wrong<S, T>(ticket: PendingClose<S>, other: &mut Allocator<T>) -> Unit needs Free<T> {
+    consume(Err((move ticket, CloseError.Busy)), other);
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

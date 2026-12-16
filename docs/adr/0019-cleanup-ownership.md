@@ -185,3 +185,16 @@ access through aliases. The compiler checks visibility before execution.
 
 [Passing the pair through `finish`](0018-finish.md#returning-a-retry-handle)
 preserves the ticket on both cleanup failure paths.
+
+## Passing the retry handle directly
+
+In [the inline retry example](../../tests/programs/inline-retry.alu),
+search for `count(Err` and `relay(Err`. The first call moves the
+ticket and reason into the error. The second moves the entire pair.
+Neither call takes an allocator. Both infer the allocator identity
+from the ticket. A later [conflicting argument](../../tests/programs/inline-retry-wrong.alu)
+fails at the call and points back to the ticket.
+
+Run `cargo test --locked inline_retry`. The interpreter and native
+tests check one four-byte allocation and one release after either
+a successful close or a retry. A failed allocation reaches neither.

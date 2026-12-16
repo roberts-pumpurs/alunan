@@ -1605,22 +1605,12 @@ impl Builder<'_> {
                         "Err requires an expected Result type",
                     ));
                 };
-                if let ResultShape::Recovery(record, _) = success
-                    && !errors.owns()
-                {
-                    if matches!(arg.kind, Kind::Move(_)) {
-                        let pair = self.expect(arg, Ty::RecoveryPair(record, errors))?;
-                        return Ok(self.emit(ty, Op::Take(pair), span));
+                if matches!(success, ResultShape::Recovery(..)) && !errors.owns() {
+                    let (actual, op) = self.retry_error(arg, ty)?;
+                    if actual != ty {
+                        return Err(self.mismatch(&arg.span, ty, actual));
                     }
-                    let Kind::Pair(owner, reason) = &arg.kind else {
-                        return Err(Error::new(
-                            arg.span.clone(),
-                            "return the cleanup owner with Err((move owner, error))",
-                        ));
-                    };
-                    let owner = self.expect(owner, Ty::Record(record))?;
-                    let reason = self.error_field(reason, Ty::Error(errors))?;
-                    return Ok(self.emit(ty, Op::Recovery([owner, reason]), span));
+                    return Ok(self.emit(ty, op, span));
                 }
                 if let Kind::Name(name) | Kind::Move(name) | Kind::Copy(name) = &arg.kind
                     && let Some(&(id, _)) = self.names.get(name)
@@ -1740,6 +1730,11 @@ impl Builder<'_> {
                             let value = self.expect(payload, scalar.ty())?;
                             values.push(value);
                             pending_results.push((index, n, Op::Ok(value)));
+                            continue;
+                        }
+                        ("Err", ResultShape::Recovery(..)) if !errors.owns() => {
+                            let (actual, op) = self.retry_error(payload, *ty)?;
+                            values.push(self.emit(actual, op, &arg.span));
                             continue;
                         }
                         ("Err", ResultShape::Buffer(_) | ResultShape::Record(_))

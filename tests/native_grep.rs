@@ -3842,3 +3842,8 @@ fn inline_failure_passes_the_error_once_to_functions_and_callbacks() {
     compare_sanitized_program("inline-failure", "reason\nnext\nmatched\n");
     compare_sanitized_program("inline-failure-callback", "");
 }
+
+#[test]
+fn inline_retry_preserves_the_private_ticket_until_final_release() {
+    check_database_close("tests/programs/inline-retry.alu");
+}

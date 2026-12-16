@@ -4445,3 +4445,43 @@ fn inline_failure_uses_the_caller_identity_and_preserves_argument_order() {
     );
     assert!(wrong.contains("invalid error for Issue"), "{wrong}");
 }
+
+#[test]
+fn inline_retry_binds_the_allocator_at_the_ticket_and_detects_reuse() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    fs::write(
+        home.join("support/database.alu"),
+        include_str!("programs/support/database.alu"),
+    )
+    .unwrap();
+    let src = include_str!("programs/inline-retry.alu");
+    fs::write(&file, src).unwrap();
+    trace(home, &file);
+    let code = invoke(home, &file, "run", &[]);
+    assert_eq!(code.status.code(), Some(2), "{code:?}");
+    assert_eq!(code, invoke(&home.join("clean"), &file, "run", &[]));
+    for (edit, reason) in [
+        (
+            include_str!("programs/inline-retry-wrong.alu").to_owned(),
+            "expected S, found T",
+        ),
+        (
+            src.replace("let number = retry.number;", "let number = ticket.number;"),
+            "use of a moved struct",
+        ),
+        (
+            src.replace("move ticket, move reason", "move ticket, OutOfMemory"),
+            "invalid error for CloseError",
+        ),
+        (
+            src.replace("Err(move failure)", "Err(failure)"),
+            "return the cleanup owner",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}
