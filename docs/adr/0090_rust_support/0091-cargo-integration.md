@@ -298,3 +298,10 @@ fails at the import. Direct imports trigger [binding generation](0092-binding-ge
 The pinned toolchain must reproduce the selected graph and Cargo.lock.
 The compiler checks the generated adapter and its runtime dependencies
 in a fresh workspace. A final executable still needs a link check.
+
+The [median example](../../../examples/rust-median/README.md) uses
+`runtime = "alloc"` on the stats edge. Only the root package can
+[select the system allocator](../0130-rust-system-allocator.md).
+The [tests](../../../tests/packages/rust.rs) select one crate through
+two packages, enable a feature through one path and reject allocation
+under the other path's core ceiling.

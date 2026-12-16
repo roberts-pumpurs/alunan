@@ -179,6 +179,12 @@ impl Graph {
             .filter(|p| p.join("alunan.toml").is_file())
         {
             let manifest = read(dir)?;
+            if manifest.package.is_none() && manifest.rust.allocator.is_some() {
+                return Err(format!(
+                    "{}: rust.allocator requires [package]",
+                    dir.join("alunan.toml").display()
+                ));
+            }
             if manifest.package.is_none() && !manifest.rust.dependencies.is_empty() {
                 return Err(format!(
                     "{}: rust.dependencies requires [package]",

@@ -847,6 +847,7 @@ pub fn load(
     } else {
         let bridge = crate::adr_0091_cargo_integration::Bridge::check(
             graph.ok_or("Rust imports need a package")?,
+            root,
             selection.ok_or("Rust imports need a resolved package")?,
             &mut tree.rust,
         )?;

@@ -6,6 +6,7 @@ pub use discovery::Document;
 
 #[derive(Clone, Default)]
 pub struct Bindings {
+    pub allocator: Option<crate::adr_0091_cargo_integration::Allocator>,
     pub dependencies: Vec<Dependency>,
     pub calls: Vec<Import>,
 }

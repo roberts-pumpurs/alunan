@@ -166,6 +166,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0074. Trusted declarations](0074-trusted-declarations.md)
 * [0077. Register access](0077-register-access.md)
 * [0098. Rust build execution](0090_rust_support/0098-build-execution.md)
+* [0130. Rust system allocator](0130-rust-system-allocator.md)
 
 ## Compiler and tooling
 

@@ -1,8 +1,14 @@
-use super::{super::workspace::run, Build};
+use super::{
+    super::{
+        Runtime,
+        workspace::{Tools, run},
+    },
+    Build,
+};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 #[derive(Deserialize)]
@@ -36,8 +42,70 @@ enum Message {
     },
 }
 
+type Identity = (String, String);
+
+pub(super) struct Sysroot(BTreeMap<Identity, Runtime>);
+
+fn inspect(tools: &Tools, meta: &Path) -> Result<String, String> {
+    let mut cmd = tools.rustc();
+    cmd.arg("-Zls=root").arg(meta);
+    String::from_utf8(run(cmd, "Rust runtime inspection")?).map_err(|e| e.to_string())
+}
+
+fn field<'a>(info: &'a str, key: &str) -> Result<&'a str, String> {
+    info.lines()
+        .find_map(|l| l.strip_prefix(key))
+        .and_then(|v| v.split_whitespace().next())
+        .ok_or_else(|| format!("missing Rust unit identity field {key}"))
+}
+
+impl Sysroot {
+    pub(super) fn load(tools: &Tools, target: &str) -> Result<Self, String> {
+        let mut cmd = tools.rustc();
+        cmd.args(["--print", "target-libdir", "--target", target]);
+        let dir =
+            String::from_utf8(run(cmd, "Rust target libraries")?).map_err(|e| e.to_string())?;
+        let mut libraries = BTreeMap::new();
+        for entry in
+            std::fs::read_dir(dir.trim()).map_err(|e| format!("Rust target {target}: {e}"))?
+        {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.extension().is_none_or(|s| s != "rmeta") {
+                continue;
+            }
+            let Some(name) = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.strip_prefix("lib"))
+            else {
+                continue;
+            };
+            let runtime = match name.split_once('-') {
+                Some(("core" | "compiler_builtins", _)) => Runtime::Core,
+                Some(("alloc", _)) => Runtime::Alloc,
+                _ => continue,
+            };
+            let info = inspect(tools, &path)?;
+            if field(&info, "triple ")? != target || field(&info, "name ")? != name {
+                return Err(format!("wrong Rust target library {}", path.display()));
+            }
+            libraries.insert(
+                (name.to_owned(), field(&info, "hash ")?.to_owned()),
+                runtime,
+            );
+        }
+        Ok(Self(libraries))
+    }
+}
+
+#[derive(PartialEq)]
+pub(super) struct Evidence {
+    pub fingerprint: String,
+    pub allocating: BTreeSet<String>,
+}
+
 impl Build<'_> {
-    pub(super) fn cargo(&self, doc: Option<&str>) -> Result<String, String> {
+    pub(super) fn cargo(&self, doc: Option<&str>) -> Result<(Vec<u8>, BTreeSet<String>), String> {
         let command = |plan: bool| {
             let mut cmd = self.tools.cargo();
             cmd.env("CARGO_ENCODED_RUSTFLAGS", &self.remap);
@@ -100,19 +168,14 @@ impl Build<'_> {
                 "Rust adapter compilation"
             },
         )?;
-        if doc.is_some() {
-            return Ok(String::new());
-        }
         let expected = graph.units.into_iter().map(|u| u.pkg_id).collect();
-        self.core_units(&messages, expected)
+        Ok((messages, expected))
     }
 
-    fn core_units(
-        &self,
-        messages: &[u8],
-        mut expected: BTreeSet<String>,
-    ) -> Result<String, String> {
-        let mut crates = BTreeMap::new();
+    pub(super) fn compile(&self) -> Result<Evidence, String> {
+        let (messages, mut expected) = self.cargo(None)?;
+        let mut crates = BTreeSet::new();
+        let mut allocating = BTreeSet::new();
         let mut required = Vec::new();
         let mut finished = false;
         for line in messages.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
@@ -134,37 +197,35 @@ impl Build<'_> {
                         .iter()
                         .find(|path| path.extension().is_some_and(|s| s == "rmeta"))
                         .ok_or_else(|| format!("missing compiler metadata for {package_id}"))?;
-                    let mut cmd = self.tools.rustc();
-                    cmd.arg("-Zls=root").arg(meta);
-                    let text = String::from_utf8(run(cmd, "Rust runtime inspection")?)
-                        .map_err(|e| e.to_string())?;
+                    let text = inspect(&self.tools, meta)?;
                     let (info, deps) = text
                         .split_once("=External Dependencies=")
                         .ok_or("missing Rust runtime evidence")?;
-                    let field = |key: &str| {
-                        info.lines()
-                            .find_map(|l| l.strip_prefix(key))
-                            .and_then(|v| v.split_whitespace().next())
-                            .ok_or("missing Rust unit identity")
-                    };
-                    let name = field("name ")?;
-                    if field("triple ")? != self.target
-                        || field("required_panic_strategy ")? != "Some(Abort)"
+                    let name = field(info, "name ")?;
+                    if field(info, "triple ")? != self.target
+                        || field(info, "required_panic_strategy ")? != "Some(Abort)"
                         || !info.contains("needs_allocator false")
                         || !info.contains("has_global_allocator false")
+                        || !info.contains("has_alloc_error_handler false")
+                        || !info.contains("has_default_lib_allocator false")
                         || !info.contains("has_panic_handler false")
                     {
                         return Err(format!(
                             "Rust unit {name} requires an unsupported allocator, target or panic runtime"
                         ));
                     }
-                    crates.insert(name.to_string(), field("hash ")?.to_string());
+                    crates.insert((name.to_owned(), field(info, "hash ")?.to_owned()));
                     for line in deps.lines().filter(|l| !l.is_empty()) {
                         let mut words = line.split_whitespace();
                         let dep = words.nth(1).ok_or("missing Rust dependency name")?;
                         let hash = words.nth(1).ok_or("missing Rust dependency hash")?;
-                        if !dep.starts_with("core-") && !dep.starts_with("compiler_builtins-") {
-                            required.push((name.to_string(), dep.to_string(), hash.to_string()));
+                        let identity = (dep.to_owned(), hash.to_owned());
+                        match self.sysroot.0.get(&identity) {
+                            Some(Runtime::Core) => (),
+                            Some(Runtime::Alloc) => {
+                                allocating.insert(package_id.clone());
+                            }
+                            _ => required.push((name.to_owned(), identity)),
                         }
                     }
                 }
@@ -173,18 +234,26 @@ impl Build<'_> {
         if !finished || !expected.is_empty() || crates.is_empty() {
             return Err("incomplete Rust build evidence".into());
         }
-        for (from, name, hash) in required {
-            if crates.get(&name) != Some(&hash) {
+        for (from, dependency) in required {
+            if !crates.contains(&dependency) {
                 return Err(format!(
-                    "Rust unit {from} depends on {name} outside the supported core runtime"
+                    "Rust unit {from} depends on {} outside the supported core and alloc runtimes",
+                    dependency.0
                 ));
             }
         }
+        let allocating = self.libraries.allocation_paths(&allocating)?;
         let mut digest = blake3::Hasher::new();
         for (name, hash) in crates {
             digest.update(name.as_bytes());
             digest.update(hash.as_bytes());
         }
-        Ok(digest.finalize().to_hex().to_string())
+        if !allocating.is_empty() {
+            digest.update(blake3::hash(include_bytes!("allocator.rs")).as_bytes());
+        }
+        Ok(Evidence {
+            fingerprint: digest.finalize().to_hex().to_string(),
+            allocating,
+        })
     }
 }

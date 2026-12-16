@@ -23,7 +23,9 @@ Native builds check the SDK and invoke the linker. Programs with
 stable Rust and `nightly-2026-11-25` during source checking.
 Install both toolchains to run the full compiler test suite.
 The [hex decoder](examples/rust-hex/README.md) shows how Alunan
-handles a Rust error after a partial write.
+handles a Rust error after a partial write. The
+[median example](examples/rust-median/README.md) selects the system
+allocator for a Rust vector.
 Programs start with core. Import allocation and host operations
 explicitly. A host operation also requires a declared effect and the
 corresponding binding or launch grant.

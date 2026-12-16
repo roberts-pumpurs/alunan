@@ -925,3 +925,182 @@ fn rust_api_edits_recheck_the_call_even_when_the_lock_is_unchanged() {
         err(dir, &["check", "--locked"], reason);
     }
 }
+
+const HEAP_SUM: &str = r#"#![no_std]
+extern crate alloc;
+use alloc::boxed::Box;
+
+#[repr(align(128))]
+struct Sum(u32);
+
+pub fn digest(data: &[u8]) -> u32 {
+    let mut counter = core::hint::black_box(Box::new(Sum(0)));
+    if (&*counter as *const Sum as usize) % 128 != 0 { return u32::MAX; }
+    for &byte in data { counter.0 += u32::from(byte); }
+    counter.0
+}
+"#;
+
+#[test]
+fn rust_alloc_requires_both_the_dependency_ceiling_and_the_root_provider() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    let original = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let allowed = original.replace("features =", "runtime = 'alloc', features =");
+    let with_provider = |m: &str| {
+        m.replace(
+            "[rust.dependencies]",
+            "[rust]\nallocator = 'system'\n[rust.dependencies]",
+        )
+    };
+    write(dir, "checksums/src/lib.rs", HEAP_SUM);
+    write(dir, "alunan.toml", &with_provider(&original));
+    err(dir, &["check"], "needs alloc under a core ceiling");
+    write(dir, "alunan.toml", &with_provider(&allowed));
+    let host = report(dir, &[]);
+    assert!(
+        host.contains("Rust alloc runtime, system allocator"),
+        "{host}"
+    );
+    ok(dir, &["run", "--locked"]);
+    write(dir, "alunan.toml", &allowed);
+    for command in ["check", "build", "run"] {
+        err(
+            dir,
+            &[command, "--locked"],
+            "Rust alloc requires rust.allocator",
+        );
+    }
+    write(dir, "alunan.toml", &with_provider(&allowed));
+    write(dir, "checksums/src/lib.rs", LIB);
+    let host = report(dir, &["--locked"]);
+    assert!(host.contains("Rust core runtime"), "{host}");
+    assert!(!host.contains("Rust alloc runtime"), "{host}");
+    write(dir, "checksums/src/lib.rs", &LIB.replace("#![no_std]", ""));
+    err(dir, &["check", "--locked"], "Rust unit");
+}
+
+#[test]
+fn rust_alloc_checks_all_paths_to_a_shared_feature_unified_unit() {
+    let tmp = setup();
+    let dir = tmp.path();
+    checksum(dir, "first", 1, "");
+    write(
+        dir,
+        "first/src/lib.rs",
+        r#"#![no_std]
+#[cfg(feature="fast")] extern crate alloc;
+pub fn hash(_: &[u8]) -> u32 { 0 }
+"#,
+    );
+    write(
+        dir,
+        "shared/alunan.toml",
+        &(manifest("shared")
+            + "[rust]\nallocator='system'\n[rust.dependencies]\nsums={package='my-checksum',path='../first',runtime='alloc',features=['fast']}"),
+    );
+    write(
+        dir,
+        "shared/src/lib.alu",
+        r#"use foreign rust::sums::hash;
+pub fn sum(data: Bytes) -> u32 needs Foreign<rust::sums>, Abort, Stall { hash(data) }
+"#,
+    );
+    let app = manifest("app")
+        + "[dependencies]\napi={path='../shared',package='shared'}\n[rust.dependencies]\nchecksums={package='my-checksum',path='../first'}";
+    write(dir, "app/alunan.toml", &app);
+    write(
+        dir,
+        "app/src/main.alu",
+        r#"use api::sum;
+fn main() -> Int needs Foreign<rust::checksums>, Abort, Stall {
+    if sum(b"abc") != 0u32 { return 1; }
+    0
+}"#,
+    );
+    let out = command(dir, &["check", "-p", "app"]);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    for path in [
+        "rust.dependencies.checksums -> my-checksum 1.0.0 [fast] ceiling core",
+        "rust.dependencies.sums -> my-checksum 1.0.0 [fast] ceiling alloc",
+    ] {
+        assert!(stderr.contains(path), "{stderr}");
+    }
+    let app = app.replace("path='../first'", "path='../first',runtime='alloc'");
+    write(dir, "app/alunan.toml", &app);
+    err(
+        dir,
+        &["check", "-p", "app"],
+        "Rust alloc requires rust.allocator",
+    );
+    write(
+        dir,
+        "app/alunan.toml",
+        &(app + "\n[rust]\nallocator='system'"),
+    );
+    ok(dir, &["run", "-p", "app", "--locked"]);
+}
+
+#[test]
+fn rust_alloc_attributes_a_transitive_requirement_separately_from_a_reviewed_neighbor() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    let original = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let app = original.replace(
+        "[rust.dependencies]",
+        "[rust]\nallocator = 'system'\n[rust.dependencies]",
+    ) + "\ncodec={path='codec'}\n";
+    write(dir, "alunan.toml", &app);
+    write(
+        dir,
+        "codec/Cargo.toml",
+        &(manifest("codec") + "edition='2021'\n[dependencies]\nworker={path='../worker'}"),
+    );
+    write(
+        dir,
+        "codec/src/lib.rs",
+        "#![no_std]\npub fn digest(bytes: &[u8]) -> u32 { worker::digest(bytes) }",
+    );
+    write(
+        dir,
+        "worker/Cargo.toml",
+        &(manifest("worker") + "edition='2021'\n"),
+    );
+    write(dir, "worker/src/lib.rs", HEAP_SUM);
+    write(
+        dir,
+        "src/main.alu",
+        r#"use reviewed rust::checksums::digest;
+use foreign rust::codec::digest as owned;
+fn main() -> Int needs Foreign<rust::codec>, Abort, Stall {
+    if owned(b"ABC") == digest(b"ABC") { 0 } else { 1 }
+}"#,
+    );
+    err(
+        dir,
+        &["check"],
+        "rust.dependencies.codec -> codec 1.0.0 [] -> worker 1.0.0 [] ceiling core",
+    );
+    write(
+        dir,
+        "alunan.toml",
+        &app.replace("path='codec'", "path='codec', runtime='alloc'"),
+    );
+    ok(dir, &["run"]);
+    write(
+        dir,
+        "worker/src/lib.rs",
+        &format!(
+            r#"{HEAP_SUM}
+struct Other;
+unsafe impl core::alloc::GlobalAlloc for Other {{
+    unsafe fn alloc(&self, _: core::alloc::Layout) -> *mut u8 {{ core::ptr::null_mut() }}
+    unsafe fn dealloc(&self, _: *mut u8, _: core::alloc::Layout) {{}}
+}}
+#[global_allocator]
+static OTHER: Other = Other;"#
+        ),
+    );
+    err(dir, &["check", "--locked"], "unsupported allocator");
+}

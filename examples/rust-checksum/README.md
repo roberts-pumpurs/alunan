@@ -48,9 +48,12 @@ off. The crate has no dependencies or build script. The review applies
 to the optimized core bridge with panic set to abort on arm64 macOS,
 arm64 Linux and x86-64 Linux. The compiler checks the rustc commit.
 It hashes the crate manifest, library source, bridge generator, build
-checks, Cargo workspace generator, signature mapping and rustdoc reader
-in that order. The record pins the BLAKE3 hash of the seven binary
-hashes. The bridge uses ThinLTO.
+checks, allocator source, Cargo metadata reader, workspace generator,
+signature mapping and rustdoc reader in that order. The record pins
+the BLAKE3 hash of the nine binary hashes. The bridge uses ThinLTO.
+An independent [allocating dependency](../../docs/adr/0130-rust-system-allocator.md)
+can share the adapter. The reviewed checksum still requires a core
+ceiling and never calls the allocator.
 
 The call lends one shared slice for its duration. A nonempty Alunan
 slice lies within a live allocation on these targets and its byte

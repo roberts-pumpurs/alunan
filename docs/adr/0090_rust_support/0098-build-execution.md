@@ -138,9 +138,11 @@ Before rustdoc or rustc runs on the crate, the [unit checks](../../../src/adr_00
 compare Cargo's plan with the selected target, package IDs, features
 and permitted library kinds. They match compiler artifacts to the
 plan and inspect Rust metadata for target, panic strategy, allocator
-hooks and dependency hashes. The bridge permits core and compiler
-builtins. A dependency on alloc or std fails even when the checksum
-never allocates. The second build must reproduce the dependency hashes.
+hooks and dependency hashes. The default admits core and compiler
+builtins. A dependency on alloc requires
+[allocator selection](../0130-rust-system-allocator.md) and a compatible
+ceiling on each path. The second build must reproduce the dependency
+hashes and the set of allocating paths.
 
 The [native import check](../../../src/adr_0071_host_environments/linked.rs)
 still applies. A fixture adds a call to `putchar`. The reviewed import
@@ -154,6 +156,6 @@ to `rust_eh_personality` into the link on both Linux architectures.
 ThinLTO dropped that reference and kept the abort handler. The final
 link must still resolve every required symbol.
 
-An unoptimized Rust profile, allocator providers and
-complete attribution of native object code remain open. Checking dynamic
+An unoptimized Rust profile, the Rust standard library and complete
+attribution of native object code remain open. Checking dynamic
 imports cannot bound the behavior of arbitrary foreign instructions.

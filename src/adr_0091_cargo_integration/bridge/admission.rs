@@ -9,7 +9,7 @@ use crate::adr_0092_binding_generation::Mode;
 use std::{borrow::Cow, collections::BTreeSet, fs};
 
 const COMMIT: &str = "739adecd444342128b4ef32cbbd8352856cb1651";
-pub(super) const DIGEST: &str = "bd5dff3c0c5af22fcda477950f9863e16fa194b3eabd61c931364e5b54dc5d76";
+pub(super) const DIGEST: &str = "1ef80ed655869cecf4fcd79d363369edb850362624b12893a74d6dcc2a044534";
 
 pub(super) fn check_compiler(tools: &Tools) -> Result<(), String> {
     let mut rustc = tools.rustc();
@@ -65,6 +65,8 @@ pub(super) fn prepare<'a>(
             &source[..],
             include_bytes!("../bridge.rs"),
             include_bytes!("units.rs"),
+            include_bytes!("allocator.rs"),
+            include_bytes!("../metadata.rs"),
             include_bytes!("../workspace.rs"),
             include_bytes!("../../adr_0092_binding_generation.rs"),
             include_bytes!("../../adr_0092_binding_generation/discovery.rs"),

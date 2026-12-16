@@ -1,5 +1,5 @@
 //! Cargo package IDs are opaque and live only for this metadata response.
-use super::{Edges, Library, Request, Source, relative};
+use super::{Edges, Library, Request, Runtime, Source, relative};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap as Map, BTreeSet as Set, VecDeque},
@@ -92,13 +92,55 @@ impl Package {
     }
 }
 
+pub(super) struct Libraries {
+    pub selected: Edges<Library>,
+    // A unit must fit every incoming edge after Cargo unifies its features.
+    paths: Map<String, Vec<(Runtime, String)>>,
+}
+
+impl Libraries {
+    pub fn allocation_paths(&self, compiled: &Set<String>) -> Result<Set<String>, String> {
+        let mut paths = Set::new();
+        let mut conflicts = Set::new();
+        for id in compiled {
+            let incoming = self
+                .paths
+                .get(id)
+                .ok_or_else(|| format!("unattributed Rust allocator requirement for {id}"))?;
+            let denied = incoming
+                .iter()
+                .any(|(ceiling, _)| *ceiling == Runtime::Core);
+            for (ceiling, chain) in incoming {
+                let path = format!("{chain} ceiling {}", ceiling.name());
+                if denied {
+                    conflicts.insert(path);
+                } else {
+                    paths.insert(path);
+                }
+            }
+        }
+        if !conflicts.is_empty() {
+            return Err(format!(
+                "Rust unit needs alloc under a core ceiling\n{}",
+                conflicts.into_iter().collect::<Vec<_>>().join("\n")
+            ));
+        }
+        if !compiled.is_empty() && paths.is_empty() {
+            return Err(
+                "generated Rust adapter requires alloc without an allocating dependency".into(),
+            );
+        }
+        Ok(paths)
+    }
+}
+
 impl Metadata {
     pub fn libraries(
         &self,
         base: &Path,
         requests: &Edges<Request>,
         report: &mut String,
-    ) -> Result<Edges<Library>, String> {
+    ) -> Result<Libraries, String> {
         if self.version != 1 {
             return Err(format!(
                 "unsupported Cargo metadata format {}",
@@ -120,10 +162,14 @@ impl Metadata {
         };
         let root = node(&self.resolve.root)?;
         let mut result = Map::new();
+        let mut paths = Map::<String, Vec<_>>::new();
         let mut refusals = Vec::new();
         for (index, (owner, edges)) in requests.iter().enumerate() {
             let declaring = base.join(owner).canonicalize().map_err(|e| e.to_string())?;
             let adapter = node(root.dependency(&format!("alunan_adapter_{index}"))?)?;
+            // The generated adapter may refer to independent core and alloc edges.
+            // Attribute its requirements through the compiled libraries below.
+            paths.insert(adapter.id.clone(), Vec::new());
             let mut selected = Map::new();
             for (alias, request) in edges {
                 let origin = format!(
@@ -149,6 +195,10 @@ impl Metadata {
                         pkg.version,
                         resolved.features.join(",")
                     );
+                    paths
+                        .entry(current.to_owned())
+                        .or_default()
+                        .push((request.runtime, chain.clone()));
                     let lib = match pkg.library() {
                         Ok(lib) => lib,
                         Err(reason) => {
@@ -210,7 +260,10 @@ impl Metadata {
         if !refusals.is_empty() {
             return Err(refusals.join("\n"));
         }
-        Ok(result)
+        Ok(Libraries {
+            selected: result,
+            paths,
+        })
     }
 }
 

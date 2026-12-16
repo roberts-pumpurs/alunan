@@ -14,7 +14,9 @@ The [checksum commands](../../../examples/rust-checksum/README.md)
 exercise both import modes on native targets. The [hex decoder](../../../examples/rust-hex/README.md)
 lends mutable bytes and [returns an error code](../0128-rust-error-codes.md).
 The [array test](0093-types-and-ownership.md#fixed-size-inputs) checks
-the length before copying bytes into a Rust value. Only the shared
+the length before copying bytes into a Rust value. The
+[median command](../../../examples/rust-median/README.md) opts into
+[Rust allocation](../0130-rust-system-allocator.md). Only the shared
 checksum has a review record.
 
 ## Decisions in this series

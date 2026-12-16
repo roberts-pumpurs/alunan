@@ -92,6 +92,11 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
     } else {
         names.extend(["__libc_start_main", "__errno_location", "__tls_get_addr"]);
     }
+    if let Some(crate::adr_0091_cargo_integration::Allocator::System) =
+        program.aliases.visibility.rust.allocator
+    {
+        names.extend(["posix_memalign", "free"]);
+    }
     let entry = program.command.ok_or(crate::compiler::ENTRY_ERROR)?;
     for (_, ty) in &program.signatures[entry].params {
         match ty {

@@ -3,8 +3,8 @@ mod admission;
 mod units;
 
 use super::{
-    Graph, Selection,
-    metadata::Metadata,
+    Allocator, Graph, Root, Selection,
+    metadata::{Libraries, Metadata},
     workspace::{Tools, Workspace},
 };
 use crate::{
@@ -27,12 +27,16 @@ struct Build<'a> {
     workspace: &'a Workspace,
     remap: String,
     metadata: Metadata,
+    sysroot: units::Sysroot,
+    libraries: Libraries,
+    allocator: Option<Allocator>,
     target: &'static str,
 }
 
 impl Bridge {
     pub fn check(
         g: &Graph,
+        root: &Root,
         selection: &Selection,
         bindings: &mut Bindings,
     ) -> Result<Self, String> {
@@ -49,8 +53,9 @@ impl Bridge {
         let selection = &admission::prepare(g, selection, bindings, &workspace)?;
         workspace.write_manifests(&g.root, &selection.requests, Some(selection))?;
         let metadata = workspace.resolve_with(&tools, target.name, true)?;
-        let selected = metadata.libraries(&g.root, &selection.requests, &mut String::new())?;
-        if selected != selection.resolved || workspace.lockfile()? != selection.cargo_lock {
+        let libraries = metadata.libraries(&g.root, &selection.requests, &mut String::new())?;
+        if libraries.selected != selection.resolved || workspace.lockfile()? != selection.cargo_lock
+        {
             return Err("Rust bridge graph changed after resolution".into());
         }
         // rustc includes source paths in crate hashes. Keep the private
@@ -62,6 +67,9 @@ impl Bridge {
             .ok_or("invalid Rust build path")?;
         let build = Build {
             remap: format!("--remap-path-prefix={path}=/alunan"),
+            sysroot: units::Sysroot::load(&tools, target.name)?,
+            libraries,
+            allocator: g.nodes[&root.package].rust.allocator,
             tools,
             workspace: &workspace,
             metadata,
@@ -108,7 +116,7 @@ impl Build<'_> {
         let mut adapters = BTreeMap::new();
         let mut signatures = Vec::with_capacity(bindings.calls.len());
         let mut report = format!(
-            "Rust {CHANNEL}, {} release, panic=abort, lto=thin, core runtime\n",
+            "Rust {CHANNEL}, {} release, panic=abort, lto=thin\n",
             self.target
         );
         if bindings.calls.iter().any(|call| call.mode == Mode::Foreign) {
@@ -189,8 +197,8 @@ impl Build<'_> {
         }
         // Compile the actual paths, including documentation-only exports, before
         // choosing symbols. Include the compiled crate hashes in their identity.
-        let fingerprint = self
-            .cargo(None)
+        let evidence = self
+            .compile()
             .map_err(|error| match self.publish(&adapters, "") {
                 Ok(path) => format!("{error}\nGenerated Rust sources {}", path.display()),
                 Err(e) => format!("{error}\nCannot preserve generated sources: {e}"),
@@ -202,6 +210,30 @@ extern "C" { fn abort() -> !; }
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! { unsafe { abort() } }
 "#,
         );
+        let fingerprint = &evidence.fingerprint;
+        if evidence.allocating.is_empty() {
+            report.push_str("Rust core runtime\n");
+        } else {
+            let paths = evidence
+                .allocating
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join("\n");
+            let Some(Allocator::System) = self.allocator else {
+                return Err(format!(
+                    "Rust alloc requires rust.allocator = \"system\" in the root package\n{paths}"
+                ));
+            };
+            bindings.allocator = self.allocator;
+            root.push_str(include_str!("bridge/allocator.rs"));
+            report.push_str("Rust alloc runtime, system allocator via posix_memalign and free\n");
+            writeln!(
+                report,
+                "Allocation failure aborts unless Rust handles it\n{paths}"
+            )
+            .unwrap();
+        }
         for (index, (call, signature)) in bindings.calls.iter_mut().zip(signatures).enumerate() {
             let dep = &bindings.dependencies[call.dependency];
             let adapter = dep.adapter;
@@ -225,9 +257,9 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! { unsafe { abort() } }
         let sources = self.publish(&adapters, &root).map_err(|e| e.to_string())?;
         writeln!(report, "Generated Rust sources {}", sources.display()).unwrap();
         let linked = self
-            .cargo(None)
+            .compile()
             .map_err(|e| format!("{e}\nGenerated Rust sources {}", sources.display()))?;
-        if linked != fingerprint {
+        if linked != evidence {
             return Err("Rust target units changed while building the bridge".into());
         }
         let archive = dir

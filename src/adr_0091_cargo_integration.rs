@@ -17,8 +17,15 @@ use std::path::{Path, PathBuf};
 #[derive(Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
+    pub allocator: Option<Allocator>,
     #[serde(default)]
     pub dependencies: Map<String, Dependency>,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Allocator {
+    System,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -194,7 +201,9 @@ pub fn resolve(
         }
         format!("{}\n{reason}", entries.join("\n"))
     })?;
-    let resolved = metadata.libraries(&graph.root, &requests, &mut report)?;
+    let resolved = metadata
+        .libraries(&graph.root, &requests, &mut report)?
+        .selected;
     let cargo_lock = workspace.lockfile()?;
     let selection = Selection {
         version: 1,

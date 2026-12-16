@@ -1,19 +1,22 @@
 use super::Graph;
 use crate::{
     adr_0039_native_backend as native, adr_0040_compiler_distribution as distribution, compiler,
-    explicit::sources::Sources,
+    explicit::sources::{LoadedRoot, Sources},
 };
 use std::{os::unix::process::ExitStatusExt, path::Path, process::Command};
 
-#[test]
-fn rust_result_writes_one_slot_and_the_caller_rejects_an_invalid_tag() {
-    let dir = Path::new("examples/rust-hex").canonicalize().unwrap();
+fn load(path: impl AsRef<Path>) -> LoadedRoot {
+    let dir = path.as_ref().canonicalize().unwrap();
     let graph = Graph::at(&dir).unwrap();
     let roots = graph.select(false, None, None, true).unwrap();
     let resolved = graph.resolve(&roots, true).unwrap();
     let root = &roots[0];
-    let unit =
-        Sources::load_root(root, Some(&graph), Some(&resolved[&root.file].selection)).unwrap();
+    Sources::load_root(root, Some(&graph), Some(&resolved[&root.file].selection)).unwrap()
+}
+
+#[test]
+fn rust_result_writes_one_slot_and_the_caller_rejects_an_invalid_tag() {
+    let unit = load("examples/rust-hex");
     let bridge = unit.bridge.unwrap();
     let program = compiler::compile_saved(unit.declarations, unit.visibility, false, None).unwrap();
     let symbol = &program.aliases.visibility.rust.calls[0]
@@ -51,5 +54,109 @@ uint8_t {symbol}(uint8_t *data, size_t len, uint32_t *ok, uint32_t *err) {{
     ));
     distribution::build(&caller, &exe, false, None).unwrap();
     let status = Command::new(&exe).current_dir(tmp.path()).status().unwrap();
+    assert_eq!(status.signal(), Some(6));
+}
+
+#[test]
+fn rust_vec_releases_its_allocation_and_reports_a_failed_reservation() {
+    let unit = load("examples/rust-median");
+    let bridge = unit.bridge.unwrap();
+    let symbol = &unit.visibility.rust.calls[0]
+        .native
+        .as_ref()
+        .unwrap()
+        .symbol;
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("allocation");
+    // Link a single-block allocator into this child. Fail the second reservation.
+    let probe = format!(
+        r#"
+#include <stddef.h>
+#include <stdint.h>
+#include <errno.h>
+extern uint8_t {symbol}(const uint8_t *, size_t, uint32_t *, uint32_t *);
+static _Alignas(64) unsigned char storage[256];
+static unsigned calls, releases, invalid;
+int posix_memalign(void **ptr, size_t align, size_t size) {{
+    calls++;
+    if (align < sizeof(void *) || align > 64 || size > sizeof storage) invalid++;
+    if (calls != 1 || invalid) return ENOMEM;
+    *ptr = storage;
+    return 0;
+}}
+void free(void *ptr) {{
+    if (ptr != storage) invalid++;
+    releases++;
+}}
+int main(void) {{
+    const uint8_t input[] = {{ 13, 4, 9, 3 }};
+    uint32_t ok = 0, err = 0;
+    if ({symbol}(input, 4, &ok, &err) != 0 || ok != 4) return 1;
+    if (calls != 1 || releases != 1 || invalid) return 2;
+    if ({symbol}(input, 4, &ok, &err) != 1 || err != 2) return 3;
+    if ({symbol}(NULL, 0, &ok, &err) != 1 || err != 1) return 4;
+    return calls == 2 && releases == 1 && !invalid ? 0 : 5;
+}}"#
+    );
+    distribution::build(&probe, &exe, false, Some(&bridge.archive)).unwrap();
+    assert_eq!(Command::new(&exe).status().unwrap().code(), Some(0));
+}
+
+#[test]
+fn rust_box_requests_its_full_alignment_and_aborts_on_allocation_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for file in [
+        "alunan.toml",
+        "alunan.lock",
+        "src/main.alu",
+        "stats/Cargo.toml",
+    ] {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(Path::new("examples/rust-median").join(file), path).unwrap();
+    }
+    std::fs::create_dir(dir.join("stats/src")).unwrap();
+    std::fs::write(
+        dir.join("stats/src/lib.rs"),
+        r#"#![no_std]
+extern crate alloc;
+use alloc::boxed::Box;
+#[repr(align(128))]
+struct Sample(u8);
+pub fn median(bytes: &[u8]) -> Result<u32, u32> {
+    let sample = core::hint::black_box(Box::new(Sample(bytes[0])));
+    Ok(u32::from(sample.0))
+}"#,
+    )
+    .unwrap();
+    let unit = load(dir);
+    let bridge = unit.bridge.unwrap();
+    let symbol = &unit.visibility.rust.calls[0]
+        .native
+        .as_ref()
+        .unwrap()
+        .symbol;
+    let exe = dir.join("no-space");
+    let probe = format!(
+        r#"
+#include <stddef.h>
+#include <stdint.h>
+#include <errno.h>
+#include <stdlib.h>
+extern uint8_t {symbol}(const uint8_t *, size_t, uint32_t *, uint32_t *);
+int posix_memalign(void **ptr, size_t align, size_t size) {{
+    if (align != 128 || size != 128) _Exit(1);
+    return ENOMEM;
+}}
+int main(void) {{
+    uint8_t input = 4;
+    uint32_t ok, err;
+    {symbol}(&input, 1, &ok, &err);
+    return 2;
+}}"#
+    );
+    distribution::build(&probe, &exe, false, Some(&bridge.archive)).unwrap();
+    let status = Command::new(&exe).current_dir(dir).status().unwrap();
     assert_eq!(status.signal(), Some(6));
 }

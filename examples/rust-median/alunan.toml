@@ -1,0 +1,9 @@
+[package]
+name = "rust-median"
+version = "0.1.0"
+
+[rust]
+allocator = "system"
+
+[rust.dependencies]
+stats = { path = "stats", runtime = "alloc" }
