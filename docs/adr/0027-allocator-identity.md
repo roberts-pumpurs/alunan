@@ -297,3 +297,22 @@ It must still evaluate `mark(b"reason", 9)` before `mark(b"next", 9)`.
 If [the call supplies no identity](../../tests/programs/inline-failure-unknown.alu),
 declare the result type on a local binding. Run
 `cargo test --locked inline_failure`.
+
+## Inline cleanup failures
+
+In [inline-finish.alu](../../tests/programs/inline-finish.alu), search
+for `consume(Err`. Each call constructs a different error.
+
+- `Cleanup` brings a buffer and a ticket. The first owner fixes the
+  allocator. A [ticket from a different allocator](../../tests/programs/inline-finish-wrong.alu)
+  fails at the second field.
+- `Both` brings a work error and a ticket. The ticket fixes the
+  allocator, whether passed with its reason or inside a bound pair.
+- `Work` brings no owner. The final argument supplies the allocator.
+  The work error still evaluates before `mark(b"next")`.
+
+[An ordinary error in the same union](../../tests/programs/inline-finish-union.alu)
+also carries no owner. The compiler checks the actual constructor
+before deciding which arguments supply an identity. Run
+`cargo test --locked inline_finish` for both execution paths,
+failed writes and allocation failures.

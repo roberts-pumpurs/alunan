@@ -101,6 +101,7 @@ incomplete-bool.alu missing match arm for false
 incomplete.alu missing match arm for Err(error: WriteError)
 info-exits-missing.alu inspect requires Catch<PanicInfo> here
 inline-failure-unknown.alu cannot infer allocator identity `A` from Err, bind the Result with an explicit type before calling forward
+inline-finish-wrong.alu allocator identity mismatch for struct: expected S, found T
 inline-recovery-unknown.alu cannot infer allocator identity `A` from Ok, bind the Result with an explicit type before calling forward
 inline-retry-wrong.alu allocator identity mismatch in consume: expected S, found T
 io-variant-missing.alu missing match arm for Err(error: WriteError)

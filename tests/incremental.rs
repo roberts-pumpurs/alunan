@@ -5315,3 +5315,59 @@ fn recovery_storage_checks_success_and_failure_owners_across_edits() {
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }
+
+#[test]
+fn inline_finish_distinguishes_caller_and_callee_allocator_slots() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    fs::write(
+        home.join("support/database.alu"),
+        include_str!("programs/support/database.alu"),
+    )
+    .unwrap();
+    let wrong = include_str!("programs/inline-finish-wrong.alu");
+    let good = wrong
+        .replace("wrong<S, T>", "wrong<S>")
+        .replace("ticket: PendingClose<T>", "ticket: PendingClose<S>");
+    fs::write(&file, &good).unwrap();
+    trace(home, &file);
+    for (source, reason) in [
+        (wrong.to_owned(), "expected S, found T"),
+        (
+            wrong.replace("wrong<S, T>", "wrong<T, S>"),
+            "expected S, found T",
+        ),
+        (
+            good.replace("move data, (move ticket", "move ticket, (move data"),
+            "expected Buffer, found PendingClose",
+        ),
+        (
+            good.replace("move data, (move ticket", "move data, (move data"),
+            "expected PendingClose, found Buffer",
+        ),
+        (
+            good.replace(
+                "FinishError.Cleanup(move data, (move ticket, CloseError.Busy))",
+                "FinishError.Work(Issue.Missing)",
+            ),
+            "cannot infer allocator identity",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &source);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+    let reordered = good
+        .replace("keep<A>(", "keep<X, A>(unused: &mut Allocator<X>, ")
+        .replace("wrong<S>(", "wrong<S>(extra: &mut Allocator<S>, ")
+        .replace("keep(Err", "keep(extra, Err");
+    fs::write(&file, reordered).unwrap();
+    trace(home, &file);
+    fs::write(&file, include_str!("programs/inline-finish.alu")).unwrap();
+    trace(home, &file);
+    let run = invoke(home, &file, "run", &[]);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run, invoke(&home.join("clean"), &file, "run", &[]));
+    assert_eq!(run.stdout, b"next\nsaved\n");
+}

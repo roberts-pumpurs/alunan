@@ -1,0 +1,25 @@
+enum Issue { Short(usize), Missing }
+enum CloseError { Busy }
+
+fn consume<A>(result: Result<Buffer<A>, Issue | FinishError<Buffer<A>, Issue, CloseError>>,
+              alloc: &mut Allocator<A>) -> Int needs Free<A> {
+    match move result {
+        Ok(data) => { Buffer.free(move data, alloc); 1 },
+        Err(Issue.Short(n)) => { if n == 3 { 0 } else { 6 } },
+        Err(Issue.Missing) => 2,
+        Err(FinishError.Work(_)) => 3,
+        Err(FinishError.Cleanup(data, _)) => { Buffer.free(move data, alloc); 4 },
+        Err(FinishError.Both(_, _)) => 5,
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Free<A> {
+    if argv.len() == 1 { return consume(Err(Issue.Short(3)), alloc); }
+    if argv.len() == 2 { return consume(Err(Issue.Missing), alloc); }
+    if argv.len() == 3 { return consume(Err(FinishError.Work(Issue.Missing)), alloc); }
+    if argv.len() == 4 {
+        let data: Buffer<A> = Buffer.empty();
+        return consume(Err(FinishError.Cleanup(move data, CloseError.Busy)), alloc);
+    }
+    consume(Err(FinishError.Both(Issue.Short(3), CloseError.Busy)), alloc)
+}

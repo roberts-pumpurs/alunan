@@ -1947,3 +1947,38 @@ fn finish_recovery_preserves_both_allocations_and_their_release_order() {
 fn recovery_storage_moves_the_only_allocation_to_the_active_arm() {
     database_outcomes("recovery-storage", &[0, 2]);
 }
+
+#[test]
+fn inline_finish_releases_owners_after_evaluating_both_arguments() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs/inline-finish.alu");
+    let (_, declarations, visibility) = crate::explicit::sources::Sources::load(&path).unwrap();
+    let program = crate::compiler::compile_saved(declarations, visibility, false, None).unwrap();
+    for (argc, fail_at, code, output, sizes, released) in [
+        (1, Some(1), 1, "", &[4][..], &[][..]),
+        (1, Some(2), 4, "next\n", &[4, 5], &["data"]),
+        (1, None, 0, "next\nsaved\n", &[4, 5], &["data", "saved"]),
+        (2, None, 4, "work\nnext\n", &[4], &["data"]),
+        (3, None, 2, "work\nnext\n", &[4], &["data"]),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        let status = program.command(
+            &vec![&b"test"[..]; argc],
+            &mut io::empty(),
+            &mut out,
+            &mut vec![],
+            &mut alloc,
+        );
+        assert_eq!(status, Some(code));
+        assert_eq!(out, output.as_bytes());
+        assert_eq!(alloc.requests, sizes);
+        assert_eq!(
+            alloc.released,
+            released.iter().map(|s| s.as_bytes()).collect::<Vec<_>>()
+        );
+    }
+}

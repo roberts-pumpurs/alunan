@@ -1,0 +1,61 @@
+import "support/database.alu";
+
+enum Issue { Short(usize) }
+
+fn mark(label: Bytes) -> usize needs Stdout {
+    discard Stdout.line(label);
+    7
+}
+
+fn consume<A>(result: Result<Buffer<A>, FinishError<Buffer<A>, Issue, (PendingClose<A>, CloseError)>>,
+              expected: usize, alloc: &mut Allocator<A>) -> Int needs Free<A>, Stdout {
+    match move result {
+        Ok(data) => { Buffer.free(move data, alloc); 6 },
+        Err(FinishError.Work(w)) => match move w {
+            Issue.Short(n) => { if n == expected { 2 } else { 7 } },
+        },
+        Err(FinishError.Cleanup(data, pending)) => {
+            let (ticket, _) = move pending;
+            defer Buffer.free(move data, alloc);
+            PendingClose.retry(move ticket, alloc);
+            discard Stdout.line(data.bytes());
+            0
+        },
+        Err(FinishError.Both(w, pending)) => {
+            let (ticket, _) = move pending;
+            PendingClose.retry(move ticket, alloc);
+            match move w {
+                Issue.Short(n) => { if n == expected { 4 } else { 8 } },
+            }
+        },
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let opened = openDatabase(alloc);
+    match move opened {
+        Err(_) => 1,
+        Ok(db) => {
+            let closed = Database.close(move db, alloc, argv.len() < 3);
+            match move closed {
+                Ok(_) => consume(Err(FinishError.Work(Issue.Short(mark(b"work")))), mark(b"next"), alloc),
+                Err(pending) => {
+                    let mut data: Buffer<A> = Buffer.empty();
+                    if argv.len() > 1 {
+                        Buffer.free(move data, alloc);
+                        let (ticket, reason) = move pending;
+                        return consume(Err(FinishError.Both(Issue.Short(mark(b"work")),
+                                                       (move ticket, move reason))), mark(b"next"), alloc);
+                    }
+                    match appendGrowing(&mut data, b"saved", alloc) {
+                        Ok(_) => consume(Err(FinishError.Cleanup(move data, move pending)), mark(b"next"), alloc),
+                        Err(_) => {
+                            Buffer.free(move data, alloc);
+                            consume(Err(FinishError.Both(Issue.Short(7), move pending)), mark(b"next"), alloc)
+                        },
+                    }
+                },
+            }
+        },
+    }
+}

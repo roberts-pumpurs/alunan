@@ -79,6 +79,15 @@ impl Builder<'_> {
         arg: &Expr,
         expected: Option<(ResultShape, Errors)>,
     ) -> Result<Option<(Errors, Op)>> {
+        self.construct_error(arg, expected, Self::error_field)
+    }
+
+    fn construct_error(
+        &mut self,
+        arg: &Expr,
+        expected: Option<(ResultShape, Errors)>,
+        mut check: impl FnMut(&mut Self, &Expr, Ty) -> Result<LocalId>,
+    ) -> Result<Option<(Errors, Op)>> {
         let Kind::Method(receiver, variant, values) = &arg.kind else {
             return Ok(None);
         };
@@ -121,7 +130,7 @@ impl Builder<'_> {
                     .0
                     .ty(),
             };
-            self.error_field(&values[i], ty).map_err(|error| {
+            check(self, &values[i], ty).map_err(|error| {
                 error.related(
                     arg.span.clone(),
                     format!(
@@ -144,11 +153,63 @@ impl Builder<'_> {
         Ok(Some((c.member, op)))
     }
 
+    // A formal allocator slot cannot be compared to a slot in the caller.
+    // Bind it from the first owner, then check every later field against it.
+    pub(super) fn inline_finish(
+        &mut self,
+        payload: &Expr,
+        shape: ResultShape,
+        errors: Errors,
+    ) -> Result<(Option<usize>, Op)> {
+        let mut brand = None;
+        let result =
+            self.construct_error(payload, Some((shape, errors)), |builder, field, ty| {
+                if let Some(id) = brand {
+                    return builder.error_field(field, crate::identity::substitute(ty, |_| id));
+                }
+                if !ty.owns_resource() {
+                    return builder.error_field(field, ty);
+                }
+                let value = if matches!(ty, Ty::RecoveryPair(..)) {
+                    let (actual, op) = builder.retry_error(field, ty)?;
+                    builder.emit(actual, op, &field.span)
+                } else {
+                    builder.expr(field)?
+                };
+                let actual = builder.ty(value);
+                brand = crate::identity::parameter(actual);
+                if brand.is_none_or(|id| crate::identity::substitute(ty, |_| id) != actual) {
+                    return Err(Error::new(
+                        field.span.clone(),
+                        format!(
+                            "expected {}, found {}",
+                            ty.name(&builder.defs.aliases),
+                            actual.name(&builder.defs.aliases)
+                        ),
+                    ));
+                }
+                Ok(value)
+            })?;
+        let Some((member, op)) = result else {
+            let error = self.error_field(payload, Ty::Error(errors))?;
+            return Ok((None, Op::Copy(error)));
+        };
+        if !errors.contains(member) {
+            return Err(Error::new(
+                payload.span.clone(),
+                format!("invalid error for {}", errors.name(&self.defs.aliases)),
+            ));
+        }
+        Ok((brand, op))
+    }
+
     // A retry error fixes the allocator, even when it is the only
     // argument of a generic call. Compare in the caller's namespace.
     pub(super) fn retry_error(&mut self, payload: &Expr, result: Ty) -> Result<(Ty, Op)> {
-        let Ty::Result(ResultShape::Recovery(record, _), errors) = result else {
-            unreachable!("retry error requires a recovery result")
+        let (Ty::Result(ResultShape::Recovery(record, _), errors)
+        | Ty::RecoveryPair(record, errors)) = result
+        else {
+            unreachable!("retry error requires a recovery result or pair")
         };
         let (source, expected, reason) = match &payload.kind {
             Kind::Move(_) => (payload, Ty::RecoveryPair(record, errors), None),

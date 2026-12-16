@@ -1,0 +1,13 @@
+import "support/database.alu";
+
+enum Issue { Missing }
+
+fn keep<A>(result: Result<Buffer<A>, FinishError<Buffer<A>, Issue, (PendingClose<A>, CloseError)>>)
+    -> Result<Buffer<A>, FinishError<Buffer<A>, Issue, (PendingClose<A>, CloseError)>> {
+    move result
+}
+
+fn wrong<S, T>(data: Buffer<S>, ticket: PendingClose<T>)
+    -> Result<Buffer<S>, FinishError<Buffer<S>, Issue, (PendingClose<S>, CloseError)>> {
+    keep(Err(FinishError.Cleanup(move data, (move ticket, CloseError.Busy))))
+}

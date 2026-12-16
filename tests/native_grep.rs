@@ -4051,3 +4051,21 @@ fn recovery_storage_releases_the_original_block_after_either_transfer() {
         ],
     );
 }
+
+#[test]
+fn inline_finish_preserves_argument_order_and_releases_after_failed_writes() {
+    compare_statuses("inline-finish-union", &[0, 2, 3, 4, 5]);
+    check_release_order(
+        "tests/programs/inline-finish.alu",
+        "4",
+        &[
+            ("8 1 0 0 1 0 --", 1, "", ""),
+            ("8 2 0 0 2 1 --", 4, "1", "next\n"),
+            ("8 0 0 0 2 2 --", 0, "12", "next\nsaved\n"),
+            ("8 0 0 1 2 2 --", 0, "12", "saved\n"),
+            ("8 0 0 2 2 2 --", 0, "12", "next\n"),
+            ("8 0 0 0 1 2 -- a", 4, "1", "work\nnext\n"),
+            ("8 0 0 0 1 2 -- a b", 2, "1", "work\nnext\n"),
+        ],
+    );
+}

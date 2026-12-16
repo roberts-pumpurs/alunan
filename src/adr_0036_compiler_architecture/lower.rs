@@ -1771,6 +1771,20 @@ impl Builder<'_> {
                             }
                             continue;
                         }
+                        ("Err", _) if ty.holds_buffer() && errors.owns() => {
+                            let (brand, op) = self.inline_finish(payload, want, errors)?;
+                            if let Some(brand) = brand {
+                                let result = crate::identity::substitute(*ty, |_| brand);
+                                values.push(self.emit(result, op, &arg.span));
+                            } else {
+                                // The error has no owner. Materialize its fields
+                                // now, then bind the Result from a later argument.
+                                let error = self.emit(Ty::Error(errors), op, &arg.span);
+                                values.push(error);
+                                pending_results.push((index, n, Op::Copy(error)));
+                            }
+                            continue;
+                        }
                         ("Err", ResultShape::Recovery(..)) if !errors.owns() => {
                             let (actual, op) = self.retry_error(payload, *ty)?;
                             values.push(self.emit(actual, op, &arg.span));
