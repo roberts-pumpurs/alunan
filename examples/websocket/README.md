@@ -102,6 +102,13 @@ when shutdown interrupts a close or a partial echo. It checks status
 When testing prebuilt binaries, supply this extra server as the second
 argument to include these checks.
 
+The same test server pauses one echo per worker inside `send`.
+It releases the workers only when every one has reached that call.
+The test checks all replies and tracks each task mapping until its
+worker releases it. On 18 CPUs it checks nine normal closes before
+signalling the other nine. It also forces guard page setup to fail
+and checks that the worker releases the mapping before exit.
+
 Each worker can serve 32 streams. The test fills all 576 slots on
 18 CPUs and checks that client 577 waits until one stream closes.
 Allow at least 600 open files per process for this run. Check the

@@ -4,17 +4,25 @@
 # ///
 """Load the linked image exactly as the virtual board would."""
 import os
-from pathlib import Path
 import shutil
 import struct
 import subprocess
 import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from elftools.elf.elffile import ELFFile
-from unicorn import (Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS,
-                     UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MEM_READ, UC_HOOK_CODE)
-from unicorn.arm_const import UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC
+from unicorn import (
+    UC_ARCH_ARM,
+    UC_HOOK_CODE,
+    UC_HOOK_MEM_READ,
+    UC_HOOK_MEM_WRITE,
+    UC_MEM_READ,
+    UC_MODE_MCLASS,
+    UC_MODE_THUMB,
+    Uc,
+)
+from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP
 
 FLASH, RAM, IO = 0x08000000, 0x20000000, 0x40000000
 ALU = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path("../../target/debug/alunan")
@@ -50,7 +58,7 @@ os.execv(os.environ["REAL_ZIG"], ["zig", *args])
             (work / "test.ld").write_text(changed)
             result = subprocess.run(
                 [ALU, "build", "--locked", "-p", "firmware", "--target", arm, "-o", installed],
-                capture_output=True, text=True, env=env,
+                capture_output=True, text=True, env=env, check=False,
             )
             assert result.returncode and expected in result.stderr, result.stderr
             assert installed.read_bytes() == image.read_bytes()

@@ -72,3 +72,11 @@ two joins and one table release, with no callback output. Refusing the
 table allocation must leave both traces empty. The [WebSocket
 test](../../examples/websocket/verify.py) checks the real thread count
 during service.
+
+Does each worker handle a connection? Search for `worker_storage`
+in the test and `together` in the [test provider](../../examples/websocket/shutdown.c).
+The provider pauses a worker inside the send of an echo. The test
+opens the next socket only after that worker has stopped. With N
+workers paused, the test releases them and checks every reply. This
+shows that N workers entered the echo path concurrently. CPU placement
+and scheduling still belong to the operating system.

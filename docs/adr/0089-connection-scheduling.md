@@ -62,3 +62,11 @@ The [live test](../../examples/websocket/verify.py) leaves partial
 upgrades open and completes fragmented messages in reverse order.
 On Linux run it with one permitted CPU to exercise all paths on a
 single worker, including progress while a 32 MiB transfer is blocked.
+
+The [test provider](../../examples/websocket/shutdown.c) tracks one
+mapping per worker during the [parallel echo check](0082-scoped-parallelism.md#checks).
+Each worker must release the original address and length. The test
+closes half the connections before requesting shutdown. It checks
+that those mappings have gone before signalling the rest. A separate
+run fails guard page setup after the mapping succeeds. That worker
+must unmap the region, close the connection and report status 2.

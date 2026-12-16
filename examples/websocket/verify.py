@@ -5,10 +5,8 @@
 """Run with uv run verify.py after alunan build --locked."""
 import asyncio
 import base64
-from contextlib import asynccontextmanager
 import hashlib
 import os
-from pathlib import Path
 import select
 import signal
 import socket
@@ -16,13 +14,22 @@ import struct
 import subprocess
 import sys
 import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 
 BIN = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "target/aarch64-apple-darwin/websocket"
 HOST = "127.0.0.1"
-BASE = {k: v for k, v in os.environ.items() if not k.startswith("ALUNAN_") and k != "FAIL_ADOPTION"}
+BASE = {k: v for k, v in os.environ.items()
+        if not k.startswith("ALUNAN_") and k not in ("FAIL_ADOPTION", "TRACE_WORKERS")}
+
+
+def worker_count():
+    if sys.platform == "linux":
+        return len(os.sched_getaffinity(0))
+    return os.sysconf("SC_NPROCESSORS_ONLN")
 
 
 def unused_port():
@@ -109,6 +116,23 @@ async def client_protocol_errors():
         assert await reader.read() == b"", "client sent bytes after close"
         return close
 
+    async def check_reply(invalid, expected, output):
+        accepted = asyncio.get_running_loop().create_future()
+
+        def connected(reader, writer):
+            accepted.set_result((reader, writer))
+
+        async with asyncio.TaskGroup() as tasks, await asyncio.start_server(connected, HOST, 0) as bad:
+            response = tasks.create_task(client(bad.sockets[0].getsockname()[1], "test", status=1))
+            reader, writer = await asyncio.wait_for(accepted, 2)
+            try:
+                close = await asyncio.wait_for(exchange(reader, writer, invalid), 3)
+                assert close == struct.pack("!H", expected)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        assert response.result() == output
+
     for invalid, expected, output in [
         (frame(129, b"wrong mask"), 1002, b""),
         (b"\x81\x01\xff", 1007, b""),
@@ -119,19 +143,7 @@ async def client_protocol_errors():
         # to that close must fail without sending a second close.
         (b"\x81\x01x\x88\x01x", 1000, b"x"),
     ]:
-        result = asyncio.get_running_loop().create_future()
-
-        async def handler(reader, writer):
-            try:
-                result.set_result(await exchange(reader, writer, invalid))
-            except Exception as error:
-                result.set_exception(error)
-            finally:
-                writer.close()
-
-        async with await asyncio.start_server(handler, HOST, 0) as bad:
-            assert await client(bad.sockets[0].getsockname()[1], "test", status=1) == output
-            assert await asyncio.wait_for(result, 2) == struct.pack("!H", expected)
+        await check_reply(invalid, expected, output)
 
 
 async def client_shutdown():
@@ -446,12 +458,12 @@ async def exercise(port, proc):
             await asyncio.sleep(.03)
     else:
         raise TimeoutError("server startup")
+    workers = worker_count()
     if sys.platform == "linux":
-        workers = len(os.sched_getaffinity(0))
         threads = list(Path(f"/proc/{proc.pid}/task").iterdir())
     else:
-        workers = os.sysconf("SC_NPROCESSORS_ONLN")
-        threads = subprocess.check_output(["ps", "-M", "-p", str(proc.pid)], text=True).splitlines()[1:]
+        listing = await asyncio.to_thread(subprocess.check_output, ["ps", "-M", "-p", str(proc.pid)], text=True)
+        threads = listing.splitlines()[1:]
     assert len(threads) == workers + 1, (len(threads), workers)
     print(f"worker count {workers}, plus launcher", flush=True)
     await parallel_handshakes(port, proc.pid, workers)
@@ -508,7 +520,70 @@ async def exercise(port, proc):
     print(f"shutdown interrupted a blocked write and closed {len(live)} peers with 1001", flush=True)
 
 
+async def first_peer(port, upgraded):
+    for _ in range(100):
+        try:
+            if upgraded:
+                return await raw(port)
+            return await asyncio.open_connection(HOST, port)
+        except ConnectionRefusedError:
+            await asyncio.sleep(.02)
+    raise TimeoutError("test server startup")
+
+
+async def worker_storage(binary, mode):
+    port = unused_port()
+    workers = worker_count()
+    env = dict(BASE, ALUNAN_THREADS="all", ALUNAN_LISTEN=f"{HOST}:{port}", TRACE_WORKERS=mode)
+    proc = await asyncio.create_subprocess_exec(binary, env=env, stdin=asyncio.subprocess.PIPE,
+                                                stdout=asyncio.subprocess.PIPE)
+    peers = []
+    try:
+        if mode == "guard":
+            reader, writer = await first_peer(port, False)
+            peers.append((reader, writer))
+            assert await reader.read() == b""
+            assert await proc.wait() == 2
+            assert await proc.stdout.read() == b"MU"
+            return
+        # A worker blocked inside the test send cannot run the next task.
+        # Keep all N workers there until N distinct connections have arrived.
+        for _ in range(workers):
+            reader, writer = await first_peer(port, True)
+            peers.append((reader, writer))
+            writer.write(frame(130, b"together"))
+            await writer.drain()
+            assert await proc.stdout.readexactly(2) == b"ME"
+        proc.stdin.write(b"R" * workers)
+        await proc.stdin.drain()
+        for reader, _ in peers:
+            assert await reader.readexactly(10) == b"\x82\x08together"
+        # Observe normal retirement while other connections remain live.
+        normal = workers // 2
+        for reader, writer in peers[:normal]:
+            writer.write(frame(136, b"\x03\xe8"))
+            assert await reader.read() == b"\x88\x02\x03\xe8"
+        assert await proc.stdout.readexactly(normal) == b"U" * normal
+        proc.send_signal(signal.SIGTERM)
+        for reader, _ in peers[normal:]:
+            assert await reader.read() == b"\x88\x02\x03\xe9"
+        assert await proc.wait() == 0
+        assert await proc.stdout.read() == b"U" * (workers - normal)
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+        proc.stdin.close()
+        for _, writer in peers:
+            writer.close()
+        await asyncio.gather(*(writer.wait_closed() for _, writer in peers),
+                             return_exceptions=sys.exception() is not None)
+    print(f"concurrent echoes and task releases verified on {workers} worker threads", flush=True)
+
+
 async def shutdown_faults(binary):
+    await asyncio.wait_for(worker_storage(binary, "guard"), 5)
+    await asyncio.wait_for(worker_storage(binary, "echo"), 15)
     for request, expected, status in [
         (frame(136, b"\x03\xe8"), b"\x88\x02\x03\xe8", 0),
         (frame(129, b"\xff"), b"\x88\x02\x03\xef", 0),
@@ -521,17 +596,7 @@ async def shutdown_faults(binary):
             env["FAIL_ADOPTION"] = "1"
         proc = await asyncio.create_subprocess_exec(binary, env=env)
         try:
-            for _ in range(100):
-                try:
-                    if request is None:
-                        reader, writer = await asyncio.open_connection(HOST, port)
-                    else:
-                        reader, writer = await raw(port)
-                    break
-                except ConnectionRefusedError:
-                    await asyncio.sleep(.02)
-            else:
-                raise TimeoutError("shutdown test server startup")
+            reader, writer = await first_peer(port, request is not None)
             if request is not None:
                 writer.write(request)
                 await writer.drain()
@@ -547,15 +612,19 @@ async def shutdown_faults(binary):
     print("shutdown sent no extra frame and reported a failed socket release", flush=True)
 
 
+def build_test_server(server):
+    root = Path(__file__).resolve().parent
+    compiler = root.parents[1] / "target/debug/alunan"
+    source = subprocess.check_output([compiler, "dump-c", "--locked", "--bin", "server"], cwd=root)
+    subprocess.run(["cc", "-std=c11", "-O1", "-include", root / "shutdown.c",
+                    "-x", "c", "-", "-o", server], input=source, check=True)
+
+
 async def main():
     if len(sys.argv) == 1:
-        root = Path(__file__).resolve().parent
-        compiler = root.parents[1] / "target/debug/alunan"
         with tempfile.TemporaryDirectory() as work:
             server = Path(work) / "server"
-            source = subprocess.check_output([compiler, "dump-c", "--locked", "--bin", "server"], cwd=root)
-            subprocess.run(["cc", "-std=c11", "-O1", "-include", root / "shutdown.c",
-                            "-x", "c", "-", "-o", server], input=source, check=True)
+            await asyncio.to_thread(build_test_server, server)
             await shutdown_faults(server)
     elif len(sys.argv) == 3:
         await shutdown_faults(sys.argv[2])

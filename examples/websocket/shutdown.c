@@ -1,11 +1,32 @@
 #define _GNU_SOURCE
 #define _DARWIN_C_SOURCE
 #include <errno.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
+#include <unistd.h>
+
+// For this test only, hold one echo on each worker inside send. The driver
+// opens the next connection only after seeing the previous worker arrive.
+static void report(char event) {
+  if (write(STDOUT_FILENO, &event, 1) != 1)
+    abort();
+}
 
 static ssize_t signal_send(int fd, const void *buf, size_t n, int flags) {
+  if (getenv("TRACE_WORKERS")) {
+    if (n == 8 && !memcmp(buf, "together", 8)) {
+      char release;
+      report('E');
+      if (read(STDIN_FILENO, &release, 1) != 1 || release != 'R')
+        abort();
+    }
+    return send(fd, buf, n, flags);
+  }
   if (n == 2 && !memcmp(buf, "\x88\x02", 2))
     raise(SIGTERM);
   if (n == 5 && !memcmp(buf, "hello", 5))
@@ -19,12 +40,45 @@ static ssize_t signal_send(int fd, const void *buf, size_t n, int flags) {
 }
 #define send signal_send
 
+// Each worker has one live task in this scenario. Verify the base, length
+// and releasing thread before reporting a successful unmap.
+static _Thread_local void *task;
+static _Thread_local size_t task_size;
+static void *trace_map(void *addr, size_t size, int prot, int flags, int fd,
+                       off_t offset) {
+  void *p = mmap(addr, size, prot, flags, fd, offset);
+  if (p != MAP_FAILED && getenv("TRACE_WORKERS")) {
+    if (task)
+      abort();
+    task = p;
+    task_size = size;
+    report('M');
+  }
+  return p;
+}
+static int trace_guard(void *addr, size_t size, int prot) {
+  const char *mode = getenv("TRACE_WORKERS");
+  if (mode && !strcmp(mode, "guard")) {
+    errno = ENOMEM;
+    return -1;
+  }
+  return mprotect(addr, size, prot);
+}
+static int trace_unmap(void *addr, size_t size) {
+  if (!getenv("TRACE_WORKERS"))
+    return munmap(addr, size);
+  if (addr != task || size != task_size || munmap(addr, size))
+    abort();
+  task = NULL;
+  report('U');
+  return 0;
+}
+#define mmap trace_map
+#define mprotect trace_guard
+#define munmap trace_unmap
+
 // Reject a socket before it has a task. Simulate a close that consumed
 // the descriptor but reported EINTR. A second close could hit a new owner.
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <stdlib.h>
-#include <unistd.h>
 static _Thread_local int rejected = -1;
 static int reject_option(int fd, int level, int name, const void *value,
                          socklen_t len) {
