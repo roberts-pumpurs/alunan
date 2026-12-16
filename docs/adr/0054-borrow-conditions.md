@@ -134,3 +134,25 @@ branches, one each for the loop, the choice and the write. Comparing
 `alunan check` with `b011e30` on all 471 previous test programs
 preserved every exit status. Four diagnostics gained a length
 alongside the conflicting indices or writes.
+
+## Parameter contracts
+
+In [borrow-contract.alu](../../tests/programs/borrow-contract.alu),
+search for `data[index]`. The prefix ends before `end`. The
+signature requires `end <= index`, so the write cannot change a
+byte in that prefix. The caller must also prove `index < data.len()`.
+
+The second function permits two values for `i`. Zero skips the
+write. The full length selects the other array. The checker uses
+the same comparisons for both the borrow and the call. It can
+use a clause about incoming parameters while those values remain
+stable. If an alternative calls a helper whose result the borrow
+checker cannot establish, it skips the whole disjunction.
+
+Run `cargo test --locked borrow_contract`. The tests cover all nine
+pairs of alternatives drawn from zero, one and the length. They
+also compare a warm check with a clean check after [weakening the
+contracts](../../tests/programs/borrow-contract-overlap.alu) and
+after [changing the calls](../../tests/programs/borrow-contract-caller.alu).
+The first edit reports both writes. The second reports both arguments.
+The generated C retains only the two source branches in `write`.

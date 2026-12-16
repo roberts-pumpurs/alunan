@@ -1,5 +1,6 @@
 //! Test only conflicts that survive last use and Boolean path selection.
 use crate::{
+    adr_0042_reusable_indices::{Conditions as Bounds, Limit},
     adr_0053_conditional_borrows::Conditions,
     adr_0055_disjoint_borrows::{Region, Write},
     data::*,
@@ -120,6 +121,46 @@ fn inputs<'a>(body: &'a Body, signature: &'a Signature) -> BTreeMap<LocalId, Inp
     inputs
 }
 
+// A parameter contract holds on entry. Only keep clauses whose inputs
+// still denote the incoming values. Dropping one alternative inside a
+// disjunction would strengthen the contract and could hide a conflict.
+fn parameter_bounds(
+    signature: &Signature,
+    body: &Body,
+    stable: &BTreeMap<LocalId, Input<'_>>,
+) -> Vec<(LocalId, Bounds<LocalId>)> {
+    if signature.limits.is_empty() {
+        return Vec::new();
+    }
+    let params: Vec<_> = body
+        .locals
+        .iter()
+        .skip(signature.captures.len())
+        .take(signature.params.len())
+        .map(|(id, _)| id)
+        .collect();
+    let parameter = |id: &LocalId| matches!(stable.get(id), Some(Input::Parameter(..)));
+    signature
+        .limits
+        .iter()
+        .filter_map(|contract| {
+            let subject = params[contract.index];
+            if !parameter(&subject) {
+                return None;
+            }
+            let mut bound = contract.bound.bind(&params);
+            bound.clauses.retain(|clause| {
+                clause.iter().all(|(_, limit)| match limit {
+                    Limit::Literal(_) => true,
+                    Limit::Slot(id) => parameter(id),
+                    Limit::Call(..) => false,
+                })
+            });
+            (!bound.clauses.is_empty()).then_some((subject, bound))
+        })
+        .collect()
+}
+
 impl Proofs<'_> {
     pub fn exclude(
         &mut self,
@@ -157,6 +198,15 @@ impl Proofs<'_> {
             view.inputs(&mut pending);
             write.inputs(&mut pending);
         }
+        let contracts = parameter_bounds(self.signature, body, &stable);
+        for (subject, bound) in &contracts {
+            pending.push(*subject);
+            for (_, limit) in bound.clauses.iter().flatten() {
+                if let Limit::Slot(id) = limit {
+                    pending.push(*id);
+                }
+            }
+        }
         let mut needed = std::collections::BTreeSet::new();
         while let Some(id) = pending.pop() {
             if needed.insert(id)
@@ -172,9 +222,12 @@ impl Proofs<'_> {
         stable.retain(|id, _| needed.contains(id));
         // The dataflow pass rediscovers conflicts on every revision.
         // Only reuse the numeric contradiction for this precise query.
-        let proof = self
-            .cache
-            .map(|cache| cache.borrow((&stable, &guards, overlap), crate::constraints::BUDGET));
+        let proof = self.cache.map(|cache| {
+            cache.borrow(
+                (&stable, &guards, &contracts, overlap),
+                crate::constraints::BUDGET,
+            )
+        });
         if proof.as_ref().is_some_and(|p| p.valid()) {
             if self.trace {
                 eprintln!(
@@ -218,6 +271,13 @@ impl Proofs<'_> {
                 _ => unreachable!(),
             };
             solver.assert(term(dest).eq(value));
+        }
+        for (subject, bound) in &contracts {
+            solver.assert(crate::constraints::satisfies(
+                &term(*subject),
+                bound,
+                &mut term,
+            ));
         }
         for (op, a, b, positive) in guards {
             let (left, right) = (term(a), term(b));
@@ -478,5 +538,42 @@ mod lengths {
             error.message.contains("invalidate borrowed bytes"),
             "{error:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod contracts {
+    use crate::compiler::compile;
+
+    #[test]
+    fn borrow_contract_preserves_every_possible_endpoint() {
+        let template = include_str!("../tests/programs/borrow-contract.alu");
+        let (functions, _) = template.split_once("fn main").unwrap();
+        for first in ["0", "1", "data.len()"] {
+            for second in ["0", "1", "data.len()"] {
+                let source = functions.replace(
+                    "k == 0 || k == data.len()",
+                    &format!("k == {first} || k == {second}"),
+                );
+                // Only 1 can be both nonzero and strictly below the length.
+                if first == "1" || second == "1" {
+                    let error = compile(&source).err().unwrap();
+                    assert_eq!(&source[error.span], "left[0]");
+                } else {
+                    compile(&source).unwrap();
+                }
+            }
+        }
+        let dynamic = functions.replace(
+            "{ k: usize | (k == 0 || k == data.len()) }",
+            "Either(one(data.len()))",
+        );
+        let source = format!(
+            "fn one(n: usize) -> usize {{ 1 }}
+            type Either(limit: usize) = {{ k: usize | (k == 0 || k == limit) }};
+            {dynamic}"
+        );
+        let error = compile(&source).err().unwrap();
+        assert_eq!(&source[error.span], "left[0]");
     }
 }

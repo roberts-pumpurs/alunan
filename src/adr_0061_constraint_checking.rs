@@ -177,10 +177,10 @@ fn flag(b: Bool) -> Int {
     b.ite(&Int::from_i64(1), &Int::from_i64(0))
 }
 
-fn satisfies(
+pub fn satisfies(
     value: &Int,
     bound: &crate::adr_0042_reusable_indices::Conditions<LocalId>,
-    state: &State,
+    mut term: impl FnMut(LocalId) -> Int,
 ) -> Bool {
     use crate::adr_0042_reusable_indices::Limit;
     let clauses = bound
@@ -192,7 +192,7 @@ fn satisfies(
                 .map(|(op, limit)| {
                     let n = match limit {
                         Limit::Call(..) => unreachable!("lowered before proof"),
-                        Limit::Slot(id) => state[*id].clone(),
+                        Limit::Slot(id) => term(*id),
                         Limit::Literal(n) => Int::from_u64(*n as u64),
                     };
                     match op {
@@ -482,7 +482,10 @@ fn check_with_budget(
                 value(inst, &state, &mut vars, upper)
             };
             if let Op::AssumeLimit(value, ref bound) = inst.op {
-                path = Bool::and(&[path, satisfies(&state[value], bound, &state)]);
+                path = Bool::and(&[
+                    path,
+                    satisfies(&state[value], bound, |id| state[id].clone()),
+                ]);
             }
             if let Some(message) = requirement(&inst.op, body.locals[inst.dest].0) {
                 let safe =
@@ -496,7 +499,7 @@ fn check_with_budget(
                             }),
                         Op::CheckLimit(value, bound) | Op::CheckRead(value, bound) => {
                             let n = &state[*value];
-                            let satisfied = satisfies(n, bound, &state);
+                            let satisfied = satisfies(n, bound, |id| state[id].clone());
                             if matches!(body.locals[*value].0, Ty::Result(..)) {
                                 fits(n, &max).implies(&satisfied)
                             } else {
@@ -614,7 +617,7 @@ fn check_with_budget(
                     }
                     Op::Read(into) => ok = Bool::and(&[ok, result.le(&state[*into])]),
                     Op::Call(_, _, Some(bound)) => {
-                        ok = Bool::and(&[ok, satisfies(&result, bound, &state)])
+                        ok = Bool::and(&[ok, satisfies(&result, bound, |id| state[id].clone())])
                     }
                     _ => {}
                 }

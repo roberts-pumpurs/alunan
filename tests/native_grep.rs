@@ -3928,3 +3928,8 @@ fn io_variant_distinguishes_named_and_other_host_failures() {
 fn length_guard_preserves_only_the_loop_choice_and_write_conditions() {
     check_guarded_output("length-guard", 3, &["L\nL\nR\nR\nR\nR"]);
 }
+
+#[test]
+fn borrow_contract_checks_the_write_without_adding_a_runtime_test() {
+    check_guarded_output("borrow-contract", 2, &["xx\nxx!x\nL\nR"]);
+}

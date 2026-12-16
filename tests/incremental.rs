@@ -4708,3 +4708,55 @@ fn length_guard_rechecks_the_source_view_and_the_boundary() {
         invoke(&home.join("restored"), &file, "dump-c", &[])
     );
 }
+
+#[test]
+fn borrow_contract_rechecks_edited_declarations_and_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/borrow-contract.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    let warm = trace(home, &file);
+    assert!(
+        warm.contains("reuse borrow(write)") && warm.contains("reuse borrow(replace)"),
+        "{warm}"
+    );
+    let overlap = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/borrow-contract-overlap.alu"),
+    );
+    assert_eq!(
+        overlap
+            .matches("exclusive access would invalidate borrowed bytes")
+            .count(),
+        2,
+        "{overlap}"
+    );
+    assert!(
+        overlap.contains("end = 1, index = 0") && overlap.contains("data.len() = 2, i = 1"),
+        "{overlap}"
+    );
+    let caller = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/borrow-contract-caller.alu"),
+    );
+    assert_eq!(
+        caller
+            .matches("cannot prove the required count bound")
+            .count(),
+        2,
+        "{caller}"
+    );
+    assert!(
+        caller.contains("index >= end && index < data.len()")
+            && caller.contains("(i == 0 || i == data.len())"),
+        "{caller}"
+    );
+    fs::write(&file, source).unwrap();
+    let run = invoke(home, &file, "run", &[]);
+    assert_eq!(run.stdout, b"xx\nxx!x\nL\nR\n");
+    assert_eq!(run, invoke(&home.join("restored"), &file, "run", &[]));
+}
