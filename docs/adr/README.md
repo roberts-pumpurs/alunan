@@ -1,0 +1,164 @@
+# Decisions by layer
+
+Start with the question you need to answer. For example, why can a
+driver acknowledge an event without getting a second owner of SPI0?
+
+| Question | Where to look |
+| --- | --- |
+| What must hold for every program? | [Language guarantees](#language-guarantees). An exclusive loan prevents a second mutable borrow. |
+| What can a caller request? | [Library contracts](#library-contracts). The driver receives a configured endpoint with specific operations. |
+| What must be true of this machine? | [Platform requirements](#platform-requirements). The provider identifies aliases and supplies the acknowledgement sequence. |
+| How does the toolchain check or implement a rule? | [Compiler and tooling](#compiler-and-tooling). Loan analysis tracks conflicting accesses. |
+
+The [chronological index](../README.md#architecture-decision-records)
+lists each record's status. A proposed interface can exercise an accepted
+language rule. Acceptance of that rule leaves the interface open.
+The [language completeness audit](../language-completeness.md)
+tracks implementation evidence, conflicts and release checks.
+The [hardware review](reviews/hardware.md) traces the example
+interfaces to their language and provider requirements.
+
+Each record appears below under its main question. Keep numbered files
+at stable paths. The [compiler](../../src/main.rs) includes some of them
+directly. For a proposal that crosses layers, state its primary scope
+after the status, identify the assumptions it makes about other layers
+and say who can verify them. Give an unresolved language requirement
+a hardware-independent example before adopting it as a general rule.
+
+## Language guarantees
+
+### Names, expressions and matching
+
+* [0002. Definition identity](0002-definition-identity.md)
+* [0003. Compile-time evaluation](0003-compile-time-evaluation.md)
+* [0010. Unused return values](0010-discard.md)
+* [0016. Typed blocks](0016-typed-blocks.md)
+* [0017. Union types](0017-union-types.md)
+* [0020. Pattern matching](0020-pattern-matching.md)
+* [0021. Typed remainders](0021-typed-remainders.md)
+* [0067. Modules](0067-modules.md)
+
+### Ownership and cleanup
+
+* [0011. Memory safety](0011-memory-safety.md)
+* [0012. Ownership](0012-ownership.md)
+* [0013. Moves and copies](0013-moves-and-copies.md)
+* [0014. Explicit cleanup](0014-explicit-cleanup.md)
+* [0015. Chained cleanup](0015-chained-cleanup.md)
+* [0018. Work and cleanup results](0018-finish.md)
+* [0019. Ownership after cleanup](0019-cleanup-ownership.md)
+* [0022. Receiver fields](0022-receiver-fields.md)
+* [0023. Mixed field borrows](0023-mixed-field-borrows.md)
+* [0024. Permission aliases and lifetimes](0024-permission-aliases.md)
+* [0051. Cleanup on failure](0051-error-cleanup.md)
+* [0052. Cleanup on scope exit](0052-defer.md)
+
+### Borrowing and proofs
+
+* [0032. Compile-time enforcement](0032-compile-time-enforcement.md)
+* [0034. General refinements](0034-general-refinements.md)
+* [0041. Indexing and arithmetic](0041-indexing-and-arithmetic.md)
+* [0042. Reusable indices](0042-reusable-indices.md)
+* [0043. Refinement aliases](0043-refinement-aliases.md)
+* [0053. Conditional borrows](0053-conditional-borrows.md)
+* [0054. Borrow conditions](0054-borrow-conditions.md)
+* [0055. Disjoint byte borrows](0055-disjoint-borrows.md)
+* [0056. Mutable slice results](0056-slice-results.md)
+* [0080. Callback lifetimes](0080-callback-lifetimes.md)
+
+### Effects and handlers
+
+* [0001. Typed effects](0001-typed-effects.md)
+* [0004. Allocation](0004-allocation.md)
+* [0005. Suspension](0005-suspension.md)
+* [0006. Traits and effects](0006-traits-and-effects.md)
+* [0007. Explicit effects](0007-explicit-effects.md)
+* [0044. Pure functions in types](0044-pure-functions.md)
+* [0063. Stateful handlers](0063-stateful-handlers.md)
+* [0079. Trait method effects](0079-trait-method-effects.md)
+* [0081. Execution restrictions](0081-execution-restrictions.md)
+
+### Authority and resource identity
+
+* [0027. Allocator identity](0027-allocator-identity.md)
+* [0028. Resource effects](0028-resource-effects.md)
+* [0030. Generic scopes](0030-generic-scopes.md)
+* [0031. Grant identity](0031-grant-identity.md)
+* [0066. Resource restrictions](0066-resource-restrictions.md)
+
+### Results and control flow
+
+* [0009. Recoverable errors](0009-recoverable-errors.md)
+* [0045. Termination](0045-termination.md)
+* [0046. No normal return](0046-never.md)
+* [0047. Process termination](0047-abort.md)
+* [0048. Panic recovery](0048-panic-recovery.md)
+* [0049. Typed raises](0049-typed-raise.md)
+* [0050. Explicit propagation](0050-explicit-propagation.md)
+
+## Library contracts
+
+### Bytes and storage
+
+* [0025. Bytes and text](0025-bytes-and-text.md)
+* [0026. Owned strings](0026-owned-strings.md)
+
+### Scoped access and I/O
+
+* [0029. Scoped file I/O](0029-scoped-io.md)
+* [0033. Checked paths](0033-checked-paths.md)
+* [0035. Library policies](0035-library-policies.md)
+* [0064. Streaming input](0064-streaming-input.md)
+
+### Program composition
+
+* [0070. Core by default](0070-core-by-default.md)
+* [0073. Application composition](0073-application-composition.md)
+
+### Hardware libraries
+
+* [0075. Hardware packages](0075-hardware-packages.md)
+* [0076. Portable hardware interfaces](0076-portable-hardware-interfaces.md)
+* [0078. Interrupts and concurrency](0078-interrupts-and-concurrency.md)
+
+## Platform requirements
+
+### Targets and launch
+
+* [0069. Compilation targets](0069-compilation-targets.md)
+* [0071. Host environments](0071-host-environments.md)
+* [0072. Program entry points](0072-program-entry-points.md)
+
+### Trusted operations
+
+* [0074. Trusted declarations](0074-trusted-declarations.md)
+* [0077. Register access](0077-register-access.md)
+
+## Compiler and tooling
+
+### Design priorities
+
+* [0000. First compiler](0000-first-compiler.md)
+* [0008. Source readability](0008-source-readability.md)
+* [0058. Tooling defaults](0058-tooling-defaults.md)
+
+### Compiler architecture
+
+* [0036. Compiler architecture](0036-compiler-architecture.md)
+* [0037. Incremental compilation](0037-incremental-compilation.md)
+* [0038. Cache lifetime](0038-cache-lifetime.md)
+* [0039. Native backend](0039-native-backend.md)
+* [0059. Compiler data](0059-compiler-data.md)
+* [0060. Loan analysis](0060-loan-analysis.md)
+* [0061. Constraint checking](0061-constraint-checking.md)
+* [0062. Parser architecture](0062-parser-architecture.md)
+
+### Distribution and packages
+
+* [0040. Compiler distribution](0040-compiler-distribution.md)
+* [0068. Packages](0068-packages.md)
+
+### Feedback for authors
+
+* [0057. Contract diagnostics](0057-contract-diagnostics.md)
+* [0065. Contract narrowing](0065-contract-narrowing.md)

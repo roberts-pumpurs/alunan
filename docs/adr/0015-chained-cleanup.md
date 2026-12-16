@@ -47,6 +47,10 @@ Follow `close` back to the call site and then to `release` to find
 operation. Putting `?` on `work` would skip both releases on a write
 error. The [cleanup check](0014-explicit-cleanup.md) rejects that edit.
 
+Under the proposed [callback lifetime rules](0080-callback-lifetimes.md),
+the result must remain valid after the temporary borrow ends. A count
+or owned error can survive release. A slice into either buffer cannot.
+
 Both callback effect parameters require [`NoRaise`](0050-explicit-propagation.md).
 A panic or typed raise could otherwise leave the helper before the last
 release. Each release returns `Unit`. The caller must supply the

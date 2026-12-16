@@ -1,0 +1,115 @@
+# Implementing std in Alunan
+
+## Work from the caller down
+
+Start with [streaming grep](../../examples/stream.alu). Search for
+`Stdout.line` and follow [HostOutput](../../src/adr_0001_typed_effects/mod.rs).
+The Rust implementation currently calls write_all twice. Move both the
+loop and newline choice into the library. Keep the existing Output.line
+service so a memory handler still needs no stdout permission.
+
+The [first milestone](contracts.md) selects the initial host operations. Everything below composes those operations in ordinary Alunan.
+All names are proposed library names. Use explicit declarations on
+[private helpers too](../adr/0007-explicit-effects.md).
+
+| Library function | Result on success | Required effects |
+| --- | --- | --- |
+| core.bytes.find, splitAt, checkedAdd | index, borrowed views or checked value | None |
+| core.fmt.formatInto | initialized prefix length | None |
+| io.writeAll on stdout | Unit | Stdout |
+| Stdout.line | Unit | Stdout |
+| io.readExact on stdin | filled destination | Stdin |
+| fs.append on an AppendFile<S> | Unit | FsAppend<S> |
+| fs.record on an AppendDir<S> | Unit | FsOpenAppend<S>, FsAppend<S>, FsClose<S> |
+| fs.recordSynced | Unit | fs.record set plus FsSync<S> |
+| fs.readInto on a ReadFile<S> | count | FsRead<S> |
+| fs.readFile on a ReadDir<S> with allocator A | owned Buffer<A> | FsOpenRead<S>, FsRead<S>, FsClose<S>, Alloc<A>, Free<A>, Stall |
+| fs.copy on borrowed read and append handles | bytes appended | FsRead<Source>, FsAppend<Dest>, Stall |
+| time.elapsed between two supplied marks | duration | None |
+| time.elapsedSince reading the current mark | duration | MonoNow |
+| random.fillAll | Unit | Entropy |
+
+The bounded loops above assume the checker can prove progress from a
+positive count. Where the prototype cannot establish that fact, require
+Stall until it can. A growing file supplies no finite input bound.
+The table assumes bindings without dynamic allocation. Preserve any
+additional allocation requirements on every caller.
+
+## Transfer algorithms
+
+* writeAll holds the remaining suffix and a confirmed byte count. Call
+  Stdout.write on the suffix until empty. Advance by the checked count.
+  On failure return the confirmed length, the cause and whether part
+  of the last request may also have reached the destination. Never
+  replay the confirmed prefix. Implement line by writing the payload
+  and then one LF byte. Skip LF on payload failure. Tag a newline
+  failure separately so callers know the payload succeeded.
+* readExact advances a mutable suffix on each positive read. Zero before
+  completion returns UnexpectedEof with the initialized length. Preserve
+  that length on other errors. A positive read followed by EOF succeeds
+  when the first read filled the destination. Make no extra probe.
+* The append method in [ADR 0029](../adr/0029-scoped-io.md) is fs.append.
+  It uses the same suffix loop with appendSome. A grant with
+  append authority cannot select a write offset. fs.record opens once,
+  runs fs.append, closes once and combines the results with finish.
+  recordSynced requests sync only after all appends succeed. Always
+  close after a sync failure. Never retry a whole record implicitly.
+* readInto makes one request. readFile opens first, reads into a
+  nonempty fixed scratch buffer, then appends each prefix to the
+  caller's growing buffer. On failure release the partial buffer and
+  close. On EOF transfer the buffer into the work result, then close.
+  A cleanup error retains that buffer in FinishError.Cleanup. Check
+  length arithmetic before growth. Report overflow and allocation
+  refusal distinctly. Treat file size hints as optional.
+* copy requires nonempty caller scratch and borrows both handles.
+  Fully append each prefix before reading again. Return confirmed
+  progress on failure, including whether the final request is uncertain.
+  Use checked totals. The read cursor can advance beyond bytes written.
+  Reject empty scratch before either request. No implicit close or sync.
+* fillAll takes consecutive chunks of at most 256 bytes. On error
+  invalidate the requested output as a whole. A deterministic test
+  generator can implement a user service. It cannot issue Entropy.
+
+## Example review
+
+For a three-byte match and a handler writing to a borrowed log, let
+appendSome return 2, then 1. The handler appends LF separately. Three
+host requests need only FsAppend<Logs>. Switching to recordSynced
+introduces a directory argument and three additional effects. Replacing
+the handler with a fixed memory sink removes all four file permissions.
+
+For a handler that tees to stdout and the log, propagate both permissions.
+Choose stdout first and stop on its failure. If logging fails after
+stdout succeeds, return a log error that records stdout completion.
+The operation provides no rollback. A missing grant cannot silently
+switch the handler to a different sink.
+
+## Extensions beyond the first milestone
+
+Use [native contracts](native-operations.md), [Mach](mach-contracts.md)
+and [WASI](wasi-contracts.md) for the full operation rules. The following
+table summarizes the checks needed before enabling each family. Keep independent actions separate when a caller
+must forbid one of them.
+
+| Family | Darwin and Linux review points | WASI review point | Admission requirement |
+| --- | --- | --- | --- |
+| Directory traversal and metadata | getdirentries64, getdents64, fstatat, statx | descriptor.read-directory and stat-at | Bound iterator lifetime, name disclosure and link handling |
+| Modify names and content | mkdirat, unlinkat, renameat, ftruncate | descriptor methods | Separate create, overwrite, truncate, remove and both rename scopes |
+| Durable replacement | fsync, renameat, fcntl | sync and rename-at | Report whether failure preceded publication or followed it. Require directory sync support |
+| Network | socket, bind, listen, accept, connect, sendto, recvfrom | sockets | Distinguish connecting, accepting, sending and receiving. Grant endpoints and directions |
+| Name resolution | resolver library and its service dependencies | ip-name-lookup | Separate name disclosure from connecting to returned addresses |
+| Process control | posix_spawn, execve, wait4, kill | cli/exit only for own exit | Define inherited grants, environment, child status and supervision |
+| Identity and environment | getuid, getgroups, launcher arguments and environment | cli/environment | Distinguish supplied immutable values from ambient queries |
+| Timers and readiness | kevent, epoll_wait, poll, timer calls | pollables or clock waits | Specify cancellation, timeout clock and ownership of registrations |
+| Threads and synchronization | bsdthread_create, psynch calls, clone, futex | No portable thread grant here | Define shared access, wakeups and join obligations |
+| IPC and descriptor transfer | pipe, sendmsg, recvmsg, Mach ports | No general descriptor transfer here | Revalidate imported capabilities and specify ownership on failure |
+| Memory mappings | mmap, mprotect, msync, Mach VM | Component memory is separate | Track external loads, stores, aliasing and unmap lifetime |
+| Terminal and devices | ioctl, IOKit, fcntl | terminal resources | Review each command and its argument type separately |
+| System administration | sysctl, mount, reboot, setuid | No portable grant here | Require an explicit privileged profile |
+| Dynamic loading | loader calls and executable mappings | Additional component imports | Preserve a closed set of reviewed callees or exclude foreign code |
+
+For example, atomic replacement requires a fresh temporary name, exclusive
+creation, complete writes, file sync, close, rename and directory sync.
+Unlink the temporary file on failure before rename and preserve cleanup
+errors. After rename a directory sync failure leaves the new name visible.
+Reject this operation on the first milestone profile. See the [replacement protocol](protocols.md#files-and-publication) for the full contract.

@@ -23,10 +23,24 @@ The [language complexity audit](complexity-audit.md) inventories the
 syntax, groups the first 36 ADRs by implementation stage and gives runnable
 checks for parsing and cleanup.
 
+The [language completeness audit](language-completeness.md) compares
+all 82 decisions with compiler behavior and identifies release checks.
+
 The [ownership correctness roadmap](ownership-correctness.md) tracks
 which borrow and cleanup rules have independent checks.
 
+The [effect, grant and capability registry](host/registry.md) lists
+the proposed permissions and the resources that carry them.
+The [host and standard library proposal](host/README.md) inventories
+Darwin, Linux and WASI operations. It defines what each target can grant,
+how library calls compose and which failures the caller must handle.
+
 ## Architecture decision records
+
+[Browse by layer](adr/README.md) to separate language guarantees,
+library contracts, platform requirements and compiler design.
+The [hardware review](adr/reviews/hardware.md) traces the proposed
+driver and interrupt APIs to the rules they depend on.
 
 | Record | Status | Scope |
 | --- | --- | --- |
@@ -95,6 +109,23 @@ which borrow and cleanup rules have independent checks.
 | [0062. Parser architecture](adr/0062-parser-architecture.md) | Accepted | Generate a parser with LALRPOP, terminate simple statements with semicolons and reject files with recovered errors. |
 | [0063. Stateful handlers](adr/0063-stateful-handlers.md) | Accepted for the prototype | Borrow counters and byte arrays for one handled expression. Check exclusive access at compile time. |
 | [0064. Streaming input](adr/0064-streaming-input.md) | Accepted for the prototype | Let Alunan read chunks, prove the returned count fits the destination and preserve split lines. |
+| [0065. Contract narrowing](adr/0065-contract-narrowing.md) | Proposed | Suggest a smaller effect declaration after checking the body and affected callers. |
+| [0066. Resource restrictions](adr/0066-resource-restrictions.md) | Proposed | Carry resource policies in capability types and reference their scope and grant in effects. |
+| [0067. Modules](adr/0067-modules.md) | Proposed | Give each crate an explicit module tree with private items, imports and public re-exports. |
+| [0068. Packages](adr/0068-packages.md) | Proposed | Select library and binary roots, resolve local dependencies and share a workspace lockfile. |
+| [0069. Compilation targets](adr/0069-compilation-targets.md) | Proposed | Select machine layout and ABI independently of package roots, board wiring and host grants. |
+| [0070. Core by default](adr/0070-core-by-default.md) | Proposed | Start every crate with core. Add alloc and individual std facilities through explicit paths. |
+| [0071. Host environments](adr/0071-host-environments.md) | Proposed | Resolve providers for checked requests and supply live grants at launch or acquisition. |
+| [0072. Program entry points](adr/0072-program-entry-points.md) | Proposed | Call one root main per launch with typed inputs, explicit ownership and host-specific completion. |
+| [0073. Application composition](adr/0073-application-composition.md) | Proposed | Wire resources and handlers in ordinary executable code and reuse one portable application across firmware and simulation. |
+| [0074. Trusted declarations](adr/0074-trusted-declarations.md) | Proposed | Bind host operations, resource origins and hardware facts to reviewed provider declarations. |
+| [0075. Hardware packages](adr/0075-hardware-packages.md) | Proposed | Assemble chip resources into board roles and lend portable drivers only their device endpoints. |
+| [0076. Portable hardware interfaces](adr/0076-portable-hardware-interfaces.md) | Proposed | Bind drivers to configured endpoints and propagate each operation’s effects. |
+| [0077. Register access](adr/0077-register-access.md) | Proposed | Bind volatile accesses to device operations and specify when writes complete. |
+| [0078. Interrupts and concurrency](adr/0078-interrupts-and-concurrency.md) | Proposed | Bind a hardware vector for a checked lifetime and share state through a line-specific mask. |
+| [0079. Trait method effects](adr/0079-trait-method-effects.md) | Proposed | Select a trait implementation by type and propagate the declared effects of each method through generic calls. |
+| [0080. Callback lifetimes](adr/0080-callback-lifetimes.md) | Proposed | Lend a fresh view on each callback invocation and check which references can survive the call. |
+| [0081. Execution restrictions](adr/0081-execution-restrictions.md) | Proposed | Exclude waiting, suspension and unbounded work through calls, handlers and cleanup. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
