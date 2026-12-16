@@ -152,6 +152,8 @@ policy-generic-wrong.alu Logs does not implement TopicPolicy
 policy-operation-wrong.alu Log does not match Publish<Logs>.send
 policy-refinement-wrong.alu cannot prove matches<Logs> for this argument on every path
 policy-wrong.alu log requires Publish<Logs>
+predicate-alias-join.alu cannot prove valid for this return value on every path
+predicate-alias-stale.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint
 private-field-read.alu field `data` is private to the file defining PendingClose
 raise-wrong.alu validate requires Catch<PatternError> here
 receiver-missing.alu SearchState without { count } lacks required field `count`

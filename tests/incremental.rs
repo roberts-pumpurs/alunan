@@ -4485,3 +4485,41 @@ fn inline_retry_binds_the_allocator_at_the_ticket_and_detects_reuse() {
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }
+
+#[test]
+fn predicate_alias_reuses_one_view_without_merging_unrelated_branches() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/predicate-alias.alu");
+    fs::write(&file, source).unwrap();
+    let compiled = invoke(home, &file, "dump-c", &[]);
+    assert!(compiled.status.success(), "{compiled:?}");
+    let direct = source
+        .replace("let saved = x;", "")
+        .replace("let alias: Bytes = saved;", "")
+        .replace("let checked: Checked = alias;", "")
+        .replace("return checked;", "return x;")
+        .replace("let backup = other;", "")
+        .replace("valid(backup)", "valid(other)");
+    fs::write(&file, direct).unwrap();
+    assert_eq!(compiled, invoke(home, &file, "dump-c", &[]));
+    assert_eq!(compiled, invoke(&home.join("clean"), &file, "dump-c", &[]));
+    for (edit, reason) in [
+        (
+            source.replace("let saved = x;", "let saved = other;"),
+            "cannot prove valid for this argument",
+        ),
+        (
+            include_str!("programs/predicate-alias-join.alu").to_owned(),
+            "cannot prove valid for this return value",
+        ),
+        (
+            include_str!("programs/predicate-alias-stale.alu").to_owned(),
+            "this use still needs the bytes",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

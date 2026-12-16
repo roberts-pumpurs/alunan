@@ -201,3 +201,18 @@ The result keeps its original borrow. A write to the array before
 next view needs a fresh guard. Run `cargo test --locked returned_predicates`
 for both engines, provider mismatches, the [unchecked return](../../tests/programs/return-unchecked.alu)
 and edits with a warm cache.
+
+## Immutable names for one view
+
+In [predicate-alias.alu](../../tests/programs/predicate-alias.alu),
+search for `valid(`. The first guard checks `x` before the function
+returns it under another name. The second checks `backup` before
+returning `other`. Each pair names one immutable view. The compiler
+uses one local for the view and records a read at each binding.
+
+A guard on [a choice of two views](../../tests/programs/predicate-alias-join.alu)
+proves the predicate for the selected value alone. Even an unused
+[binding after a write](../../tests/programs/predicate-alias-stale.alu)
+reads the stale view and fails. Run `cargo test --locked predicate_alias`
+to compare diagnostics after edits and generated C with and without
+the extra names.

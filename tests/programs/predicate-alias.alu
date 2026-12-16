@@ -1,0 +1,21 @@
+type Checked = { x: Bytes | valid(x) };
+
+fn valid(x: Bytes) -> Bool { x.len() > 0 && x[0] != b'#' }
+
+fn choose(x: Bytes, other: Bytes) -> Checked from { x, other } {
+    let saved = x;
+    let alias: Bytes = saved;
+    if valid(x) {
+        let checked: Checked = alias;
+        return checked;
+    }
+    let backup = other;
+    if valid(backup) { return other; }
+    b"fallback"
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    if argv.len() != 3 { return 1; }
+    discard Stdout.line(choose(argv[1], argv[2]));
+    0
+}

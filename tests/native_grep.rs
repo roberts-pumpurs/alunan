@@ -3847,3 +3847,33 @@ fn inline_failure_passes_the_error_once_to_functions_and_callbacks() {
 fn inline_retry_preserves_the_private_ticket_until_final_release() {
     check_database_close("tests/programs/inline-retry.alu");
 }
+
+#[test]
+fn predicate_alias_preserves_guard_results_in_both_directions() {
+    let source = "tests/programs/predicate-alias.alu";
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("choose");
+    let c = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(c.status.success(), "{c:?}");
+    sanitize(&c.stdout, &exe);
+    for (left, right, expected) in [
+        ("first", "second", "first\n"),
+        ("#invalid", "second", "second\n"),
+        ("", "", "fallback\n"),
+        ("#", "#", "fallback\n"),
+    ] {
+        let output = Command::new(ALUNAN)
+            .args(["run", source, left, right])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, expected.as_bytes());
+        assert_eq!(
+            output,
+            Command::new(&exe).args([left, right]).output().unwrap()
+        );
+    }
+}

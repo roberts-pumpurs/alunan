@@ -258,6 +258,20 @@ impl Builder<'_> {
         block.exit = exit;
         block.site = self.body.sites.record(span);
     }
+    fn bind_local(&mut self, src: LocalId, init: &Expr, span: &Span) -> LocalId {
+        let ty = self.ty(src);
+        if ty == Ty::Bytes {
+            // Immutable names for one view share its predicate evidence.
+            // Naming an older view still reads it, even if the new name
+            // has no uses. The loan checker needs that site until erasure.
+            if matches!(init.kind, Kind::Name(_)) {
+                self.emit(Ty::Unit, Op::CheckLive(src), span);
+            }
+            return src;
+        }
+        self.emit(ty, Op::Copy(src), span)
+    }
+
     fn bind_result(&mut self, dest: LocalId, src: LocalId, span: &Span) {
         let op = if matches!(self.ty(src), Ty::Buffer(_)) {
             Op::MoveBuffer(src)
@@ -531,7 +545,7 @@ impl Builder<'_> {
                             ),
                             &init.span,
                         );
-                        self.emit(Ty::Bytes, Op::Copy(value), &s.span)
+                        value
                     } else if matches!(ty.name.as_str(), "Buffer" | "String") {
                         self.initialize_buffer(ty, init)?
                     } else {
@@ -548,7 +562,7 @@ impl Builder<'_> {
                         if matches!(init.kind, Kind::Copy(_) | Kind::If(..)) {
                             value
                         } else {
-                            self.emit(expected, Op::Copy(value), &s.span)
+                            self.bind_local(value, init, &s.span)
                         }
                     };
                     self.names.insert(name.clone(), (id, *mutable));
@@ -581,7 +595,7 @@ impl Builder<'_> {
                         {
                             src
                         } else {
-                            self.emit(self.ty(src), Op::Copy(src), &s.span)
+                            self.bind_local(src, value, &s.span)
                         }
                     };
                     let writable = *mutable

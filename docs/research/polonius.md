@@ -214,3 +214,17 @@ valid edit. It took longer on the other two inputs and still needs
 Alunan's path conditions, byte ranges and last-use diagnostics.
 Keep Polonius as a test dependency. These timings cover loan analysis
 alone. They do not predict the speedup of a full compiler invocation.
+
+## Naming a view after a clear
+
+A seventh program in `polonius_matches` reads `buffer.bytes()`, calls
+`buffer.clear()` and then binds an unused name to the old view. The
+binding needs no copy at runtime. Both checkers still need the read
+during loan analysis. Hybrid, DatafrogOpt, Naive and Alunan all report
+the clear and the original borrow. Run `cargo test --locked polonius_matches`.
+
+On the unchanged pilot, compare `alunan dump-ir examples/grep.alu`
+and `alunan dump-c examples/grep.alu` against `6a90b7b`. The number
+of `Bytes = copy` instructions fell from four to two. The generated
+C shrank from 16,698 to 16,616 bytes. These counts measure compiler
+output before Clang optimizes the program.

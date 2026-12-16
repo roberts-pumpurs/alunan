@@ -133,6 +133,7 @@ impl Translation {
                         read(*name);
                     }
                     Op::Len(src)
+                    | Op::CheckLive(src)
                     | Op::OpenFile { path: src, .. }
                     | Op::FileAppend(_, src)
                     | Op::Write(src)
@@ -149,7 +150,6 @@ impl Translation {
                     | Op::Binary(..)
                     | Op::FloatBinary(..)
                     | Op::ReserveRelease(_)
-                    | Op::CheckLive(_)
                     | Op::CheckEscape(..)
                     | Op::CheckRead(..)
                     | Op::Ok(_)
@@ -241,6 +241,15 @@ fn cases() -> Vec<(String, Option<(&'static str, &'static str)>)> {
                 "pending.clear(); if report(line, pattern)?",
             ),
             Some(("pending.clear()", "pending.bytes()")),
+        ),
+        (
+            "fn stale<A>(buffer: &mut Buffer<A>) -> Unit {
+                let line = buffer.bytes();
+                buffer.clear();
+                let alias = line;
+            }"
+            .to_owned(),
+            Some(("buffer.clear()", "buffer.bytes()")),
         ),
         (edited(false), None),
         (edited(true), Some(("pending.clear()", "pending.bytes()"))),

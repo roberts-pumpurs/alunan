@@ -1,0 +1,11 @@
+type Checked = { x: Bytes | valid(x) };
+
+fn valid(x: Bytes) -> Bool { x.len() > 0 }
+
+fn wrong(x: Bytes, other: Bytes, first: Bool) -> Checked from { x, other } {
+    let saved = if first { x } else { other };
+    if valid(saved) { return x; }
+    b"fallback"
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

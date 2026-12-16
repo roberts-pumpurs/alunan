@@ -1,0 +1,7 @@
+fn main(argv: &[Bytes]) -> Int {
+    let mut data = [b'x'; 2];
+    let input = &data[0..2];
+    data[0] = b'y';
+    let stale: Bytes = input;
+    0
+}
