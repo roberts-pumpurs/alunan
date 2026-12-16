@@ -583,6 +583,15 @@ fn services(sig: &Signature) -> impl Iterator<Item = usize> + '_ {
         .chain(sig.callbacks.iter().map(|cb| cb.service))
 }
 
+// Buffer parameters are pointers to caller slots. Return the header
+// itself so no pointer into the callee frame can escape.
+fn return_type(result: Ty) -> std::borrow::Cow<'static, str> {
+    match result {
+        Ty::Buffer(_) => "Buffer".into(),
+        other => ty(other),
+    }
+}
+
 fn prototype(sig: &Signature, i: usize, method: bool) -> String {
     let mut args = Vec::new();
     if method {
@@ -599,12 +608,10 @@ fn prototype(sig: &Signature, i: usize, method: bool) -> String {
     if args.is_empty() {
         args.push("void".into());
     }
-    let result = if matches!(sig.result, Ty::Buffer(_)) {
-        "Buffer".into()
-    } else if sig.result == Ty::Never {
+    let result = if sig.result == Ty::Never {
         "_Noreturn void".into()
     } else {
-        ty(sig.result)
+        return_type(sig.result)
     };
     let prefix = if method { "method" } else { "f" };
     format!("static {result} {prefix}{i}({})", args.join(", "))
@@ -627,7 +634,7 @@ fn interfaces(
             writeln!(
                 c,
                 "    void *ctx{slot}; {} (*op{slot})({}); // {}",
-                ty(op.result),
+                return_type(op.result),
                 args.join(", "),
                 op.name
             )

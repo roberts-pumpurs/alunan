@@ -126,3 +126,21 @@ release. Native tests check both allocation failures and both output
 failures under address and undefined behavior sanitizers. The example
 explicitly discards each output error and still attempts the next write.
 Nested structs and fields with different allocator identities remain open.
+
+## Transferring ownership through callbacks
+
+Search for `close(move text` in [callback-owner.alu](../../tests/programs/callback-owner.alu).
+The helper receives a string on success from `open(pool)?`. It transfers
+the string to `step` and receives one back. The callback type preserves
+the allocator identity across both calls. The compiler checks the body
+of each callback against its own cleanup obligations.
+
+The helper saves the write result, calls `close` and then propagates
+the error. Using `?` on the write itself could bypass the release.
+An open effect variable on a callback returning storage requires
+`NoRaise`. Native callbacks return the string header by value.
+
+Run `cargo test --locked callback_owner`. A failed allocation needs no
+release. Both successful and failed writes require one release. The
+tests also reject a second transfer, a stale view and an
+[abandoned success](../../tests/programs/callback-owner-lost.alu).

@@ -1648,3 +1648,14 @@ fn callback_storage_renaming_erases_but_permissions_are_rechecked() {
         "grow requires Alloc<A>",
     );
 }
+
+#[test]
+fn callback_owner_rechecks_transfer_and_release_on_edited_calls() {
+    let src = include_str!("programs/callback-owner.alu");
+    compare_erased_names(
+        src,
+        &src.replace("<S,", "<Heap,").replace("<S>", "<Heap>"),
+        &src.replace("close(move text, pool);", ""),
+        "without String.free",
+    );
+}

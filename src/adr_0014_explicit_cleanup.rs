@@ -10,6 +10,7 @@ pub fn check(
     body: &mut Body,
     sig: &Signature,
     signatures: &[Signature],
+    services: &[crate::effects::Service],
     aliases: &crate::aliases::Aliases,
 ) -> Result<()> {
     let cleanup = |id: LocalId| {
@@ -179,8 +180,8 @@ pub fn check(
                     for &arg in args {
                         check_use(arg)?;
                     }
-                    if let Target::Function(call) = target {
-                        for i in signatures[call.function].owners.keys() {
+                    if let Some(callee) = target.signature(signatures, services) {
+                        for i in callee.owners.keys() {
                             if !live.remove(&args[*i]) {
                                 return Err(Error::new(
                                     inst.span.clone(),
@@ -576,5 +577,68 @@ mod owned_remainder {
                 .replace("n: checkedAdd(n,1)?", "n: next"),
         )
         .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod callback_owner {
+    use crate::compiler::compile;
+    const SOURCE: &str = include_str!("../tests/programs/callback-owner.alu");
+
+    #[test]
+    fn release_is_required_after_acquisition_and_before_output_propagation() {
+        let lost = include_str!("../tests/programs/callback-owner-lost.alu");
+        let err = compile(lost).err().unwrap();
+        assert_eq!(&lost[err.span.clone()], "Ok(())");
+        assert!(err.message.contains("without String.free"));
+        let close = "close(move text, pool);";
+        for (src, why) in [
+            (SOURCE.replace(close, ""), "without String.free"),
+            (SOURCE.replace(close, "close(move text, pool); close(move text, pool);"), "moved buffer"),
+            (SOURCE.replace(close, "let old = text.asStr(); close(move text, pool); discard Stdout.line(bytes(old));"), "invalidate borrowed bytes"),
+            (SOURCE.replace("let original = open(pool)?;", "discard open(pool)?;"), "cannot discard an owner"),
+            (SOURCE.replace("let text = step(move original);", "let text = step(move original); discard Stdout.line(bytes(original.asStr()));"), "moved buffer"),
+            (SOURCE.replace("let status = Stdout.line(bytes(text.asStr()));", "Stdout.line(bytes(text.asStr()))?; let status = Stdout.line(b\"\");"), "without String.free"),
+            (SOURCE.replace("Alloc<A>, Free<A>, Stdout", "Alloc<A>, Stdout"), "release requires Free<A>"),
+            (SOURCE.replace("step: fn(String<S>) -> String<S>", "step: fn(String<S>) -> String<S> needs F").replace("F: NoRaise", "F"), "F: NoRaise"),
+            (SOURCE.replace("fn release<X>(text: String<X>", "fn release<X>(text: &mut String<X>"), "does not match"),
+        ] {
+            let err = compile(&src).err().unwrap_or_else(|| panic!("accepted {src}"));
+            assert!(err.message.contains(why), "{err:?} expected {why}");
+        }
+    }
+
+    #[test]
+    fn callback_results_keep_the_allocators_of_the_selected_inputs() {
+        let src = "
+            fn choose<B, A>(first: &mut Allocator<A>, second: &mut Allocator<B>) -> String<B> {
+                let s: String<B> = String.empty();
+                move s
+            }
+            fn forward<Y, X>(a: &mut Allocator<X>, b: &mut Allocator<Y>,
+                f: fn(&mut Allocator<X>, &mut Allocator<Y>) -> String<Y>) -> String<Y> {
+                f(a, b)
+            }
+            fn useBoth<P, Q>(p: &mut Allocator<P>, q: &mut Allocator<Q>) -> Unit needs Free<Q> {
+                let text = forward(p, q, choose);
+                String.free(move text, q);
+            }";
+        compile(src).unwrap();
+        for (old, new, why) in [
+            (
+                "String<Y>) -> String<Y>",
+                "String<X>) -> String<X>",
+                "does not match",
+            ),
+            (
+                "String<Y>) -> String<Y>",
+                "String<Y>) -> String<X>",
+                "expected X, found Y",
+            ),
+            ("move text, q", "move text, p", "expected Q, found P"),
+        ] {
+            let err = compile(&src.replace(old, new)).err().unwrap();
+            assert!(err.message.contains(why), "{err:?} expected {why}");
+        }
     }
 }

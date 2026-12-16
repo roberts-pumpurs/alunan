@@ -1,0 +1,6 @@
+fn lose<A, E: NoRaise>(pool: &mut Allocator<A>,
+    acquire: fn(&mut Allocator<A>) -> Result<String<A>, OutOfMemory> needs E)
+    -> Result<Unit, OutOfMemory> needs E {
+    let owner = acquire(pool)?;
+    Ok(())
+}

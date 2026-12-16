@@ -5,6 +5,23 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+fn storage_argument<'a>(defs: &Definitions, ty: &'a TypeName) -> Option<&'a str> {
+    let source = match (ty.name.as_str(), ty.args.as_slice()) {
+        ("Result", [value, error]) => match (error.name.as_str(), error.args.as_slice()) {
+            ("(,)", [owner, _]) => owner,
+            _ => value,
+        },
+        _ => ty,
+    };
+    let [arg] = source.args.as_slice() else {
+        return None;
+    };
+    let name = source.name.strip_prefix("&mut ").unwrap_or(&source.name);
+    (matches!(name, "Buffer" | "String" | "Allocator")
+        || defs.aliases.record(name).is_some_and(|r| r.brand.is_some()))
+    .then_some(&arg.name)
+}
+
 // A callback is a single operation with no saved continuation. Its effect
 // variable is bound by the caller. Equal function types share a service
 // interface so a callback can pass through several generic helpers.
@@ -71,12 +88,10 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         // the enclosing generics leaves the shared service type unchanged.
         let mut brands = Vec::new();
         for ty in &params {
-            if (ty.name.starts_with("&mut ")
-                || matches!(ty.bound, Some(crate::syntax::Bound::BorrowFields(_))))
-                && let [arg] = ty.args.as_slice()
-                && !brands.contains(&arg.name)
+            if let Some(name) = storage_argument(defs, ty)
+                && !brands.iter().any(|b| b == name)
             {
-                brands.push(arg.name.clone());
+                brands.push(name.to_owned());
             }
         }
         let mut operation = Header {
@@ -113,10 +128,13 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             }));
         operation.name = "invoke".into();
         let op = signature(defs, operation, &[])?;
-        if !op.owners.is_empty() || op.result.holds_buffer() {
+        if let CallbackEffects::Open(var) = &effects
+            && op.result.holds_buffer()
+            && !matches!(op.result, Ty::Result(..))
+        {
             return Err(Error::new(
                 op.span,
-                "callbacks take storage by mutable borrow, keep the owner in the caller",
+                format!("a callback returning storage requires `{var}: NoRaise`"),
             ));
         }
         if let CallbackEffects::Open(var) = &effects

@@ -1541,3 +1541,40 @@ fn storage_swap_moves_the_final_release_with_each_allocation() {
         assert_eq!(out.2, output.as_bytes());
     }
 }
+
+#[test]
+fn callback_owner_releases_the_returned_storage_even_when_output_fails() {
+    let source = include_str!("../../tests/programs/callback-owner.alu");
+    for program in [
+        source.to_owned(),
+        source.replace("pass<T>(text:", "pass<T>(mut text:"),
+    ] {
+        let p = compile(&program).unwrap();
+        for (fail_at, write_failure, status) in [(None, 0, 0), (Some(1), 0, 1), (None, 1, 2)] {
+            let mut alloc = Counting {
+                fail_at,
+                ..Default::default()
+            };
+            let mut out = FailingLine(0, write_failure, vec![]);
+            assert_eq!(
+                p.command(
+                    &[b"test"],
+                    &mut io::empty(),
+                    &mut out,
+                    &mut vec![],
+                    &mut alloc
+                ),
+                Some(status)
+            );
+            assert_eq!(alloc.requests, [5]);
+            if fail_at.is_some() {
+                assert!(alloc.released.is_empty());
+                assert_eq!(out.0, 0);
+            } else {
+                assert_eq!(alloc.released, ["café".as_bytes()]);
+                assert_eq!(out.0, 1);
+            }
+            assert_eq!(out.2, if status == 0 { "café\n" } else { "" }.as_bytes());
+        }
+    }
+}

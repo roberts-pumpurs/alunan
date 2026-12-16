@@ -68,7 +68,18 @@ pub fn callback_order(actual: &Signature, expected: &Signature) -> Option<Vec<us
             })
         });
     }
-    (order.len() == actual.brands.len() && normalized.matches_operation(expected)).then_some(order)
+    if order.len() != actual.brands.len() {
+        return None;
+    }
+    normalized.result = substitute(actual.result, |i| {
+        order.iter().position(|&id| id == i).unwrap()
+    });
+    // Once the owner transfers, mutability is local to the function body.
+    normalized
+        .owners
+        .values_mut()
+        .for_each(|mutable| *mutable = false);
+    normalized.matches_operation(expected).then_some(order)
 }
 
 pub fn mismatch(expected: Ty, actual: Ty, names: &[String]) -> Option<String> {
@@ -427,7 +438,7 @@ mod callback_storage {
             (SOURCE.replace("E: NoRaise", "E"), "NoRaise"),
             (
                 SOURCE.replace("fn(&mut Buffer<A>", "fn(Buffer<A>"),
-                "mutable borrow",
+                "use move to transfer",
             ),
         ] {
             let err = compile(&src)

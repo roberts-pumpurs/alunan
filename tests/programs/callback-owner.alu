@@ -1,0 +1,33 @@
+fn acquire<S>(pool: &mut Allocator<S>) -> Result<String<S>, OutOfMemory> needs Alloc<S> {
+    String.concat(&["café"], pool)
+}
+
+fn pass<T>(text: String<T>) -> String<T> {
+    move text
+}
+
+fn release<X>(text: String<X>, pool: &mut Allocator<X>) -> Unit needs Free<X> {
+    String.free(move text, pool);
+}
+
+fn useText<S, E: NoRaise, F: NoRaise>(
+    pool: &mut Allocator<S>,
+    open: fn(&mut Allocator<S>) -> Result<String<S>, OutOfMemory> needs E,
+    step: fn(String<S>) -> String<S>,
+    close: fn(String<S>, &mut Allocator<S>) needs F)
+    -> Result<Unit, OutOfMemory | WriteError> needs E, F, Stdout {
+    let original = open(pool)?;
+    let text = step(move original);
+    let status = Stdout.line(bytes(text.asStr()));
+    close(move text, pool);
+    (move status)?;
+    Ok(())
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match useText(alloc, acquire, pass, release) {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: WriteError) => 2,
+    }
+}

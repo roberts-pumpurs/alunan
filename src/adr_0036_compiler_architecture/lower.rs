@@ -1829,13 +1829,16 @@ impl Builder<'_> {
     ) -> Result<(Ty, Op)> {
         let op = &self.defs.services[id].operations[slot];
         let values = self.arguments(name, op, args, span)?;
+        let mut result = op.result;
         if self.defs.services[id].callback && !op.brands.is_empty() {
             let (callback, _) = self.callback(name).unwrap();
+            let lookup = |i: usize| {
+                let outer = self.function.params[callback.brand_inputs[i]].1;
+                crate::identity::parameter(outer).unwrap()
+            };
+            result = crate::identity::substitute(result, lookup);
             for ((arg, &value), (_, formal)) in args.iter().zip(&values).zip(&op.params) {
-                let required = crate::identity::substitute(*formal, |i| {
-                    let outer = self.function.params[callback.brand_inputs[i]].1;
-                    crate::identity::parameter(outer).unwrap()
-                });
+                let required = crate::identity::substitute(*formal, lookup);
                 let actual = self.ty(value);
                 if let (Some(want), Some(got)) = (
                     crate::identity::parameter(required),
@@ -1864,7 +1867,7 @@ impl Builder<'_> {
             if op.can_raise() {
                 op.outcome()?
             } else {
-                op.result
+                result
             },
             Op::Call(
                 Target::Operation {

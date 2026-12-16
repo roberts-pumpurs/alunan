@@ -145,7 +145,7 @@ pub fn compile_saved(
         let body = &mut program.bodies[index];
         let checks = crate::refinements::check(sig, body, signatures, &program.interfaces, &program.aliases, &rules)?;
         crate::moves::check(body)?;
-        crate::cleanup::check(body, sig, signatures, &program.aliases)?;
+        crate::cleanup::check(body, sig, signatures, &program.interfaces, &program.aliases)?;
         let mut proofs = crate::adr_0054_borrow_conditions::Proofs {
             signature: sig,
             remaining: crate::constraints::BUDGET,

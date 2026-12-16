@@ -2661,3 +2661,16 @@ fn window_value_retains_the_original_storage_with_or_without_scratch() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn callback_owner_returns_storage_by_value_and_closes_it_once() {
+    check_deferred_cleanup(
+        "tests/programs/callback-owner.alu",
+        "5",
+        &[
+            ("8 0 0 0 1 1", 0, "café\n"),
+            ("8 1 0 0 1 0", 1, ""),
+            ("8 0 0 1 1 1", 2, ""),
+        ],
+    );
+}
