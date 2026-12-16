@@ -33,34 +33,46 @@ static size_t Threads_count(void *ctx) {
 #endif
 }
 static _Atomic _Bool invalid_output;
+static Result output_result(Result r) {
+  if (r.error && r.value == IO_BINDING)
+    atomic_store(&invalid_output, 1);
+  return r;
+}
 static Result Stdout_line(void *ctx, Bytes src) {
   if (atomic_load(&invalid_output))
     return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
-  return write_line(&output_fd, src);
+  return output_result(write_line(&output_fd, src));
 }
 static Result Stdout_write(void *ctx, Bytes src) {
   if (!src.len)
     return (Result){0};
   if (atomic_load(&invalid_output))
     return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
-  ssize_t n;
-  do
-    n = write(STDOUT_FILENO, src.data, src.len);
-  while (n < 0 && errno == EINTR);
-  if (n < 0)
-    return (Result){.error = WRITE_ERROR, .value = errno};
-  if ((size_t)n > src.len) {
-    atomic_store(&invalid_output, 1);
-    return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
-  }
-  return (Result){.value = (size_t)n};
+  return output_result(write_prefix(STDOUT_FILENO, src));
 }
 #ifdef ALU_RandomError
+#ifdef __linux__
+static _Atomic _Bool invalid_entropy;
+#endif
 static Result Entropy_fill(void *ctx, Array dest) {
   if (dest.len > 256)
     return RandomError_Range;
-  if (!dest.len || getentropy(dest.data, dest.len) == 0)
+  if (!dest.len)
     return (Result){0};
+#ifdef __linux__
+  if (atomic_load(&invalid_entropy))
+    return RandomError_BindingError;
+  ssize_t n = getrandom(dest.data, dest.len, 0);
+  if (n >= 0) {
+    if ((size_t)n == dest.len)
+      return (Result){0};
+    atomic_store(&invalid_entropy, 1);
+    return RandomError_BindingError;
+  }
+#else
+  if (getentropy(dest.data, dest.len) == 0)
+    return (Result){0};
+#endif
   if (errno == EPERM || errno == EACCES)
     return RandomError_Denied;
   if (errno == ENOSYS)

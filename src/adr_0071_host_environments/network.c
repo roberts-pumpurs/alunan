@@ -400,12 +400,13 @@ static Result NetSend_write(void *ctx, const TcpStream *stream, Bytes bytes) {
     return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
   if (s->fd < 0)
     return (Result){.error = WRITE_ERROR, .value = EBADF};
+  size_t request = io_request_size(bytes.len);
   int64_t until = milliseconds() + 3000;
   for (;;) {
     fair_turn(s);
-    ssize_t n = send(s->fd, bytes.data, bytes.len, 0);
+    ssize_t n = send(s->fd, bytes.data, request, 0);
     if (n >= 0) {
-      if ((size_t)n > bytes.len) {
+      if ((size_t)n > request) {
         s->invalid = 1;
         return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
       }

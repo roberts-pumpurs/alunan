@@ -38,5 +38,14 @@ static int now(clockid_t id, struct timespec *t) {
   *t = readings[wall++];
   return 0;
 }
+#ifdef __linux__
+static ssize_t sample_random(void *p, size_t n, unsigned flags) {
+  if (flags != 0 || n != 256)
+    __builtin_trap();
+  return sample(p, n) ? -1 : (ssize_t)n;
+}
+#define getrandom sample_random
+#else
 #define getentropy sample
+#endif
 #define clock_gettime now

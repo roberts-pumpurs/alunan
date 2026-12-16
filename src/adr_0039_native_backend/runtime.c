@@ -102,36 +102,55 @@ static Bytes argument(Arguments argv, size_t i) {
 }
 
 static int input_fd = STDIN_FILENO, output_fd = STDOUT_FILENO, diagnostics_fd = STDERR_FILENO;
+static size_t io_request_size(size_t len) {
+#ifdef __linux__
+    if (len > 0x7ffff000) return 0x7ffff000;
+#endif
+    return len;
+}
+
 static Result read_input(void *context, Array dest) {
     if (!dest.len) return (Result){0};
     if (*(int *)context < 0) return (Result){.error=READ_ERROR, .value=IO_BINDING};
+    size_t request = io_request_size(dest.len);
     ssize_t n;
     do {
-        n = read(*(int *)context, dest.data, dest.len);
+        n = read(*(int *)context, dest.data, request);
     } while (n < 0 && errno == EINTR);
     if (n < 0) return (Result){.error=READ_ERROR, .value=errno};
-    if ((size_t)n > dest.len) {
+    if ((size_t)n > request) {
         if (context == &input_fd) input_fd = -1;
         return (Result){.error=READ_ERROR, .value=IO_BINDING};
     }
     return (Result){.error=OK, .value=(size_t)n};
 }
 
-static int write_all(int fd, const uint8_t *data, size_t len) {
+static Result write_prefix(int fd, Bytes src) {
+    if (!src.len) return (Result){0};
+    size_t request = io_request_size(src.len);
+    ssize_t n;
+    do {
+        n = write(fd, src.data, request);
+    } while (n < 0 && errno == EINTR);
+    if (n < 0) return (Result){.error=WRITE_ERROR, .value=errno};
+    if ((size_t)n > request) return (Result){.error=WRITE_ERROR, .value=IO_BINDING};
+    return (Result){.value=(size_t)n};
+}
+
+static size_t write_all(int fd, const uint8_t *data, size_t len) {
     while (len) {
-        ssize_t n = write(fd, data, len);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) return n == 0 ? EIO : errno;
-        if ((size_t)n > len) return EIO;
-        data += n;
-        len -= (size_t)n;
+        Result r = write_prefix(fd, (Bytes){data, len});
+        if (r.error) return r.value;
+        if (!r.value) return IO_ZERO;
+        data += r.value;
+        len -= r.value;
     }
     return 0;
 }
 
 static Result write_line(void *context, Bytes bytes) {
     int fd = *(int *)context;
-    int error = write_all(fd, bytes.data, bytes.len);
+    size_t error = write_all(fd, bytes.data, bytes.len);
     if (!error) error = write_all(fd, (const uint8_t *)"\n", 1);
     return (Result){.error=error ? WRITE_ERROR : OK, .value=error};
 }

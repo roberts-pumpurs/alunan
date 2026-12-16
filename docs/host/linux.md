@@ -84,3 +84,31 @@ of the same filesystem under the root, a denied syscall, an unavailable
 openat2 and a reused descriptor number after a close error. Check that
 the new owner remains usable. A blocked syscall must never trigger a
 weaker path lookup.
+
+## Transfer checks
+
+Run `sh tests/linux.sh` from the repository root after `cargo build --locked`.
+The [script](../../tests/linux.sh) needs Zig and Docker with both Linux
+architectures enabled. It builds the same [stream command](../../tests/library/streams.alu)
+for aarch64 and x86_64. The command reads the clocks, fills a buffer
+with random bytes and copies stdin to stdout.
+
+How does the provider handle a slice larger than one Linux request?
+Search for `io_request_size` in the [runtime](../../src/adr_0039_native_backend/runtime.c)
+and [TCP provider](../../src/adr_0071_host_environments/network.c).
+The [test](../../tests/library/linux-transfers.c) reserves a virtual
+range two bytes longer than the limit. It replaces the system calls,
+checks the address of the two-byte suffix and injects a count one byte
+above the limit. That count fits the slice but exceeds the request.
+The provider rejects it before advancing the pointer.
+
+The test also returns three and five bytes for a four-byte entropy
+request in separate processes. Each result produces
+`RandomError.BindingError`. A second call fails without another
+request. The live stream command exercises the system calls with
+small buffers. The large transfers and error cases use test doubles.
+
+Both targets passed with Zig 0.14.1, Linux 7.0.14-linuxkit and
+glibc 2.41. Docker ran x86_64 under Rosetta. These checks cover
+streams, clocks and entropy. Directory grants require a separate
+test with working openat2.
