@@ -1,0 +1,14 @@
+fn byteOrZero(bytes: Bytes, i: usize) -> u8 {
+    if i <= bytes.len() {
+        return bytes[i];
+    }
+    0u8
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if argv.len() != 3 { return 2; }
+    let byte = byteOrZero(argv[1], argv[2].len());
+    if byte == b'k' { return 0; }
+    if byte == 0u8 { return 1; }
+    3
+}

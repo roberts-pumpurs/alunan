@@ -33,7 +33,7 @@ fn executable(name: &str) -> PathBuf {
 }
 
 #[test]
-fn native_grep_matches_the_reference_and_interpreter() {
+fn native_grep_matches_the_reference_and_interpreter_at_both_optimization_levels() {
     let exe = executable("grep");
     let build = Command::new(ALUNAN)
         .args(["build", PILOT, "-o"])
@@ -44,6 +44,19 @@ fn native_grep_matches_the_reference_and_interpreter() {
     let trace = String::from_utf8_lossy(&build.stderr);
     assert!(build.status.success(), "{trace}");
     assert!(trace.contains("clang") && trace.contains("macOS SDK"));
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", PILOT])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let unoptimized = exe.with_file_name("grep-O0");
+    let build = run(
+        Command::new("xcrun")
+            .args(["clang", "-std=c11", "-O0", "-x", "c", "-", "-o"])
+            .arg(&unoptimized),
+        &dump.stdout,
+    );
+    assert!(build.status.success(), "{build:?}");
     for input in [
         &b""[..],
         b"quiet\n",
@@ -66,8 +79,10 @@ fn native_grep_matches_the_reference_and_interpreter() {
                 .args(["-a", "-F", "ark"]),
             input,
         );
-        let native = run(Command::new(&exe).arg("ark"), input);
-        assert_eq!(native, reference, "input length {}", input.len());
+        for path in [&exe, &unoptimized] {
+            let native = run(Command::new(path).arg("ark"), input);
+            assert_eq!(native, reference, "{path:?}, input length {}", input.len());
+        }
     }
     for args in [&[][..], &["x", "y"], &[""], &["ark\n"], &["-"], &["ark"]] {
         let input: &[u8] = if args == ["-"] || args == ["ark"] {
@@ -76,9 +91,12 @@ fn native_grep_matches_the_reference_and_interpreter() {
             b""
         };
         let interpreted = run(Command::new(ALUNAN).args(["run", PILOT]).args(args), input);
-        let native = run(Command::new(&exe).args(args), input);
-        assert_eq!(native, interpreted, "{args:?}");
+        for path in [&exe, &unoptimized] {
+            let native = run(Command::new(path).args(args), input);
+            assert_eq!(native, interpreted, "{path:?}, {args:?}");
+        }
     }
+    fs::remove_file(unoptimized).unwrap();
     fs::remove_file(exe).unwrap();
 }
 
@@ -3031,5 +3049,43 @@ fn checked_open_counts_matchers_and_checks_each_host_decision() {
         assert_eq!(result.status.code(), Some(case.status.into()), "{result:?}");
         assert_eq!(result.stdout, case.trace.as_bytes());
         assert_eq!(result.stderr, vec![b'M'; case.checks]);
+    }
+}
+
+#[test]
+fn checked_offsets_emit_only_the_source_guard_for_a_proved_read() {
+    let source = "tests/programs/guarded-byte.alu";
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("guard");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let c = String::from_utf8(dump.stdout).unwrap();
+    let (_, body) = c.split_once("// byteOrZero at line").unwrap();
+    let (body, _) = body.split_once("\n}").unwrap();
+    assert_eq!(body.matches("if (").count(), 1, "{body}");
+    assert_eq!(body.matches(" < ").count(), 1, "{body}");
+    assert_eq!(body.matches(".data[").count(), 1, "{body}");
+    assert!(!body.contains('?') && !body.contains("abort("), "{body}");
+    sanitize(c.as_bytes(), &exe);
+    for (input, offset, status) in [
+        ("", "", 1),
+        ("k", "", 0),
+        ("ark", "xx", 0),
+        ("ark", "xxx", 1),
+        ("ark", "xxxx", 1),
+        ("ark", "x", 3),
+    ] {
+        let reference = Command::new(ALUNAN)
+            .args(["run", source, input, offset])
+            .output()
+            .unwrap();
+        assert_eq!(reference.status.code(), Some(status), "{reference:?}");
+        assert_eq!(
+            Command::new(&exe).args([input, offset]).output().unwrap(),
+            reference
+        );
     }
 }

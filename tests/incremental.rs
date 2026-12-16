@@ -1881,3 +1881,51 @@ fn checked_open_rechecks_changed_pattern_guard_and_predicate_body() {
         }
     }
 }
+
+#[test]
+fn tooling_defaults_reject_a_dead_write_before_execution_and_codegen() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("grep.alu");
+    let exe = dir.path().join("grep");
+    let warm = dir.path().join("warm");
+    fs::write(&file, PILOT).unwrap();
+    trace(&warm, &file);
+    let hidden = PILOT.replace(
+        "fn matches(line: Bytes, pattern: Bytes) -> Bool {",
+        "fn debug(line: Bytes) -> Unit needs Output { discard Output.line(line); }
+fn matches(line: Bytes, pattern: Bytes) -> Bool {
+    if false { debug(line); }",
+    );
+    fs::write(&file, hidden).unwrap();
+    let err = invoke(&warm, &file, "check", &[]);
+    assert_eq!(err.status.code(), Some(2), "{err:?}");
+    let text = String::from_utf8_lossy(&err.stderr);
+    for label in [
+        "debug requires Output",
+        "matches does not declare Output",
+        "debug declares its effects here",
+        "if false { debug(line); }",
+        "fn debug(line: Bytes) -> Unit needs Output",
+    ] {
+        assert!(text.contains(label), "{text}");
+    }
+    for (command, args) in [
+        ("check", &[][..]),
+        ("run", &["ark"]),
+        ("build", &["-o", exe.to_str().unwrap()]),
+        ("dump-c", &[]),
+        ("dump-ir", &[]),
+    ] {
+        let clean = dir.path().join(command);
+        for home in [&warm, &clean] {
+            assert_eq!(invoke(home, &file, command, args), err);
+            assert!(!exe.exists());
+        }
+    }
+    fs::write(&file, PILOT).unwrap();
+    assert!(trace(&warm, &file).contains("reuse arithmetic(matches)"));
+    let ok = invoke(&warm, &file, "run", &["ark"]);
+    assert!(ok.status.success(), "{ok:?}");
+    assert_eq!(ok.stdout, b"bark\nark\n");
+    assert!(ok.stderr.is_empty());
+}

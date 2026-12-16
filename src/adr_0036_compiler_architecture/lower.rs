@@ -2229,7 +2229,8 @@ impl Builder<'_> {
                     e
                 }
             })?;
-        let (result, effects) = if callee.brands.is_empty() && callee.file_parameters.is_empty() {
+        let (result, mut effects) = if callee.brands.is_empty() && callee.file_parameters.is_empty()
+        {
             (
                 callee.result,
                 std::borrow::Cow::Borrowed(callee.needs.as_slice()),
@@ -2251,18 +2252,18 @@ impl Builder<'_> {
             )?;
             (result, std::borrow::Cow::Owned(effects))
         };
-        let mut providers = if route == Route::Catch {
-            let effects = effects
-                .iter()
-                .copied()
-                .filter(|e| e.raised().is_none())
-                .collect::<Vec<_>>();
-            let providers = self.require(&effects, span, name)?;
+        if route == Route::Catch {
+            effects.to_mut().retain(|e| e.raised().is_none());
+        }
+        let mut providers = self.require(&effects, span, name).map_err(|e| {
+            e.related(
+                callee.span.clone(),
+                format!("{name} declares its effects here"),
+            )
+        })?;
+        if route == Route::Catch {
             self.check_providers(&providers, span)?;
-            providers
-        } else {
-            self.require(&effects, span, name)?
-        };
+        }
         for callback in &callee.callbacks {
             providers.push(self.callback_argument(
                 callback,

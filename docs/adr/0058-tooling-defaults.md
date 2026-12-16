@@ -47,3 +47,18 @@ the write in `report` with the same defaults.
 A successful check covers the language rules. A matcher that always
 returns `false` can satisfy its signature. Keep the [grep behavior
 tests](../grep.md) to catch that mistake.
+
+## Compiler evidence
+
+Run `cargo test --locked -- tooling_defaults native_grep_matches incremental_edits`.
+The [edit test](../../tests/incremental.rs) adds a helper that needs
+`Output` and calls it in `if false` inside `matches`. Check, run, build
+and both dumps produce identical diagnostics with a warm or empty cache.
+The diagnostic identifies the call, the helper's declaration and the
+caller's missing permission. Restoring the pilot reuses the saved arithmetic
+proofs and prints both matching lines.
+
+The [native comparison](../../tests/native_grep.rs) builds grep with
+the default `-O2` and compiles the checked C dump separately at `-O0`.
+Both builds agree with system grep on 14 byte streams and with the
+interpreter on six argument cases. The experiment adds no compiler option.

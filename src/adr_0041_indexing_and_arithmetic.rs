@@ -75,6 +75,37 @@ mod checked_offsets {
     }
 
     #[test]
+    fn a_valid_final_value_cannot_hide_a_bad_intermediate_or_reversed_slice() {
+        compile("fn end(x: Bytes) -> Bytes from x { &x[x.len()..x.len()] }").unwrap();
+        for (src, site, reason) in [
+            (
+                "fn first(x: Bytes) -> Bytes from x { if x.len() < 2 { return x; } &x[2..1] }",
+                "&x[2..1]",
+                "slice range",
+            ),
+            (
+                "fn offset(n: usize) -> usize { n + 1 - 1 }",
+                "n + 1",
+                "sum fits",
+            ),
+            (
+                "fn offset(n: usize) -> usize { n - 1 + 1 }",
+                "n - 1",
+                "subtraction",
+            ),
+            (
+                include_str!("../tests/programs/guarded-byte-past-end.alu"),
+                "bytes[i]",
+                "byte index",
+            ),
+        ] {
+            let err = compile(src).err().unwrap();
+            assert_eq!(&src[err.span.clone()], site, "{err:?}");
+            assert!(err.message.contains(reason), "{err:?}");
+        }
+    }
+
+    #[test]
     fn propagation_names_the_missing_member_of_the_union() {
         let src = include_str!("../tests/programs/checked-offsets.alu");
         compile(src).unwrap();

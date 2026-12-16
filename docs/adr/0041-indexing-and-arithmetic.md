@@ -92,3 +92,17 @@ visible to the reader.
 - Keep signed arithmetic, multiplication, division, shifts and conversions
   open. [ADR 0061](0061-constraint-checking.md) selects Z3 for unresolved
   arithmetic. The pilot needs no new syntax for these checks.
+
+## Compiler evidence
+
+Run `cargo test --locked -- checked_offsets reject_unsafe_edits`.
+The [guarded read](../../tests/programs/guarded-byte.alu) emits one
+comparison, one conditional branch and one byte load in `byteOrZero`.
+Changing [the guard to `<=`](../../tests/programs/guarded-byte-past-end.alu)
+fails at the read. The interpreter and sanitized native program agree
+at zero, the last byte, the end and beyond the end.
+
+The [fallible reads](../../tests/programs/checked-offsets.alu) report
+`overflow` for `MAX + 1` and `bounds` for a sum equal to the slice length.
+The checker rejects `n + 1 - 1` at the addition and `n - 1 + 1` at the
+subtraction for unrestricted `n: usize`.
