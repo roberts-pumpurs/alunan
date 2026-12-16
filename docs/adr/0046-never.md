@@ -96,3 +96,21 @@ operation that raised it. Check owners on the path to the handler.
    when a different owner moves into the call. Check one release on
    each successful allocation and none after allocation failure. Run
    `cargo test --locked abort` for direct process exit with a live owner.
+
+## Checking a break before cleanup
+
+In the [dead break example](../../tests/programs/handoff-dead-break.alu),
+`flag && !flag` rules out the only exit. Looking for a jump to the
+continuation used to let this program pass. Now the cleanup checker
+records the owner at the loop head. The [constraint checker](../../src/adr_0061_constraint_checking.rs)
+asks whether the continuation is reachable in the same graph it uses
+for arithmetic. It checks all breaks and back edges. An unreachable
+loop head creates no obligation. An inconclusive query cannot justify
+keeping the owner.
+
+Run `cargo test --locked handoff`. A break after two increments works,
+as does adding a second break guarded by `state.n == 42`. The analysis
+allows any input consistent with the signature and any result consistent
+with an opaque call's contract. It cannot establish that a service will
+eventually choose an exit. The compiler repeats this reachability query
+even if it has cached arithmetic proofs for the function.

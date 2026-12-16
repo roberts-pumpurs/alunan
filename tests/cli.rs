@@ -1307,3 +1307,25 @@ fn callback_bound_checks_result_helpers_even_without_a_raising_caller() {
     let error = rejection("callback-bound-owner", &source.replace("E: NoRaise", "E"));
     assert!(error.contains("require `E: NoRaise`"), "{error}");
 }
+
+#[test]
+fn handoff_rejects_provably_dead_breaks_before_cleanup() {
+    let source = include_str!("programs/handoff-dead-break.alu");
+    for (i, guard) in [
+        "false",
+        "0 == 1",
+        "flag && !flag",
+        "flag != false && flag != true",
+        "state.n < 2 && state.n >= 2",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let code = source.replace("flag && !flag", guard);
+        let error = rejection(&format!("handoff-dead-{i}"), &code);
+        assert!(
+            error.contains("reachable break") && error.contains("owner acquired here"),
+            "{error}"
+        );
+    }
+}

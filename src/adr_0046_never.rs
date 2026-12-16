@@ -4,6 +4,12 @@ use crate::{
     effects::Service,
 };
 
+pub struct EventLoop {
+    pub after: BlockId,
+    pub site: Span,
+    pub owner: Option<Span>,
+}
+
 pub fn value(ty: Ty, span: &Span) -> Result<()> {
     if ty == Ty::Never {
         return Err(Error::new(span.clone(), "a Never call produces no value"));

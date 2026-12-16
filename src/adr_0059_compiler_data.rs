@@ -477,8 +477,8 @@ pub struct Body {
     pub limit_sites: la_arena::ArenaMap<LocalId, limits::Site>,
     // Each exclusive byte view keeps its immediate parent for reborrows.
     pub slice_parents: la_arena::ArenaMap<LocalId, LocalId>,
-    // Loop heads with a back edge and no break in a Never function.
-    pub permanent_loops: la_arena::ArenaMap<BlockId, Span>,
+    // An event loop with a live owner needs a feasible path to cleanup.
+    pub event_loops: la_arena::ArenaMap<BlockId, crate::adr_0046_never::EventLoop>,
     // A borrowed Ok(buffer) points into its Result for the entire arm.
     pub borrowed_buffers: la_arena::ArenaMap<LocalId, LocalId>,
     pub installations: Vec<Installation>,

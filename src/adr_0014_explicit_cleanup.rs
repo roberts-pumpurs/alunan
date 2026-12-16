@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 // An owner arrives as a parameter, a fresh allocation or a move.
 // Require the same owners on every incoming edge, including loop back edges.
 pub fn check(
-    body: &Body,
+    body: &mut Body,
     sig: &Signature,
     signatures: &[Signature],
     aliases: &crate::aliases::Aliases,
@@ -72,8 +72,10 @@ pub fn check(
     while let Some(id) = pending.pop() {
         let block = &body.blocks[id];
         let mut live = incoming[&id].clone();
-        if let Some(site) = body.permanent_loops.get(id) {
-            handoff(&live, site)?;
+        if let Some(event) = body.event_loops.get_mut(id)
+            && let Some(owner) = live.iter().min_by_key(|i| i.into_raw())
+        {
+            event.owner = Some(owners[owner].clone());
         }
         // Every split is straight-line. The record's obligation ends
         // once each owned field has become a separate live owner.

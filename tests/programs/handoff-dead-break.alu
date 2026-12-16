@@ -1,0 +1,13 @@
+struct State<A> { data: Buffer<A>, n: usize }
+effect Events { fn tick() -> Unit; }
+fn pump() -> Never needs Events { loop { Events.tick(); } }
+
+fn run<A>(state: State<A>, alloc: &mut Allocator<A>, flag: Bool) -> Never needs Free<A>, Events {
+    loop {
+        Events.tick();
+        if flag && !flag { break; }
+    }
+    let { data, n } = move state;
+    Buffer.free(move data, alloc);
+    pump()
+}

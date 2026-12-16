@@ -956,3 +956,42 @@ fn owned_remainder_rechecks_cleanup_when_another_owner_joins_the_struct() {
         }
     }
 }
+
+#[test]
+fn handoff_checks_the_actual_break_edge_even_after_a_successful_check() {
+    let source = include_str!("programs/handoff-dead-break.alu");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let two_breaks = source.replace(
+        "Events.tick();\n        if",
+        "Events.tick(); if state.n == 42 { break; }\n        if",
+    );
+    let counter = source
+        .replace("    loop {", "    let mut i = 0; loop {")
+        .replace(
+            "if flag && !flag { break; }",
+            "if i == 2 { break; } i += 1;",
+        );
+    for (edit, ok) in [
+        (source.replace("flag && !flag", "flag"), true),
+        (source.to_owned(), false),
+        (two_breaks, true),
+        (counter, true),
+        (
+            source.replace("flag && !flag", "flag != true && flag != false"),
+            false,
+        ),
+        (source.replace("flag && !flag", "!flag"), true),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        for _ in 0..2 {
+            let cached = invoke(dir.path(), &file, "check", &[]);
+            assert_eq!(cached, invoke(clean.path(), &file, "check", &[]));
+            assert_eq!(cached.status.success(), ok, "{cached:?}");
+            if !ok {
+                assert!(String::from_utf8_lossy(&cached.stderr).contains("reachable break"));
+            }
+        }
+    }
+}

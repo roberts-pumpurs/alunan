@@ -83,7 +83,7 @@ pub fn lower(
         body: Body {
             limit_sites: Default::default(),
             slice_parents: Default::default(),
-            permanent_loops: Default::default(),
+            event_loops: Default::default(),
             borrowed_buffers: Default::default(),
             installations: Vec::new(),
             entry,
@@ -611,8 +611,15 @@ impl Builder<'_> {
                         .blocks
                         .values()
                         .any(|b| matches!(b.exit, Exit::Jump(id) if id == after));
-                    if repeats && returned && self.function.result == Ty::Never {
-                        self.body.permanent_loops.insert(head, s.span.clone());
+                    if repeats && self.function.result == Ty::Never {
+                        self.body.event_loops.insert(
+                            head,
+                            crate::adr_0046_never::EventLoop {
+                                after,
+                                site: s.span.clone(),
+                                owner: None,
+                            },
+                        );
                     }
                     self.current = after;
                 }

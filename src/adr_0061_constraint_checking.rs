@@ -294,6 +294,11 @@ pub fn check(
     cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
     remaining: Duration,
 ) -> Result<()> {
+    // A cached arithmetic proof says nothing about reachability of a
+    // loop exit. Only event loops carrying owners need this extra query.
+    if body.event_loops.values().any(|event| event.owner.is_some()) {
+        return check_with_budget(body, declaration, trace, remaining);
+    }
     if !body
         .blocks
         .values()
@@ -349,6 +354,18 @@ fn check_with_budget(
     // the host, so retry those queries with the actual target bound.
     let max = Int::fresh_const("max");
     let mut bounds = locals.iter().map(|n| fits(n, &max)).collect::<Vec<_>>();
+    // A branch such as flag != true && flag != false has no witness.
+    // The reachability query must not invent an out-of-range parameter.
+    let scalar_range = |ty, n: &Int| match ty {
+        Ty::Bool => Some(Bool::and(&[n.ge(0), n.le(1)])),
+        Ty::U8 => Some(Bool::and(&[n.ge(0), n.le(255)])),
+        _ => None,
+    };
+    bounds.extend(
+        body.locals
+            .iter()
+            .filter_map(|(id, l)| scalar_range(l.0, &initial[id])),
+    );
     bounds.push(max.ge(1));
     let inputs = Bool::and(&bounds);
     locals.push(max.clone());
@@ -509,6 +526,9 @@ fn check_with_budget(
                 }
                 path = Bool::and(&[path, ok]);
             }
+            if let Some(range) = scalar_range(body.locals[inst.dest].0, &result) {
+                path = Bool::and(&[path, range]);
+            }
             observations.observe(inst, &result, &state, &mut history, &mut path);
             state.assign(inst, result, &mut vars);
         }
@@ -574,6 +594,31 @@ fn check_with_budget(
         }
         Ok(result)
     };
+    for (head, event) in body.event_loops.iter() {
+        let Some(owner) = &event.owner else {
+            continue;
+        };
+        let reachable = |id| {
+            let goal = Bool::fresh_const("reachable");
+            fp.register_relation(&goal.decl());
+            let here = at(&blocks[id], &initial, &prior, &max);
+            rule(&fp, &locals, &Bool::and(&[&here, &target_bounds]), &goal);
+            goal
+        };
+        // Query the continuation itself, including every break, loop
+        // back edge and guard on the way to this particular loop.
+        let after = reachable(event.after);
+        if query(&after, &event.site, "event loop exit")? == SatResult::Sat {
+            continue;
+        }
+        let entry = reachable(head);
+        if query(&entry, &event.site, "event loop entry")? == SatResult::Unsat {
+            continue;
+        }
+        return Err(Error::new(event.site.clone(),
+            "free or transfer the buffer before this permanent handoff, cannot establish a reachable break")
+            .related(owner.clone(),"owner acquired here, deferred cleanup cannot run after handoff"));
+    }
     // Prove all sites at once on success. A possible violation needs
     // individual queries to recover its precise span and target bound.
     if checks.len() > 1 {

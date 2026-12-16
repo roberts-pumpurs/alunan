@@ -419,12 +419,15 @@ for the packaged compiler.
 - [x] Track cleanup for [Buffer and String fields](../tests/programs/owned-remainder.alu)
   with one allocator identity. Run `cargo test --locked owned_remainder`
   for wrong allocators, leaks, views, early exits and both engines.
-- [ ] Check whether a break can reach cleanup when an event loop
-  starts with live owners. A constant false guard currently hides a
-  permanent handoff.
+- [x] Reject [unreachable breaks](../tests/programs/handoff-dead-break.alu)
+  in the arithmetic model when an event loop starts with live owners.
+  Run `cargo test --locked handoff` for repeated checks and both engines.
+  Opaque calls still give the model possible exits.
 - [x] Check [unused forwarders](../tests/programs/callback-result-open.alu)
   that pass open callbacks to helpers returning a Result. Run
   `cargo test --locked callback_bound` for the required `NoRaise` bound.
+- [ ] Let a method request shared access to named fields. Check
+  calls on remainders and reject undeclared reads inside the method.
 
 ### Verification rules
 
