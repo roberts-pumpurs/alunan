@@ -224,6 +224,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::ReserveRelease(_)
         | Op::FixedArena(_)
         | Op::OpenArena(_)
+        | Op::EndGrant(_)
         | Op::EndAllocator(_)
         | Op::Reset(_)
         | Op::CheckLive(_)

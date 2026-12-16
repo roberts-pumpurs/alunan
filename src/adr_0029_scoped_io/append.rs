@@ -1,5 +1,6 @@
 use super::*;
 use crate::adr_0030_generic_scopes::Policy;
+use crate::adr_0031_grant_identity::{FileScope, Parameter, Role};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
@@ -71,7 +72,7 @@ pub fn value_type(
     defs: &Definitions,
     ty: &TypeName,
     brands: &[String],
-    parameters: &[String],
+    parameters: &[Parameter],
 ) -> Result<crate::data::Ty> {
     use crate::data::{Errors, ResultShape, Ty};
     match (ty.name.as_str(), ty.args.as_slice()) {
@@ -85,24 +86,46 @@ pub fn value_type(
     }
 }
 
-pub fn policy(defs: &Definitions, ty: &TypeName, parameters: &[String]) -> Result<Policy> {
-    let [arg] = ty.args.as_slice() else {
-        return Err(Error::new(
-            ty.span.clone(),
-            "expected one PathPolicy argument",
-        ));
+pub fn policy(defs: &Definitions, ty: &TypeName, parameters: &[Parameter]) -> Result<FileScope> {
+    let (arg, grant) = match ty.args.as_slice() {
+        [arg] => (arg, None),
+        [arg, g] => {
+            let Some(i) = parameters.iter().position(|p| {
+                p.name == g.name && p.role == Role::Grant && g.args.is_empty() && g.bound.is_none()
+            }) else {
+                return Err(Error::new(
+                    g.span.clone(),
+                    format!("expected a declared grant identity, found `{}`", g.name),
+                ));
+            };
+            (arg, Some(i))
+        }
+        _ => {
+            return Err(Error::new(
+                ty.span.clone(),
+                "expected one PathPolicy argument and an optional grant identity",
+            ));
+        }
     };
     if ty.bound.is_some() || !arg.args.is_empty() || arg.bound.is_some() {
         return Err(Error::new(ty.span.clone(), "expected a named PathPolicy"));
     }
-    if let Some(i) = parameters.iter().position(|name| name == &arg.name) {
-        return Ok(Policy::Parameter(i));
-    }
-    let record = defs
-        .constants
-        .concrete(&defs.aliases, "PathPolicy", &arg.name, &arg.span)?;
-    defs.constants.get(record, "pattern", &arg.span)?;
-    Ok(Policy::Named(record))
+    let policy = if let Some(i) = parameters.iter().position(|p| p.name == arg.name) {
+        if parameters[i].role != Role::Policy {
+            return Err(Error::new(
+                arg.span.clone(),
+                "a grant identity cannot serve as a file policy",
+            ));
+        }
+        Policy::Parameter(i)
+    } else {
+        let record = defs
+            .constants
+            .concrete(&defs.aliases, "PathPolicy", &arg.name, &arg.span)?;
+        defs.constants.get(record, "pattern", &arg.span)?;
+        Policy::Named(record)
+    };
+    Ok(FileScope { policy, grant })
 }
 
 #[cfg(test)]

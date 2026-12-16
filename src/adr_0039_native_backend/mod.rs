@@ -548,6 +548,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::CheckEscape(..)
         | Op::CheckCallbackExit(_)
         | Op::ReserveRelease(_)
+        | Op::EndGrant(_)
         | Op::EndAllocator(_)
         | Op::CheckLive(_)
         | Op::CheckDecrease(_)

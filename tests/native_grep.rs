@@ -2866,6 +2866,7 @@ fn generic_directory_preserves_pattern_and_close_outcomes_through_callbacks() {
     for source in [
         include_str!("programs/open-generic.alu"),
         include_str!("programs/open-callback.alu"),
+        include_str!("programs/grant-callback.alu"),
     ] {
         check_directory(source, true);
         check_directory(
@@ -2938,5 +2939,55 @@ fn check_directory(program: &str, dynamic: bool) {
         }
         run("api/missing.log", 0, 1, b"o");
         run("other/today.log", 0, 1, b"o");
+    }
+}
+
+#[path = "support/grants.rs"]
+mod grants;
+
+#[test]
+fn grant_identity_preserves_operations_and_erases_the_binding() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("test.alu");
+    let exe = tmp.path().join("test");
+    let dump = |source: &str| {
+        fs::write(&src, source).unwrap();
+        let out = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(&src)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for grants::Case { source, outcomes } in grants::cases() {
+        let c = dump(source);
+        let dynamic = source == include_str!("programs/grant-pair.alu");
+        assert_eq!(c.matches(" = path_matches(").count(), usize::from(dynamic));
+        if source == include_str!("programs/grant-loop.alu") {
+            let plain = source
+                .replace(", G>", ">")
+                .replace("    with grant(logs) as dir<A> {", "")
+                .replace("dir.openAppend", "logs.openAppend")
+                .replace("\n    }\n}", "\n\n}");
+            let code = |s: &str| {
+                s.lines()
+                    .map(|l| l.split("//").next().unwrap())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            assert_eq!(code(&dump(&plain)), code(&c));
+        }
+        let host = format!(
+            "#define ALUNAN_EMBEDDED\n{c}\n{}",
+            include_str!("grant_host.c")
+        );
+        sanitize(host.as_bytes(), &exe);
+        for (fail, status, trace) in outcomes {
+            let out = Command::new(&exe).arg(fail.to_string()).output().unwrap();
+            assert_eq!(out.status.code(), Some(status.into()), "{out:?}");
+            assert_eq!(out.stdout, trace.as_bytes());
+            assert!(out.stderr.is_empty(), "{out:?}");
+        }
     }
 }

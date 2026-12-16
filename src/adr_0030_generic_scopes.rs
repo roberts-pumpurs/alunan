@@ -1,10 +1,10 @@
+use crate::adr_0031_grant_identity::{self as grants, FileScope, Parameter, Role};
 use crate::{
     adr_0035_library_policies::Record,
     aliases::Aliases,
     data::{ResultShape, Signature, Span, Ty},
     diagnostic::{Error, Result},
     effects::Effect,
-    syntax::TypeName,
 };
 
 // Generic scopes are local to a signature. A concrete scope is the
@@ -16,12 +16,12 @@ pub enum Policy {
 }
 
 impl Policy {
-    pub fn name(self, aliases: &Aliases, parameters: &[String]) -> String {
+    pub fn name(self, aliases: &Aliases, parameters: &[Parameter]) -> String {
         match self {
             Self::Named(r) => aliases.records.get(r).name.clone(),
             Self::Parameter(i) => parameters
                 .get(i)
-                .cloned()
+                .map(|p| p.name.clone())
                 .unwrap_or_else(|| format!("policy parameter {}", i + 1)),
         }
     }
@@ -31,21 +31,8 @@ impl Policy {
     }
 }
 
-// Infer the kind of an unbounded generic from its file inputs. An
-// effect alone cannot introduce a handle or determine its policy.
-pub fn supplies(ty: &TypeName, name: &str) -> bool {
-    let ty = match (ty.name.as_str(), ty.args.as_slice()) {
-        ("Result", [value, _]) if value.name == "AppendFile" => value,
-        _ => ty,
-    };
-    matches!(
-        ty.name.as_str(),
-        "AppendFile" | "&mut AppendFile" | "&AppendDir"
-    ) && matches!(ty.args.as_slice(), [arg] if arg.name == name)
-}
-
 impl Ty {
-    pub fn file_policy(self) -> Option<Policy> {
+    pub fn file_policy(self) -> Option<FileScope> {
         match self {
             Self::AppendDir(p)
             | Self::OwnedFile(p)
@@ -55,14 +42,13 @@ impl Ty {
         }
     }
 
-    pub fn substitute_file(mut self, lookup: impl FnOnce(usize) -> Policy) -> Self {
+    pub fn substitute_file(mut self, lookup: impl Fn(usize) -> FileScope) -> Self {
         if let Self::AppendDir(p)
         | Self::OwnedFile(p)
         | Self::AppendFile(p)
         | Self::Result(ResultShape::File(p), _) = &mut self
-            && let Policy::Parameter(i) = *p
         {
-            *p = lookup(i);
+            *p = p.substitute(lookup);
         }
         self
     }
@@ -72,7 +58,7 @@ impl Ty {
 // scope. Substitute the result as well as each permission.
 pub fn instantiate(
     aliases: &Aliases,
-    caller: &Signature,
+    caller: &[Parameter],
     callee: &Signature,
     args: &[(Ty, &Span)],
     effects: &mut [Effect],
@@ -81,15 +67,20 @@ pub fn instantiate(
     if callee.file_parameters.is_empty() {
         return Ok(result);
     }
-    let mut bindings: Vec<Option<(Policy, Span)>> = vec![None; callee.file_parameters.len()];
+    let mut bindings: Vec<Option<(FileScope, Span)>> = vec![None; callee.file_parameters.len()];
     for ((_, ty), &(actual, span)) in callee.captures.iter().chain(&callee.params).zip(args) {
-        let Some(Policy::Parameter(i)) = ty.file_policy() else {
+        let Some(formal) = ty.file_policy() else {
             continue;
         };
         let got = file(actual);
-        if let Some((want, first)) = &bindings[i] {
-            if *want != got {
-                let name = |p: Policy| p.name(aliases, &caller.file_parameters);
+        for i in formal.slots() {
+            let param = &callee.file_parameters[i];
+            if param.role == Role::Grant {
+                grants::check_grant(caller, got, bindings[i].as_ref(), span, &callee.name)?;
+            } else if let Some((want, first)) = &bindings[i]
+                && want.policy != got.policy
+            {
+                let name = |p: FileScope| p.policy.name(aliases, caller);
                 return Err(Error::new(
                     span.clone(),
                     format!(
@@ -101,27 +92,22 @@ pub fn instantiate(
                 )
                 .related(
                     first.clone(),
-                    format!(
-                        "this file sets {} to {}",
-                        callee.file_parameters[i],
-                        name(*want)
-                    ),
+                    format!("this file sets {} to {}", param.name, name(*want)),
                 ));
             }
-        } else {
-            bindings[i] = Some((got, span.clone()));
+            bindings[i].get_or_insert((got, span.clone()));
         }
     }
     let lookup = |i: usize| bindings[i].as_ref().expect("scope has a file input").0;
     for effect in effects {
-        if let Effect::File(op, Policy::Parameter(i)) = *effect {
-            *effect = Effect::File(op, lookup(i));
+        if let Effect::File(_, scope) = effect {
+            *scope = scope.substitute(lookup);
         }
     }
     Ok(result.substitute_file(lookup))
 }
 
-pub fn file(ty: Ty) -> Policy {
+pub fn file(ty: Ty) -> FileScope {
     ty.file_policy().expect("checked file input")
 }
 
@@ -130,7 +116,7 @@ pub fn file(ty: Ty) -> Policy {
 // every occurrence against the corresponding expected type.
 pub fn callback<'a>(
     sig: &'a Signature,
-    lookup: impl Fn(usize) -> Policy,
+    lookup: impl Fn(usize) -> FileScope,
 ) -> std::borrow::Cow<'a, Signature> {
     if sig.file_parameters.is_empty() {
         return std::borrow::Cow::Borrowed(sig);
@@ -141,8 +127,8 @@ pub fn callback<'a>(
     }
     resolved.result = resolved.result.substitute_file(&lookup);
     for effect in &mut resolved.needs {
-        if let Effect::File(op, Policy::Parameter(i)) = *effect {
-            *effect = Effect::File(op, lookup(i));
+        if let Effect::File(_, scope) = effect {
+            *scope = scope.substitute(&lookup);
         }
     }
     std::borrow::Cow::Owned(resolved)

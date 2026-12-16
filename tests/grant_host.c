@@ -1,0 +1,45 @@
+#include <stdio.h>
+
+typedef struct { char write, close, fail; int live; } Log;
+
+static Result write_log(void *ctx, Bytes data) {
+    Log *log = ctx;
+    if (!log->live || data.len != 5 || memcmp(data.data, "event", 5)) abort();
+    putchar(log->write);
+    if (log->fail == log->write) return (Result){.error=WRITE_ERROR, .value=ENOSPC};
+    return (Result){0};
+}
+
+static int close_log(void *ctx) {
+    Log *log = ctx;
+    if (!log->live) abort();
+    log->live = 0;
+    putchar(log->close);
+    return log->fail == log->close;
+}
+
+static int lookup(void *ctx, Bytes path, OwnedFile *file) {
+    Log *logs = ctx;
+    const char *names[] = {"api/hits.log", "api/errors.log", "api/today.log"};
+    for (size_t i = 0; i < 3; i++) {
+        if (path.len != strlen(names[i]) || memcmp(path.data, names[i], path.len)) continue;
+        Log *log = &logs[i % 2];
+        if (log->live) abort();
+        char id = '1' + i % 2;
+        putchar(id);
+        if (log->fail == id) return 1;
+        log->live = 1;
+        *file = (OwnedFile){{log, write_log}, close_log};
+        return 0;
+    }
+    abort();
+}
+
+int main(int argc, char **argv) {
+    if (argc != 2) return 90;
+    Log logs[] = {{'A', 'a', *argv[1], 0}, {'B', 'b', *argv[1], 0}};
+    char *args[] = {argv[0], "event", NULL};
+    int status = alunan_command(2, args, (Directory){logs, lookup});
+    if (logs[0].live || logs[1].live) return 91;
+    return status;
+}

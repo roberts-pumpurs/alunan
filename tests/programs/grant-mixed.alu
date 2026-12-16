@@ -1,0 +1,20 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+
+fn closeIn<S, G>(dir: &AppendDir<S, G>, file: AppendFile<S, G>)
+    -> Result<Unit, CloseError> needs FsClose<S, G> {
+    AppendFile.close(move file)
+}
+
+fn record(logs: &AppendDir<Logs>) -> Result<Unit, OpenError | CloseError>
+    needs FsOpenAppend<Logs>, FsClose<Logs> {
+    with grant(logs) as first<A> {
+        let file = first.openAppend(b"api/hits.log")?;
+        with grant(logs) as second<B> {
+            closeIn(second, move file)?;
+            Ok(())
+        }
+    }
+}

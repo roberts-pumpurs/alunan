@@ -26,7 +26,7 @@ fn appendPair<S, G>(
     second: &mut AppendFile<S, G>,
     data: &[u8]
 ) -> Result<Unit, WriteError> needs FsAppend<S, G> {
-    first.append(data)?
+    first.append(data)?;
     second.append(data)
 }
 ```
@@ -49,8 +49,7 @@ nor the ownership of the bytes being logged.
 ## Where the identity starts
 
 Use a block like an allocator scope. Here `logs` is a capability
-the host already supplied. The binding borrows it. The spelling
-is provisional.
+the host already supplied. The binding borrows it.
 
 ```text
 with grant(logs) as dir<G> {
@@ -145,3 +144,25 @@ grants. Its branded and plain functions shared one machine-code body.
 4. Compare generated code with a plain handle operation. Expect the
    same handle size and no grant ID loads, comparisons or branches.
    Count one open and zero path matches inside a loop of 100 appends.
+
+## Compiler evidence
+
+Run `cargo test --locked grant_identity`. The [pair](../../tests/programs/grant-pair.alu)
+opens the first file through a helper and the second directly. The
+[rejected call](../../tests/programs/grant-mixed.alu) binds the same
+host directory twice. The diagnostic marks the argument that fixed
+the expected grant and both bindings. A [handler](../../tests/programs/grant-handler-extra.alu)
+that also writes through a second grant must declare both writes.
+
+The interpreter and the sanitized native host use [the same expected
+traces](../../tests/support/grants.rs). If the second open fails,
+the first file closes. If either append fails, both files close.
+A failed close consumes the owner. The [loop](../../tests/programs/grant-loop.alu)
+makes one open, 100 appends and one close. The compiler emits zero
+path matcher calls for that literal. Removing the grant annotations
+produces identical C after stripping source line comments.
+
+Run `cargo test --locked generic_directory` for a [forwarded callback](../../tests/programs/grant-callback.alu)
+that returns an owned file. The compiler rejects passing a qualified
+directory to a helper that could return its file with the grant erased.
+Declare the grant on the input and result to keep that relationship.

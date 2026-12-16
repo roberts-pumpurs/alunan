@@ -1,5 +1,6 @@
 use super::*;
-use crate::adr_0030_generic_scopes::{self as scopes, Policy};
+use crate::adr_0030_generic_scopes as scopes;
+use crate::adr_0031_grant_identity::FileScope;
 
 impl Builder<'_> {
     pub(super) fn callback(&self, name: &str) -> Option<(&Callback, Provider)> {
@@ -131,9 +132,8 @@ impl Builder<'_> {
             for (i, &source) in actual.file_inputs.iter().enumerate() {
                 let got = scopes::file(self.function.params[source].1);
                 let want = caller_policy(i);
-                if got != want {
-                    let display =
-                        |p: Policy| p.name(&self.defs.aliases, &self.function.file_parameters);
+                if !got.same(want, expected.file_parameters[i].role) {
+                    let display = |p: FileScope| p.name(&self.defs.aliases, &self.file_parameters);
                     return Err(Error::new(
                         arg.span.clone(),
                         format!(
@@ -180,10 +180,13 @@ impl Builder<'_> {
         let expected = scopes::callback(expected, caller_policy);
         let mut policies = vec![None; actual.file_parameters.len()];
         for ((_, ty), (_, expected)) in actual.params.iter().zip(&expected.params) {
-            if let (Some(Policy::Parameter(i)), Some(p)) =
-                (ty.file_policy(), expected.file_policy())
-            {
-                policies[i].get_or_insert(p);
+            if let (Some(scope), Some(p)) = (ty.file_policy(), expected.file_policy()) {
+                for i in scope.slots() {
+                    if scope.grant == Some(i) && p.grant.is_none() {
+                        return Err(contract_mismatch(actual, &actual.span));
+                    }
+                    policies[i].get_or_insert(p);
+                }
             }
         }
         if policies.contains(&None) {

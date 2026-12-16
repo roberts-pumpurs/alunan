@@ -1,4 +1,4 @@
-use crate::adr_0030_generic_scopes::Policy;
+use crate::adr_0031_grant_identity::{FileScope, Parameter};
 use crate::effects::{Call, Effect, Installation, Provider};
 use crate::{adr_0042_reusable_indices::Conditions, aliases::limits};
 use la_arena::{Arena, Idx};
@@ -35,9 +35,9 @@ pub enum Ty {
     Optional(View),
     Result(ResultShape, Errors),
     Arena,
-    AppendFile(Policy),
-    OwnedFile(Policy),
-    AppendDir(Policy),
+    AppendFile(FileScope),
+    OwnedFile(FileScope),
+    AppendDir(FileScope),
     Allocator(usize),
     Buffer(Storage),
 }
@@ -62,7 +62,7 @@ impl View {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResultShape {
-    File(Policy),
+    File(FileScope),
     // Unit on success, an owned record and a leaf error on failure.
     Recovery(crate::adr_0035_library_policies::Record),
     Text,
@@ -210,7 +210,7 @@ impl Ty {
     pub fn scoped_name(
         self,
         aliases: &crate::aliases::Aliases,
-        file_parameters: &[String],
+        file_parameters: &[Parameter],
     ) -> String {
         match self {
             Self::Fields(r, writes) | Self::SelfRef(r, writes @ Some(_)) => {
@@ -328,7 +328,7 @@ pub struct Signature {
     pub policy: Option<crate::adr_0035_library_policies::constants::Parameter>,
     pub callbacks: Vec<Callback>,
     pub brands: Vec<String>,
-    pub file_parameters: Vec<String>,
+    pub file_parameters: Vec<Parameter>,
     pub name: String,
     pub span: Span,
     pub captures: Vec<(String, Ty)>,
@@ -492,6 +492,7 @@ pub enum Op {
     FixedArena(usize),
     OpenArena(LocalId),
     EndAllocator(usize),
+    EndGrant(usize),
     Reset(LocalId),
     EmptyBuffer,
     MoveBuffer(LocalId),

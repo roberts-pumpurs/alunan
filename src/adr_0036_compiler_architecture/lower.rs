@@ -67,6 +67,7 @@ struct Builder<'a> {
     releases: Vec<crate::defer::Release>,
     signatures: &'a [Signature],
     function: &'a Signature,
+    file_parameters: Vec<crate::adr_0031_grant_identity::Parameter>,
     brands: Vec<String>,
     policy_values: HashMap<String, LocalId>,
     names: HashMap<String, (LocalId, bool)>,
@@ -110,6 +111,7 @@ pub fn lower(
         signatures,
         function,
         brands: function.brands.clone(),
+        file_parameters: function.file_parameters.clone(),
         policy_values: HashMap::new(),
         names: HashMap::new(),
         body: Body {
@@ -316,7 +318,7 @@ impl Builder<'_> {
                 format!(
                     "expected {}, found {}",
                     expected.name(&self.defs.aliases),
-                    actual.scoped_name(&self.defs.aliases, &self.function.file_parameters)
+                    actual.scoped_name(&self.defs.aliases, &self.file_parameters)
                 )
             });
         Error::new(site.clone(), message)
@@ -491,7 +493,7 @@ impl Builder<'_> {
                             self.defs,
                             ty,
                             &self.brands,
-                            &self.function.file_parameters,
+                            &self.file_parameters,
                         )?;
                         if *mutable
                             && !matches!(
@@ -982,6 +984,12 @@ impl Builder<'_> {
     fn lower_expression(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
         let span = &expr.span;
         let (ty, op) = match &expr.kind {
+            Kind::GrantScope {
+                directory,
+                handle,
+                grant,
+                body,
+            } => return self.grant_scope(directory, handle, grant, body, expected, span),
             Kind::AllocatorScope {
                 pool,
                 handle,
@@ -999,7 +1007,7 @@ impl Builder<'_> {
                     self.defs,
                     result,
                     &self.brands,
-                    &self.function.file_parameters,
+                    &self.file_parameters,
                 )?;
                 crate::adr_0046_never::value(ty, &result.span)?;
                 let dest = self.local(ty);
@@ -1194,7 +1202,7 @@ impl Builder<'_> {
                             crate::identity::instantiate(method, &self.brands, &types)?;
                         crate::adr_0030_generic_scopes::instantiate(
                             &self.defs.aliases,
-                            self.function,
+                            &self.file_parameters,
                             method,
                             &types,
                             &mut effects,
@@ -1633,7 +1641,7 @@ impl Builder<'_> {
             let arg = argument(index);
             if let Ty::OwnedFile(want) = *ty {
                 let value = self.expr(arg)?;
-                if !matches!(self.ty(value), Ty::OwnedFile(got) if want.accepts(got)) {
+                if !matches!(self.ty(value), Ty::OwnedFile(got) if want.accepts_policy(got)) {
                     return Err(self.mismatch(&arg.span, *ty, self.ty(value)));
                 }
                 values.push(value);
@@ -1647,7 +1655,7 @@ impl Builder<'_> {
                 let actual = self.ty(value);
                 let matches = match (want, actual) {
                     (ResultShape::File(want), Ty::Result(ResultShape::File(got), e)) => {
-                        want.accepts(got) && errors == e
+                        want.accepts_policy(got) && errors == e
                     }
                     (ResultShape::Buffer(want), Ty::Result(ResultShape::Buffer(got), e)) => {
                         got.view == want.view && errors == e
@@ -1664,7 +1672,7 @@ impl Builder<'_> {
                         format!(
                             "{name} expects {}, found {}",
                             ty.name(&self.defs.aliases),
-                            actual.scoped_name(&self.defs.aliases, &self.function.file_parameters)
+                            actual.scoped_name(&self.defs.aliases, &self.file_parameters)
                         ),
                     ));
                 }
@@ -1696,6 +1704,21 @@ impl Builder<'_> {
                 values.push(owner);
             } else {
                 values.push(self.argument(arg, *ty)?);
+            }
+        }
+        if callee.result.owns_file() {
+            for (i, &id) in values.iter().enumerate() {
+                let formal = callee.params[i].1;
+                if !matches!(formal, Ty::AppendFile(_))
+                    && formal.file_policy().is_some_and(|s| s.grant.is_none())
+                    && self.ty(id).file_policy().is_some_and(|s| s.grant.is_some())
+                {
+                    let message = format!(
+                        "{name} could return a file without its grant, declare the grant on the input and result"
+                    );
+                    return Err(Error::new(argument(i).span.clone(), message)
+                        .related(callee.span.clone(), "unqualified file input"));
+                }
             }
         }
         for contract in &callee.limits {
@@ -1923,9 +1946,8 @@ impl Builder<'_> {
                 if formal.file_policy().is_some() {
                     let expected = formal.substitute_file(lookup);
                     if expected != self.ty(value) {
-                        let display = |ty: Ty| {
-                            ty.scoped_name(&self.defs.aliases, &self.function.file_parameters)
-                        };
+                        let display =
+                            |ty: Ty| ty.scoped_name(&self.defs.aliases, &self.file_parameters);
                         return Err(Error::new(
                             arg.span.clone(),
                             format!(
@@ -2207,7 +2229,7 @@ impl Builder<'_> {
             let (result, mut effects) = crate::identity::instantiate(callee, &self.brands, &types)?;
             let result = crate::adr_0030_generic_scopes::instantiate(
                 &self.defs.aliases,
-                self.function,
+                &self.file_parameters,
                 callee,
                 &types,
                 &mut effects,

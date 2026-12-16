@@ -1,8 +1,70 @@
 use super::*;
-use crate::adr_0030_generic_scopes::Policy;
+use crate::adr_0031_grant_identity::FileScope;
 use crate::{adr_0029_scoped_io::append::Operation, stream::Failure};
 
 impl Builder<'_> {
+    pub(super) fn grant_scope(
+        &mut self,
+        directory: &(String, Span),
+        handle: &(String, Span),
+        grant: &(String, Span),
+        body: &[Stmt],
+        expected: Option<Ty>,
+        site: &Span,
+    ) -> Result<LocalId> {
+        use crate::adr_0031_grant_identity::{Parameter, Role};
+        let (source, _) = self.lookup(&directory.0, &directory.1)?;
+        let Ty::AppendDir(mut scope) = self.ty(source) else {
+            return Err(Error::new(
+                directory.1.clone(),
+                "with grant requires an AppendDir supplied by the caller",
+            ));
+        };
+        self.binding(&handle.0, &handle.1)?;
+        self.binding(&grant.0, &grant.1)?;
+        if self.names.contains_key(&handle.0) || self.callback(&handle.0).is_some() {
+            return Err(Error::new(
+                handle.1.clone(),
+                "grant binding shadows an existing name",
+            ));
+        }
+        if self.file_parameters.iter().any(|p| p.name == grant.0)
+            || self.brands.contains(&grant.0)
+            || self.defs.aliases.record(&grant.0).is_some()
+        {
+            return Err(Error::new(grant.1.clone(), "choose a fresh grant identity"));
+        }
+        let index = self.file_parameters.len();
+        self.file_parameters.push(Parameter {
+            name: grant.0.clone(),
+            role: Role::Grant,
+            binding: Some(grant.1.clone()),
+        });
+        scope.grant = Some(index);
+        let id = self.emit(Ty::AppendDir(scope), Op::Copy(source), &handle.1);
+        self.names.insert(handle.0.clone(), (id, false));
+        let (returned, tail) = self.statements(body, BlockKind::Value(expected))?;
+        self.names.remove(&handle.0);
+        self.file_parameters[index].name.clear();
+        if returned {
+            return Ok(self.local(Ty::Never));
+        }
+        if let Some(value) = tail
+            && self
+                .ty(value)
+                .file_policy()
+                .is_some_and(|p| p.grant == Some(index))
+        {
+            return Err(Error::new(
+                body.last().unwrap().span.clone(),
+                format!("grant `{}` cannot leave this scope", grant.0),
+            )
+            .related(grant.1.clone(), "grant introduced here"));
+        }
+        self.emit(Ty::Unit, Op::EndGrant(index), site);
+        Ok(tail.unwrap_or_else(|| self.emit(Ty::Unit, Op::Constant(0), site)))
+    }
+
     pub(super) fn directory_argument(&mut self, arg: &Expr, ty: Ty) -> Result<LocalId> {
         let Kind::Name(name) = &arg.kind else {
             return Err(Error::new(
@@ -11,7 +73,7 @@ impl Builder<'_> {
             ));
         };
         let (id, _) = self.lookup(name, &arg.span)?;
-        if !matches!((ty,self.ty(id)), (Ty::AppendDir(want),Ty::AppendDir(got)) if want.accepts(got))
+        if !matches!((ty,self.ty(id)), (Ty::AppendDir(want),Ty::AppendDir(got)) if want.accepts_policy(got))
         {
             return Err(self.mismatch(&arg.span, ty, self.ty(id)));
         }
@@ -35,7 +97,7 @@ impl Builder<'_> {
         receiver: &Expr,
         method: &str,
         args: &[Expr],
-        policy: Policy,
+        policy: FileScope,
         site: &Span,
     ) -> Result<(Ty, Op)> {
         if method != "openAppend" || args.len() != 1 {
@@ -53,7 +115,7 @@ impl Builder<'_> {
         let path = self.argument(&args[0], Ty::Bytes)?;
         let (errors, denied) = self.file_error("OpenError", "Denied", site)?;
         let ty = Ty::Result(ResultShape::File(policy), errors);
-        let Some(record) = self.instance.directory(policy) else {
+        let Some(record) = self.instance.directory(policy.policy) else {
             return Ok((
                 ty,
                 Op::Call(
@@ -142,7 +204,7 @@ impl Builder<'_> {
                 format!("declare `{name}` with let mut to append"),
             ));
         }
-        if !matches!((expected, self.ty(id)), (Ty::AppendFile(want),Ty::AppendFile(got) | Ty::OwnedFile(got)) if want.accepts(got))
+        if !matches!((expected, self.ty(id)), (Ty::AppendFile(want),Ty::AppendFile(got) | Ty::OwnedFile(got)) if want.accepts_policy(got))
         {
             return Err(self.mismatch(site, expected, self.ty(id)));
         }
@@ -163,7 +225,7 @@ impl Builder<'_> {
         receiver: &Expr,
         method: &str,
         args: &[Expr],
-        policy: Policy,
+        policy: FileScope,
         site: &Span,
     ) -> Result<(Ty, Op)> {
         if method != "append" {

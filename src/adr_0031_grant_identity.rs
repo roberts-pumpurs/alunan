@@ -1,0 +1,361 @@
+use crate::{
+    adr_0030_generic_scopes::Policy,
+    aliases::Aliases,
+    data::Span,
+    diagnostic::{Error, Result},
+    syntax::TypeName,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Policy,
+    Grant,
+}
+
+#[derive(Clone, Debug)]
+pub struct Parameter {
+    pub name: String,
+    pub role: Role,
+    pub binding: Option<Span>,
+}
+
+pub fn arguments(ty: &TypeName) -> &[TypeName] {
+    let source = match (ty.name.as_str(), ty.args.as_slice()) {
+        ("Result", [value, _]) if value.name == "AppendFile" => value,
+        _ => ty,
+    };
+    match source.name.as_str() {
+        "AppendFile" | "&mut AppendFile" | "&AppendDir" => &source.args,
+        _ => &[],
+    }
+}
+
+pub fn partition<'a>(
+    generics: Vec<String>,
+    inputs: impl Iterator<Item = &'a TypeName> + Clone,
+) -> (Vec<Parameter>, Vec<String>) {
+    let mut files = vec![];
+    let mut allocators = vec![];
+    for name in generics {
+        let role = inputs
+            .clone()
+            .find_map(|ty| arguments(ty).iter().position(|arg| arg.name == name));
+        if let Some(position) = role {
+            files.push(Parameter {
+                name,
+                role: if position == 0 {
+                    Role::Policy
+                } else {
+                    Role::Grant
+                },
+                binding: None,
+            });
+        } else {
+            allocators.push(name);
+        }
+    }
+    (files, allocators)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileScope {
+    pub policy: Policy,
+    pub grant: Option<usize>,
+}
+
+impl FileScope {
+    pub fn name(self, aliases: &Aliases, params: &[Parameter]) -> String {
+        let mut name = self.policy.name(aliases, params);
+        if let Some(i) = self.grant {
+            name.push_str(", ");
+            name.push_str(&grant_name(params, i));
+        }
+        name
+    }
+
+    pub fn accepts_policy(self, actual: Self) -> bool {
+        self.policy.accepts(actual.policy)
+    }
+
+    pub fn substitute(self, lookup: impl Fn(usize) -> Self) -> Self {
+        Self {
+            policy: match self.policy {
+                Policy::Named(_) => self.policy,
+                Policy::Parameter(i) => lookup(i).policy,
+            },
+            grant: self.grant.and_then(|i| lookup(i).grant),
+        }
+    }
+
+    pub fn slots(self) -> impl Iterator<Item = usize> {
+        let policy = match self.policy {
+            Policy::Named(_) => None,
+            Policy::Parameter(i) => Some(i),
+        };
+        policy.into_iter().chain(self.grant)
+    }
+
+    pub fn same(self, other: Self, role: Role) -> bool {
+        match role {
+            Role::Policy => self.policy == other.policy,
+            Role::Grant => self.grant == other.grant,
+        }
+    }
+}
+
+fn grant_name(params: &[Parameter], i: usize) -> String {
+    params
+        .get(i)
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| format!("grant {}", i + 1))
+}
+
+pub fn check_grant(
+    params: &[Parameter],
+    actual: FileScope,
+    previous: Option<&(FileScope, Span)>,
+    site: &Span,
+    callee: &str,
+) -> Result<()> {
+    let Some(got) = actual.grant else {
+        return Err(Error::new(
+            site.clone(),
+            format!(
+                "{callee} requires a known grant, bind the directory with `with grant` before opening the file"
+            ),
+        ));
+    };
+    if let Some((first, span)) = previous
+        && let Some(want) = first.grant
+        && got != want
+    {
+        let mut error = Error::new(
+            site.clone(),
+            format!(
+                "grant mismatch in {callee}: expected {}, found {}",
+                grant_name(params, want),
+                grant_name(params, got)
+            ),
+        )
+        .related(span.clone(), "first argument fixes the grant here");
+        for i in [want, got] {
+            if let Some(binding) = &params[i].binding {
+                error = error.related(
+                    binding.clone(),
+                    format!("grant {} introduced here", params[i].name),
+                );
+            }
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "../tests/support/grants.rs"]
+mod grants;
+
+#[cfg(test)]
+mod tests {
+    use super::grants;
+    use crate::{
+        adr_0029_scoped_io::append::{Directory, File, Grants},
+        allocation::System,
+        compiler::compile,
+    };
+    use std::{cell::RefCell, io};
+
+    const PAIR: &str = include_str!("../tests/programs/grant-pair.alu");
+    const ESCAPE: &str = include_str!("../tests/programs/grant-escape.alu");
+    const HANDLER: &str = include_str!("../tests/programs/grant-handler.alu");
+    struct Log<'a> {
+        events: &'a RefCell<String>,
+        fail: char,
+        write: char,
+        close: char,
+    }
+    impl File for Log<'_> {
+        fn append(&self, data: &[u8]) -> io::Result<()> {
+            assert_eq!(data, b"event");
+            self.events.borrow_mut().push(self.write);
+            if self.fail == self.write {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+            Ok(())
+        }
+        fn close(&self) -> io::Result<()> {
+            self.events.borrow_mut().push(self.close);
+            if self.fail == self.close {
+                return Err(io::ErrorKind::Other.into());
+            }
+            Ok(())
+        }
+    }
+    struct Logs<'a>(Log<'a>, Log<'a>);
+    impl Directory for Logs<'_> {
+        fn open_append(&self, path: &[u8]) -> Option<&dyn File> {
+            let (id, log) = match path {
+                b"api/hits.log" | b"api/today.log" => ('1', &self.0),
+                b"api/errors.log" => ('2', &self.1),
+                _ => panic!("unexpected path {path:?}"),
+            };
+            log.events.borrow_mut().push(id);
+            if log.fail == id { None } else { Some(log) }
+        }
+    }
+
+    #[test]
+    fn grant_identity_preserves_siblings_and_closes_every_successful_open() {
+        for grants::Case {
+            source: src,
+            outcomes: cases,
+        } in grants::cases()
+        {
+            let program = compile(src).unwrap();
+            for (fail, expected, trace) in cases {
+                let events = RefCell::default();
+                let file = |write, close| Log {
+                    events: &events,
+                    fail,
+                    write,
+                    close,
+                };
+                let logs = Logs(file('A', 'a'), file('B', 'b'));
+                let got = program.command_with_files(
+                    &[b"test", b"event"],
+                    &mut io::empty(),
+                    &mut io::sink(),
+                    &mut io::sink(),
+                    &mut System,
+                    Grants {
+                        directories: &[&logs],
+                        ..Default::default()
+                    },
+                );
+                assert_eq!(got.unwrap().unwrap(), expected);
+                assert_eq!(events.into_inner(), trace);
+            }
+        }
+    }
+
+    #[test]
+    fn grant_identity_requires_one_binding_and_rejects_erasure_on_return() {
+        let mixed = include_str!("../tests/programs/grant-mixed.alu");
+        let err = compile(mixed).err().unwrap();
+        assert_eq!(
+            err.message,
+            "grant mismatch in closeIn: expected B, found A"
+        );
+        assert_eq!(&mixed[err.span.clone()], "move file");
+        assert_eq!(
+            err.labels()
+                .iter()
+                .map(|(s, _)| &mixed[s.clone()])
+                .collect::<Vec<_>>(),
+            ["second", "B", "A"]
+        );
+        compile(&mixed.replace("closeIn(second,", "closeIn(first,")).unwrap();
+        let other = PAIR
+            .replace(
+                "let status: Int = match dir.",
+                "let status: Int = with grant(logs) as other<B> { match other.",
+            )
+            .replace("                };", "                } };");
+        let lost = ESCAPE
+            .replace(
+                "fn open(logs",
+                r#"
+            fn raw(logs: &AppendDir<Logs>) -> Result<AppendFile<Logs>, OpenError>
+                needs FsOpenAppend<Logs> { logs.openAppend(b"api/x.log") }
+            fn open(logs"#,
+            )
+            .replace(r#"dir.openAppend(b"api/hits.log")"#, "raw(dir)");
+        for (src, reason) in [
+            (other, "grant mismatch in appendPair: expected A, found B"),
+            (ESCAPE.into(), "grant `G` cannot leave this scope"),
+            (lost, "could return a file without its grant"),
+            (
+                ESCAPE
+                    .replace("        dir.openAppend", "        return dir.openAppend")
+                    .replace("log\")", "log\");"),
+                "found Result<AppendFile<Logs, G>",
+            ),
+            (
+                PAIR.replace("openLog(dir,", "openLog(logs,"),
+                "requires a known grant",
+            ),
+            (
+                PAIR.replace("as dir<A>", "as dir<Logs>"),
+                "choose a fresh grant",
+            ),
+            (
+                PAIR.replace("grant(logs)", "grant(argv)"),
+                "requires an AppendDir",
+            ),
+            (
+                PAIR.replace("WriteTo<S, G> {", "WriteTo<S, S> {"),
+                "declared grant identity",
+            ),
+            (
+                PAIR.replace(
+                    "let closed = AppendFile.close(move second);",
+                    "let closed = fileClose();",
+                )
+                .replace(
+                    "fn main(",
+                    "fn fileClose() -> Result<Unit, CloseError> { Ok(()) } fn main(",
+                ),
+                "end of grant scope requires AppendFile.close",
+            ),
+            (
+                mixed.replace("closeIn(second, move file)?;", ""),
+                "end of grant scope requires AppendFile.close",
+            ),
+        ] {
+            let err = compile(&src)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {src}"));
+            assert!(
+                err.message.contains(reason),
+                "expected {reason}, got {err:?}\n{src}"
+            );
+        }
+    }
+
+    #[test]
+    fn grant_identity_checks_effects_on_captures_helpers_and_callbacks() {
+        let reversed = PAIR
+            .replace("needs WriteTo<S, G>", "needs Reversed<G, S>")
+            .replace(
+                "effects LogWriter",
+                "effects Reversed<G, S> = WriteTo<S, G>; effects LogWriter",
+            );
+        compile(&reversed).unwrap();
+        let missing = PAIR.replace(", FsClose<Logs>", "");
+        assert_eq!(
+            compile(&missing).err().unwrap().message,
+            "AppendFile.close requires FsClose<Logs>"
+        );
+        let extra = include_str!("../tests/programs/grant-handler-extra.alu");
+        assert_eq!(
+            compile(extra).err().unwrap().message,
+            "Mirror.write requires FsAppend<S, H>"
+        );
+        for permissions in ["FsAppend<S, G>, FsAppend<S, H>", "FsAppend<S>"] {
+            compile(&extra.replace("needs FsAppend<S, G> {", &format!("needs {permissions} {{")))
+                .unwrap();
+        }
+        let wide = HANDLER
+            .replace(
+                "Logger<G, S>(file: &mut AppendFile<S, G>)",
+                "Logger<S>(file: &mut AppendFile<S>)",
+            )
+            .replacen("needs FsAppend<S, G>", "needs FsAppend<S>", 1);
+        assert_eq!(
+            compile(&wide).err().unwrap().message,
+            "Logger.write requires FsAppend<S>"
+        );
+        let wrong = HANDLER.replace("fn(&mut AppendFile<P, G>", "fn(&mut AppendFile<P, P>");
+        assert!(compile(&wrong).is_err());
+    }
+}

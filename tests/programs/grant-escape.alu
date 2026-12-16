@@ -1,0 +1,10 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+
+fn open(logs: &AppendDir<Logs>) -> Result<AppendFile<Logs>, OpenError>
+    needs FsOpenAppend<Logs> {
+    with grant(logs) as dir<G> {
+        dir.openAppend(b"api/hits.log")
+    }
+}

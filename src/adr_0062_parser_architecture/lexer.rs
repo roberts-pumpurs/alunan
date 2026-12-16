@@ -19,7 +19,7 @@ pub type Spanned<'a> = (usize, Token<'a>, usize);
 fn is_name(t: &Token<'_>) -> bool {
     matches!(
         t,
-        Token::Name(_) | Token::Fixed("only" | "without" | "as" | "allocator")
+        Token::Name(_) | Token::Fixed("only" | "without" | "as" | "allocator" | "grant")
     )
 }
 
@@ -164,7 +164,7 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             tokens[i].1 = Token::Fixed("effects");
         }
         match tokens[i].1 {
-            Token::Name(word @ ("only" | "without" | "allocator" | "as")) => {
+            Token::Name(word @ ("only" | "without" | "allocator" | "grant" | "as")) => {
                 tokens[i].1 = Token::Fixed(word)
             }
             Token::Fixed("<") => angles.push(i),

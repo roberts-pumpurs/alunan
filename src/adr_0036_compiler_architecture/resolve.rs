@@ -62,7 +62,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
 
 pub(super) enum Scope<'a> {
     Source,
-    Handler(&'a [String]),
+    Handler(&'a [crate::adr_0031_grant_identity::Parameter]),
     Effect(&'a crate::syntax::Generic),
     Method(crate::adr_0035_library_policies::Record),
     Library,
@@ -144,15 +144,26 @@ pub(super) fn scoped_signature(
     }
     let (file_parameters, brands): (Vec<_>, Vec<_>) = match scope {
         Scope::Handler(parameters) => (parameters.to_vec(), brands),
-        _ => brands.into_iter().partition(|generic| raw_params.iter().any(|p| {
-            matches!(p, crate::syntax::Parameter::Value { ty, .. } if crate::adr_0030_generic_scopes::supplies(ty, generic))
-        })),
+        _ => crate::adr_0031_grant_identity::partition(
+            brands,
+            raw_params.iter().filter_map(|p| match p {
+                crate::syntax::Parameter::Value { ty, .. } => Some(ty),
+                _ => None,
+            }),
+        ),
     };
     for (i, parameter) in file_parameters.iter().enumerate() {
-        if file_parameters[..i].contains(parameter) || defs.aliases.record(parameter).is_some() {
+        if file_parameters[..i]
+            .iter()
+            .any(|p| p.name == parameter.name)
+            || defs.aliases.record(&parameter.name).is_some()
+        {
             return Err(Error::new(
                 span,
-                format!("choose a fresh file policy parameter instead of `{parameter}`"),
+                format!(
+                    "choose a fresh file policy parameter instead of `{}`",
+                    parameter.name
+                ),
             ));
         }
     }
@@ -499,11 +510,10 @@ impl Resolved {
             ));
         };
         let effect = self.defs.services[id].name.clone();
-        let (file_parameters, brands): (Vec<_>, Vec<_>) = brands.into_iter().partition(|generic| {
-            raw_captures
-                .iter()
-                .any(|(_, ty)| crate::adr_0030_generic_scopes::supplies(ty, generic))
-        });
+        let (file_parameters, brands) = crate::adr_0031_grant_identity::partition(
+            brands,
+            raw_captures.iter().map(|(_, ty)| ty),
+        );
         let mut captures = Vec::new();
         for (binding_name, t) in raw_captures {
             binding(&self.defs, &binding_name, &t.span)?;

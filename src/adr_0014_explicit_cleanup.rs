@@ -105,6 +105,25 @@ pub fn check(
                 Ok(())
             };
             match &inst.op {
+                Op::EndGrant(grant) => {
+                    if let Some(owner) = live
+                        .iter()
+                        .copied()
+                        .filter(|&id| {
+                            body.locals[id]
+                                .0
+                                .file_policy()
+                                .is_some_and(|s| s.grant == Some(*grant))
+                        })
+                        .min_by_key(|i| i.into_raw())
+                    {
+                        return Err(Error::new(
+                            inst.span.clone(),
+                            "end of grant scope requires AppendFile.close",
+                        )
+                        .related(owners[&owner].clone(), "file acquired in this scope"));
+                    }
+                }
                 Op::EndAllocator(brand) => {
                     if let Some(owner) = live
                         .iter()

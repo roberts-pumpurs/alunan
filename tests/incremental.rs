@@ -1820,3 +1820,21 @@ fn generic_directory_rechecks_the_rule_behind_a_forwarded_callback() {
         }
     }
 }
+
+#[test]
+fn grant_identity_rechecks_a_second_binding_of_the_same_directory() {
+    let src = include_str!("programs/grant-pair.alu");
+    let renamed = src.replace("dir<A>", "dir<Other>");
+    let invalid = src
+        .replace(
+            "let status: Int = match dir.",
+            "let status: Int = with grant(logs) as other<B> { match other.",
+        )
+        .replace("                };", "                } };");
+    compare_erased_names(
+        src,
+        &renamed,
+        &invalid,
+        "grant mismatch in appendPair: expected A, found B",
+    );
+}

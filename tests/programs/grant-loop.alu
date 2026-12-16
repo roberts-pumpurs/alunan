@@ -1,0 +1,36 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects LogWriter = FsOpenAppend<Logs>, FsAppend<Logs>, FsClose<Logs>;
+type Combined = FinishError<Unit, WriteError, CloseError>;
+
+fn repeat<S, G>(file: &mut AppendFile<S, G>, data: Bytes)
+    -> Result<Unit, WriteError> needs FsAppend<S, G> {
+    let mut count = 0;
+    while count < 100 {
+        file.append(data)?;
+        count += 1;
+    }
+    Ok(())
+}
+
+fn main(argv: &[Bytes], logs: &AppendDir<Logs>) -> Int needs LogWriter {
+    if argv.len() < 2 { return 5; }
+    with grant(logs) as dir<A> {
+        match dir.openAppend(b"api/today.log") {
+            Err(_) => 1,
+            Ok(owner) => -> Int {
+                let mut file = move owner;
+                let work = repeat(&mut file, argv[1]);
+                let closed = AppendFile.close(move file);
+                match finish(move work, move closed) {
+                    Ok(_) => 0,
+                    Err(Combined.Work(_)) => 2,
+                    Err(Combined.Cleanup(_, _)) => 3,
+                    Err(Combined.Both(_, _)) => 4,
+                }
+            },
+        }
+    }
+}

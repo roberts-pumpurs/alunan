@@ -204,6 +204,12 @@ pub enum Pattern {
 }
 
 pub enum Kind {
+    GrantScope {
+        directory: (String, crate::data::Span),
+        handle: (String, crate::data::Span),
+        grant: (String, crate::data::Span),
+        body: Vec<Stmt>,
+    },
     AllocatorScope {
         pool: (String, crate::data::Span),
         handle: (String, crate::data::Span),

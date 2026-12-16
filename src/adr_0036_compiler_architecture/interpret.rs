@@ -873,6 +873,7 @@ impl Program {
                     | Op::CheckEscape(..)
                     | Op::CheckCallbackExit(_)
                     | Op::ReserveRelease(_)
+                    | Op::EndGrant(_)
                     | Op::EndAllocator(_)
                     | Op::CheckLive(_)
                     | Op::BorrowPlace(_)

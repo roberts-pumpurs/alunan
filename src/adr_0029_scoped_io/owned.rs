@@ -69,6 +69,7 @@ const CALLBACK: &str = include_str!("../../tests/programs/open-callback.alu");
 fn generic_directory_preserves_owners_through_results_helpers_and_callbacks() {
     outcomes(GENERIC);
     outcomes(CALLBACK);
+    outcomes(include_str!("../../tests/programs/grant-callback.alu"));
     let forward=GENERIC.replace("fn record<S>", "fn pass<T>(r: Result<AppendFile<T>,OpenError>) -> Result<AppendFile<T>,OpenError> {move r} fn record<S>")
         .replace("let file = acquire(logs, name)?;", "let result: Result<AppendFile<S>,OpenError> = acquire(logs,name); let file: AppendFile<S> = pass(move result)?;");
     outcomes(&forward);

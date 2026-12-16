@@ -5,6 +5,7 @@ use la_arena::ArenaMap;
 
 pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
     let mut removed = ArenaMap::new();
+    let mut grants = ArenaMap::new();
     for group in body.held.groups() {
         removed.insert(group, ());
     }
@@ -26,6 +27,11 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
         block.instructions.retain_mut(|inst| match &mut inst.op {
             // Invalidation writes an existing counter, which remains live.
             Op::ForgetCounter => false,
+            Op::Copy(dir) if matches!(body.locals[inst.dest].0, Ty::AppendDir(_)) => {
+                grants.insert(inst.dest, *dir);
+                removed.insert(inst.dest, ());
+                false
+            }
             Op::BorrowPlace(_)
             | Op::ForgetField(..)
             | Op::CheckDecrease(_)
@@ -40,6 +46,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
             | Op::CheckEscape(..)
             | Op::CheckCallbackExit(_)
             | Op::ReserveRelease(_)
+            | Op::EndGrant(_)
             | Op::EndAllocator(_)
             | Op::CheckLive(_) => {
                 removed.insert(inst.dest, ());
@@ -68,7 +75,9 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
     // fixed. Reindex all later uses, including handler environments.
     let mut remap = ArenaMap::new();
     for (old, local) in std::mem::take(&mut body.locals).iter() {
-        if removed.get(old).is_none() {
+        if let Some(&dir) = grants.get(old) {
+            remap.insert(old, remap[dir]);
+        } else if removed.get(old).is_none() {
             remap.insert(old, body.locals.alloc(Local(local.0)));
         }
     }
@@ -183,6 +192,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::CheckEscape(..)
                 | Op::CheckCallbackExit(_)
                 | Op::ReserveRelease(_)
+                | Op::EndGrant(_)
                 | Op::EndAllocator(_)
                 | Op::CheckLive(_)
                 | Op::ForgetCounter => unreachable!("erased before compaction"),

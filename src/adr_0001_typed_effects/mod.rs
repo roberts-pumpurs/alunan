@@ -9,7 +9,7 @@ pub enum Effect {
     Stdout,
     File(
         crate::adr_0029_scoped_io::append::Operation,
-        crate::adr_0030_generic_scopes::Policy,
+        crate::adr_0031_grant_identity::FileScope,
     ),
     Stdin,
     Stall,

@@ -1,0 +1,48 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects WriteTo<S, G> = FsAppend<S, G>;
+effects LogWriter = FsOpenAppend<Logs>, FsAppend<Logs>, FsClose<Logs>;
+
+fn openLog<S, G>(dir: &AppendDir<S, G>, name: Bytes)
+    -> Result<AppendFile<S, G>, OpenError> needs FsOpenAppend<S, G> {
+    dir.openAppend(name)
+}
+
+fn appendPair<G, S>(first: &mut AppendFile<S, G>, second: &mut AppendFile<S, G>, data: Bytes)
+    -> Result<Unit, WriteError> needs WriteTo<S, G> {
+    first.append(data)?;
+    second.append(data)
+}
+
+fn main(argv: &[Bytes], logs: &AppendDir<Logs>) -> Int needs LogWriter {
+    if argv.len() < 2 { return 5; }
+    with grant(logs) as dir<A> {
+        match openLog(dir, b"api/hits.log") {
+            Err(_) => 1,
+            Ok(hits) => -> Int {
+                let mut first = move hits;
+                let status: Int = match dir.openAppend(b"api/errors.log") {
+                    Err(_) => 1,
+                    Ok(errors) => -> Int {
+                        let mut second = move errors;
+                        let written = appendPair(&mut first, &mut second, argv[1]);
+                        let closed = AppendFile.close(move second);
+                        match move closed {
+                            Err(_) => 3,
+                            Ok(_) => match move written {
+                                Ok(_) => 0,
+                                Err(_) => 2,
+                            },
+                        }
+                    },
+                };
+                match AppendFile.close(move first) {
+                    Err(_) => 3,
+                    Ok(_) => status,
+                }
+            },
+        }
+    }
+}

@@ -93,7 +93,9 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
                 expression(a, sites);
             }
         }
-        Kind::Block { body, .. } | Kind::AllocatorScope { body, .. } => calls(body, sites),
+        Kind::Block { body, .. }
+        | Kind::AllocatorScope { body, .. }
+        | Kind::GrantScope { body, .. } => calls(body, sites),
         Kind::Match(input, arms) => {
             expression(input, sites);
             for arm in arms {
@@ -373,11 +375,13 @@ impl Directories {
         }
         let mut bindings = vec![];
         for ((_, formal), actual) in sig.params.iter().zip(args) {
-            if let Ty::AppendDir(Policy::Parameter(i)) = *formal {
+            if let Ty::AppendDir(scope) = *formal
+                && let Policy::Parameter(i) = scope.policy
+            {
                 let Ty::AppendDir(p) = actual else {
                     unreachable!("checked directory argument")
                 };
-                let Some(record) = instances[caller].directory(p) else {
+                let Some(record) = instances[caller].directory(p.policy) else {
                     return;
                 };
                 bindings.push((i, record));

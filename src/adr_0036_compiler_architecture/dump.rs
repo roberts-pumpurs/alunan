@@ -266,6 +266,7 @@ impl Program {
             | Op::CheckEscape(..)
             | Op::CheckCallbackExit(_)
             | Op::ReserveRelease(_)
+            | Op::EndGrant(_)
             | Op::EndAllocator(_)
             | Op::CheckLive(_)
             | Op::BorrowPlace(_)
@@ -307,7 +308,7 @@ impl Program {
                 "fn {}#{index}({}) -> {}  {}",
                 sig.name,
                 args.join(", "),
-                sig.result.name(&self.aliases),
+                sig.result.scoped_name(&self.aliases, &sig.file_parameters),
                 location(&sig.span)
             )
             .unwrap();

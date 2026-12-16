@@ -133,10 +133,10 @@ StoredParameter: TypeName = {
             Some(if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}), args)) },
 };
 BorrowedGeneric: TypeName = {
-    <l:@L> "&" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
-        TypeName { bound: None, name: format!("&{name}"), args: vec![brand], span: l..r },
-    <l:@L> "&" "mut" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
-        TypeName { bound: None, name: format!("&mut {name}"), args: vec![brand], span: l..r },
+    <l:@L> "&" <name:Name> "<" <args:List<NamedType>> ">" <r:@R> =>
+        TypeName { bound: None, name: format!("&{name}"), args, span: l..r },
+    <l:@L> "&" "mut" <name:Name> "<" <args:List<NamedType>> ">" <r:@R> =>
+        TypeName { bound: None, name: format!("&mut {name}"), args, span: l..r },
 };
 CallbackType: TypeName = { FieldType, StoredParameter, BorrowedGeneric };
 ParameterType: TypeName = {
@@ -204,6 +204,7 @@ Variant: crate::syntax::Variant = <l:@L> <name:Name> <payload:("(" <List<Type>> 
 Name: String = {
     <s:"identifier"> => s.to_owned(),
     "allocator" => "allocator".into(),
+    "grant" => "grant".into(),
     "as" => "as".into(),
     "only" => "only".into(),
     "without" => "without".into(),
@@ -310,6 +311,8 @@ PostfixKind: Kind = {
     <l:@L> <name:Name> "type-open" <arg:Type> ">" <r:@R> =>
         Kind::Applied(TypeName { name, args:vec![arg], bound:None,span:l..r }),
     "&" "[" <items:List<Expr>?> "]" => Kind::TextParts(items.unwrap_or_default()),
+    "with" "grant" "(" <directory:BoundName> ")" "as" <handle:BoundName> "<" <grant:BoundName> ">" <body:Block> =>
+        Kind::GrantScope { directory, handle, grant, body },
     "with" "allocator" "(" <pool:BoundName> ")" "as" <handle:BoundName> "<" <brand:BoundName> ">" <body:Block> =>
         Kind::AllocatorScope { pool, handle, brand, body },
     "attempt" "->" <result:Type> <body:Block> => Kind::Block {attempt:true,result,body},
@@ -360,6 +363,7 @@ extern {
         "&" => Token::Fixed("&"),
         "number" => Token::Number(<usize>),
         "allocator" => Token::Fixed("allocator"),
+        "grant" => Token::Fixed("grant"),
         "as" => Token::Fixed("as"),
         "only" => Token::Fixed("only"),
         "without" => Token::Fixed("without"),

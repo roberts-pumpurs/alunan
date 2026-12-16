@@ -89,11 +89,15 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         let mut brands = Vec::new();
         let mut files = Vec::new();
         for ty in &params {
-            if let Some(generic) = header.generics.iter().find(|g| {
-                g.bound.is_none() && crate::adr_0030_generic_scopes::supplies(ty, &g.name)
-            }) && !files.contains(&generic.name)
-            {
-                files.push(generic.name.clone());
+            for arg in crate::adr_0031_grant_identity::arguments(ty) {
+                if header
+                    .generics
+                    .iter()
+                    .any(|g| g.bound.is_none() && g.name == arg.name)
+                    && !files.contains(&arg.name)
+                {
+                    files.push(arg.name.clone());
+                }
             }
             if let Some(name) = storage_argument(defs, ty)
                 && !brands.iter().any(|b| b == name)
@@ -212,10 +216,29 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
     });
     let mut sig = signature(defs, header, &[])?;
     for (brands, files, mut callback) in callbacks {
-        for name in files {
-            let input = sig.params.iter().position(|(_,ty)| {
-                matches!(ty.file_policy(), Some(crate::adr_0030_generic_scopes::Policy::Parameter(i)) if sig.file_parameters[i] == name)
-            }).ok_or_else(|| Error::new(callback.span.clone(), format!("no parameter supplies callback file policy `{name}`")))?;
+        let op = &defs.services[callback.service].operations[0];
+        for (index, name) in files.into_iter().enumerate() {
+            if let Some(outer) = sig.file_parameters.iter().find(|p| p.name == name)
+                && op.file_parameters[index].role != outer.role
+            {
+                return Err(Error::new(
+                    callback.span.clone(),
+                    format!("callback uses `{name}` as both a grant and a policy"),
+                ));
+            }
+            let input = sig
+                .params
+                .iter()
+                .position(|(_, ty)| {
+                    ty.file_policy()
+                        .is_some_and(|s| s.slots().any(|i| sig.file_parameters[i].name == name))
+                })
+                .ok_or_else(|| {
+                    Error::new(
+                        callback.span.clone(),
+                        format!("no parameter supplies callback file policy `{name}`"),
+                    )
+                })?;
             callback.file_inputs.push(input);
         }
         for name in brands {

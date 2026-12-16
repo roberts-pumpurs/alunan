@@ -29,6 +29,7 @@ enum Argument {
 struct Member {
     name: String,
     argument: Argument,
+    grant: Argument,
 }
 
 struct Set {
@@ -82,8 +83,10 @@ impl Set {
             .collect::<Result<Vec<_>>>()?;
         let mut members = self.members.clone();
         for member in &mut members {
-            if let Argument::Parameter(i) = member.argument {
-                member.argument = args[i].clone();
+            for slot in [&mut member.argument, &mut member.grant] {
+                if let Argument::Parameter(i) = *slot {
+                    *slot = args[i].clone();
+                }
             }
         }
         Ok(members)
@@ -94,6 +97,14 @@ impl Member {
     fn validate(&self, defs: &Definitions, span: &Span) -> Result<()> {
         let error = |message| Error::new(span.clone(), message);
         let name = &self.name;
+        if let Argument::Named(identity) = &self.grant {
+            return Err(error(format!(
+                "declare grant identity `{identity}` on the effect alias"
+            )));
+        }
+        if self.grant != Argument::None && self.grant == self.argument {
+            return Err(error("use separate policy and grant parameters".to_owned()));
+        }
         if name == "Alloc" || name == "Free" {
             if let Argument::Named(identity) = &self.argument {
                 return Err(error(format!(
@@ -134,8 +145,10 @@ impl Member {
 
     fn at(self, span: &Span) -> TypeName {
         let mut ty = named(self.name, span.clone());
-        if let Argument::Named(name) = self.argument {
-            ty.args.push(named(name, span.clone()));
+        for arg in [self.argument, self.grant] {
+            if let Argument::Named(name) = arg {
+                ty.args.push(named(name, span.clone()));
+            }
         }
         ty
     }
@@ -206,7 +219,16 @@ impl Sets {
                     } else {
                         vec![Member {
                             name: t.name.clone(),
+                            grant: match t.args.as_slice() {
+                                [_, grant] if append::Operation::parse(&t.name).is_some() => {
+                                    argument(grant, parameters)?
+                                }
+                                _ => Argument::None,
+                            },
                             argument: match (t.bound.is_none(), t.args.as_slice()) {
+                                (true, [arg, _]) if append::Operation::parse(&t.name).is_some() => {
+                                    argument(arg, parameters)?
+                                }
                                 (true, []) => Argument::None,
                                 (true, [arg]) => argument(arg, parameters)?,
                                 _ => {
@@ -226,7 +248,9 @@ impl Sets {
                     }
                 }
                 for (i, param) in parameters.iter().enumerate() {
-                    if !members.iter().any(|m| m.argument == Argument::Parameter(i)) {
+                    if !members.iter().any(|m| {
+                        m.argument == Argument::Parameter(i) || m.grant == Argument::Parameter(i)
+                    }) {
                         return Err(Error::new(
                             decl.span.clone(),
                             format!("unused effect alias parameter `{param}`"),

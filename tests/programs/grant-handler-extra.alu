@@ -1,0 +1,16 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+effect Output { fn write(data: Bytes) -> Result<Unit, WriteError>; }
+
+handler Mirror<S, A, B>(first: &mut AppendFile<S, A>, second: &mut AppendFile<S, B>)
+    implements Output {
+    fn write(data: Bytes) -> Result<Unit, WriteError> needs FsAppend<S, A>, FsAppend<S, B> {
+        first.append(data)?;
+        second.append(data)
+    }
+}
+
+fn send<S, G, H>(dest: &mut AppendFile<S, G>, audit: &mut AppendFile<S, H>, line: Bytes)
+    -> Result<Unit, WriteError> needs FsAppend<S, G> {
+    handle Output.write(line) with Mirror(&mut dest, &mut audit)
+}

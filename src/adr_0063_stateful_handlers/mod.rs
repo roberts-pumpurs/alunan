@@ -71,7 +71,7 @@ pub fn bind(
             ));
         }
         let actual = body.locals[id].0;
-        let file = matches!((*expected,actual), (Ty::AppendFile(want),Ty::AppendFile(got) | Ty::OwnedFile(got)) if want.accepts(got));
+        let file = matches!((*expected,actual), (Ty::AppendFile(want),Ty::AppendFile(got) | Ty::OwnedFile(got)) if want.accepts_policy(got));
         if !file
             && !matches!(
                 (actual, *expected),
