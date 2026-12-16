@@ -38,31 +38,9 @@ fn maximum(ty: Ty) -> Option<u64> {
     }
 }
 
-// A block can execute twice in one invocation only if it lies on a cycle.
-// Include self-loops, but keep snapshots taken after a loop has finished.
-fn repeated_blocks(body: &Body) -> std::collections::BTreeSet<BlockId> {
-    use petgraph::{algo::kosaraju_scc, graph::DiGraph};
-    let mut graph = DiGraph::new();
-    let mut nodes = la_arena::ArenaMap::new();
-    for (id, _) in body.blocks.iter() {
-        nodes.insert(id, graph.add_node(id));
-    }
-    for (id, block) in body.blocks.iter() {
-        for next in block.exit.successors() {
-            graph.add_edge(nodes[id], nodes[next], ());
-        }
-    }
-    kosaraju_scc(&graph)
-        .into_iter()
-        .filter(|group| group.len() > 1 || graph.contains_edge(group[0], group[0]))
-        .flatten()
-        .map(|node| graph[node])
-        .collect()
-}
-
 // Reassignment and handler writes invalidate the slot.
 fn inputs<'a>(body: &'a Body, signature: &'a Signature) -> BTreeMap<LocalId, Input<'a>> {
-    let repeated = repeated_blocks(body);
+    let repeated = body.repeated_blocks();
     let mut inputs = BTreeMap::new();
     let mut defined = std::collections::BTreeSet::new();
     for ((id, _), (name, ty)) in body

@@ -60,3 +60,12 @@ sample. The experiment did not measure complete compiler runs.
 Leave that optimization in the experiment. Check that relaxing the
 inner bound to `i <= pattern.len()` exposes an invalid offset and
 that exhausting the solver budget reports an inconclusive proof.
+
+## Selecting the first arithmetic query
+
+A function without a cycle uses the target word width and fixed
+array lengths in its first query. A function with a cycle starts
+with symbolic bounds. Both use the same graph rules and proof budget.
+Run `cargo test --locked target_proofs` for 24 combinations of
+array length and index across two branches. The [timing experiment](../research/pilot-baseline.md#checking-fixed-arrays-without-loops)
+compares both strategies and a combined retry.

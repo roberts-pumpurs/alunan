@@ -686,11 +686,22 @@ fn check_with_budget(
             "owner acquired here, deferred cleanup cannot run after handoff",
         ));
     }
-    // Prove all sites at once on success. A possible violation needs
-    // individual queries to recover its precise span and target bound.
+    // Acyclic graphs do not need loop invariants. Use the actual array
+    // lengths and target width directly, including for diagnostics.
+    let symbolic = !body.repeated_blocks().is_empty();
     if checks.len() > 1 {
-        let any = Bool::or(&checks.iter().map(|(v, ..)| v).collect::<Vec<_>>());
-        if query(&any, &body.sites[body.blocks[body.entry].site], "combined")? == SatResult::Unsat {
+        let any = Bool::or(
+            &checks
+                .iter()
+                .map(|(v, t, ..)| if symbolic { v } else { t })
+                .collect::<Vec<_>>(),
+        );
+        let mode = if symbolic {
+            "combined"
+        } else {
+            "combined target"
+        };
+        if query(&any, &body.sites[body.blocks[body.entry].site], mode)? == SatResult::Unsat {
             return Ok(());
         }
     }
@@ -699,7 +710,7 @@ fn check_with_budget(
     checks.sort_by_key(|(_, _, span, ..)| span.end);
     let mut errors = vec![];
     for (violation, target, span, message, read_contract, limit) in checks {
-        if query(&violation, &span, "symbolic")? == SatResult::Unsat {
+        if symbolic && query(&violation, &span, "symbolic")? == SatResult::Unsat {
             continue;
         }
         let result = query(&target, &span, "target")?;
@@ -741,6 +752,32 @@ fn check_with_budget(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn target_proofs_agree_with_fixed_array_bounds_on_both_branches() {
+        for size in 1..=4 {
+            for index in 0..=5 {
+                let source = format!(
+                    "fn update(flag: Bool) -> u8 {{
+                         let mut data = [0u8; {size}];
+                         if flag {{ data[{index}] = 1u8; }} else {{ data[0] = 2u8; }}
+                         data[0]
+                     }}"
+                );
+                let error = crate::compiler::compile(&source).err();
+                if index < size {
+                    assert!(error.is_none(), "{source} {error:?}");
+                } else {
+                    let error = error.expect("the first branch writes outside the array");
+                    assert!(
+                        error.message.contains("cannot prove the byte index"),
+                        "{error:?}"
+                    );
+                    assert_eq!(&source[error.span], format!("data[{index}]"));
+                }
+            }
+        }
+    }
 
     #[test]
     fn loop_progress_timeout_does_not_report_a_proven_cycle() {

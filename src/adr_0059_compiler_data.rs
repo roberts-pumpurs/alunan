@@ -734,6 +734,28 @@ pub struct Body {
 }
 
 impl Body {
+    // A block can execute twice in one invocation only if it lies on a cycle.
+    // Include self-loops, but keep snapshots taken after a loop has finished.
+    pub fn repeated_blocks(&self) -> std::collections::BTreeSet<BlockId> {
+        use petgraph::{algo::kosaraju_scc, graph::DiGraph};
+        let mut graph = DiGraph::new();
+        let mut nodes = la_arena::ArenaMap::new();
+        for (id, _) in self.blocks.iter() {
+            nodes.insert(id, graph.add_node(id));
+        }
+        for (id, block) in self.blocks.iter() {
+            for next in block.exit.successors() {
+                graph.add_edge(nodes[id], nodes[next], ());
+            }
+        }
+        kosaraju_scc(&graph)
+            .into_iter()
+            .filter(|group| group.len() > 1 || graph.contains_edge(group[0], group[0]))
+            .flatten()
+            .map(|node| graph[node])
+            .collect()
+    }
+
     pub fn callees(&self) -> impl Iterator<Item = (usize, &Span)> {
         let calls = self
             .blocks

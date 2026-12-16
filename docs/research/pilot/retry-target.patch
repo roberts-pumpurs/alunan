@@ -1,0 +1,16 @@
+--- a/src/adr_0061_constraint_checking.rs
++++ b/src/adr_0061_constraint_checking.rs
+@@ -694,4 +694,13 @@
+             return Ok(());
+         }
++        let any_target = Bool::or(&checks.iter().map(|(_, t, ..)| t).collect::<Vec<_>>());
++        if query(
++            &any_target,
++            &body.sites[body.blocks[body.entry].site],
++            "combined target",
++        )? == SatResult::Unsat
++        {
++            return Ok(());
++        }
+     }
+     // A loop body can have an earlier block number than its guard's

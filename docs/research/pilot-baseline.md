@@ -147,3 +147,53 @@ The prompt names the files and each edit touches one function. This
 sample measures local edits with known starting points. It gives no
 estimate of how often readers can find an unfamiliar contract across
 files. For a follow-up, omit file names and vary the producer's output.
+
+## Checking fixed arrays without loops
+
+The [imported partition caller](../../tests/programs/split-result-import.alu)
+writes six bytes before it splits an eight-byte array. The symbolic
+query allows a shorter array, so it finds a possible violation. The
+original checker then repeated the symbolic and target queries for
+individual sites. The trace showed 27 arithmetic queries across the
+two functions.
+
+I compared the original checker at `75a81e0`, a [second combined
+query](pilot/retry-target.patch) using the target bounds after a
+symbolic failure, and a direct target query for functions without
+cycles. The [driver](pilot/target_proofs.py) rotates compiler order
+and gives each command a new home directory. Each cell gives the
+median of seven checks in milliseconds and the arithmetic query count
+from a separate trace on arm64 macOS.
+
+| Program | Original | Combined retry | Direct for acyclic graphs |
+| --- | ---: | ---: | ---: |
+| Imported split | 209.05 / 27 | 39.40 / 3 | 15.93 / 2 |
+| Local split | 257.14 / 30 | 45.92 / 4 | 18.66 / 3 |
+| Fixed widths | 22.35 / 5 | 22.00 / 5 | 21.50 / 5 |
+| Loop progress | 43.41 / 3 | 43.15 / 3 | 42.62 / 3 |
+| Grep | 379.51 / 3 | 380.24 / 3 | 378.79 / 3 |
+| Rejected u32 overflow | 10.91 / 2 | 10.93 / 2 | 8.28 / 1 |
+| Rejected ticket index | 15.15 / 2 | 15.14 / 2 | 9.13 / 1 |
+
+Use the direct target query on acyclic graphs. Keep symbolic bounds
+for functions with loops so Spacer can infer invariants without
+unrolling the loop to its capacity. Both paths still require an
+unsatisfiable query for every accepted obligation. A failed combined
+query still leads to individual diagnostics. The original and selected
+compilers returned identical statuses and diagnostic bytes on 438
+checked-in programs.
+
+To repeat the comparison, run these commands from the repository root.
+Use the CMake environment described in the [checklist](../implementation.md)
+if needed.
+
+```sh
+work=$(mktemp -d)
+git archive 75a81e0 | tar -xf - -C "$work"
+(cd "$work" && cargo build --locked --release && cp target/release/alunan original)
+patch -d "$work" -p1 < docs/research/pilot/retry-target.patch
+(cd "$work" && cargo build --locked --release && cp target/release/alunan retry)
+cargo build --locked --release
+python3 docs/research/pilot/target_proofs.py "$work/original" "$work/retry" target/release/alunan
+python3 docs/research/pilot/target_proofs.py --corpus "$work/original" target/release/alunan
+```
