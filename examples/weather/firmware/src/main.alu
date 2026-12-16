@@ -1,21 +1,22 @@
 use station::{readCode, sample, Fault, Input, Indicator};
-use board::{sensor, overrun, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure};
+use board::{SensorPort, Lamp, overrun, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure};
 
-handler ProbeInput implements Input {
+handler ProbeInput(port: &mut SensorPort) implements Input {
     fn read() -> Result<u8, Fault> needs ProbeRead, ProbeWrite {
-        let mut port = sensor();
         readCode(&mut port)
     }
 }
-handler LampOutput implements Indicator {
+handler LampOutput(lamp: &mut Lamp) implements Indicator {
     fn set(on: Bool) -> Result<Unit, Fault> needs LampWrite {
-        if !LampWrite.set(on) { return Err(Fault.Write); }
+        if !LampWrite.set(&mut lamp, on) { return Err(Fault.Write); }
         Ok(())
     }
 }
 
-fn main() -> Int needs ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure {
+fn main(port: &mut SensorPort, lamp: &mut Lamp) -> Int
+    needs ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure {
     if overrun() { return 2; }
-    let result = handle (handle sample() with ProbeInput) with LampOutput;
+    let result = handle (handle sample() with ProbeInput(&mut port))
+        with LampOutput(&mut lamp);
     match move result { Ok(_) => 0, Err(Fault.Read) => 1, Err(Fault.Write) => 3, }
 }

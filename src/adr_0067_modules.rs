@@ -144,7 +144,7 @@ struct Tree {
 }
 pub struct Crate {
     pub exports: Set<String>,
-    pub trusted: Option<usize>,
+    pub trusted: Set<usize>,
     pub files: Vec<ResolvedFile>,
 }
 
@@ -716,6 +716,7 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
         tree.dependencies(g, &root.package, 0)?;
     }
     let mut files = vec![];
+    let mut trusted = Set::new();
     let mut available = prelude::SOURCES.iter().collect::<Vec<_>>();
     while files.len() < tree.modules.len() {
         let id = files.len();
@@ -737,6 +738,9 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
             let src = available.remove(index);
             let path = Path::new(src.path);
             let i = tree.collect(path, src.text.to_owned(), None, path.parent().unwrap())?;
+            if src.provider {
+                trusted.insert(i);
+            }
             for &name in src.exports {
                 let binding = tree.modules[i]
                     .names
@@ -751,8 +755,8 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
         }
     }
     let exports = tree.paths(&mut files);
-    let trusted = (!tree.facilities.is_empty()).then_some(files.len());
-    if trusted.is_some() {
+    if !tree.facilities.is_empty() {
+        trusted.insert(files.len());
         files.push(ResolvedFile {
             visible_traits: Set::new(),
             restricted: Map::new(),

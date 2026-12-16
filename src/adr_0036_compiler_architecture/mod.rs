@@ -139,6 +139,7 @@ pub(crate) fn compile_observed(
                 Ty::Arguments => !std::mem::replace(&mut arguments, true),
                 Ty::Allocator(_) => !std::mem::replace(&mut allocator, true),
                 Ty::AppendFile(_) | Ty::AppendDir(_) | Ty::Capability(..) => true,
+                Ty::SelfRef(..) => crate::host::device(&defs.aliases, *ty).is_some(),
                 _ => false,
             })
     });

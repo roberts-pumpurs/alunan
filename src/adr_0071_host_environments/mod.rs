@@ -11,6 +11,8 @@ pub const PREFIX: &str = "zzAluHost";
 pub const SERVE: &str = "zzAluHostServe";
 pub const CONNECT: &str = "zzAluHostWithConnection";
 pub const STREAM: &str = "zzAluHostTcpStream";
+pub const SENSOR: &str = "zzAluHostSensorPort";
+pub const LAMP: &str = "zzAluHostLamp";
 pub const LINE: &str = "zzAluHostWithLine";
 pub const PARALLEL: &str = "zzAluHostParallel";
 const INTERFACES: &str = concat!(include_str!("services.alu"), include_str!("chip_a.alu"));
@@ -46,6 +48,7 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
             .nth(1)
             .ok_or("missing service name")?;
         if items.contains(name)
+            || name == LAMP && items.contains("zzAluHostLampWrite")
             || name == "zzAluHostRandomError" && items.contains("zzAluHostEntropy")
             || name == "zzAluHostWallInstant" && items.contains("zzAluHostWallNow")
             || name == "zzAluHostMark" && items.contains("zzAluHostMonoNow")
@@ -74,10 +77,26 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
     }
     Ok(result)
 }
+pub fn device(aliases: &crate::aliases::Aliases, ty: Ty) -> Option<&'static str> {
+    let Ty::SelfRef(record, Some(_)) = ty else {
+        return None;
+    };
+    let decl = aliases.records.get(record);
+    if !aliases.visibility.toolchain(&decl.span) {
+        return None;
+    }
+    match decl.name.as_str() {
+        SENSOR => Some(name(SENSOR)),
+        LAMP => Some(name(LAMP)),
+        _ => None,
+    }
+}
+
 pub fn native(program: &Program) -> bool {
     program.command.is_some_and(|i| {
         program.signatures[i].params.iter().any(|(_, ty)| {
             matches!(ty, Ty::AppendDir(scope) if program.aliases.visibility.modular || scope.read_only)
+                || device(&program.aliases, *ty).is_some()
         })
     }) || program.services.iter().any(|s| matches!(s, HostService::Native))
 }
@@ -111,7 +130,18 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
     {
         let root = &program.signatures[main];
         let mut keys = std::collections::BTreeMap::new();
+        let mut devices = std::collections::BTreeMap::new();
         for (name, ty) in &root.params {
+            if let Some(slot) = device(&program.aliases, *ty)
+                && let Some(first) = devices.insert(slot, name)
+            {
+                return Err(crate::diagnostic::Error::new(
+                    root.span.clone(),
+                    format!(
+                        "only one {slot} is available, {first} and {name} request the same device"
+                    ),
+                ));
+            }
             if let Ty::AppendDir(scope) = ty {
                 let key = directory_key(program, *scope);
                 if let Some(first) = keys.insert(key.clone(), name) {
@@ -147,6 +177,15 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                     return Err(crate::diagnostic::Error::new(
                         body.sites[inst.site].clone(),
                         "socket acquisition and close require serve or withConnection",
+                    ));
+                }
+                if matches!(name(&svc.name), "ProbeRead" | "ProbeWrite")
+                    && visibility.toolchain(&svc.operations[0].span)
+                    && !visibility.toolchain(&sig.span)
+                {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "use SensorPort.writeRead for a complete controller transaction",
                     ));
                 }
                 if svc.name == "zzAluHostLineConfigure"
@@ -519,6 +558,9 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
                     out,
                     "launch {name} {role} {key}=managed:<directory> policy={policy} borrowed"
                 )
+            }
+            ty if let Some(slot) = device(&program.aliases, *ty) => {
+                writeln!(out, "launch {name} {slot} exclusive borrow")
             }
             Ty::Arguments => writeln!(out, "launch {name} Arguments borrowed"),
             Ty::Allocator(_) => writeln!(out, "launch {name} Allocator exclusive borrow"),

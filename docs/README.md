@@ -167,6 +167,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0121. Directory inputs](adr/0121-directory-inputs.md) | Accepted for the prototype | Choose grants by access mode and policy. Release launch resources in reverse order. |
 | [0122. Signed command results](adr/0122-signed-status.md) | Accepted for the prototype | Compare signed values at the target width and reject invalid exit statuses. |
 | [0123. Transfer cancellation](adr/0123-transfer-cancellation.md) | Accepted for the prototype | Report cancellation on the operation that stopped and preserve frame boundaries on shutdown. |
+| [0124. Device loans](adr/0124-device-loans.md) | Accepted for the prototype | Lend one sensor and one lamp to virtual Chip A firmware at startup. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

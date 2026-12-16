@@ -1,0 +1,32 @@
+use std::board::chipA::{SensorPort, ProbeRead, ProbeWrite};
+use std::hal::i2c::{BusError, I2cWriteRead};
+
+effect Attempt {
+    fn read() -> Result<Unit, BusError>;
+}
+
+handler Reader(port: &mut SensorPort) implements Attempt {
+    fn read() -> Result<Unit, BusError> needs ProbeRead, ProbeWrite {
+        let mut reply = [0u8; 1];
+        port.writeRead(b"\x01", &mut reply)
+    }
+}
+
+fn main(port: &mut SensorPort) -> Int needs ProbeRead, ProbeWrite {
+    let first = handle Attempt.read() with Reader(&mut port);
+    match move first {
+        Ok(_) => { return 1; },
+        Err(e) => match move e {
+            BusError.ArbitrationLost => {},
+            _: BusError => { return 2; },
+        },
+    };
+    let second = handle Attempt.read() with Reader(&mut port);
+    match move second {
+        Ok(_) => 3,
+        Err(e) => match move e {
+            BusError.Unavailable => 0,
+            _: BusError => 4,
+        },
+    }
+}

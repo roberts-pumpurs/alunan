@@ -23,8 +23,9 @@ checks the accesses in the linked image.
 
 Use the illustrative [Chip A](0077-register-access.md) as a virtual
 device. A command explicitly requests each fixed service from
-`std::board::chipA`. These singleton services identify one virtual
-device of each kind. Reject them on other targets. The architecture
+`std::board::chipA`. The sensor and lamp also require
+[exclusive device loans](0124-device-loans.md). Reject these requests
+on other targets. The architecture
 alone supplies no board. Require the admitted startup and memory
 layout to produce a firmware image.
 
@@ -80,7 +81,7 @@ injects a lamp fault alongside an invalid sensor code to check ordering.
 
 Can the driver select a different sensor? Search for
 `I2cWriteRead` in [the station](../../examples/weather/station/src/lib.alu)
-and [Chip A](../../examples/weather/chip-a/src/lib.alu). Follow
+and [Chip A](../../src/library/sensor.alu). Follow
 `ProbeWrite_request` in the [provider](../../src/adr_0071_host_environments/chip_a.c)
 to see the fixed seven-bit address 0x48. The driver never receives a
 controller or an address. The endpoint accepts command byte 1 and
@@ -88,7 +89,7 @@ a one-byte destination. It rejects every other shape before bus access.
 
 ProbeWrite issues the complete transaction. ProbeRead reads the latch.
 After arbitration loss the provider stops issuing commands immediately.
-The endpoint rejects further calls on that value. The [emulator](../../examples/weather/verify.py)
+Further calls on that port return BusError.Unavailable. The [emulator](../../examples/weather/verify.py)
 injects loss at each of the three arbitration checks. It requires no
 STOP, sample read or lamp write on these paths. The virtual controller
 completes each command synchronously. These checks cover one endpoint

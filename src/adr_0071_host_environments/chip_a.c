@@ -1,7 +1,8 @@
 #define REG32(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
 // The virtual controller has one fixed endpoint at seven-bit address 0x48.
 // The receive command latches a byte until the next successful transaction.
-static _Bool ProbeWrite_request(void *ctx) {
+#ifdef ALU_SENSOR
+static _Bool ProbeWrite_request(void *ctx, SensorPort *port) {
   REG32(0x40000020) = 0x90; // START, address + write
   if (REG32(0x40000024) & 1)
     return 0;
@@ -14,13 +15,16 @@ static _Bool ProbeWrite_request(void *ctx) {
   REG32(0x4000002c) = 1; // receive one byte, NACK, STOP
   return 1;
 }
-static uint8_t ProbeRead_sample(void *ctx) {
+static uint8_t ProbeRead_sample(void *ctx, SensorPort *port) {
   return (uint8_t)REG32(0x40000000);
 }
-static _Bool LampWrite_set(void *ctx, _Bool on) {
+#endif
+#ifdef ALU_LAMP
+static _Bool LampWrite_set(void *ctx, Lamp *lamp, _Bool on) {
   REG32(0x40000004) = on;
   return (REG32(0x40000008) & 1) == 0;
 }
+#endif
 static _Bool EventsQuery_overrun(void *ctx) {
   return (REG32(0x40000010) & 2) != 0;
 }

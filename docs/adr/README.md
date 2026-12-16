@@ -145,6 +145,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0076. Portable hardware interfaces](0076-portable-hardware-interfaces.md)
 * [0078. Interrupts and concurrency](0078-interrupts-and-concurrency.md)
 * [0086. Virtual board](0086-virtual-board.md)
+* [0124. Device loans](0124-device-loans.md)
 
 ## Platform requirements
 

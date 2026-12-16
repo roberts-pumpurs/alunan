@@ -131,7 +131,13 @@ pub fn validate(
     let root = &program.signatures[entry];
     let posix = matches!(target.backend, Backend::Darwin | Backend::Linux(_));
     let wasi = matches!(target.backend, Backend::Wasi(_));
-    let missing_launcher = !posix && !root.params.is_empty();
+    let missing_launcher = root.params.iter().any(|(_, ty)| {
+        if crate::host::device(&program.aliases, *ty).is_some() {
+            target.backend != Backend::Thumb
+        } else {
+            !posix
+        }
+    });
     let launcher = "no launcher for the requested entry arguments";
     for effect in &root.needs {
         let (op, supported) = match effect {

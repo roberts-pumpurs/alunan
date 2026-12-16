@@ -26,6 +26,7 @@ subset leaves the rest of a proposal open.
 | 0121 | [Directory inputs](adr/0121-directory-inputs.md) use the access mode and declared policy name. Setup and return release acquired resources in reverse order. | Two inputs requesting the same environment key are ambiguous. A process exit code cannot preserve two failure causes. |
 | 0122 | [Signed command results](adr/0122-signed-status.md) preserve negative values through comparisons and result matches. The command adapter checks the exit range. | Native commands report 2 for invalid statuses. WASI reports unit failure for any nonzero status. |
 | 0123 | [Transfer cancellation](adr/0123-transfer-cancellation.md) distinguishes interrupted reads from partial writes. The WebSocket client exits on signals while blocked on either standard pipe. | Cancellation is cooperative. A failed write can leave a partial frame. |
+| 0124 | [Device loans](adr/0124-device-loans.md) preserve the virtual controller state across handler calls. Startup lends each requested sensor or lamp once. | One fixed sensor and lamp. The launch checker has no general model of physical routes. |
 
 ### What changed after writing the WebSocket pair
 
@@ -106,7 +107,7 @@ standalone fixtures. The two workspaces have their own live checks.
 | aarch64-apple-darwin | [WebSocket test](../examples/websocket/verify.py) in a normal build and with AddressSanitizer and UndefinedBehaviorSanitizer. The process started 18 workers. A client completed an exchange during 18 partial upgrades. Then 72 peers exchanged messages, a 32 MiB transfer resumed and 36 live peers received close code 1001. Only the listener remained after abrupt disconnects. The process exited and the port rebound. |
 | aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu | The same client and server suite ran in isolated Linux containers with eight online CPUs, 32 concurrent peers and 16 live peers at shutdown. Docker Desktop translated the x86-64 run on Apple silicon. With Linux arm64 restricted to CPU 0 or CPUs 0 and 2, the server started one and two workers respectively. |
 | wasm32-wasip2, wasm32-wasip3 | Wasmtime executed both [station commands](../examples/weather/verify.py). The components export the corresponding versioned run interface and import no services. The [WASI checks](../tests/wasi.py) verify exact imports, clocks, entropy, early input release and a 1,048,577-byte round trip. A [Node.js test](../tests/wasi-clocks.mjs) supplies the high bit of the seconds field to both adapters. The 0.2 adapter returns Range. The 0.3 adapter preserves the negative second. |
-| thumbv6m-none-eabi | The same script loaded the linked firmware into Unicorn. It checked 80 register traces with four IRQ0 schedules, three arbitration losses and three lamp fault cases. No hardware was flashed. |
+| thumbv6m-none-eabi | The same script loaded the linked firmware into Unicorn. It checked 80 register traces with four IRQ0 schedules, three arbitration losses, three retries and three lamp fault cases. No hardware was flashed. |
 
 ## Original audit
 

@@ -17,7 +17,7 @@ FLASH, RAM, IO = 0x08000000, 0x20000000, 0x40000000
 ALU = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path("../../target/debug/alunan")
 
 
-def execute(image, code, events, injection, loss=0, lamp_fault=False):
+def execute(image, code, events, injection, loss=0, lamp_fault=False, retry=False):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     cpu.mem_map(FLASH, 128 * 1024)
     cpu.mem_map(RAM, 32 * 1024)
@@ -35,7 +35,8 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False):
         assert stack == RAM + 32768 and reset & 1 and reset == elf.header.e_entry
     cpu.reg_write(UC_ARM_REG_SP, stack)
     vector = struct.unpack("<I", cpu.mem_read(FLASH + 16 * 4, 4))[0]
-    assert vector & 1 and FLASH <= vector < FLASH + 131072
+    if not retry:
+        assert vector & 1 and FLASH <= vector < FLASH + 131072
     trace = []
     remaining = events
     delay = None
@@ -94,7 +95,7 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False):
         if injection == "twice" and delivered == 1:
             delay = 1
 
-    expected = [("write", 20, 1)]
+    expected = [] if retry else [("write", 20, 1)]
     count = {"pending": 1, "late": 1, "twice": 2, "disabled": 0}[injection]
     assert delivered == count
     for i in range(count):
@@ -102,7 +103,8 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False):
         if events & 2 and not i:
             expected.append(("write", 16, 2))
     assert remaining == (events & ~2 if count else events)
-    expected.append(("write", 20, 0))
+    if not retry:
+        expected.append(("write", 20, 0))
     if count and events & 2:
         status = 2
     else:
@@ -111,7 +113,7 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False):
             expected.append(("write", register, byte))
             expected.append(("read", 36, int(index == loss)))
             if index == loss:
-                status = 1
+                status = 0 if retry else 1
                 break
         else:
             expected.append(("write", 44, 1))  # receive, NACK and STOP
@@ -143,4 +145,7 @@ for loss in (1, 2, 3):
     execute(image, 42, 0, "disabled", loss)
 for sample in (29, 30, 255):
     execute(image, sample, 0, "pending", lamp_fault=True)
-print("80 IRQ schedules, 3 arbitration losses and 3 lamp fault cases matched the ARM register trace")
+subprocess.run([ALU, "build", "--target", arm, "retry.alu"], check=True)
+for loss in (1, 2, 3):
+    execute(Path("target") / arm / "retry", 42, 0, "disabled", loss, retry=True)
+print("80 IRQ schedules, 3 arbitration losses, 3 retries and 3 lamp faults matched the ARM register trace")

@@ -1,9 +1,9 @@
 pub use crate::host::declarations;
 use crate::syntax::names::Space;
 
-// Ordinary library files get the same name resolution and checking as
-// package modules. Only the reserved provider declarations are trusted.
+// Provider files use ordinary module resolution too. Admission covers their source.
 pub struct Source {
+    pub provider: bool,
     pub module: &'static str,
     pub exports: &'static [&'static str],
     types: &'static [&'static str],
@@ -13,6 +13,7 @@ pub struct Source {
 macro_rules! library {
     ($module:literal, $file:literal, $($item:literal),* $(; $($ty:literal),+)?) => {
         Source {
+            provider: false,
             module: $module,
             exports: &[$($item,)* $($($ty),+)?],
             types: &[$($($ty),+)?],
@@ -36,6 +37,10 @@ pub const SOURCES: &[Source] = &[
     library!("std::fs", "readFile", "readFile"),
     library!("std::time", "elapsed", "elapsed"),
     library!("std::time", "elapsedSince", "elapsedSince"),
+    Source {
+        provider: true,
+        ..library!("std::board::chipA", "sensor", ; "SensorPort", "ProbeRead", "ProbeWrite")
+    },
     library!("std::hal::i2c", "i2c", ; "BusError", "I2cWriteRead"),
     library!("core::bytes", "find", "find"),
     library!(
@@ -66,6 +71,9 @@ impl Source {
     }
 
     pub fn symbol(&self, name: &str) -> String {
+        if self.provider {
+            return format!("{}{name}", crate::host::PREFIX);
+        }
         format!("zzAlu{}{name}", self.prefix())
     }
 }
@@ -106,8 +114,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     (
         "std::board::chipA",
         &[
-            "ProbeRead",
-            "ProbeWrite",
+            "Lamp",
             "LampWrite",
             "EventsQuery",
             "OverrunAck",

@@ -1254,8 +1254,18 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 }
             }
             writeln!(c, "}} {};", ty(layout)).unwrap();
-            if matches!(layout, Ty::Record(_)) && record.name == crate::host::STREAM {
-                writeln!(c, "typedef R{i} TcpStream;").unwrap();
+            if matches!(layout, Ty::Record(_)) && program.aliases.visibility.toolchain(&record.span)
+            {
+                match record.name.as_str() {
+                    crate::host::STREAM => writeln!(c, "typedef R{i} TcpStream;").unwrap(),
+                    crate::host::SENSOR => {
+                        writeln!(c, "#define ALU_SENSOR\ntypedef R{i} SensorPort;").unwrap()
+                    }
+                    crate::host::LAMP => {
+                        writeln!(c, "#define ALU_LAMP\ntypedef R{i} Lamp;").unwrap()
+                    }
+                    _ => {}
+                }
             }
             if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, RecoveryLayout::Pair)) {
                 writeln!(
@@ -1541,6 +1551,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     let mut grants = Vec::new();
     for (_, ty) in &program.signatures[entry].params {
         match ty {
+            Ty::SelfRef(record, Some(_)) => args.push(format!("&(R{}){{0}}", record.id)),
             Ty::Arguments => args.push("(Arguments){argv, (size_t)argc}".into()),
             Ty::Allocator(_) => args.push("&system_allocator".into()),
             Ty::AppendFile(_) => {

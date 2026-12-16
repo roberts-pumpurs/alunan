@@ -1,0 +1,24 @@
+use std::hal::i2c::{I2cWriteRead, BusError};
+
+pub effect ProbeWrite {
+    fn request(port: &mut SensorPort) -> Bool;
+}
+pub effect ProbeRead {
+    fn sample(port: &mut SensorPort) -> u8;
+}
+
+pub struct SensorPort { lost: Bool }
+
+impl I2cWriteRead<{ProbeRead, ProbeWrite}> for SensorPort {
+    fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError>
+        needs ProbeRead, ProbeWrite {
+        if command.len() != 1 || command[0] != 1u8 || into.len() != 1 { return Err(BusError.Invalid); }
+        if self.lost { return Err(BusError.Unavailable); }
+        if !ProbeWrite.request(&mut self) {
+            self.lost = true;
+            return Err(BusError.ArbitrationLost);
+        }
+        into[0] = ProbeRead.sample(&mut self);
+        Ok(())
+    }
+}

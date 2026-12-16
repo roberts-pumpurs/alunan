@@ -1073,6 +1073,8 @@ fn station_simulation_is_core_only_and_board_bindings_are_target_specific() {
     );
     let text = String::from_utf8(trace.stdout).unwrap();
     for op in [
+        "launch port SensorPort exclusive borrow",
+        "launch lamp Lamp exclusive borrow",
         "ProbeRead.sample",
         "readCode<SensorPort> -> I2cWriteRead<SensorPort>.writeRead -> ProbeWrite.request",
         "LampWrite.set",
@@ -1416,16 +1418,99 @@ fn socket_loans_require_the_provider_and_explicit_suspension() {
 }
 
 #[test]
+fn chip_launch_lends_each_device_once_and_preserves_the_provider_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let imports = "use std::board::chipA::{SensorPort, SensorPort as Bus, Lamp, LampWrite, ProbeRead, ProbeWrite};";
+    let arm = "thumbv6m-none-eabi";
+    for (source, reason) in [
+        (
+            "fn main(a: &mut SensorPort, b: &mut Bus) -> Unit {}",
+            "only one SensorPort",
+        ),
+        (
+            "fn main(a: &mut Lamp, b: &mut Lamp) -> Unit {}",
+            "only one Lamp",
+        ),
+        ("fn main(port: &SensorPort) -> Unit {}", "launch inputs"),
+        ("fn main(lamp: Lamp) -> Unit {}", "launch inputs"),
+        (
+            "struct Imitation { lost: Bool } fn main(port: &mut Imitation) -> Unit {}",
+            "launch inputs",
+        ),
+        (
+            "fn main() -> Unit { let port = SensorPort { lost: false }; }",
+            "field `lost` is private",
+        ),
+        (
+            "fn main() -> Unit { let lamp = Lamp { reserved: () }; }",
+            "field `reserved` is private",
+        ),
+        (
+            "fn main(port: &mut Bus) -> Unit { port.lost = false; }",
+            "field `lost` is private",
+        ),
+        (
+            "fn main(port: &mut Bus) -> Unit needs ProbeRead { discard ProbeRead.sample(&mut port); }",
+            "complete controller transaction",
+        ),
+        (
+            "fn main(port: &mut Bus) -> Unit needs ProbeWrite { discard ProbeWrite.request(&mut port); }",
+            "complete controller transaction",
+        ),
+        (
+            "fn main() -> Unit needs LampWrite { discard LampWrite.set(true); }",
+            "expects 2 arguments",
+        ),
+        (
+            "effect First { fn hit() -> Unit; }
+             effect Second { fn hit() -> Unit; }
+             handler One(a: &mut SensorPort) implements First { fn hit() -> Unit {} }
+             handler Two(b: &mut Bus) implements Second { fn hit() -> Unit {} }
+             fn both() -> Unit needs First, Second { First.hit(); Second.hit(); }
+             fn main(port: &mut Bus) -> Unit {
+                 handle (handle both() with One(&mut port)) with Two(&mut port)
+             }",
+            "`port` is already borrowed",
+        ),
+        (
+            "fn both(a: &mut Lamp, b: &mut Lamp) -> Unit {}
+          fn main(lamp: &mut Lamp) -> Unit { both(&mut lamp, &mut lamp); }",
+            "already borrowed",
+        ),
+    ] {
+        write(path, "chip.alu", &format!("{imports}\n{source}"));
+        for cmd in ["check", "build", "run"] {
+            err(path, &[cmd, "--target", arm, "chip.alu"], reason);
+        }
+    }
+    write(
+        path,
+        "chip.alu",
+        &format!("{imports}\nfn main(port: &mut Bus) -> Unit {{}}"),
+    );
+    ok(path, &["check", "--target", arm, "chip.alu"]);
+    for cmd in ["check", "build", "run"] {
+        err(path, &[cmd, "chip.alu"], "no launcher");
+        err(
+            path,
+            &[cmd, "--target", "wasm32-wasip2", "chip.alu"],
+            "no launcher",
+        );
+    }
+}
+
+#[test]
 fn endpoint_methods_preserve_loans_and_the_full_declared_permission_set() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
     let program = r#"
 use std::hal::i2c::{BusError, I2cWriteRead};
-use std::board::chipA::{ProbeRead, ProbeWrite};
+use std::board::chipA::{EventsQuery, OverrunAck};
 struct Port { enabled: Bool }
-impl I2cWriteRead<{ProbeRead, ProbeWrite}> for Port {
-    fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError> needs ProbeRead {
-        if into.len() == 1 { into[0] = ProbeRead.sample(); }
+impl I2cWriteRead<{EventsQuery, OverrunAck}> for Port {
+    fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError> needs EventsQuery {
+        if EventsQuery.overrun() { return Err(BusError.Unavailable); }
         Ok(())
     }
 }
@@ -1434,7 +1519,7 @@ fn readCode<E,D:I2cWriteRead<E>>(port: &mut D) -> Result<u8, BusError> needs E {
     port.writeRead(b"\x01", &mut reply)?;
     Ok(reply[0])
 }
-fn main() -> Unit needs ProbeRead, ProbeWrite {
+fn main() -> Unit needs EventsQuery, OverrunAck {
     let mut port = Port { enabled: true };
     discard readCode(&mut port);
 }
@@ -1444,16 +1529,19 @@ fn main() -> Unit needs ProbeRead, ProbeWrite {
     ok(path, &args);
     for (invalid, error) in [
         (
-            program.replace("needs ProbeRead, ProbeWrite", "needs ProbeRead"),
-            "readCode requires ProbeWrite",
+            program.replace("needs EventsQuery, OverrunAck", "needs EventsQuery"),
+            "readCode requires OverrunAck",
         ),
         (
             program.replace(r#"b"\x01""#, "&reply[0..1]"),
             "already borrowed",
         ),
         (
-            program.replace("I2cWriteRead<{ProbeRead, ProbeWrite}>", "I2cWriteRead<{}>"),
-            "ProbeRead",
+            program.replace(
+                "I2cWriteRead<{EventsQuery, OverrunAck}>",
+                "I2cWriteRead<{}>",
+            ),
+            "EventsQuery",
         ),
     ] {
         write(path, "port.alu", &invalid);

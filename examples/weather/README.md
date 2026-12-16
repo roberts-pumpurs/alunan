@@ -8,11 +8,11 @@ The [simulator](simulation/src/main.alu) lends a script and a lamp
 to the handlers. After each cycle it checks the number of reads and
 writes, the requested lamp state and the exact fault. A failed write
 still counts as one attempt. Its manifest depends only on station. The
-[firmware](firmware/src/main.alu) supplies a port and a lamp backed by
-the [virtual board](../../docs/adr/0086-virtual-board.md). The same
+[firmware](firmware/src/main.alu) borrows the sensor port and lamp from
+[virtual board startup](../../docs/adr/0124-device-loans.md). The same
 generic driver calls [I2cWriteRead](../../src/library/i2c.alu) on either
 port. The script expects command byte 1, returns 42 once and rejects
-a second read. Its effect set is empty. The [chip endpoint](chip-a/src/lib.alu)
+a second read. Its effect set is empty. The [chip endpoint](../../src/library/sensor.alu)
 requires ProbeWrite for the transaction and ProbeRead for the result.
 
 From the repository root run
@@ -47,7 +47,10 @@ schedules. The emulator enters the linked vector immediately, later
 in the enabled window, twice, or never. It checks the acknowledgement
 mask and the handler's stack pointer before resuming the foreground.
 Three more runs inject arbitration loss. Each checks that the controller
-stops issuing commands and leaves the lamp alone.
+stops issuing commands and leaves the lamp alone. Three runs of
+[retry.alu](retry.alu) lend the same port to a second handler after
+arbitration loss. The second call must report Unavailable without
+touching the controller.
 Three cases inject a lamp fault. Readings 29 and 30 each produce one
 write, one status read and exit status 3. Reading 255 produces status
 1 without touching either lamp register.

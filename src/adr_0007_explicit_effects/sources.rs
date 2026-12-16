@@ -37,15 +37,13 @@ pub struct Visibility {
     pub modular: bool,
     restricted: BTreeMap<usize, usize>,
     modules: Vec<Module>,
-    pub trusted: Option<Span>,
+    trusted: Vec<Span>,
     functions: BTreeMap<String, (Span, bool)>,
 }
 
 impl Visibility {
     pub fn toolchain(&self, span: &Span) -> bool {
-        self.trusted
-            .as_ref()
-            .is_some_and(|s| s.contains(&span.start))
+        self.trusted.iter().any(|s| s.contains(&span.start))
     }
 
     fn module(&self, site: &Span) -> usize {
@@ -147,8 +145,8 @@ impl Sources {
                     .into_iter()
                     .map(|(pos, scope)| (start + pos, scope)),
             );
-            if Some(i) == krate.trusted {
-                visibility.trusted = Some(start..start + text.len());
+            if krate.trusted.contains(&i) {
+                visibility.trusted.push(start..start + text.len());
             }
             visibility.modules.push(Module {
                 root,

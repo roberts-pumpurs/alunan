@@ -1,4 +1,4 @@
-pub use chip::{sensor, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure};
+pub use chip::{SensorPort, Lamp, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure};
 use chip::{withLine, ackOverrun};
 
 fn takeOverrun(seen: &mut [u8]) -> Bool

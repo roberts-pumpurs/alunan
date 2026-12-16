@@ -1,11 +1,8 @@
-effect zzAluHostProbeWrite {
-    fn request() -> Bool;
-}
-effect zzAluHostProbeRead {
-    fn sample() -> u8;
+struct zzAluHostLamp {
+    reserved: Unit
 }
 effect zzAluHostLampWrite {
-    fn set(on: Bool) -> Bool;
+    fn set(lamp: &mut zzAluHostLamp, on: Bool) -> Bool;
 }
 effect zzAluHostEventsQuery {
     fn overrun() -> Bool;
