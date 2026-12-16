@@ -34,26 +34,35 @@ pub enum Output {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ByteInput {
+    Slice(Access),
+    Array(usize),
+}
+
+impl ByteInput {
+    pub fn ty(self) -> crate::data::Ty {
+        match self {
+            Self::Slice(Access::Shared) | Self::Array(_) => crate::data::Ty::Bytes,
+            Self::Slice(Access::Exclusive) => crate::data::Ty::ByteArray,
+        }
+    }
+
+    pub fn rust_type(self) -> String {
+        match self {
+            Self::Slice(Access::Shared) => "&[u8]".into(),
+            Self::Slice(Access::Exclusive) => "&mut [u8]".into(),
+            Self::Array(n) => format!("[u8; {n}]"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Signature {
-    pub access: Access,
+    pub input: ByteInput,
     pub output: Output,
 }
 
 impl Signature {
-    pub fn input(self) -> crate::data::Ty {
-        match self.access {
-            Access::Shared => crate::data::Ty::Bytes,
-            Access::Exclusive => crate::data::Ty::ByteArray,
-        }
-    }
-
-    pub fn rust_input(self) -> &'static str {
-        match self.access {
-            Access::Shared => "&[u8]",
-            Access::Exclusive => "&mut [u8]",
-        }
-    }
-
     pub fn rust_output(self) -> &'static str {
         match self.output {
             Output::U32 => "u32",
@@ -64,15 +73,16 @@ impl Signature {
 
 impl std::fmt::Display for Signature {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let input = match self.access {
-            Access::Shared => "Bytes",
-            Access::Exclusive => "&mut [u8]",
-        };
+        match self.input {
+            ByteInput::Slice(Access::Shared) => f.write_str("fn(Bytes)")?,
+            ByteInput::Slice(Access::Exclusive) => f.write_str("fn(&mut [u8])")?,
+            ByteInput::Array(n) => write!(f, "fn({{ b: Bytes | b.len() == {n} }})")?,
+        }
         let output = match self.output {
             Output::U32 => "u32",
             Output::ResultU32 => "Result<u32, RustError>",
         };
-        write!(f, "fn({input}) -> {output}")
+        write!(f, " -> {output}")
     }
 }
 

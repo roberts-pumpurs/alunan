@@ -827,6 +827,77 @@ fn main() -> Int needs Foreign<rust::hex>, Abort, Stall {
 }
 
 #[test]
+fn rust_array_arguments_copy_only_the_proved_number_of_bytes() {
+    let tmp = hex_command();
+    let dir = tmp.path();
+    let codec = r#"#![no_std]
+pub fn word(mut bytes: [u8; 4]) -> u32 {
+    bytes.reverse();
+    u32::from_be_bytes(bytes)
+}
+
+pub fn empty(_: [u8; 0]) -> Result<u32, u32> {
+    Err(17)
+}"#;
+    let caller = r#"use core::rust::RustError;
+use foreign rust::hex::{word, empty};
+
+fn readWord(bytes: Bytes) -> u32 needs Foreign<rust::hex>, Abort, Stall {
+    if bytes.len() != 4 { return 0u32; }
+    word(bytes)
+}
+
+fn main() -> Int needs Foreign<rust::hex>, Abort, Stall {
+    let mut buf = [0u8; 6];
+    buf[1] = 1u8;
+    buf[4] = 2u8;
+    let input = &buf[1..5];
+    if readWord(input) != 33554433u32 { return 1; }
+    if input[0] != 1u8 || input[3] != 2u8 { return 2; }
+    if readWord(b"abc") != 0u32 { return 3; }
+    match empty(b"") {
+        Ok(_) => 4,
+        Err(RustError.Code(value)) => { if value == 17u32 { 0 } else { 5 } },
+    }
+}"#;
+    write(dir, "codec/src/lib.rs", codec);
+    write(dir, "src/main.alu", caller);
+    let host = report(dir, &["--locked"]);
+    assert!(
+        host.contains("rust::hex::word as fn({ b: Bytes | b.len() == 4 }) -> u32"),
+        "{host}"
+    );
+    ok(dir, &["run", "--locked"]);
+    for guard in ["bytes.len() < 4", "bytes.len() > 4", "false"] {
+        write(
+            dir,
+            "src/main.alu",
+            &caller.replace("bytes.len() != 4", guard),
+        );
+        err(dir, &["check", "--locked"], "takes [u8; 4] by value");
+    }
+    write(
+        dir,
+        "src/main.alu",
+        &caller.replace("empty(b\"\")", "empty(b\"x\")"),
+    );
+    err(dir, &["build", "--locked"], "takes [u8; 0] by value");
+
+    write(dir, "src/main.alu", caller);
+    let changed = codec
+        .replace("[u8; 4]", "[u8; 3]")
+        .replace("u32::from_be_bytes(bytes)", "u32::from(bytes[0])");
+    write(dir, "codec/src/lib.rs", &changed);
+    err(dir, &["run", "--locked"], "takes [u8; 3] by value");
+    write(
+        dir,
+        "codec/src/lib.rs",
+        &changed.replace("[u8; 3]", "[u16; 3]"),
+    );
+    err(dir, &["check", "--locked"], "safe Rust fn");
+}
+
+#[test]
 fn rust_api_edits_recheck_the_call_even_when_the_lock_is_unchanged() {
     let tmp = hex_command();
     let dir = tmp.path();

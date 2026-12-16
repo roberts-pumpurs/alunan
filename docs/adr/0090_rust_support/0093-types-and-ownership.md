@@ -120,3 +120,33 @@ also pass an empty slice. The [hex decoder](../../../examples/rust-hex/README.md
 borrows a mutable subrange. The tests keep a disjoint view alive and
 reject an overlapping view used after either return path. Both loan
 kinds end at return. Rust owners remain open.
+
+### Fixed-size inputs
+
+Does reversing the bytes in Rust change the Alunan caller's buffer?
+
+```sh
+rg -n 'rust_array_arguments|fn readWord|fn word|bytes.reverse' tests/packages/rust.rs
+rg -n 'ByteInput::Array' src
+```
+
+The [test](../../../tests/packages/rust.rs) passes four bytes starting
+at offset one. Rust reverses its copy before reading a big-endian word.
+Alunan reads the same view again and sees the original bytes.
+
+For a Rust parameter `[u8; 4]`, `alunan explain --host` shows
+`{ b: Bytes | b.len() == 4 }`. The [checker](../../../src/adr_0036_compiler_architecture/lower.rs)
+requires an exact length proof at the call. A guard that excludes
+short inputs alone still allows five bytes, so it fails. Changing the
+Rust length to three invalidates the call under the same lock.
+
+The [bridge](../../../src/adr_0091_cargo_integration/bridge.rs)
+copies the array through a pointer with byte alignment. It receives
+no runtime count. At length zero it constructs `[]` without reading
+the pointer. A reader must follow the generated adapter to distinguish
+a by-value copy from a borrowed slice with the same length refinement.
+
+The reader accepts decimal lengths in rustdoc. The generated Rust
+function pointer checks the complete type against the compiled item.
+Array results and generic lengths remain open. Run
+`cargo test --locked --test packages rust_array_arguments`.

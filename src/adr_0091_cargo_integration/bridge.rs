@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     adr_0069_compilation_targets::{self as targets, Backend},
-    adr_0092_binding_generation::{Bindings, Document, Mode, Native, Output, Signature},
+    adr_0092_binding_generation::{Bindings, ByteInput, Document, Mode, Native, Output, Signature},
     ownership::Access,
 };
 use std::{collections::BTreeMap, fmt::Write, fs, path::PathBuf};
@@ -139,14 +139,14 @@ impl Build<'_> {
             if call.mode == Mode::Reviewed
                 && signature
                     != (Signature {
-                        access: Access::Shared,
+                        input: ByteInput::Slice(Access::Shared),
                         output: Output::U32,
                     })
             {
                 return Err("unreviewed Rust signature".into());
             }
             signatures.push(signature);
-            let input = signature.rust_input();
+            let input = signature.input.rust_type();
             let output = signature.rust_output();
             let rust_path = call
                 .path
@@ -281,18 +281,40 @@ fn write_entry(
     adapter: usize,
     index: usize,
 ) {
-    let (ptr, empty, from_raw) = match signature.access {
-        Access::Shared => ("*const u8", "&[]", "from_raw_parts"),
-        Access::Exclusive => ("*mut u8", "&mut []", "from_raw_parts_mut"),
-    };
     let tail = match signature.output {
         Output::U32 => ") -> u32",
         Output::ResultU32 => ", ok: *mut u32, err: *mut u32) -> u8",
     };
-    writeln!(root, r#"#[no_mangle]
+    match signature.input {
+        ByteInput::Slice(access) => {
+            let (ptr, empty, from_raw) = match access {
+                Access::Shared => ("*const u8", "&[]", "from_raw_parts"),
+                Access::Exclusive => ("*mut u8", "&mut []", "from_raw_parts_mut"),
+            };
+            writeln!(root, r#"#[no_mangle]
 pub unsafe extern "C" fn {symbol}(data: {ptr}, len: usize{tail} {{
     if len > isize::MAX as usize {{ unsafe {{ abort() }} }}
     let bytes = if len == 0 {{ {empty} }} else {{ unsafe {{ core::slice::{from_raw}(data, len) }} }};"#).unwrap();
+        }
+        ByteInput::Array(n) => {
+            // Alunan proves the exact byte count at each call. Every byte array has alignment one.
+            writeln!(
+                root,
+                r#"#[no_mangle]
+pub unsafe extern "C" fn {symbol}(data: *const u8{tail} {{"#
+            )
+            .unwrap();
+            if n == 0 {
+                root.push_str("    let bytes = [];\n");
+            } else {
+                writeln!(
+                    root,
+                    "    let bytes = unsafe {{ data.cast::<[u8; {n}]>().read() }};"
+                )
+                .unwrap();
+            }
+        }
+    }
     let call = format!("alunan_adapter_{adapter}::invoke_{index}(bytes)");
     match signature.output {
         Output::U32 => writeln!(root, "    {call}").unwrap(),

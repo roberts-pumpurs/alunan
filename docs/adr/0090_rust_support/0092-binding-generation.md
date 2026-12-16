@@ -125,7 +125,8 @@ The [reader](../../../src/adr_0092_binding_generation/discovery.rs)
 accepts rustdoc JSON version 61 from `nightly-2026-11-25`. It follows
 public paths, aliases and glob exports within one library. It rejects
 unresolved external origins and checks the requested function for a
-safe, synchronous Rust ABI with one shared or exclusive byte slice.
+safe, synchronous Rust ABI. The argument can be a shared byte slice,
+a mutable byte slice or a [byte array passed by value](0093-types-and-ownership.md#fixed-size-inputs).
 The result can be a u32 or [a u32 success or error](../0128-rust-error-codes.md).
 The module loader resolves the signature before checking the Alunan
 arguments and the caller's result handling.
@@ -141,7 +142,8 @@ identical invocations give the same report and that editing the
 inspection copy cannot change the call.
 
 The [C backend](../../../src/adr_0039_native_backend/mod.rs) uses
-the checked symbol and passes the slice pointer and length. Build
+the checked symbol. It passes a pointer and a length for a slice.
+For a fixed array the pointer alone suffices. Build
 links the archive and [checks native imports](0098-build-execution.md#prototype-evidence)
 before replacing the executable. Rust calls have no interpreter or
 compile-time implementation.

@@ -2392,7 +2392,7 @@ impl Builder<'_> {
         if let Some((index, import)) = self.defs.aliases.visibility.rust.function(name) {
             let dep = &self.defs.aliases.visibility.rust.dependencies[import.dependency];
             let path = format!("rust::{}::{}", dep.alias, import.path.join("::"));
-            use crate::adr_0092_binding_generation::{Mode, Output, RUST_ERROR};
+            use crate::adr_0092_binding_generation::{ByteInput, Mode, Output, RUST_ERROR};
             let signature = import
                 .native
                 .as_ref()
@@ -2412,7 +2412,7 @@ impl Builder<'_> {
                 )?;
             }
             let depth = self.loans.len();
-            if signature.input() == Ty::Bytes
+            if signature.input.ty() == Ty::Bytes
                 && matches!(arg.kind, Kind::Borrow(_) | Kind::Range(..))
             {
                 return Err(Error::new(
@@ -2421,9 +2421,24 @@ impl Builder<'_> {
                 ));
             }
             let input = self
-                .argument(arg, signature.input())
+                .argument(arg, signature.input.ty())
                 .map_err(|e| e.related(span.clone(), format!("{path} has type {signature}")))?;
             self.loans.truncate(depth);
+            if let ByteInput::Array(n) = signature.input {
+                use crate::adr_0042_reusable_indices::{Conditions, Limit};
+                let bound = Conditions {
+                    clauses: vec![vec![(Binary::Eq, Limit::Literal(n))]],
+                };
+                let proof = self.emit(Ty::Unit, Op::CheckLimit(input, bound), &arg.span);
+                let site = crate::aliases::limits::Site {
+                    declaration: span.clone(),
+                    definition: None,
+                    requirement: format!(
+                        "{path} takes [u8; {n}] by value and requires exactly {n} bytes"
+                    ),
+                };
+                self.body.limit_sites.insert(proof, site);
+            }
             let result = match signature.output {
                 Output::U32 => Ty::U32,
                 Output::ResultU32 => Ty::Result(

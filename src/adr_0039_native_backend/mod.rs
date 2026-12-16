@@ -272,10 +272,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let dst = local(inst.dest);
     let expr = match &inst.op {
         Op::Comptime(..) => unreachable!("comptime calls folded before execution"),
-        Op::Rust(index, id) => {
-            let bytes = local(*id);
-            format!("alu_rust_{index}({bytes}.data, {bytes}.len)")
-        }
+        Op::Rust(index, id) => format!("alu_rust_{index}({})", local(*id)),
         Op::Abort => return format!("_Exit({});", crate::adr_0047_abort::STATUS),
         Op::FixedArena(size) => format!("&(Arena){{storage_{dst}, {size}, 0}}"),
         Op::OpenArena(id) => format!(
@@ -1138,20 +1135,28 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     }
     c.push_str(include_str!("runtime.c"));
     for (index, import) in program.aliases.visibility.rust.calls.iter().enumerate() {
-        use crate::adr_0092_binding_generation::{Output, RUST_ERROR};
+        use crate::{
+            adr_0092_binding_generation::{ByteInput, Output, RUST_ERROR},
+            ownership::Access,
+        };
         let native = import
             .native
             .as_ref()
             .ok_or("missing checked Rust binding")?;
         let symbol = &native.symbol;
-        let ptr = match native.signature.access {
-            crate::ownership::Access::Shared => "const uint8_t *",
-            crate::ownership::Access::Exclusive => "uint8_t *",
+        let (view, params, args) = match native.signature.input {
+            ByteInput::Slice(Access::Shared) => {
+                ("Bytes", "const uint8_t *, size_t", "bytes.data, bytes.len")
+            }
+            ByteInput::Slice(Access::Exclusive) => {
+                ("Array", "uint8_t *, size_t", "bytes.data, bytes.len")
+            }
+            ByteInput::Array(_) => ("Bytes", "const uint8_t *", "bytes.data"),
         };
         match native.signature.output {
             Output::U32 => writeln!(
                 c,
-                "extern uint32_t {symbol}({ptr}, size_t);\n#define alu_rust_{index} {symbol}"
+                "extern uint32_t {symbol}({params});\nstatic uint32_t alu_rust_{index}({view} bytes) {{ return {symbol}({args}); }}"
             )
             .unwrap(),
             Output::ResultU32 => {
@@ -1163,10 +1168,10 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 let variant = variant + 1;
                 writeln!(
                     c,
-                    r#"extern uint8_t {symbol}({ptr}, size_t, uint32_t *, uint32_t *);
-static Result alu_rust_{index}({ptr}data, size_t len) {{
+                    r#"extern uint8_t {symbol}({params}, uint32_t *, uint32_t *);
+static Result alu_rust_{index}({view} bytes) {{
     uint32_t ok, err;
-    switch ({symbol}(data, len, &ok, &err)) {{
+    switch ({symbol}({args}, &ok, &err)) {{
     case 0: return (Result){{.value = ok}};
     case 1: return (Result){{.error = {error}, .variant = {variant}, .value = err}};
     default: abort();

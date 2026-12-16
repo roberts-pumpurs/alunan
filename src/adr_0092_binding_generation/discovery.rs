@@ -1,6 +1,6 @@
 //! rustdoc IDs are document-local. Resolve the public spelling first and
 //! check the resulting item, even if a re-export crossed a private module.
-use super::{Access, Output, Signature};
+use super::{Access, ByteInput, Output, Signature};
 use serde::{Deserialize, de::IgnoredAny};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -105,6 +105,7 @@ enum Type {
     Primitive { primitive: String },
     Reference { borrowed_ref: Reference },
     Slice { slice: Box<Type> },
+    Array { array: Array },
     Named { resolved_path: NamedType },
     Other(IgnoredAny),
 }
@@ -132,6 +133,12 @@ struct Argument {
 }
 
 #[derive(Deserialize)]
+struct Array {
+    r#type: Box<Type>,
+    len: String,
+}
+
+#[derive(Deserialize)]
 struct Reference {
     is_mutable: bool,
     lifetime: Option<String>,
@@ -143,7 +150,13 @@ impl Type {
         matches!(self,Self::Primitive {primitive} if primitive == name)
     }
 
-    fn bytes(&self) -> Option<Access> {
+    fn bytes(&self) -> Option<ByteInput> {
+        if let Self::Array { array } = self {
+            if !array.r#type.primitive("u8") || !array.len.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            return Some(ByteInput::Array(array.len.parse().ok()?));
+        }
         let Self::Reference { borrowed_ref: r } = self else {
             return None;
         };
@@ -152,11 +165,11 @@ impl Type {
         {
             return None;
         }
-        Some(if r.is_mutable {
+        Some(ByteInput::Slice(if r.is_mutable {
             Access::Exclusive
         } else {
             Access::Shared
-        })
+        }))
     }
 }
 
@@ -276,7 +289,7 @@ impl Document {
             .as_ref()
             .ok_or("expected a Rust function")?;
         let unsupported = || {
-            "expected a safe Rust fn(&[u8]) or fn(&mut [u8]) returning u32 or Result<u32, u32>"
+            "expected a safe Rust fn(&[u8]), fn(&mut [u8]) or fn([u8; N]) returning u32 or Result<u32, u32>"
                 .to_string()
         };
         if f.header.is_unsafe
@@ -291,14 +304,14 @@ impl Document {
         let [(_, arg)] = f.sig.inputs.as_slice() else {
             return Err(unsupported());
         };
-        let access = arg.bytes().ok_or_else(unsupported)?;
+        let input = arg.bytes().ok_or_else(unsupported)?;
         let output = f
             .sig
             .output
             .as_ref()
             .and_then(|ty| self.output(ty))
             .ok_or_else(unsupported)?;
-        Ok(Signature { access, output })
+        Ok(Signature { input, output })
     }
 }
 
