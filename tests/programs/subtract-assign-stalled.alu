@@ -1,0 +1,15 @@
+effect Tick { fn tick() -> Unit; }
+
+handler Countdown(n: &mut usize) implements Tick {
+    fn tick() -> Unit {
+        if n != 0 { n -= 1; }
+    }
+}
+
+fn stalled() -> Unit {
+    let mut i = 0;
+    while i < 1 {
+        i += 1;
+        handle Tick.tick() with Countdown(&mut i);
+    }
+}

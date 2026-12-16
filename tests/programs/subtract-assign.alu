@@ -1,0 +1,47 @@
+struct Budget { left: u32 }
+
+impl Budget {
+    fn spend(self only { &mut left }, price: u32) -> Bool {
+        if self.left < price { return false; }
+        self.left -= price;
+        true
+    }
+}
+
+effect Tick { fn tick() -> Unit; }
+
+handler Countdown(n: &mut usize) implements Tick {
+    fn tick() -> Unit {
+        if n != 0 { n -= 1; }
+    }
+}
+
+fn last(data: Bytes) -> u8 {
+    let mut i = data.len();
+    while i > 0 {
+        i -= 1;
+        if data[i] != b' ' { return data[i]; }
+    }
+    b'?'
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if last(b"") != b'?' || last(b"a  ") != b'a' || last(b" b") != b'b' { return 1; }
+    let mut limit = Budget { left: 4294967295u32 };
+    if !limit.spend(4294967294u32) || limit.spend(2u32) { return 2; }
+    let { left } = &mut limit;
+    if left.* == 0 { return 3; }
+    left.* -= 1;
+    if left.* != 0 { return 4; }
+    let mut big = 18446744073709551615u64;
+    big -= 18446744073709551615u64;
+    if big != 0 { return 5; }
+    let mut n = 3u32;
+    while n != 0 { n -= 1; }
+    if n != 0 { return 6; }
+    let mut count = 1;
+    handle Tick.tick() with Countdown(&mut count);
+    handle Tick.tick() with Countdown(&mut count);
+    if count != 0 { return 7; }
+    0
+}

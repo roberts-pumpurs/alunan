@@ -52,7 +52,7 @@ fn calls<'a>(tree: &'a [Stmt], sites: &mut Sites<'a>) {
                 sites.annotations.push(ty);
                 expression(e, sites);
             }
-            Statement::Increment(a, b) | Statement::Store(a, b) => {
+            Statement::Store(a, _, b) => {
                 expression(a, sites);
                 expression(b, sites);
             }

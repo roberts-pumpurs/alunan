@@ -155,8 +155,13 @@ for `while`, `+=` and `end =`. The scanner skips a backslash and the
 next byte together when two bytes remain. It consumes one byte on
 the other paths that repeat. The trimming loop counts down.
 
-The compiler first looks for an unconditional positive increment
-that the loop cannot undo. Otherwise it reads mutable `usize`, `u32` and `u64` counters
+The compiler first looks for an unconditional `+=` or `-=` with a
+positive literal. Every write to that counter must go in the same
+direction. In [the stalled loop](../../tests/programs/subtract-assign-stalled.alu)
+the handler subtracts the one the caller just added. Lending the
+counter to a handler rules out this shortcut.
+
+For the general proof the compiler reads mutable `usize`, `u32` and `u64` counters
 in guard order. It treats `i < n` as increasing `i` or decreasing `n`,
 and `left != 0` as decreasing `left`. It compares the counters before
 the guard with their values on every path back to the guard. The first

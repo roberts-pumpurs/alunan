@@ -1,0 +1,5 @@
+fn spend(balance: u32, cost: u32) -> u32 {
+    let mut left = balance;
+    left -= cost;
+    left
+}

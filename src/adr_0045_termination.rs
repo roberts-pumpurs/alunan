@@ -19,7 +19,7 @@ pub fn progress(
     guard: &Expr,
 ) -> Result<()> {
     for s in body {
-        if let Statement::Increment(place, value) = &s.kind
+        if let Statement::Store(place, Some(direction), value) = &s.kind
             && let Kind::Name(name) = &place.kind
             && let Some(&(counter, _)) = outer.get(name)
             && matches!(
@@ -33,8 +33,9 @@ pub fn progress(
                 .flat_map(|(_, b)| &b.instructions)
                 .all(|inst| {
                     inst.dest != counter
-                        || matches!(inst.op,Op::Binary(Binary::Add,source,_) if source == counter)
-                        || matches!(inst.op, Op::ForgetCounter)
+                        // A captured counter can change in either direction.
+                        // ForgetCounter forces the general proof below.
+                        || matches!(inst.op,Op::Binary(op,source,_) if op == *direction && source == counter)
                 })
         {
             return Ok(());

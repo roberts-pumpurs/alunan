@@ -322,7 +322,7 @@ impl Builder<'_> {
         base: &Expr,
         field: &str,
         rhs: &Expr,
-        increment: bool,
+        update: Option<Binary>,
         site: &Span,
     ) -> Result<()> {
         let Kind::Name(name) = &base.kind else {
@@ -339,7 +339,7 @@ impl Builder<'_> {
         let decl = self.defs.aliases.records.get(record);
         let i = decl.index(field, site)?;
         self.check_field(id, mutable, i, Access::Exclusive, site)?;
-        self.write_scalar(id, i, rhs, increment, site)
+        self.write_scalar(id, i, rhs, update, site)
     }
 
     pub(super) fn write_scalar(
@@ -347,7 +347,7 @@ impl Builder<'_> {
         id: LocalId,
         i: usize,
         rhs: &Expr,
-        increment: bool,
+        update: Option<Binary>,
         site: &Span,
     ) -> Result<()> {
         let (id, i) = self.held.project(id, i);
@@ -363,16 +363,20 @@ impl Builder<'_> {
                 "field assignment currently requires a scalar",
             ));
         }
-        if increment && !field.ty.is_counter() {
+        if update.is_some() && !field.ty.is_counter() {
             return Err(Error::new(
                 site.clone(),
                 "expected a usize, u32 or u64 counter",
             ));
         }
         let value = self.expect(rhs, field.ty)?;
-        let value = if increment {
+        let value = if let Some(op) = update {
             let current = self.field_value(id, i, field, site);
-            self.emit(field.ty, Op::Binary(Binary::Add, current, value), site)
+            self.emit(
+                field.ty,
+                Op::Binary(op, current, value),
+                &(site.start..rhs.span.end),
+            )
         } else {
             value
         };

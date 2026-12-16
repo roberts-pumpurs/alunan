@@ -158,7 +158,7 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             (token, size)
         } else if matches!(
             rest.get(..2),
-            Some("=>" | ".." | "->" | "==" | "!=" | "+=" | "<=" | ">=" | "&&" | "||")
+            Some("=>" | ".." | "->" | "==" | "!=" | "+=" | "-=" | "<=" | ">=" | "&&" | "||")
         ) {
             (Token::Fixed(&rest[..2]), 2)
         } else if b"(){}[],.:;!?+-=<>&|*".contains(&first) {

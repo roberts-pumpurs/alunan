@@ -3256,3 +3256,8 @@ _Static_assert(sizeof(R0) == 8, "one Small field in Entry");
     assert!(interpreted.status.success(), "{interpreted:?}");
     assert_eq!(run(&mut Command::new(&exe), b""), interpreted);
 }
+
+#[test]
+fn subtract_assign_checks_a_reverse_scan_and_updates_captures_and_fields() {
+    compare_sanitized_program("subtract-assign", "");
+}

@@ -145,3 +145,22 @@ Run `cargo test --locked fixed_add`. The interpreter and native code
 under sanitizers compare both operations with Rust's `overflowing_add`
 for 49 pairs at each width. Changing a wrapped zero from `u32` to
 `u64` invalidates the proof even if the source operands stay the same.
+
+## Subtraction assignments
+
+Which guard protects the reverse scan in [subtract-assign.alu](../../tests/programs/subtract-assign.alu)?
+Search for `i -=`. The loop starts at the slice length and checks
+`i > 0` before subtracting one. The new index is below the length.
+An empty slice skips the loop. Changing the step to two makes the
+subtraction unsafe for a one-byte slice.
+
+Both `+=` and `-=` check the result at the width of the destination.
+They accept local counters, captured counters, writable fields and
+exclusive field references such as `left.*`. Updating a refined field
+must preserve its bound. The native backend emits one subtraction for
+each `-=`. It adds no runtime underflow test.
+
+Run `cargo test --locked subtract_assign` for the reverse scan,
+a balance at the maximum `u32`, subtraction of the maximum `u64`,
+[an unguarded charge](../../tests/programs/subtract-assign-underflow.alu)
+and a loop that [undoes its own increment](../../tests/programs/subtract-assign-stalled.alu).

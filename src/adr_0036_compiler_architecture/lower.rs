@@ -621,7 +621,7 @@ impl Builder<'_> {
                     self.names.insert(name.clone(), (dest, writable));
                     bindings.push(name);
                 }
-                Statement::Store(place, rhs) => {
+                Statement::Store(place, update, rhs) => {
                     if matches!(&place.kind, Kind::Member(_, field) if field == "ptr") {
                         return Err(Error::new(
                             place.span.clone(),
@@ -629,15 +629,21 @@ impl Builder<'_> {
                         ));
                     }
                     if let Kind::Member(base, field) = &place.kind {
-                        self.store_field(base, field, rhs, false, &place.span)?;
+                        self.store_field(base, field, rhs, *update, &place.span)?;
                         continue;
                     }
                     if let Kind::Deref(reference) = &place.kind {
                         if let Some((id, field)) =
                             self.field_reference(reference, Access::Exclusive)?
                         {
-                            self.write_scalar(id, field, rhs, false, &place.span)?;
+                            self.write_scalar(id, field, rhs, *update, &place.span)?;
                             continue;
+                        }
+                        if update.is_some() {
+                            return Err(Error::new(
+                                place.span.clone(),
+                                "compound assignment requires a counter",
+                            ));
                         }
                         let id = self.byte_reference(reference, Access::Exclusive)?;
                         if self.ty(id) != Ty::ByteRef(Access::Exclusive) {
@@ -660,6 +666,23 @@ impl Builder<'_> {
                             };
                             return Err(Error::new(place.span.clone(), message));
                         }
+                        if let Some(op) = update {
+                            if !mutable {
+                                return Err(Error::new(
+                                    place.span.clone(),
+                                    "cannot update an immutable binding",
+                                ));
+                            }
+                            if !self.ty(id).is_counter() {
+                                return Err(Error::new(
+                                    place.span.clone(),
+                                    "expected a usize, u32 or u64 counter",
+                                ));
+                            }
+                            let step = self.expect(rhs, self.ty(id))?;
+                            self.assign(id, Op::Binary(*op, id, step), &s.span);
+                            continue;
+                        }
                         if !mutable
                             || !matches!(self.ty(id), Ty::Bool | Ty::Usize | Ty::U32 | Ty::U64)
                             || self.function.captures.iter().any(|(n, _)| name == n)
@@ -672,6 +695,12 @@ impl Builder<'_> {
                         let value = self.expect(rhs, self.ty(id))?;
                         self.assign(id, Op::Copy(value), &s.span);
                         continue;
+                    }
+                    if update.is_some() {
+                        return Err(Error::new(
+                            place.span.clone(),
+                            "expected a local counter or field",
+                        ));
                     }
                     let Kind::Index(array, index) = &place.kind else {
                         return Err(Error::new(
@@ -695,33 +724,6 @@ impl Builder<'_> {
                     let index = self.expect(index, Ty::Usize)?;
                     let value = self.expect(rhs, Ty::U8)?;
                     self.emit(Ty::Unit, Op::Store(id, index, value), &place.span);
-                }
-                Statement::Increment(place, expr) => {
-                    if let Kind::Member(base, field) = &place.kind {
-                        self.store_field(base, field, expr, true, &s.span)?;
-                        continue;
-                    }
-                    let Kind::Name(name) = &place.kind else {
-                        return Err(Error::new(
-                            place.span.clone(),
-                            "expected a local counter or field",
-                        ));
-                    };
-                    let (dest, mutable) = self.lookup(name, &s.span)?;
-                    if !mutable {
-                        return Err(Error::new(
-                            s.span.clone(),
-                            "cannot increment an immutable binding",
-                        ));
-                    }
-                    if !self.ty(dest).is_counter() {
-                        return Err(Error::new(
-                            s.span.clone(),
-                            "expected a usize, u32 or u64 counter",
-                        ));
-                    }
-                    let step = self.expect(expr, self.ty(dest))?;
-                    self.assign(dest, Op::Binary(Binary::Add, dest, step), &s.span);
                 }
                 Statement::Break => {
                     let Some((target, scope)) = self.loop_exit else {

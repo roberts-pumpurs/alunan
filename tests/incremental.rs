@@ -2558,3 +2558,48 @@ fn scalar_union_width_rechecks_a_narrower_alias() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
 }
+
+#[test]
+fn subtract_assign_rechecks_guards_and_counter_progress_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/subtract-assign.alu");
+    fs::write(&file, source).unwrap();
+    let result = invoke(dir.path(), &file, "run", &[]);
+    assert!(result.status.success(), "{result:?}");
+    let underflow = "cannot prove the subtraction stays nonnegative";
+    let progress = "cannot prove loop progress";
+    for (bad, expected) in [
+        (
+            include_str!("programs/subtract-assign-underflow.alu").to_owned(),
+            underflow,
+        ),
+        (
+            include_str!("programs/subtract-assign-stalled.alu").to_owned(),
+            progress,
+        ),
+        (
+            source.replace("n -= 1; }\n    if n", "n -= 1; n += 1; }\n    if n"),
+            progress,
+        ),
+        (source.replace("i -= 1;", "i -= 2;"), underflow),
+        (
+            source.replace("self.left < price", "self.left == price"),
+            underflow,
+        ),
+        (source.replace("left.* -= 1", "left.* -= 2"), underflow),
+        (
+            source.replace("let mut big", "let big"),
+            "immutable binding",
+        ),
+        (
+            source.replace("n -= 1; }\n    if n", "n -= 1u64; }\n    if n"),
+            "expected u32, found u64",
+        ),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
+}
