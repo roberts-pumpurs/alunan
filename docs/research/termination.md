@@ -320,3 +320,40 @@ git archive bbe3352 | tar -x -C "$work"
 cargo build --locked
 python3 docs/research/pilot/loop_measures.py "$work/tuple" "$work/sum" target/debug/alunan
 ```
+
+## Grouping loop checks
+
+The reduction at `53cdf33` took nine solver queries. Four checked
+individual arithmetic sites with symbolic bounds. One of those
+needed another query with target bounds. The checker now proves
+these sites together, then checks the guard counters at the target
+width. This takes four queries in total.
+
+Each row compares debug compilers on the 64 loops above, once per
+program with a fresh cache. All runs agreed on the verdicts.
+
+| Retry after the first combined query | Median at `53cdf33` | Median with retry |
+| --- | ---: | ---: |
+| Repetition and arithmetic in one query | 204.78 ms | 203.77 ms |
+| Separate arithmetic at the target width | 206.34 ms | 167.21 ms |
+| Separate arithmetic with symbolic bounds that fit the literals | 210.01 ms | 195.45 ms |
+
+The target width retry exhausted the five-second function budget
+on the matcher with `i += 0`. It reported an inconclusive subtraction
+at the outer loop. The symbolic retry proved the arithmetic in
+60 ms and reported the stalled inner loop. Keep the symbolic retry.
+Comparing the 500 examples and test programs with `53cdf33` preserved
+all statuses and diagnostic bytes.
+
+Save a debug build of `53cdf33` as `$previous`. Run these commands
+from the repository root with the current debug build.
+
+```sh
+python3 docs/research/pilot/loop_measures.py "$previous" target/debug/alunan
+python3 docs/research/pilot/target_proofs.py --corpus "$previous" target/debug/alunan
+cargo test --locked a_loop_cannot_count_a_fresh_local_as_progress
+target/debug/alunan check tests/programs/loop-progress-sum.alu --trace
+```
+
+The trace shows solver queries on a cold check. A warm check can
+reuse the proof.

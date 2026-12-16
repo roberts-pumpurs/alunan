@@ -5088,9 +5088,25 @@ fn loop_progress_rechecks_repetition_after_an_update_changes() {
     let source = include_str!("programs/loop-progress-sum.alu");
     fs::write(&file, source).unwrap();
     let cold = trace(home, &file);
-    assert!(cold.contains("counter repetition Unsat"), "{cold}");
+    assert!(
+        cold.contains("loop arithmetic Unsat") && cold.contains("counter repetition Unsat"),
+        "{cold}"
+    );
     let warm = trace(home, &file);
     assert!(warm.contains("reuse arithmetic(reduce)"), "{warm}");
+    let unsafe_steps = include_str!("programs/loop-progress-sum-underflow.alu");
+    let errors = rejected_edits(home, &file, unsafe_steps);
+    assert_eq!(
+        errors
+            .matches("cannot prove the subtraction stays nonnegative")
+            .count(),
+        2,
+        "{errors}"
+    );
+    assert!(
+        errors.contains("left -= 3") && errors.contains("right -= 3"),
+        "{errors}"
+    );
     let cycle = include_str!("programs/loop-progress-sum-cycle.alu");
     let error = rejected_edits(home, &file, cycle);
     assert!(

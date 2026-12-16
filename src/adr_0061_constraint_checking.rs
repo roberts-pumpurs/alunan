@@ -486,7 +486,20 @@ fn check_with_budget(
             .iter()
             .filter_map(|(id, l)| scalar_range(l.0, &initial[id])),
     );
-    bounds.push(max.ge(1));
+    // Keep fixed array lengths symbolic too. A concrete capacity can
+    // cause Spacer to unroll the whole loop. The symbolic word must
+    // still fit each usize literal, or i < 10 can overflow i + 1 at 3.
+    let mut largest = 1;
+    let mut target_bounds = vec![max.eq(Int::from_u64(usize::MAX as u64))];
+    for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+        match inst.op {
+            Op::Constant(n) if body.locals[inst.dest].0 == Ty::Usize => largest = largest.max(n),
+            Op::Array(_, n) => target_bounds.push(initial[inst.dest].eq(Int::from_u64(n as u64))),
+            _ => {}
+        }
+    }
+    let target_bounds = Bool::and(&target_bounds);
+    bounds.push(max.ge(Int::from_u64(largest as u64)));
     let inputs = Bool::and(&bounds);
     locals.push(max.clone());
     rule(
@@ -501,16 +514,6 @@ fn check_with_budget(
         ),
     );
 
-    // Keep each fixed array's length symbolic too. With a concrete capacity,
-    // Spacer can unroll a copy loop thousands of times instead of proving
-    // i < input.len() < capacity. The target query uses the actual sizes.
-    let mut target_bounds = vec![max.eq(Int::from_u64(usize::MAX as u64))];
-    for inst in body.blocks.values().flat_map(|b| &b.instructions) {
-        if let Op::Array(_, n) = inst.op {
-            target_bounds.push(initial[inst.dest].eq(Int::from_u64(n as u64)));
-        }
-    }
-    let target_bounds = Bool::and(&target_bounds);
     let prior = (0..observations.width)
         .map(|_| Int::fresh_const("observed"))
         .collect::<Vec<_>>();
@@ -831,6 +834,27 @@ fn check_with_budget(
             return Ok(Vec::new());
         }
     }
+    // A failed tuple comparison can force expensive individual queries
+    // for otherwise safe arithmetic. Discharge those sites together.
+    if checks
+        .iter()
+        .any(|check| matches!(check.alternative, Some(Alternative::Repetition(_))))
+    {
+        let arithmetic = checks
+            .iter()
+            .filter(|check| check.alternative.is_none())
+            .map(|check| &check.violation)
+            .collect::<Vec<_>>();
+        if arithmetic.len() > 1
+            && query(
+                &Bool::or(&arithmetic),
+                &body.sites[body.blocks[body.entry].site],
+                "loop arithmetic",
+            )? == SatResult::Unsat
+        {
+            checks.retain(|check| check.alternative.is_some());
+        }
+    }
     // A loop body can have an earlier block number than its guard's
     // right operand. Diagnose inner expressions before their consumers.
     checks.sort_by_key(|check| check.span.end);
@@ -839,7 +863,10 @@ fn check_with_budget(
     for check in checks {
         let span = check.span;
         let message = check.message;
-        if symbolic && query(&check.violation, &span, "symbolic")? == SatResult::Unsat {
+        if symbolic
+            && !matches!(check.alternative, Some(Alternative::Repetition(_)))
+            && query(&check.violation, &span, "symbolic")? == SatResult::Unsat
+        {
             continue;
         }
         let mut result = query(&check.target, &span, "target")?;

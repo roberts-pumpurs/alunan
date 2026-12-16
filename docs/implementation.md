@@ -851,11 +851,16 @@ for the packaged compiler.
   `adr_0061_constraint_checking.rs`, rule out repeated counter states.
   Reject a two-step cycle. Compare with the sum proof on 64 variants.
   Run `cargo test --locked loop_progress`.
-- [ ] Reduce repeated solver queries for loops under ADRs 0045 and 0061.
+- [x] [Reduce repeated solver queries for loops](research/termination.md#grouping-loop-checks) under ADRs 0045 and 0061.
   In `adr_0061_constraint_checking.rs` compare combined and individual
   queries after the ordered comparison fails. Preserve cycle rejection,
   arithmetic diagnostics and timeouts. Run `cargo test --locked loop_progress`
   and `python3 docs/research/pilot/loop_measures.py target/debug/alunan`.
+- [ ] Keep fixed guard operands in counter repetition proofs under
+  ADRs 0045 and 0061. In `adr_0045_termination.rs` recognize equality
+  guards and preserve the target while a counter approaches it from
+  either side. Reject a step that cycles. Run
+  `cargo test --locked loop_progress`.
 
 ### Verification rules
 

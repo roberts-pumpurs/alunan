@@ -69,3 +69,17 @@ with symbolic bounds. Both use the same graph rules and proof budget.
 Run `cargo test --locked target_proofs` for 24 combinations of
 array length and index across two branches. The [timing experiment](../research/pilot-baseline.md#checking-fixed-arrays-without-loops)
 compares both strategies and a combined retry.
+
+## Separating arithmetic from loop progress
+
+If the ordered counter proof fails, check the remaining arithmetic
+together before trying [counter repetition](0045-termination.md#when-either-counter-can-grow).
+Keep the word size symbolic. The maximum word must fit the largest
+`usize` literal in the function. For example, `i < 10` permits adding
+one even when the solver has yet to select a concrete word size.
+
+A failed group still needs individual checks. Run
+`cargo test --locked loop_progress` to see both failing subtractions in
+[the invalid reduction](../../tests/programs/loop-progress-sum-underflow.alu).
+The [experiment](../research/termination.md#grouping-loop-checks) includes
+a matcher edit that exhausted the budget with a concrete word size.
