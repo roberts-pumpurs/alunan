@@ -1192,3 +1192,108 @@ fn main() -> Int {
         );
     }
 }
+
+#[test]
+fn targets_report_missing_executables_without_running_tools() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let isolated = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_alunan"))
+            .current_dir(path)
+            .env("PATH", path)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    write(path, "zig", "#!/bin/sh\n: > probe\n");
+    fs::create_dir(path.join("wasm-tools")).unwrap();
+    write(path, "wasmtime", "#!/bin/sh\n: > probe\n");
+    fs::set_permissions(path.join("wasmtime"), fs::Permissions::from_mode(0o755)).unwrap();
+    let listed = isolated(&["targets"]);
+    assert!(listed.status.success());
+    let text = String::from_utf8(listed.stdout).unwrap();
+    assert_eq!(text.matches("native default").count(), 1);
+    let wasi = text
+        .lines()
+        .find(|line| line.starts_with("wasm32-wasip3 "))
+        .unwrap();
+    assert!(
+        wasi.contains("run (wasmtime)") && wasi.ends_with("missing from PATH: zig, wasm-tools"),
+        "{wasi}"
+    );
+    let thumb = text
+        .lines()
+        .find(|line| line.starts_with("thumbv6m-none-eabi "))
+        .unwrap();
+    assert!(
+        thumb.contains("no runner") && thumb.ends_with("missing from PATH: zig"),
+        "{thumb}"
+    );
+    assert!(!path.join("probe").exists());
+
+    write(path, "app.alu", "fn main() -> Unit {}");
+    let target = "x86_64-unknown-linux-gnu";
+    assert!(
+        isolated(&["check", "app.alu", "--target", target])
+            .status
+            .success()
+    );
+    let build = isolated(&["build", "app.alu", "--target", target]);
+    let message = String::from_utf8(build.stderr).unwrap();
+    assert_eq!(build.status.code(), Some(2));
+    assert!(
+        message.contains(target) && message.contains("zig"),
+        "{message}"
+    );
+    let run = isolated(&["run", "app.alu", "--target", "thumbv6m-none-eabi"]);
+    assert_eq!(run.status.code(), Some(2));
+    assert!(
+        String::from_utf8(run.stderr)
+            .unwrap()
+            .contains("no compatible runner")
+    );
+}
+
+#[test]
+fn unavailable_bindings_point_at_the_same_operation_for_every_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    write(
+        path,
+        "app.alu",
+        r#"use std::io::Stdout;
+fn render() -> Unit needs Stdout {
+    discard Stdout.line(b"ready");
+}
+fn main() -> Unit needs Stdout { render(); }"#,
+    );
+    write(path, "fs.alu", include_str!("read-file.alu"));
+    for (file, chain, site) in [
+        (
+            "app.alu",
+            "main -> render -> Stdout.line",
+            "Stdout.line(b\"ready\")",
+        ),
+        (
+            "fs.alu",
+            "main -> FsOpenRead",
+            "dir.openRead(b\"config.toml\")",
+        ),
+    ] {
+        let mut previous = None;
+        for cmd in ["check", "build", "run"] {
+            let out = command(path, &[cmd, file, "--target", "thumbv6m-none-eabi"]);
+            assert_eq!(out.status.code(), Some(2));
+            let message = String::from_utf8(out.stderr).unwrap();
+            assert!(
+                message.contains(chain) && message.contains(site) && message.contains(file),
+                "{message}"
+            );
+            if let Some(first) = &previous {
+                assert_eq!(first, &message);
+            }
+            previous = Some(message);
+        }
+    }
+}

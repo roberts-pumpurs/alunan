@@ -10,7 +10,7 @@ fn xcrun(args: &[&str]) -> Result<String, String> {
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .ok_or("native builds require Apple's command line tools. Run xcode-select --install")?;
+        .ok_or("xcrun requires Apple's command line tools with Clang and the macOS SDK. Run xcode-select --install")?;
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 

@@ -68,33 +68,62 @@ pub fn current() -> Target {
 pub fn maximum() -> usize {
     usize::MAX >> (usize::BITS - current().bits)
 }
+fn installed(tool: &str) -> bool {
+    use rustix::fs::{Access, access};
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|dir| {
+            let file = dir.join(tool);
+            file.is_file() && access(file, Access::EXEC_OK).is_ok()
+        })
+    })
+}
+
 pub fn list() -> String {
     use std::fmt::Write;
     let mut out = String::new();
     for target in TARGETS {
-        let tools = match target.backend {
-            Backend::Darwin => "check/build/run (xcrun)",
-            Backend::Linux(_) => "check/build (zig cc)",
-            Backend::Wasi(_) => "check/build (zig cc, wasm-tools), run (wasmtime)",
-            Backend::Thumb => "core check, virtual Chip A build (zig cc)",
+        let tools: &[&str] = match target.backend {
+            Backend::Darwin => &["xcrun"],
+            Backend::Linux(_) | Backend::Thumb => &["zig"],
+            Backend::Wasi(_) => &["zig", "wasm-tools"],
         };
-        writeln!(
+        write!(
             out,
-            "{}  {}-bit little-endian  {}{}",
+            "{}  {}-bit little-endian  check  build ({})",
             target.name,
             target.bits,
-            tools,
-            if target.name == NATIVE {
-                "  native default"
-            } else {
-                ""
-            }
+            tools.join(", ")
         )
         .unwrap();
+        if target.backend == Backend::Thumb {
+            out.push_str(" for virtual Chip A");
+        }
+        let mut missing = tools
+            .iter()
+            .copied()
+            .filter(|tool| !installed(tool))
+            .collect::<Vec<_>>();
+        if target.name == NATIVE {
+            out.push_str("  run (native default)");
+        } else if matches!(target.backend, Backend::Wasi(_)) {
+            out.push_str("  run (wasmtime)");
+            if !installed("wasmtime") {
+                missing.push("wasmtime");
+            }
+        } else {
+            out.push_str("  no runner");
+        }
+        if !missing.is_empty() {
+            write!(out, "  missing from PATH: {}", missing.join(", ")).unwrap();
+        }
+        out.push('\n');
     }
     out
 }
-pub fn validate(program: &Program) -> Result<(), String> {
+pub fn validate(
+    program: &Program,
+    sources: &crate::explicit::sources::Sources,
+) -> Result<(), String> {
     let target = current();
     let Some(entry) = program.command else {
         return Ok(());
@@ -102,12 +131,8 @@ pub fn validate(program: &Program) -> Result<(), String> {
     let root = &program.signatures[entry];
     let posix = matches!(target.backend, Backend::Darwin | Backend::Linux(_));
     let wasi = matches!(target.backend, Backend::Wasi(_));
-    if !posix && !root.params.is_empty() {
-        return Err(format!(
-            "{} has no launcher for the requested entry arguments",
-            target.name
-        ));
-    }
+    let missing_launcher = !posix && !root.params.is_empty();
+    let launcher = "no launcher for the requested entry arguments";
     for effect in &root.needs {
         let (op, supported) = match effect {
             Effect::User(i) => {
@@ -129,16 +154,23 @@ pub fn validate(program: &Program) -> Result<(), String> {
                     },
                 )
             }
+            Effect::File(operation, _) => (operation.name(), posix),
             Effect::Stdin => ("Stdin", posix || wasi),
             Effect::Stdout => ("Stdout", posix || wasi),
             _ => continue,
         };
         if !supported {
-            return Err(format!(
-                "{} has no binding for {op} required by main",
-                target.name
-            ));
+            let mut message = format!("{} has no binding for {op} required by main", target.name);
+            if missing_launcher {
+                message.push_str(&format!(" and {launcher}"));
+            }
+            return Err(
+                crate::host::missing_binding(program, entry, op, message).render_files(sources)
+            );
         }
+    }
+    if missing_launcher {
+        return Err(format!("{} has {launcher}", target.name));
     }
     if wasi || crate::host::native(program) {
         if root

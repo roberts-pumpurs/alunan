@@ -318,6 +318,121 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
     bindings
 }
 
+fn reachable(program: &Program, main: usize) -> impl Iterator<Item = (usize, String)> {
+    let mut pending = vec![(main, "main".to_owned())];
+    let mut seen = BTreeSet::new();
+    std::iter::from_fn(move || {
+        while let Some((i, chain)) = pending.pop() {
+            if seen.insert(i) {
+                for (next, _) in program.bodies[i].callees() {
+                    let callee = &program.signatures[next].name;
+                    let label = crate::adr_0067_modules::readable(callee);
+                    pending.push((next, format!("{chain} -> {label}")));
+                }
+                return Some((i, chain));
+            }
+        }
+        None
+    })
+}
+
+struct Request<'a> {
+    operation: String,
+    site: &'a Span,
+    host: bool,
+}
+
+fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
+    let body = &program.bodies[i];
+    let visibility = &program.aliases.visibility;
+    let mut result = Vec::new();
+    for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+        let site = &body.sites[inst.site];
+        let mut host = true;
+
+        let operation;
+        let op = match &inst.op {
+            Op::Read(_) => "Stdin.read",
+            Op::Write(_) => "Stdout.line",
+            Op::FileRead(..) => "FsRead",
+            Op::FileAppend(..) | Op::FileAppendSome(..) => "FsAppend",
+            Op::SyncFile(..) => "FsSync",
+            Op::OpenFile { dir, .. } if body.locals[*dir].0.file_policy().unwrap().read_only => {
+                "FsOpenRead"
+            }
+            Op::OpenFile { .. } => "FsOpenAppend",
+            Op::CloseFile(..) => "FsClose",
+            Op::Free { .. } => "Free",
+            Op::Append {
+                allocator: Some(_), ..
+            } => "Alloc",
+            Op::Call(Target::Operation { service, slot, .. }, ..) => {
+                let s = &program.interfaces[*service];
+                if s.callback {
+                    continue;
+                }
+                host = visibility.toolchain(&s.operations[0].span);
+                operation = format!(
+                    "{}.{}",
+                    crate::adr_0067_modules::readable(&s.name),
+                    s.operations[*slot].name
+                );
+                &operation
+            }
+            Op::Call(Target::Function(call), ..) => {
+                let sig = &program.signatures[call.function];
+                if !visibility.toolchain(&sig.span) {
+                    continue;
+                }
+                match sig.name.as_str() {
+                    SERVE | CONNECT => {
+                        result.push(Request {
+                            operation: "NetClose.close".into(),
+                            site,
+                            host,
+                        });
+                        if sig.name == SERVE {
+                            "NetAccept.next"
+                        } else {
+                            "NetConnect.open"
+                        }
+                    }
+                    PARALLEL => "Threads.parallel",
+                    _ => continue,
+                }
+            }
+            _ => continue,
+        };
+        result.push(Request {
+            operation: op.to_owned(),
+            site,
+            host,
+        });
+    }
+    result
+}
+
+pub fn missing_binding(
+    program: &Program,
+    main: usize,
+    service: &str,
+    message: String,
+) -> crate::diagnostic::Error {
+    for (i, chain) in reachable(program, main) {
+        for request in requests(program, i) {
+            let op = request.operation;
+            if op.split('.').next() == Some(service) {
+                return crate::diagnostic::Error::new(
+                    request.site.clone(),
+                    format!("{message}\nrequest {chain} -> {op}"),
+                );
+            }
+        }
+    }
+    // A declared requirement can exceed the operations in the current body.
+    crate::diagnostic::Error::new(program.signatures[main].span.clone(), message)
+}
+
 pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, String> {
     use std::fmt::Write;
     let mut out = String::new();
@@ -345,8 +460,6 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
             writeln!(out, "launch {name} {ty:?}").unwrap();
         }
     }
-    let mut pending = vec![(main, "main".to_owned())];
-    let mut seen = BTreeSet::new();
     let mut operations = BTreeSet::new();
     let locate = |span: &Span| {
         program
@@ -354,85 +467,14 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
             .visibility
             .location(span, 1 + source[..span.start].matches('\n').count())
     };
-    while let Some((i, chain)) = pending.pop() {
-        if !seen.insert(i) {
-            continue;
-        }
+    for (i, chain) in reachable(program, main) {
         let sig = &program.signatures[i];
-        let body = &program.bodies[i];
         writeln!(out, "reachable {chain} at {}", locate(&sig.span)).unwrap();
-        if program.aliases.visibility.toolchain(&sig.span)
-            && matches!(sig.name.as_str(), SERVE | CONNECT)
-        {
-            operations.insert(
-                if sig.name == SERVE {
-                    "NetAccept.next"
-                } else {
-                    "NetConnect.open"
-                }
-                .to_owned(),
-            );
-            operations.insert("NetClose.close".to_owned());
-        }
-        if trusted(sig, &program.aliases.visibility) {
-            operations.insert("Threads.parallel".to_owned());
-        }
-        for inst in body.blocks.values().flat_map(|b| &b.instructions) {
-            let operation;
-            let op = match &inst.op {
-                Op::Read(_) => "Stdin.read",
-                Op::Write(_) => "Stdout.line",
-                Op::FileRead(..) => "FsRead",
-                Op::FileAppend(..) | Op::FileAppendSome(..) => "FsAppend",
-                Op::SyncFile(..) => "FsSync",
-                Op::OpenFile { dir, .. }
-                    if body.locals[*dir].0.file_policy().unwrap().read_only =>
-                {
-                    "FsOpenRead"
-                }
-                Op::OpenFile { .. } => "FsOpenAppend",
-                Op::CloseFile(..) => "FsClose",
-                Op::Free { .. } => "Free",
-                Op::Append {
-                    allocator: Some(_), ..
-                } => "Alloc",
-                Op::Call(Target::Operation { service, slot, .. }, ..) => {
-                    let s = &program.interfaces[*service];
-                    if s.callback {
-                        continue;
-                    }
-                    operation = format!(
-                        "{}.{}",
-                        crate::adr_0067_modules::readable(&s.name),
-                        s.operations[*slot].name
-                    );
-                    let op = &operation;
-                    if !program.aliases.visibility.toolchain(&s.operations[0].span) {
-                        writeln!(
-                            out,
-                            "request {chain} -> {op} at {}",
-                            locate(&body.sites[inst.site])
-                        )
-                        .unwrap();
-                        continue;
-                    }
-                    op.as_str()
-                }
-                _ => continue,
-            };
-            if operations.insert(op.to_owned()) {
-                writeln!(
-                    out,
-                    "request {chain} -> {op} at {}",
-                    locate(&body.sites[inst.site])
-                )
-                .unwrap();
+        for request in requests(program, i) {
+            let op = request.operation;
+            if !request.host || operations.insert(op.clone()) {
+                writeln!(out, "request {chain} -> {op} at {}", locate(request.site)).unwrap();
             }
-        }
-        for (next, _) in body.callees() {
-            let callee = &program.signatures[next].name;
-            let label = crate::adr_0067_modules::readable(callee);
-            pending.push((next, format!("{chain} -> {label}")));
         }
     }
     if native(program) || target.starts_with("wasm32-wasi") && !operations.is_empty() {

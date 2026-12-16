@@ -16,7 +16,9 @@ The [WebSocket project](examples/websocket/README.md) contains a shared
 Alunan library, a client and a server. Run `alunan check --workspace`
 at a workspace root, `alunan build --locked` in a package, or
 `alunan explain --host --bin server` to trace the required services.
-Use `alunan targets` to see which targets the compiler can run.
+Use `alunan targets` to see the native default, build tools and runners.
+The command checks which executables are on `PATH` without starting them.
+Build checks the SDK and invokes the tools. Check needs neither.
 Programs start with core. Import allocation and host operations
 explicitly. A host operation also requires a declared effect and the
 corresponding binding or launch grant.

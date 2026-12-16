@@ -115,7 +115,7 @@ fn check(
             format!("target {}\n{msg}", targets::current().name)
         }
     })?;
-    targets::validate(&program)?;
+    targets::validate(&program, &sources)?;
     if !modules {
         crate::adr_0070_core_by_default::check_flat(&sources)?;
     }
@@ -172,7 +172,7 @@ impl Checked {
             .unwrap_or(Path::new("."));
         let stage = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
         let exe = stage.path().join(name);
-        distribution::build(&c, &exe, opts.trace)?;
+        distribution::build(&c, &exe, opts.trace).map_err(|e| format!("target {target}: {e}"))?;
         std::fs::rename(&exe, &out)
             .map_err(|e| format!("cannot install {}: {e}", out.display()))?;
         Ok(out)
@@ -259,7 +259,9 @@ pub fn command() -> Result<u8, String> {
                         runner.args(["-S", "p3", "-W", "component-model-more-async-builtins"]);
                     }
                     let error = runner.arg(exe).exec();
-                    return Err(format!("cannot run {name} via wasmtime: {error}"));
+                    return Err(format!(
+                        "cannot run {name} for {target} via wasmtime: {error}"
+                    ));
                 }
                 if target != targets::NATIVE {
                     return Err(format!(

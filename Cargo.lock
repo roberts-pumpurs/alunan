@@ -29,6 +29,7 @@ dependencies = [
  "object",
  "petgraph",
  "polonius-engine",
+ "rustix",
  "salsa",
  "semver",
  "serde",

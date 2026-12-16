@@ -15,6 +15,7 @@ la-arena = "0.3.1"
 petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
 z3 = { version = "0.25.0", features = ["vendored"] }
 blake3 = "1.8.7"
+rustix = { version = "1.1.6", features = ["fs"] }
 tempfile = "3.27.0"
 toml = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
