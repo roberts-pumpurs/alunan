@@ -284,14 +284,19 @@ Unary: Expr = {
     Postfix,
 };
 Postfix: Expr = <l:@L> <kind:PostfixKind> <r:@R> => Expr { kind, span: l..r };
+ArmBody: Vec<Stmt> = {
+    Block,
+    <expr:Expr> => vec![Stmt { span: expr.span.clone(), kind: Statement::Tail(expr) }],
+};
 Arm: Arm = {
-    <l:@L> <name:Name> ":" <member:Name> <r:@R> "=>" <value:Expr> =>
-        Arm { variant: None, pattern: Pattern::Binding(name, Some(member)), value, span: l..r },
-    <l:@L> <variant:Name> "=>" <value:Expr> => Arm {variant:Some(variant), pattern:Pattern::Empty, span:l..value.span.end,value},
-    <l:@L> <variant:Name> "(" <pattern:Pattern> ")" <r:@R> "=>" <value:Expr> =>
-        Arm { variant: Some(variant), pattern, value, span: l..r },
-    <l:@L> <pattern:BoolPattern> <r:@R> "=>" <value:Expr> =>
-        Arm { variant: None, pattern, value, span: l..r },
+    <l:@L> <name:Name> ":" <member:Name> <r:@R> "=>" <body:ArmBody> =>
+        Arm { variant: None, pattern: Pattern::Binding(name, Some(member)), body, span: l..r },
+    <l:@L> <variant:Name> "=>" <body:ArmBody> <r:@R> =>
+        Arm { variant: Some(variant), pattern: Pattern::Empty, body, span: l..r },
+    <l:@L> <variant:Name> "(" <pattern:Pattern> ")" <r:@R> "=>" <body:ArmBody> =>
+        Arm { variant: Some(variant), pattern, body, span: l..r },
+    <l:@L> <pattern:BoolPattern> <r:@R> "=>" <body:ArmBody> =>
+        Arm { variant: None, pattern, body, span: l..r },
 };
 BoolPattern: Pattern = {
     "true" => Pattern::Bool(true),

@@ -185,7 +185,7 @@ pub struct StateArg {
 pub struct Arm {
     pub variant: Option<String>,
     pub pattern: Pattern,
-    pub value: Expr,
+    pub body: Vec<Stmt>,
     pub span: Span,
 }
 

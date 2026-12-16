@@ -109,7 +109,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
         Kind::Match(input, arms) => {
             expression(input, sites);
             for arm in arms {
-                expression(&arm.value, sites);
+                calls(&arm.body, sites);
             }
         }
         Kind::Construct(_, fields) => {

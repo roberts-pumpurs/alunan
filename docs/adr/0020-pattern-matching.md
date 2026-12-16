@@ -160,3 +160,23 @@ returning the borrowed error by value.
 Run `cargo test --locked error_group` for the six failures, a success
 and edits that change coverage or ownership. The native backend checks
 only the error tag. A whole-union pattern needs just the success test.
+
+## Braced arms
+
+Who releases `data` if `Stdout.line(line)?` fails? Search
+[match-block.alu](../../tests/programs/match-block.alu) for `Ok(data)`
+and `defer`. The release belongs to that arm. It runs once when
+execution reaches the closing brace, returns early, breaks out of
+the loop or propagates a write error. Allocation failure selects
+the other arm and has no buffer to release.
+
+Each braced arm introduces a scope. A final expression gives the arm
+its value. Reaching the closing brace without one produces `Unit`.
+An arm that always transfers control contributes no value to the
+match. All arms that reach the next statement must agree on a type.
+The next arm can reuse a local name. A [view of an arm's local
+array](../../tests/programs/match-block-escape.alu) cannot leave it.
+
+Run `cargo test --locked match_block`. The interpreter and native
+tests count allocations, releases and writes. Both fail each
+allocation and each write in turn.

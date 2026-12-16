@@ -1,0 +1,34 @@
+fn prepare<A>(alloc: &mut Allocator<A>) -> Result<Buffer<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    Ok(move buffer)
+}
+
+fn send<A>(once: Bool, alloc: &mut Allocator<A>)
+    -> Result<Unit, OutOfMemory | WriteError> needs Alloc<A>, Free<A>, Stdout {
+    let mut i = 0;
+    while i < 3 {
+        match prepare(alloc) {
+            Ok(data) => {
+                defer Buffer.free(move data, alloc);
+                let line = data.bytes();
+                Stdout.line(line)?;
+                if once { return Ok(()); }
+                if i == 1 { break; }
+            },
+            Err(e) => { return Err(e); },
+        };
+        i += 1;
+    }
+    Ok(())
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match send(args.len() > 1, alloc) {
+        Ok(_) => 0,
+        Err(_: WriteError) => { let code: Int = 1; code },
+        Err(_: OutOfMemory) => { let code: Int = 2; code },
+    }
+}

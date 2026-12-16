@@ -79,3 +79,12 @@ closing brace. Each case must preserve the next function. The
 [command tests](../../tests/cli.rs) require identical errors and no
 output from either command. The five unsafe matcher edits still fail
 at the original operations.
+
+## Parsing a match arm
+
+Search for `ArmBody` in the [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop).
+After `=>`, accept an expression or a [braced arm](0020-pattern-matching.md#braced-arms).
+A single expression becomes the arm's tail. Inside braces the usual
+statement separators apply. Separate arms with a comma. The final
+comma is optional. Run `cargo test --locked match_block` to check
+recovery after a malformed binding in each arm.

@@ -249,23 +249,27 @@ impl Builder<'_> {
                 let mutable = exclusive && matches!(self.ty(id), Ty::Buffer(_) | Ty::SelfRef(..));
                 self.names.insert(name.clone(), (id, mutable));
             }
-            let arm_value = self.branch_value(&arm.value, expected)?;
+            let site = arm.body.last().map_or(&arm.span, |s| &s.span);
+            let (returned, tail) = self.statements(&arm.body, BlockKind::Value(expected))?;
             for name in bindings.iter().filter(|n| *n != "_") {
                 let (owner, _) = self.names.remove(name).unwrap();
-                self.check_selected_scope(arm_value, owner, &arm.value.span)?;
+                if let Some(value) = tail {
+                    self.check_selected_scope(value, owner, site)?;
+                }
             }
-            if self.ty(arm_value) == Ty::Never {
+            if returned {
                 self.current = next;
                 continue;
             }
+            let arm_value = tail.unwrap_or_else(|| self.emit(Ty::Unit, Op::Constant(0), site));
             let dest = *result.get_or_insert_with(|| self.local(self.ty(arm_value)));
             if self.ty(dest) != self.ty(arm_value) {
                 return Err(Error::new(
-                    arm.value.span.clone(),
+                    site.clone(),
                     "match arms must produce the same type",
                 ));
             }
-            self.bind_result(dest, arm_value, &arm.value.span);
+            self.bind_result(dest, arm_value, site);
             self.exit(Exit::Jump(join), &arm.span);
             self.current = next;
         }

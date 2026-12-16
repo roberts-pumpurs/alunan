@@ -3413,3 +3413,27 @@ fn nested_cause_keeps_the_last_encodable_payload_variant() {
         variants.push_str("Last, ");
     }
 }
+
+#[test]
+fn match_block_preserves_releases_after_an_early_exit() {
+    let exe = executable("match-block");
+    sanitized_command("tests/programs/match-block.alu", &exe);
+    for (args, status, lines) in [
+        ("8 0 0 0 2 2 no-pattern", 0, 2),
+        ("8 0 0 0 1 1", 0, 1),
+        ("8 1 0 0 1 0 no-pattern", 2, 0),
+        ("8 2 0 0 2 1 no-pattern", 2, 1),
+        ("8 0 0 1 1 1 no-pattern", 1, 0),
+        ("8 0 0 2 2 2 no-pattern", 1, 1),
+    ] {
+        let out = Command::new(&exe)
+            .args(args.split_whitespace())
+            .env("ALUNAN_TEST_FIRST_SIZE", "4")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{args}: {out:?}");
+        assert_eq!(out.stdout, b"sent\n".repeat(lines));
+        assert!(out.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
+}

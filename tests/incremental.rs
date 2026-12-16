@@ -3129,3 +3129,45 @@ fn nested_cause_rechecks_the_payload_after_alias_resolution() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(home, &file, "run", &[]), valid);
 }
+
+#[test]
+fn match_block_rechecks_arm_scopes_loan_exits_and_tail_types() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/match-block.alu");
+    fs::write(&file, source).unwrap();
+    let valid = invoke(home, &file, "run", &[]);
+    assert_eq!(valid.stdout, b"sent\nsent\n");
+    for (from, to, reason) in [
+        (
+            "defer Buffer.free(move data, alloc);",
+            "",
+            "release the buffer on every path",
+        ),
+        ("let code: Int = 2; code", "code", "unknown variable `code`"),
+        (
+            "let code: Int = 2; code",
+            "true",
+            "match arms must produce the same type",
+        ),
+        (
+            "let line = data.bytes();",
+            "let data = data.bytes();",
+            "shadowing",
+        ),
+        ("Stdout.line(line)?;", "Stdout.line(line);", "unused Result"),
+        (
+            "Err(e) => { return Err(e);",
+            "Err(e) => { return Err(e); discard true;",
+            "unreachable",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &source.replace(from, to));
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+    let diagnostic = rejected_edits(home, &file, include_str!("programs/match-block-escape.alu"));
+    assert!(diagnostic.contains("outlive the array"), "{diagnostic}");
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]), valid);
+}

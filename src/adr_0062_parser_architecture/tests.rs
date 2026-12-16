@@ -92,3 +92,18 @@ fn missing_semicolon_points_before_the_trailing_comment() {
     assert_eq!(err.span, end..end);
     assert!(err.message.contains("expected `;`"));
 }
+
+#[test]
+fn match_block_recovers_at_a_semicolon_in_each_arm() {
+    let source = "fn f(b: Bool) -> Bool { match b {
+        true => { let x = ; false },
+        false => { let y = ; true },
+    } } fn after() -> Unit {}";
+    let (declarations, errors) = recover(source);
+    assert_eq!(declarations.len(), 2);
+    assert!(matches!(&declarations[1], Declaration::Function(f) if f.header.name == "after"));
+    assert_eq!(errors.len(), 2);
+    for (error, (offset, _)) in errors.iter().zip(source.match_indices(';')) {
+        assert_eq!(error.span, offset..offset + 1);
+    }
+}
