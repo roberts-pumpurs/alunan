@@ -140,7 +140,7 @@ at offset one. Rust reverses its copy before reading a big-endian word.
 Alunan reads the same view again and sees the original bytes.
 
 For a Rust parameter `[u8; 4]`, `alunan explain --host` shows
-`{ b: Bytes | b.len() == 4 }`. The [checker](../../../src/adr_0036_compiler_architecture/lower.rs)
+`{ b: Bytes | b.len() == 4 }`. The [checker](../../../src/adr_0036_compiler_architecture/lower/rust.rs)
 requires an exact length proof at the call. A guard that excludes
 short inputs alone still allows five bytes, so it fails. Changing the
 Rust length to three invalidates the call under the same lock.
@@ -153,7 +153,8 @@ a by-value copy from a borrowed slice with the same length refinement.
 
 The reader accepts decimal lengths in rustdoc. The generated Rust
 function pointer checks the complete type against the compiled item.
-Generic lengths remain open. Run
+A [generic import](../0133-rust-generic-imports.md) can also supply
+a decimal value for a single const length parameter. Run
 `cargo test --locked --test packages rust_array_arguments`.
 
 ### Fixed-size results

@@ -9,7 +9,7 @@ use crate::adr_0092_binding_generation::Mode;
 use std::{borrow::Cow, collections::BTreeSet, fs};
 
 const COMMIT: &str = "739adecd444342128b4ef32cbbd8352856cb1651";
-pub(super) const DIGEST: &str = "5cfe31c083d1b857a007c34f87747877f4fc738b598f804d7e8269a102125a17";
+pub(super) const DIGEST: &str = "bcef1a91849490e75de88f9f6679d39aad7cbfcf0f09885a09e02bc3c397f3f5";
 
 pub(super) fn check_compiler(tools: &Tools) -> Result<(), String> {
     let mut rustc = tools.rustc();

@@ -1369,3 +1369,109 @@ fn rust_owner_boxing_requires_authority_even_if_the_dependency_uses_only_core() 
     );
     err(dir, &["run"], "needs alloc under a core ceiling");
 }
+
+const GENERIC_LIB: &str = r#"#![no_std]
+pub fn sum<T>(src: T) -> u32 where T: AsRef<[u8]> {
+    src.as_ref().iter().map(|&b| u32::from(b)).sum()
+}
+pub use sum as alias;
+pub fn flip<T: AsMut<[u8]>>(mut src: T) -> u32 {
+    let bytes = src.as_mut();
+    bytes.reverse();
+    bytes.len() as u32
+}
+pub fn width<const N: usize>(_: [u8; N]) -> u32 { N as u32 }
+"#;
+
+const GENERIC_COMMAND: &str = r#"use foreign rust::checksums::{
+    sum, alias::<Bytes>, flip::<&mut [u8]>,
+    width::<2> as pair, width::<3> as triple,
+};
+
+fn inner(data: Bytes) -> u32 needs Foreign<rust::checksums>, Abort, Stall {
+    sum(data)
+}
+fn outer(data: Bytes) -> u32 needs Foreign<rust::checksums>, Abort, Stall {
+    inner(data)
+}
+fn main() -> Int needs Foreign<rust::checksums>, Abort, Stall {
+    let mut bytes = [0u8; 3];
+    bytes[0] = 1u8;
+    bytes[2] = 255u8;
+    if outer(&bytes[0..3]) != 256u32 { return 1; }
+    if alias(b"") != 0u32 { return 2; }
+    if flip(&mut bytes) != 3u32 { return 3; }
+    if bytes[0] != 255u8 || bytes[2] != 1u8 { return 4; }
+    if pair(b"ab") != 2u32 || triple(b"abc") != 3u32 { return 5; }
+    0
+}"#;
+
+#[test]
+fn rust_generic_specializations_share_aliases_and_check_array_lengths() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    write(dir, "checksums/src/lib.rs", GENERIC_LIB);
+    write(dir, "src/main.alu", GENERIC_COMMAND);
+    let host = report(dir, &[]);
+    for expected in [
+        "sum::<Bytes> as fn(Bytes)",
+        "alias::<Bytes> as fn(Bytes)",
+        "flip::<&mut [u8]> as fn(&mut [u8])",
+        "width::<2>",
+        "width::<3>",
+    ] {
+        assert!(host.contains(expected), "{host}");
+    }
+    let sources = Path::new(
+        host.lines()
+            .find_map(|line| line.strip_prefix("Generated Rust sources "))
+            .unwrap(),
+    );
+    let root = fs::read_to_string(sources.join("lib.rs")).unwrap();
+    assert_eq!(root.matches("#[no_mangle]").count(), 4, "{root}");
+    ok(dir, &["run", "--locked"]);
+    for (from, to, reason) in [
+        ("width::<2>", "width::<3>", "takes [u8; 3] by value"),
+        ("width::<2>", "width", "specify the Rust array length"),
+        ("flip::<&mut [u8]>", "flip::<Bytes>", "E0277"),
+        (
+            "sum, alias",
+            "sum::<4>, alias",
+            "expected a Rust type argument",
+        ),
+        (
+            "flip(&mut bytes)",
+            "flip(b\"abc\")",
+            "expected `&mut` and a byte array",
+        ),
+    ] {
+        write(dir, "src/main.alu", &GENERIC_COMMAND.replace(from, to));
+        err(dir, &["check", "--locked"], reason);
+    }
+}
+
+#[test]
+fn rust_generic_bounds_and_alias_identity_are_checked_in_the_compiled_crate() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    write(dir, "src/main.alu", GENERIC_COMMAND);
+    for (from, to, reason) in [
+        ("T: AsRef<[u8]>", "T: AsRef<[u8]> + 'static", "'static"),
+        (
+            "pub use sum as alias;",
+            "#[cfg(doc)] pub use sum as alias; #[cfg(not(doc))] pub fn alias<T: AsRef<[u8]>>(_: T) -> u32 { 99 }",
+            "E0308",
+        ),
+        (
+            "pub fn sum<T>(src: T)",
+            "pub fn sum<T>()",
+            "cannot select a Rust type",
+        ),
+    ] {
+        let lib = GENERIC_LIB
+            .replace(from, to)
+            .replace("src.as_ref().iter().map(|&b| u32::from(b)).sum()", "1");
+        write(dir, "checksums/src/lib.rs", &lib);
+        err(dir, &["check"], reason);
+    }
+}

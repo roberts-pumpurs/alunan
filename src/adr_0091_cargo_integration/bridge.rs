@@ -11,6 +11,7 @@ use crate::{
     adr_0069_compilation_targets::{self as targets, Backend},
     adr_0092_binding_generation::{
         Bindings, ByteInput, Document, Mode, Native, Output, Passing, Payload, Signature,
+        Specialization,
     },
     ownership::Access,
 };
@@ -117,6 +118,7 @@ impl Build<'_> {
         let mut docs = BTreeMap::new();
         let mut adapters = BTreeMap::new();
         let mut signatures = Vec::with_capacity(bindings.calls.len());
+        let mut specializations = std::collections::HashMap::new();
         let mut report = format!(
             "Rust {CHANNEL}, {} release, panic=abort, lto=thin\n",
             self.target
@@ -143,20 +145,21 @@ impl Build<'_> {
                     e.insert(Document::parse(&json, CHANNEL)?)
                 }
             };
-            let signature = doc
-                .signature(&call.path, dep, &mut bindings.owners)
+            let resolved = doc
+                .signature(&call.path, call.argument, dep, &mut bindings.owners)
                 .map_err(|e| format!("{} {}: {e}", call.site, call.path.join("::")))?;
+            let signature = resolved.signature;
             if call.mode == Mode::Reviewed
-                && signature
-                    != (Signature {
-                        owner: None,
-                        bytes: Some(ByteInput::Slice(Access::Shared)),
-                        output: Output::Value(Payload::U32),
-                    })
+                && (resolved.argument.is_some()
+                    || signature
+                        != (Signature {
+                            owner: None,
+                            bytes: Some(ByteInput::Slice(Access::Shared)),
+                            output: Output::Value(Payload::U32),
+                        }))
             {
                 return Err("unreviewed Rust signature".into());
             }
-            signatures.push(signature);
             let output = signature.output.rust_type(i);
             let rust_path = call
                 .path
@@ -167,49 +170,84 @@ impl Build<'_> {
             let source = adapters
                 .entry(dep.adapter)
                 .or_insert_with(|| String::from("#![no_std]\n"));
-            let mut params = vec![];
-            let mut inputs = vec![];
-            let mut args = vec![];
-            if let Some(id) = signature.owner_type() {
-                let owner = &bindings.owners[id.0];
-                if selection.requests[&dep.owner][&dep.alias].runtime == super::Runtime::Core {
-                    return Err(format!(
-                        "{} needs alloc under a core ceiling for Rust ownership",
-                        owner.name
-                    ));
+            let mut item = format!("alu_{}::{rust_path}", dep.alias);
+            let mut suffix = String::new();
+            let (generics, lifetime) = match resolved.argument {
+                Some(Specialization::Slice(_)) => ("<'a>", "'a "),
+                _ => ("", ""),
+            };
+            let mut entry = i;
+            if let Some(arg) = resolved.argument {
+                let concrete = match arg {
+                    Specialization::Slice(_) => arg.input().rust_type(lifetime),
+                    Specialization::Length(n) => n.to_string(),
+                };
+                suffix = format!("::<{}>", arg.spelling());
+                write!(item, "::<{concrete}>").unwrap();
+                // rustdoc can see different re-exports under cfg(doc). Check the
+                // actual function item types before sharing a native entry.
+                let key = (dep.adapter, dep.instance, resolved.item, arg);
+                let (first, original) = specializations
+                    .entry(key)
+                    .or_insert_with(|| (i, item.clone()));
+                entry = *first;
+                if original != &item {
+                    writeln!(
+                        source,
+                        r#"const _: () = {{
+    fn check{generics}() {{
+        fn same<F>(_: F, _: F) {{}}
+        same({original}, {item});
+    }}
+}};"#
+                    )
+                    .unwrap();
                 }
-                let path = owner
-                    .path
-                    .iter()
-                    .map(|n| format!("r#{n}"))
-                    .collect::<Vec<_>>()
-                    .join("::");
-                writeln!(source, "pub type Owned{i} = alu_{}::{path};", dep.alias).unwrap();
             }
-            if let Some((_, pass)) = signature.owner {
-                let ty = format!("{}Owned{i}", pass.prefix());
-                params.push(format!("owner: {ty}"));
-                inputs.push(ty);
-                args.push("owner");
-            }
-            if let Some(bytes) = signature.bytes {
-                let ty = bytes.rust_type();
-                params.push(format!("bytes: {ty}"));
-                inputs.push(ty);
-                args.push("bytes");
-            }
-            writeln!(
-                source,
-                r#"pub fn invoke_{i}({}) -> {output} {{
-    let f: fn({}) -> {output} = alu_{}::{rust_path};
+            if entry == i {
+                let mut params = vec![];
+                let mut inputs = vec![];
+                let mut args = vec![];
+                if let Some(id) = signature.owner_type() {
+                    let owner = &bindings.owners[id.0];
+                    if selection.requests[&dep.owner][&dep.alias].runtime == super::Runtime::Core {
+                        return Err(format!(
+                            "{} needs alloc under a core ceiling for Rust ownership",
+                            owner.name
+                        ));
+                    }
+                    let path = owner
+                        .path
+                        .iter()
+                        .map(|n| format!("r#{n}"))
+                        .collect::<Vec<_>>()
+                        .join("::");
+                    writeln!(source, "pub type Owned{i} = alu_{}::{path};", dep.alias).unwrap();
+                }
+                if let Some((_, pass)) = signature.owner {
+                    let ty = format!("{}Owned{i}", pass.prefix());
+                    params.push(format!("owner: {ty}"));
+                    inputs.push(ty);
+                    args.push("owner");
+                }
+                if let Some(bytes) = signature.bytes {
+                    let ty = bytes.rust_type(lifetime);
+                    params.push(format!("bytes: {ty}"));
+                    inputs.push(ty);
+                    args.push("bytes");
+                }
+                writeln!(
+                    source,
+                    r#"pub fn invoke_{i}{generics}({}) -> {output} {{
+    let f: fn({}) -> {output} = {item};
     f({})
 }}"#,
-                params.join(", "),
-                inputs.join(", "),
-                dep.alias,
-                args.join(", ")
-            )
-            .unwrap();
+                    params.join(", "),
+                    inputs.join(", "),
+                    args.join(", ")
+                )
+                .unwrap();
+            }
             let contract = match call.mode {
                 Mode::Foreign => {
                     let mut needs = format!("needs {}, Abort, Stall", dep.effect);
@@ -227,13 +265,14 @@ impl Build<'_> {
             };
             writeln!(
                 report,
-                "{} rust::{}::{} as {} {contract}",
+                "{} rust::{}::{}{suffix} as {} {contract}",
                 call.site,
                 dep.alias,
                 call.path.join("::"),
                 signature.describe(&bindings.owners)
             )
             .unwrap();
+            signatures.push((signature, entry, suffix));
         }
         for (i, source) in &adapters {
             fs::write(dir.join(format!("alunan_adapter_{i}/lib.rs")), source)
@@ -296,11 +335,16 @@ fn publish<T: Unpin + 'static>(value: T) -> *mut c_void {
 "#,
             );
         }
-        for (index, (call, signature)) in bindings.calls.iter_mut().zip(signatures).enumerate() {
+        for (index, (signature, entry, suffix)) in signatures.into_iter().enumerate() {
+            if index != entry {
+                bindings.calls[index].native = bindings.calls[entry].native.clone();
+                continue;
+            }
+            let call = &mut bindings.calls[index];
             let dep = &bindings.dependencies[call.dependency];
             let adapter = dep.adapter;
             let key = format!(
-                "v2 {CHANNEL} {} {fingerprint} {adapter} {index} {} {} {:?} {signature:?}",
+                "v2 {CHANNEL} {} {fingerprint} {adapter} {index} {} {}{suffix} {:?} {signature:?}",
                 self.target,
                 dep.alias,
                 call.path.join("::"),

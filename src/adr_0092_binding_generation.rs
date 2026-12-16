@@ -76,10 +76,10 @@ impl ByteInput {
         }
     }
 
-    pub fn rust_type(self) -> String {
+    pub fn rust_type(self, lifetime: &str) -> String {
         match self {
-            Self::Slice(Access::Shared) => "&[u8]".into(),
-            Self::Slice(Access::Exclusive) => "&mut [u8]".into(),
+            Self::Slice(Access::Shared) => format!("&{lifetime}[u8]"),
+            Self::Slice(Access::Exclusive) => format!("&{lifetime}mut [u8]"),
             Self::Array(n) => format!("[u8; {n}]"),
         }
     }
@@ -171,9 +171,33 @@ pub struct Native {
     pub symbol: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Specialization {
+    Slice(Access),
+    Length(usize),
+}
+
+impl Specialization {
+    pub fn input(self) -> ByteInput {
+        match self {
+            Self::Slice(access) => ByteInput::Slice(access),
+            Self::Length(n) => ByteInput::Array(n),
+        }
+    }
+
+    pub fn spelling(self) -> String {
+        match self {
+            Self::Slice(Access::Shared) => "Bytes".into(),
+            Self::Slice(Access::Exclusive) => "&mut [u8]".into(),
+            Self::Length(n) => n.to_string(),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Import {
     pub mode: Mode,
+    pub argument: Option<Specialization>,
     pub dependency: usize,
     pub path: Vec<String>,
     pub site: String,

@@ -1,6 +1,9 @@
 //! rustdoc IDs are document-local. Resolve the public spelling first and
 //! check the resulting item, even if a re-export crossed a private module.
-use super::{Access, ByteInput, Dependency, Output, Owner, OwnerId, Passing, Payload, Signature};
+use super::{
+    Access, ByteInput, Dependency, Output, Owner, OwnerId, Passing, Payload, Signature,
+    Specialization,
+};
 use serde::{Deserialize, de::IgnoredAny};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -101,8 +104,31 @@ enum Abi {
 
 #[derive(Deserialize)]
 struct Generics {
-    params: Vec<IgnoredAny>,
+    params: Vec<Parameter>,
     where_predicates: Vec<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct Parameter {
+    name: String,
+    kind: ParameterKind,
+}
+
+#[derive(Deserialize)]
+struct ParameterKind {
+    r#type: Option<IgnoredAny>,
+    r#const: Option<Constant>,
+}
+
+#[derive(Deserialize)]
+struct Constant {
+    r#type: Type,
+}
+
+pub struct Resolved {
+    pub item: Id,
+    pub argument: Option<Specialization>,
+    pub signature: Signature,
 }
 
 #[derive(Deserialize)]
@@ -115,6 +141,7 @@ struct FunctionType {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Type {
+    Generic { generic: String },
     Primitive { primitive: String },
     Reference { borrowed_ref: Reference },
     Slice { slice: Box<Type> },
@@ -193,6 +220,49 @@ impl Type {
         } else {
             Access::Shared
         }))
+    }
+}
+
+impl Function {
+    fn specialization(
+        &self,
+        requested: Option<Specialization>,
+    ) -> Result<Option<Specialization>, String> {
+        let param = match self.generics.params.as_slice() {
+            [] if requested.is_some() => {
+                return Err("this Rust function takes no generic arguments".into());
+            }
+            [] if self.generics.where_predicates.is_empty() => return Ok(None),
+            [param] => param,
+            _ => return Err("expected one Rust type or const parameter".into()),
+        };
+        let [(_, input)] = self.sig.inputs.as_slice() else {
+            return Err("cannot select a Rust type from its result or bounds alone".into());
+        };
+        if let Type::Generic { generic } = input
+            && generic == &param.name
+            && param.kind.r#type.is_some()
+        {
+            return match requested {
+                Some(Specialization::Length(_)) => Err("expected a Rust type argument".into()),
+                other => Ok(Some(other.unwrap_or(Specialization::Slice(Access::Shared)))),
+            };
+        }
+        if let Type::Array { array } = input
+            && array.len == param.name
+            && array.r#type.primitive("u8")
+            && param
+                .kind
+                .r#const
+                .as_ref()
+                .is_some_and(|c| c.r#type.primitive("usize"))
+        {
+            return match requested {
+                Some(Specialization::Length(_)) => Ok(requested),
+                _ => Err("specify the Rust array length as ::<N> on the import".into()),
+            };
+        }
+        Err("expected one Rust type parameter used directly as the input or a const byte array length".into())
     }
 }
 
@@ -358,9 +428,10 @@ impl Document {
     pub fn signature(
         &self,
         path: &[String],
+        requested: Option<Specialization>,
         dep: &Dependency,
         owners: &mut Vec<Owner>,
-    ) -> Result<Signature, String> {
+    ) -> Result<Resolved, String> {
         let mut current = self.root;
         for (i, name) in path.iter().enumerate() {
             let matches = self.lookup(current, name, i + 1 == path.len(), &mut BTreeSet::new())?;
@@ -386,33 +457,36 @@ impl Document {
             || f.header.is_async
             || !matches!(&f.header.abi,Abi::Named(name) if name=="Rust")
             || f.sig.is_c_variadic
-            || !f.generics.params.is_empty()
-            || !f.generics.where_predicates.is_empty()
         {
             return Err(unsupported());
         }
-        let (owner, bytes) = match f.sig.inputs.as_slice() {
-            [] => (None, None),
-            [(_, arg)] if let Some(bytes) = arg.bytes() => (None, Some(bytes)),
-            [(_, first), tail @ ..] => {
-                let (ty, pass) = match first {
-                    Type::Reference { borrowed_ref: r } if r.lifetime.is_none() => (
-                        &*r.r#type,
-                        Passing::Borrow(if r.is_mutable {
-                            Access::Exclusive
-                        } else {
-                            Access::Shared
-                        }),
-                    ),
-                    _ => (first, Passing::Consume),
-                };
-                let id = self.owner(ty, dep, owners).ok_or_else(unsupported)?;
-                let bytes = match tail {
-                    [] => None,
-                    [(_, arg)] => Some(arg.bytes().ok_or_else(unsupported)?),
-                    _ => return Err(unsupported()),
-                };
-                (Some((id, pass)), bytes)
+        let argument = f.specialization(requested)?;
+        let (owner, bytes) = if let Some(arg) = argument {
+            (None, Some(arg.input()))
+        } else {
+            match f.sig.inputs.as_slice() {
+                [] => (None, None),
+                [(_, arg)] if let Some(bytes) = arg.bytes() => (None, Some(bytes)),
+                [(_, first), tail @ ..] => {
+                    let (ty, pass) = match first {
+                        Type::Reference { borrowed_ref: r } if r.lifetime.is_none() => (
+                            &*r.r#type,
+                            Passing::Borrow(if r.is_mutable {
+                                Access::Exclusive
+                            } else {
+                                Access::Shared
+                            }),
+                        ),
+                        _ => (first, Passing::Consume),
+                    };
+                    let id = self.owner(ty, dep, owners).ok_or_else(unsupported)?;
+                    let bytes = match tail {
+                        [] => None,
+                        [(_, arg)] => Some(arg.bytes().ok_or_else(unsupported)?),
+                        _ => return Err(unsupported()),
+                    };
+                    (Some((id, pass)), bytes)
+                }
             }
         };
         let output = f
@@ -424,10 +498,14 @@ impl Document {
         if owner.is_some() && matches!(output.payload(), Payload::Owner(_)) {
             return Err(unsupported());
         }
-        Ok(Signature {
-            owner,
-            bytes,
-            output,
+        Ok(Resolved {
+            item: current,
+            argument,
+            signature: Signature {
+                owner,
+                bytes,
+                output,
+            },
         })
     }
 }

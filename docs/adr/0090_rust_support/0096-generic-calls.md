@@ -103,3 +103,12 @@ produced E0277 because `u32` did not satisfy `AsRef<[u8]>`.
   Supply a concrete type with an invalid bound and show the Rust cause.
 * Change a constant length and a dependency feature independently.
   Invalidate stale adapters and reviews on both clean and warm builds.
+
+## Prototype evidence
+
+[ADR 0133](../0133-rust-generic-imports.md) fixes the choice at the
+import. The [package tests](../../../tests/packages/rust.rs) pass
+shared and exclusive byte loans through Rust trait bounds. They also
+instantiate two array lengths. The compiler rejects a bound requiring
+a static lifetime and two distinct functions that rustdoc reports as
+aliases. Selection at individual call sites remains open.

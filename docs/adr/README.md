@@ -190,6 +190,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0062. Parser architecture](0062-parser-architecture.md)
 * [0092. Rust API discovery and generated bindings](0090_rust_support/0092-binding-generation.md)
 * [0096. Rust generic calls](0090_rust_support/0096-generic-calls.md)
+* [0133. Rust generic imports](0133-rust-generic-imports.md)
 
 ### Distribution and packages
 

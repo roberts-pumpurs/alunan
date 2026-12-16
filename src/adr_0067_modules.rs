@@ -33,6 +33,7 @@ struct Block {
     imports: Vec<Import>,
 }
 struct Import {
+    rust_argument: Option<rust::Specialization>,
     path: Vec<String>,
     alias: String,
     scope: Option<usize>,
@@ -91,7 +92,31 @@ impl Module {
         }
         Ok(())
     }
-    fn use_tree(
+    fn rust_argument(&self, i: &mut usize) -> Result<rust::Specialization> {
+        use crate::ownership::Access;
+        use rust::Specialization;
+        let start = *i;
+        let end = self.close(start, "<", ">")?;
+        let parts = (start + 1..end).map(|p| self.at(p)).collect::<Vec<_>>();
+        let arg = match parts.as_slice() {
+            ["Bytes"] => Specialization::Slice(Access::Shared),
+            ["&", "mut", "[", "u8", "]"] => Specialization::Slice(Access::Exclusive),
+            [n] if n.bytes().all(|b| b.is_ascii_digit()) => Specialization::Length(
+                n.parse()
+                    .map_err(|_| self.fail(start, "Rust array length is too large"))?,
+            ),
+            _ => {
+                return Err(self.fail(
+                    start,
+                    "expected Bytes, &mut [u8] or a decimal Rust array length",
+                ));
+            }
+        };
+        *i = end + 1;
+        Ok(arg)
+    }
+
+    fn use_tree<const RUST: bool>(
         &self,
         mut path: Vec<String>,
         i: &mut usize,
@@ -102,7 +127,7 @@ impl Module {
             if self.at(*i) == "{" {
                 *i += 1;
                 while self.at(*i) != "}" {
-                    self.use_tree(path.clone(), i, scope, out)?;
+                    self.use_tree::<RUST>(path.clone(), i, scope, out)?;
                     if self.at(*i) == "," {
                         *i += 1;
                     } else if self.at(*i) != "}" {
@@ -120,9 +145,14 @@ impl Module {
                 path.push(word.into());
             }
             *i += 1;
+            let mut rust_argument = None;
             if self.at(*i) == ":" && self.at(*i + 1) == ":" {
                 *i += 2;
-                continue;
+                if RUST && self.at(*i) == "<" {
+                    rust_argument = Some(self.rust_argument(i)?);
+                } else {
+                    continue;
+                }
             }
             let alias = if self.at(*i) == "as" {
                 *i += 2;
@@ -130,7 +160,12 @@ impl Module {
             } else {
                 path.last().unwrap().clone()
             };
-            out.push(Import { path, alias, scope });
+            out.push(Import {
+                path,
+                alias,
+                scope,
+                rust_argument,
+            });
             return Ok(());
         }
     }
@@ -372,7 +407,7 @@ impl Tree {
                 if name == "use" && matches!(m.at(i - 1), "{" | ";" | "}") {
                     i += 1;
                     let mut imports = vec![];
-                    m.use_tree(vec![], &mut i, Some(id), &mut imports)?;
+                    m.use_tree::<false>(vec![], &mut i, Some(id), &mut imports)?;
                     if m.at(i) != ";" {
                         return Err(m.fail(i, "expected ; after use"));
                     }
@@ -450,7 +485,7 @@ impl Tree {
                     }
                     i += 8;
                     let mut imports = vec![];
-                    m.use_tree(vec![], &mut i, scope, &mut imports)?;
+                    m.use_tree::<true>(vec![], &mut i, scope, &mut imports)?;
                     if m.at(i) != ";" || imports.is_empty() {
                         return Err(m.fail(i, "expected a named Rust import followed by ;"));
                     }
@@ -465,6 +500,7 @@ impl Tree {
                         }
                         let symbol = format!("zzAluRustCall{}", self.rust.calls.len());
                         self.rust.calls.push(rust::Import {
+                            argument: import.rust_argument,
                             mode: if reviewed {
                                 rust::Mode::Reviewed
                             } else {
@@ -490,7 +526,7 @@ impl Tree {
                 "use" => {
                     i += 1;
                     let mut imports = vec![];
-                    m.use_tree(vec![], &mut i, scope, &mut imports)?;
+                    m.use_tree::<false>(vec![], &mut i, scope, &mut imports)?;
                     if m.at(i) != ";" {
                         return Err(m.fail(i, "expected ; after use"));
                     }
