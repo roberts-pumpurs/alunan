@@ -94,6 +94,26 @@ executables to the test, for example
 
 ## Repeat the checks
 
+Run `sh examples/websocket/verify-all.sh` from the repository root on
+an arm64 Mac. The [script](verify-all.sh) builds the compiler and
+both commands, then runs the full suite six times.
+
+| Environment | Runs |
+| --- | --- |
+| macOS | Native and with address and undefined behavior sanitizers |
+| Linux x86-64 | All CPUs available to the container |
+| Linux arm64 | All CPUs, one CPU and two CPUs |
+
+Install Xcode command line tools, Cargo, Zig 0.14.1 and uv. Docker
+needs both Linux architectures and at least two CPUs. The script
+uses the first and third CPU IDs when available to check a sparse
+affinity mask. It installs the Python dependencies declared in
+`verify.py` for each architecture before starting the tests.
+The Linux containers use only loopback. Docker Desktop uses
+translation for the x86-64 run on Apple silicon.
+
+### Single native run
+
 Run `uv run verify.py` in this directory. The script starts temporary
 loopback endpoints and uses an independent Python implementation for
 each direction. It checks bad upgrades, control frames, fragments,
@@ -142,6 +162,8 @@ suspends one connection. The test also interleaves fragmented messages
 across more peers than workers, then finishes them in reverse order.
 On Linux restrict the process to one CPU to check that a single worker
 keeps the other connections moving.
+
+### Single sanitizer run
 
 To test the generated C with AddressSanitizer and UndefinedBehaviorSanitizer run
 

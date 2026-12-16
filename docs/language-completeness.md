@@ -115,6 +115,8 @@ Run `cargo test --locked` and `cargo test --release --locked`.
 Build the release compiler before running
 `python3 docs/research/pilot/corpus.py`. The corpus compares
 standalone fixtures. The two workspaces have their own live checks.
+Run `sh examples/websocket/verify-all.sh` on arm64 macOS for the
+[six WebSocket configurations](../examples/websocket/README.md#repeat-the-checks).
 Run `python3 tests/native-imports.py` with Zig on PATH for both Linux
 targets. On arm64 macOS it also uses Xcode's command line tools. The
 [test](../tests/native-imports.py) substitutes executables that write
