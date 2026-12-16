@@ -1,0 +1,12 @@
+fn zzAluHostwriteAll(data: Bytes) -> Bool needs zzAluHostStdout, Stall {
+    let mut at = 0;
+    while at < data.len() {
+        let n = match zzAluHostStdout.write(&data[at..data.len()]) {
+            Ok(n) => n,
+            Err(_) => { return false; },
+        };
+        if n == 0 || n > data.len() - at { return false; }
+        at += n;
+    }
+    true
+}

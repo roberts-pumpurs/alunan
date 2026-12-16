@@ -1,0 +1,12 @@
+fn zzAluHoststdinExact(data: &mut [u8]) -> Bool needs Stdin, Stall {
+    let mut at = 0;
+    while at < data.len() {
+        let n = match Stdin.read(&mut data[at..data.len()]) {
+            Ok(n) => n,
+            Err(_) => { return false; },
+        };
+        if n == 0 || n > data.len() - at { return false; }
+        at += n;
+    }
+    true
+}

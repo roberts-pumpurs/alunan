@@ -1,4 +1,3 @@
-mod wire;
 mod handshake;
 pub use crate::handshake::{acceptUpgrade, requestUpgrade};
 mod frames;

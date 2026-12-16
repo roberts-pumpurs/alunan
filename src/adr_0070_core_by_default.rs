@@ -19,7 +19,17 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "String",
         ],
     ),
-    ("std::io", &["Stdin", "Stdout", "ReadError", "WriteError"]),
+    (
+        "std::io",
+        &[
+            "Stdin",
+            "Stdout",
+            "ReadError",
+            "WriteError",
+            "writeAll",
+            "readExact",
+        ],
+    ),
     (
         "std::net",
         &[
@@ -28,11 +38,13 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "NetReceive",
             "NetSend",
             "NetClose",
+            "sendAll",
+            "readExact",
         ],
     ),
     ("std::thread", &["Threads", "parallel"]),
     ("std::time", &["MonoNow", "WallNow"]),
-    ("std::random", &["Entropy"]),
+    ("std::random", &["Entropy", "fillAll"]),
     ("std::encoding", &["Encoding"]),
     (
         "std::fs",
@@ -76,7 +88,8 @@ pub fn resolve(path: &str) -> Result<String, String> {
     {
         return Ok(match (m, name) {
             ("std::thread", "parallel") => crate::host::PARALLEL.into(),
-            ("std::io", "Stdout")
+            ("std::io", "readExact") => "zzAluHoststdinExact".into(),
+            ("std::io", "Stdout" | "writeAll")
             | ("std::net" | "std::thread" | "std::random" | "std::time" | "std::encoding", _) => {
                 format!("{}{name}", crate::host::PREFIX)
             }

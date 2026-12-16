@@ -28,15 +28,15 @@ def unused_port():
         return sock.getsockname()[1]
 
 
-async def client(port, message, binary=False, status=0):
+async def client(port, message, binary=False, status=0, stdin=None):
     address = f"{HOST}:{port}"
     args = [BIN / "client", address, "/echo", message]
     if binary:
         args.append("--binary")
     proc = await asyncio.create_subprocess_exec(*args, env=dict(BASE, ALUNAN_CONNECT=address),
-                                                stdout=asyncio.subprocess.PIPE)
+                                                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     try:
-        out, _ = await asyncio.wait_for(proc.communicate(), 6)
+        out, _ = await asyncio.wait_for(proc.communicate(stdin), 6)
         assert proc.returncode == status, (proc.returncode, out[:50])
         return out
     finally:
@@ -62,7 +62,10 @@ async def independent_server():
         port = server.sockets[0].getsockname()[1]
         assert await client(port, "café") == "café".encode()
         assert await client(port, "abc", True) == b"abc"
-    assert seen == ["café", b"abc"]
+        payload = bytes(range(256)) * 4096
+        assert await client(port, "--binary-stdin", stdin=payload) == payload
+        await client(port, "--binary-stdin", stdin=payload + b"x", status=2)
+    assert seen == ["café", b"abc", payload]
 
     async def wrong_accept(reader, writer):
         await reader.readuntil(b"\r\n\r\n")

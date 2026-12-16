@@ -1,8 +1,7 @@
-use std::net::{NetReceive, NetSend};
+use std::net::{NetReceive, NetSend, readExact, sendAll};
 use std::io::ReadError;
 use std::encoding::Encoding;
 use std::random::Entropy;
-use crate::wire::{readExact, sendAll};
 
 pub effect Peer {
     fn send(code: u8, data: Bytes) -> Bool;

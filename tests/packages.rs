@@ -195,6 +195,22 @@ fn main() -> Int needs Threads, Stdout { parallel(work) }
         run.stdout.iter().filter(|b| **b == b'\n').count(),
         std::thread::available_parallelism().unwrap().get()
     );
+    write(
+        dir,
+        "workers.alu",
+        r#"
+use std::thread::{Threads,parallel};
+fn leaf(i: usize, n: usize) -> Int { 0 }
+fn helper() -> Int needs Threads { parallel(leaf) }
+fn work(i: usize, n: usize) -> Int needs Threads { helper() }
+fn main() -> Int needs Threads { parallel(work) }
+"#,
+    );
+    err(
+        dir,
+        &["check", "workers.alu"],
+        "cannot start another parallel group",
+    );
     let invalid = r#"
 use std::thread::{Threads,parallel};
 effect Set { fn write() -> Unit; }
@@ -507,4 +523,42 @@ fn target_limits_apply_to_private_helpers_before_build_or_run() {
         &["check", "--target", arm, "--target", arm, "word.alu"],
         "repeated --target",
     );
+}
+
+#[test]
+fn library_transfers_stop_at_the_boundary_and_reject_early_eof() {
+    use std::{io::Write, process::Stdio};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(
+        dir,
+        "bytes.alu",
+        r#"
+use std::io::{readExact, writeAll, Stdin, Stdout};
+use std::random::{Entropy, fillAll};
+fn main() -> Int needs Stdin, Stdout, Entropy, Stall {
+    let mut buf = [0u8;513];
+    if !fillAll(&mut buf) { return 1; }
+    if !readExact(&mut buf[0..0]) || !readExact(&mut buf[0..3]) { return 2; }
+    if !writeAll(b"") || !writeAll(&buf[0..3]) { return 3; }
+    0
+}"#,
+    );
+    ok(dir, &["build", "bytes.alu", "-o", "bytes"]);
+    for (input, code, output) in [("abcde", 0, "abc"), ("ab", 2, "")] {
+        let mut child = Command::new(dir.join("bytes"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let run = child.wait_with_output().unwrap();
+        assert_eq!(run.status.code(), Some(code));
+        assert_eq!(run.stdout, output.as_bytes());
+    }
 }

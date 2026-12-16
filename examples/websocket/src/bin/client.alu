@@ -1,6 +1,6 @@
 use std::net::{NetConnect, NetReceive, NetSend, NetClose};
 use std::encoding::Encoding;
-use std::io::Stdout;
+use std::io::{Stdin, Stdout, writeAll};
 use std::random::Entropy;
 use websocket::{Peer, requestUpgrade, receive, sendClient};
 
@@ -8,17 +8,8 @@ handler Client implements Peer {
     fn send(code: u8, data: Bytes) -> Bool needs NetSend, Entropy, Encoding, Stall {
         sendClient(code, data)
     }
-    fn deliver(code: u8, data: Bytes) -> Bool needs Stdout {
-        let mut at = 0;
-        while at < data.len() {
-            let n = match Stdout.write(&data[at..data.len()]) {
-                Ok(n) => n,
-                Err(_) => { return false; },
-            };
-            if n == 0 || n > data.len() - at { return false; }
-            at += n;
-        }
-        true
+    fn deliver(code: u8, data: Bytes) -> Bool needs Stdout, Stall {
+        writeAll(data)
     }
 }
 
@@ -37,12 +28,38 @@ fn exchange(host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Bool
     }
 }
 
-fn main(argv: &[Bytes]) -> Int
+fn connect(host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Int
     needs NetConnect, NetReceive, NetSend, NetClose, Stdout, Entropy, Encoding, Stall {
-    if argv.len() < 4 || argv.len() > 5 { return 2; }
-    if argv.len() == 5 && !Encoding.equal(argv[4], b"--binary") { return 2; }
     if !NetConnect.open() { return 2; }
-    let ok = exchange(argv[1], argv[2], argv[3], argv.len() == 5);
+    let ok = exchange(host, path, message, binary);
     if NetClose.close() && ok { return 0; }
     1
+}
+
+fn main(argv: &[Bytes]) -> Int
+    needs NetConnect, NetReceive, NetSend, NetClose, Stdin, Stdout, Entropy, Encoding, Stall {
+    if argv.len() < 4 || argv.len() > 5 { return 2; }
+    if argv.len() == 5 && !Encoding.equal(argv[4], b"--binary") { return 2; }
+    if argv.len() == 4 && Encoding.equal(argv[3], b"--binary-stdin") {
+        let mut buf = [0u8; 1048576];
+        let mut at = 0;
+        while at < 1048576 {
+            let n = match Stdin.read(&mut buf[at..1048576]) {
+                Ok(n) => n,
+                Err(_) => { return 1; },
+            };
+            if n == 0 { return connect(argv[1], argv[2], &buf[0..at], true); }
+            if n > 1048576 - at { return 2; }
+            at += n;
+        }
+        let mut extra = [0u8; 1];
+        match Stdin.read(&mut extra) {
+            Ok(n) => {
+                if n == 0 { return connect(argv[1], argv[2], &buf[0..1048576], true); }
+                return 2;
+            },
+            Err(_) => { return 1; },
+        };
+    }
+    connect(argv[1], argv[2], argv[3], argv.len() == 5)
 }

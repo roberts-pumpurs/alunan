@@ -573,9 +573,10 @@ pub fn uses_modules(path: &Path) -> Result<bool> {
     let mut tokens = lexer::lex(&text, &mut vec![]);
     let globs = prelude::flat_imports(&mut tokens);
     if globs.contains("std::io")
-        && tokens
-            .windows(3)
-            .any(|p| &text[p[0].0..p[0].2] == "Stdout" && &text[p[2].0..p[2].2] == "write")
+        && tokens.windows(3).any(|p| {
+            matches!(&text[p[0].0..p[0].2], "writeAll" | "readExact")
+                || &text[p[0].0..p[0].2] == "Stdout" && &text[p[2].0..p[2].2] == "write"
+        })
     {
         return Ok(true);
     }

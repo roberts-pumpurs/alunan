@@ -1,0 +1,12 @@
+fn zzAluHostreadExact(data: &mut [u8]) -> Bool needs zzAluHostNetReceive, Stall {
+    let mut at = 0;
+    while at < data.len() {
+        let n = match zzAluHostNetReceive.read(&mut data[at..data.len()]) {
+            Ok(n) => n,
+            Err(_) => { return false; },
+        };
+        if n == 0 || n > data.len() - at { return false; }
+        at += n;
+    }
+    true
+}

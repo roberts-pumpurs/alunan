@@ -23,19 +23,53 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
             result.push_str(def);
         }
     }
+    let helpers = [
+        (
+            "zzAluHostreadExact",
+            "zzAluHostNetReceive",
+            include_str!("readExact.alu"),
+        ),
+        (
+            "zzAluHostsendAll",
+            "zzAluHostNetSend",
+            include_str!("sendAll.alu"),
+        ),
+        (
+            "zzAluHostwriteAll",
+            "zzAluHostStdout",
+            include_str!("writeAll.alu"),
+        ),
+        (
+            "zzAluHoststdinExact",
+            "Stdin",
+            include_str!("stdinExact.alu"),
+        ),
+        (
+            "zzAluHostfillAll",
+            "zzAluHostEntropy",
+            include_str!("fillAll.alu"),
+        ),
+        (PARALLEL, "zzAluHostThreads", include_str!("parallel.alu")),
+    ];
+    let selected: Vec<_> = helpers
+        .into_iter()
+        .filter(|(name, _, _)| items.contains(*name))
+        .collect();
     for service in INTERFACES.split_inclusive("\n}\n") {
         let name = service
             .split_whitespace()
             .nth(1)
             .ok_or("missing service name")?;
-        if items.contains(name) || name == "zzAluHostThreads" && items.contains(PARALLEL) {
+        if items.contains(name)
+            || selected
+                .iter()
+                .any(|(_, dependency, _)| *dependency == name)
+        {
             result.push_str(service);
         }
     }
-    if items.contains(PARALLEL) {
-        // The checked call defines the callback ABI and propagates E.
-        // The native provider invokes it for every index and joins them.
-        result.push_str(include_str!("parallel.alu"));
+    for (_, _, body) in selected {
+        result.push_str(body);
     }
     Ok(result)
 }
@@ -75,7 +109,19 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
             let Some(Provider::Local(slot)) = call.providers.last() else {
                 return Err(fail("parallel requires a named worker"));
             };
-            let worker = &program.signatures[body.installations[*slot].methods[0].function];
+            let entry = body.installations[*slot].methods[0].function;
+            let mut pending = vec![entry];
+            let mut visited = BTreeSet::new();
+            while let Some(i) = pending.pop() {
+                if !visited.insert(i) {
+                    continue;
+                }
+                if trusted(&program.signatures[i], visibility) {
+                    return Err(fail("a worker cannot start another parallel group"));
+                }
+                pending.extend(program.bodies[i].callees().map(|(f, _)| f));
+            }
+            let worker = &program.signatures[entry];
             for effect in &worker.needs {
                 let allowed = match *effect {
                     Effect::Stall | Effect::Stdout => true,
