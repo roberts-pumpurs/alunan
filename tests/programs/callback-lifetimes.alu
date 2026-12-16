@@ -1,0 +1,23 @@
+fn pick(left: Bytes, right: Bytes) -> Bytes from left { left }
+
+fn apply(f: fn<'line>(&'line [u8], Bytes) -> &'line [u8],
+         text: Bytes, key: Bytes) -> Bytes from text {
+    f(text, key)
+}
+
+fn forward(text: Bytes, key: Bytes, g: fn<'a>(&'a [u8], Bytes) -> &'a [u8]) -> Bytes from text {
+    apply(g, text, key)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut line = [b'a'; 2];
+    let mut key = [b'b'; 2];
+    let first = forward(&line[0..2], &key[0..2], pick);
+    key[0] = b'c';
+    let second = forward(&key[0..2], &line[0..2], pick);
+    discard Stdout.line(second);
+    key[0] = b'd';
+    discard Stdout.line(first);
+    line[0] = b'e';
+    0
+}

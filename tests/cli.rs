@@ -1691,3 +1691,18 @@ fn stored_lifetimes_reject_a_window_over_local_storage_in_every_command() {
         assert!(e.contains(label), "{e}");
     }
 }
+
+#[test]
+fn callback_lifetimes_point_to_both_signatures_for_the_wrong_source() {
+    let bad = include_str!("programs/callback-lifetime-wrong.alu");
+    let err = rejection("callback-lifetime", bad);
+    for text in [
+        "callback `pick`",
+        "borrowing from argument 1",
+        "borrows from argument 2",
+        "from right",
+        "fn<'line>",
+    ] {
+        assert!(err.contains(text), "{err}");
+    }
+}

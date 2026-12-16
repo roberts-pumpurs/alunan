@@ -79,6 +79,7 @@ pub enum Parameter {
     },
     Callback {
         name: String,
+        lifetimes: Vec<(String, Span)>,
         params: Vec<TypeName>,
         result: Option<TypeName>,
         variable: Option<String>,
@@ -301,7 +302,10 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
                 }
                 Token::Fixed("fn")
                     if (!group || depth == 0)
-                        && !matches!(remaining.get(i + 1), Some((_, Token::Fixed("("), _))) =>
+                        && !matches!(
+                            remaining.get(i + 1),
+                            Some((_, Token::Fixed("(" | "<"), _))
+                        ) =>
                 {
                     end = i;
                     break;

@@ -21,6 +21,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         }
         let Parameter::Callback {
             name,
+            lifetimes,
             params,
             result,
             variable,
@@ -66,32 +67,34 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         } else {
             CallbackEffects::Pure
         };
-        let op = signature(
-            defs,
-            Header {
-                name: "invoke".into(),
-                generics: vec![],
-                needs: vec![],
-                from: vec![],
-                params: params
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, ty)| Parameter::Value {
-                        mutable: false,
-                        name: format!("arg{i}"),
-                        ty,
-                    })
-                    .collect(),
-                result: result.unwrap_or_else(|| TypeName {
-                    name: "Unit".into(),
-                    bound: None,
-                    args: vec![],
-                    span: span.clone(),
-                }),
-                span,
-            },
-            &[],
-        )?;
+        let mut operation = Header {
+            name: name.clone(),
+            generics: lifetimes
+                .into_iter()
+                .map(|(name, _)| crate::syntax::Generic { name, bound: None })
+                .collect(),
+            needs: vec![],
+            from: vec![],
+            params: params
+                .into_iter()
+                .enumerate()
+                .map(|(i, ty)| Parameter::Value {
+                    mutable: false,
+                    name: format!("arg{i}"),
+                    ty,
+                })
+                .collect(),
+            result: result.unwrap_or_else(|| TypeName {
+                name: "Unit".into(),
+                bound: None,
+                args: vec![],
+                span: span.clone(),
+            }),
+            span: span.clone(),
+        };
+        crate::adr_0024_permission_aliases::name_sources(&mut operation)?;
+        operation.name = "invoke".into();
+        let op = signature(defs, operation, &[])?;
         if let CallbackEffects::Open(var) = &effects
             && matches!(op.result, Ty::Result(..))
         {
@@ -116,6 +119,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
                 id
             });
         callbacks.push(Callback {
+            span,
             position,
             name,
             service,

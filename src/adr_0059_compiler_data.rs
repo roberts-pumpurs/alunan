@@ -225,6 +225,7 @@ impl Ty {
 
 #[derive(Clone)]
 pub struct Callback {
+    pub span: Span,
     pub position: usize,
     pub name: String,
     pub service: usize,

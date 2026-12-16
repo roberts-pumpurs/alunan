@@ -211,7 +211,7 @@ fails at the return expression.
 
 Run `cargo test --locked named_lifetimes`. The two spellings of the
 scanner emit identical C. The incremental test adds the second source
-and compares the error against a clean check. Callback types still need separate checks.
+and compares the error against a clean check.
 
 ## Stored lifetime checks
 
@@ -233,3 +233,24 @@ checks, including a change to the lifetime of the key.
 This covers struct declarations, constructors and inherent methods.
 Explicit lifetime arguments on ordinary struct parameters and mixing
 allocator and lifetime parameters on one struct remain open.
+
+## Callback lifetimes
+
+In [the forwarding program](../../tests/programs/callback-lifetimes.alu),
+`fn<'line>(&'line [u8], Bytes) -> &'line [u8]` ties the result to
+argument 1. The lifetime belongs to the callback. Each invocation
+can borrow different storage. Search for `forward(` and follow the
+arguments in order. The second call swaps the inputs. The caller
+can overwrite the key after printing the second result while the
+first result remains live.
+
+The binder follows the same spelling as a function declaration.
+Declaring the lifetime on the enclosing helper would leave its
+meaning unclear when that helper calls the callback twice. Use a
+fresh binder on the callback. The compiler compares input positions
+and field names after resolving the signatures. Changing the name
+alone leaves generated C unchanged.
+
+Run `cargo test --locked callback_lifetimes`. The [wrong callback](../../tests/programs/callback-lifetime-wrong.alu)
+returns argument 2. The diagnostic points to both signatures. The
+tests also forward a callback under a different lifetime name.

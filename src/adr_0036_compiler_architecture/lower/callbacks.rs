@@ -67,6 +67,7 @@ impl Builder<'_> {
         let Kind::Name(name) = &arg.kind else {
             return Err(Error::new(arg.span.clone(), "expected a named callback"));
         };
+        let expected = &self.defs.services[formal.service].operations[0];
         let mismatch = || {
             Error::new(
                 arg.span.clone(),
@@ -75,6 +76,27 @@ impl Builder<'_> {
                     formal.name
                 ),
             )
+        };
+        let contract_mismatch = |actual: &Signature, site: &Span| {
+            let error = mismatch();
+            if actual.from == expected.from || actual.result != expected.result {
+                return error.related(site.clone(), "callback declared here");
+            }
+            error
+                .related(
+                    formal.span.clone(),
+                    format!(
+                        "expected a result borrowing from {}",
+                        expected.source_description(&self.defs.aliases)
+                    ),
+                )
+                .related(
+                    site.clone(),
+                    format!(
+                        "this result borrows from {}",
+                        actual.source_description(&self.defs.aliases)
+                    ),
+                )
         };
         if let Some((actual, provider)) = self.callback(name) {
             if caught && !matches!(actual.effects, CallbackEffects::Pure) {
@@ -96,7 +118,10 @@ impl Builder<'_> {
                 || matches!(formal.effects, CallbackEffects::Pure)
                     && !matches!(actual.effects, CallbackEffects::Pure)
             {
-                return Err(mismatch());
+                return Err(contract_mismatch(
+                    &self.defs.services[actual.service].operations[0],
+                    &actual.span,
+                ));
             }
             return Ok(provider);
         }
@@ -111,12 +136,11 @@ impl Builder<'_> {
                     format!("expected a function, found `{name}`"),
                 )
             })?;
-        let expected = &self.defs.services[formal.service].operations[0];
         if !actual.brands.is_empty()
             || !actual.callbacks.is_empty()
             || !actual.matches_operation(expected)
         {
-            return Err(mismatch().related(actual.span.clone(), "function declared here"));
+            return Err(contract_mismatch(actual, &actual.span));
         }
         if matches!(formal.effects, CallbackEffects::Pure) && !actual.needs.is_empty() {
             return Err(Error::new(

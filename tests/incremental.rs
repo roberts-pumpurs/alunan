@@ -1194,3 +1194,27 @@ fn stored_lifetimes_recheck_the_call_when_the_key_joins_the_return_lifetime() {
         }
     }
 }
+
+#[test]
+fn callback_lifetimes_recheck_changes_to_an_implementation_source() {
+    let source = include_str!("programs/callback-lifetimes.alu");
+    let wrong = source.replace("from left { left }", "from right { right }");
+    let renamed = source.replace("'line", "'item");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    fs::write(&file, source).unwrap();
+    let baseline = invoke(dir.path(), &file, "dump-c", &[]);
+    assert!(baseline.status.success(), "{baseline:?}");
+    for (edit, ok) in [(&renamed, true), (&wrong, false), (&renamed, true)] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        let cached = invoke(dir.path(), &file, "dump-c", &[]);
+        assert_eq!(cached, invoke(clean.path(), &file, "dump-c", &[]));
+        if ok {
+            assert_eq!(cached, baseline);
+        } else {
+            assert_eq!(cached.status.code(), Some(2));
+            assert!(String::from_utf8_lossy(&cached.stderr).contains("borrows from argument 2"));
+        }
+    }
+}

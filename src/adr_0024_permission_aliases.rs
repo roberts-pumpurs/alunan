@@ -12,6 +12,27 @@ pub struct Source {
     pub field: Option<usize>,
 }
 
+impl Signature {
+    pub fn source_description(&self, aliases: &Aliases) -> String {
+        let mut labels = vec![];
+        for src in &self.from {
+            let mut label = format!("argument {}", src.param + 1);
+            if let Some(index) = src.field {
+                let record = self.params[src.param].1.record().unwrap();
+                let fields = aliases.records.get(record);
+                label.push('.');
+                label.push_str(&fields.fields[index].name);
+            }
+            labels.push(label);
+        }
+        if labels.is_empty() {
+            "no input".to_owned()
+        } else {
+            labels.join(", ")
+        }
+    }
+}
+
 // Normalize before registering effects, handlers or callback instances.
 // A named output has exactly the same sources as an explicit from list.
 pub fn resolve_lifetimes(declaration: &mut crate::syntax::Declaration) -> Result<()> {
@@ -40,7 +61,7 @@ fn take_lifetime(ty: &mut TypeName) -> Option<(String, Span)> {
     }
 }
 
-fn name_sources(header: &mut Header) -> Result<()> {
+pub fn name_sources(header: &mut Header) -> Result<()> {
     let mut declared = std::collections::BTreeSet::new();
     for generic in &header.generics {
         if generic.name.starts_with('\'') && !declared.insert(generic.name.clone()) {
@@ -449,5 +470,39 @@ mod lifetimes {
         }
         compile("fn id<'text>(a: &'text str) -> &'text str { a }").unwrap();
         compile("fn read<'buf>(a: &'buf mut [u8]) -> &'buf [u8] { &a[0..a.len()] }").unwrap();
+    }
+}
+
+#[cfg(test)]
+mod callback_sources {
+    use crate::compiler::compile;
+
+    #[test]
+    fn callback_lifetimes_apply_to_the_forwarding_body_and_both_callers() {
+        let src = include_str!("../tests/programs/callback-lifetimes.alu");
+        for (src, why) in [
+            (
+                src.replace("key[0] = b'c'", "line[0] = b'c'"),
+                "invalidate borrowed bytes",
+            ),
+            (
+                src.replace("fn<'a>(&'a [u8], Bytes)", "fn<'a>(Bytes, &'a [u8])"),
+                "callback `g`",
+            ),
+            (src.replace("fn<'a>", "fn"), "undeclared lifetime"),
+            (
+                src.replace("-> &'a [u8]", "-> &'line [u8]"),
+                "undeclared lifetime",
+            ),
+            (src.replace("f(text, key)", "f(key, text)"), "escape"),
+        ] {
+            let err = compile(&src).err().unwrap();
+            assert!(err.message.contains(why), "{err:?} expected {why}");
+        }
+        let src = src
+            .replace("fn<'a>", "fn")
+            .replace("fn forward(", "fn forward<'a>(");
+        let err = compile(&src).err().unwrap();
+        assert!(err.message.contains("undeclared lifetime"), "{err:?}");
     }
 }

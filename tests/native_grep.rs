@@ -1942,3 +1942,8 @@ fn named_lifetimes_keep_the_matching_buffer_live_after_mutating_the_count() {
 fn stored_lifetimes_keep_the_input_alive_after_the_window_goes_out_of_scope() {
     compare_sanitized_program("window", "xx\n");
 }
+
+#[test]
+fn callback_lifetimes_apply_to_fresh_inputs_on_each_call() {
+    compare_sanitized_program("callback-lifetimes", "cb\naa\n");
+}

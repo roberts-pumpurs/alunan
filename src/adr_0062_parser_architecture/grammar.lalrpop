@@ -12,7 +12,7 @@ pub Declaration: Declaration = {
         Declaration::Impl {lifetimes:vec![], arguments:vec![], bound:None,record,methods,span:l..r},
     <l:@L> "impl" "<" <lifetimes:List<Lifetime>> ">" <record:Name> "<" <arguments:List<Lifetime>> ">" <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Impl {lifetimes,arguments,bound:None,record,methods,span:l..r},
-    <l:@L> "struct" <name:Name> <params:StructParameters?> <marker:("implements" <Name>)?> "{" <fields:Fields<StructFieldType>> "}" <r:@R> => {
+    <l:@L> "struct" <name:Name> <params:StructParameters?> <marker:("implements" <Name>)?> "{" <fields:Fields<FieldType>> "}" <r:@R> => {
         let (brand, lifetimes) = params.unwrap_or_default();
         Declaration::Struct {name,brand,lifetimes,marker,fields,span:l..r}
     },
@@ -32,7 +32,7 @@ StructParameters: crate::syntax::StructParameters = {
     "<" <brand:Name> ">" => (Some(brand), vec![]),
     "<" <lifetimes:List<Lifetime>> ">" => (None, lifetimes),
 };
-StructFieldType: TypeName = { Type, NamedReference };
+FieldType: TypeName = { Type, NamedReference };
 Function: Function = <header:Header> <body:Block> => Function { header, body };
 Lifetime: (String, crate::data::Span) = <l:@L> <name:"lifetime"> <r:@R> => (name.to_owned(), l..r);
 Generic: Generic = {
@@ -56,11 +56,14 @@ NamedReference: TypeName = {
     <l:@L> "&" <life:Lifetime> "[" <item:Type> "]" <r:@R> =>
         TypeName { bound: Some(Bound::Lifetime(life.0, life.1)), name: "&[]".into(), args: vec![item], span: l..r },
 };
-ReturnType: TypeName = {
+ViewResult: TypeName = {
     Type,
     NamedReference,
     <l:@L> <name:Name> "<" <first:NamedReference> <rest:("," <Type>)*> ">" <r:@R> =>
         TypeName { name, args:std::iter::once(first).chain(rest).collect(), bound:None, span:l..r },
+};
+ReturnType: TypeName = {
+    ViewResult,
     <l:@L> "(" <a:Type> "," <b:Type> ")" <r:@R> =>
         TypeName { name: "(,)".into(), args: vec![a,b], bound: None, span: l..r },
     <l:@L> "(" <a:SliceResult> "," <b:SliceResult> ")" <r:@R> =>
@@ -96,8 +99,8 @@ Param: Parameter = {
     <l:@L> "&" <name:Name> <r:@R> =>
         Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:None,span:l..r}},
     <m:"mut"?> <name:Name> ":" <ty:ParameterType> => Parameter::Value { mutable:m.is_some(), name, ty },
-    <l:@L> <name:Name> ":" "fn" "(" <params:List<Type>?> ")" <result:("->" <Type>)?> <variable:("needs" <Name>)?> <r:@R> =>
-        Parameter::Callback { name, params: params.unwrap_or_default(), result, variable, span: l..r },
+    <l:@L> <name:Name> ":" "fn" <lifetimes:("<" <List<Lifetime>> ">")?> "(" <params:List<FieldType>?> ")" <result:("->" <ViewResult>)?> <variable:("needs" <Name>)?> <r:@R> =>
+        Parameter::Callback { name, lifetimes:lifetimes.unwrap_or_default(), params: params.unwrap_or_default(), result, variable, span: l..r },
 };
 ParameterType: TypeName = {
     NamedReference,

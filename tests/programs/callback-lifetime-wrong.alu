@@ -1,0 +1,10 @@
+fn pick(left: Bytes, right: Bytes) -> Bytes from right { right }
+
+fn apply(f: fn<'line>(&'line [u8], Bytes) -> &'line [u8],
+         text: Bytes, key: Bytes) -> Bytes from text {
+    f(text, key)
+}
+
+fn test(line: Bytes, key: Bytes) -> Bytes from line {
+    apply(pick, line, key)
+}
