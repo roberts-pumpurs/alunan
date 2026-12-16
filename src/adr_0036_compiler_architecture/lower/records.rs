@@ -354,32 +354,9 @@ impl Builder<'_> {
         let record = self.ty(self.held.root(id)).record().unwrap();
         let decl = self.defs.aliases.records.get(record);
         let field = &decl.fields[i];
-        if !matches!(
-            field.ty,
-            Ty::Usize | Ty::U32 | Ty::U64 | Ty::Float | Ty::Int | Ty::U8 | Ty::Bool
-        ) {
-            return Err(Error::new(
-                site.clone(),
-                "field assignment currently requires a scalar",
-            ));
-        }
-        if update.is_some() && !field.ty.is_counter() {
-            return Err(Error::new(
-                site.clone(),
-                "expected a usize, u32 or u64 counter",
-            ));
-        }
-        let value = self.expect(rhs, field.ty)?;
-        let value = if let Some(op) = update {
-            let current = self.field_value(id, i, field, site);
-            self.emit(
-                field.ty,
-                Op::Binary(op, current, value),
-                &(site.start..rhs.span.end),
-            )
-        } else {
-            value
-        };
+        let value = self.scalar_update(field.ty, rhs, update, site, |builder| {
+            builder.field_value(id, i, field, site)
+        })?;
         self.require_field(&field.requirement, value, site);
         self.emit(Ty::Unit, Op::StoreField(id, i, value), site);
         Ok(())
@@ -722,5 +699,131 @@ impl Builder<'_> {
                 ));
             }
         }))
+    }
+}
+
+impl Builder<'_> {
+    pub(super) fn scalar_update(
+        &mut self,
+        ty: Ty,
+        rhs: &Expr,
+        update: Option<Binary>,
+        site: &Span,
+        load: impl FnOnce(&mut Self) -> LocalId,
+    ) -> Result<LocalId> {
+        if !matches!(
+            ty,
+            Ty::Usize | Ty::U32 | Ty::U64 | Ty::Float | Ty::Int | Ty::U8 | Ty::Bool
+        ) {
+            return Err(Error::new(
+                site.clone(),
+                "field assignment currently requires a scalar",
+            ));
+        }
+        if update.is_some() && !ty.is_counter() {
+            return Err(Error::new(
+                site.clone(),
+                "expected a usize, u32 or u64 counter",
+            ));
+        }
+        let value = self.expect(rhs, ty)?;
+        if let Some(op) = update {
+            let current = load(self);
+            Ok(self.emit(
+                ty,
+                Op::Binary(op, current, value),
+                &(site.start..rhs.span.end),
+            ))
+        } else {
+            Ok(value)
+        }
+    }
+
+    // Only a choice needs a runtime address. A named borrow with one
+    // known target still disappears after loan checking.
+    pub(super) fn select_field(&mut self, alias: LocalId, site: &Span) -> Result<LocalId> {
+        let loan = self.held.get(alias).unwrap();
+        let place = loan.place;
+        let i = place.field.unwrap();
+        let record = self.ty(place.local).record().unwrap();
+        let field = &self.defs.aliases.records.get(record).fields[i];
+        let Some(ResultShape::Scalar(scalar)) = ResultShape::from_value(field.ty) else {
+            return Err(Error::new(
+                site.clone(),
+                "a field reference selected by a branch requires a scalar field",
+            ));
+        };
+        let ty = Ty::SelectedField(scalar, loan.access);
+        let id = self.emit(ty, Op::FieldAddress(alias, i), site);
+        self.selections.entry(id).or_default().insert(place);
+        Ok(id)
+    }
+
+    pub(super) fn store_selected(
+        &mut self,
+        id: LocalId,
+        ty: Ty,
+        rhs: &Expr,
+        update: Option<Binary>,
+        site: &Span,
+    ) -> Result<()> {
+        let value = self.scalar_update(ty, rhs, update, site, |builder| {
+            builder.emit(ty, Op::LoadRef(id), site)
+        })?;
+        // A store must preserve every possible destination's contract.
+        // The value through the reference is known, but a subsequent
+        // read by field name may still see that field's previous value.
+        for place in self.selections[id].clone() {
+            let index = place.field.unwrap();
+            let record = self.ty(place.local).record().unwrap();
+            let field = &self.defs.aliases.records.get(record).fields[index];
+            self.require_field(&field.requirement, value, site);
+            self.emit(Ty::Unit, Op::ForgetField(place.local, index), site);
+        }
+        self.emit(Ty::Unit, Op::StoreRef(id, value), site);
+        Ok(())
+    }
+
+    pub(super) fn selected_field(
+        &self,
+        expr: &Expr,
+        access: Access,
+    ) -> Result<Option<(LocalId, Ty)>> {
+        let Kind::Name(name) = &expr.kind else {
+            return Ok(None);
+        };
+        let (id, _) = self.binding_info(name, &expr.span)?;
+        let Ty::SelectedField(scalar, mode) = self.ty(id) else {
+            return Ok(None);
+        };
+        if access == Access::Exclusive && mode != access {
+            return Err(Error::new(
+                expr.span.clone(),
+                "cannot write through a shared field reference",
+            ));
+        }
+        for &place in &self.selections[id] {
+            crate::ownership::check(&self.loans, place, access, name, &expr.span)?;
+        }
+        Ok(Some((id, scalar.ty())))
+    }
+
+    pub(super) fn check_selected_scope(
+        &self,
+        view: LocalId,
+        owner: LocalId,
+        site: &Span,
+    ) -> Result<()> {
+        if self
+            .selections
+            .get(view)
+            .is_some_and(|places| places.iter().any(|p| p.local == owner))
+        {
+            return Err(Error::new(
+                site.clone(),
+                "borrowed field would outlive the struct in this branch",
+            ));
+        }
+        Ok(())
     }
 }

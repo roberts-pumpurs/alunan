@@ -3292,3 +3292,11 @@ fn error_group_keeps_both_utf8_tags_and_each_enum_payload() {
 fn finish_error_unions_preserve_both_causes_and_payloads_in_order() {
     compare_sanitized_program("finish-error-unions", "");
 }
+
+#[test]
+fn selected_field_keeps_one_address_through_each_source_choice() {
+    check_guarded_output("selected-field", 4, &["ZXX", "XYX"]);
+    compare_sanitized_program("selected-field-method", "");
+    compare_sanitized_program("selected-field-bound", "");
+    compare_statuses("selected-field-refined", &[0, 0]);
+}

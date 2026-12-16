@@ -1,0 +1,11 @@
+struct Row { n: usize }
+
+fn main(argv: &[Bytes]) -> Int {
+    let row = Row { n: 1 };
+    let p = if argv.len() > 1 {
+        let local = Row { n: 2 };
+        &local.n
+    } else { &row.n };
+    if p.* == 2 { return 2; }
+    0
+}

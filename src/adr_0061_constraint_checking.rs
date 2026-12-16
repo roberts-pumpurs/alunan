@@ -50,6 +50,9 @@ impl State {
 
     fn assign(&mut self, inst: &Instruction, result: Int, vars: &mut Vec<Int>) {
         match inst.op {
+            Op::StoreRef(reference, rhs) => {
+                self.locals.insert(reference, self[rhs].clone());
+            }
             Op::StoreField(src, i, rhs) => self.fields[src][i] = self[rhs].clone(),
             Op::ForgetField(src, i) => {
                 let field = Int::fresh_const("changed_field");
@@ -214,7 +217,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::Array(crate::moves::ArrayInit::Copy(src), _) => state[*src].clone(),
         Op::Array(crate::moves::ArrayInit::Fill(_), _) => state[inst.dest].clone(),
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
-        Op::Field(src, index) => state.fields[*src][*index].clone(),
+        Op::Field(src, index) | Op::FieldAddress(src, index) => state.fields[*src][*index].clone(),
         Op::Record(_)
         | Op::LendFields(..)
         | Op::Pair(_)
@@ -238,7 +241,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::StoreField(..)
         | Op::BorrowPlace(_)
         | Op::ForgetField(..)
-        | Op::StoreByte(..)
+        | Op::StoreRef(..)
         | Op::Store(..)
         | Op::CheckPredicate(..)
         | Op::CheckDecrease(_)
@@ -303,7 +306,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::BufferView(_)
         | Op::GetByte(..)
         | Op::Index(..)
-        | Op::LoadByte(_)
+        | Op::LoadRef(_)
         | Op::BoundCall(..)
         | Op::Call(..)
         | Op::Failure(_)
@@ -453,6 +456,11 @@ fn check_with_budget(
                 || matches!(body.locals[inst.dest].0, Ty::Error(_))
             {
                 Int::from_i64(-1)
+            } else if let Op::LoadRef(id) = inst.op
+                && matches!(body.locals[id].0, Ty::SelectedField(..))
+            {
+                // A live field loan rules out intervening writes through other names.
+                state[id].clone()
             } else {
                 value(inst, &state, &mut vars, upper)
             };
@@ -517,7 +525,7 @@ fn check_with_budget(
                     | Op::FieldView(..)
                     | Op::BufferView(_)
                     | Op::Index(..)
-                    | Op::LoadByte(_)
+                    | Op::LoadRef(_)
                     | Op::OpenFile { .. }
                     | Op::LendFile(_)
                     | Op::CloseFile(..)

@@ -22,6 +22,14 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Record(r) => return format!("R{}", r.id).into(),
         Ty::Receiver(_, Some(r)) | Ty::SelfRef(r, _) => return format!("const R{} *", r.id).into(),
         Ty::Receiver(_, None) | Ty::Variable => unreachable!("uninstantiated effect"),
+        Ty::SelectedField(scalar, access) => {
+            let qualifier = if access == crate::ownership::Access::Shared {
+                "const "
+            } else {
+                ""
+            };
+            return format!("{qualifier}{} *", ty(scalar.ty())).into();
+        }
         Ty::FieldRef | Ty::ResultRef => unreachable!("erased field reference"),
         Ty::Union(set) => {
             if set
@@ -322,6 +330,14 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 .join(", ");
             format!("({}){{{fields}}}", ty(body.locals[inst.dest].0))
         }
+        Op::FieldAddress(x, i) => {
+            let base = local(*x);
+            match body.locals[*x].0 {
+                Ty::Fields(..) => format!("{base}.f{i}"),
+                Ty::SelfRef(..) => format!("&{base}->f{i}"),
+                _ => format!("&{base}.f{i}"),
+            }
+        }
         Op::StoreField(x, i, v) => {
             let base = local(*x);
             let dst = match body.locals[*x].0 {
@@ -446,8 +462,8 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Index(x, i) => format!("{}.data[{}]", local(*x), local(*i)),
         Op::ByteRef(x, ByteIndex::First) => format!("{}.data", local(*x)),
         Op::ByteRef(x, ByteIndex::At(i)) => format!("{}.data + {}", local(*x), local(*i)),
-        Op::LoadByte(x) => format!("*{}", local(*x)),
-        Op::StoreByte(x, byte) => return format!("*{} = {};", local(*x), local(*byte)),
+        Op::LoadRef(x) => format!("*{}", local(*x)),
+        Op::StoreRef(x, byte) => return format!("*{} = {};", local(*x), local(*byte)),
         Op::Store(x, i, b) => {
             return format!("{}.data[{}] = {};", local(*x), local(*i), local(*b));
         }

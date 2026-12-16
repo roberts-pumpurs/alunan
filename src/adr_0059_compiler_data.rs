@@ -65,6 +65,7 @@ pub enum Ty {
     SlicePair,
     ResultPair(crate::recover::ResultPair),
     FieldRef,
+    SelectedField(Scalar, crate::ownership::Access),
     ResultRef,
     ByteRef(crate::ownership::Access),
     U8,
@@ -296,6 +297,14 @@ impl Ty {
                 return format!("&{}", aliases.records.get(r).name);
             }
             Self::Record(record) => return aliases.records.get(record).name.clone(),
+            Self::SelectedField(scalar, access) => {
+                let mode = if access == crate::ownership::Access::Exclusive {
+                    "mut "
+                } else {
+                    ""
+                };
+                return format!("&{mode}{}", scalar.ty().name(aliases));
+            }
             Self::FieldRef => "field reference",
             Self::ResultRef => "borrowed result",
             Self::Variable => "type parameter",
@@ -566,8 +575,9 @@ pub enum Op {
     Len(LocalId),
     Index(LocalId, LocalId),
     ByteRef(LocalId, ByteIndex),
-    LoadByte(LocalId),
-    StoreByte(LocalId, LocalId),
+    FieldAddress(LocalId, usize),
+    LoadRef(LocalId),
+    StoreRef(LocalId, LocalId),
     CheckedAdd(LocalId, LocalId),
     WrappingAdd(LocalId, LocalId),
     GetByte(LocalId, LocalId),

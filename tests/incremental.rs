@@ -2857,3 +2857,88 @@ fn source_sites_keep_the_guard_and_shift_the_read_after_a_cached_proof() {
         );
     }
 }
+
+#[test]
+fn selected_field_preserves_permissions_and_checks_every_origin() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/selected-field.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    let conflict = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/selected-field-conflict.alu"),
+    );
+    for label in [
+        "conflicting borrow of field `left`",
+        "borrow starts here",
+        "this use still needs the borrow",
+    ] {
+        assert!(conflict.contains(label), "{conflict}");
+    }
+    let method = include_str!("programs/selected-field-method.alu");
+    for (bad, reason) in [
+        (
+            source.replace("row.right = b'Y'", "row.left = b'Y'"),
+            "conflicting borrow of field `left`",
+        ),
+        (
+            source.replace("p.* = b'X';", "let old = row.left; p.* = old;"),
+            "conflicting borrow of field `left`",
+        ),
+        (
+            source.replace("data[2] = q.*", "q.* = data[2]"),
+            "cannot write through a shared field reference",
+        ),
+        (
+            source.replace("&mut row.right", "&row.right"),
+            "if branches must produce the same type",
+        ),
+        (
+            method.replace("&mut right }", "&right }"),
+            "writing `right` requires",
+        ),
+        (
+            method.replace("p.* = 17", "p.* += 1"),
+            "cannot prove the sum fits usize",
+        ),
+        (
+            include_str!("programs/selected-field-escape.alu").to_owned(),
+            "borrowed field would outlive the struct",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &bad);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}
+
+#[test]
+fn selected_field_forgets_bounds_only_for_possible_targets() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/selected-field-bound.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    for field in ["left", "right"] {
+        let bad = source.replace("data[row.safe]", &format!("data[row.{field}]"));
+        let error = rejected_edits(home, &file, &bad);
+        assert!(error.contains("cannot prove the byte index"), "{error}");
+    }
+    let refined = include_str!("programs/selected-field-refined.alu");
+    fs::write(&file, refined).unwrap();
+    trace(home, &file);
+    for (value, label) in [
+        (0, "Positive requires right > 0"),
+        (4, "Small requires left < 4"),
+    ] {
+        let bad = refined.replace("p.* += 1", &format!("p.* = {value}"));
+        let error = rejected_edits(home, &file, &bad);
+        assert!(
+            error.contains("cannot prove the required count bound") && error.contains(label),
+            "{error}"
+        );
+    }
+}

@@ -180,8 +180,8 @@ fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         | Op::Concat(x, _)
         | Op::Slice(x, ..)
         | Op::ByteRef(x, _)
-        | Op::LoadByte(x)
-        | Op::StoreByte(x, _)
+        | Op::LoadRef(x)
+        | Op::StoreRef(x, _)
         | Op::GetByte(x, _)
         | Op::Index(x, _)
         | Op::Read(x)
@@ -236,7 +236,10 @@ fn live_views(body: &Body) -> ArenaMap<BlockId, BTreeSet<LocalId>> {
                 needed.extend(view_inputs(&inst.op).filter(|&x| {
                     let ty = body.locals[x].0;
                     ty.borrowed_view()
-                        || matches!(ty, Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(_))
+                        || matches!(
+                            ty,
+                            Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(_) | Ty::SelectedField(..)
+                        )
                 }));
             }
             if live.get(id) != Some(&needed) {
@@ -397,15 +400,29 @@ fn transfer(
     for (&(place, origin), loan) in loans.iter_mut() {
         let owner = origin.owner.local;
         let view = place.local;
-        if let Some(held) = body.held.get(view) {
-            match body.held.event(body, aliases, inst, view, held) {
-                Event::Use => loan.use_at(
-                    &body.sites[inst.site],
-                    body,
-                    proofs,
-                    Some(held.place),
-                    aliases,
-                )?,
+        if let Some(held) = body.held.get(origin.site) {
+            // A selected reference carries its original field loan through
+            // each copy at a join. Its slot can have several origins.
+            let event = if matches!(body.locals[view].0, Ty::SelectedField(..))
+                && view_inputs(&inst.op).any(|x| x == view)
+            {
+                Event::Use
+            } else {
+                body.held.event(body, aliases, inst, view, held)
+            };
+            match event {
+                Event::Use => {
+                    loan.use_at(
+                        &body.sites[inst.site],
+                        body,
+                        proofs,
+                        Some(held.place),
+                        aliases,
+                    )?;
+                    if matches!(ty, Ty::SelectedField(..)) {
+                        merge_loan(&mut new, (Place::whole(inst.dest), origin), loan);
+                    }
+                }
                 Event::Conflict => {
                     loan.record(
                         &body.sites[inst.site],
@@ -509,7 +526,10 @@ fn transfer(
                 }),
                 _ => {
                     ty.borrowed_view()
-                        || matches!(ty, Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(_))
+                        || matches!(
+                            ty,
+                            Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(_) | Ty::SelectedField(..)
+                        )
                 }
             };
             let local_list = body.locals[owner].0 == Ty::TextParts

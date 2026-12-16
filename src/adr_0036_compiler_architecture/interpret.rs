@@ -67,6 +67,7 @@ enum Value<'a> {
     SlicePair([(usize, usize, usize); 2]),
     Record(Box<[Value<'a>]>),
     Receiver(usize),
+    FieldAddress(usize, usize),
     Fields(usize, &'a [usize]),
     ResultPair([SavedResult; 2]),
     Buffer(Buffer),
@@ -133,6 +134,7 @@ impl Value<'_> {
             Self::Scalar(n) => Self::Scalar(n),
             Self::SlicePair(parts) => Self::SlicePair(parts),
             Self::Receiver(slot) => Self::Receiver(slot),
+            Self::FieldAddress(slot, i) => Self::FieldAddress(slot, i),
             Self::Fields(slot, indices) => Self::Fields(slot, indices),
             Self::Record(ref fields) => Self::Record(fields.iter().map(Self::copy).collect()),
             Self::ResultPair(parts) => Self::ResultPair(parts),
@@ -960,10 +962,34 @@ impl Program {
                     Op::Read(into) => {
                         Value::plain(io.request(HostService::Input, scope.slot(*into), stack))
                     }
-                    Op::LoadByte(id) => Value::Scalar(get(*id).bytes(stack)[0] as usize),
-                    Op::StoreByte(id, value) => {
-                        let byte = get(*value).scalar() as u8;
-                        writable(stack, scope.slot(*id))[0] = byte;
+                    Op::FieldAddress(src, index) => {
+                        let (slot, field) = field_slot(stack, scope.slot(*src), *index);
+                        Value::FieldAddress(slot, field)
+                    }
+                    Op::LoadRef(id) => match *get(*id) {
+                        Value::FieldAddress(slot, i) => {
+                            let (Value::Record(fields) | Value::RecordFailure(fields, _)) =
+                                &stack[slot]
+                            else {
+                                unreachable!()
+                            };
+                            fields[i].copy()
+                        }
+                        _ => Value::Scalar(get(*id).bytes(stack)[0] as usize),
+                    },
+                    Op::StoreRef(id, value) => {
+                        if let Value::FieldAddress(slot, i) = *get(*id) {
+                            let value = get(*value).copy();
+                            let (Value::Record(fields) | Value::RecordFailure(fields, _)) =
+                                &mut stack[slot]
+                            else {
+                                unreachable!()
+                            };
+                            fields[i] = value;
+                        } else {
+                            let byte = get(*value).scalar() as u8;
+                            writable(stack, scope.slot(*id))[0] = byte;
+                        }
                         Value::Scalar(0)
                     }
                     Op::Pair(parts) if matches!(body.locals[instr.dest].0, Ty::ResultPair(_)) => {

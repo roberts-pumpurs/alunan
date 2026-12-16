@@ -251,7 +251,8 @@ impl Builder<'_> {
             }
             let arm_value = self.branch_value(&arm.value, expected)?;
             for name in bindings.iter().filter(|n| *n != "_") {
-                self.names.remove(name);
+                let (owner, _) = self.names.remove(name).unwrap();
+                self.check_selected_scope(arm_value, owner, &arm.value.span)?;
             }
             if self.ty(arm_value) == Ty::Never {
                 self.current = next;

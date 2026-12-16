@@ -126,6 +126,22 @@ impl Program {
                     .join(", ");
                 format!("{} {{ {fields} }}", t.name)
             }
+            Op::FieldAddress(x, index) => {
+                let record = body.locals[*x].0.record().unwrap();
+                let mode = if matches!(
+                    ty,
+                    Ty::SelectedField(_, crate::ownership::Access::Exclusive)
+                ) {
+                    "mut "
+                } else {
+                    ""
+                };
+                format!(
+                    "&{mode}{}.{}",
+                    local(*x),
+                    self.aliases.records.get(record).fields[*index].name
+                )
+            }
             Op::StoreField(x, index, v) => {
                 let r = body.locals[*x].0.record().unwrap();
                 format!(
@@ -180,8 +196,8 @@ impl Program {
             Op::Index(x, i) => format!("{}[{}]", local(*x), local(*i)),
             Op::ByteRef(x, ByteIndex::First) => format!("{}.ptr", local(*x)),
             Op::ByteRef(x, ByteIndex::At(i)) => format!("borrow {}[{}]", local(*x), local(*i)),
-            Op::LoadByte(x) => format!("{}.*", local(*x)),
-            Op::StoreByte(x, v) => format!("{}.* = {}", local(*x), local(*v)),
+            Op::LoadRef(x) => format!("{}.*", local(*x)),
+            Op::StoreRef(x, v) => format!("{}.* = {}", local(*x), local(*v)),
             Op::FixedArena(size) => format!("Arena.fixed({size})"),
             Op::OpenArena(id) => format!("allocator({})", local(*id)),
             Op::Reset(id) => format!("{}.reset()", local(*id)),

@@ -60,6 +60,7 @@ struct Builder<'a> {
     defs: &'a Definitions,
     active: Vec<(Effect, usize)>,
     held: crate::adr_0023_mixed_field_borrows::Held,
+    selections: la_arena::ArenaMap<LocalId, std::collections::BTreeSet<Place>>,
     loans: Vec<Loan>,
     releases: Vec<crate::defer::Release>,
     signatures: &'a [Signature],
@@ -104,6 +105,7 @@ pub fn lower(
         defs,
         active: Vec::new(),
         held: Default::default(),
+        selections: Default::default(),
         loans: Vec::new(),
         releases: Vec::new(),
         signatures,
@@ -246,6 +248,12 @@ impl Builder<'_> {
     }
 
     fn assign(&mut self, dest: LocalId, op: Op, span: &Span) {
+        if let Op::Copy(src) = op
+            && matches!(self.ty(src), Ty::SelectedField(..))
+        {
+            let places = self.selections[src].clone();
+            self.selections.entry(dest).or_default().extend(places);
+        }
         self.body.blocks[self.current]
             .instructions
             .push(Instruction {
@@ -360,6 +368,11 @@ impl Builder<'_> {
     fn branch_value(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
         if bytes::projection(expr) {
             self.byte_reference(expr, Access::Shared)
+        } else if let Kind::Member(base, _) = &expr.kind
+            && matches!(base.kind, Kind::Shared(_) | Kind::Borrow(_))
+            && let Some(alias) = self.borrow_record(expr)?
+        {
+            self.select_field(alias, &expr.span)
         } else {
             self.expression(expr, expected)
         }
@@ -641,6 +654,10 @@ impl Builder<'_> {
                             self.write_scalar(id, field, rhs, *update, &place.span)?;
                             continue;
                         }
+                        if let Some((id, ty)) = self.selected_field(reference, Access::Exclusive)? {
+                            self.store_selected(id, ty, rhs, *update, &place.span)?;
+                            continue;
+                        }
                         if update.is_some() {
                             return Err(Error::new(
                                 place.span.clone(),
@@ -655,7 +672,7 @@ impl Builder<'_> {
                             ));
                         }
                         let byte = self.expect(rhs, Ty::U8)?;
-                        self.emit(Ty::Unit, Op::StoreByte(id, byte), &place.span);
+                        self.emit(Ty::Unit, Op::StoreRef(id, byte), &place.span);
                         continue;
                     }
                     if let Kind::Name(name) = &place.kind {
@@ -938,6 +955,9 @@ impl Builder<'_> {
         self.releases.truncate(scope_start);
         for name in bindings {
             let (owner, _) = self.names.remove(name).unwrap();
+            if let Some(view) = tail {
+                self.check_selected_scope(view, owner, &stmts.last().unwrap().span)?;
+            }
             if let Some(view) = tail
                 && (self.ty(view).borrowed_view() || matches!(self.ty(view), Ty::ByteRef(_)))
                 && self.ty(owner) == Ty::ByteArray
@@ -1413,8 +1433,11 @@ impl Builder<'_> {
                 if let Some((id, field)) = self.field_reference(reference, Access::Shared)? {
                     return self.read_held_field(id, field, span);
                 }
+                if let Some((id, ty)) = self.selected_field(reference, Access::Shared)? {
+                    return Ok(self.emit(ty, Op::LoadRef(id), span));
+                }
                 let id = self.byte_reference(reference, Access::Shared)?;
-                (Ty::U8, Op::LoadByte(id))
+                (Ty::U8, Op::LoadRef(id))
             }
             Kind::Member(_, field) if field == "ptr" => {
                 return Err(Error::new(

@@ -139,6 +139,7 @@ impl Held {
                     *src = self.root(*src);
                 }
                 Op::BorrowPlace(src)
+                | Op::FieldAddress(src, _)
                 | Op::Copy(src)
                 | Op::Clear(Place {
                     local: src,

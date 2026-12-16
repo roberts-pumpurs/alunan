@@ -1,0 +1,25 @@
+struct Row { left: usize, active: Bool, right: usize }
+
+impl Row {
+    fn choose(self only { &mut left, &mut right }, first: Bool) -> Unit {
+        let p = match first { true => &mut self.left, false => &mut self.right };
+        p.* = 17;
+        p.* -= 1;
+    }
+
+    fn read(&self, first: Bool) -> usize {
+        let p = if first { &self.left } else { &self.right };
+        p.*
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut row = Row { left: 1, active: true, right: 2 };
+    let active = &row.active;
+    row.choose(false);
+    if !active.* { return 1; }
+    if row.read(true) != 1 || row.read(false) != 16 { return 2; }
+    row.choose(true);
+    if row.left != 16 || row.right != 16 { return 3; }
+    0
+}

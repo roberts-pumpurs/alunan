@@ -11,6 +11,7 @@ fn read_only(ty: Ty) -> bool {
         Ty::Receiver(..) | Ty::SelfRef(..) | Ty::Fields(..) => ty.writes().is_none(),
         Ty::Record(r) => r.brand.is_none(),
         Ty::FieldRef
+        | Ty::SelectedField(..)
         | Ty::ResultRef
         | Ty::Variable
         | Ty::ByteArray

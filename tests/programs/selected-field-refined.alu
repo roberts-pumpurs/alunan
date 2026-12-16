@@ -1,0 +1,14 @@
+type Small = { n: usize | n < 4 };
+type Positive = { n: usize | n > 0 };
+struct Row { left: Small, right: Positive }
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut row = Row { left: 0, right: 2 };
+    let p = if argv.len() > 1 { &mut row.left } else { &mut row.right };
+    p.* += 1;
+    let data = [b'.'; 4];
+    if data[p.*] != b'.' { return 1; }
+    if row.left == 1 && row.right == 2 { return 0; }
+    if row.left == 0 && row.right == 3 { return 0; }
+    2
+}

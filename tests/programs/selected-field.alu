@@ -1,0 +1,17 @@
+struct Row { left: u8, right: u8 }
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let first = argv.len() > 1;
+    let mut row = Row { left: b'l', right: b'r' };
+    let p = if first { &mut row.left } else { &mut row.right };
+    if first { row.right = b'R'; } else { row.left = b'L'; }
+    p.* = b'X';
+    let q = match first { true => &row.left, false => &row.right };
+    if first { row.right = b'Y'; } else { row.left = b'Z'; }
+    let mut data = [b'.'; 3];
+    data[0] = row.left;
+    data[1] = row.right;
+    data[2] = q.*;
+    discard Stdout.line(&data[0..3]);
+    0
+}

@@ -1,0 +1,10 @@
+struct Row { left: usize, right: usize, safe: usize }
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut row = Row { left: 0, right: 0, safe: 0 };
+    let p = if argv.len() > 1 { &mut row.left } else { &mut row.right };
+    p.* = 8;
+    let data = [b'.'; 1];
+    if data[row.safe] == b'.' { return 0; }
+    1
+}

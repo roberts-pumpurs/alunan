@@ -131,11 +131,12 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::Write(x)
                 | Op::Ok(x)
                 | Op::LendFields(x, _)
+                | Op::FieldAddress(x, _)
                 | Op::FieldView(x, _)
                 | Op::Field(x, _)
                 | Op::Part(x, _)
                 | Op::ByteRef(x, ByteIndex::First)
-                | Op::LoadByte(x) => rename(x),
+                | Op::LoadRef(x) => rename(x),
                 Op::OpenFile {
                     dir: x, path: y, ..
                 }
@@ -154,7 +155,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::PairError([x, y], _)
                 | Op::ByteRef(x, ByteIndex::At(y))
                 | Op::StoreField(x, _, y)
-                | Op::StoreByte(x, y)
+                | Op::StoreRef(x, y)
                 | Op::Free {
                     buffer: x,
                     allocator: y,

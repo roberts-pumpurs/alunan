@@ -1,0 +1,10 @@
+struct Row { left: usize, right: usize }
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut row = Row { left: 0, right: 1 };
+    let first = argv.len() > 1;
+    let p = if first { &mut row.left } else { &mut row.right };
+    if first { row.left = 7; }
+    p.* = 2;
+    0
+}

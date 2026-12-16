@@ -127,3 +127,32 @@ Run `cargo test --locked byte_choice`. The tests interchange `if`
 and `match` at each choice, then change each of four writes to touch
 the selected byte. Native execution keeps the five conditions from
 the source and stores no tag to identify the chosen array.
+
+## Selecting a scalar field
+
+Which field changes at `p.* = b'X'` in
+[selected-field.alu](../../tests/programs/selected-field.alu)?
+Search for `let p`, `first` and `p.*`. The two arms supply different
+fields of the same row. The next branch can update the other field.
+Both engines keep one address for the selection. Only the checker
+needs the list of possible fields and the conditions on each loan.
+
+Each arm must supply the same scalar type and access. A
+[conflicting write](../../tests/programs/selected-field-conflict.alu)
+reports the borrow, the write and the later use. A field in a
+[branch-local struct](../../tests/programs/selected-field-escape.alu)
+cannot survive the branch. A method needs the declared permission
+for every field it selects.
+
+In [selected-field-refined.alu](../../tests/programs/selected-field-refined.alu)
+the left field must stay below four and the right field must stay
+positive. The compiler checks both contracts at `p.* += 1`. The value
+read through `p.*` then fits the array. A later read by field name
+can see the old or the new value. The checker drops the old numeric
+facts for both possible targets. It keeps facts about a
+[third field](../../tests/programs/selected-field-bound.alu).
+
+Run `cargo test --locked selected_field`. Native tests count the four
+branches in the source and compare both choices with the interpreter.
+The checker still requires a write to satisfy all candidate fields
+even inside a guard that would exclude one of them.

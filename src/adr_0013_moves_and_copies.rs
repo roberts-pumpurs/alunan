@@ -46,7 +46,7 @@ pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
         Ty::ResultPair(_) => "use move to transfer a pair of results",
         Ty::Result(..) => "use move to transfer a Result",
         Ty::ResultRef => "inspect a borrowed result with `match &name`",
-        Ty::FieldRef => "use `.*` to read a borrowed field",
+        Ty::FieldRef | Ty::SelectedField(..) => "use `.*` to read a borrowed field",
         Ty::ByteRef(_) => "pass the reference directly or use `.*` to copy its byte",
         Ty::ByteArray => "cannot copy a byte array implicitly, use `copy` for independent storage",
         Ty::Buffer(s) if s.view == crate::data::View::Text => {
@@ -89,6 +89,7 @@ pub(crate) fn steps(body: &Body, block: BlockId) -> impl Iterator<Item = Step> +
             | Op::IsSome(src)
             | Op::IsMember(src, _)
             | Op::IsCase(src, _)
+            | Op::FieldAddress(src, _)
             | Op::BorrowPlace(src)
             | Op::LendFields(src, _)
             | Op::StoreField(src, _, _)
