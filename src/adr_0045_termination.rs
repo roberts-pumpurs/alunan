@@ -4,7 +4,7 @@ use crate::{
     },
     diagnostic::{Error, Result},
     effects::Service,
-    syntax::{Kind, Statement, Stmt},
+    syntax::{Expr, Kind, Statement, Stmt},
 };
 use std::collections::HashMap;
 
@@ -13,9 +13,10 @@ use std::collections::HashMap;
 pub fn progress(
     body: &[Stmt],
     outer: &HashMap<String, (LocalId, bool)>,
-    graph: &Body,
+    graph: &mut Body,
     head: BlockId,
-    span: Span,
+    back: BlockId,
+    guard: &Expr,
 ) -> Result<()> {
     for s in body {
         if let Statement::Increment(place, value) = &s.kind
@@ -36,10 +37,68 @@ pub fn progress(
             return Ok(());
         }
     }
-    Err(Error::new(
-        span,
-        "cannot prove loop progress on every back edge",
-    ))
+    // If the syntactic proof fails, compare the guard's counters at
+    // entry and at the edge returning to this same test. A break or
+    // return never reaches that edge. Each usize has a finite domain.
+    let mut candidates = Vec::new();
+    let mut guards = vec![guard];
+    while let Some(test) = guards.pop() {
+        let mut candidate = |expr: &Expr, increasing: bool| {
+            if let Kind::Name(name) = &expr.kind
+                && let Some(&(id, true)) = outer.get(name)
+                && graph.locals[id].0 == Ty::Usize
+                && !candidates.iter().any(|&(other, _)| id == other)
+            {
+                candidates.push((id, increasing));
+            }
+        };
+        match &test.kind {
+            Kind::And(a, b) | Kind::Or(a, b) => guards.extend([b.as_ref(), a.as_ref()]),
+            Kind::Binary(Binary::Lt | Binary::Le, a, b) => {
+                candidate(a, true);
+                candidate(b, false);
+            }
+            Kind::Binary(Binary::Gt | Binary::Ge, a, b) => {
+                candidate(a, false);
+                candidate(b, true);
+            }
+            Kind::Binary(Binary::Ne, a, b) => {
+                if matches!(b.kind, Kind::Constant(0, _)) {
+                    candidate(a, false);
+                }
+                if matches!(a.kind, Kind::Constant(0, _)) {
+                    candidate(b, false);
+                }
+            }
+            _ => {}
+        }
+    }
+    if candidates.is_empty() {
+        return Err(Error::new(
+            guard.span.clone(),
+            "cannot prove loop progress on every back edge",
+        ));
+    }
+    let mut snapshots = Vec::new();
+    let mut pairs = Vec::new();
+    for (id, increasing) in candidates {
+        let prior = graph.locals.alloc(Local(Ty::Usize));
+        snapshots.push(Instruction {
+            dest: prior,
+            op: Op::SnapshotLimit(id),
+            span: guard.span.clone(),
+        });
+        // The shared decrease proof compares the second slot to the
+        // first. Reverse an increasing counter instead of computing MAX-i.
+        pairs.push(if increasing { (id, prior) } else { (prior, id) });
+    }
+    graph.blocks[head].instructions.splice(..0, snapshots);
+    graph.blocks[back].instructions.push(Instruction {
+        dest: graph.locals.alloc(Local(Ty::Unit)),
+        op: Op::CheckProgress(pairs),
+        span: guard.span.clone(),
+    });
+    Ok(())
 }
 
 pub fn stream_loop(
@@ -248,5 +307,120 @@ mod tests {
                 .contains("unconditional read")
         );
         compile(&s.replace("Ok(0)", "Stdin.read(&mut b)")).unwrap();
+    }
+
+    #[test]
+    fn loop_progress_rejects_a_stalled_branch_resets_and_underflow() {
+        let stalled = include_str!("../tests/programs/loop-stalled.alu");
+        let err = compile(stalled).err().unwrap();
+        assert_eq!(&stalled[err.span], "i < line.len()");
+        assert!(err.message.contains("loop progress"));
+        let src = include_str!("../tests/programs/loop-progress.alu");
+        for (old, new, reason) in [
+            ("i += 2;", "i += 0;", "loop progress"),
+            ("i += 1;", "i = 0;", "loop progress"),
+            ("end = end - 1;", "end = line.len();", "loop progress"),
+            (
+                "end = end - 1;",
+                "end = end - 2;",
+                "subtraction stays nonnegative",
+            ),
+            (
+                "i += 2;",
+                "i = 18446744073709551614; i += 2;",
+                "sum fits usize",
+            ),
+        ] {
+            let err = compile(&src.replace(old, new))
+                .err()
+                .unwrap_or_else(|| panic!("accepted {new}"));
+            assert!(err.message.contains(reason), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn loop_progress_proves_lexicographic_decrease_and_dynamic_steps() {
+        let src = "fn walk(steps: usize) -> usize {
+            let mut row = steps;
+            let mut col = 2;
+            while row > 0 || col > 0 {
+                if col > 0 { col = col - 1; }
+                else { row = row - 1; col = 2; }
+            }
+            row
+        }";
+        compile(src).unwrap();
+        let err = compile(&src.replace("row = row - 1", "row = row"))
+            .err()
+            .unwrap();
+        assert!(err.message.contains("loop progress"), "{err:?}");
+        let stride = "fn stride(n: usize, step: usize) -> usize {
+            let mut i = 0;
+            while i < n {
+                if step == 0 || step > n - i { break; }
+                i += step;
+            }
+            i
+        }";
+        compile(stride).unwrap();
+        let err = compile(&stride.replace("step == 0 || ", "")).err().unwrap();
+        assert!(err.message.contains("loop progress"), "{err:?}");
+    }
+
+    #[test]
+    fn loop_progress_erases_guard_snapshots_before_execution() {
+        let src = "fn walk(n: usize) -> usize {
+            let mut left = n;
+            while left != 0 { left = left - 1; }
+            left
+        }";
+        let checked = crate::compiler::lower_source(src).unwrap();
+        let before = &checked.functions[0].body;
+        let program = compile(src).unwrap();
+        let after = &program.bodies[0];
+        let count = |b: &crate::data::Body| {
+            b.blocks
+                .values()
+                .map(|b| b.instructions.len())
+                .sum::<usize>()
+        };
+        assert_eq!(before.locals.len(), after.locals.len() + 2);
+        assert_eq!(count(before), count(after) + 2);
+        assert_eq!(before.blocks.len(), after.blocks.len());
+    }
+
+    #[test]
+    fn loop_progress_matches_a_byte_iterator_for_short_escaped_fields() {
+        let p = compile(include_str!("../tests/programs/loop-progress.alu")).unwrap();
+        for n in 0..=6 {
+            for mut word in 0..4usize.pow(n) {
+                let mut line = Vec::new();
+                for _ in 0..n {
+                    line.push(b":\\ \xff"[word % 4]);
+                    word /= 4;
+                }
+                let mut bytes = line.iter().enumerate();
+                let mut end = line.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
+                while let Some((i, &b)) = bytes.next() {
+                    if b == b':' {
+                        end = i;
+                        break;
+                    }
+                    if b == b'\\' {
+                        bytes.next();
+                    }
+                }
+                let mut out = vec![];
+                let code = p.command(
+                    &[b"test", &line],
+                    &mut std::io::empty(),
+                    &mut out,
+                    &mut vec![],
+                    &mut crate::allocation::System,
+                );
+                assert_eq!(code, Some(0));
+                assert_eq!(out, [&line[..end], b"\n"].concat(), "{line:?}");
+            }
+        }
     }
 }

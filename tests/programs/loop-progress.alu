@@ -1,0 +1,33 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn scan(line: Bytes) -> AtMost(line.len()) {
+    let mut i = 0;
+    while i < line.len() {
+        if line[i] == b'\\' && line.len() - i >= 2 {
+            i += 2;
+        } else {
+            if line[i] == b':' { break; }
+            i += 1;
+        }
+    }
+    i
+}
+
+fn trim(line: Bytes) -> AtMost(line.len()) {
+    let mut end = line.len();
+    while end > 0 {
+        if line[end - 1] != b' ' { break; }
+        end = end - 1;
+    }
+    end
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    if argv.len() < 2 { return 1; }
+    let line = argv[1];
+    let last = trim(line);
+    let trimmed = &line[0..last];
+    let first = scan(trimmed);
+    discard Stdout.line(&trimmed[0..first]);
+    0
+}

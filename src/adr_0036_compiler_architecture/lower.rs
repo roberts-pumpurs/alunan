@@ -774,9 +774,10 @@ impl Builder<'_> {
                             crate::termination::progress(
                                 body,
                                 &self.names,
-                                &self.body,
+                                &mut self.body,
                                 head,
-                                cond.span.clone(),
+                                self.current,
+                                cond,
                             )?;
                         }
                         self.exit(Exit::Jump(head.unwrap_or(join)), &s.span);

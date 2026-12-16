@@ -823,6 +823,7 @@ impl Program {
                         Value::plain(result.map(|()| 0))
                     }
                     Op::CheckDecrease(_)
+                    | Op::CheckProgress(_)
                     | Op::CheckPredicate(..)
                     | Op::CheckEscape(..)
                     | Op::CheckCallbackExit(_)

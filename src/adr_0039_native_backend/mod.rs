@@ -501,6 +501,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         | Op::EndAllocator(_)
         | Op::CheckLive(_)
         | Op::CheckDecrease(_)
+        | Op::CheckProgress(_)
         | Op::CheckRead(..)
         | Op::BoundLiteral(_)
         | Op::BoundCall(..)

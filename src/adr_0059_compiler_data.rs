@@ -495,6 +495,7 @@ pub enum Op {
     AssumeLimit(LocalId, Conditions<LocalId>),
     CheckLimit(LocalId, Conditions<LocalId>),
     CheckDecrease(Vec<(LocalId, LocalId)>),
+    CheckProgress(Vec<(LocalId, LocalId)>),
     CheckPredicate(LocalId, usize, PredicateSite),
     WrapError(LocalId, crate::recover::Constructor),
     Recovery([LocalId; 2]),

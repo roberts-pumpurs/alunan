@@ -248,6 +248,7 @@ impl Program {
             Op::Failure(reason) => format!("Err({reason:?})"),
             Op::Abort => "abort()".into(),
             Op::CheckDecrease(_)
+            | Op::CheckProgress(_)
             | Op::CheckPredicate(..)
             | Op::BoundLiteral(_)
             | Op::BoundCall(..)

@@ -1584,3 +1584,14 @@ fn scalar_union_rechecks_coverage_after_changing_a_member() {
         "missing match arm for union member Unit",
     );
 }
+
+#[test]
+fn loop_progress_rechecks_a_branch_after_a_zero_step_edit() {
+    let source = include_str!("programs/loop-progress.alu");
+    compare_erased_names(
+        source,
+        &source.replace("end", "remaining"),
+        &source.replace("i += 2;", "i += 0;"),
+        "cannot prove loop progress on every back edge",
+    );
+}

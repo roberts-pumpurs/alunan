@@ -2,6 +2,7 @@ use crate::data::{Binary, ByteIndex, Op};
 
 pub fn requirement(op: &Op) -> Option<&'static str> {
     match op {
+        Op::CheckProgress(_) => Some("cannot prove loop progress on every back edge"),
         Op::CheckDecrease(_) => {
             Some("cannot prove recursive calls decrease the usize arguments in declaration order")
         }

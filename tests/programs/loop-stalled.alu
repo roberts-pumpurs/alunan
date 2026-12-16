@@ -1,0 +1,7 @@
+fn scan(line: Bytes) -> usize needs Stall {
+    let mut i = 0;
+    while i < line.len() {
+        if line[i] != b':' { i += 1; }
+    }
+    i
+}

@@ -2567,3 +2567,35 @@ fn scalar_union_distinguishes_equal_payloads_and_preserves_full_widths() {
         }
     }
 }
+
+#[test]
+fn loop_progress_preserves_escapes_and_trailing_spaces_without_runtime_measurements() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let src = "tests/programs/loop-progress.alu";
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("loop");
+    let dump = Command::new(ALUNAN).args(["dump-c", src]).output().unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    let inputs: &[(&[u8], &[u8])] = &[
+        (b"", b"\n"),
+        (b"   ", b"\n"),
+        (b":", b"\n"),
+        (b"a\\:b:second  ", b"a\\:b\n"),
+        (b"\\\\:x", b"\\\\\n"),
+        (b"abc\\", b"abc\\\n"),
+        (b"\xff\\:abc  ", b"\xff\\:abc\n"),
+    ];
+    for &(line, output) in inputs {
+        let arg = OsStr::from_bytes(line);
+        let reference = Command::new(ALUNAN)
+            .args(["run", src])
+            .arg(arg)
+            .output()
+            .unwrap();
+        assert!(reference.status.success(), "{reference:?}");
+        assert_eq!(reference.stdout, output);
+        let actual = Command::new(&exe).arg(arg).output().unwrap();
+        assert_eq!(reference, actual);
+    }
+}

@@ -240,6 +240,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::Store(..)
         | Op::CheckPredicate(..)
         | Op::CheckDecrease(_)
+        | Op::CheckProgress(_)
         | Op::AssumeLimit(..)
         | Op::CheckLimit(..)
         | Op::CheckRead(..) => Int::from_i64(0),
@@ -441,38 +442,37 @@ fn check_with_budget(
                 path = Bool::and(&[path, satisfies(&state[value], bound, &state)]);
             }
             if let Some(message) = requirement(&inst.op) {
-                let safe = match &inst.op {
-                    Op::CheckDecrease(pairs) => {
-                        pairs
+                let safe =
+                    match &inst.op {
+                        Op::CheckDecrease(pairs) | Op::CheckProgress(pairs) => pairs
                             .iter()
                             .rev()
                             .fold(Bool::from_bool(false), |rest, &(old, new)| {
                                 let equal = state[new].eq(&state[old]);
                                 Bool::or(&[state[new].lt(&state[old]), Bool::and(&[equal, rest])])
-                            })
-                    }
-                    Op::CheckLimit(value, bound) | Op::CheckRead(value, bound) => {
-                        let n = &state[*value];
-                        let satisfied = satisfies(n, bound, &state);
-                        if matches!(body.locals[*value].0, Ty::Result(..)) {
-                            fits(n, &max).implies(&satisfied)
-                        } else {
-                            satisfied
+                            }),
+                        Op::CheckLimit(value, bound) | Op::CheckRead(value, bound) => {
+                            let n = &state[*value];
+                            let satisfied = satisfies(n, bound, &state);
+                            if matches!(body.locals[*value].0, Ty::Result(..)) {
+                                fits(n, &max).implies(&satisfied)
+                            } else {
+                                satisfied
+                            }
                         }
-                    }
-                    Op::Slice(array, start, end) => Bool::and(&[
-                        state[*start].ge(0),
-                        state[*start].le(&state[*end]),
-                        state[*end].le(&state[*array]),
-                    ]),
-                    Op::ByteRef(bytes, ByteIndex::First) => state[*bytes].gt(0),
-                    Op::Index(bytes, i)
-                    | Op::ByteRef(bytes, ByteIndex::At(i))
-                    | Op::Store(bytes, i, _) => {
-                        Bool::and(&[state[*i].ge(0), state[*i].lt(&state[*bytes])])
-                    }
-                    _ => fits(&result, &max),
-                };
+                        Op::Slice(array, start, end) => Bool::and(&[
+                            state[*start].ge(0),
+                            state[*start].le(&state[*end]),
+                            state[*end].le(&state[*array]),
+                        ]),
+                        Op::ByteRef(bytes, ByteIndex::First) => state[*bytes].gt(0),
+                        Op::Index(bytes, i)
+                        | Op::ByteRef(bytes, ByteIndex::At(i))
+                        | Op::Store(bytes, i, _) => {
+                            Bool::and(&[state[*i].ge(0), state[*i].lt(&state[*bytes])])
+                        }
+                        _ => fits(&result, &max),
+                    };
                 let violation = Bool::fresh_const("violation");
                 let target = Bool::fresh_const("target");
                 fp.register_relation(&violation.decl());
@@ -699,6 +699,22 @@ fn check_with_budget(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loop_progress_timeout_does_not_report_a_proven_cycle() {
+        let source = include_str!("../tests/programs/loop-progress.alu");
+        let graph = crate::compiler::lower_source(source).unwrap();
+        let err = check_with_budget(
+            &graph.functions[0].body,
+            &graph.signatures[0].span,
+            None,
+            Duration::ZERO,
+        )
+        .unwrap_err();
+        assert_eq!(&source[err.span], "i < line.len()");
+        assert!(err.message.contains("inconclusive safety check"));
+        assert!(err.message.contains("loop progress"));
+    }
 
     #[test]
     fn exhausted_budget_identifies_the_unproved_operation() {

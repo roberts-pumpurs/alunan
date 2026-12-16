@@ -148,6 +148,30 @@ out of time. A runtime function may declare `Stall` or make progress
 clearer in ordinary code. Require no handwritten proofs. A function
 used in a type must establish termination before the build succeeds.
 
+### Progress in bounded loops
+
+Search [the field scanner](../../tests/programs/loop-progress.alu)
+for `while`, `+=` and `end =`. The scanner skips a backslash and the
+next byte together when two bytes remain. It consumes one byte on
+the other paths that repeat. The trimming loop counts down.
+
+The compiler first looks for an unconditional positive increment
+that the loop cannot undo. Otherwise it reads mutable `usize` counters
+in guard order. It treats `i < n` as increasing `i` or decreasing `n`,
+and `left != 0` as decreasing `left`. It compares the counters before
+the guard with their values on every path back to the guard. The first
+counter that changes must advance in its chosen direction. For example,
+in `row > 0 || col > 0`, a decrease in `row` permits resetting `col`.
+Arithmetic must still fit. A `break` or return owes no further step.
+
+Run `cargo test --locked loop_progress` to check the scanner against
+a Rust iterator on 5,461 byte strings, compare native output and verify
+that the compiler erases the snapshots and comparisons. A zero proof
+budget produces an inconclusive safety diagnostic. The checker still
+rejects some loops whose progress needs a different counter order or
+an expression such as a sum. It cannot yet distinguish all such cases
+from a repeated state when the function declares `Stall`.
+
 ## Alternative and cost
 
 Checking termination only for functions used in types would leave all

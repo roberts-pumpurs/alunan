@@ -49,6 +49,7 @@ incomplete-bool.alu missing match arm for false
 incomplete.alu missing match arm for Err(error: WriteError)
 literal-invalid.alu valid rejects this byte literal
 literal-underflow.alu cannot prove the required count bound
+loop-stalled.alu cannot prove loop progress on every back edge
 map-err-missing.alu cannot propagate WriteError here
 matcher-missing.alu Offset does not implement Matcher
 merged-unchecked.alu cannot prove valid for this return value on every path
