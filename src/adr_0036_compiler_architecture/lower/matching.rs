@@ -135,12 +135,22 @@ impl Builder<'_> {
             // error fields. A borrowed arm keeps the original owner.
             let mut input = value;
             let mut retry = None;
-            if let Test::Result(case, Some(ResultShape::Recovery(record, scalar))) = case {
+            if let Test::Result(case, Some(shape @ ResultShape::Recovery(record, _))) = case {
+                if borrow.is_none()
+                    && case.binds_owner()
+                    && self.ty(value).buffer_result()
+                    && bindings.first().is_none_or(|name| name == "_")
+                {
+                    return Err(Error::new(
+                        arm.span.clone(),
+                        "cannot discard the work buffer, bind and release or transfer it",
+                    ));
+                }
                 match case {
                     Case::Ok(_)
                         if borrow.is_none() && bindings.first().is_none_or(|name| name == "_") =>
                     {
-                        self.emit(scalar.ty(), Op::Payload(value), &arm.span);
+                        self.emit(shape.ty(), Op::Payload(value), &arm.span);
                     }
                     Case::Err(e) if e.owns() => {
                         if borrow.is_none() || bindings[0] != "_" {
@@ -274,8 +284,11 @@ impl Builder<'_> {
                     {
                         self.emit(Ty::AppendFile(scope), Op::LendFile(value), &arm.span)
                     }
-                    Test::Result(case, Some(success @ ResultShape::Buffer(_)))
-                        if borrow.is_some() && index == 0 && case.binds_owner() =>
+                    Test::Result(case, Some(success))
+                        if borrow.is_some()
+                            && index == 0
+                            && case.binds_owner()
+                            && self.ty(value).buffer_result() =>
                     {
                         let id = self.local(success.ty());
                         self.body.borrowed_buffers.insert(id, value);
@@ -300,9 +313,10 @@ impl Builder<'_> {
                     {
                         self.emit(Ty::Record(r), Op::UnwrapError(value, index), &arm.span)
                     }
-                    Test::Result(Case::Ok(_), Some(ResultShape::Recovery(_, scalar)))
-                        if borrow.is_some() =>
-                    {
+                    Test::Result(
+                        Case::Ok(_),
+                        Some(ResultShape::Recovery(_, RecoveryValue::Scalar(scalar))),
+                    ) if borrow.is_some() => {
                         self.emit(scalar.ty(), Op::ReadSuccess(value), &arm.span)
                     }
                     Test::Result(c, Some(shape))

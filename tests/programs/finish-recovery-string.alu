@@ -1,0 +1,40 @@
+import "support/database.alu";
+
+fn label<A>(alloc: &mut Allocator<A>) -> Result<String<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut name: String<A> = String.empty();
+    errdefer String.free(move name, alloc);
+    name.appendGrowing("café", alloc)?;
+    Ok(move name)
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let db = openDatabase(alloc);
+    match move db {
+        Err(_) => 1,
+        Ok(conn) => {
+            let work = label(alloc);
+            let close = Database.close(move conn, alloc, argv.len() > 1);
+            match finish(move work, move close) {
+                Ok(name) => {
+                    defer String.free(move name, alloc);
+                    discard Stdout.line(bytes(name.asStr()));
+                    0
+                },
+                Err(FinishError.Work(_)) => 2,
+                Err(FinishError.Cleanup(name, pending)) => {
+                    let (ticket, _) = move pending;
+                    defer PendingClose.retry(move ticket, alloc);
+                    discard Stdout.line(bytes(name.asStr()));
+                    String.free(move name, alloc);
+                    3
+                },
+                Err(FinishError.Both(_, pending)) => {
+                    let (ticket, _) = move pending;
+                    PendingClose.retry(move ticket, alloc);
+                    4
+                },
+            }
+        },
+    }
+}

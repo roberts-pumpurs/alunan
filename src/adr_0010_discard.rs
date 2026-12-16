@@ -17,7 +17,12 @@ pub fn check_statement(
     }
     if let Some(record) = ty.owned_record() {
         let name = aliases.records.name(record.id);
-        let message = if ty.recovery().is_some() {
+        let message = if let Some(storage) = ty.storage() {
+            format!(
+                "cannot discard a result that can own both {} and {name}, match it and release or transfer each owner",
+                storage.name()
+            )
+        } else if ty.recovery().is_some() {
             format!("cannot discard an owner in the error, bind and release or transfer {name}")
         } else {
             format!("cannot discard an owner in {name}, release or transfer each owner")

@@ -1,0 +1,7 @@
+import "support/database.alu";
+
+fn shutdown<A, B>(work: Result<Buffer<A>, OutOfMemory>, db: Database<B>,
+                  alloc: &mut Allocator<B>) -> Unit needs Free<B> {
+    let closed = Database.close(move db, alloc, true);
+    let result = finish(move work, move closed);
+}

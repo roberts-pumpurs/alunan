@@ -95,7 +95,7 @@ enum Value<'a> {
     ResultPair([SavedResult; 2]),
     Buffer(Buffer),
     OwnedSuccess(Buffer),
-    OwnedFailure(Buffer, Fault),
+    OwnedFailure(Buffer, Fault, Option<Box<[Value<'a>]>>),
     RecordFailure(Box<[Value<'a>]>, Fault),
     FileFailure(&'a dyn File, Fault),
     Arena(Fixed),
@@ -219,7 +219,7 @@ impl Value<'_> {
     }
 
     fn buffer(&mut self) -> &mut Buffer {
-        let (Self::Buffer(buf) | Self::OwnedSuccess(buf) | Self::OwnedFailure(buf, _)) = self
+        let (Self::Buffer(buf) | Self::OwnedSuccess(buf) | Self::OwnedFailure(buf, ..)) = self
         else {
             unreachable!("checked buffer")
         };
@@ -236,7 +236,7 @@ impl Value<'_> {
         match self {
             Self::Bytes(x) => x,
             Self::Array(x) => x,
-            Self::Buffer(buffer) | Self::OwnedSuccess(buffer) | Self::OwnedFailure(buffer, _) => {
+            Self::Buffer(buffer) | Self::OwnedSuccess(buffer) | Self::OwnedFailure(buffer, ..) => {
                 buffer.bytes()
             }
             Self::FieldView {
@@ -293,7 +293,7 @@ impl Value<'_> {
         ) {
             return Ok(0);
         }
-        if let Self::OwnedFailure(_, error)
+        if let Self::OwnedFailure(_, error, _)
         | Self::RecordFailure(_, error)
         | Self::FileFailure(_, error) = self
         {
@@ -1266,8 +1266,10 @@ impl Program {
                         Value::RecordFailure(fields, error)
                     }
                     Op::UnwrapError(src, 1) if body.locals[*src].0.finish_recovery() => {
-                        let Value::RecordFailure(fields, Fault::Fields(_, _, _, Some(cause))) =
-                            stack[scope.slot(*src)].take_owned()
+                        let Value::RecordFailure(
+                            fields,
+                            Fault::Fields(_, _, _, Some(cause)) | Fault::Cleanup(_, _, cause),
+                        ) = stack[scope.slot(*src)].take_owned()
                         else {
                             unreachable!("checked retry pair")
                         };
@@ -1298,7 +1300,7 @@ impl Program {
                         } else {
                             None
                         };
-                        let pair = |first| {
+                        let pair = |first, retry| {
                             let error = Fault::Fields(c.member, c.index, first, Some(second));
                             match retry {
                                 Some(fields) => Value::RecordFailure(fields, error),
@@ -1306,10 +1308,13 @@ impl Program {
                             }
                         };
                         match c.payload.first {
-                            Field::Value(_) => pair(Ok(Payload::save(&stack[scope.slot(*a)]))),
-                            Field::Error(_) => {
-                                pair(Err(stack[scope.slot(*a)].result().unwrap_err().cause()))
+                            Field::Value(_) => {
+                                pair(Ok(Payload::save(&stack[scope.slot(*a)])), retry)
                             }
+                            Field::Error(_) => pair(
+                                Err(stack[scope.slot(*a)].result().unwrap_err().cause()),
+                                retry,
+                            ),
                             Field::Owner(crate::recover::CleanupOwner::File { .. }) => {
                                 let Value::File(file) = stack[scope.slot(*a)].take_owned() else {
                                     unreachable!("checked cleanup file")
@@ -1330,6 +1335,7 @@ impl Program {
                                 Value::OwnedFailure(
                                     std::mem::take(stack[scope.slot(*a)].buffer()),
                                     Fault::Cleanup(c.member, c.index, second),
+                                    retry,
                                 )
                             }
                         }
@@ -1346,10 +1352,15 @@ impl Program {
                     Op::UnwrapError(src, 0)
                         if matches!(body.locals[instr.dest].0, Ty::Buffer(_)) =>
                     {
-                        let Value::OwnedFailure(buffer, _) = stack[scope.slot(*src)].take_owned()
+                        let slot = scope.slot(*src);
+                        let Value::OwnedFailure(buffer, fault, retry) = stack[slot].take_owned()
                         else {
                             unreachable!("checked cleanup owner")
                         };
+                        // The second projection consumes the retry handle.
+                        if let Some(fields) = retry {
+                            stack[slot] = Value::RecordFailure(fields, fault);
+                        }
                         Value::Buffer(buffer)
                     }
                     Op::UnwrapError(src, index) => match (get(*src).result().unwrap_err(), index) {

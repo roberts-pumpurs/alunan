@@ -1894,3 +1894,51 @@ fn io_variant_matches_host_failures_after_releasing_the_buffer() {
         assert_eq!(allocator.released, [b"done"]);
     }
 }
+
+#[test]
+fn finish_recovery_preserves_both_allocations_and_their_release_order() {
+    for (name, bytes) in [("buffer", &b"saved"[..]), ("string", "café".as_bytes())] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("tests/programs/finish-recovery-{name}.alu"));
+        let (_, declarations, visibility) = crate::explicit::sources::Sources::load(&path).unwrap();
+        let program =
+            crate::compiler::compile_saved(declarations, visibility, false, None).unwrap();
+        for (argc, codes) in [(1, [0, 1, 2]), (2, [3, 1, 4])] {
+            for (fail, code) in codes.into_iter().enumerate() {
+                let mut alloc = Counting {
+                    fail_at: (fail != 0).then_some(fail),
+                    ..Default::default()
+                };
+                let mut output = Vec::new();
+                let result = program.command(
+                    &vec![&b"test"[..]; argc],
+                    &mut io::empty(),
+                    &mut output,
+                    &mut vec![],
+                    &mut alloc,
+                );
+                assert_eq!(result, Some(code), "{name} {argc} {fail}");
+                let mut releases = vec![];
+                if fail != 1 {
+                    releases.push(b"data".to_vec());
+                }
+                if fail == 0 {
+                    releases.push(bytes.to_vec());
+                    if argc == 2 && name == "string" {
+                        releases.reverse();
+                    }
+                }
+                assert_eq!(alloc.requests, if fail == 1 { vec![4] } else { vec![4, 5] });
+                assert_eq!(alloc.released, releases);
+                assert_eq!(
+                    output,
+                    if fail == 0 {
+                        [bytes, b"\n"].concat()
+                    } else {
+                        vec![]
+                    }
+                );
+            }
+        }
+    }
+}

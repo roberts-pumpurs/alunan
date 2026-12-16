@@ -1,0 +1,69 @@
+import "support/database.alu";
+
+fn snapshot<A>(alloc: &mut Allocator<A>) -> Result<Buffer<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"saved", alloc)?;
+    Ok(move buffer)
+}
+
+fn forward<X, A>(unused: &mut Allocator<X>, result: Result<Buffer<A>, FinishError<Buffer<A>, OutOfMemory, (PendingClose<A>, CloseError)>>)
+    -> Result<Buffer<A>, FinishError<Buffer<A>, OutOfMemory, (PendingClose<A>, CloseError)>> {
+    move result
+}
+
+fn shutdown<A>(db: Database<A>, alloc: &mut Allocator<A>, busy: Bool)
+    -> Result<Buffer<A>, FinishError<Buffer<A>, OutOfMemory, (PendingClose<A>, CloseError)>>
+    needs Alloc<A>, Free<A> {
+    let work = snapshot(alloc);
+    let closed = Database.close(move db, alloc, busy);
+    let data = finish(move work, move closed)?;
+    forward(alloc, Ok(move data))
+}
+
+fn retry<A>(pending: Result<Unit, (PendingClose<A>, CloseError)>, alloc: &mut Allocator<A>)
+    -> Bool needs Free<A> {
+    match move pending {
+        Ok(_) => false,
+        Err((ticket, reason)) => {
+            let number = ticket.number;
+            PendingClose.retry(move ticket, alloc);
+            match move reason { CloseError.Busy => number == 7 }
+        },
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let opened = openDatabase(alloc);
+    match move opened {
+        Err(_) => 1,
+        Ok(db) => {
+            let busy = argv.len() > 1;
+            let result = shutdown(move db, alloc, busy);
+            let observed = match &result {
+                Ok(data) => !busy && data.len() == 5,
+                Err(FinishError.Work(_)) => !busy,
+                Err(FinishError.Cleanup(data, _)) => busy && data.len() == 5,
+                Err(FinishError.Both(_, _)) => busy,
+            };
+            let code: Int = match move result {
+                Ok(data) => {
+                    defer Buffer.free(move data, alloc);
+                    discard Stdout.line(data.bytes());
+                    0
+                },
+                Err(FinishError.Work(_)) => 2,
+                Err(FinishError.Cleanup(data, pending)) => {
+                    defer Buffer.free(move data, alloc);
+                    discard Stdout.line(data.bytes());
+                    if retry(Err(move pending), alloc) { 3 } else { 6 }
+                },
+                Err(FinishError.Both(_, pending)) => {
+                    if retry(Err(move pending), alloc) { 4 } else { 7 }
+                },
+            };
+            if observed { code } else { 8 }
+        },
+    }
+}

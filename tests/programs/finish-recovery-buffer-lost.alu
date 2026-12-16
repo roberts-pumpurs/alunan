@@ -1,0 +1,17 @@
+import "support/database.alu";
+
+fn release<A>(result: Result<Buffer<A>, FinishError<Buffer<A>, OutOfMemory, (PendingClose<A>, CloseError)>>,
+              alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    match move result {
+        Ok(data) => Buffer.free(move data, alloc),
+        Err(FinishError.Work(_)) => (),
+        Err(FinishError.Cleanup(_, pending)) => {
+            let (ticket, _) = move pending;
+            PendingClose.retry(move ticket, alloc);
+        },
+        Err(FinishError.Both(_, pending)) => {
+            let (ticket, _) = move pending;
+            PendingClose.retry(move ticket, alloc);
+        },
+    }
+}

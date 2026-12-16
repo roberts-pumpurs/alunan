@@ -869,12 +869,19 @@ for the packaged compiler.
   call sites. Compare warm and clean diagnostics after another function
   changes. Run `cargo test --locked mutual_tail`.
 
-- [ ] Keep both owners when `finish` returns a buffer and a retry
+- [x] [Keep both owners](adr/0018-finish.md#recovering-two-owners) when `finish` returns a buffer and a retry
   handle under ADRs 0014, 0018, 0019 and 0027. Extend scalar recovery
   in `adr_0018_finish`, `lower/matching.rs`, `interpret.rs` and
   `adr_0039_native_backend`. Require both releases after propagation,
   preserve the allocator and inject failures at each allocation.
   Run `cargo test --locked finish_recovery`.
+
+- [ ] Return a buffer on success and the original resource on failure
+  under ADRs 0019 and 0027. Reuse storage recovery in
+  `adr_0043_refinement_aliases.rs` and `adr_0039_native_backend`.
+  Preserve the resource through a change in success type at `?`.
+  Reject dropping either alternative and verify one release per
+  successful allocation. Run `cargo test --locked recovery_storage`.
 
 ### Verification rules
 
@@ -930,7 +937,7 @@ nothing. Update the row when a test lands.
 | [0010](adr/0010-discard.md) | Verified for current types, including owner pairs and retry errors. | 0009, 0014 | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Reject unused non-unit results and discarded owners. Evaluate `discard` once and propagate only when `?` is present. | `cargo test --locked -- explicit_discard propagation_skips owned_results` and [the program corpus](research/pilot/corpus.py) |
 | [0011](adr/0011-memory-safety.md) | Partial. Bounds and local frees checked. Escaping loans and races remain. | 0012, 0014, 0041 | `adr_0011_memory_safety`, `adr_0060_loan_analysis` | Reject dangling views, invalidating resets, uninitialized reads, races and duplicate releases. Run valid native cases under sanitizers without a collector. | `cargo test --locked reject_unsafe_edits` and future `cargo test --locked memory_safety` |
 | [0016](adr/0016-typed-blocks.md) | Partial. Typed blocks, conditional initializers and nested attempts handle Result. Forwarded panic and typed raises cross attempts. | 0009, 0014, 0017 | [`adr_0016_typed_blocks`](../src/adr_0016_typed_blocks.rs) | Send `?` to the nearest typed attempt. Keep return function-wide. Reject bare success, omitted result types and incompatible inner errors. | `cargo test --locked nested_attempts` and `cargo test --locked info_exits` and `cargo test --locked typed_initializer` |
-| [0018](adr/0018-finish.md) | Partial. Work and cleanup failures can carry scalar unions. Cleanup preserves an opened file or a struct containing files. A scalar work result can accompany a retry handle. A pair of storage owners can pass through Cleanup. Separate owners in work and cleanup remain open. | 0014, 0020 | [adr_0018_finish](../src/adr_0018_finish/mod.rs) | Test all four work and cleanup outcomes. Keep same-type errors ordered and preserve the owner after successful work and failed cleanup. | `cargo test --locked work_count`, `cargo test --locked paired_errors`, `cargo test --locked finish_outcomes`, `cargo test --locked finish_owned` and `cargo test --locked -- finish_record finish_union finish_error_unions nested_cause` and `cargo test --locked finish_file`, `cargo test --locked finish_recovery`, `cargo test --locked buffer_pair` |
+| [0018](adr/0018-finish.md) | Partial. Work and cleanup failures can carry scalar unions. Cleanup preserves an opened file or a struct containing files. A scalar, buffer or string can accompany a retry handle. A pair of storage owners can pass through Cleanup. Separate allocator identities remain open. | 0014, 0020 | [adr_0018_finish](../src/adr_0018_finish/mod.rs) | Test all four work and cleanup outcomes. Keep same-type errors ordered and preserve the owner after successful work and failed cleanup. | `cargo test --locked work_count`, `cargo test --locked paired_errors`, `cargo test --locked finish_outcomes`, `cargo test --locked finish_owned` and `cargo test --locked -- finish_record finish_union finish_error_unions nested_cause` and `cargo test --locked finish_file`, `cargo test --locked finish_recovery`, `cargo test --locked buffer_pair` |
 | [0021](adr/0021-typed-remainders.md) | Partial. Splits preserve field visibility, scalar and view fields and owners sharing one allocator or file scope. Nested structs can hold storage, views and refined values. Storage pairs share one allocator. Mixed file and buffer pairs remain open. | 0014, 0020 | [`adr_0021_typed_remainders`](../src/adr_0021_typed_remainders.rs) | Split a struct twice. Reject unknown or removed fields, partial moves and implicit projection. Keep new owners in the remainder. | `cargo test --locked typed_remainders`, `cargo test --locked nested_struct`, `cargo test --locked nested_owner` and `cargo test --locked owned_remainder` and `cargo test --locked file_record`, `cargo test --locked private_field`, `cargo test --locked buffer_pair` |
 | [0026](adr/0026-owned-strings.md) | Prototype verified for empty strings, concat, appends, views and release. | 0014, 0025, 0027, 0028 | [`adr_0026_owned_strings`](../src/adr_0026_owned_strings.rs) | Concatenate "grep: café" in one 11-byte request. Preserve text on full capacity and failed growth. Reject edits with a live view. Release once on write failure. | `cargo test --locked owned_strings` |
 | [0037](adr/0037-incremental-compilation.md) | Partial. Traces show reuse of arithmetic and numeric borrow proofs. Salsa checks real move graphs in tests. Parsing and resolution still rerun. | 0036, 0059 | [`adr_0037_incremental_compilation`](../src/adr_0037_incremental_compilation.rs) | Trace per-function reuse. Match fresh checks, spans and execution after body, contract, name, predicate and budget edits. Reused callers must execute the new implementation. | `cargo test --locked incremental_edits` and `cargo test --locked incremental_moves` |

@@ -178,14 +178,20 @@ pub fn check(
                 Op::UnwrapError(src, 1) if !body.locals[*src].0.finish_recovery() => {
                     check_use(*src)?
                 }
-                Op::PairError([_, src], _)
-                    if matches!(body.locals[*src].0, Ty::RecoveryPair(..)) =>
-                {
-                    check_use(*src)?;
-                    live.remove(src);
+                Op::PairError(fields, _) => {
+                    for &src in fields {
+                        check_use(src)?;
+                    }
+                    for &src in fields {
+                        if body.locals[src].0.owns_resource() && !live.remove(&src) {
+                            return Err(Error::new(
+                                body.sites[inst.site].clone(),
+                                "cannot transfer a borrowed buffer",
+                            ));
+                        }
+                    }
                 }
                 Op::Recovery([src, _])
-                | Op::PairError([src, _], _)
                 | Op::Take(src)
                 | Op::Copy(src)
                 | Op::Payload(src)
@@ -327,9 +333,14 @@ pub fn check(
                     .related(
                         owners[buffer].clone(),
                         if body.locals[*buffer].0.owns_file() {
-                            "close the file on every path"
+                            "close the file on every path".to_owned()
+                        } else if body.locals[*buffer].0.owned_record().is_some() {
+                            format!("each path requires {}", cleanup(*buffer))
                         } else {
-                            "release the buffer on every path"
+                            format!(
+                                "release the buffer on every path with {} or transfer it",
+                                cleanup(*buffer)
+                            )
                         },
                     ));
                 }

@@ -106,11 +106,17 @@ impl View {
     }
 }
 
+// The retry record supplies the allocator identity for both owners.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecoveryValue {
+    Scalar(Scalar),
+    Storage(View),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResultShape {
     File(FileScope),
-    // A scalar on success, an owned record and a leaf error on failure.
-    Recovery(crate::adr_0035_library_policies::Record, Scalar),
+    Recovery(crate::adr_0035_library_policies::Record, RecoveryValue),
     Text,
     Record(crate::adr_0035_library_policies::Record),
     Buffer(Storage),
@@ -161,7 +167,11 @@ impl ResultShape {
     pub fn ty(self) -> Ty {
         match self {
             Self::File(p) => Ty::OwnedFile(p),
-            Self::Recovery(_, s) => s.ty(),
+            Self::Recovery(_, RecoveryValue::Scalar(s)) => s.ty(),
+            Self::Recovery(record, RecoveryValue::Storage(view)) => Ty::Buffer(Storage {
+                brand: record.brand.expect("storage retry handle"),
+                view,
+            }),
             Self::Text => Ty::Text,
             Self::Buffer(brand) => Ty::Buffer(brand),
             Self::Record(r) => Ty::Record(r),
@@ -275,6 +285,12 @@ impl Ty {
     pub fn storage(self) -> Option<Storage> {
         match self {
             Self::Buffer(storage) | Self::Result(ResultShape::Buffer(storage), _) => Some(storage),
+            Self::Result(ResultShape::Recovery(record, RecoveryValue::Storage(view)), _) => {
+                Some(Storage {
+                    brand: record.brand?,
+                    view,
+                })
+            }
             _ => None,
         }
     }
@@ -282,7 +298,7 @@ impl Ty {
         matches!(self, Self::Result(ResultShape::Nested(..), _))
     }
     pub fn buffer_result(self) -> bool {
-        matches!(self, Self::Result(ResultShape::Buffer(_), _))
+        matches!(self, Self::Result(..)) && self.storage().is_some()
     }
     pub const READ: Self = Self::Result(ResultShape::USIZE, Errors::READ);
     pub const WRITE: Self = Self::Result(ResultShape::UNIT, Errors::WRITE);
@@ -389,10 +405,10 @@ impl Ty {
                     errors.name(aliases)
                 );
             }
-            Self::Result(ResultShape::Recovery(r, scalar), errors) if !errors.owns() => {
+            Self::Result(shape @ ResultShape::Recovery(r, _), errors) if !errors.owns() => {
                 return format!(
                     "Result<{}, ({}, {})>",
-                    scalar.ty().name(aliases),
+                    shape.ty().name(aliases),
                     Self::Record(r).name(aliases),
                     errors.name(aliases)
                 );

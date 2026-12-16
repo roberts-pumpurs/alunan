@@ -2,7 +2,7 @@
 //! The library body is ordinary Alunan and goes through the caller's checks.
 use crate::{
     aliases::Aliases,
-    data::{Errors, ResultShape, Span, Ty},
+    data::{Errors, RecoveryValue, ResultShape, Span, Ty},
     diagnostic::{Error, Result},
     recover::{CleanupOwner, Field, Payload},
     syntax::{self, Declaration, Function, Parameter, TypeName},
@@ -111,14 +111,28 @@ impl Arguments {
         };
         let (retry, result) = match close {
             ResultShape::UNIT => (None, value),
-            ResultShape::Recovery(record, crate::data::Scalar::Unit) if !cleanup.owns() => {
-                let ResultShape::Scalar(scalar) = value else {
-                    return Err(Error::new(
-                        span.clone(),
-                        "finish with a retry handle requires a scalar work value",
-                    ));
+            ResultShape::Recovery(record, RecoveryValue::Scalar(crate::data::Scalar::Unit))
+                if !cleanup.owns() =>
+            {
+                let success = match value {
+                    ResultShape::Scalar(scalar) => RecoveryValue::Scalar(scalar),
+                    ResultShape::Buffer(storage) if record.brand == Some(storage.brand) => {
+                        RecoveryValue::Storage(storage.view)
+                    }
+                    ResultShape::Buffer(_) => {
+                        return Err(Error::new(
+                            span.clone(),
+                            "the work buffer and retry handle must use the same allocator identity",
+                        ));
+                    }
+                    _ => {
+                        return Err(Error::new(
+                            span.clone(),
+                            "finish with a retry handle requires a scalar, Buffer or String work value",
+                        ));
+                    }
                 };
-                (Some(record.id), ResultShape::Recovery(record, scalar))
+                (Some(record.id), ResultShape::Recovery(record, success))
             }
             _ => {
                 return Err(Error::new(

@@ -266,6 +266,28 @@ successful allocation. [Direct construction](../../tests/programs/finish-recover
 checks the largest `u64` alongside the second error variant and
 the ticket. See the [layout measurements](../research/error-layout.md#retry-handles-in-cleanup-errors).
 
-This case requires a scalar work value and a cleanup pair containing
-an owned storage record and a single error type without payloads.
-A result that owns both the work value and the retry handle remains open.
+### Recovering two owners
+
+In [the snapshot program](../../tests/programs/finish-recovery-buffer.alu),
+search for `finish(move work, move closed)?`. A successful snapshot
+owns five bytes. If close fails, `FinishError.Cleanup(data, pending)`
+also owns the four bytes in the database ticket. The question mark
+transfers both to the caller. A shared match can read the snapshot
+length. A consuming match must bind both owners.
+
+The caller defers the buffer release and retries close first.
+[The string example](../../tests/programs/finish-recovery-string.alu)
+defers the retry and releases the string first. Both programs keep
+their release order when writing fails. When the second allocation
+fails, only the database needs cleanup. If close also fails, the
+ticket comes back in `FinishError.Both`.
+
+The compiler currently requires one allocator identity for both
+owners and the same storage type on success and in `Cleanup`.
+It rejects [different allocators](../../tests/programs/finish-recovery-buffer-brand.alu)
+and [dropping the snapshot](../../tests/programs/finish-recovery-buffer-lost.alu).
+The ticket must own storage without borrowed views. Its reason
+must be one error type without payloads.
+
+Run `cargo test --locked finish_recovery` and the
+[layout probe](../research/error-layout.md#two-owners-in-one-error).

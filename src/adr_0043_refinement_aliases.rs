@@ -3,7 +3,7 @@ pub mod policies;
 use crate::adr_0035_library_policies::Requirement;
 use crate::recover::{Field, Payload};
 use crate::{
-    data::{Errors, ResultShape, Ty},
+    data::{Errors, RecoveryValue, ResultShape, Ty},
     diagnostic::{Error, Result},
     syntax::{Bound, Function, StructField, TypeName},
 };
@@ -322,12 +322,7 @@ impl Aliases {
                 ));
             };
             let errors = Errors::parse(reason, self)?;
-            let Some(ResultShape::Scalar(scalar)) = ResultShape::from_value(self.ty(value)?) else {
-                return Err(Error::new(
-                    value.span.clone(),
-                    "expected a scalar success value with a cleanup owner",
-                ));
-            };
+            let success = self.result_type(value, brands)?;
             if !self.leaf(errors) {
                 return Err(Error::new(
                     reason.span.clone(),
@@ -335,26 +330,45 @@ impl Aliases {
                 ));
             }
             let errors = if let Some((work, cause)) = work {
-                let Some(work) = ResultShape::from_value(self.ty(work)?) else {
+                let Some(work) = ResultShape::from_value(self.result_type(work, brands)?) else {
                     return Err(Error::new(
                         work.span.clone(),
-                        "expected a scalar work value",
+                        "expected a scalar, Buffer or String work value",
                     ));
                 };
                 let cleanup = Ty::Result(
-                    ResultShape::Recovery(record, crate::data::Scalar::Unit),
+                    ResultShape::Recovery(record, RecoveryValue::Scalar(crate::data::Scalar::Unit)),
                     errors,
                 );
-                let (args, _) = crate::adr_0018_finish::Arguments::from_results(
+                let (args, shape) = crate::adr_0018_finish::Arguments::from_results(
                     Ty::Result(work, Errors::parse(cause, self)?),
                     cleanup,
                     &error.span,
                 )?;
-                self.finish.intern(args, self, &error.span)?
+                let member = self.finish.intern(args, self, &error.span)?;
+                if matches!(work, ResultShape::Buffer(_)) {
+                    if success != work.ty() {
+                        return Err(Error::new(
+                            value.span.clone(),
+                            "the cleanup owner must match the work type and allocator identity",
+                        ));
+                    }
+                    return Ok(Ty::Result(shape, member));
+                }
+                member
             } else {
                 errors
             };
-            return Ok(Ty::Result(ResultShape::Recovery(record, scalar), errors));
+            let Some(ResultShape::Scalar(scalar)) = ResultShape::from_value(success) else {
+                return Err(Error::new(
+                    value.span.clone(),
+                    "expected a scalar success value with a cleanup owner",
+                ));
+            };
+            return Ok(Ty::Result(
+                ResultShape::Recovery(record, RecoveryValue::Scalar(scalar)),
+                errors,
+            ));
         }
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()

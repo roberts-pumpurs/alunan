@@ -66,6 +66,9 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         },
         Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
+        Ty::Result(ResultShape::Recovery(r, RecoveryValue::Storage(_)), _) => {
+            return format!("BufferRecovery{}", r.id).into();
+        }
         Ty::Result(ResultShape::Recovery(r, _), e) if e.owns() => {
             return format!("WideRecovery{}", r.id).into();
         }
@@ -1009,7 +1012,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             results.insert((record.id, errors.owns()));
             values.insert(record.id);
         } else if let Some(record) = layout.recovery() {
-            recoveries.insert((record.id, layout.finish_recovery()));
+            recoveries.insert((record.id, layout.finish_recovery(), layout.buffer_result()));
             values.insert(record.id);
         } else if let Ty::Fields(record, writes) = layout {
             projections.insert((record.id, writes));
@@ -1100,14 +1103,17 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 }
             }
             writeln!(c, "}} {};", ty(layout)).unwrap();
-            if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, false)) {
+            if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, false, false)) {
                 writeln!(
                     c,
                     "typedef struct {{ uint32_t error; size_t value; R{i} record; }} Recovery{i};"
                 )
                 .unwrap();
             }
-            if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, true)) {
+            if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, true, true)) {
+                writeln!(c, "typedef struct {{ RESULT_HEADER; union {{ size_t value; Buffer buffer; }}; size_t second; R{i} record; }} BufferRecovery{i};").unwrap();
+            }
+            if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, true, false)) {
                 writeln!(c, "typedef struct {{ RESULT_HEADER; size_t value, second; R{i} record; }} WideRecovery{i};").unwrap();
             }
             if matches!(layout, Ty::Record(_)) && results.contains(&(i, false)) {

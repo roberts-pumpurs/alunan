@@ -70,6 +70,8 @@ finish-file-grant.alu cannot propagate a cleanup owner to a different file type,
 finish-missing.alu missing match arm for Err(FinishError<Int, ReadError, WriteError>.Both(_, _))
 finish-record-lost.alu cannot discard the cleanup owner, bind and release or transfer it
 finish-record-wrong.alu cannot propagate a cleanup owner to a different allocator identity
+finish-recovery-buffer-brand.alu the work buffer and retry handle must use the same allocator identity
+finish-recovery-buffer-lost.alu cannot discard the work buffer, bind and release or transfer it
 finish-recovery-callback-wrong.alu allocator identity mismatch in verify: expected B, found A
 finish-recovery-lost.alu cannot discard the retry pair, bind it and release or transfer the cleanup owner
 finish-union-wrong.alu cannot propagate FinishError<Bool | u8, ReadError, PanicInfo> here

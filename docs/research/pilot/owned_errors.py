@@ -101,3 +101,24 @@ int main(void) {
            offsetof(WideRecoveryID, record));
 }
 """.replace("RecoveryID", "Recovery" + index))
+
+source = emitted("finish-recovery-buffer")
+index = re.search(rb"} BufferRecovery(\d+);", source)[1].decode()
+measure(source, r"""
+#undef main
+#include <assert.h>
+#include <stdio.h>
+int main(void) {
+    uint8_t data[] = "data", saved[] = "saved";
+    BufferRecoveryID result = {.buffer={saved, 5, 5}, .second=SIZE_MAX,
+                               .record={7, {data, 4, 4}}};
+    assert(result.buffer.data == saved && result.buffer.len == 5);
+    assert(result.buffer.capacity == 5 && result.second == SIZE_MAX);
+    assert(result.record.f0 == 7 && result.record.f1.data == data);
+    assert(result.record.f1.len == 4 && result.record.f1.capacity == 4);
+    printf("buffer and retry %zu, separate results %zu, work %zu, reason %zu, ticket %zu\n",
+           sizeof(result), sizeof(BufferResult) + sizeof(RecoveryID),
+           offsetof(BufferRecoveryID, buffer), offsetof(BufferRecoveryID, second),
+           offsetof(BufferRecoveryID, record));
+}
+""".replace("RecoveryID", "Recovery" + index))

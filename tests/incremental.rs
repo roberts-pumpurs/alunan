@@ -5184,3 +5184,72 @@ fn mutual_tail_reuses_local_proofs_but_follows_edited_destinations_and_sites() {
     assert!(result.status.success(), "{result:?}");
     assert_eq!(result, invoke(&home.join("fresh"), &file, "run", &[]));
 }
+
+#[test]
+fn finish_recovery_checks_each_owner_before_and_after_generic_forwarding() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    fs::write(
+        home.join("support/database.alu"),
+        include_str!("programs/support/database.alu"),
+    )
+    .unwrap();
+    let src = include_str!("programs/finish-recovery-buffer.alu");
+    fs::write(&file, src).unwrap();
+    trace(home, &file);
+    for args in [&[][..], &["busy"][..]] {
+        let run = invoke(home, &file, "run", args);
+        assert_eq!(run, invoke(&home.join("clean"), &file, "run", args));
+        assert_eq!(run.stdout, b"saved\n");
+        assert_eq!(run.status.code(), Some(if args.is_empty() { 0 } else { 3 }));
+    }
+    for (edit, reason) in [
+        (
+            include_str!("programs/finish-recovery-buffer-lost.alu").to_owned(),
+            "cannot discard the work buffer",
+        ),
+        (
+            include_str!("programs/finish-recovery-buffer-brand.alu").to_owned(),
+            "same allocator identity",
+        ),
+        (
+            src.replace("Cleanup(data, pending)", "Cleanup(data, _)"),
+            "cannot discard the retry pair",
+        ),
+        (
+            src.replace("let observed =", "discard move result; let observed ="),
+            "both Buffer and PendingClose",
+        ),
+        (
+            src.replace(
+                "forward(alloc, Ok(move data))",
+                "let extra = snapshot(alloc); forward(alloc, Ok(move extra))",
+            ),
+            "expected Buffer, found Result<Buffer",
+        ),
+        (
+            src.replace("FinishError<Buffer<A>", "FinishError<String<A>"),
+            "cleanup owner must match the work type",
+        ),
+        (
+            src.replace("defer Buffer.free(move data, alloc);", ""),
+            "Buffer.free",
+        ),
+        (
+            src.replace("if retry(Err(move pending), alloc)", "if true"),
+            "releasing or transferring field",
+        ),
+        (
+            src.replace(
+                "Cleanup(data, _)) => busy && data.len() == 5",
+                "Cleanup(data, _)) => { Buffer.free(move data, alloc); true }",
+            ),
+            "borrow",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

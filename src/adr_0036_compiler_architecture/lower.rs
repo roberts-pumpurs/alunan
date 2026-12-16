@@ -1744,10 +1744,31 @@ impl Builder<'_> {
                     && let [payload] = fields.as_slice()
                 {
                     match (n.as_str(), want) {
-                        ("Ok", ResultShape::Recovery(_, scalar)) => {
+                        ("Ok", ResultShape::Recovery(_, RecoveryValue::Scalar(scalar))) => {
                             let value = self.expect(payload, scalar.ty())?;
                             values.push(value);
                             pending_results.push((index, n, Op::Ok(value)));
+                            continue;
+                        }
+                        ("Ok", ResultShape::Recovery(_, RecoveryValue::Storage(view))) => {
+                            let value = self.expr(payload)?;
+                            // Infer the brand in the caller's namespace before
+                            // comparing it with any other argument.
+                            if let Ty::Buffer(storage) = self.ty(value)
+                                && storage.view == view
+                            {
+                                let result = crate::identity::substitute(*ty, |_| storage.brand);
+                                values.push(self.emit(result, Op::Ok(value), &arg.span));
+                            } else {
+                                return Err(Error::new(
+                                    payload.span.clone(),
+                                    format!(
+                                        "expected {}, found {}",
+                                        view.owner_name(),
+                                        self.ty(value).name(&self.defs.aliases)
+                                    ),
+                                ));
+                            }
                             continue;
                         }
                         ("Err", ResultShape::Recovery(..)) if !errors.owns() => {
@@ -2319,9 +2340,9 @@ impl Builder<'_> {
                 _ => None,
             };
             let value = self.expr_with_type(arg, expected_value)?;
-            if let Some(ty @ Ty::Result(ResultShape::Recovery(_, scalar), _)) = expected {
-                if self.ty(value) != scalar.ty() {
-                    return Err(self.mismatch(&arg.span, scalar.ty(), self.ty(value)));
+            if let Some(ty @ Ty::Result(shape @ ResultShape::Recovery(..), _)) = expected {
+                if self.ty(value) != shape.ty() {
+                    return Err(self.mismatch(&arg.span, shape.ty(), self.ty(value)));
                 }
                 return Ok((ty, Op::Ok(value)));
             }

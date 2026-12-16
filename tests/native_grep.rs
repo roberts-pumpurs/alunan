@@ -4014,3 +4014,26 @@ fn loop_progress_reduction_matches_a_reference_through_the_break_boundary() {
 fn loop_progress_target_accepts_starts_below_at_and_above_each_target() {
     compare_statuses("loop-progress-target", &[0; 7]);
 }
+
+#[test]
+fn finish_recovery_releases_both_owners_after_close_and_output_failures() {
+    for (source, text, order) in [
+        ("tests/programs/finish-recovery-buffer.alu", "saved\n", "12"),
+        ("tests/programs/finish-recovery-string.alu", "café\n", "21"),
+    ] {
+        check_release_order(
+            source,
+            "4",
+            &[
+                ("8 1 0 0 1 0 none", 1, "", ""),
+                ("8 2 0 0 2 0 none", 2, "1", ""),
+                ("8 0 0 0 2 1 none", 0, "12", text),
+                ("8 0 0 1 2 1 none", 0, "12", ""),
+                ("8 1 0 0 1 0", 1, "", ""),
+                ("8 2 0 0 2 0", 4, "1", ""),
+                ("8 0 0 0 2 1", 3, order, text),
+                ("8 0 0 1 2 1", 3, order, ""),
+            ],
+        );
+    }
+}

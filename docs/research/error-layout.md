@@ -149,3 +149,17 @@ after storing two different full-width values and the original buffer.
 Keep the separate words for the work value and reason. A union of the
 ticket with either word would corrupt a live field on double failure.
 Only results whose error can contain a retry handle need this layout.
+
+## Two owners in one error
+
+Run `cargo build --locked` and `python3 docs/research/pilot/owned_errors.py`.
+On arm64 macOS the [snapshot](../../tests/programs/finish-recovery-buffer.alu)
+and close results occupy 80 bytes separately. The combined result
+occupies 72. Its 24-byte buffer starts at offset 8, the close reason
+at 32 and the 32-byte ticket at 40. The probe checks the two distinct
+data addresses, lengths and capacities after storing `SIZE_MAX` in
+the reason.
+
+Keep the storage header and ticket separate. A failed close can
+return both. The work error and the successful buffer can share
+space because only one is present. The scalar case still uses 56 bytes.
