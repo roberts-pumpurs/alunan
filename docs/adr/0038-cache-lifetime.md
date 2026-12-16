@@ -79,3 +79,26 @@ from whole-body arithmetic proofs. Both keys include the compiler,
 target word size and proof budget. A hit skips a solver call. The
 [edit measurements](../research/refinement-borrows.md#reusing-numeric-borrow-proofs)
 cover a changed guard and a changed byte with the same destination.
+
+## Interrupted writes and branch switches
+
+Run `cargo build --locked --release` and
+`python3 docs/research/pilot/cache_interrupt.py` as an ordinary user
+on arm64 macOS. To check a compiler upgrade too, pass the current
+executable and a previous executable as the two script arguments.
+
+The script limits regular file writes to 16 bytes in one compiler
+process. The kernel sends `SIGXFSZ` halfway through a 32-byte proof
+receipt. The process leaves a temporary file. Only a complete receipt
+published under the expected key counts as a hit. No reader needs to
+delete another writer's temporary file.
+
+With the proof directory set to mode 0555, both checks ran and both
+writes failed. Restoring write access let the next check save both
+proofs. The following invocation reused both. Switching a temporary
+Git repository to [the past-end read](../../tests/programs/guarded-byte-past-end.alu)
+produced the bounds error. Switching back reused both proofs.
+All 12 comparisons of status, stdout and stderr with fresh caches
+agreed across `check`, `run` and `build`. The script runs both native
+outputs for each successful build. Upgrading the compiler from
+`73acd2a` to `37c97ee` recomputed both proofs once.
