@@ -1121,3 +1121,23 @@ fn mixed_field_borrows_erase_named_references_and_recheck_earlier_writes() {
         }
     }
 }
+
+#[test]
+fn method_exits_recheck_the_receiver_after_a_permission_edit() {
+    let source = include_str!("programs/method-exits.alu");
+    let changed = source
+        .replace("let pattern =", "let mut pattern =")
+        .replace("accepts(&self)", "accepts(&mut self)");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    for (edit, ok) in [(source, true), (changed.as_str(), false), (source, true)] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        let cached = invoke(dir.path(), &file, "dump-c", &[]);
+        assert_eq!(cached, invoke(clean.path(), &file, "dump-c", &[]));
+        assert_eq!(cached.status.success(), ok, "{cached:?}");
+        if !ok {
+            assert!(String::from_utf8_lossy(&cached.stderr).contains("read-only validator"));
+        }
+    }
+}

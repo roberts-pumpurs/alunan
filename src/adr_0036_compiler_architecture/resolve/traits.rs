@@ -88,7 +88,6 @@ impl Resolved {
             header.name = format!("{name}.{short}");
             let sig = scoped_signature(&self.defs, method.header, &[], Scope::Method(record))?;
             if !sig.brands.is_empty()
-                || sig.can_raise()
                 || sig.slices.is_some()
                 || sig
                     .params
@@ -97,7 +96,7 @@ impl Resolved {
             {
                 return Err(Error::new(
                     sig.span,
-                    "methods currently require a non-generic signature without raises or slice pairs",
+                    "methods currently require a non-generic signature without slice pairs",
                 ));
             }
             let function = self.add(sig, method.body);

@@ -1,0 +1,11 @@
+struct Pattern { checked: Bool }
+impl Pattern {
+    fn validate(self only { &mut checked }) -> Unit needs Panic {
+        self.checked = true;
+        panic(PanicInfo(7))
+    }
+}
+fn test() -> Unit {
+    let mut pattern = Pattern { checked: false };
+    discard handle pattern.validate() with CatchPanic;
+}

@@ -11,17 +11,34 @@ impl Builder<'_> {
 
     // A catch or marker covers just the named call. Arguments are still
     // evaluated in the caller and must account for their own effects.
-    pub(super) fn raising_call<'a>(&self, expr: &'a Expr) -> Option<(usize, &'a [Expr])> {
-        let Kind::Call(name, args) = &expr.kind else {
-            return None;
+    pub(super) fn raising_call(
+        &mut self,
+        expr: &Expr,
+        route: Route,
+    ) -> Result<Option<(usize, Ty, Op)>> {
+        let (function, receiver, args) = match &expr.kind {
+            Kind::Call(name, args) if self.callback(name).is_none() => {
+                let Some(function) = self.target(name, &expr.span) else {
+                    return Ok(None);
+                };
+                (function, None, args)
+            }
+            Kind::Method(receiver, name, args) => {
+                let Some((function, receiver)) = self.inherent_method(receiver, name) else {
+                    return Ok(None);
+                };
+                (function, Some(receiver), args)
+            }
+            _ => return Ok(None),
         };
-        if self.callback(name).is_some() {
-            return None;
+        let callee = &self.signatures[function];
+        if !callee.can_raise()
+            && (route != Route::Forward || self.forwarded_effect(callee, args).is_none())
+        {
+            return Ok(None);
         }
-        let function = self
-            .target(name, &expr.span)
-            .filter(|&i| self.signatures[i].can_raise())?;
-        Some((function, args))
+        let (ty, op) = self.function_call(function, receiver.as_ref(), args, &expr.span, route)?;
+        Ok(Some((function, ty, op)))
     }
 
     pub(super) fn raising_operation<'e>(
@@ -142,18 +159,18 @@ impl Builder<'_> {
             catches.push(effect);
             inner = next;
         }
-        let (callee, ty, op) = if let Some((function, args)) = self.raising_call(inner) {
-            let (ty, op) = self.function_call(function, args, &inner.span, Route::Catch)?;
-            (&self.signatures[function], ty, op)
-        } else if let Some((id, slot, args)) = self.raising_operation(inner)? {
-            let (ty, op) = self.service_request(id, slot, args, &inner.span, Route::Catch)?;
-            (&self.defs.services[id].operations[slot], ty, op)
-        } else {
-            return Err(Error::new(
-                inner.span.clone(),
-                "expected a direct call that declares Panic or Raise",
-            ));
-        };
+        let (callee, ty, op) =
+            if let Some((function, ty, op)) = self.raising_call(inner, Route::Catch)? {
+                (&self.signatures[function], ty, op)
+            } else if let Some((id, slot, args)) = self.raising_operation(inner)? {
+                let (ty, op) = self.service_request(id, slot, args, &inner.span, Route::Catch)?;
+                (&self.defs.services[id].operations[slot], ty, op)
+            } else {
+                return Err(Error::new(
+                    inner.span.clone(),
+                    "expected a direct call that declares Panic or Raise",
+                ));
+            };
         for effect in callee.escaping() {
             if !catches.contains(&effect) {
                 let name = effect.catch_name(&self.defs.aliases);

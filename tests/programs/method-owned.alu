@@ -1,0 +1,29 @@
+enum PatternError { Empty, Rejected }
+struct Pattern { text: Bytes, rejected: Bool }
+impl Pattern {
+    fn validate(&self) -> Unit needs Raise<PatternError> {
+        if self.text.len() == 0 { Raise.raise(PatternError.Empty); }
+        if self.rejected { Raise.raise(PatternError.Rejected); }
+    }
+}
+
+fn send<A>(alloc: &mut Allocator<A>, reject: Bool)
+    -> Result<Unit, OutOfMemory | PatternError | WriteError> needs Alloc<A>, Free<A>, Stdout {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    let pattern = Pattern { text: buffer.bytes(), rejected: reject };
+    (handle pattern.validate() with Catch<PatternError>)?;
+    Stdout.line(pattern.text)?;
+    Ok(())
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match send(alloc, args.len() == 1) {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: WriteError) => 2,
+        Err(PatternError.Rejected) => 3,
+        Err(PatternError.Empty) => 4,
+    }
+}

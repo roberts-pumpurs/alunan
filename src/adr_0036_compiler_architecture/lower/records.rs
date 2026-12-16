@@ -367,55 +367,34 @@ impl Builder<'_> {
         Ok(self.emit(target, op, site))
     }
 
-    pub(super) fn inherent_method(
-        &mut self,
-        id: LocalId,
-        local: &str,
-        name: &str,
-        args: &[Expr],
-        span: &Span,
-    ) -> Result<Option<(Ty, Op)>> {
+    pub(super) fn inherent_method(&self, receiver: &Expr, name: &str) -> Option<(usize, Expr)> {
+        let Kind::Name(local) = &receiver.kind else {
+            return None;
+        };
+        let &(id, _) = self.names.get(local)?;
         let (Ty::Record(record) | Ty::Fields(record, _) | Ty::SelfRef(record, _)) = self.ty(id)
         else {
-            return Ok(None);
+            return None;
         };
         let root = self.defs.aliases.records.get(record).root;
-        let Some(method) = self
+        let method = self
             .defs
             .methods
             .iter()
-            .find(|m| m.root == root && m.name == name)
-        else {
-            return Ok(None);
-        };
+            .find(|m| m.root == root && m.name == name)?;
         let callee = &self.signatures[method.function];
-        let receiver = Expr {
-            kind: if callee.params[0].1.writes().is_some() {
-                Kind::Borrow(local.to_owned())
-            } else {
-                Kind::Shared(local.to_owned())
-            },
-            span: span.clone(),
+        let kind = if callee.params[0].1.writes().is_some() {
+            Kind::Borrow(local.clone())
+        } else {
+            Kind::Shared(local.clone())
         };
-        let values = self
-            .call_arguments(name, callee, Some(&receiver), args, span)
-            .map_err(|e| e.related(callee.span.clone(), "method declared here"))?;
-        let providers = self.require(&callee.needs, span, name)?;
-        let bound = callee
-            .result_bound
-            .as_ref()
-            .map(|(bound, _)| bound.bind(&values));
-        Ok(Some((
-            callee.result,
-            Op::Call(
-                Target::Function(Call {
-                    function: method.function,
-                    providers,
-                }),
-                values,
-                bound,
-            ),
-        )))
+        Some((
+            method.function,
+            Expr {
+                kind,
+                span: receiver.span.clone(),
+            },
+        ))
     }
 }
 

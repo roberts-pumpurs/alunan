@@ -470,6 +470,7 @@ fn owned_results_match_the_interpreter_under_allocation_and_output_failures() {
         "tests/programs/owned-match.alu",
         "tests/programs/panic.alu",
         "tests/programs/raise-owned.alu",
+        "tests/programs/method-owned.alu",
         "tests/programs/callback-owned.alu",
         "tests/programs/handler-owned.alu",
     ] {
@@ -1919,4 +1920,9 @@ fn mixed_field_borrows_use_the_original_slots_after_last_use_analysis() {
 #[test]
 fn conditional_fields_execute_both_arms_without_a_dynamic_loan_test() {
     compare_sanitized_program("field-choice", "");
+}
+
+#[test]
+fn method_exits_forward_through_a_mutable_receiver_to_exact_catches() {
+    compare_statuses("method-exits", &[1, 2, 0, 0]);
 }

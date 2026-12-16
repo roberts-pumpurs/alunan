@@ -137,5 +137,5 @@ and [forwarding to a trait helper](../../tests/programs/receiver-trait.alu).
 On a concrete value the compiler looks for an inherent method first.
 A trait bound selects that trait's method. Bind a constructed value
 before calling a method. See [mixed field borrows](0023-mixed-field-borrows.md)
-for exclusive permissions. Generic methods and forwarding raises from
-inherent methods remain open.
+for exclusive permissions. Inherent methods can [forward raises](0050-explicit-propagation.md#method-calls).
+Generic methods remain open.

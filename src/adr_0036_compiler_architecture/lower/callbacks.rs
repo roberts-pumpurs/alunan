@@ -45,24 +45,17 @@ impl Builder<'_> {
                 .service_request(id, slot, args, &expr.span, Route::Forward)
                 .map(Some);
         }
-        let Kind::Call(name, args) = &expr.kind else {
-            return Ok(None);
-        };
-        if let Some((cb, provider)) = self.callback(name) {
-            if cb.open() {
-                return self
-                    .operation(cb.service, 0, provider, name, args, &expr.span)
-                    .map(Some);
-            }
-        } else if let Some(function) = self.target(name, &expr.span) {
-            let callee = &self.signatures[function];
-            if callee.can_raise() || self.forwarded_effect(callee, args).is_some() {
-                return self
-                    .function_call(function, args, &expr.span, Route::Forward)
-                    .map(Some);
-            }
+        if let Kind::Call(name, args) = &expr.kind
+            && let Some((cb, provider)) = self.callback(name)
+            && cb.open()
+        {
+            return self
+                .operation(cb.service, 0, provider, name, args, &expr.span)
+                .map(Some);
         }
-        Ok(None)
+        Ok(self
+            .raising_call(expr, Route::Forward)?
+            .map(|(_, ty, op)| (ty, op)))
     }
 
     pub(super) fn callback_argument(

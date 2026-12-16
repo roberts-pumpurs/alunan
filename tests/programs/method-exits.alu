@@ -1,0 +1,33 @@
+enum PatternError { Empty }
+struct Pattern { count: usize, checked: Bool }
+
+impl Pattern {
+    fn check(self only { &count }, minimum: usize) -> Unit needs Raise<PatternError> {
+        if self.count < minimum { Raise.raise(PatternError.Empty); }
+    }
+
+    fn validate(self only { &count, &mut checked }) -> Unit needs Raise<PatternError>, Panic {
+        self.check(2)?;
+        if self.count == 2 { panic(PanicInfo(7)); }
+        self.checked = true;
+    }
+
+    fn accepts(&self) -> Bool needs Raise<PatternError>, Panic {
+        let mut candidate = Pattern { count: self.count, checked: false };
+        candidate.validate()?;
+        candidate.checked
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let pattern = Pattern { count: argv.len(), checked: false };
+    let both = handle (handle pattern.accepts() with Catch<PatternError>) with CatchPanic;
+    match move both {
+        Err(info: PanicInfo) => match info.code() == 7 { true => 2, false => 3 },
+        Ok(inner) => match move inner {
+            Err(PatternError.Empty) => 1,
+            Ok(true) => 0,
+            Ok(false) => 4,
+        },
+    }
+}

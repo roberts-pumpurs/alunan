@@ -1591,3 +1591,26 @@ fn mixed_field_borrows_report_the_binding_conflict_and_last_use() {
         assert!(error.contains(reason), "expected {reason}: {error}");
     }
 }
+
+#[test]
+fn method_exits_check_the_receiver_and_marker_in_all_commands() {
+    let diagnostic = rejection(
+        "method-catch-write",
+        include_str!("programs/method-catch-write.alu"),
+    );
+    for note in [
+        "catch requires a read-only validator",
+        "pattern.validate()",
+        "&mut checked",
+    ] {
+        assert!(diagnostic.contains(note), "{diagnostic}");
+    }
+    let source = include_str!("programs/method-exits.alu");
+    for call in ["self.check(2)", "candidate.validate()"] {
+        let diagnostic = rejection("method-bare", &source.replace(&format!("{call}?"), call));
+        assert!(
+            diagnostic.contains("add `?`") && diagnostic.contains(call),
+            "{diagnostic}"
+        );
+    }
+}

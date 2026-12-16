@@ -1122,8 +1122,8 @@ impl Builder<'_> {
                         Ty::Receiver(..) | Ty::Record(_) | Ty::SelfRef(..) | Ty::Fields(..)
                     )
                 {
-                    if let Some(method) = self.inherent_method(id, local, name, args, span)? {
-                        method
+                    if let Some((function, receiver)) = self.inherent_method(receiver, name) {
+                        self.function_call(function, Some(&receiver), args, span, Route::Bare)?
                     } else {
                         self.lookup(local, &receiver.span)?;
                         self.trait_method(id, name, args, span)?
@@ -1841,12 +1841,13 @@ impl Builder<'_> {
                 format!("unknown function `{name}`"),
             ));
         };
-        self.function_call(function, args, span, Route::Bare)
+        self.function_call(function, None, args, span, Route::Bare)
     }
 
     fn function_call(
         &mut self,
         function: usize,
+        receiver: Option<&Expr>,
         args: &[Expr],
         span: &Span,
         route: Route,
@@ -1872,7 +1873,15 @@ impl Builder<'_> {
         if raising {
             crate::adr_0050_explicit_propagation::check(&self.defs.aliases, callee, span, &route)?;
         }
-        let values = self.arguments(name, callee, args, span)?;
+        let values = self
+            .call_arguments(name, callee, receiver, args, span)
+            .map_err(|e| {
+                if receiver.is_some() {
+                    e.related(callee.span.clone(), "method declared here")
+                } else {
+                    e
+                }
+            })?;
         let (result, mut providers) = if route == Route::Catch {
             let effects = callee
                 .needs

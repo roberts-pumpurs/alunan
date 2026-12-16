@@ -174,3 +174,17 @@ raise from `notify()?` or return an ordinary error. Neither `bridge(notify)`
 nor `bridge(notify)?` accounts for both exits. In the [bounded forwarder](../../tests/programs/callback-result-forward.alu),
 `E: NoRaise` ensures that control reaches `Buffer.free` after the call.
 It still permits `Stdout`. Run `cargo test --locked callback_bound`.
+
+## Method calls
+
+Follow `candidate.validate()?` in [the pattern validator](../../tests/programs/method-exits.alu).
+The method can raise `PatternError` or panic. Either exit skips the
+read of `candidate.checked`. The two catches around `pattern.accepts()`
+distinguish the causes. The method can mutate its local candidate.
+A [catch around a write to the caller's record](../../tests/programs/method-catch-write.alu)
+fails because recovery could expose a partial update.
+
+Run `cargo test --locked method_exits` for the two exits, a missing
+marker and a change to the receiver permission. Run
+`cargo test --locked owned_results` for [a method borrowing a buffer](../../tests/programs/method-owned.alu).
+The scheduled free runs on a caught error, failed output and success.

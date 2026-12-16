@@ -60,7 +60,7 @@ impl Builder<'_> {
             && let Some(index) = self.target(name, &expr.span)
             && let Some(contract) = &self.signatures[index].slices
         {
-            let (ty, op) = self.function_call(index, args, &expr.span, Route::Bare)?;
+            let (ty, op) = self.function_call(index, None, args, &expr.span, Route::Bare)?;
             let Op::Call(_, values, _) = &op else {
                 unreachable!()
             };
