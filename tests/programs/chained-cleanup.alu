@@ -1,0 +1,90 @@
+fn scan<T>(left: &mut Buffer<T>, right: &mut Buffer<T>)
+    -> Result<Unit, WriteError> needs Stdout {
+    Stdout.line(left.bytes())?;
+    Stdout.line(right.bytes())?;
+    Ok(())
+}
+
+fn release<T>(owner: Buffer<T>, alloc: &mut Allocator<T>) -> Unit needs Free<T> {
+    Buffer.free(move owner, alloc);
+}
+
+fn using<A, E: NoRaise, F: NoRaise>(
+    mut left: Buffer<A>, mut right: Buffer<A>, alloc: &mut Allocator<A>,
+    work: fn(&mut Buffer<A>, &mut Buffer<A>) -> Result<Unit, WriteError> needs E,
+    close: fn(Buffer<A>, &mut Allocator<A>) needs F)
+    -> Result<Unit, WriteError> needs E, F {
+    let outcome = work(&mut left, &mut right);
+    close(move right, alloc);
+    close(move left, alloc);
+    (move outcome)?;
+    Ok(())
+}
+
+fn scoped<A>(mut left: Buffer<A>, mut right: Buffer<A>, alloc: &mut Allocator<A>)
+    -> Result<Unit, WriteError> needs Free<A>, Stdout {
+    defer Buffer.free(move left, alloc);
+    defer Buffer.free(move right, alloc);
+    scan(&mut left, &mut right)?;
+    Ok(())
+}
+
+struct Pending<A> { left: Buffer<A>, right: Buffer<A>, ok: Bool }
+
+fn withBorrow<A, E: NoRaise>(
+    mut left: Buffer<A>, mut right: Buffer<A>,
+    work: fn(&mut Buffer<A>, &mut Buffer<A>) -> Result<Unit, WriteError> needs E)
+    -> Pending<A> needs E {
+    let ok = match work(&mut left, &mut right) {
+        Ok(_) => true,
+        Err(_) => false,
+    };
+    Pending { left: move left, right: move right, ok: ok }
+}
+
+fn finishPair<A, F: NoRaise>(pending: Pending<A>, alloc: &mut Allocator<A>,
+    close: fn(Buffer<A>, &mut Allocator<A>) needs F)
+    -> Bool needs F {
+    let { left, right, ok } = move pending;
+    close(move right, alloc);
+    close(move left, alloc);
+    ok
+}
+
+fn prepare<A>(alloc: &mut Allocator<A>) -> Result<(Buffer<A>, Buffer<A>), OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut left: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move left, alloc);
+    appendGrowing(&mut left, b"left", alloc)?;
+    let mut right: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move right, alloc);
+    appendGrowing(&mut right, b"right", alloc)?;
+    Ok((move left, move right))
+}
+
+fn send<A>(alloc: &mut Allocator<A>, mode: usize) -> Result<Bool, OutOfMemory>
+    needs Alloc<A>, Free<A>, Stdout {
+    let (left, right) = prepare(alloc)?;
+    if mode == 1 {
+        return Ok(match scoped(move left, move right, alloc) {
+            Ok(_) => true,
+            Err(_) => false,
+        });
+    }
+    if mode == 2 {
+        return Ok(match using(move left, move right, alloc, scan, release) {
+            Ok(_) => true,
+            Err(_) => false,
+        });
+    }
+    let pending = withBorrow(move left, move right, scan);
+    Ok(finishPair(move pending, alloc, release))
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match send(alloc, argv.len()) {
+        Ok(true) => 0,
+        Ok(false) => 2,
+        Err(_) => 1,
+    }
+}

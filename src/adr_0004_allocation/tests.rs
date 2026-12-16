@@ -2360,3 +2360,37 @@ fn ownership_model_branch_releases_the_owner_on_each_reaching_path() {
         assert_eq!(alloc.released, [b"saved"]);
     }
 }
+
+#[test]
+fn chained_cleanup_releases_the_same_blocks_after_every_outcome() {
+    let program = compile(include_str!("../../tests/programs/chained-cleanup.alu")).unwrap();
+    let left = b"left".as_slice();
+    let right = b"right".as_slice();
+    for argc in 1..=3 {
+        for (fail_at, fail_write, code, writes, releases, bytes) in [
+            (Some(1), 0, 1, 0, vec![], ""),
+            (Some(2), 0, 1, 0, vec![left], ""),
+            (None, 1, 2, 1, vec![right, left], ""),
+            (None, 2, 2, 2, vec![right, left], "left\n"),
+            (None, 0, 0, 2, vec![right, left], "left\nright\n"),
+        ] {
+            let mut alloc = Counting {
+                fail_at,
+                ..Counting::default()
+            };
+            let mut output = FailingLine(0, fail_write, vec![]);
+            let status = program.command(
+                &[b"x".as_slice(); 3][..argc],
+                &mut io::empty(),
+                &mut output,
+                &mut vec![],
+                &mut alloc,
+            );
+            assert_eq!(status, Some(code), "argc {argc}");
+            assert_eq!(alloc.requests, [4, 5][..fail_at.unwrap_or(2)]);
+            assert_eq!(alloc.released, releases);
+            assert_eq!(output.0, writes);
+            assert_eq!(output.2, bytes.as_bytes());
+        }
+    }
+}

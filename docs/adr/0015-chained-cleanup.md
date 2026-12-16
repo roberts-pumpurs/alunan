@@ -1,107 +1,97 @@
-# 0015. Chain a borrow with an explicit release
+# 0015. Keep callback cleanup in ordinary functions
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
-Can grep use `?` during a scan and still release the buffer on failure?
-The [explicit cleanup rule](0014-explicit-cleanup.md) requires a release
-or transfer on both paths. We want the source to name the release and
-show when it happens.
+If the first write in `scan` fails, who releases the two buffers?
+Search [the comparison](../../tests/programs/chained-cleanup.alu).
 
-## Proposal
-
-Try a method called `using` that takes ownership, lends the resource to a
-callback and runs a named release operation before returning the callback's
-result. Start with a release that cannot fail.
-
-```text
-Buffer.new(alloc)?.using(Buffer.free, |buf| {
-    let count = countMatches(buf)?
-    Ok(count > 0)
-})
+```sh
+rg -n 'fn (scan|scoped|using|withBorrow|finishPair)|close\(|Buffer.free|move pending' tests/programs/chained-cleanup.alu
+cargo test --locked chained_cleanup
 ```
 
-Search for `Buffer.free`. The enclosing `using` call gives the release point.
-It runs as soon as the callback returns. The first `?` exits the outer
-function if allocation fails. The second exits only the callback, so
-`using` gets the error and still owns the buffer. This example assumes the
-outer function accepts the allocation and scan errors in the same error type.
+## Decision
 
-## How the type checker can enforce it
+Use [`defer`](0052-defer.md) when the owner stays in one scope.
+When the caller needs to choose the work and release functions, pass
+named callbacks to an ordinary helper. Keep `using`, `withBorrow` and
+`finishPair` as names in the example. They need no compiler support.
 
-The method can be an ordinary generic function. Here is the same operation
-with the receiver written as the first argument.
+In `scoped`, both release sites appear beside the work.
 
-```text
-fn using<T, R, E, F>(
-    mut owner: T,
-    release: fn(T) -> Unit needs F,
-    work: fn(&mut T) -> R needs E
-) -> R needs E, F {
-    let result = work(&mut owner)
-    release(move owner)
-    return move result
-}
+```alunan
+defer Buffer.free(move left, alloc);
+defer Buffer.free(move right, alloc);
+scan(&mut left, &mut right)?;
+Ok(())
 ```
 
-The caller supplies the result type `R`. It must be valid after the temporary
-borrow ends. Reject a callback that returns a slice into the buffer or
-stores its borrow for later. The callback can return a count or an owned
-error. The [effect parameters](0001-typed-effects.md) include everything
-the work and release functions require.
+A reader can follow either exit through the same two releases. The
+declarations run in source order. The releases run in reverse order.
 
-The compiler checks the body of `using` like any other function. Removing
-the release leaves an owner unaccounted for. Calling it twice uses a moved
-value. An existing binding needs an explicit move, as in
-`using(move buf, Buffer.free, countMatches)`.
+In `using`, the helper takes ownership. Its caller supplies `scan` as
+`work` and `release` as `close`.
 
-The callback must return control to `using` for the release to run.
-Reject a callback whose effects allow a [raise](0049-typed-raise.md)
-or [panic](0048-panic-recovery.md) to escape past the release.
-The callback can catch the failure locally and return a `Result`.
-
-In a Rust experiment with the same callback structure, the release ran
-once on success and once on an early error in separate runs. Rust rejected
-a borrowed slice escaping the callback and reuse of the moved buffer.
-Alunan's additional check is that omitting the release must fail to compile.
-
-## Alternative with the release written last
-
-```text
-Buffer.new(alloc)?
-    .withBorrow(|buf| countMatches(buf))
-    .finish(Buffer.free)
+```alunan
+let outcome = work(&mut left, &mut right);
+close(move right, alloc);
+close(move left, alloc);
+(move outcome)?;
+Ok(())
 ```
 
-Here `withBorrow` returns a value containing both the owner and the work
-result, even when the work failed. Its type could be `Pending<Buffer, R>`.
-The caller must finish it or move it onward. Applying `?` directly to
-`Pending` would be a type error. Only `finish` returns the work result.
+Follow `close` back to the call site and then to `release` to find
+`Buffer.free`. This extra search buys the caller a choice of release
+operation. Putting `?` on `work` would skip both releases on a write
+error. The [cleanup check](0014-explicit-cleanup.md) rejects that edit.
 
-The last line puts the release in execution order. It costs an extra type
-and lets a caller separate the work and release across functions. Start
-with `using` and compare the two spellings in a search with two buffers.
+Both callback effect parameters require [`NoRaise`](0050-explicit-propagation.md).
+A panic or typed raise could otherwise leave the helper before the last
+release. Each release returns `Unit`. The caller must supply the
+callbacks' other effects. [Process abort](0047-abort.md) still ends the
+process without cleanup.
+
+## Writing the release last
+
+`withBorrow` returns a `Pending` struct. Follow the two buffers through
+the struct to `finishPair`, where the caller supplies the release.
+Dropping `pending` leaves both owners outstanding. Reusing the old
+bindings after constructing it also fails.
+
+This form needs a new type and a second transfer. It also loses the
+write error in the example. Struct fields cannot yet hold
+`Result<Unit, WriteError>`, so `withBorrow` stores a Boolean. Use
+`using` to preserve the error and keep both releases in the same helper.
+Revisit a pending type if a program needs to transfer unfinished work
+between functions.
+
+## Results
+
+The [interpreter](../../src/adr_0004_allocation/tests.rs) and
+[sanitized native tests](../../tests/native_grep.rs) exercise five
+outcomes for each of the three forms. They identify each allocation
+by its contents or its original pointer.
+
+| Outcome | Lines printed | Release order | Status |
+| --- | --- | --- | ---: |
+| First allocation fails | None | None | 1 |
+| Second allocation fails | None | Left | 1 |
+| First write fails | None | Right, left | 2 |
+| Second write fails | `left` | Right, left | 2 |
+| Both writes succeed | `left`, `right` | Right, left | 0 |
+
+The [rejected edits](../../src/adr_0015_chained_cleanup.rs) also cover
+duplicate and missing releases, a fallible release, a callback result
+read after release and escaping control effects on both callbacks.
 
 ## Fallible cleanup
 
-A file close that returns `Result<Unit, CloseError>` cannot satisfy the
-`Unit` return type of `release`. Try a separate operation that returns
-both outcomes. The caller must handle both under the
-[unused value rule](0010-discard.md).
-
-```text
-let (readResult, closeResult) = File.open(path)?
-    .usingChecked(File.close, |file| countFileMatches(file))
-```
-
-Test a read failure followed by a close failure. Verify one close attempt
-and two observable errors. [`File.close` consumes the handle](0019-cleanup-ownership.md)
-on both paths. The `usingChecked` method remains a proposal.
-
-## Combining two results
-
-Pass both results to [`finish`](0018-finish.md) to preserve both
-failures. The proposed `.finish(Buffer.free)` method above runs a
-release operation. The accepted library function takes the result of
-a release that has already run.
+Keep both outcomes with [`finish`](0018-finish.md). Search
+[the descriptor simulation](../../tests/programs/failed-close.alu)
+for `let work`, `File.close` and `Combined.Both`. The work result
+stays local until the close has run. The file moves into close even
+if the read failed. When both fail, the caller receives both errors.
+Run `cargo test --locked failed_close` to check one close attempt and
+the survival of a replacement file in the same descriptor slot.

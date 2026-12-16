@@ -4347,3 +4347,24 @@ fn ownership_model_native_branch_releases_the_owner_on_each_reaching_path() {
         ],
     );
 }
+
+#[test]
+fn chained_cleanup_native_checks_each_allocation_and_write_failure() {
+    let mut cases = vec![];
+    for args in ["--", "-- x", "-- x y"] {
+        for (host, status, order, out) in [
+            ("8 1 0 0 1 0", 1, "", ""),
+            ("8 2 0 0 2 0", 1, "1", ""),
+            ("8 0 0 1 2 1", 2, "21", ""),
+            ("8 0 0 2 2 2", 2, "21", "left\n"),
+            ("8 0 0 0 2 2", 0, "21", "left\nright\n"),
+        ] {
+            cases.push((format!("{host} {args}"), status, order, out));
+        }
+    }
+    let inputs = cases
+        .iter()
+        .map(|(args, code, order, out)| (args.as_str(), *code, *order, *out))
+        .collect::<Vec<_>>();
+    check_release_order("tests/programs/chained-cleanup.alu", "4", &inputs);
+}

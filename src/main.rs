@@ -21,7 +21,8 @@ mod adr_0012_ownership;
 mod adr_0013_moves_and_copies;
 mod adr_0014_explicit_cleanup;
 #[doc = include_str!("../docs/adr/0015-chained-cleanup.md")]
-mod adr_0015_chained_cleanup {}
+#[cfg(test)]
+mod adr_0015_chained_cleanup;
 mod adr_0016_typed_blocks;
 mod adr_0017_union_types;
 #[doc = include_str!("../docs/adr/0018-finish.md")]
