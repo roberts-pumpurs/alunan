@@ -27,6 +27,30 @@ fn is_name(t: &Token<'_>) -> bool {
     )
 }
 
+fn integer(word: &str) -> Result<Token<'_>, &'static str> {
+    let (digits, radix) = match word.strip_prefix("0x") {
+        Some(hex) => (hex, 16),
+        None => (word, 10),
+    };
+    if let Some(n) = digits.strip_suffix("u8") {
+        u8::from_str_radix(n, radix)
+            .map(Token::Byte)
+            .map_err(|_| "expected a byte in 0..=255")
+    } else if let Some(n) = digits.strip_suffix("u32") {
+        u32::from_str_radix(n, radix)
+            .map(Token::U32)
+            .map_err(|_| "literal does not fit u32")
+    } else if let Some(n) = digits.strip_suffix("u64") {
+        usize::from_str_radix(n, radix)
+            .map(Token::U64)
+            .map_err(|_| "literal does not fit u64")
+    } else {
+        usize::from_str_radix(digits, radix)
+            .map(Token::Number)
+            .map_err(|_| "expected a usize that fits the target")
+    }
+}
+
 // Only a digit after the dot starts a fraction. Leave ranges and
 // member access to their own tokens.
 fn float_length(bytes: &[u8]) -> Option<usize> {
@@ -113,45 +137,10 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
                 | "from" | "match" | "type" | "break" | "with" | "move" | "defer" => {
                     Token::Fixed(word)
                 }
-                _ if first.is_ascii_digit() && word.ends_with("u8") => {
-                    match word[..size - 2].parse() {
-                        Ok(n) => Token::Byte(n),
-                        Err(_) => {
-                            errors.push(Error::new(
-                                start..start + size,
-                                "expected a decimal byte in 0..=255",
-                            ));
-                            rest = &rest[size..];
-                            continue;
-                        }
-                    }
-                }
-                _ if first.is_ascii_digit() && (word.ends_with("u32") || word.ends_with("u64")) => {
-                    let (digits, suffix) = word.split_at(size - 3);
-                    let literal = if suffix == "u32" {
-                        digits.parse().map(Token::U32)
-                    } else {
-                        digits.parse().map(Token::U64)
-                    };
-                    match literal {
-                        Ok(token) => token,
-                        Err(_) => {
-                            errors.push(Error::new(
-                                start..start + size,
-                                format!("literal does not fit {suffix}"),
-                            ));
-                            rest = &rest[size..];
-                            continue;
-                        }
-                    }
-                }
-                _ if first.is_ascii_digit() => match word.parse() {
-                    Ok(n) => Token::Number(n),
-                    Err(_) => {
-                        errors.push(Error::new(
-                            start..start + size,
-                            "expected a decimal usize that fits the target",
-                        ));
+                _ if first.is_ascii_digit() => match integer(word) {
+                    Ok(n) => n,
+                    Err(message) => {
+                        errors.push(Error::new(start..start + size, message));
                         rest = &rest[size..];
                         continue;
                     }

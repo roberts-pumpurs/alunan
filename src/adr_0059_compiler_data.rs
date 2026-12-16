@@ -550,6 +550,8 @@ impl Binary {
     }
 }
 
+pub use crate::adr_0114_unsigned_bits::{Bits, Conversion};
+
 pub type LocalId = Idx<Local>;
 pub struct Local(pub Ty);
 
@@ -663,6 +665,8 @@ pub enum Op {
     StoreRef(LocalId, LocalId),
     CheckedAdd(LocalId, LocalId),
     WrappingAdd(LocalId, LocalId),
+    Bits(Bits, LocalId, LocalId),
+    Convert(Conversion, LocalId),
     GetByte(LocalId, LocalId),
     Array(crate::moves::ArrayInit, usize),
     TextParts(Vec<LocalId>),

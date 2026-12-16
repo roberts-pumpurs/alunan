@@ -1,0 +1,15 @@
+fn highBit() -> Bool { rotateLeft(0x8000000000000000u64, 1) == 1u64 }
+
+fn main() -> Int {
+    if bitXor(0x55u8, 0xFFu8) != 170u8 { return 1; }
+    if rotateLeft(129u8, 9) != 3u8 { return 2; }
+    if shiftLeft(129u8, 1) != 2u8 { return 3; }
+    if bitOr(shiftLeft(1u32, 31), 3u32) != 0x80000003u32 { return 4; }
+    if bitAnd(65535, 255) != 255 { return 5; }
+    if shiftRight(0x8000000000000000u64, 63) != 1u64 { return 6; }
+    if rotateLeft(0x80000003u32, 32) != 0x80000003u32 { return 7; }
+    let embedded = comptime highBit();
+    if !embedded || !highBit() { return 8; }
+    if widenU64(widenUsize(widenU32(lowByte(65535u32)))) != 255u64 { return 9; }
+    0
+}

@@ -19,6 +19,7 @@ macro_rules! witnesses {
 }
 
 witnesses!(Op,
+    "tests/programs/unsigned-bits.alu" => [Bits, Convert],
     "tests/sync-file.alu" => [SyncFile, FileAppendSome],
     "tests/read-file.alu" => [FileRead],
     "tests/programs/comptime.alu" => [Comptime],

@@ -17,6 +17,7 @@ subset leaves the rest of a proposal open.
 | 0077, 0078 | [Virtual board](adr/0086-virtual-board.md) checks linked ARM startup, register accesses, acknowledgement mask, stack budget and a scoped callback on IRQ0. | No physical interrupt, DMA or nested interrupt guarantee. |
 | 0079, 0080, 0081 | [Trait effect bounds](adr/0084-trait-effect-bounds.md), [fresh reborrows](../tests/fresh.alu) and [execution restrictions](../src/adr_0081_execution_restrictions.rs) run in the checker. | Independent fixed sets per method and [multiple receivers](../tests/duplex.alu). Callbacks use named functions. No general closure storage. |
 | 0082, 0083 | [WebSocket peers](../examples/websocket/README.md) use joined workers, scoped TCP, counted transfers, random masks, control frames and bounded message storage. | Plain IPv4 TCP. Each worker can serve 32 simultaneous connections. No general shared-memory task API. |
+| 0114, 0115 | [Unsigned operations](adr/0114-unsigned-bits.md) and [mutable slice lengths](adr/0115-mutable-slice-lengths.md) support the WebSocket codecs in core. | The checker tracks unsigned ranges and mask bounds. It cannot prove arbitrary bit identities. |
 
 ### What changed after writing the WebSocket pair
 
@@ -41,6 +42,13 @@ formats. Binding a new local view still needs a loan rule. The
 [frame parser](../examples/websocket/src/frames.alu) now reports
 malformed and truncated lengths as separate errors. The earlier
 implementation reserved two integers above the maximum message size.
+
+The first client and server needed a host effect for local byte
+operations. The [frame code](../examples/websocket/src/frames.alu)
+now uses [core byte operations](../src/library/bytes.alu). The upgrade
+uses [SHA-1](../src/library/sha1.alu) and [Base64](../src/library/base64.alu)
+in Alunan. The codec fixture imports no host services under either
+WASI profile. Entropy still requires a provider.
 
 ### Host and library evidence
 

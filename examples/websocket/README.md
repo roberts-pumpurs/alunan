@@ -5,6 +5,11 @@ Both pass a borrowed TcpStream to the [upgrade](src/handshake.alu)
 and [frame loop](src/frames.alu). The [network provider](../../src/adr_0071_host_environments/network.c)
 owns the sockets, switches tasks and handles backpressure.
 
+The upgrade calls [SHA-1](../../src/library/sha1.alu) and
+[Base64](../../src/library/base64.alu) in core. The client asks the
+host for random mask bytes. The [masking loop](../../src/library/bytes.alu)
+uses caller storage and requires no host access.
+
 Use an arm64 Mac with the Command Line Tools installed. From the repository root run
 
 ```sh

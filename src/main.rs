@@ -102,6 +102,7 @@ mod adr_0071_host_environments;
 mod adr_0074_trusted_declarations;
 mod adr_0078_interrupts;
 mod adr_0081_execution_restrictions;
+mod adr_0114_unsigned_bits;
 use adr_0071_host_environments as host;
 use adr_0081_execution_restrictions as restrictions;
 

@@ -8,6 +8,8 @@ import tempfile
 alu = Path(sys.argv[1] if len(sys.argv) > 1 else "target/debug/alunan").resolve()
 sources = {
     "core": "fn main() -> Unit {}",
+    "bits": Path("tests/programs/unsigned-bits.alu").read_text(),
+    "codecs": Path("tests/library/codecs.alu").read_text(),
     "early": """use std::io::Stdin;
 fn main() -> Int needs Stdin {
     let mut buffer = [0u8; 1];
@@ -29,6 +31,8 @@ def verify(tmp, profile, version):
     clocks = {"clocks/monotonic-clock", "clocks/wall-clock" if profile == "p2" else "clocks/system-clock"}
     uses = {
         "core": set(),
+        "bits": set(),
+        "codecs": set(),
         "early": io | {"cli/stdin"},
         "line": io | {"cli/stdout"},
         "streams": io | clocks | {"cli/stdin", "cli/stdout", "random/random"},
@@ -52,7 +56,7 @@ def verify(tmp, profile, version):
                 assert run(*cmd, data=data) == data
         else:
             assert run(*cmd) == b""
-    print(target, "imports, early exit, binary streams, clocks and entropy passed")
+    print(target, "imports, core codecs, early exit, binary streams, clocks and entropy passed")
 
 
 with tempfile.TemporaryDirectory() as work:

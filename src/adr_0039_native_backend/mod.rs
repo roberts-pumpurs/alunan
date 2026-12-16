@@ -541,6 +541,23 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             };
             format!("checked_add({}, {}, {max})", local(*a), local(*b))
         }
+        Op::Convert(_, x) => format!("({}){}", ty(body.locals[inst.dest].0), local(*x)),
+        Op::Bits(bits, a, b) => {
+            let width = body.locals[*a].0.unsigned_bits().unwrap();
+            let x = local(*a);
+            let y = local(*b);
+            match bits {
+                Bits::And => format!("{x} & {y}"),
+                Bits::Or => format!("{x} | {y}"),
+                Bits::Xor => format!("{x} ^ {y}"),
+                Bits::Left => format!("{x} << {y}"),
+                Bits::Right => format!("{x} >> {y}"),
+                Bits::RotateLeft => {
+                    let mask = width - 1;
+                    format!("({x} << ({y} & {mask})) | ({x} >> ((0u - {y}) & {mask}))")
+                }
+            }
+        }
         Op::WrappingAdd(a, b) => format!("{} + {}", local(*a), local(*b)),
         Op::GetByte(bytes, i) => format!("get_byte({}, {})", local(*bytes), local(*i)),
         Op::Len(x) => format!("{}.len", local(*x)),

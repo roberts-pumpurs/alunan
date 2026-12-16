@@ -274,12 +274,6 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
     }) {
         c.push_str(include_str!("files.c"));
     }
-    if names.contains("Encoding") {
-        if !c.contains("static TextResult validate_utf8(") {
-            c.push_str(include_str!("../adr_0039_native_backend/utf8.c"));
-        }
-        c.push_str(include_str!("encoding.c"));
-    }
     bindings
 }
 
@@ -413,7 +407,6 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
             "Threads.parallel" => "ALUNAN_THREADS=all",
             "NetAccept.next" => "ALUNAN_LISTEN=IPv4:port",
             "NetConnect.open" => "ALUNAN_CONNECT=IPv4:port",
-            n if n.starts_with("Encoding.") => "local storage only",
             "NetReceive.read" | "NetReceive.wait" | "NetSend.write" | "NetClose.close" => {
                 "scoped TcpStream loan"
             }

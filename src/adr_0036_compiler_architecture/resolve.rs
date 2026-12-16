@@ -54,7 +54,9 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "Full"
             | "WriteError"
             | "ReadError"
-    ) || defs.effect(name).is_some()
+    ) || crate::data::Bits::parse(name).is_some()
+        || crate::data::Conversion::parse(name).is_some()
+        || defs.effect(name).is_some()
         || defs.families.contains(name)
     {
         return Err(Error::new(span.clone(), format!("reserved name `{name}`")));
@@ -272,7 +274,11 @@ pub(super) fn scoped_signature(
             }
             _ if let Some(constraint) = defs.aliases.parameter_bound(&t, &param, &params)? => {
                 limits.push(constraint);
-                defs.aliases.limit_base(&t)?
+                if t.name == "&mut [u8]" {
+                    Ty::ByteArray
+                } else {
+                    defs.aliases.limit_base(&t)?
+                }
             }
             _ if let Some(predicate) = defs.predicate(&t, policy.as_ref())? => {
                 predicates.push((params.len(), predicate));

@@ -187,7 +187,7 @@ fn arrays_cannot_escape_or_bypass_index_and_element_checks() {
     for (body, message) in [
         ("let other = buf;", "cannot copy"),
         ("buf[0] = 1;", "expected u8"),
-        ("buf[0] = 256u8;", "decimal byte"),
+        ("buf[0] = 256u8;", "byte in 0..=255"),
         ("buf[2] = 1u8;", "cannot prove the byte index"),
         ("discard buf[2];", "cannot prove the byte index"),
     ] {

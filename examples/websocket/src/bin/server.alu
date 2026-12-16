@@ -1,30 +1,29 @@
 use std::net::TcpStream;
 use std::net::{serve, NetAccept, NetReceive, NetSend, NetClose};
-use std::encoding::Encoding;
 use std::thread::{Threads, parallel};
 use websocket::{Peer, acceptUpgrade, receive, sendServer};
 
 handler Echo implements Peer {
-    fn send(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Encoding, Stall, Suspend {
+    fn send(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
         sendServer(stream, code, data)
     }
-    fn deliver(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Encoding, Stall, Suspend {
+    fn deliver(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
         sendServer(stream, code, data)
     }
 }
 
 fn connection(stream: &TcpStream) -> Unit
-    needs NetReceive, NetSend, Encoding, Threads, Stall, Suspend {
+    needs NetReceive, NetSend, Threads, Stall, Suspend {
     if !acceptUpgrade(stream) { return (); }
     discard handle receive(stream, false) with Echo;
     if Threads.stopping() { discard sendServer(stream, 8u8, b"\x03\xe9"); }
 }
 
 fn worker(index: usize, total: usize) -> Int
-    needs NetAccept, NetReceive, NetSend, NetClose, Encoding, Threads, Stall, Suspend {
+    needs NetAccept, NetReceive, NetSend, NetClose, Threads, Stall, Suspend {
     serve(connection)
 }
 
-fn main() -> Int needs Threads, NetAccept, NetReceive, NetSend, NetClose, Encoding, Stall, Suspend {
+fn main() -> Int needs Threads, NetAccept, NetReceive, NetSend, NetClose, Stall, Suspend {
     parallel(worker)
 }

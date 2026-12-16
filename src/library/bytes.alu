@@ -1,0 +1,77 @@
+pub fn equal(a: Bytes, b: Bytes) -> Bool {
+    if a.len() != b.len() { return false; }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn lowerAscii(c: u8) -> u8 {
+    if c >= b'A' && c <= b'Z' { return bitOr(c, 0x20u8); }
+    c
+}
+
+pub fn equalAscii(a: Bytes, b: Bytes) -> Bool {
+    if a.len() != b.len() { return false; }
+    let mut i = 0;
+    while i < a.len() {
+        if lowerAscii(a[i]) != lowerAscii(b[i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
+pub fn validUtf8(data: Bytes) -> Bool {
+    match utf8(data) { Ok(_) => true, Err(_) => false, }
+}
+
+pub fn copyBytes(data: Bytes, dest: { b: &mut [u8] | data.len() <= b.len() }) -> Unit {
+    let mut i = 0;
+    while i < data.len() {
+        dest[i] = data[i];
+        i += 1;
+    }
+}
+
+pub fn xorCycle(dest: &mut [u8], key: { b: Bytes | b.len() > 0 }) -> Unit {
+    let mut i = 0;
+    let mut offset = 0;
+    while i < dest.len() {
+        if offset == key.len() { offset = 0; }
+        dest[i] = bitXor(dest[i], key[offset]);
+        offset += 1;
+        i += 1;
+    }
+}
+
+pub fn readBig(data: Bytes) -> Result<usize, Overflow> {
+    let mut value = 0;
+    let mut i = 0;
+    while i < data.len() {
+        let shifted = shiftLeft(value, 8);
+        if shiftRight(shifted, 8) != value { return Err(Overflow); }
+        value = bitOr(shifted, widenUsize(data[i]));
+        i += 1;
+    }
+    Ok(value)
+}
+
+pub fn writeBig(dest: &mut [u8], value: usize) -> Bool {
+    let mut left = value;
+    let mut i = 0;
+    while i < dest.len() && left > 0 {
+        left = shiftRight(left, 8);
+        i += 1;
+    }
+    if left != 0 { return false; }
+    i = dest.len();
+    left = value;
+    while i > 0 {
+        i -= 1;
+        dest[i] = lowByte(left);
+        left = shiftRight(left, 8);
+    }
+    true
+}

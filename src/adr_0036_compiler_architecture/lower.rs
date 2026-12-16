@@ -206,7 +206,7 @@ pub fn lower(
 }
 
 fn check_mutable_binding(ty: Ty, span: &Span) -> Result<()> {
-    if ty.is_counter()
+    if ty.unsigned_bits().is_some()
         || matches!(
             ty,
             Ty::Bool
@@ -734,12 +734,15 @@ impl Builder<'_> {
                             continue;
                         }
                         if !mutable
-                            || !matches!(self.ty(id), Ty::Bool | Ty::Usize | Ty::U32 | Ty::U64)
+                            || !matches!(
+                                self.ty(id),
+                                Ty::Bool | Ty::U8 | Ty::Usize | Ty::U32 | Ty::U64
+                            )
                             || self.function.captures.iter().any(|(n, _)| name == n)
                         {
                             return Err(Error::new(
                                 place.span.clone(),
-                                "assignment requires a mutable local counter or Bool",
+                                "assignment requires a mutable local unsigned integer or Bool",
                             ));
                         }
                         let value = self.expect(rhs, self.ty(id))?;
@@ -2413,6 +2416,41 @@ impl Builder<'_> {
         }
         if matches!(name, "appendGrowing" | "appendWithinCapacity") {
             return self.append(None, name, args, span);
+        }
+        if let Some(conversion) = Conversion::parse(name) {
+            let [arg] = args else {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("{name} expects one argument"),
+                ));
+            };
+            let id = self.expr(arg)?;
+            let input = self.ty(id);
+            let result = conversion.result(input).ok_or_else(|| {
+                Error::new(
+                    arg.span.clone(),
+                    format!("{name} cannot convert {}", input.name(&self.defs.aliases)),
+                )
+            })?;
+            return Ok((result, Op::Convert(conversion, id)));
+        }
+        if let Some(bits) = Bits::parse(name) {
+            let [a, b] = args else {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("{name} expects two arguments"),
+                ));
+            };
+            let left = self.expr_with_type(a, expected.filter(|t| t.unsigned_bits().is_some()))?;
+            let ty = self.ty(left);
+            if ty.unsigned_bits().is_none() {
+                return Err(Error::new(
+                    a.span.clone(),
+                    format!("{name} expects an unsigned integer"),
+                ));
+            }
+            let right = self.expect(b, if bits.uses_count() { Ty::Usize } else { ty })?;
+            return Ok((ty, Op::Bits(bits, left, right)));
         }
         if matches!(name, "checkedAdd" | "wrappingAdd" | "getByte") {
             let [a, b] = args else {

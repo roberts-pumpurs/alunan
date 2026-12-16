@@ -254,7 +254,8 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::BoundCall(_, _, Some(n)) | Op::BoundLiteral(n) | Op::Constant(n) => {
             Int::from_u64(*n as u64)
         }
-        Op::SnapshotLimit(x)
+        Op::Convert(Conversion::WidenU32 | Conversion::WidenU64 | Conversion::WidenUsize, x)
+        | Op::SnapshotLimit(x)
         | Op::Take(x)
         | Op::SetInfoExit(x, _)
         | Op::Inject(x, _)
@@ -288,7 +289,9 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         // Independent unknowns overapproximate bytes and call results.
         Op::NoView | Op::ScalarError(..) | Op::PairError(..) | Op::Recovery(_) => Int::from_i64(-1),
         // Floating-point comparisons cannot supply integer order facts.
-        Op::FloatBinary(..)
+        Op::Bits(..)
+        | Op::Convert(Conversion::LowByte, _)
+        | Op::FloatBinary(..)
         | Op::UnwrapError(..)
         | Op::Concat(..)
         | Op::IsSome(_)
@@ -641,6 +644,9 @@ fn check_with_budget(
                             satisfied
                         }
                     }
+                    Op::Bits(Bits::Left | Bits::Right, x, count) => {
+                        state[*count].lt(body.locals[*x].0.unsigned_bits().unwrap() as i64)
+                    }
                     Op::Slice(array, start, end) => Bool::and(&[
                         state[*start].ge(0),
                         state[*start].le(&state[*end]),
@@ -712,7 +718,8 @@ fn check_with_budget(
             }
             if matches!(
                 inst.op,
-                Op::Field(..)
+                Op::Bits(..)
+                    | Op::Field(..)
                     | Op::Utf8Offset(_)
                     | Op::Utf8Incomplete(_)
                     | Op::PanicCode(_)
@@ -785,6 +792,9 @@ fn check_with_budget(
             }
             if let Some(range) = scalar_range(body.locals[inst.dest].0, &result) {
                 path = Bool::and(&[path, range]);
+            }
+            if let Op::Bits(Bits::And, a, b) = inst.op {
+                path = Bool::and(&[path, result.le(&state[a]), result.le(&state[b])]);
             }
             observations.observe(inst, &result, &state, &mut history, &mut path);
             state.assign(inst, result, &mut vars);

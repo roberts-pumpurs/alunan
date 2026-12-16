@@ -95,10 +95,10 @@ ViewResult: TypeName = {
 };
 ReturnType: TypeName = {
     ViewResult,
-    <l:@L> "(" <a:SliceResult> "," <b:SliceResult> ")" <r:@R> =>
+    <l:@L> "(" <a:MutableSlice> "," <b:MutableSlice> ")" <r:@R> =>
         TypeName { name: "(,)".into(), args: vec![a,b], bound: None, span: l..r },
 };
-SliceResult: TypeName = {
+MutableSlice: TypeName = {
     <l:@L> <item:MutableBytes> <r:@R> =>
         TypeName { name: item, args: vec![], bound: None, span: l..r },
     <l:@L> "{" <binder:Name> ":" <item:MutableBytes> "|" <first:LimitClause> <rest:("&&" <LimitClause>)*> "}" <r:@R> =>
@@ -158,8 +158,7 @@ ParameterType: TypeName = {
         TypeName { bound: None, name: format!("&mut {name}"), args: vec![], span: l..r },
     BorrowedGeneric,
     Type,
-    <l:@L> "&" "mut" "[" <item:Name> "]" <r:@R> =>
-        TypeName { bound: None, name: format!("&mut [{item}]"), args: vec![], span: l..r },
+    MutableSlice,
 };
 OwnedFields: Vec<(String,crate::data::Span)> = "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" =>
     fields.into_iter().chain(last).collect();

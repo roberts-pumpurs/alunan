@@ -224,6 +224,8 @@ impl Program {
             }
             Op::Not(x) => format!("!{}", local(*x)),
             Op::CheckedAdd(x, y) => format!("checkedAdd({}, {})", local(*x), local(*y)),
+            Op::Convert(op, x) => format!("{}({})", op.name(), local(*x)),
+            Op::Bits(op, x, y) => format!("{}({}, {})", op.name(), local(*x), local(*y)),
             Op::WrappingAdd(x, y) => format!("wrappingAdd({}, {})", local(*x), local(*y)),
             Op::GetByte(x, i) => format!("getByte({}, {})", local(*x), local(*i)),
             Op::TextParts(items) => format!("&[{}]", locals(items)),

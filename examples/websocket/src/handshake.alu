@@ -1,21 +1,26 @@
 use std::net::TcpStream;
-use core::bytes::find;
+use core::bytes::{find, equal, equalAscii, copyBytes};
+use core::encoding::{base64, sha1};
 use std::net::{NetReceive, NetSend, readExact, sendAll};
-use std::encoding::Encoding;
 use std::random::Entropy;
 
-fn digest(key: Bytes, into: &mut [u8]) -> Bool needs Encoding {
+fn encode(data: Bytes, dest: &mut [u8]) -> Bool {
+    match base64(data, &mut dest) { Ok(n) => n == dest.len(), Err(_) => false, }
+}
+
+fn digest(key: { b: Bytes | b.len() == 24 }, into: &mut [u8]) -> Bool {
+    let mut challenge = [0u8; 60];
+    copyBytes(key, &mut challenge[0..24]);
+    copyBytes(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11", &mut challenge[24..60]);
     let mut hash = [0u8; 20];
-    Encoding.sha1(key, b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11", &mut hash)
-        && Encoding.base64(&hash[0..20], &mut into)
+    sha1(&challenge[0..60], &mut hash) && encode(&hash[0..20], &mut into)
 }
 
 fn alphaNumeric(c: u8) -> Bool {
     (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')
 }
 
-fn validKey(key: Bytes) -> Bool {
-    if key.len() != 24 { return false; }
+fn validKey(key: { b: Bytes | b.len() == 24 }) -> Bool {
     if key[22] != b'=' || key[23] != b'=' { return false; }
     let mut i = 0;
     while i < 21 {
@@ -40,17 +45,17 @@ fn line(stream: &TcpStream, into: &mut [u8]) -> usize needs NetReceive, Stall, S
     0
 }
 
-fn token(data: Bytes, expected: Bytes) -> Bool needs Encoding, Stall {
+fn token(data: Bytes, expected: Bytes) -> Bool needs Stall {
     let mut i = 0;
     let mut start = 0;
     while i < data.len() {
         if data[i] == b',' {
-            if start < i && Encoding.equalAscii(trim(&data[start..i]), expected) { return true; }
+            if start < i && equalAscii(trim(&data[start..i]), expected) { return true; }
             start = i + 1;
         }
         i += 1;
     }
-    start < data.len() && Encoding.equalAscii(trim(&data[start..data.len()]), expected)
+    start < data.len() && equalAscii(trim(&data[start..data.len()]), expected)
 }
 
 fn fieldByte(c: u8) -> Bool {
@@ -110,14 +115,14 @@ fn trim(data: Bytes) -> Bytes {
     &data[0..0]
 }
 
-fn opening(first: Bytes, client: Bool) -> Bool needs Encoding {
+fn opening(first: Bytes, client: Bool) -> Bool {
     if !validValue(first) || first.len() < 13 { return false; }
-    if client { return Encoding.equal(&first[0..13], b"HTTP/1.1 101 "); }
+    if client { return equal(&first[0..13], b"HTTP/1.1 101 "); }
     if first.len() < 14 { return false; }
-    Encoding.equal(&first[0..4], b"GET ") && validTarget(&first[4..first.len() - 9]) && Encoding.equal(&first[first.len() - 9..first.len()], b" HTTP/1.1")
+    equal(&first[0..4], b"GET ") && validTarget(&first[4..first.len() - 9]) && equal(&first[first.len() - 9..first.len()], b" HTTP/1.1")
 }
 
-fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8]) -> Bool needs Encoding, NetReceive, Stall, Suspend {
+fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8]) -> Bool needs NetReceive, Stall, Suspend {
     let mut buf = [0u8; 8192];
     let first = line(stream, &mut buf);
     if first < 2 || first > 8192 || !opening(&buf[0..first - 2], client) { return false; }
@@ -138,37 +143,37 @@ fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8]) -> Bool needs Enc
         let name = &buf[0..sep];
         let value = trim(&buf[sep + 1..end]);
         if !validValue(value) { return false; }
-        if Encoding.equalAscii(name, b"Transfer-Encoding") { return false; }
-        if Encoding.equalAscii(name, b"Content-Length") && !Encoding.equal(value, b"0") { return false; }
-        if Encoding.equalAscii(name, b"Connection") {
+        if equalAscii(name, b"Transfer-Encoding") { return false; }
+        if equalAscii(name, b"Content-Length") && !equal(value, b"0") { return false; }
+        if equalAscii(name, b"Connection") {
             connection = connection || token(value, b"Upgrade");
         }
-        if Encoding.equalAscii(name, b"Upgrade") {
+        if equalAscii(name, b"Upgrade") {
             upgrade = upgrade || token(value, b"websocket");
         }
-        if !client && Encoding.equalAscii(name, b"Host") {
+        if !client && equalAscii(name, b"Host") {
             if host || !validHost(value) { return false; }
             host = true;
         }
-        if !client && Encoding.equalAscii(name, b"Sec-WebSocket-Version") {
-            if version || !Encoding.equal(value, b"13") { return false; }
+        if !client && equalAscii(name, b"Sec-WebSocket-Version") {
+            if version || !equal(value, b"13") { return false; }
             version = true;
         }
-        if !client && Encoding.equalAscii(name, b"Sec-WebSocket-Key") {
-            if found || !validKey(value) || !digest(value, &mut proof) { return false; }
+        if !client && equalAscii(name, b"Sec-WebSocket-Key") {
+            if found || value.len() != 24 || !validKey(value) || !digest(value, &mut proof) { return false; }
             found = true;
         }
-        if client && Encoding.equalAscii(name, b"Sec-WebSocket-Accept") {
-            if found || !Encoding.equal(value, &proof[0..proof.len()]) { return false; }
+        if client && equalAscii(name, b"Sec-WebSocket-Accept") {
+            if found || !equal(value, &proof[0..proof.len()]) { return false; }
             found = true;
         }
-        if client && (Encoding.equalAscii(name, b"Sec-WebSocket-Extensions")
-            || Encoding.equalAscii(name, b"Sec-WebSocket-Protocol")) { return false; }
+        if client && (equalAscii(name, b"Sec-WebSocket-Extensions")
+            || equalAscii(name, b"Sec-WebSocket-Protocol")) { return false; }
     }
     false
 }
 
-pub fn acceptUpgrade(stream: &TcpStream) -> Bool needs Encoding, NetReceive, NetSend, Stall, Suspend {
+pub fn acceptUpgrade(stream: &TcpStream) -> Bool needs NetReceive, NetSend, Stall, Suspend {
     let mut proof = [0u8; 28];
     if !headers(stream, false, &mut proof) {
         discard sendAll(stream, b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
@@ -178,12 +183,12 @@ pub fn acceptUpgrade(stream: &TcpStream) -> Bool needs Encoding, NetReceive, Net
         && sendAll(stream, &proof[0..28]) && sendAll(stream, b"\r\n\r\n")
 }
 
-pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes) -> Bool needs Entropy, Encoding, NetReceive, NetSend, Stall, Suspend {
+pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes) -> Bool needs Entropy, NetReceive, NetSend, Stall, Suspend {
     if !validHost(host) || !validTarget(path) { return false; }
     let mut salt = [0u8; 16];
     let mut key = [0u8; 24];
     let mut proof = [0u8; 28];
-    Entropy.fill(&mut salt) && Encoding.base64(&salt[0..16], &mut key)
+    Entropy.fill(&mut salt) && encode(&salt[0..16], &mut key)
         && digest(&key[0..24], &mut proof)
         && sendAll(stream, b"GET ") && sendAll(stream, path) && sendAll(stream, b" HTTP/1.1\r\nHost: ") && sendAll(stream, host)
         && sendAll(stream, b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")

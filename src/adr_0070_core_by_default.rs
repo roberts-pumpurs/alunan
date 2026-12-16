@@ -33,6 +33,19 @@ pub const SOURCES: &[Source] = &[
     library!("std::time", "elapsedSince", "elapsedSince"),
     library!("std::hal::i2c", "i2c", "BusError", "I2cWriteRead"),
     library!("core::bytes", "find", "find"),
+    library!(
+        "core::bytes",
+        "bytes",
+        "equal",
+        "equalAscii",
+        "validUtf8",
+        "copyBytes",
+        "xorCycle",
+        "readBig",
+        "writeBig"
+    ),
+    library!("core::encoding", "base64", "base64"),
+    library!("core::encoding", "sha1", "sha1"),
 ];
 impl Source {
     pub fn prefix(&self) -> String {
@@ -92,7 +105,6 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     ("std::thread", &["Threads", "parallel"]),
     ("std::time", &["MonoNow", "WallNow"]),
     ("std::random", &["Entropy"]),
-    ("std::encoding", &["Encoding"]),
     (
         "std::fs",
         &[
@@ -148,11 +160,8 @@ pub fn resolve(path: &str) -> Result<String, String> {
             ("std::net", "withConnection") => crate::host::CONNECT.into(),
             ("std::thread", "parallel") => crate::host::PARALLEL.into(),
             ("std::io", "Stdout")
-            | (
-                "std::board::chipA" | "std::net" | "std::thread" | "std::random" | "std::time"
-                | "std::encoding",
-                _,
-            ) => {
+            | ("std::board::chipA" | "std::net" | "std::thread" | "std::random" | "std::time", _) =>
+            {
                 format!("{}{name}", crate::host::PREFIX)
             }
             _ => name.into(),
@@ -235,7 +244,6 @@ pub fn check_flat(sources: &crate::explicit::sources::Sources) -> Result<(), Str
                         | "PathPolicy"
                         | "File"
                         | "parallel"
-                        | "Encoding"
                         | "Threads"
                         | "Entropy"
                         | "WallNow"

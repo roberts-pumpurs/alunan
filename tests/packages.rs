@@ -294,6 +294,16 @@ fn fresh_callback_loans_survive_only_through_the_declared_result_source() {
     ok(dir, &["run", "calls.alu"]);
     ok(dir, &["build", "calls.alu", "-o", "calls"]);
     assert!(Command::new(dir.join("calls")).status().unwrap().success());
+    let stricter = src.replace(
+        "touch(dest: &mut [u8])",
+        "touch(dest: { b: &mut [u8] | b.len() > 0 })",
+    );
+    write(dir, "calls.alu", &stricter);
+    err(
+        dir,
+        &["check", "calls.alu"],
+        "callback `touch` does not match",
+    );
     let saved = src
         .replace("fn<'a>(&mut [u8], &'a [u8])", "fn<'a>(&'a mut [u8], Bytes)")
         .replace("from label { label }", "from view { &view[0..view.len()] }")
@@ -998,5 +1008,53 @@ fn main() -> Unit needs ProbeRead, ProbeWrite {
                 error,
             );
         }
+    }
+}
+
+#[test]
+fn core_codecs_use_no_host_services_and_agree_in_both_engines() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    write(path, "codec.alu", include_str!("library/codecs.alu"));
+    let report = ok(path, &["explain", "--host", "codec.alu"]);
+    let text = String::from_utf8(report.stdout).unwrap();
+    assert!(text.contains("sha1 at src/library/sha1.alu"), "{text}");
+    assert!(!text.contains("provider "), "{text}");
+    ok(path, &["run", "codec.alu"]);
+    ok(path, &["build", "codec.alu", "-o", "codec"]);
+    assert!(Command::new(path.join("codec")).status().unwrap().success());
+}
+
+#[test]
+fn mutable_slice_limits_and_shift_widths_survive_cached_target_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let src = r#"
+fn store(dest: { b: &mut [u8] | b.len() == 2 }, value: usize) -> Unit {
+    dest[0] = lowByte(shiftRight(value, 8));
+    dest[1] = lowByte(value);
+}
+fn main() -> Int {
+    let mut buf = [0u8; 3];
+    store(&mut buf[1..3], 0xABCD);
+    if buf[1] == 0xabu8 && buf[2] == 0xcdu8 { return 0; }
+    1
+}
+"#;
+    write(path, "test.alu", src);
+    ok(path, &["run", "test.alu"]);
+    let bad = src.replace("[1..3]", "[1..2]");
+    write(path, "test.alu", &bad);
+    for cmd in ["check", "build", "run"] {
+        err(path, &[cmd, "test.alu"], "required count bound");
+    }
+    write(path, "test.alu", &src.replace("value, 8", "value, 32"));
+    for _ in 0..2 {
+        ok(path, &["check", "test.alu"]);
+        err(
+            path,
+            &["check", "--target", "wasm32-wasip2", "test.alu"],
+            "shift count",
+        );
     }
 }

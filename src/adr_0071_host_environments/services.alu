@@ -31,16 +31,3 @@ effect zzAluHostStdout {
     fn line(data: Bytes) -> Result<Unit, WriteError>;
     fn write(data: Bytes) -> Result<{ n: usize | n <= data.len() }, WriteError>;
 }
-effect zzAluHostEncoding {
-    fn number(value: u8) -> usize;
-    fn low(value: usize) -> u8;
-    fn big(data: Bytes) -> usize;
-    fn put(dest: &mut [u8], value: usize) -> Bool;
-    fn xorCycle(dest: &mut [u8], key: Bytes) -> Bool;
-    fn sha1(first: Bytes, second: Bytes, dest: &mut [u8]) -> Bool;
-    fn base64(src: Bytes, dest: &mut [u8]) -> Bool;
-    fn equal(a: Bytes, b: Bytes) -> Bool;
-    fn equalAscii(a: Bytes, b: Bytes) -> Bool;
-    fn copyBytes(dest: &mut [u8], data: Bytes) -> Bool;
-    fn utf8(data: Bytes) -> Bool;
-}

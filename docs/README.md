@@ -157,6 +157,8 @@ driver and interrupt APIs to the rules they depend on.
 | [0111. Verification results and trace replay](adr/0100_formal_verification/0111-diagnostics.md) | Proposed | Explain failures and test whether a model trace can occur. |
 | [0112. Proof and state machine views](adr/0100_formal_verification/0112-views.md) | Proposed | Trace a business guarantee back to concrete operations. |
 | [0113. Rust dependencies in formal proofs](adr/0100_formal_verification/0113-rust.md) | Proposed | Connect verified Rust definitions through reviewed bridges. |
+| [0114. Unsigned bits](adr/0114-unsigned-bits.md) | Accepted for the prototype | Check shift counts against the operand width and make narrowing explicit. |
+| [0115. Mutable slice lengths](adr/0115-mutable-slice-lengths.md) | Accepted for the prototype | Prove the destination length at a call while retaining the exclusive loan. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

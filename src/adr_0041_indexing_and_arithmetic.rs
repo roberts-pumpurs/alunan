@@ -5,6 +5,9 @@ pub const DECREASE: &str =
 
 pub fn requirement(op: &Op, dest: Ty) -> Option<&'static str> {
     match op {
+        Op::Bits(crate::data::Bits::Left | crate::data::Bits::Right, ..) => {
+            Some("cannot prove the shift count is less than the operand width")
+        }
         Op::CheckProgress(_) => Some("cannot prove loop progress on every back edge"),
         Op::CheckDecrease(_) => Some(DECREASE),
         Op::CheckLimit(..) => Some("cannot prove the required count bound"),

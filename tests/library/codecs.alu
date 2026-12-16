@@ -1,0 +1,47 @@
+use core::encoding::{base64, sha1};
+use core::bytes::{equal, equalAscii, copyBytes, readBig, writeBig, validUtf8, xorCycle};
+
+fn encoded(data: Bytes, expected: Bytes) -> Bool {
+    let mut buf = [0u8; 28];
+    match base64(data, &mut buf) {
+        Ok(n) => equal(&buf[0..n], expected),
+        Err(_) => false,
+    }
+}
+
+fn digest(data: Bytes, expected: Bytes) -> Bool {
+    let mut hash = [0u8; 20];
+    sha1(data, &mut hash) && encoded(&hash[0..20], expected)
+}
+
+fn main() -> Int {
+    if !encoded(b"", b"") || !encoded(b"f", b"Zg==") || !encoded(b"fo", b"Zm8=")
+        || !encoded(b"foo", b"Zm9v") || !encoded(b"\xfb\xff\xff", b"+///") { return 1; }
+    let mut short = [0u8; 3];
+    match base64(b"a", &mut short) { Ok(_) => {return 2;}, Err(_) => {}, };
+    let mut block = [b'a'; 128];
+    if !digest(&block[0..0], b"2jmj7l5rSw0yVb/vlWAYkK/YBwk=") { return 3; }
+    if !digest(&block[0..1], b"hvfkN/qlp/zhXR3cuerq6jd2Z7g=") { return 4; }
+    if !digest(&block[0..55], b"wci73CJ5bijA4VFj0giZtlYh1lo=") { return 5; }
+    if !digest(&block[0..56], b"wtszD2CDhUyZ1LW/tujynyAb5pk=") { return 6; }
+    if !digest(&block[0..60], b"E9lWAz2a9Em/4sTveMF8IEacS/E=") { return 7; }
+    if !digest(&block[0..63], b"A/CfWxWKeoza2SC93Cm4HBilUfU=") { return 8; }
+    if !digest(&block[0..64], b"AJi6gktcFkJ716ESKlpEKiXsZE0=") { return 9; }
+    if !digest(&block[0..65], b"EWVTJscI1wMZviYQ6KV9mluVnTs=") { return 10; }
+    if !digest(&block[0..119], b"7pcQZaqgF+BjKoymx3uzv4sd/FY=") { return 11; }
+    if !digest(&block[0..120], b"80wUiDhTRqVXCboFbd0IKA3UxtY=") { return 12; }
+    if !digest(&block[0..128], b"rVs/28tSZ3jCg50vFR6nU5leJqA=") { return 13; }
+    if !digest(b"dGhlIHNhbXBsZSBub25jZQ==258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
+               b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") { return 14; }
+    if !equalAscii(b"Az\xff", b"aZ\xff") || equalAscii(b"@", b"`") { return 15; }
+    if !validUtf8(b"\xc3\xa9") || validUtf8(b"\xff") { return 16; }
+    copyBytes(b"Hello", &mut block[0..5]);
+    xorCycle(&mut block[0..5], b"\x37\xfa\x21\x3d");
+    if !equal(&block[0..5], b"\x7f\x9f\x4d\x51\x58") { return 17; }
+    if !writeBig(&mut block[0..8], 0x1234abcd) { return 18; }
+    if !equal(&block[0..8], b"\x00\x00\x00\x00\x12\x34\xab\xcd") { return 19; }
+    let n = match readBig(&block[0..8]) { Ok(value) => value, Err(_) => {return 20;}, };
+    if n != 0x1234abcd { return 21; }
+    if !writeBig(&mut block[0..1], 42) || writeBig(&mut block[0..1], 256) || block[0] != 42u8 { return 23; }
+    match readBig(b"\x01\x00\x00\x00\x00\x00\x00\x00\x00") { Ok(_) => 22, Err(_) => 0, }
+}

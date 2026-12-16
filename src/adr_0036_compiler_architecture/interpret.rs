@@ -726,6 +726,8 @@ impl Program {
                             | Op::Not(_)
                             | Op::Binary(..)
                             | Op::FloatBinary(..)
+                            | Op::Bits(..)
+                            | Op::Convert(..)
                             | Op::WrappingAdd(..)
                             | Op::Call(Target::Function(_) | Target::Tail(_), ..)
                     )
@@ -1126,6 +1128,18 @@ impl Program {
                                 _ => true,
                             })
                             .ok_or(Failure::Overflow),
+                    ),
+                    Op::Convert(conversion, x) => {
+                        let n = get(*x).scalar();
+                        Value::Scalar(if *conversion == Conversion::LowByte {
+                            n & 255
+                        } else {
+                            n
+                        })
+                    }
+                    Op::Bits(bits, a, b) => Value::Scalar(
+                        bits.eval(body.locals[*a].0, get(*a).scalar(), get(*b).scalar())
+                            .ok_or(Aborted)?,
                     ),
                     Op::WrappingAdd(a, b) => {
                         let sum = get(*a).scalar().wrapping_add(get(*b).scalar());
