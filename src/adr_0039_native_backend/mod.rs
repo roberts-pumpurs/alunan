@@ -1175,9 +1175,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     if operations().any(|op| matches!(op, Op::SliceText(..) | Op::FindText(..))) {
         c.push_str(include_str!("text.c"));
     }
-    if crate::host::native(program) {
-        crate::host::emit(program, &used, &mut c)?;
-    }
+    let bindings = if crate::host::native(program) {
+        crate::host::emit(program, &used, &mut c)
+    } else {
+        BTreeSet::new()
+    };
     let peak = arrays::peak(program, entry);
     let reserve = peak > 1024 * 1024;
     if reserve && crate::host::native(program) {
@@ -1275,7 +1277,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         }
         let frame = reserve && arrays::frame(body) > 0;
         if frame {
-            if crate::host::native(program){c.push_str("    if (!next_frame) next_frame = arrays;\n");}
+            if crate::host::native(program) {
+                c.push_str("    if (!next_frame) next_frame = arrays;\n");
+            }
             c.push_str("    uint8_t *frame = next_frame;\n");
         }
         let mut offset = 0;
@@ -1379,7 +1383,14 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 let fields = service
                     .operations
                     .iter()
-                    .map(|op| format!("NULL, {}_{}", crate::host::name(&service.name), op.name))
+                    .enumerate()
+                    .map(|(slot, op)| {
+                        if bindings.contains(&(id, slot)) {
+                            format!("NULL, {}_{}", crate::host::name(&service.name), op.name)
+                        } else {
+                            "NULL, NULL".to_owned()
+                        }
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
                 args.push(format!("(S{id}){{{fields}}}"));
@@ -1415,7 +1426,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             Ty::Never => "",
             _ => "return finish_host(status >= 0 && status <= 255 ? (int)status : 2);",
         };
-        writeln!(c,"int main(int argc, char **argv) {{\n    if (!prepare_host()) return 2;\n    signal(SIGPIPE, SIG_IGN);\n    {ret}f{entry}({}); {result}\n}}",args.join(", ")).unwrap();
+        writeln!(c,"int main(int argc, char **argv) {{\n    if (!prepare_host()) return 2;\n    {ret}f{entry}({}); {result}\n}}",args.join(", ")).unwrap();
     } else if files.is_empty() {
         let setup = if program.signatures[entry].needs.contains(&Effect::Stdout)
             || !program.services.is_empty()

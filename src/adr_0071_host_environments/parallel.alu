@@ -1,0 +1,6 @@
+// Each invocation has this checked ABI. The admitted thread provider
+// supplies the index and invokes every worker before returning.
+fn zzAluHostParallel<E: NoRaise>(worker: fn(usize, usize) -> Int needs E) -> Int
+    needs zzAluHostThreads, E {
+    worker(0, zzAluHostThreads.count())
+}

@@ -98,6 +98,7 @@ mod adr_0068_packages;
 mod adr_0069_compilation_targets;
 mod adr_0070_core_by_default;
 mod adr_0071_host_environments;
+mod adr_0074_trusted_declarations;
 use adr_0071_host_environments as host;
 
 use adr_0001_typed_effects as effects;

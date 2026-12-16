@@ -182,7 +182,7 @@ pub fn command() -> Result<u8, String> {
                     .collect::<Vec<_>>();
                 return adr_0000_first_compiler::run(program, &argv);
             }
-            "explain" => explain(program, target)?,
+            "explain" => crate::host::explain(program, &sources.text, target)?,
             "dump-ir" => print!("{}", program.dump(&sources.text)),
             "dump-c" => print!("{}", native::emit(program, &sources.text)?),
             "build" => {
@@ -218,27 +218,4 @@ pub fn command() -> Result<u8, String> {
         }
     }
     Ok(0)
-}
-
-fn explain(program: &compiler::Program, target: &str) -> Result<(), String> {
-    let main = program.command.ok_or("expected command entry main")?;
-    println!("entry main\ntarget {target}");
-    for (name, ty) in &program.signatures[main].params {
-        println!("launch {name} {ty:?}");
-    }
-    let mut pending = vec![(main, "main".to_owned())];
-    let mut seen = std::collections::BTreeSet::new();
-    while let Some((i, chain)) = pending.pop() {
-        if !seen.insert(i) {
-            continue;
-        }
-        println!("reachable {chain}");
-        for (next, _) in program.bodies[i].callees() {
-            pending.push((
-                next,
-                format!("{chain} -> {}", program.signatures[next].name),
-            ));
-        }
-    }
-    Ok(())
 }

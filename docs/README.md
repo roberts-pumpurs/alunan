@@ -126,6 +126,8 @@ driver and interrupt APIs to the rules they depend on.
 | [0079. Trait method effects](adr/0079-trait-method-effects.md) | Proposed | Select a trait implementation by type and propagate the declared effects of each method through generic calls. |
 | [0080. Callback lifetimes](adr/0080-callback-lifetimes.md) | Proposed | Lend a fresh view on each callback invocation and check which references can survive the call. |
 | [0081. Execution restrictions](adr/0081-execution-restrictions.md) | Proposed | Exclude waiting, suspension and unbounded work through calls, handlers and cleanup. |
+| [0082. Scoped parallelism](adr/0082-scoped-parallelism.md) | Accepted for the prototype | Join a named worker per online CPU and reject shared handler state. |
+| [0083. Scoped streams](adr/0083-scoped-streams.md) | Accepted for the prototype | Limit TCP operations to a granted endpoint and the current worker's stream. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

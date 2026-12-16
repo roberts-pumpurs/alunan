@@ -294,6 +294,7 @@ semantics, including any refusal. They do not imply target availability.
 | `NamespaceChange` | Namespace | Scoped | [Native](native-operations.md#identity-policy-and-administration) |
 | `NetAccept` | Listener | Scoped | [Native](native-operations.md#network-and-device-access) |
 | `NetBind` | Socket | Scoped | [Native](native-operations.md#network-and-device-access) |
+| `NetClose` | ActiveStream | Scoped | [Worker stream](../adr/0083-scoped-streams.md) |
 | `NetConnect` | Socket | Scoped | [Native](native-operations.md#network-and-device-access) |
 | `NetDetach` | Association | Scoped | [Native](native-operations.md#network-and-device-access) |
 | `NetDisconnect` | Connection | Scoped | [Native](native-operations.md#network-and-device-access) |
@@ -443,6 +444,7 @@ semantics, including any refusal. They do not imply target availability.
 | `ThreadExit` | ThreadRuntime | Private | [Native](native-operations.md#processes-threads-and-signals) |
 | `ThreadRegistration` | ThreadRuntime | Private | [Native](native-operations.md#processes-threads-and-signals) |
 | `ThreadSelf` | ThreadService | Scoped | [Mach](mach-contracts.md#port-rights-and-notifications) |
+| `Threads` | WorkerGroup | Service | [Joined workers](../adr/0082-scoped-parallelism.md) |
 | `ThreadStart` | ThreadRuntime | Private | [Native](native-operations.md#processes-threads-and-signals) |
 | `ThreadSwitch` | Scheduler | Scoped | [Mach](mach-contracts.md#semaphores-and-scheduling) |
 | `ThreadSync` | ThreadRuntime | Private | [Native](native-operations.md#pipes-messages-and-synchronization) |
@@ -604,6 +606,8 @@ The language-only allocator, arena and handler values appear above.
 | LegacyDescriptor | FdAllocate, FdClose, FdFlags, FdRead, FdRenumber, FdRestrict, FdSeek, FdTell, FdWrite |
 | Link | FsReadLink |
 | Listener | NetAccept |
+| ActiveStream | NetClose |
+| WorkerGroup | Threads |
 | LoaderView | DyldNotifyPorts |
 | LocalDomain | SocketPair |
 | LocalMap | VmAllocate, VmMap |

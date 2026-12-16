@@ -10,6 +10,14 @@ and make necessary runtime checks explicit.
 Our [tooling principle](docs/adr/0058-tooling-defaults.md) is that
 correctness checks run by default.
 
+## Build a package
+
+The [WebSocket project](examples/websocket/README.md) contains a shared
+Alunan library, a client and a server. Run `alunan check --workspace`
+at a workspace root, `alunan build --locked` in a package, or
+`alunan explain --host --bin server` to trace the required services.
+Use `alunan targets` to see which targets the compiler can run.
+
 ## Package the compiler for arm64 macOS
 
 Contributors can build a local archive with the [recorded tool versions](scripts/macos-toolchain.txt),

@@ -19,10 +19,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "String",
         ],
     ),
-    (
-        "std::io",
-        &["Stdin", "Stdout", "ReadError", "WriteError", "Output"],
-    ),
+    ("std::io", &["Stdin", "Stdout", "ReadError", "WriteError"]),
     (
         "std::net",
         &[
@@ -74,7 +71,7 @@ pub fn resolve(path: &str) -> Result<String, String> {
     {
         return Ok(match (m, name) {
             ("std::thread", "parallel") => crate::host::PARALLEL.into(),
-            ("std::io", "Output")
+            ("std::io", "Stdout")
             | ("std::net" | "std::thread" | "std::random" | "std::time" | "std::encoding", _) => {
                 format!("{}{name}", crate::host::PREFIX)
             }

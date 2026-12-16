@@ -1,6 +1,6 @@
 use std::net::{NetConnect, NetReceive, NetSend, NetClose};
 use std::encoding::Encoding;
-use std::io::Output;
+use std::io::Stdout;
 use std::random::Entropy;
 use websocket::{Peer, requestUpgrade, receive, sendClient};
 
@@ -8,10 +8,10 @@ handler Client implements Peer {
     fn send(code: u8, data: Bytes) -> Bool needs NetSend, Entropy, Encoding, Stall {
         sendClient(code, data)
     }
-    fn deliver(code: u8, data: Bytes) -> Bool needs Output {
+    fn deliver(code: u8, data: Bytes) -> Bool needs Stdout {
         let mut at = 0;
         while at < data.len() {
-            let n = match Output.write(&data[at..data.len()]) {
+            let n = match Stdout.write(&data[at..data.len()]) {
                 Ok(n) => n,
                 Err(_) => { return false; },
             };
@@ -23,7 +23,7 @@ handler Client implements Peer {
 }
 
 fn exchange(host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Bool
-    needs Encoding, Entropy, NetSend, NetReceive, Output, Stall {
+    needs Encoding, Entropy, NetSend, NetReceive, Stdout, Stall {
     if !requestUpgrade(host, path) { return false; }
     if binary {
         if !sendClient(2u8, message) { return false; }
@@ -38,7 +38,7 @@ fn exchange(host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Bool
 }
 
 fn main(argv: &[Bytes]) -> Int
-    needs NetConnect, NetReceive, NetSend, NetClose, Output, Entropy, Encoding, Stall {
+    needs NetConnect, NetReceive, NetSend, NetClose, Stdout, Entropy, Encoding, Stall {
     if argv.len() < 4 || argv.len() > 5 { return 2; }
     if argv.len() == 5 && !Encoding.equal(argv[4], b"--binary") { return 2; }
     if !NetConnect.open() { return 2; }

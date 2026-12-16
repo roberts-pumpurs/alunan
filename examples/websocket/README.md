@@ -1,0 +1,59 @@
+# WebSocket echo client and server
+
+Use an arm64 Mac with the Command Line Tools installed. From the repository root run
+
+```sh
+cargo build --locked
+cd examples/websocket
+alu=../../target/debug/alunan
+"$alu" check --locked
+"$alu" explain --host --bin server
+"$alu" build --locked
+bin=target/aarch64-apple-darwin/websocket
+ALUNAN_THREADS=all ALUNAN_LISTEN=127.0.0.1:8080 "$bin/server"
+```
+
+From another terminal in this directory run
+
+```sh
+bin=target/aarch64-apple-darwin/websocket
+ALUNAN_CONNECT=127.0.0.1:8080 "$bin/client" 127.0.0.1:8080 /echo 'hello'
+```
+
+The client sends one text message, prints the first response without
+adding a newline and closes. Add `--binary` after the message to send
+argument bytes as binary. Unix arguments cannot contain NUL. The first
+two arguments supply the HTTP Host field and request path. The launch
+grant selects the actual network destination. Use Ctrl-C to stop the server.
+
+The [upgrade](src/handshake.alu) and [frame loop](src/frames.alu)
+implement [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html) over
+plain TCP. The server echoes text and binary messages up to 1 MiB,
+reassembles fragments, answers pings and checks masks, lengths, close
+codes and UTF-8. It accepts up to 16 KiB of headers with an 8 KiB line
+limit. Neither endpoint negotiates extensions, subprotocols or TLS.
+Use this example on a trusted local network. It has no authentication.
+
+## Repeat the checks
+
+Run `uv run verify.py` in this directory. The script starts temporary
+loopback endpoints and uses an independent Python implementation for
+each direction. It checks bad upgrades, control frames, fragments,
+length boundaries, grant refusal, concurrent peers, slow-reader
+backpressure, descriptor counts and shutdown. It requires `ps` and `lsof`.
+
+To test the generated C with AddressSanitizer and UndefinedBehaviorSanitizer run
+
+```sh
+mkdir -p target/sanitized
+for name in server client; do
+    "$alu" dump-c --locked --bin "$name" > "target/sanitized/$name.c"
+    xcrun clang -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+        "target/sanitized/$name.c" -o "target/sanitized/$name"
+done
+uv run verify.py target/sanitized
+```
+
+[Worker lifetimes](../../docs/adr/0082-scoped-parallelism.md) and
+[stream ownership](../../docs/adr/0083-scoped-streams.md) describe the
+limits on resource use and the shutdown sequence.

@@ -163,3 +163,106 @@ fn package_globs_resolve_conflicts_and_empty_program_needs_no_io() {
         assert!(!symbols.contains(sym), "{symbols}");
     }
 }
+
+#[test]
+fn scoped_workers_require_grants_and_cannot_share_handler_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"
+use std::thread::{Threads,parallel};
+use std::io::Stdout;
+fn work(i: usize, n: usize) -> Int needs Stdout {
+    if i >= n { return 1; }
+    discard Stdout.line(b"worker");
+    0
+}
+fn main() -> Int needs Threads, Stdout { parallel(work) }
+"#;
+    write(dir, "workers.alu", source);
+    ok(dir, &["build", "workers.alu", "-o", "jobs"]);
+    let denied = Command::new(dir.join("jobs"))
+        .env_remove("ALUNAN_THREADS")
+        .output()
+        .unwrap();
+    assert_eq!(denied.status.code(), Some(2));
+    assert!(denied.stdout.is_empty());
+    let run = Command::new(dir.join("jobs"))
+        .env("ALUNAN_THREADS", "all")
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    assert_eq!(
+        run.stdout.iter().filter(|b| **b == b'\n').count(),
+        std::thread::available_parallelism().unwrap().get()
+    );
+    let invalid = r#"
+use std::thread::{Threads,parallel};
+effect Set { fn write() -> Unit; }
+handler Local(state: &mut [u8]) implements Set {
+    fn write() -> Unit { if state.len() > 0 { state[0] = 1u8; } }
+}
+fn work(i: usize,n:usize) -> Int needs Set { Set.write(); 0 }
+fn main() -> Int needs Threads {
+    let mut state = [0u8;1];
+    handle parallel(work) with Local(&mut state)
+}"#;
+    write(dir, "workers.alu", invalid);
+    for cmd in ["check", "build", "run"] {
+        err(dir, &[cmd, "workers.alu"], "worker cannot share");
+    }
+}
+
+#[test]
+fn unused_service_is_not_a_launch_grant_and_missing_effect_is_rejected() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(
+        dir,
+        "app.alu",
+        "use std::net::NetAccept; fn main() -> Unit needs NetAccept {}",
+    );
+    ok(dir, &["run", "app.alu"]);
+    let report = ok(dir, &["explain", "--host", "app.alu"]);
+    assert!(!String::from_utf8_lossy(&report.stdout).contains("ALUNAN_LISTEN"));
+    write(
+        dir,
+        "app.alu",
+        "use std::net::NetAccept; fn main() -> Unit { discard NetAccept.next(); }",
+    );
+    err(dir, &["check", "app.alu"], "requires");
+    write(
+        dir,
+        "app.alu",
+        "use std::net::NetAccept; fn main() -> Unit needs NetAccept { discard NetAccept.next(); }",
+    );
+    let report = ok(dir, &["explain", "--host", "app.alu"]);
+    assert!(String::from_utf8_lossy(&report.stdout).contains("ALUNAN_LISTEN"));
+}
+
+#[test]
+fn counted_output_entropy_and_monotonic_time() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(
+        dir,
+        "app.alu",
+        r#"
+use std::time::{WallNow, MonoNow};
+use std::random::Entropy;
+use std::io::Stdout;
+fn main() -> Int needs WallNow, MonoNow, Entropy, Stdout {
+    let mut dest = [0u8;257];
+    if Entropy.fill(&mut dest) || !Entropy.fill(&mut dest[0..256]) { return 1; }
+    let a = match MonoNow.now() { Ok(n) => n, Err(_) => { return 2; }, };
+    let b = match MonoNow.now() { Ok(n) => n, Err(_) => { return 3; }, };
+    if b < a { return 4; }
+    let wall = match WallNow.now() { Ok(n) => n, Err(_) => { return 5; }, };
+    if wall == 0u64 { return 6; }
+    match Stdout.write(b"ok") {
+        Ok(n) => { if n == 2 { return 0; } 7 },
+        Err(_) => 8,
+    }
+}"#,
+    );
+    assert_eq!(ok(dir, &["run", "app.alu"]).stdout, b"ok");
+}

@@ -11,6 +11,7 @@ pub const PREFIX: &str = "zzAluHost";
 pub const PARALLEL: &str = "zzAluHostParallel";
 const INTERFACES: &str = include_str!("services.alu");
 pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
+    crate::adr_0074_trusted_declarations::admit()?;
     let mut result = String::new();
     for service in INTERFACES.split_inclusive("\n}\n") {
         let name = service
@@ -24,7 +25,7 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
     if items.contains(PARALLEL) {
         // The checked call defines the callback ABI and propagates E.
         // The native provider invokes it for every index and joins them.
-        result.push_str("fn zzAluHostParallel<E: NoRaise>(worker: fn(usize, usize) -> Int needs E) -> Int needs zzAluHostThreads, E { worker(0, zzAluHostThreads.count()) }\n");
+        result.push_str(include_str!("parallel.alu"));
     }
     Ok(result)
 }
@@ -88,8 +89,9 @@ pub fn name(name: &str) -> &str {
     name.strip_prefix(PREFIX).unwrap_or(name)
 }
 
-pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> Result<(), String> {
+pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeSet<(usize, usize)> {
     let mut names = BTreeSet::new();
+    let mut bindings = BTreeSet::new();
     for &i in used {
         let sig = &program.signatures[i];
         if trusted(sig, &program.aliases.visibility) {
@@ -100,9 +102,10 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> Result
             .values()
             .flat_map(|b| &b.instructions)
         {
-            if let Op::Call(Target::Operation { service, .. }, ..) = &inst.op {
+            if let Op::Call(Target::Operation { service, slot, .. }, ..) = &inst.op {
                 let s = &program.interfaces[*service];
                 if !s.callback && program.aliases.visibility.toolchain(&s.operations[0].span) {
+                    bindings.insert((*service, *slot));
                     names.insert(name(&s.name));
                 }
             }
@@ -115,30 +118,112 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> Result
         ("NetAccept", "LISTEN"),
         ("NetConnect", "CONNECT"),
         ("Parallel", "PARALLEL"),
+        ("Stdout", "OUTPUT"),
     ] {
         if names.contains(service) {
             c.push_str(&format!("\n#define ALU_{flag}\n"));
         }
     }
     c.push_str(include_str!("native.c"));
-    if program.services.iter().enumerate().any(|(i, _)| {
-        let sig = &program.signatures[program.command.unwrap()];
-        sig.needs
-            .iter()
-            .filter_map(|e| {
-                if let Effect::User(s) = e {
-                    Some(*s)
-                } else {
-                    None
-                }
-            })
-            .nth(i)
-            .is_some_and(|s| program.interfaces[s].name == "zzAluHostEncoding")
-    }) {
+    if names.contains("Encoding") {
         if !c.contains("static TextResult validate_utf8(") {
             c.push_str(include_str!("../adr_0039_native_backend/utf8.c"));
         }
         c.push_str(include_str!("encoding.c"));
+    }
+    bindings
+}
+
+pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), String> {
+    let main = program.command.ok_or("expected command entry main")?;
+    println!(
+        "entry main\ntarget {target}\nresult {:?}",
+        program.signatures[main].result
+    );
+    for (name, ty) in &program.signatures[main].params {
+        println!("launch {name} {ty:?}");
+    }
+    let mut pending = vec![(main, "main".to_owned())];
+    let mut seen = BTreeSet::new();
+    let mut operations = BTreeSet::new();
+    let locate = |span: &Span| {
+        program
+            .aliases
+            .visibility
+            .location(span, 1 + source[..span.start].matches('\n').count())
+    };
+    while let Some((i, chain)) = pending.pop() {
+        if !seen.insert(i) {
+            continue;
+        }
+        let sig = &program.signatures[i];
+        let body = &program.bodies[i];
+        println!("reachable {chain} at {}", locate(&sig.span));
+        if trusted(sig, &program.aliases.visibility) {
+            operations.insert("Threads.parallel".to_owned());
+        }
+        for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+            let op = match &inst.op {
+                Op::Read(_) => "Stdin.read",
+                Op::Write(_) => "Stdout.line",
+                Op::FileAppend(..) => "FsAppend",
+                Op::OpenFile { .. } => "FsOpenAppend",
+                Op::CloseFile(..) => "FsClose",
+                Op::Free { .. } => "Free",
+                Op::Append {
+                    allocator: Some(_), ..
+                } => "Alloc",
+                Op::Call(Target::Operation { service, slot, .. }, ..) => {
+                    let s = &program.interfaces[*service];
+                    if s.callback {
+                        continue;
+                    }
+                    let op = format!("{}.{}", name(&s.name), s.operations[*slot].name);
+                    if !program.aliases.visibility.toolchain(&s.operations[0].span) {
+                        println!(
+                            "request {chain} -> {op} at {}",
+                            locate(&body.sites[inst.site])
+                        );
+                        continue;
+                    }
+                    &op.clone()
+                }
+                _ => continue,
+            };
+            if operations.insert(op.to_owned()) {
+                println!(
+                    "request {chain} -> {op} at {}",
+                    locate(&body.sites[inst.site])
+                );
+            }
+        }
+        for (next, _) in body.callees() {
+            let callee = &program.signatures[next].name;
+            let label = callee
+                .strip_prefix("zzAlu")
+                .and_then(|n| n.split_once('_'))
+                .map_or(name(callee), |(_, n)| n);
+            pending.push((next, format!("{chain} -> {label}")));
+        }
+    }
+    if native(program) {
+        println!(
+            "provider Darwin v1 {}",
+            crate::adr_0074_trusted_declarations::identity()
+        );
+    }
+    for op in operations {
+        let grant = match op.as_str() {
+            "Threads.parallel" => "ALUNAN_THREADS=all",
+            "NetAccept.next" => "ALUNAN_LISTEN=IPv4:port",
+            "NetConnect.open" => "ALUNAN_CONNECT=IPv4:port",
+            n if n.starts_with("Encoding.") => "local storage only",
+            "NetReceive.read" | "NetSend.write" | "NetClose.close" | "NetAccept.park" => {
+                "current worker stream"
+            }
+            _ => "launcher or explicit provider",
+        };
+        println!("binding {op}  {grant}");
     }
     Ok(())
 }

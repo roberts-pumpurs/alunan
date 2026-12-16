@@ -77,6 +77,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0063. Stateful handlers](0063-stateful-handlers.md)
 * [0079. Trait method effects](0079-trait-method-effects.md)
 * [0081. Execution restrictions](0081-execution-restrictions.md)
+* [0082. Scoped parallelism](0082-scoped-parallelism.md)
 
 ### Authority and resource identity
 
@@ -109,6 +110,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0033. Checked paths](0033-checked-paths.md)
 * [0035. Library policies](0035-library-policies.md)
 * [0064. Streaming input](0064-streaming-input.md)
+* [0083. Scoped streams](0083-scoped-streams.md)
 
 ### Program composition
 

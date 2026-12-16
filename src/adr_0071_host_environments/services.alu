@@ -27,7 +27,8 @@ effect zzAluHostWallNow {
 effect zzAluHostMonoNow {
     fn now() -> Result<u64, ReadError>;
 }
-effect zzAluHostOutput {
+effect zzAluHostStdout {
+    fn line(data: Bytes) -> Result<Unit, WriteError>;
     fn write(data: Bytes) -> Result<{ n: usize | n <= data.len() }, WriteError>;
 }
 effect zzAluHostEncoding {
