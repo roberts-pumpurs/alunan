@@ -116,6 +116,18 @@ impl Held {
         }
         for inst in body.blocks.values_mut().flat_map(|b| &mut b.instructions) {
             match &mut inst.op {
+                Op::Swap(places) => {
+                    let mut via = Vec::new();
+                    for place in places {
+                        if self.get(place.local).is_some() {
+                            via.push(place.local);
+                            place.local = self.root(place.local);
+                        }
+                    }
+                    if !via.is_empty() {
+                        self.via.insert(inst.dest, via);
+                    }
+                }
                 Op::LendFields(src, indices) if self.groups.get(*src).is_some() => {
                     let mut via = Vec::with_capacity(indices.len());
                     for index in indices {
@@ -196,6 +208,7 @@ impl Held {
             Op::FieldView(src, i) | Op::Field(src, i) | Op::Part(src, i) => {
                 loan.conflicts(Place::field(*src, *i), Access::Shared)
             }
+            Op::Swap(places) => places.iter().any(|&p| loan.conflicts(p, Access::Exclusive)),
             Op::Clear(place) | Op::Append { buffer: place, .. } => {
                 loan.conflicts(*place, Access::Exclusive)
             }

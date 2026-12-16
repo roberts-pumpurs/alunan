@@ -1620,3 +1620,20 @@ fn window_value_rechecks_callback_sources_and_erases_field_lifetimes() {
         "callback `select` does not match",
     );
 }
+
+#[test]
+fn storage_swap_rechecks_aliasing_and_erases_the_borrow_names() {
+    let source = include_str!("programs/storage-swap.alu");
+    let direct = source
+        .replace(
+            "    let left = &mut pair.first;\n    let right = &mut pair.second;\n",
+            "\n\n",
+        )
+        .replace("left.*, &mut right.*", "pair.first, &mut pair.second");
+    compare_erased_names(
+        source,
+        &direct,
+        &source.replace("&mut right.*", "&mut pair.first"),
+        "already borrowed",
+    );
+}

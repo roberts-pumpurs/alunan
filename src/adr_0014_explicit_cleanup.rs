@@ -163,6 +163,10 @@ pub fn check(
                         ));
                     }
                 }
+                Op::Swap([a, b]) => {
+                    check_use(a.local)?;
+                    check_use(b.local)?;
+                }
                 Op::CheckLive(buffer)
                 | Op::Append {
                     buffer: crate::data::Place { local: buffer, .. },

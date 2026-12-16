@@ -231,6 +231,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::EmptyBuffer
         | Op::Free { .. }
         | Op::Clear(_)
+        | Op::Swap(_)
         | Op::Append { .. }
         | Op::ByteRef(..)
         | Op::StoreField(..)

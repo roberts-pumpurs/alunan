@@ -111,6 +111,74 @@ impl Builder<'_> {
         Ok((id, brand))
     }
 
+    fn swap_operand(&mut self, owner: &str, arg: &Expr) -> Result<(Place, Option<usize>)> {
+        let (place, brand, view) =
+            if let Some((place, view)) = self.storage_field(arg, Access::Exclusive, true)? {
+                let root = self.held.root(place.local);
+                let record = self.ty(root).record().unwrap();
+                self.loans.push(Loan {
+                    place: Place {
+                        local: root,
+                        ..place
+                    },
+                    access: Access::Exclusive,
+                    span: arg.span.clone(),
+                });
+                (place, record.brand, view)
+            } else {
+                let (id, brand) = self.resource(arg, Resource::Buffer)?;
+                (
+                    Place::whole(id),
+                    Some(brand),
+                    self.ty(id).storage().unwrap().view,
+                )
+            };
+        if view.owner_name() != owner {
+            return Err(Error::new(
+                arg.span.clone(),
+                format!("{owner}.swap expects two mutable {owner} values"),
+            ));
+        }
+        Ok((place, brand))
+    }
+
+    pub(super) fn swap_storage(
+        &mut self,
+        owner: &str,
+        args: &[Expr],
+        site: &Span,
+    ) -> Result<(Ty, Op)> {
+        let [left, right] = args else {
+            return Err(Error::new(
+                site.clone(),
+                format!("{owner}.swap expects two mutable {owner} values"),
+            ));
+        };
+        let start = self.loans.len();
+        let (a, first) = self.swap_operand(owner, left)?;
+        let (b, second) = self.swap_operand(owner, right)?;
+        self.loans.truncate(start);
+        // Two fields of one struct share the same allocator even when
+        // a permission hides its name. Two unnamed inputs need not agree.
+        if self.held.root(a.local) != self.held.root(b.local) {
+            let message = match (first, second) {
+                (Some(i), Some(j)) if i == j => None,
+                (Some(i), Some(j)) => Some(format!(
+                    "allocator identity mismatch: expected {}, found {}",
+                    self.brands[i], self.brands[j]
+                )),
+                _ => Some(
+                    "swap requires the same named allocator identity on both inputs".to_owned(),
+                ),
+            };
+            if let Some(message) = message {
+                return Err(Error::new(right.span.clone(), message)
+                    .related(left.span.clone(), "first swap operand"));
+            }
+        }
+        Ok((Ty::Unit, Op::Swap([a, b])))
+    }
+
     fn allocator_for(&mut self, brand: usize, arg: &Expr, owner: &Span) -> Result<LocalId> {
         let (id, actual) = self.resource(arg, Resource::Allocator)?;
         if actual != brand {

@@ -142,6 +142,11 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                     rename(y);
                     rename(z);
                 }
+                Op::Swap(places) => {
+                    for place in places {
+                        rename(&mut place.local);
+                    }
+                }
                 Op::Append {
                     buffer,
                     bytes,

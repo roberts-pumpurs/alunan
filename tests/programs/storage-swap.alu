@@ -1,0 +1,45 @@
+struct Pair<A> { first: Buffer<A>, second: Buffer<A> }
+
+impl<A> Pair<A> {
+    fn release(pair: Pair<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+        let { first, second } = move pair;
+        Buffer.free(move second, alloc);
+        Buffer.free(move first, alloc);
+    }
+}
+
+fn exchange<A>(left: &mut String<A>, right: &mut String<A>) -> Unit {
+    String.swap(left, right);
+}
+
+fn write<A>(alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | WriteError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let a: Buffer<A> = Buffer.empty();
+    let b: Buffer<A> = Buffer.empty();
+    let mut pair = Pair { first: move a, second: move b };
+    defer Pair.release(move pair, alloc);
+    appendGrowing(&mut pair.first, b"one", alloc)?;
+    appendGrowing(&mut pair.second, b"second", alloc)?;
+    let left = &mut pair.first;
+    let right = &mut pair.second;
+    Buffer.swap(&mut left.*, &mut right.*);
+    Stdout.line(pair.first.bytes())?;
+    Stdout.line(pair.second.bytes())?;
+
+    let mut head: String<A> = String.empty();
+    let mut tail: String<A> = String.empty();
+    defer String.free(move head, alloc);
+    defer String.free(move tail, alloc);
+    head.appendGrowing("café", alloc)?;
+    exchange(&mut head, &mut tail);
+    Stdout.line(bytes(tail.asStr()))?;
+    Ok(())
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match write(alloc) {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: WriteError) => 2,
+    }
+}

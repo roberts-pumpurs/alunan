@@ -793,6 +793,13 @@ impl Program {
                         start: 0,
                         end: get(*id).bytes(stack).len(),
                     },
+                    Op::Swap([a, b]) => {
+                        let mut saved =
+                            std::mem::take(storage_at(stack, scope.slot(a.local), a.field));
+                        std::mem::swap(&mut saved, storage_at(stack, scope.slot(b.local), b.field));
+                        *storage_at(stack, scope.slot(a.local), a.field) = saved;
+                        Value::Scalar(0)
+                    }
                     Op::Clear(p) => {
                         storage_at(stack, scope.slot(p.local), p.field).clear();
                         Value::Scalar(0)

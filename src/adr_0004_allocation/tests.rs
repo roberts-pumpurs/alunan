@@ -1393,16 +1393,6 @@ fn pending_close_keeps_one_allocation_across_retries() {
 
 #[test]
 fn deferred_owner_frees_updated_fields_after_scratch_on_each_exit() {
-    struct Writer(usize, usize, Vec<u8>);
-    impl crate::effects::HostOutput for Writer {
-        fn line(&mut self, data: &[u8]) -> io::Result<()> {
-            self.0 += 1;
-            if self.0 == self.1 {
-                return Err(ErrorKind::BrokenPipe.into());
-            }
-            self.2.line(data)
-        }
-    }
     let p = compile(include_str!("../../tests/programs/deferred-owner.alu")).unwrap();
     let complete = &["data", "temp", "label", "data!"][..];
     for (fail_at, write_failure, status, releases, output) in [
@@ -1418,7 +1408,7 @@ fn deferred_owner_frees_updated_fields_after_scratch_on_each_exit() {
             fail_at,
             ..Default::default()
         };
-        let mut out = Writer(0, write_failure, vec![]);
+        let mut out = FailingLine(0, write_failure, vec![]);
         let code = p.command(
             &[b"test"],
             &mut io::empty(),
@@ -1493,5 +1483,52 @@ fn window_value_releases_only_the_scratch_buffer_before_returning_the_view() {
         } else {
             assert_eq!(alloc.released, [b"temporary"]);
         }
+    }
+}
+
+struct FailingLine(usize, usize, Vec<u8>);
+impl crate::effects::HostOutput for FailingLine {
+    fn line(&mut self, data: &[u8]) -> io::Result<()> {
+        self.0 += 1;
+        if self.0 == self.1 {
+            return Err(ErrorKind::BrokenPipe.into());
+        }
+        self.2.line(data)
+    }
+}
+
+#[test]
+fn storage_swap_moves_the_final_release_with_each_allocation() {
+    let p = compile(include_str!("../../tests/programs/storage-swap.alu")).unwrap();
+    let pair = &["one", "second"][..];
+    let all = &["café", "one", "second"][..];
+    for (fail_at, write_failure, status, requests, releases, output) in [
+        (None, 0, 0, 3, all, "second\none\ncafé\n"),
+        (Some(1), 0, 1, 1, &[], ""),
+        (Some(2), 0, 1, 2, &["one"], ""),
+        (Some(3), 0, 1, 3, pair, "second\none\n"),
+        (None, 1, 2, 2, pair, ""),
+        (None, 2, 2, 2, pair, "second\n"),
+        (None, 3, 2, 3, all, "second\none\n"),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = FailingLine(0, write_failure, vec![]);
+        let code = p.command(
+            &[b"test"],
+            &mut io::empty(),
+            &mut out,
+            &mut vec![],
+            &mut alloc,
+        );
+        assert_eq!(code, Some(status));
+        assert_eq!(alloc.requests, [3, 6, 5][..requests]);
+        assert_eq!(
+            alloc.released,
+            releases.iter().map(|s| s.as_bytes()).collect::<Vec<_>>()
+        );
+        assert_eq!(out.2, output.as_bytes());
     }
 }

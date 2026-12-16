@@ -440,6 +440,9 @@ fn transfer(
                 | Op::Index(id, _)
                 | Op::Array(crate::moves::ArrayInit::Copy(id), _) => *id == owner && mutable,
                 Op::Read(id) => *id == owner,
+                Op::Swap(places) => places
+                    .iter()
+                    .any(|p| p.field.is_none() && body.storage(p.local) == owner),
                 Op::Take(id) if body.locals[*id].0.borrowed_view() => false,
                 // Field writes only invalidate views of owned storage,
                 // handled above. A sibling can hold an external input.

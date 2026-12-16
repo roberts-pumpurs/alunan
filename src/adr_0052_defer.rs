@@ -153,3 +153,61 @@ mod tests {
         .unwrap();
     }
 }
+
+#[cfg(test)]
+mod storage_swap {
+    use crate::compiler::compile;
+
+    #[test]
+    fn both_operands_need_exclusive_access_and_the_same_storage_type() {
+        let pair = "struct Pair<A> { first: Buffer<A>, second: Buffer<A> }";
+        let src = format!(
+            "{pair} fn rotate(x: Pair only {{ &mut first, &mut second }}, y: &mut Pair) -> Unit {{
+            Buffer.swap(&mut x.first, &mut x.second);
+        }}"
+        );
+        compile(&src).unwrap();
+        for (src, why) in [
+            (src.replace("x.second", "x.first"), "already borrowed"),
+            (src.replace("&mut second", "&second"), "`&mut second` permission"),
+            (src.replace("x.second", "y.first"), "same named allocator identity"),
+            ("fn f<A, B>(a: &mut Buffer<A>, b: &mut Buffer<B>) -> Unit { Buffer.swap(a, b); }".into(), "expected A, found B"),
+            ("fn f<A>(a: &mut Buffer<A>, b: &mut String<A>) -> Unit { Buffer.swap(a, b); }".into(), "two mutable Buffer"),
+            ("fn f<A>(a: &mut Buffer<A>, b: &mut String<A>) -> Unit { String.swap(b, a); }".into(), "two mutable String"),
+            ("fn f<A>(a: &mut Buffer<A>, b: &mut Buffer<A>) -> Unit { Buffer.swap(a, a); }".into(), "already borrowed"),
+            ("fn f<A>(mut a: Buffer<A>, b: &mut Buffer<A>, s: &mut Allocator<A>) -> Unit needs Free<A> { Buffer.free(move a, s); Buffer.swap(b, &mut a); }".into(), "released buffer"),
+        ] {
+            let e = compile(&src).err().unwrap_or_else(|| panic!("accepted {src}"));
+            assert!(e.message.contains(why), "{e:?} expected {why}");
+        }
+    }
+
+    #[test]
+    fn both_old_views_expire_but_other_fields_stay_live() {
+        let stale = include_str!("../tests/programs/storage-swap-stale.alu");
+        for name in ["first", "second"] {
+            let src = stale.replace("second.bytes()", &format!("{name}.bytes()"));
+            let e = compile(&src).err().unwrap();
+            assert_eq!(&src[e.span.clone()], "Buffer.swap(first, second)");
+            assert!(e.message.contains("invalidate borrowed bytes"));
+            assert_eq!(e.labels().len(), 2);
+        }
+        let src = "struct Row<A> { a: Buffer<A>, b: Buffer<A>, c: Buffer<A> }
+            fn f(row: &mut Row) -> Unit needs Stdout {
+                let v = row.c.bytes();
+                let a = &mut row.a;
+                let b = &mut row.b;
+                Buffer.swap(&mut a.*, &mut b.*);
+                discard Stdout.line(v);
+            }";
+        compile(src).unwrap();
+        for name in ["row.a", "row.b"] {
+            let e = compile(&src.replace("row.c", name)).err().unwrap();
+            assert!(e.message.contains("invalidate borrowed bytes"), "{e:?}");
+        }
+        let e = compile(&src.replace("&mut b.*", "&mut row.a"))
+            .err()
+            .unwrap();
+        assert!(e.message.contains("already borrowed"));
+    }
+}

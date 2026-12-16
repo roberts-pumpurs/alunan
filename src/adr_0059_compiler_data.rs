@@ -467,6 +467,7 @@ pub enum Op {
     CheckEscape(LocalId, LocalId),
     BufferView(LocalId),
     Clear(Place),
+    Swap([Place; 2]),
     Append {
         buffer: Place,
         bytes: LocalId,

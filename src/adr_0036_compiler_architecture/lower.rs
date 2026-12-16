@@ -1187,6 +1187,8 @@ impl Builder<'_> {
                 };
                 if owner == "String" && name == "concat" {
                     self.concat(args, span)?
+                } else if name == "swap" {
+                    self.swap_storage(owner, args, span)?
                 } else if name == "free" {
                     let release = self.release(expr, Timing::Always)?;
                     self.check_reserved(release.owner, span)?;

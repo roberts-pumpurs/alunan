@@ -2511,22 +2511,46 @@ fn pending_close_preserves_the_reason_and_releases_the_returned_owner_once() {
 
 #[test]
 fn deferred_owner_cleans_up_on_growth_and_output_failures() {
-    let source = "tests/programs/deferred-owner.alu";
+    check_deferred_cleanup(
+        "tests/programs/deferred-owner.alu",
+        "4",
+        &[
+            ("8 0 0 0 4 2", 0, "label\ndata!\n"),
+            ("8 1 0 0 1 0", 1, ""),
+            ("8 2 0 0 2 0", 1, ""),
+            ("8 3 0 0 3 0", 1, ""),
+            ("8 4 0 0 4 0", 1, ""),
+            ("8 0 0 1 4 1", 2, ""),
+            ("8 0 0 2 4 2", 2, "label\n"),
+        ],
+    );
+}
+
+#[test]
+fn storage_swap_preserves_cleanup_on_all_six_failure_paths() {
+    check_deferred_cleanup(
+        "tests/programs/storage-swap.alu",
+        "3",
+        &[
+            ("8 0 0 0 3 3", 0, "second\none\ncafé\n"),
+            ("8 1 0 0 1 0", 1, ""),
+            ("8 2 0 0 2 0", 1, ""),
+            ("8 3 0 0 3 2", 1, "second\none\n"),
+            ("8 0 0 1 2 1", 2, ""),
+            ("8 0 0 2 2 2", 2, "second\n"),
+            ("8 0 0 3 3 3", 2, "second\none\n"),
+        ],
+    );
+}
+
+fn check_deferred_cleanup(source: &str, first: &str, cases: &[(&str, i32, &str)]) {
     let dir = tempfile::tempdir().unwrap();
     let exe = dir.path().join("defer");
     sanitized_command(source, &exe);
     let reference = Command::new(ALUNAN).args(["run", source]).output().unwrap();
-    for (args, status, output) in [
-        ("8 0 0 0 4 2", 0, "label\ndata!\n"),
-        ("8 1 0 0 1 0", 1, ""),
-        ("8 2 0 0 2 0", 1, ""),
-        ("8 3 0 0 3 0", 1, ""),
-        ("8 4 0 0 4 0", 1, ""),
-        ("8 0 0 1 4 1", 2, ""),
-        ("8 0 0 2 4 2", 2, "label\n"),
-    ] {
+    for &(args, status, output) in cases {
         let native = Command::new(&exe)
-            .env("ALUNAN_TEST_FIRST_SIZE", "4")
+            .env("ALUNAN_TEST_FIRST_SIZE", first)
             .args(args.split_whitespace())
             .output()
             .unwrap();

@@ -211,3 +211,23 @@ Scope exit releases scratch, label and the updated data, in that order.
 The tests fail each allocation and each write in turn. The native
 harness checks the release count under the address and undefined
 behavior sanitizers.
+
+## Exchanging storage before release
+
+Search [the swap example](../../tests/programs/storage-swap.alu)
+for `Buffer.swap`, `String.swap` and `defer`. The two buffer fields
+exchange their data pointers, lengths and capacities. The deferred
+release frees the second field first. That field now holds `b"one"`.
+The same operation on strings preserves the UTF-8 invariant. Neither
+operation allocates, releases memory or copies the payload.
+
+The compiler requires exclusive access to both operands. They must
+have the same owner type and allocator identity. Two fields of one
+struct share an identity even if a field permission omits its name.
+Two independent parameters with unnamed allocators give no such
+guarantee. Name the same allocator on both to allow the exchange.
+
+Run `cargo test --locked storage_swap` for the release order, three
+failed allocations and three failed writes. A [view saved before
+the swap](../../tests/programs/storage-swap-stale.alu) cannot be read
+afterwards. A view of an unrelated field stays valid.

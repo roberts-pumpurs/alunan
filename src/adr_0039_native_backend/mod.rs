@@ -388,6 +388,10 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             return format!("storage_{dst} = empty_buffer(); {dst} = &storage_{dst};");
         }
         Op::BufferView(x) => format!("(Bytes){{{}->data, {}->len}}", local(*x), local(*x)),
+        Op::Swap([a, b]) => {
+            let (a, b) = (storage(*a), storage(*b));
+            return format!("{{ Buffer saved = *{a}; *{a} = *{b}; *{b} = saved; }} {dst} = 0;");
+        }
         Op::Clear(x) => return format!("{}->len = 0; {dst} = 0;", storage(*x)),
         Op::Free { buffer, allocator } => {
             return format!(
