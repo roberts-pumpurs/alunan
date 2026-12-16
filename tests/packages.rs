@@ -1425,3 +1425,80 @@ fn interrupted_file_close_keeps_work_and_cleanup_and_never_retries_the_number() 
         Some(6)
     );
 }
+
+#[test]
+fn implementations_use_the_defining_crates_through_reexports_and_aliases() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "alunan.toml", &manifest("ownership"));
+    write(
+        dir,
+        "src/lib.alu",
+        r#"
+mod definitions {
+    pub trait Show { fn code(&self) -> Int; }
+    pub struct Value { pub n: Int }
+}
+pub use definitions::{Show, Value};
+"#,
+    );
+    let imports = "use ownership::{Show, Value as Foreign}; type Local = Foreign;";
+    for (header, expected) in [
+        (
+            "impl Show for Foreign",
+            "requires a local trait or a local struct",
+        ),
+        (
+            "impl Show for Local",
+            "requires a local trait or a local struct",
+        ),
+        (
+            "impl Local",
+            "inherent methods belong to the crate defining",
+        ),
+    ] {
+        write(
+            dir,
+            "src/main.alu",
+            &format!(
+                "{imports} {header} {{ fn code(&self) -> Int {{ 42 }} }} fn main() -> Unit {{}}"
+            ),
+        );
+        for cmd in ["check", "build", "run"] {
+            let out = command(dir, &[cmd, "--bin", "ownership"]);
+            let message = String::from_utf8(out.stderr).unwrap();
+            assert_eq!(out.status.code(), Some(2), "{cmd} {header}: {message}");
+            assert!(
+                message.contains(expected)
+                    && message.contains("lib.alu")
+                    && message.contains("main.alu")
+                    && !message.contains("zzAlu"),
+                "{message}"
+            );
+        }
+    }
+    let legal = r#"
+mod local {
+    pub struct Number { pub n: Int }
+    pub trait Inspect { fn inspect(&self) -> Int; }
+}
+mod implementations {
+    use crate::local::{Number, Inspect};
+    use ownership::{Value, Show};
+    impl Number { fn two(&self) -> Int { 2 } }
+    impl Show for Number { fn code(&self) -> Int { 2 } }
+    impl Inspect for Value { fn inspect(&self) -> Int { 3 } }
+}
+fn main() -> Unit {}
+"#;
+    write(dir, "src/main.alu", legal);
+    ok(dir, &["check"]);
+    write(
+        dir,
+        "src/main.alu",
+        &format!(
+            "{legal} use local::Number; use ownership::Show; type Alias = Number; impl Show for Alias {{ fn code(&self) -> Int {{ 7 }} }}"
+        ),
+    );
+    err(dir, &["check"], "already implements Show");
+}

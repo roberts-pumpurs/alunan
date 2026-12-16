@@ -62,7 +62,20 @@ impl Resolved {
             self.defs.aliases.record(&name).ok_or_else(|| {
                 Error::new(span.clone(), format!("expected a struct, found {name}"))
             })?;
-        if self.defs.aliases.records.get(record).root != record.id {
+        let declaration = self.defs.aliases.records.get(record);
+        if !self
+            .defs
+            .aliases
+            .visibility
+            .same_crate(&span, &declaration.span)
+        {
+            return Err(Error::new(
+                span,
+                format!("inherent methods belong to the crate defining {name}"),
+            )
+            .related(declaration.span.clone(), "struct declared here"));
+        }
+        if declaration.root != record.id {
             return Err(Error::new(span, "declare methods on the original struct"));
         }
         if brand.is_some() && record.brand.is_none() {
@@ -203,6 +216,7 @@ impl Resolved {
             return Err(Error::new(span, "unused trait effect parameter"));
         }
         self.defs.traits.push(Trait {
+            span,
             parameters,
             name,
             methods,
@@ -229,6 +243,19 @@ impl Resolved {
             self.defs.aliases.record(&name).ok_or_else(|| {
                 Error::new(span.clone(), format!("expected a struct, found {name}"))
             })?;
+        let declaration = self.defs.aliases.records.get(record);
+        let trait_site = &self.defs.traits[id].span;
+        let visibility = &self.defs.aliases.visibility;
+        if !visibility.same_crate(&span, trait_site)
+            && !visibility.same_crate(&span, &declaration.span)
+        {
+            return Err(Error::new(
+                span,
+                format!("impl {bound} for {name} requires a local trait or a local struct"),
+            )
+            .related(trait_site.clone(), "trait declared in another crate")
+            .related(declaration.span.clone(), "struct declared in another crate"));
+        }
         if let Some(first) = self.defs.traits[id]
             .implementations
             .iter()

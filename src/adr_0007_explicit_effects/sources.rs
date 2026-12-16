@@ -23,6 +23,7 @@ pub struct Sources {
 
 #[derive(Clone)]
 struct Module {
+    root: usize,
     start: usize,
     preceding_lines: usize,
     end: usize,
@@ -47,6 +48,10 @@ impl Visibility {
 
     fn module(&self, site: &Span) -> usize {
         self.modules.partition_point(|m| m.start <= site.start) - 1
+    }
+
+    pub fn same_crate(&self, a: &Span, b: &Span) -> bool {
+        !self.modular || self.modules[self.module(a)].root == self.modules[self.module(b)].root
     }
 
     pub fn file_scope(&self, site: &Span) -> Span {
@@ -112,6 +117,7 @@ impl Sources {
         visibility.modular = true;
         for (i, file) in krate.files.into_iter().enumerate() {
             let crate::adr_0067_modules::ResolvedFile {
+                root,
                 path,
                 text,
                 end,
@@ -122,6 +128,7 @@ impl Sources {
                 visibility.trusted = Some(start..start + text.len());
             }
             visibility.modules.push(Module {
+                root,
                 start,
                 preceding_lines,
                 end,
@@ -252,6 +259,7 @@ impl Sources {
             let file = &self.files[id];
             let source = &self.text[file.range.clone()];
             let mut module = Module {
+                root: 0,
                 start: file.range.start,
                 preceding_lines,
                 end: id + 1,

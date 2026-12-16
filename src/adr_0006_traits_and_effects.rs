@@ -289,6 +289,7 @@ impl ReceiverEffects {
 }
 
 pub struct Trait {
+    pub span: Span,
     pub parameters: Vec<String>,
     pub name: String,
     pub methods: Vec<Signature>,

@@ -131,6 +131,7 @@ pub struct Crate {
 }
 
 pub struct ResolvedFile {
+    pub root: usize,
     pub path: PathBuf,
     pub text: String,
     pub end: usize,
@@ -590,6 +591,7 @@ impl Tree {
         text.push_str(&m.text[start..]);
         let m = &mut self.modules[id];
         Ok(ResolvedFile {
+            root: m.root,
             path: m.path.clone(),
             text,
             end: m.end,
@@ -642,6 +644,7 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
     let trusted = (!tree.facilities.is_empty()).then_some(files.len());
     if trusted.is_some() {
         files.push(ResolvedFile {
+            root: files.len(),
             path: "std".into(),
             text: prelude::declarations(&tree.facilities)?,
             end: files.len() + 1,
