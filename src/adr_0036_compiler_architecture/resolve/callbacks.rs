@@ -67,6 +67,18 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         } else {
             CallbackEffects::Pure
         };
+        // Number identities in first-use order so renaming or reordering
+        // the enclosing generics leaves the shared service type unchanged.
+        let mut brands = Vec::new();
+        for ty in &params {
+            if (ty.name.starts_with("&mut ")
+                || matches!(ty.bound, Some(crate::syntax::Bound::BorrowFields(_))))
+                && let [arg] = ty.args.as_slice()
+                && !brands.contains(&arg.name)
+            {
+                brands.push(arg.name.clone());
+            }
+        }
         let mut operation = Header {
             name: name.clone(),
             generics: lifetimes
@@ -93,8 +105,20 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             span: span.clone(),
         };
         crate::adr_0024_permission_aliases::name_sources(&mut operation)?;
+        operation
+            .generics
+            .extend(brands.iter().map(|name| crate::syntax::Generic {
+                name: name.clone(),
+                bound: None,
+            }));
         operation.name = "invoke".into();
         let op = signature(defs, operation, &[])?;
+        if !op.owners.is_empty() || op.result.holds_buffer() {
+            return Err(Error::new(
+                op.span,
+                "callbacks take storage by mutable borrow, keep the owner in the caller",
+            ));
+        }
         if let CallbackEffects::Open(var) = &effects
             && matches!(op.result, Ty::Result(..))
         {
@@ -118,13 +142,17 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
                 });
                 id
             });
-        callbacks.push(Callback {
-            span,
-            position,
-            name,
-            service,
-            effects,
-        });
+        callbacks.push((
+            brands,
+            Callback {
+                brand_inputs: Vec::new(),
+                span,
+                position,
+                name,
+                service,
+                effects,
+            },
+        ));
     }
     for variable in &variables {
         let declared = header
@@ -153,6 +181,21 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         !variables.contains(&t.name) || !t.args.is_empty() || t.bound.is_some()
     });
     let mut sig = signature(defs, header, &[])?;
-    sig.callbacks = callbacks;
+    for (brands, mut callback) in callbacks {
+        for name in brands {
+            let input = sig
+                .params
+                .iter()
+                .position(|(_, ty)| identity::parameter(*ty).is_some_and(|i| sig.brands[i] == name))
+                .ok_or_else(|| {
+                    Error::new(
+                        callback.span.clone(),
+                        format!("no parameter supplies callback allocator identity `{name}`"),
+                    )
+                })?;
+            callback.brand_inputs.push(input);
+        }
+        sig.callbacks.push(callback);
+    }
     Ok(sig)
 }

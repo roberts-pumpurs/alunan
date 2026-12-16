@@ -630,8 +630,17 @@ fn callback_effects_forward_typed_handlers_and_propagate_write_failure() {
 
 #[test]
 fn callback_effects_release_the_captured_storage_after_failed_growth() {
-    let exe = executable("callback-allocator");
-    sanitized_command("tests/programs/callback-allocator.alu", &exe);
+    check_callback_growth("callback-allocator");
+}
+
+#[test]
+fn callback_storage_releases_on_each_native_failure() {
+    check_callback_growth("callback-storage");
+}
+
+fn check_callback_growth(name: &str) {
+    let exe = executable(name);
+    sanitized_command(&format!("tests/programs/{name}.alu"), &exe);
     for (args, status, bytes) in [
         ("8 0 0 0 2 1", 0, &b"one two\n"[..]),
         ("8 1 0 0 1 1", 1, b"\n"),

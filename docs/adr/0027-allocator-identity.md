@@ -228,3 +228,27 @@ releases. The compiler erases the identity and the final check.
 
 Run `cargo test --locked arena_` for capacities 0 through 13, nested
 scopes, captures, copied text, early exits and clean versus cached edits.
+
+## Callbacks with explicit storage parameters
+
+In [the direct writer](../../tests/programs/callback-storage.alu),
+search for `write: fn`, `store: fn` and `grow`. The two occurrences of
+`A` in the callback tie its buffer and allocator to the corresponding
+parameters of `send`. The writer receives both by exclusive borrow.
+The caller still owns the buffer. The effect parameter `E` carries
+the writer's permissions through `send` and `relay`. The call that
+supplies `grow` must allow allocation and release on that allocator.
+
+The compiler numbers callback identities by first use. It looks up
+the enclosing argument for each identity before checking the call.
+This lets two helpers use different parameter names and declaration
+orders without introducing a runtime identity. Passing [the wrong
+allocator](../../tests/programs/callback-storage-wrong.alu) fails
+even in an unused helper.
+
+Run `cargo test --locked callback_storage`. The three-allocator test
+varies declaration order, argument order, requested identity and
+permitted identity across 324 combinations. The direct writer and
+[the handler version](../../tests/programs/callback-allocator.alu)
+request three bytes and then seven. Failure on the second request
+leaves `one` available for output and cleanup.

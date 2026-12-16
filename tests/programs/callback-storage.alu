@@ -1,0 +1,28 @@
+fn grow<S>(dest: &mut Buffer<S>, text: Bytes, pool: &mut Allocator<S>)
+    -> Result<Unit, OutOfMemory> needs Alloc<S>, Free<S> {
+    appendGrowing(dest, text, pool)
+}
+
+fn send<A, E: NoRaise>(dest: &mut Buffer<A>, pool: &mut Allocator<A>,
+    write: fn(&mut Buffer<A>, Bytes, &mut Allocator<A>) -> Result<Unit, OutOfMemory> needs E)
+    -> Result<Unit, OutOfMemory> needs E {
+    write(dest, b"one", pool)?;
+    write(dest, b" two", pool)
+}
+
+fn relay<T, F: NoRaise>(dest: &mut Buffer<T>, pool: &mut Allocator<T>,
+    store: fn(&mut Buffer<T>, Bytes, &mut Allocator<T>) -> Result<Unit, OutOfMemory> needs F)
+    -> Result<Unit, OutOfMemory> needs F {
+    send(dest, pool, store)
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move buffer, alloc);
+    let status = relay(&mut buffer, alloc, grow);
+    discard Stdout.line(buffer.bytes());
+    match move status {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}

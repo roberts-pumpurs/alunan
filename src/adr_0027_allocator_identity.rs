@@ -19,16 +19,56 @@ pub fn brand(t: &TypeName, names: &[String]) -> Result<usize> {
     ))
 }
 
-pub fn parameter(ty: Ty) -> Option<usize> {
+fn slot(ty: &mut Ty) -> Option<&mut usize> {
     match ty {
-        Ty::Buffer(storage) | Ty::Result(ResultShape::Buffer(storage), _) => Some(storage.brand),
+        Ty::Buffer(storage) | Ty::Result(ResultShape::Buffer(storage), _) => {
+            Some(&mut storage.brand)
+        }
         Ty::Allocator(i) => Some(i),
         Ty::Record(r)
         | Ty::Result(ResultShape::Record(r) | ResultShape::Recovery(r), _)
         | Ty::SelfRef(r, _)
-        | Ty::Fields(r, _) => r.brand,
+        | Ty::Fields(r, _) => r.brand.as_mut(),
         _ => None,
     }
+}
+
+pub fn parameter(mut ty: Ty) -> Option<usize> {
+    slot(&mut ty).copied()
+}
+
+pub fn substitute(mut ty: Ty, lookup: impl FnOnce(usize) -> usize) -> Ty {
+    if let Some(i) = slot(&mut ty) {
+        *i = lookup(*i);
+    }
+    ty
+}
+
+pub fn effect(effect: Effect, lookup: impl FnOnce(usize) -> usize) -> Effect {
+    match effect {
+        Effect::Alloc(Some(i)) => Effect::Alloc(Some(lookup(i))),
+        Effect::Free(Some(i)) => Effect::Free(Some(lookup(i))),
+        _ => effect,
+    }
+}
+
+// A callback service numbers its identities by first use. Compare
+// signatures in that order, then charge effects in the caller's order.
+pub fn callback_order(actual: &Signature, expected: &Signature) -> Option<Vec<usize>> {
+    if actual.brands.is_empty() {
+        return actual.matches_operation(expected).then(Vec::new);
+    }
+    let mut order = Vec::new();
+    let mut normalized = actual.clone();
+    for (_, ty) in &mut normalized.params {
+        *ty = substitute(*ty, |i| {
+            order.iter().position(|&id| id == i).unwrap_or_else(|| {
+                order.push(i);
+                order.len() - 1
+            })
+        });
+    }
+    (order.len() == actual.brands.len() && normalized.matches_operation(expected)).then_some(order)
 }
 
 pub fn mismatch(expected: Ty, actual: Ty, names: &[String]) -> Option<String> {
@@ -88,40 +128,10 @@ pub fn instantiate(
         }
         bindings[index] = Some((brand, span.clone()));
     }
-    let substitute = |s: crate::data::Storage| crate::data::Storage {
-        brand: bindings[s.brand].as_ref().unwrap().0,
-        ..s
-    };
-    let result = match callee.result {
-        Ty::Record(mut record) if record.brand.is_some() => {
-            record.brand = record.brand.map(|i| bindings[i].as_ref().unwrap().0);
-            Ty::Record(record)
-        }
-        Ty::Result(ResultShape::Recovery(mut record), errors) => {
-            record.brand = record.brand.map(|i| bindings[i].as_ref().unwrap().0);
-            Ty::Result(ResultShape::Recovery(record), errors)
-        }
-        Ty::Result(ResultShape::Record(mut record), errors) => {
-            record.brand = record.brand.map(|i| bindings[i].as_ref().unwrap().0);
-            Ty::Result(ResultShape::Record(record), errors)
-        }
-        Ty::Buffer(i) => Ty::Buffer(substitute(i)),
-        Ty::Result(ResultShape::Buffer(i), errors) => {
-            Ty::Result(ResultShape::Buffer(substitute(i)), errors)
-        }
-        ty => ty,
-    };
+    let lookup = |i: usize| bindings[i].as_ref().unwrap().0;
     Ok((
-        result,
-        callee
-            .needs
-            .iter()
-            .map(|&effect| match effect {
-                Effect::Alloc(Some(i)) => Effect::Alloc(Some(bindings[i].as_ref().unwrap().0)),
-                Effect::Free(Some(i)) => Effect::Free(Some(bindings[i].as_ref().unwrap().0)),
-                _ => effect,
-            })
-            .collect(),
+        substitute(callee.result, lookup),
+        callee.needs.iter().map(|&e| effect(e, lookup)).collect(),
     ))
 }
 
@@ -374,5 +384,115 @@ mod method_growth {
             .err()
             .unwrap();
         assert!(err.message.contains("expected X, found Y"), "{err:?}");
+    }
+}
+
+#[cfg(test)]
+mod callback_storage {
+    use crate::compiler::compile;
+    const SOURCE: &str = include_str!("../tests/programs/callback-storage.alu");
+
+    #[test]
+    fn every_invocation_checks_storage_identity_aliasing_and_effects() {
+        let wrong = include_str!("../tests/programs/callback-storage-wrong.alu");
+        let err = compile(wrong).err().unwrap();
+        assert_eq!(&wrong[err.span], "other");
+        assert!(err.message.contains("expected X, found Y"));
+        for (src, why) in [
+            (
+                SOURCE.replace("fn(&mut Buffer<T>", "fn(&mut Buffer<X>"),
+                "no parameter supplies callback allocator",
+            ),
+            (
+                SOURCE.replace("fn(&mut Buffer<T>", "fn(&mut String<T>"),
+                "does not match",
+            ),
+            (
+                SOURCE.replace("Alloc<A>, Free<A>, Stdout", "Free<A>, Stdout"),
+                "grow requires Alloc<A>",
+            ),
+            (
+                SOURCE.replace("write(dest, b\"one\"", "write(dest, dest.bytes()"),
+                "already borrowed",
+            ),
+            (
+                SOURCE
+                    .replace(
+                        "let status = relay",
+                        "let old = buffer.bytes(); let status = relay",
+                    )
+                    .replace("Stdout.line(buffer.bytes())", "Stdout.line(old)"),
+                "invalidate borrowed bytes",
+            ),
+            (SOURCE.replace("E: NoRaise", "E"), "NoRaise"),
+            (
+                SOURCE.replace("fn(&mut Buffer<A>", "fn(Buffer<A>"),
+                "mutable borrow",
+            ),
+        ] {
+            let err = compile(&src)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {src}"));
+            assert!(err.message.contains(why), "{err:?} expected {why}");
+        }
+    }
+
+    #[test]
+    fn independent_allocator_permissions_follow_the_actual_argument_order() {
+        let orders = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
+        for params in orders {
+            let decl = params.map(|i| ["A", "B", "C"][i]).join(", ");
+            for args in orders {
+                let call = args.map(|i| ["x", "y", "z"][i]).join(", ");
+                for (i, chosen) in ["A", "B", "C"].iter().enumerate() {
+                    let needed = ["X", "Y", "Z"][args[i]];
+                    for allowed in ["X", "Y", "Z"] {
+                        let src = format!("
+                            fn store<{decl}>(a: &mut Allocator<A>, b: &mut Allocator<B>, c: &mut Allocator<C>)
+                                -> Unit needs Alloc<{chosen}>, Free<{chosen}> {{}}
+                            fn invoke<L, M, N, E: NoRaise>(f: fn(&mut Allocator<L>, &mut Allocator<M>, &mut Allocator<N>) needs E,
+                                l: &mut Allocator<L>, m: &mut Allocator<M>, n: &mut Allocator<N>) -> Unit needs E {{ f(l, m, n); }}
+                            fn caller<X, Y, Z>(x: &mut Allocator<X>, y: &mut Allocator<Y>, z: &mut Allocator<Z>)
+                                -> Unit needs Alloc<{allowed}>, Free<{allowed}> {{ invoke(store, {call}); }}
+                        ");
+                        if allowed == needed {
+                            compile(&src).unwrap_or_else(|e| panic!("{src} {e:?}"));
+                        } else {
+                            let err = compile(&src)
+                                .err()
+                                .unwrap_or_else(|| panic!("accepted {src}"));
+                            assert_eq!(err.message, format!("store requires Alloc<{needed}>"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn forwarding_cannot_silently_change_the_bound_allocator() {
+        let src = "
+            fn invoke<X,Y,E:NoRaise>(a: &mut Allocator<X>, b: &mut Allocator<Y>,
+                f: fn(&mut Allocator<X>, &mut Allocator<Y>) needs E) -> Unit needs E {
+                f(a, b);
+            }
+            fn test<P,Q,F:NoRaise>(a: &mut Allocator<P>, b: &mut Allocator<Q>,
+                g: fn(&mut Allocator<Q>, &mut Allocator<P>) needs F) -> Unit needs F {
+                invoke(a, b, g);
+            }";
+        let e = compile(src).err().unwrap();
+        assert!(
+            e.message.contains("forwarding g: expected P, found Q"),
+            "{e:?}"
+        );
+        assert_eq!(e.labels().len(), 2);
+        compile(&src.replace("invoke(a, b", "invoke(b, a")).unwrap();
     }
 }

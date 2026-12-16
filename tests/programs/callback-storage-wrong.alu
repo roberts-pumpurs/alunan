@@ -1,0 +1,5 @@
+fn write<X, Y, E: NoRaise>(dest: &mut Buffer<X>, other: &mut Allocator<Y>,
+    store: fn(&mut Buffer<X>, Bytes, &mut Allocator<X>) -> Result<Unit, OutOfMemory> needs E)
+    -> Result<Unit, OutOfMemory> needs E {
+    store(dest, b"data", other)
+}

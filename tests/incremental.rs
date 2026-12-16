@@ -1637,3 +1637,14 @@ fn storage_swap_rechecks_aliasing_and_erases_the_borrow_names() {
         "already borrowed",
     );
 }
+
+#[test]
+fn callback_storage_renaming_erases_but_permissions_are_rechecked() {
+    let src = include_str!("programs/callback-storage.alu");
+    compare_erased_names(
+        src,
+        &src.replace("<T,", "<Local,").replace("<T>", "<Local>"),
+        &src.replace("Alloc<A>, Free<A>, Stdout", "Free<A>, Stdout"),
+        "grow requires Alloc<A>",
+    );
+}

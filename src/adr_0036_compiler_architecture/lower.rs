@@ -1829,6 +1829,33 @@ impl Builder<'_> {
     ) -> Result<(Ty, Op)> {
         let op = &self.defs.services[id].operations[slot];
         let values = self.arguments(name, op, args, span)?;
+        if self.defs.services[id].callback && !op.brands.is_empty() {
+            let (callback, _) = self.callback(name).unwrap();
+            for ((arg, &value), (_, formal)) in args.iter().zip(&values).zip(&op.params) {
+                let required = crate::identity::substitute(*formal, |i| {
+                    let outer = self.function.params[callback.brand_inputs[i]].1;
+                    crate::identity::parameter(outer).unwrap()
+                });
+                let actual = self.ty(value);
+                if let (Some(want), Some(got)) = (
+                    crate::identity::parameter(required),
+                    crate::identity::parameter(actual),
+                ) && want != got
+                {
+                    return Err(Error::new(
+                        arg.span.clone(),
+                        format!(
+                            "allocator identity mismatch in {name}: expected {}, found {}",
+                            self.brands[want], self.brands[got]
+                        ),
+                    )
+                    .related(callback.span.clone(), "callback declared here"));
+                }
+                if required != actual && crate::identity::parameter(required).is_some() {
+                    return Err(self.mismatch(&arg.span, required, actual));
+                }
+            }
+        }
         let bound = op
             .result_bound
             .as_ref()
@@ -2075,6 +2102,7 @@ impl Builder<'_> {
             providers.push(self.callback_argument(
                 callback,
                 &args[callback.position],
+                &values,
                 route == Route::Catch,
             )?);
         }

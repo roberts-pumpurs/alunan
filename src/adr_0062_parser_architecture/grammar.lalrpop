@@ -132,7 +132,12 @@ StoredParameter: TypeName = {
         TypeName { name, args:vec![], span:l..r, bound:Some(Bound::Stored(
             Some(if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}), args)) },
 };
-CallbackType: TypeName = { FieldType, StoredParameter };
+CallbackType: TypeName = {
+    FieldType,
+    StoredParameter,
+    <l:@L> "&" "mut" <name:Name> "<" <brand:NamedType> ">" <r:@R> =>
+        TypeName { name:format!("&mut {name}"), args:vec![brand], span:l..r, bound:None },
+};
 ParameterType: TypeName = {
     StoredParameter,
     NamedReference,

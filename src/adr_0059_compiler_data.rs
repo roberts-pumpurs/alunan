@@ -270,6 +270,9 @@ impl Ty {
 
 #[derive(Clone)]
 pub struct Callback {
+    // Each callback-local identity comes from an ordinary parameter of
+    // the enclosing helper. The service itself is shared across helpers.
+    pub brand_inputs: Vec<usize>,
     pub span: Span,
     pub position: usize,
     pub name: String,

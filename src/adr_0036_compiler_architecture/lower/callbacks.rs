@@ -62,12 +62,15 @@ impl Builder<'_> {
         &mut self,
         formal: &Callback,
         arg: &Expr,
+        values: &[LocalId],
         caught: bool,
     ) -> Result<Provider> {
         let Kind::Name(name) = &arg.kind else {
             return Err(Error::new(arg.span.clone(), "expected a named callback"));
         };
         let expected = &self.defs.services[formal.service].operations[0];
+        let caller_brand =
+            |&input: &usize| crate::identity::parameter(self.ty(values[input])).unwrap();
         let mismatch = || {
             Error::new(
                 arg.span.clone(),
@@ -123,6 +126,21 @@ impl Builder<'_> {
                     &actual.span,
                 ));
             }
+            for (&source, &target) in actual.brand_inputs.iter().zip(&formal.brand_inputs) {
+                let got = crate::identity::parameter(self.function.params[source].1).unwrap();
+                let want = caller_brand(&target);
+                if got != want {
+                    return Err(Error::new(
+                        arg.span.clone(),
+                        format!(
+                            "allocator identity mismatch forwarding {name}: expected {}, found {}",
+                            self.brands[want], self.brands[got]
+                        ),
+                    )
+                    .related(actual.span.clone(), "forwarded callback declared here")
+                    .related(formal.span.clone(), "required callback declared here"));
+                }
+            }
             return Ok(provider);
         }
         let (function, actual) = self
@@ -136,13 +154,11 @@ impl Builder<'_> {
                     format!("expected a function, found `{name}`"),
                 )
             })?;
-        if actual.policy.is_some()
-            || !actual.brands.is_empty()
-            || !actual.callbacks.is_empty()
-            || !actual.matches_operation(expected)
-        {
+        if actual.policy.is_some() || !actual.callbacks.is_empty() {
             return Err(contract_mismatch(actual, &actual.span));
         }
+        let bindings = crate::identity::callback_order(actual, expected)
+            .ok_or_else(|| contract_mismatch(actual, &actual.span))?;
         if matches!(formal.effects, CallbackEffects::Pure) && !actual.needs.is_empty() {
             return Err(Error::new(
                 arg.span.clone(),
@@ -172,11 +188,16 @@ impl Builder<'_> {
         }
         // The helper signature already includes the callback's escaping
         // effects. All ordinary permissions remain bound at this site.
+        let remap = |i| {
+            let slot = bindings.iter().position(|&id| id == i).unwrap();
+            caller_brand(&formal.brand_inputs[slot])
+        };
         let services = actual
             .needs
             .iter()
             .copied()
             .filter(|e| e.raised().is_none())
+            .map(|effect| crate::identity::effect(effect, remap))
             .collect::<Vec<_>>();
         let providers = self.require(&services, &arg.span, name)?;
         if caught {

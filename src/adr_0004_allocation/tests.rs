@@ -607,6 +607,19 @@ fn match_ownership_releases_the_original_or_replacement_block() {
 #[test]
 fn callback_effects_charge_growth_and_release_to_the_captured_allocator() {
     let source = include_str!("../../tests/programs/callback-allocator.alu");
+    check_callback_growth(source);
+    reject(
+        &source.replace("needs Alloc<A>, Free<A>, Stdout", "needs Free<A>, Stdout"),
+        "Growing.write requires Alloc<A>",
+    );
+}
+
+#[test]
+fn callback_storage_preserves_the_original_buffer_on_failed_growth() {
+    check_callback_growth(include_str!("../../tests/programs/callback-storage.alu"));
+}
+
+fn check_callback_growth(source: &str) {
     let program = compile(source).unwrap();
     for (fail_at, requests, bytes) in [
         (None, &[3, 7][..], &b"one two\n"[..]),
@@ -633,10 +646,6 @@ fn callback_effects_charge_growth_and_release_to_the_captured_allocator() {
             requests.len() - usize::from(fail_at.is_some())
         );
     }
-    reject(
-        &source.replace("needs Alloc<A>, Free<A>, Stdout", "needs Free<A>, Stdout"),
-        "Growing.write requires Alloc<A>",
-    );
 }
 
 #[test]
