@@ -23,6 +23,7 @@ subset leaves the rest of a proposal open.
 | 0117, 0118 | [Signed record results](adr/0117-signed-record-results.md) distinguish [wall time and monotonic marks](adr/0118-clock-domains.md). | The command has one monotonic origin. Signed integers support comparisons. Signed arithmetic remains open. |
 | 0119 | [Stream failures](adr/0119-stream-failures.md) preserve causes and confirmed counts through stdout, stdin and file copy. WASI validates counts and settles pending transfers. | Other write failures require a catchall. The original Stdout.line adapter reports only WriteError. |
 | 0120 | [Managed directories](adr/0120-managed-directories.md) require a host guarantee. Native commands check file kind and mode and preserve lookup and close failures. | The host controls mounts and special files. Darwin directory launches require macOS 27 or later. |
+| 0121 | [Directory inputs](adr/0121-directory-inputs.md) use the access mode and declared policy name. Setup and return release acquired resources in reverse order. | Two inputs requesting the same environment key are ambiguous. A process exit code cannot preserve two failure causes. |
 
 ### What changed after writing the WebSocket pair
 

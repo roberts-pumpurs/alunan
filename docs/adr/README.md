@@ -130,6 +130,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0119. Stream failures](0119-stream-failures.md)
 * [0120. Managed directories](0120-managed-directories.md)
 * [0085. Directory launch](0085-directory-launch.md)
+* [0121. Directory inputs](0121-directory-inputs.md)
 
 ### Program composition
 

@@ -22,13 +22,12 @@ The application cannot construct a directory from a string.
 ## Decision
 
 A packaged command taking `logs: &AppendDir<Logs>` receives a directory
-opened from `ALUNAN_DIR_logs=managed:/path/to/logs` under the
-[managed tree contract](0120-managed-directories.md). Use the source parameter name, including
-case. The same convention applies to ReadDir. A rename changes the
-launch contract. A missing or invalid grant returns status 2 before
-entry. Close earlier grants on setup failure and release each grant
-on ordinary return. The original standalone embedding interface keeps
-its caller-supplied table for append-only programs.
+opened from `ALUNAN_DIR_APPEND_Logs=managed:/path/to/logs`. Follow
+[ADR 0121](0121-directory-inputs.md) for key selection and cleanup.
+It replaces the original parameter-based key. A missing or invalid
+[managed grant](0120-managed-directories.md) returns status 2 before
+entry. The original standalone embedding interface keeps its
+caller-supplied table for append-only programs.
 
 The launcher chooses the root. Resolve the checked relative name beneath
 its descriptor. Accept one file or one child directory and a file.

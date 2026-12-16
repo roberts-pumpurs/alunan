@@ -25,10 +25,10 @@ can tell you which tree it granted and how it controls that tree.
 Amend [directory launch](0085-directory-launch.md). A pathname alone
 cannot tell the compiler whether the host permits devices or nested
 mounts. Require the launcher to grant a managed tree explicitly.
-For a parameter named `logs`, use the following form.
+For `&AppendDir<Logs>`, use the [policy key](0121-directory-inputs.md).
 
 ```sh
-ALUNAN_DIR_logs=managed:/srv/app-logs ./writer
+ALUNAN_DIR_APPEND_Logs=managed:/srv/app-logs ./writer
 ```
 
 The launcher promises to exclude special files and mount changes

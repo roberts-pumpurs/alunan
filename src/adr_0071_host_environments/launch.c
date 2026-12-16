@@ -21,10 +21,10 @@ static int prepare_host(void) {
 #endif
   return 1;
 }
-static int finish_host(int status) {
+static int finish_host(void) {
 #ifdef ALU_LISTEN
-  if (close(listener))
-    return 2;
+  return close(listener);
+#else
+  return 0;
 #endif
-  return status;
 }

@@ -432,8 +432,8 @@ fn copy_reports_the_confirmed_prefix_on_each_side_of_a_short_write() {
         include_str!("library/copy-errors.alu"),
         include_str!("library/copy-errors.c"),
     )
-    .env("ALUNAN_DIR_input", managed(path))
-    .env("ALUNAN_DIR_logs", managed(path))
+    .env("ALUNAN_DIR_READ_Config", managed(path))
+    .env("ALUNAN_DIR_APPEND_Logs", managed(path))
     .status()
     .unwrap();
     assert!(status.success(), "{status}");
@@ -563,6 +563,88 @@ fn stronger_restrictions_forward_without_changing_the_callback_abi() {
 }
 
 #[test]
+fn directory_launch_tracks_mode_and_policy_through_renames() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "config.toml", "selected");
+    let source = include_str!("read-file.alu")
+        .replace("config: &", "renamed: &")
+        .replace("grant(config)", "grant(renamed)");
+    write(dir, "read.alu", &source);
+    let report = ok(dir, &["explain", "--host", "read.alu"]);
+    let text = String::from_utf8(report.stdout).unwrap();
+    assert!(
+        text.contains("launch renamed ReadDir ALUNAN_DIR_READ_ConfigOnly=managed:"),
+        "{text}"
+    );
+    assert!(text.contains("status Int in 0..=255, otherwise 2"));
+    assert!(text.contains("cleanup failure maps to 2"));
+    ok(dir, &["build", "read.alu", "-o", "reader"]);
+    let run = Command::new(dir.join("reader"))
+        .env("ALUNAN_DIR_READ_ConfigOnly", managed(dir))
+        .env("ALUNAN_DIR_renamed", "managed:/missing")
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    assert_eq!(run.stdout, b"selected\n");
+
+    let src = r#"
+use std::fs::{ReadDir, PathPolicy};
+mod policies {
+    use std::fs::PathPolicy;
+    pub struct Data implements PathPolicy { const pattern: Bytes = b"a" }
+}
+use policies::Data as Imported;
+struct Data implements PathPolicy { const pattern: Bytes = b"b" }
+fn main(a: &ReadDir<Imported>, b: &ReadDir<Data>) -> Unit {}
+"#;
+    write(dir, "alias.alu", &src.replace(", b: &ReadDir<Data>", ""));
+    let alias = ok(dir, &["explain", "--host", "alias.alu"]);
+    assert!(String::from_utf8_lossy(&alias.stdout).contains("ALUNAN_DIR_READ_Data="));
+    for ambiguous in [
+        src.to_owned(),
+        src.replace("b: &ReadDir<Data>", "b: &ReadDir<Imported>"),
+    ] {
+        write(dir, "bad.alu", &ambiguous);
+        for cmd in ["check", "build", "run"] {
+            err(
+                dir,
+                &[cmd, "bad.alu"],
+                "a and b both request ALUNAN_DIR_READ_Data",
+            );
+        }
+    }
+}
+
+#[test]
+fn native_launch_unwinds_only_acquired_inputs_in_reverse_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut launch = with_faults(
+        dir,
+        include_str!("library/launch-order.alu"),
+        include_str!("library/launch-order.c"),
+    );
+    launch
+        .env_clear()
+        .env("ALUNAN_DIR_READ_Config", managed(dir))
+        .env("ALUNAN_DIR_APPEND_Logs", managed(dir));
+    let check = |command: &mut Command, code, trace: &[u8]| {
+        let run = command.output().unwrap();
+        assert_eq!(run.status.code(), Some(code), "{run:?}");
+        assert_eq!(run.stdout, trace);
+    };
+    check(&mut launch, 2, b"21");
+    launch.env("ALUNAN_DIR_READ_Logs", managed(dir));
+    check(&mut launch, 2, b"321");
+    launch.env("ALUNAN_LISTEN", "127.0.0.1:8080");
+    check(&mut launch, 23, b"entered\nL321");
+    for failed in ["L", "3", "2", "1"] {
+        check(launch.env("FAIL_RELEASE", failed), 2, b"entered\nL321");
+    }
+}
+
+#[test]
 fn directory_grants_check_literals_mode_count_and_host_refusal() {
     use std::os::unix::fs::symlink;
     let tmp = tempfile::tempdir().unwrap();
@@ -572,13 +654,13 @@ fn directory_grants_check_literals_mode_count_and_host_refusal() {
     ok(dir, &["build", "read.alu", "-o", "read"]);
     let run = || {
         Command::new(dir.join("read"))
-            .env("ALUNAN_DIR_config", managed(dir))
+            .env("ALUNAN_DIR_READ_ConfigOnly", managed(dir))
             .output()
             .unwrap()
     };
     assert_eq!(
         Command::new(dir.join("read"))
-            .env_remove("ALUNAN_DIR_config")
+            .env_remove("ALUNAN_DIR_READ_ConfigOnly")
             .status()
             .unwrap()
             .code(),
@@ -586,7 +668,7 @@ fn directory_grants_check_literals_mode_count_and_host_refusal() {
     );
     assert_eq!(
         Command::new(dir.join("read"))
-            .env("ALUNAN_DIR_config", dir)
+            .env("ALUNAN_DIR_READ_ConfigOnly", dir)
             .status()
             .unwrap()
             .code(),
@@ -855,7 +937,7 @@ fn append_sync_requires_a_grant_and_an_existing_regular_file() {
     ok(dir, &["build", "sync.alu", "-o", "save"]);
     let run = || {
         Command::new(dir.join("save"))
-            .env("ALUNAN_DIR_logs", managed(dir))
+            .env("ALUNAN_DIR_APPEND_Logs", managed(dir))
             .status()
             .unwrap()
             .code()
@@ -937,8 +1019,8 @@ fn checked_library_composes_borrowed_and_owned_file_transfers() {
         write(dir, "config.toml", &"x".repeat(count));
         ok(dir, &["build", "libtest.alu", "-o", name]);
         let run = Command::new(dir.join(name))
-            .env("ALUNAN_DIR_logs", managed(dir))
-            .env("ALUNAN_DIR_input", managed(dir))
+            .env("ALUNAN_DIR_APPEND_Logs", managed(dir))
+            .env("ALUNAN_DIR_READ_Config", managed(dir))
             .output()
             .unwrap();
         assert!(run.status.success(), "{name}: {run:?}");
@@ -1034,7 +1116,7 @@ fn main(logs: &AppendDir<Log>) -> Int
     ok(dir, &["build", "save.alu", "-o", "save"]);
     assert!(
         Command::new(dir.join("save"))
-            .env("ALUNAN_DIR_logs", managed(dir))
+            .env("ALUNAN_DIR_APPEND_Log", managed(dir))
             .status()
             .unwrap()
             .success()
@@ -1415,7 +1497,7 @@ fn managed_directory_reports_lookup_failures_without_creating_a_file() {
     ok(dir, &["build", "caller.alu", "-o", "caller"]);
     let run = |name: &str| {
         Command::new(dir.join("caller"))
-            .env("ALUNAN_DIR_logs", managed(dir))
+            .env("ALUNAN_DIR_APPEND_Logs", managed(dir))
             .arg(name)
             .status()
             .unwrap()
@@ -1447,7 +1529,7 @@ fn interrupted_file_close_keeps_work_and_cleanup_and_never_retries_the_number() 
         include_str!("library/file-errors.alu"),
         include_str!("library/file-errors.c"),
     );
-    run.env("ALUNAN_DIR_logs", managed(dir))
+    run.env("ALUNAN_DIR_APPEND_Logs", managed(dir))
         .arg("app/today.log");
     write(dir, "app/today.log", "old");
     for (fault, status) in [
@@ -1476,7 +1558,7 @@ fn interrupted_file_close_keeps_work_and_cleanup_and_never_retries_the_number() 
     );
     write(dir, "config.toml", &"x".repeat(8193));
     assert_eq!(
-        read.env("ALUNAN_DIR_input", managed(dir))
+        read.env("ALUNAN_DIR_READ_Config", managed(dir))
             .status()
             .unwrap()
             .code(),

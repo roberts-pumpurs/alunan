@@ -58,9 +58,11 @@ uses [NewlineFailure](../adr/0119-stream-failures.md) for the LF byte.
 ## File transfers
 
 Pass a [managed grant](../adr/0120-managed-directories.md) to commands
-that take a directory. For example, an `input` parameter requires
-`ALUNAN_DIR_input=managed:/srv/config`. The launcher must control
-that tree for the lifetime of the command.
+that take a directory. For `&ReadDir<Config>`, set
+`ALUNAN_DIR_READ_Config=managed:/srv/config`. Use the
+[access mode and policy name](../adr/0121-directory-inputs.md) to
+choose the key. The launcher must control that tree for the lifetime
+of the command.
 
 [readInto](../../src/library/readInto.alu) makes one request. The
 checker carries the upper bound on the count into

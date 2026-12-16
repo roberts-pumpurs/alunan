@@ -1,0 +1,15 @@
+use std::fs::{PathPolicy, ReadDir, AppendDir};
+use std::io::Stdout;
+use std::net::{TcpStream, NetAccept, NetClose, serve};
+
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Config implements PathPolicy { const pattern: Bytes = b"config.toml" }
+
+fn visit(stream: &TcpStream) -> Unit {}
+
+fn main(argv: &[Bytes], first: &ReadDir<Config>, second: &AppendDir<Logs>, third: &ReadDir<Logs>) -> Int
+    needs NetAccept, NetClose, Stdout, Stall, Suspend {
+    if argv.len() > 1 { return serve(visit); }
+    discard Stdout.line(b"entered");
+    23
+}

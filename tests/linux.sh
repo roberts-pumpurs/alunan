@@ -18,7 +18,7 @@ for cpu in aarch64 x86_64; do
     "$alu" build --target "$target" tests/library/streams.alu -o "$dir/streams"
     "$alu" build --target "$target" tests/library/nested-streams.alu -o "$dir/nested"
     cp tests/library/nested-streams.py "$dir/"
-    for fixture in io-errors provider-errors; do
+    for fixture in io-errors provider-errors launch-order; do
         "$alu" dump-c --target "$target" "tests/library/$fixture.alu" > "$dir/$fixture.c"
         compile -include "$PWD/tests/library/$fixture.c" "$dir/$fixture.c" -o "$dir/$fixture"
     done
@@ -29,6 +29,22 @@ for cpu in aarch64 x86_64; do
             ./transfers oversized
             ./io-errors
             ./provider-errors
+            export ALUNAN_DIR_READ_Config=managed:/checks ALUNAN_DIR_APPEND_Logs=managed:/checks
+            check_launch() {
+                code=0
+                trace=$(./launch-order) || code=$?
+                test "$code" = "$1"
+                test "$trace" = "$2"
+            }
+            check_launch 2 21
+            export ALUNAN_DIR_READ_Logs=managed:/checks
+            check_launch 2 321
+            export ALUNAN_LISTEN=127.0.0.1:8080
+            ready=$(printf "entered\nL321")
+            check_launch 23 "$ready"
+            for owner in L 3 2 1; do
+                FAIL_RELEASE=$owner check_launch 2 "$ready"
+            done
             python nested-streams.py ./nested
             result=$(printf "round trip" | ./streams)
             test "$result" = "round trip"

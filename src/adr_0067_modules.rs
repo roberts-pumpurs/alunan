@@ -806,6 +806,19 @@ pub fn uses_modules(path: &Path) -> Result<bool> {
     }))
 }
 
+fn without_module_number(s: &str) -> Option<&str> {
+    let (number, name) = s.split_once('_')?;
+    number.parse::<usize>().ok().map(|_| name)
+}
+
+// Unlike a whole diagnostic, a declaration has at most one module prefix.
+pub fn declaration_name(symbol: &str) -> &str {
+    symbol
+        .strip_prefix("zzAlu")
+        .and_then(without_module_number)
+        .unwrap_or(symbol)
+}
+
 pub fn readable(message: &str) -> String {
     let mut out = String::new();
     let mut rest = message;
@@ -828,9 +841,7 @@ pub fn readable(message: &str) -> String {
             } else {
                 word
             }
-        } else if let Some((number, word)) = after.split_once('_')
-            && number.parse::<usize>().is_ok()
-        {
+        } else if let Some(word) = without_module_number(after) {
             word
         } else {
             out.push_str("zzAlu");

@@ -87,8 +87,44 @@ pub fn trusted(sig: &Signature, visibility: &crate::explicit::sources::Visibilit
 pub fn line(sig: &Signature, visibility: &crate::explicit::sources::Visibility) -> bool {
     sig.name == LINE && visibility.toolchain(&sig.span)
 }
+fn directory_policy(program: &Program, scope: crate::adr_0031_grant_identity::FileScope) -> String {
+    let policy = scope.policy.name(&program.aliases, &[]);
+    if program.aliases.visibility.modular {
+        return crate::adr_0067_modules::declaration_name(&policy).to_owned();
+    }
+    policy
+}
+
+pub fn directory_key(
+    program: &Program,
+    scope: crate::adr_0031_grant_identity::FileScope,
+) -> String {
+    let mode = if scope.read_only { "READ" } else { "APPEND" };
+    let policy = directory_policy(program, scope);
+    format!("ALUNAN_DIR_{mode}_{policy}")
+}
+
 pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
     let visibility = &program.aliases.visibility;
+    if let Some(main) = program.command
+        && native(program)
+    {
+        let root = &program.signatures[main];
+        let mut keys = std::collections::BTreeMap::new();
+        for (name, ty) in &root.params {
+            if let Ty::AppendDir(scope) = ty {
+                let key = directory_key(program, *scope);
+                if let Some(first) = keys.insert(key.clone(), name) {
+                    return Err(crate::diagnostic::Error::new(
+                        root.span.clone(),
+                        format!(
+                            "ambiguous directory grant: {first} and {name} both request {key}. Use distinct policy names or share one input"
+                        ),
+                    ));
+                }
+            }
+        }
+    }
     for (sig, body) in program.signatures.iter().zip(&program.bodies) {
         for installation in &body.installations {
             let service = &program.interfaces[installation.service];
@@ -468,22 +504,49 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
     )
     .unwrap();
     for (name, ty) in &program.signatures[main].params {
-        if let Ty::AppendDir(scope) = ty {
-            writeln!(
-                out,
-                "launch {name} {} ALUNAN_DIR_{name}=managed:<directory> policy={}",
-                if scope.read_only {
+        match ty {
+            Ty::AppendDir(scope) if native(program) => {
+                let role = if scope.read_only {
                     "ReadDir"
                 } else {
                     "AppendDir"
-                },
-                crate::adr_0067_modules::readable(&scope.name(&program.aliases, &[]))
-            )
-            .unwrap();
-        } else {
-            writeln!(out, "launch {name} {ty:?}").unwrap();
+                };
+                let key = directory_key(program, *scope);
+                let policy = directory_policy(program, *scope);
+                writeln!(
+                    out,
+                    "launch {name} {role} {key}=managed:<directory> policy={policy} borrowed"
+                )
+            }
+            Ty::Arguments => writeln!(out, "launch {name} Arguments borrowed"),
+            Ty::Allocator(_) => writeln!(out, "launch {name} Allocator exclusive borrow"),
+            _ => writeln!(out, "launch {name} {ty:?} borrowed from embedding"),
+        }
+        .unwrap();
+    }
+    use crate::adr_0069_compilation_targets::{Backend, current};
+    match program.signatures[main].result {
+        Ty::Never => writeln!(out, "completion no normal return"),
+        result => {
+            if result == Ty::Unit {
+                writeln!(out, "status Unit maps to 0").unwrap();
+            } else {
+                writeln!(out, "status Int in 0..=255, otherwise 2").unwrap();
+            }
+            match current().backend {
+                Backend::Wasi(_) => writeln!(
+                    out,
+                    "completion cli/run success for 0, unit failure otherwise"
+                ),
+                Backend::Thumb => writeln!(out, "completion virtual Chip A status register"),
+                _ => writeln!(
+                    out,
+                    "completion native status, launch or cleanup failure maps to 2"
+                ),
+            }
         }
     }
+    .unwrap();
     let mut operations = BTreeSet::new();
     let locate = |span: &Span| {
         program

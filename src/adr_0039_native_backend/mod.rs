@@ -1530,9 +1530,8 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     let mut args = Vec::<String>::new();
     let mut files = vec![];
     let mut denied = String::new();
-    let mut grants = String::new();
-    let mut release = String::new();
-    for (param, ty) in &program.signatures[entry].params {
+    let mut grants = Vec::new();
+    for (_, ty) in &program.signatures[entry].params {
         match ty {
             Ty::Arguments => args.push("(Arguments){argv, (size_t)argc}".into()),
             Ty::Allocator(_) => args.push("&system_allocator".into()),
@@ -1549,15 +1548,14 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 args.push(name);
             }
             Ty::AppendDir(scope) if crate::host::native(program) => {
-                let name = format!("root{}", args.len());
+                let index = grants.len();
                 let open = if scope.read_only {
                     "grant_read"
                 } else {
                     "grant_append"
                 };
-                writeln!(grants, "    int {name} = directory_grant(\"ALUNAN_DIR_{param}\"); if ({name} < 0) {{ {release} return 2; }}").unwrap();
-                write!(release, "if (close({name})) failed = 1; ").unwrap();
-                args.push(format!("(Directory){{&{name}, {open}}}"));
+                grants.push(crate::host::directory_key(program, *scope));
+                args.push(format!("(Directory){{&root{index}, {open}}}"));
             }
             Ty::AppendDir(_) => {
                 let name = format!("dir{}", files.len());
@@ -1634,12 +1632,13 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 "native provider needs an explicit launch adapter for file capabilities".into(),
             );
         }
-        let result = match program.signatures[entry].result {
-            Ty::Unit => "return finish_host(failed ? 2 : 0);",
-            Ty::Never => "",
-            _ => "return finish_host(!failed && status >= 0 && status <= 255 ? (int)status : 2);",
-        };
-        writeln!(c,"int main(int argc, char **argv) {{\n    int failed = 0;\n{grants}    if (!prepare_host()) {{ {release} return 2; }}\n    {ret}f{entry}({}); {release} {result}\n}}",args.join(", ")).unwrap();
+        entry::native_command(
+            &mut c,
+            entry,
+            program.signatures[entry].result,
+            &grants,
+            &args,
+        );
     } else if files.is_empty() {
         let setup = if program.signatures[entry].needs.contains(&Effect::Stdout)
             || !program.services.is_empty()
