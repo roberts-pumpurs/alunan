@@ -1,0 +1,55 @@
+fn choose(x: u32, y: u32) -> Unit needs Stdout {
+    let mut left = [b'L'; 1];
+    let mut right = [b'R'; 1];
+    let line = if x < y { &left[0..1] } else { &right[0..1] };
+    if y <= x { left[0] = b'\x80'; }
+    if x > 4294967295 { right[0] = b'\x80'; }
+    discard Stdout.line(line);
+}
+
+fn limit() -> u32 { 4294967295 }
+
+fn saved() -> Unit needs Stdout {
+    let index = limit();
+    let mut data = [b'S'; 1];
+    let view = &data[0..1];
+    if index > 4294967295 { data[0] = b'\x80'; }
+    discard Stdout.line(view);
+}
+
+fn wide(a: u64, b: u64) -> Unit needs Stdout {
+    let mut data = [b'W'; 1];
+    let view = &data[0..1];
+    if a < b { data[0] = b'\x80'; }
+    if b <= a { discard Stdout.line(view); }
+}
+
+fn byte(ch: u8) -> Unit needs Stdout {
+    let mut data = [b'B'; 1];
+    let view = &data[0..1];
+    if ch < b'\x80' { data[0] = b'\x80'; }
+    if b'\x80' <= ch { discard Stdout.line(view); }
+}
+
+fn add(x: u32) -> Result<Unit, Overflow> needs Stdout {
+    let count = checkedAdd(x, 1)?;
+    let mut data = [b'A'; 1];
+    let view = &data[0..1];
+    if count > 4294967295 { data[0] = b'\x80'; }
+    discard Stdout.line(view);
+    Ok(())
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    choose(0, 4294967295);
+    choose(4294967295, 4294967295);
+    saved();
+    byte(b'\x80');
+    byte(b'\x7f');
+    byte(b'\xff');
+    discard add(4294967294);
+    discard add(4294967295);
+    wide(18446744073709551615, 0);
+    wide(0, 18446744073709551615);
+    0
+}

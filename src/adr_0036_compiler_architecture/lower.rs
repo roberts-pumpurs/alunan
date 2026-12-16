@@ -1473,6 +1473,7 @@ impl Builder<'_> {
                     (_, Ty::Float) => Ty::Bool,
                     (Binary::Add | Binary::Sub, t) if t.is_counter() => input,
                     (Binary::Eq | Binary::Ne, Ty::Bool | Ty::U8 | Ty::Int) => Ty::Bool,
+                    (Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge, Ty::U8) => Ty::Bool,
                     (_, t) if t.is_counter() => Ty::Bool,
                     _ => {
                         return Err(Error::new(

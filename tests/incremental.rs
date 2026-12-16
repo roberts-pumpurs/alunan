@@ -3023,3 +3023,38 @@ fn joined_bound_rechecks_every_path_before_reusing_a_concrete_answer() {
     assert!(code.status.success());
     assert!(!String::from_utf8(code.stdout).unwrap().contains("room"));
 }
+
+#[test]
+fn guard_width_rechecks_parameter_snapshot_and_success_after_widening() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/guard-width.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    let warm = trace(home, &file);
+    for function in ["choose", "saved", "add", "byte", "wide"] {
+        assert!(
+            warm.contains(&format!("reuse borrow({function})")),
+            "{warm}"
+        );
+    }
+    for (from, to, guard) in [
+        ("x: u32, y: u32", "x: u64, y: u64", "x > 4294967295"),
+        ("limit() -> u32", "limit() -> u64", "index > 4294967295"),
+        ("add(x: u32)", "add(x: u64)", "count > 4294967295"),
+        ("if ch <", "if ch <=", "guard is true"),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &source.replace(from, to));
+        assert!(
+            diagnostic.contains("invalidate borrowed bytes") && diagnostic.contains(guard),
+            "{diagnostic}"
+        );
+    }
+    let overlap = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/guard-width-overlap.alu"),
+    );
+    assert!(overlap.contains("count = 4294967296"), "{overlap}");
+}

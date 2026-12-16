@@ -20,10 +20,22 @@ pub struct Proofs<'a> {
 
 #[derive(Hash)]
 enum Input<'a> {
-    Parameter(&'a str),
+    Parameter(&'a str, u64),
     Constant(usize),
-    Snapshot,
+    Snapshot(u64),
     Derived(&'a Op),
+}
+
+// A proof about a count above u32::MAX can change after a type edit.
+// Store the domain in the same input that the cache hashes.
+fn maximum(ty: Ty) -> Option<u64> {
+    match ty {
+        Ty::U8 => Some(u8::MAX.into()),
+        Ty::U32 => Some(u32::MAX.into()),
+        Ty::U64 => Some(u64::MAX),
+        Ty::Usize => Some(usize::MAX as u64),
+        _ => None,
+    }
 }
 
 // A block can execute twice in one invocation only if it lies on a cycle.
@@ -59,8 +71,8 @@ fn inputs<'a>(body: &'a Body, signature: &'a Signature) -> BTreeMap<LocalId, Inp
         .skip(signature.captures.len())
         .zip(&signature.params)
     {
-        if *ty == Ty::Usize {
-            inputs.insert(id, Input::Parameter(name));
+        if let Some(max) = maximum(*ty) {
+            inputs.insert(id, Input::Parameter(name, max));
             defined.insert(id);
         }
     }
@@ -69,23 +81,23 @@ fn inputs<'a>(body: &'a Body, signature: &'a Signature) -> BTreeMap<LocalId, Inp
     for (block, code) in body.blocks.iter() {
         // The success edge of `?` defines a fresh local without an instruction.
         if let Exit::Propagate { dest, .. } = code.exit
-            && body.locals[dest].0 == Ty::Usize
+            && let Some(max) = maximum(body.locals[dest].0)
             && !repeated.contains(&block)
         {
-            inputs.insert(dest, Input::Snapshot);
+            inputs.insert(dest, Input::Snapshot(max));
         }
         for inst in &code.instructions {
             let id = inst.dest;
-            if body.locals[id].0 != Ty::Usize {
+            let Some(max) = maximum(body.locals[id].0) else {
                 continue;
-            }
+            };
             if !defined.insert(id) || matches!(inst.op, Op::ForgetCounter) {
                 inputs.remove(&id);
                 unstable.insert(id);
             } else if let Op::Constant(n) = inst.op {
                 inputs.insert(id, Input::Constant(n));
             } else if !repeated.contains(&block) {
-                inputs.insert(id, Input::Snapshot);
+                inputs.insert(id, Input::Snapshot(max));
             }
             if matches!(
                 inst.op,
@@ -122,7 +134,7 @@ impl Proofs<'_> {
         mut error: Error,
     ) -> Result<()> {
         let start = Instant::now();
-        let stable = inputs(body, self.signature);
+        let mut stable = inputs(body, self.signature);
         let mut guards = Vec::new();
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
             if let Op::Binary(op, a, b) = inst.op
@@ -140,6 +152,29 @@ impl Proofs<'_> {
         if guards.is_empty() && overlap.is_none() {
             return Err(error);
         }
+        // An unrelated byte literal (for example the value being
+        // written) contributes neither a constraint nor a cache input.
+        let mut pending = Vec::new();
+        for &(_, a, b, _) in &guards {
+            pending.extend([a, b]);
+        }
+        if let Some((view, write)) = overlap {
+            view.inputs(&mut pending);
+            write.inputs(&mut pending);
+        }
+        let mut needed = std::collections::BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if needed.insert(id)
+                && let Some(Input::Derived(op)) = stable.get(&id)
+            {
+                match **op {
+                    Op::Copy(x) => pending.push(x),
+                    Op::Binary(_, x, y) => pending.extend([x, y]),
+                    _ => unreachable!(),
+                }
+            }
+        }
+        stable.retain(|id, _| needed.contains(id));
         // The dataflow pass rediscovers conflicts on every revision.
         // Only reuse the numeric contradiction for this precise query.
         let proof = self
@@ -169,9 +204,9 @@ impl Proofs<'_> {
                 .entry(id)
                 .or_insert_with(|| {
                     let x = Int::fresh_const("input");
-                    if !matches!(stable[&id], Input::Derived(_)) {
+                    if let Input::Parameter(_, max) | Input::Snapshot(max) = stable[&id] {
                         solver.assert(x.ge(0));
-                        solver.assert(x.le(Int::from_u64(usize::MAX as u64)));
+                        solver.assert(x.le(Int::from_u64(max)));
                     }
                     x
                 })
@@ -249,7 +284,7 @@ impl Proofs<'_> {
                     let values = terms
                         .iter()
                         .filter_map(|(id, x)| {
-                            let Input::Parameter(name) = stable[id] else {
+                            let Input::Parameter(name, _) = stable[id] else {
                                 return None;
                             };
                             Some(format!("{name} = {}", model.eval(x, true)?.as_u64()?))
@@ -304,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn each_ordering_pair_agrees_with_a_finite_reference() {
+    fn guard_width_each_ordering_pair_agrees_with_a_finite_reference() {
         type Compare = fn(usize, usize) -> bool;
         let operators: [(&str, Compare); 6] = [
             ("<", |a, b| a < b),
@@ -325,10 +360,13 @@ mod tests {
                 let conflict = [(0, 0), (0, 1), (1, 0)]
                     .into_iter()
                     .any(|(x, y)| select(x, y) && clear(y, x));
-                let error = compile(&src).err();
-                assert_eq!(error.is_some(), conflict, "{src} {error:?}");
-                if let Some(error) = error {
-                    assert!(error.message.contains("guards overlap"), "{error:?}");
+                for width in ["usize", "u8", "u32", "u64"] {
+                    let source = src.replace("usize", width);
+                    let error = compile(&source).err();
+                    assert_eq!(error.is_some(), conflict, "{source} {error:?}");
+                    if let Some(error) = error {
+                        assert!(error.message.contains("guards overlap"), "{error:?}");
+                    }
                 }
             }
         }

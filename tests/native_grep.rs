@@ -3351,3 +3351,8 @@ fn mutual_tail_transfers_release_array_storage_before_switching_frames() {
 fn joined_bound_keeps_the_chosen_bytes_without_a_runtime_helper() {
     check_guarded_output("joined-bound", 5, &["wxy", "abc"]);
 }
+
+#[test]
+fn guard_width_compares_unsigned_bytes_and_full_width_counts() {
+    compare_sanitized_program("guard-width", "L\nR\nS\nB\nB\nA\nW\n");
+}

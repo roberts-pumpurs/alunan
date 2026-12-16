@@ -1,0 +1,11 @@
+fn overwrite(count: u64) -> Unit needs Stdout {
+    let mut data = [b'X'; 1];
+    let view = &data[0..1];
+    if count > 4294967295 { data[0] = b'Y'; }
+    discard Stdout.line(view);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    overwrite(4294967296);
+    0
+}

@@ -30,9 +30,9 @@ repeated decision easier to find.
 
 Use [refinement facts](0034-general-refinements.md) to exclude
 impossible conflicts between a live local borrow and an access.
-Start with immutable Booleans, comparisons of `usize` values and
-conjunctions of those conditions. A programmer can write ordinary
-guards without proof annotations.
+Use immutable Booleans, comparisons between values of the same
+unsigned type and conjunctions of those conditions. A programmer can
+write ordinary guards without proof annotations.
 
 1. Find the live borrows that could conflict with the access. Apply
    ownership, last use, field permissions and the same-Boolean rule
@@ -93,3 +93,23 @@ of a changing loop counter independent.
 
 Run `cargo test --locked guarded_snapshot`. The [measurements](../research/refinement-borrows.md#snapshots-outside-the-entry-block)
 include query counts and the cost of checking an edit.
+
+## Unsigned guard widths
+
+Can this write invalidate a live view of `data[0]`?
+
+```text
+if count > 4294967295 { data[0] = b'Y'; }
+```
+
+Search for the declaration of `count`. A [u32 count](../../tests/programs/guard-width.alu)
+cannot reach the write. A [u64 count](../../tests/programs/guard-width-overlap.alu)
+can reach it at 4294967296. The checker uses the upper bound of
+`u8`, `u32`, `u64` or `usize` for each parameter, saved result and
+success value of `?`. It keeps each bound in the cached proof.
+Changing the byte written leaves the proof valid. Changing a guard
+operand, its width or a range endpoint can require a new proof.
+
+Run `cargo test --locked guard_width` for all 36 pairs of comparison
+operators at each width, edits with cached proofs and both execution
+paths. Run `cargo test --locked disk_cache` for edits to unrelated bytes.

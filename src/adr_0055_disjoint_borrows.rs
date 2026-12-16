@@ -59,6 +59,14 @@ impl Region {
         region
     }
 
+    pub fn inputs(&self, ids: &mut Vec<LocalId>) {
+        ids.extend(&self.offsets);
+        if let ByteIndex::At(id) = self.start {
+            ids.push(id);
+        }
+        ids.extend(self.end);
+    }
+
     fn bounds(&self, term: &mut impl FnMut(LocalId) -> Int) -> (Int, Int) {
         let offset = self
             .offsets
@@ -88,6 +96,14 @@ fn position(index: ByteIndex, term: &mut impl FnMut(LocalId) -> Int) -> Int {
 }
 
 impl Write {
+    pub fn inputs(&self, ids: &mut Vec<LocalId>) {
+        match self {
+            Self::Byte(ByteIndex::At(id)) => ids.push(*id),
+            Self::Slice(region) => region.inputs(ids),
+            Self::Byte(ByteIndex::First) | Self::Whole => {}
+        }
+    }
+
     pub fn overlaps(&self, region: &Region, mut term: impl FnMut(LocalId) -> Int) -> Bool {
         let (a, b) = region.bounds(&mut term);
         match self {

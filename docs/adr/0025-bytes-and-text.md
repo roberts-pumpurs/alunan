@@ -14,7 +14,9 @@ to verify that the handlers preserve the bytes.
 
 Use `&[u8]` for borrowed bytes. In grep, `Bytes` is a local alias for
 that type. Use `b'\n'` for one byte and `b"ark"` for a borrowed byte
-literal. Lengths and offsets count bytes.
+literal. Lengths and offsets count bytes. Compare two `u8` values as
+unsigned bytes. For example, `b'\x7f' < b'\x80'` and `b'\x80' < b'\xff'`
+both hold in the [byte guard example](../../tests/programs/guard-width.alu).
 
 Use `&str` for borrowed, valid UTF-8. Check text literals like `"ark"`
 at compile time. Require an explicit conversion in either direction.
