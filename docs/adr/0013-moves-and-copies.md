@@ -98,3 +98,18 @@ copies its text view and keeps the original loan alive through both uses.
 Moves and copies preserve [field refinements](0035-library-policies.md#checked-field-values).
 A field of type `Buffer<A>` or `String<A>` rules out `implements Copy`.
 Use a [split](0021-typed-remainders.md) to move that field out.
+
+## Copies in call arguments
+
+Can the caller change the input after `select(copy saved)`? In
+[the label example](../../tests/programs/copy-argument.alu), search for
+`copy label` and `saved.count`. Changing the copy's count leaves the
+original count intact. Both labels still point into the same array.
+Follow `select` to see which bytes it returns. The write to `input[0]`
+must come after the last use of those bytes.
+
+Run `cargo test --locked copy_argument`. Both engines print `aa`, `aa`
+and `ba` on separate lines. Moving the write above the last use or
+moving the label before copying it fails even after a successful check
+of the original file. The same copy rule applies to a typed binding,
+a function result and an effect argument.

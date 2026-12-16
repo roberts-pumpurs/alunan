@@ -230,6 +230,7 @@ pub enum Kind {
     Borrow(String),
     Shared(String),
     Move(String),
+    Copy(String),
     Slice(String, Box<Expr>, Box<Expr>),
     Range(Box<Expr>, Box<Expr>, Box<Expr>),
     Constant(usize, Ty),
@@ -256,7 +257,6 @@ pub struct Stmt {
 }
 
 pub enum Initializer {
-    Copy(String),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
     Value(Expr),
     Array(u8, usize),

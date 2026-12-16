@@ -509,7 +509,11 @@ impl Builder<'_> {
                             ));
                         }
                         let value = self.expect(init, expected)?;
-                        self.emit(expected, Op::Copy(value), &s.span)
+                        if matches!(init.kind, Kind::Copy(_)) {
+                            value
+                        } else {
+                            self.emit(expected, Op::Copy(value), &s.span)
+                        }
                     };
                     self.names.insert(name.clone(), (id, *mutable));
                     bindings.push(name);
@@ -533,6 +537,9 @@ impl Builder<'_> {
                         }
                         Initializer::Value(value) if matches!(value.kind, Kind::Range(..)) => {
                             self.argument(value, Ty::ByteArray)?
+                        }
+                        Initializer::Value(value) if matches!(value.kind, Kind::Copy(_)) => {
+                            self.expr(value)?
                         }
                         Initializer::Value(value) => {
                             let src = self.expr(value)?;
@@ -582,25 +589,6 @@ impl Builder<'_> {
                                 ));
                             }
                             id
-                        }
-                        Initializer::Copy(name) => {
-                            let (source, _) = self.lookup(name, &s.span)?;
-                            if matches!(self.ty(source), Ty::Union(_)) {
-                                self.emit(self.ty(source), Op::Copy(source), &s.span)
-                            } else if let Ty::Record(record) = self.ty(source) {
-                                let decl = self.defs.aliases.records.get(record);
-                                if !decl.copy {
-                                    return Err(Error::new(
-                                        s.span.clone(),
-                                        format!("{} does not implement Copy", decl.name),
-                                    )
-                                    .related(decl.span.clone(), "move-only struct declared here"));
-                                }
-                                self.emit(Ty::Record(record), Op::Copy(source), &s.span)
-                            } else {
-                                let op = crate::moves::copy_array(&self.body, source, &s.span)?;
-                                self.emit(Ty::ByteArray, op, &s.span)
-                            }
                         }
                         Initializer::Array(byte, size) => {
                             if *size > 1024 * 1024 {
@@ -1053,6 +1041,26 @@ impl Builder<'_> {
                 return Ok(dest);
             }
             Kind::Match(input, arms) => return self.match_expression(input, arms, expected, span),
+            Kind::Copy(name) => {
+                let (source, _) = self.lookup(name, span)?;
+                let ty = self.ty(source);
+                let op = match ty {
+                    Ty::Union(_) => Op::Copy(source),
+                    Ty::Record(record) => {
+                        let decl = self.defs.aliases.records.get(record);
+                        if !decl.copy {
+                            return Err(Error::new(
+                                span.clone(),
+                                format!("{} does not implement Copy", decl.name),
+                            )
+                            .related(decl.span.clone(), "move-only struct declared here"));
+                        }
+                        Op::Copy(source)
+                    }
+                    _ => crate::moves::copy_array(&self.body, source, span)?,
+                };
+                (ty, op)
+            }
             Kind::Move(name) => {
                 let (id, _) = self.access(name, span, Access::Exclusive)?;
                 if self.ty(id) == Ty::ResultRef {

@@ -221,6 +221,43 @@ mod tests {
     use crate::compiler::compile;
 
     #[test]
+    fn copy_argument_supports_returns_unions_and_handlers_but_excludes_owners() {
+        let label = include_str!("../tests/programs/copy-argument.alu");
+        let wrapped = format!(
+            "fn duplicate(label: Label) -> Label from label {{ copy label }} {}",
+            label.replace("= copy label;", "= duplicate(copy label);")
+        );
+        let union = include_str!("../tests/programs/scalar-union.alu")
+            .replace("let other = copy token;", "")
+            .replace("classify(move token)", "classify(copy token)")
+            .replace("classify(move other)", "classify(move token)");
+        let effect = include_str!("../tests/programs/line-number.alu")
+            .replace("let saved = copy n;", "")
+            .replace("report(move n);", "report(copy n);")
+            .replace("saved.value", "n.value");
+        for source in [wrapped, union, effect] {
+            let program = compile(&source).unwrap();
+            for argc in 1..=2 {
+                let status = program.command(
+                    &vec![b"arg".as_slice(); argc],
+                    &mut std::io::empty(),
+                    &mut vec![],
+                    &mut vec![],
+                    &mut crate::allocation::System,
+                );
+                assert_eq!(status, Some(0), "{source}");
+            }
+        }
+        let owner = include_str!("../tests/programs/deferred-owner.alu").replace(
+            "    defer Message.release(move message, alloc);",
+            "    Message.release(copy message, alloc);",
+        );
+        let error = compile(&owner).err().unwrap();
+        assert_eq!(&owner[error.span], "copy message");
+        assert!(error.message.contains("does not implement Copy"));
+    }
+
+    #[test]
     fn aggregate_moves_require_explicit_copies_of_fixed_storage() {
         let src = include_str!("../tests/programs/copy-array.alu");
         for s in [

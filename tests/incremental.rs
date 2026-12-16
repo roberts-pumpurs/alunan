@@ -2234,3 +2234,41 @@ fn incremental_moves_report_the_current_sites_on_all_commands() {
     fs::write(&file, fixed).unwrap();
     assert!(invoke(dir.path(), &file, "check", &[]).status.success());
 }
+
+#[test]
+fn copy_argument_rechecks_the_source_move_and_the_last_use_of_the_returned_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/copy-argument.alu");
+    fs::write(&file, source).unwrap();
+    let run = invoke(dir.path(), &file, "run", &[]);
+    assert_eq!(run.stdout, b"aa\naa\nba\n");
+    for (bad, labels) in [
+        (
+            include_str!("programs/copy-argument-moved.alu").to_owned(),
+            ["first moved here", "show(copy label)"],
+        ),
+        (
+            include_str!("programs/copy-argument-stale.alu").to_owned(),
+            ["borrow starts here", "this use still needs the bytes"],
+        ),
+        (
+            source.replace(" implements Copy", ""),
+            [
+                "Label does not implement Copy",
+                "move-only struct declared here",
+            ],
+        ),
+        (
+            source.replace("show(copy label)", "show(label)"),
+            ["use move to transfer a struct", "show(label)"],
+        ),
+    ] {
+        let text = rejected_edits(dir.path(), &file, &bad);
+        for label in labels {
+            assert!(text.contains(label), "{text}");
+        }
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), run);
+}

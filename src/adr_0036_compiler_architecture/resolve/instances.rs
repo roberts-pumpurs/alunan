@@ -61,8 +61,7 @@ fn calls<'a>(tree: &'a [Stmt], sites: &mut Sites<'a>) {
                 calls(body, sites);
             }
             Statement::Loop(body) => calls(body, sites),
-            Statement::Break
-            | Statement::Let(_, _, Initializer::Copy(_) | Initializer::Array(..)) => {}
+            Statement::Break | Statement::Let(_, _, Initializer::Array(..)) => {}
         }
     }
 }
@@ -142,6 +141,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
         | Kind::Name(_)
         | Kind::Borrow(_)
         | Kind::Shared(_)
+        | Kind::Copy(_)
         | Kind::Move(_)
         | Kind::Constant(..)
         | Kind::Text(_)
