@@ -536,18 +536,40 @@ fn library_transfers_stop_at_the_boundary_and_reject_early_eof() {
         dir,
         "bytes.alu",
         r#"
-use std::io::{readExact, writeAll, Stdin, Stdout};
+use std::io::{readExact, readToEnd, writeAll, InputFailure, WriteFailure, Stdin, Stdout};
 use std::random::{Entropy, fillAll};
 fn main() -> Int needs Stdin, Stdout, Entropy, Stall {
     let mut buf = [0u8;513];
     if !fillAll(&mut buf) { return 1; }
-    if !readExact(&mut buf[0..0]) || !readExact(&mut buf[0..3]) { return 2; }
-    if !writeAll(b"") || !writeAll(&buf[0..3]) { return 3; }
+    match readExact(&mut buf[0..0]) { Ok(_) => {}, Err(_) => {return 1;}, };
+    match readExact(&mut buf[0..3]) {
+        Ok(_) => {},
+        Err(InputFailure.UnexpectedEof(n)) => { if n == 2 { return 2; } return 9; },
+        Err(_) => {return 3;},
+    };
+    match writeAll(b"") { Ok(_) => {}, Err(_) => {return 4;}, };
+    match writeAll(&buf[0..3]) {
+        Ok(_) => {},
+        Err(WriteFailure.Uncertain(n)) => { if n == 0 { return 7; } return 8; },
+        Err(_) => {return 5;},
+    };
+    let count = match readToEnd(&mut buf[0..2]) {
+        Ok(n) => n,
+        Err(InputFailure.TooLong) => {return 6;},
+        Err(_) => {return 9;},
+    };
+    match writeAll(&buf[0..count]) { Ok(_) => {}, Err(_) => {return 9;}, };
     0
 }"#,
     );
     ok(dir, &["build", "bytes.alu", "-o", "bytes"]);
-    for (input, code, output) in [("abcde", 0, "abc"), ("ab", 2, "")] {
+    for (input, code, output) in [
+        ("ab", 2, ""),
+        ("abc", 0, "abc"),
+        ("abcd", 0, "abcd"),
+        ("abcde", 0, "abcde"),
+        ("abcdef", 6, "abc"),
+    ] {
         let mut child = Command::new(dir.join("bytes"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -563,6 +585,15 @@ fn main() -> Int needs Stdin, Stdout, Entropy, Stall {
         assert_eq!(run.status.code(), Some(code));
         assert_eq!(run.stdout, output.as_bytes());
     }
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    write(dir, "input", "abc");
+    let run = Command::new(dir.join("bytes"))
+        .stdin(fs::File::open(dir.join("input")).unwrap())
+        .stdout(writer)
+        .status()
+        .unwrap();
+    assert_eq!(run.code(), Some(7));
 }
 
 #[test]

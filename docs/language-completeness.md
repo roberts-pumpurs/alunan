@@ -54,11 +54,16 @@ The POSIX provider implements the operations behind the eleven
 [first milestone requests](host/contracts.md#operation-list). Some
 interfaces still differ from the proposal. Both clocks return unsigned
 nanoseconds. The wall clock rejects times before the Unix epoch.
-Entropy.fill returns Bool. Several transfer helpers report failure
-without the portable cause or exact progress. The file copy helper
-reports confirmed progress. The [directory launch decision](adr/0085-directory-launch.md)
+Entropy.fill returns Bool. The [standard stream helpers](host/library.md#bounded-standard-input-and-output)
+and file copy report confirmed progress. TCP helpers still return Bool.
+The adapters do not expose all portable causes. The [directory launch decision](adr/0085-directory-launch.md)
 defines the platform-specific confinement checks. The wider
 [registry](host/registry.md) includes proposed and internal operations.
+
+The [Rust imports](adr/0090_rust_support/README.md) and
+[formal verification](adr/0100_formal_verification/README.md)
+proposals arrived after the original audit. The checks below use
+the built-in providers. They establish no Lean or Veil proof.
 
 ### Reproduce the checks
 

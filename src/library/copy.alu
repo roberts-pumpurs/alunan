@@ -14,12 +14,11 @@ pub fn copy<S, D>(source: &mut ReadFile<S>, dest: &mut AppendFile<D>, scratch: &
         if count == 0 { return Ok(total); }
         let mut at = 0;
         while at < count {
-            if count > scratch.len() { return Err(CopyError.Input(total)); }
             let n = match dest.appendSome(&scratch[at..count]) {
                 Ok(n) => n,
                 Err(_) => { return Err(CopyError.Output(total)); },
             };
-            if n == 0 || n > count - at { return Err(CopyError.Output(total)); }
+            if n == 0 { return Err(CopyError.Output(total)); }
             total = match checkedAdd(total, n) {
                 Ok(t) => t,
                 Err(_) => { return Err(CopyError.TooLarge(total)); },

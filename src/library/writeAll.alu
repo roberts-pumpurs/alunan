@@ -1,14 +1,16 @@
 use std::io::Stdout;
 
-pub fn writeAll(data: Bytes) -> Bool needs Stdout, Stall {
+pub enum WriteFailure { Uncertain(usize), WriteZero(usize) }
+
+pub fn writeAll(data: Bytes) -> Result<Unit, WriteFailure> needs Stdout, Stall {
     let mut at = 0;
     while at < data.len() {
         let n = match Stdout.write(&data[at..data.len()]) {
             Ok(n) => n,
-            Err(_) => { return false; },
+            Err(_) => { return Err(WriteFailure.Uncertain(at)); },
         };
-        if n == 0 || n > data.len() - at { return false; }
+        if n == 0 { return Err(WriteFailure.WriteZero(at)); }
         at += n;
     }
-    true
+    Ok(())
 }

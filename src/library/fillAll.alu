@@ -5,7 +5,6 @@ pub fn fillAll(dest: &mut [u8]) -> Bool needs Entropy, Stall {
     while at < dest.len() {
         let mut n = dest.len() - at;
         if n > 256 { n = 256; }
-        if n == 0 || n > dest.len() - at { return false; }
         if !Entropy.fill(&mut dest[at..at + n]) { return false; }
         at += n;
     }

@@ -42,7 +42,6 @@ pub fn sendClient(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSe
     while at < data.len() {
         let mut count = data.len() - at;
         if count > 16384 { count = 16384; }
-        if count == 0 || count > 16384 || count > data.len() - at { return false; }
         if !Encoding.copyBytes(&mut buf[0..count], &data[at..at + count])
             || !Encoding.xorCycle(&mut buf[0..count], &mask[0..4])
             || !sendAll(stream, &buf[0..count]) { return false; }
@@ -90,14 +89,28 @@ fn fail(stream: &TcpStream, reason: Bytes) -> Result<Bool, ReadError> needs Peer
     Ok(false)
 }
 
-// Controls use independent storage. A ping cannot overwrite a fragmented message.
-fn control(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs Peer, Suspend {
-    if code == 9u8 { return Peer.send(stream, 10u8, data); }
-    code == 10u8
+fn closeFrame(stream: &TcpStream, data: Bytes, closing: Bool)
+    -> Result<Bool, ReadError> needs Peer, Encoding, Suspend {
+    if !validClose(data) { return fail(stream, b"\x03\xea"); }
+    if data.len() >= 2 && !Encoding.utf8(&data[2..data.len()]) { return fail(stream, b"\x03\xef"); }
+    if closing { return Ok(true); }
+    discard Peer.send(stream, 8u8, data);
+    Ok(false)
+}
+
+enum FragmentError { TooLarge, Truncated }
+
+fn fragment(stream: &TcpStream, message: &mut [u8], used: usize, n: usize, masked: Bool)
+    -> Result<{ end: usize | end <= message.len() }, FragmentError> needs NetReceive, Encoding, Stall, Suspend {
+    if used > message.len() || n > message.len() - used { return Err(FragmentError.TooLarge); }
+    let end = used + n;
+    if !payload(stream, &mut message[used..end], masked) { return Err(FragmentError.Truncated); }
+    Ok(end)
 }
 
 pub fn receive(stream: &TcpStream, client: Bool) -> Result<Bool, ReadError> needs Peer, Encoding, NetReceive, Stall, Suspend {
     let mut message = [0u8; 1048576];
+    // A ping cannot overwrite a fragmented message.
     let mut small = [0u8; 125];
     let mut head = [0u8; 2];
     let mut used = 0;
@@ -120,17 +133,11 @@ pub fn receive(stream: &TcpStream, client: Bool) -> Result<Bool, ReadError> need
             Err(LengthError.Truncated) => { return Ok(false); },
         };
         if code >= 8u8 {
-            if !fin || n > 125 { return fail(stream, b"\x03\xea"); }
+            if !fin || n > small.len() { return fail(stream, b"\x03\xea"); }
             if !payload(stream, &mut small[0..n], masked) { return Ok(false); }
             let data = &small[0..n];
-            if code == 8u8 {
-                if !validClose(data) { return fail(stream, b"\x03\xea"); }
-                if n >= 2 && !Encoding.utf8(&small[2..n]) { return fail(stream, b"\x03\xef"); }
-                if closing { return Ok(true); }
-                discard Peer.send(stream, 8u8, data);
-                return Ok(false);
-            }
-            if !control(stream, code, data) { return Ok(false); }
+            if code == 8u8 { return closeFrame(stream, data, closing); }
+            if code == 9u8 && !Peer.send(stream, 10u8, data) { return Ok(false); }
         } else {
             if code == 0u8 {
                 if kind == 0 { return fail(stream, b"\x03\xea"); }
@@ -138,12 +145,14 @@ pub fn receive(stream: &TcpStream, client: Bool) -> Result<Bool, ReadError> need
                 if kind != 0 { return fail(stream, b"\x03\xea"); }
                 kind = raw;
             }
-            if used > 1048576 || n > 1048576 - used { return fail(stream, b"\x03\xf1"); }
-            if !payload(stream, &mut message[used..used + n], masked) { return Ok(false); }
-            used += n;
+            let end = match fragment(stream, &mut message, used, n, masked) {
+                Ok(end) => end,
+                Err(FragmentError.TooLarge) => { return fail(stream, b"\x03\xf1"); },
+                Err(FragmentError.Truncated) => { return Ok(false); },
+            };
+            used = end;
             if fin {
-                if used > 1048576 { return Ok(false); }
-                let data = &message[0..used];
+                let data = &message[0..end];
                 if kind == 1 && !Encoding.utf8(data) { return fail(stream, b"\x03\xef"); }
                 if !closing && !Peer.deliver(stream, Encoding.low(kind), data) { return Ok(false); }
                 if client && !closing {

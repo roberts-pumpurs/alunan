@@ -8,7 +8,7 @@ Which peer receives the pong? Who closes the socket if the upgrade
 fails or a read stops partway through a frame?
 
 ```sh
-rg -n 'TcpStream|Peer.send|fn control' examples/websocket/src
+rg -n 'TcpStream|Peer.send|fn closeFrame' examples/websocket/src
 rg -n 'with_connection|start_connection|s->done|close\(' src/adr_0071_host_environments/network.c
 ```
 

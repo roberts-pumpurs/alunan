@@ -1,0 +1,36 @@
+use std::io::Stdin;
+
+pub enum InputFailure { Read(usize), UnexpectedEof(usize), TooLong }
+
+fn readUntilFull(data: &mut [u8]) -> Result<{ n: usize | n <= data.len() }, InputFailure> needs Stdin, Stall {
+    let mut at = 0;
+    while at < data.len() {
+        let n = match Stdin.read(&mut data[at..data.len()]) {
+            Ok(n) => n,
+            Err(_) => { return Err(InputFailure.Read(at)); },
+        };
+        if n == 0 { return Ok(at); }
+        at += n;
+    }
+    Ok(data.len())
+}
+
+pub fn readExact(data: &mut [u8]) -> Result<Unit, InputFailure> needs Stdin, Stall {
+    let n = readUntilFull(&mut data)?;
+    if n < data.len() { return Err(InputFailure.UnexpectedEof(n)); }
+    Ok(())
+}
+
+// Only a full buffer needs a probe. An oversized input consumes one extra byte.
+pub fn readToEnd(data: &mut [u8]) -> Result<{ n: usize | n <= data.len() }, InputFailure> needs Stdin, Stall {
+    let n = readUntilFull(&mut data)?;
+    if n < data.len() { return Ok(n); }
+    let mut extra = [0u8; 1];
+    match Stdin.read(&mut extra) {
+        Ok(count) => {
+            if count == 0 { return Ok(data.len()); }
+            return Err(InputFailure.TooLong);
+        },
+        Err(_) => Err(InputFailure.Read(data.len())),
+    }
+}

@@ -8,7 +8,7 @@ pub fn sendAll(stream: &TcpStream, data: Bytes) -> Bool needs NetSend, Stall, Su
             Ok(n) => n,
             Err(_) => { return false; },
         };
-        if n == 0 || n > data.len() - at { return false; }
+        if n == 0 { return false; }
         at += n;
     }
     true

@@ -35,6 +35,24 @@ Stall until it can. A growing file supplies no finite input bound.
 The table assumes bindings without dynamic allocation. Preserve any
 additional allocation requirements on every caller.
 
+## Bounded standard input and output
+
+The [input helpers](../../src/library/stdin.alu) take a mutable slice.
+Use `readExact` when another message can follow. It stops as soon as
+the slice fills. `UnexpectedEof(n)` and `Read(n)` report the initialized
+prefix. Use `readToEnd` for one complete input. Its success count fits
+the slice by construction. A full buffer requires a one-byte probe for
+EOF. If the probe consumes a byte, the call returns `TooLong`. The
+[WebSocket client](../../examples/websocket/src/bin/client.alu) uses
+this distinction to reject oversized messages before connecting.
+
+[writeAll](../../src/library/writeAll.alu) returns `Uncertain(n)` when
+the host reports an error after confirming n bytes. The last request
+can have written more. A successful zero count on nonempty input gives
+`WriteZero(n)`. The host adapter still hides the underlying cause.
+The [transfer test](../../tests/packages.rs) covers early EOF, the
+boundary between consecutive reads, overflow and a closed pipe.
+
 ## Transfer algorithms
 
 * writeAll holds the remaining suffix and a confirmed byte count. Call

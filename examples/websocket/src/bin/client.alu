@@ -1,7 +1,7 @@
 use std::net::TcpStream;
 use std::net::{withConnection, NetConnect, NetReceive, NetSend, NetClose};
 use std::encoding::Encoding;
-use std::io::{Stdin, Stdout, writeAll};
+use std::io::{Stdin, Stdout, writeAll, readToEnd, InputFailure};
 use std::random::Entropy;
 use websocket::{Peer, requestUpgrade, receive, sendClient};
 
@@ -10,7 +10,7 @@ handler Client implements Peer {
         sendClient(stream, code, data)
     }
     fn deliver(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs Stdout, Stall {
-        writeAll(data)
+        match writeAll(data) { Ok(_) => true, Err(_) => false, }
     }
 }
 
@@ -46,24 +46,12 @@ fn main(argv: &[Bytes]) -> Int
     if argv.len() == 5 && !Encoding.equal(argv[4], b"--binary") { return 2; }
     if argv.len() == 4 && Encoding.equal(argv[3], b"--binary-stdin") {
         let mut buf = [0u8; 1048576];
-        let mut at = 0;
-        while at < 1048576 {
-            let n = match Stdin.read(&mut buf[at..1048576]) {
-                Ok(n) => n,
-                Err(_) => { return 1; },
-            };
-            if n == 0 { return connect(argv[1], argv[2], &buf[0..at], true); }
-            if n > 1048576 - at { return 2; }
-            at += n;
-        }
-        let mut extra = [0u8; 1];
-        match Stdin.read(&mut extra) {
-            Ok(n) => {
-                if n == 0 { return connect(argv[1], argv[2], &buf[0..1048576], true); }
-                return 2;
-            },
+        let count = match readToEnd(&mut buf) {
+            Ok(n) => n,
+            Err(InputFailure.TooLong) => { return 2; },
             Err(_) => { return 1; },
         };
+        return connect(argv[1], argv[2], &buf[0..count], true);
     }
     connect(argv[1], argv[2], argv[3], argv.len() == 5)
 }
