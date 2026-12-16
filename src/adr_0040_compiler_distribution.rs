@@ -15,6 +15,46 @@ fn xcrun(args: &[&str]) -> Result<String, String> {
 }
 
 pub fn build(c: &str, output: &Path, trace: bool) -> Result<(), String> {
+    use crate::adr_0069_compilation_targets::{Backend, current};
+    let target = current();
+    match target.backend {
+        Backend::Darwin => {}
+        Backend::Linux(abi) => {
+            let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let src = temp.path().join("unit.c");
+            std::fs::write(&src, c).map_err(|e| e.to_string())?;
+            if trace {
+                eprintln!("zig cc -target {abi}");
+            }
+            let status = Command::new("zig")
+                .args([
+                    "cc",
+                    "-target",
+                    abi,
+                    "-D_GNU_SOURCE",
+                    "-pthread",
+                    "-std=c11",
+                    "-O2",
+                    "-fno-sanitize=undefined",
+                ])
+                .arg(src)
+                .arg("-o")
+                .arg(output)
+                .status()
+                .map_err(|e| format!("{} requires zig cc in PATH: {e}", target.name))?;
+            return if status.success() {
+                Ok(())
+            } else {
+                Err(format!("{} build failed with {status}", target.name))
+            };
+        }
+        Backend::Thumb => {
+            return Err(
+                "thumbv6m-none-eabi requires an admitted board startup and link layout".into(),
+            );
+        }
+        Backend::Wasi => return Err(format!("{} component backend unavailable", target.name)),
+    }
     let clang = xcrun(&["--find", "clang"])?;
     let sdk = xcrun(&["--sdk", "macosx", "--show-sdk-path"])?;
     if trace {

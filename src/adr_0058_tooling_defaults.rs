@@ -57,7 +57,12 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
             }
             _ if !flag.starts_with('-') && opts.file.is_none() => {
                 opts.file = Some(arg.into());
-                if cmd == "run" {
+                if cmd == "run"
+                    && iter
+                        .as_slice()
+                        .first()
+                        .is_none_or(|a| a != "--target" && a != "--")
+                {
                     opts.args.extend(iter.cloned());
                     break;
                 }
@@ -102,7 +107,15 @@ fn check(
         Some((&sources, hints)),
         |_, _| {},
     )
-    .map_err(|e| e.render_files(&sources))?;
+    .map_err(|e| {
+        let msg = e.render_files(&sources);
+        if targets::current().name == targets::NATIVE {
+            msg
+        } else {
+            format!("target {}\n{msg}", targets::current().name)
+        }
+    })?;
+    targets::validate(&program)?;
     if !modules {
         crate::adr_0070_core_by_default::check_flat(&sources)?;
     }
@@ -123,6 +136,48 @@ fn check(
     })
 }
 
+impl Checked {
+    fn build(&self, name: &str, graph: Option<&Graph>, opts: &Options) -> Result<PathBuf, String> {
+        let Checked {
+            root,
+            program,
+            sources,
+        } = self;
+        let target = targets::current().name;
+        let out = if let Some(output) = &opts.output {
+            output.clone()
+        } else if let Some(g) = &graph {
+            let dir = g
+                .root
+                .join("target")
+                .join(target)
+                .join(&g.nodes[&root.package].name);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            dir.join(name)
+        } else {
+            Path::new("target").join(target).join(name)
+        };
+        if sources.contains(&out) {
+            return Err("build output cannot replace the source file".into());
+        }
+        let c = native::emit(program, &sources.text)?;
+        if opts.output.is_none()
+            && let Some(parent) = out.parent()
+        {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let parent = out
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let stage = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
+        let exe = stage.path().join(name);
+        distribution::build(&c, &exe, opts.trace)?;
+        std::fs::rename(&exe, &out)
+            .map_err(|e| format!("cannot install {}: {e}", out.display()))?;
+        Ok(out)
+    }
+}
 pub fn command() -> Result<u8, String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let Some((cmd, args)) = args.split_first() else {
@@ -141,7 +196,7 @@ pub fn command() -> Result<u8, String> {
     }
     let opts = options(cmd, args)?;
     let target = opts.target.as_deref().unwrap_or(targets::NATIVE);
-    targets::check(target)?;
+    targets::select(target)?;
     let (graph, roots) = if let Some(file) = &opts.file {
         (
             None,
@@ -162,7 +217,7 @@ pub fn command() -> Result<u8, String> {
             opts.workspace,
             opts.package.as_deref(),
             opts.bin.as_deref(),
-            cmd == "run",
+            cmd == "run" || opts.output.is_some(),
         )?;
         (Some(graph), roots)
     };
@@ -182,15 +237,23 @@ pub fn command() -> Result<u8, String> {
         match cmd {
             "check" => {}
             "run" => {
+                if target != targets::NATIVE {
+                    return Err(format!(
+                        "target {target} has no compatible runner on {}",
+                        targets::NATIVE
+                    ));
+                }
                 if crate::host::native(program) {
-                    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
-                    let exe = temp.path().join("command");
-                    distribution::build(&native::emit(program, &sources.text)?, &exe, false)?;
-                    let status = std::process::Command::new(exe)
+                    use std::os::unix::process::CommandExt;
+                    let name = root.binary.as_deref().ok_or("run requires a binary")?;
+                    let exe = unit.build(name, graph.as_ref(), &opts)?;
+                    // Keep the command's PID and signal disposition. No
+                    // parent process can exit while a server keeps listening.
+                    let error = std::process::Command::new(exe)
+                        .arg0(&root.file)
                         .args(&opts.args)
-                        .status()
-                        .map_err(|e| e.to_string())?;
-                    return Ok(status.code().and_then(|n| n.try_into().ok()).unwrap_or(2));
+                        .exec();
+                    return Err(format!("cannot run {name}: {error}"));
                 }
                 let argv = std::iter::once(root.file.as_os_str().as_encoded_bytes())
                     .chain(opts.args.iter().map(|a| a.as_encoded_bytes()))
@@ -202,29 +265,7 @@ pub fn command() -> Result<u8, String> {
             "dump-c" => print!("{}", native::emit(program, &sources.text)?),
             "build" => {
                 let Some(name) = &root.binary else { continue };
-                let out = if let Some(output) = &opts.output {
-                    output.clone()
-                } else if let Some(g) = &graph {
-                    let dir = g
-                        .root
-                        .join("target")
-                        .join(target)
-                        .join(&g.nodes[&root.package].name);
-                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                    dir.join(name)
-                } else {
-                    Path::new("target").join(target).join(name)
-                };
-                if sources.contains(&out) {
-                    return Err("build output cannot replace the source file".into());
-                }
-                let c = native::emit(program, &sources.text)?;
-                if opts.output.is_none()
-                    && let Some(parent) = out.parent()
-                {
-                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                }
-                distribution::build(&c, &out, opts.trace)?;
+                let out = unit.build(name, graph.as_ref(), &opts)?;
                 if opts.output.is_none() || opts.trace {
                     eprintln!("built {target} {}", out.display());
                 }

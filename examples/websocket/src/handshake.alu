@@ -9,14 +9,17 @@ fn digest(key: Bytes, into: &mut [u8]) -> Bool needs Encoding {
         && Encoding.base64(&hash[0..20], &mut into)
 }
 
+fn alphaNumeric(c: u8) -> Bool {
+    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9')
+}
+
 fn validKey(key: Bytes) -> Bool {
     if key.len() != 24 { return false; }
     if key[22] != b'=' || key[23] != b'=' { return false; }
     let mut i = 0;
     while i < 21 {
         let c = key[i];
-        if !(c >= b'a' && c <= b'z') && !(c >= b'A' && c <= b'Z')
-            && !(c >= b'0' && c <= b'9') && c != b'+' && c != b'/' { return false; }
+        if !alphaNumeric(c) && c != b'+' && c != b'/' { return false; }
         i += 1;
     }
     let last = key[21];
@@ -40,20 +43,63 @@ fn token(data: Bytes, expected: Bytes) -> Bool needs Encoding, Stall {
     let mut i = 0;
     let mut start = 0;
     while i < data.len() {
-        if data[i] == b',' || data[i] == 32u8 || data[i] == 9u8 {
-            if start < i && Encoding.equalAscii(&data[start..i], expected) { return true; }
+        if data[i] == b',' {
+            if start < i && Encoding.equalAscii(trim(&data[start..i]), expected) { return true; }
             start = i + 1;
         }
         i += 1;
     }
-    start < data.len() && Encoding.equalAscii(&data[start..data.len()], expected)
+    start < data.len() && Encoding.equalAscii(trim(&data[start..data.len()]), expected)
+}
+
+fn fieldByte(c: u8) -> Bool {
+    if alphaNumeric(c) { return true; }
+    let allowed = b"!#$%&'*+-.^_\x60|~";
+    let mut i = 0;
+    while i < allowed.len() {
+        if allowed[i] == c { return true; }
+        i += 1;
+    }
+    false
+}
+
+fn validValue(data: Bytes) -> Bool {
+    let mut i = 0;
+    while i < data.len() {
+        let c = data[i];
+        if (c < 32u8 && c != 9u8) || c == 127u8 { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn validTarget(path: Bytes) -> Bool {
+    if path.len() == 0 || path[0] != b'/' { return false; }
+    let mut i = 0;
+    while i < path.len() {
+        let c = path[i];
+        if c <= 32u8 || c >= 127u8 || c == b'#' { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn validHost(host: Bytes) -> Bool {
+    if host.len() == 0 { return false; }
+    let mut i = 0;
+    while i < host.len() {
+        let c = host[i];
+        if c <= 32u8 || c >= 127u8 || c == b',' || c == b'/' { return false; }
+        i += 1;
+    }
+    true
 }
 
 fn separator(data: Bytes) -> usize {
     let mut i = 0;
     while i < data.len() {
         if data[i] == b':' { return i; }
-        if data[i] <= 32u8 || data[i] >= 127u8 { return 0; }
+        if !fieldByte(data[i]) { return 0; }
         i += 1;
     }
     0
@@ -69,10 +115,10 @@ fn trim(data: Bytes) -> Bytes {
 }
 
 fn opening(first: Bytes, client: Bool) -> Bool needs Encoding {
-    if first.len() < 13 { return false; }
+    if !validValue(first) || first.len() < 13 { return false; }
     if client { return Encoding.equal(&first[0..13], b"HTTP/1.1 101 "); }
     if first.len() < 14 { return false; }
-    Encoding.equal(&first[0..5], b"GET /") && Encoding.equal(&first[first.len() - 9..first.len()], b" HTTP/1.1")
+    Encoding.equal(&first[0..4], b"GET ") && validTarget(&first[4..first.len() - 9]) && Encoding.equal(&first[first.len() - 9..first.len()], b" HTTP/1.1")
 }
 
 fn headers(client: Bool, proof: &mut [u8]) -> Bool needs Encoding, NetReceive, Stall {
@@ -95,6 +141,9 @@ fn headers(client: Bool, proof: &mut [u8]) -> Bool needs Encoding, NetReceive, S
         if sep == 0 || sep >= end { return false; }
         let name = &buf[0..sep];
         let value = trim(&buf[sep + 1..end]);
+        if !validValue(value) { return false; }
+        if Encoding.equalAscii(name, b"Transfer-Encoding") { return false; }
+        if Encoding.equalAscii(name, b"Content-Length") && !Encoding.equal(value, b"0") { return false; }
         if Encoding.equalAscii(name, b"Connection") {
             connection = connection || token(value, b"Upgrade");
         }
@@ -102,7 +151,7 @@ fn headers(client: Bool, proof: &mut [u8]) -> Bool needs Encoding, NetReceive, S
             upgrade = upgrade || token(value, b"websocket");
         }
         if !client && Encoding.equalAscii(name, b"Host") {
-            if host || value.len() == 0 { return false; }
+            if host || !validHost(value) { return false; }
             host = true;
         }
         if !client && Encoding.equalAscii(name, b"Sec-WebSocket-Version") {
@@ -134,17 +183,7 @@ pub fn acceptUpgrade() -> Bool needs Encoding, NetReceive, NetSend, Stall {
 }
 
 pub fn requestUpgrade(host: Bytes, path: Bytes) -> Bool needs Entropy, Encoding, NetReceive, NetSend, Stall {
-    if host.len() == 0 || path.len() == 0 || path[0] != b'/' { return false; }
-    let mut i = 0;
-    while i < host.len() {
-        if host[i] <= 32u8 || host[i] >= 127u8 { return false; }
-        i += 1;
-    }
-    let mut j = 0;
-    while j < path.len() {
-        if path[j] <= 32u8 || path[j] >= 127u8 || path[j] == b'#' { return false; }
-        j += 1;
-    }
+    if !validHost(host) || !validTarget(path) { return false; }
     let mut salt = [0u8; 16];
     let mut key = [0u8; 24];
     let mut proof = [0u8; 28];

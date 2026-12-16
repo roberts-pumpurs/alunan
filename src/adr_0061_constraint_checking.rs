@@ -491,7 +491,44 @@ fn check_with_budget(
     // loops to usize::MAX. A failure at a smaller width proves nothing about
     // the host, so retry those queries with the actual target bound.
     let max = Int::fresh_const("max");
-    let mut bounds = locals.iter().map(|n| fits(n, &max)).collect::<Vec<_>>();
+    let cross32 = crate::adr_0069_compilation_targets::current().bits == 32;
+    let max64 = if cross32 {
+        Int::from_u64(u64::MAX)
+    } else {
+        max.clone()
+    };
+    let wide = |ty: Ty| {
+        cross32
+            && matches!(
+                ty,
+                Ty::U64
+                    | Ty::Result(ResultShape::Scalar(Scalar::U64), _)
+                    | Ty::SelectedField(Scalar::U64, _)
+                    | Ty::Union(_)
+                    | Ty::Result(ResultShape::Union(_), _)
+            )
+    };
+    let mut bounds = initial
+        .locals
+        .iter()
+        .map(|(id, n)| {
+            fits(
+                n,
+                if wide(body.locals[id].0) {
+                    &max64
+                } else {
+                    &max
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    bounds.extend(
+        initial
+            .fields
+            .values()
+            .flatten()
+            .map(|n| fits(n, if cross32 { &max64 } else { &max })),
+    );
     // A branch such as flag != true && flag != false has no witness.
     // The reachability query must not invent an out-of-range parameter.
     let max32 = Int::from_u64(u32::MAX.into());
@@ -499,6 +536,7 @@ fn check_with_budget(
         Ty::Bool => Some(Bool::and(&[n.ge(0), n.le(1)])),
         Ty::U8 => Some(Bool::and(&[n.ge(0), n.le(255)])),
         Ty::U32 => Some(fits(n, &max32)),
+        Ty::U64 if cross32 => Some(fits(n, &max64)),
         _ => None,
     };
     bounds.extend(
@@ -510,10 +548,14 @@ fn check_with_budget(
     // cause Spacer to unroll the whole loop. The symbolic word must
     // still fit each usize literal, or i < 10 can overflow i + 1 at 3.
     let mut largest = 1;
-    let mut target_bounds = vec![max.eq(Int::from_u64(usize::MAX as u64))];
+    let mut target_bounds = vec![max.eq(Int::from_u64(
+        crate::adr_0069_compilation_targets::maximum() as u64,
+    ))];
     for inst in body.blocks.values().flat_map(|b| &b.instructions) {
         match inst.op {
             Op::Constant(n) if body.locals[inst.dest].0 == Ty::Usize => largest = largest.max(n),
+            Op::Bytes(ref bytes) => largest = largest.max(bytes.len()),
+            Op::TextParts(ref parts) => largest = largest.max(parts.len()),
             Op::Array(_, n) => target_bounds.push(initial[inst.dest].eq(Int::from_u64(n as u64))),
             _ => {}
         }
@@ -550,7 +592,9 @@ fn check_with_budget(
             // The solver represents an error by -1. Zero is a valid count,
             // even for an empty slice. Only a successful extraction can
             // turn a result into a nonnegative scalar.
-            let upper = if body.locals[inst.dest].0 == Ty::U32 {
+            let upper = if wide(body.locals[inst.dest].0) {
+                &max64
+            } else if body.locals[inst.dest].0 == Ty::U32 {
                 &max32
             } else {
                 &max
@@ -687,7 +731,7 @@ fn check_with_budget(
                 body.locals[inst.dest].0,
                 Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_)
             ) {
-                path = Bool::and(&[path, fits(&result, &max)]);
+                path = Bool::and(&[path, fits(&result, upper)]);
             }
             if matches!(
                 inst.op,
@@ -703,7 +747,7 @@ fn check_with_budget(
                     | Op::Comptime(..)
                     | Op::Call(..)
             ) {
-                let mut ok = fits(&result, &max);
+                let mut ok = fits(&result, upper);
                 match &inst.op {
                     Op::SliceText(text, a, b) => {
                         ok = Bool::and(&[

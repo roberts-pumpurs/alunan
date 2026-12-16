@@ -103,6 +103,20 @@ pub(crate) fn compile_observed(
         .into_iter()
         .map(|l| (l.body, l.stream_loops))
         .unzip();
+    if crate::adr_0069_compilation_targets::current().bits == 32 {
+        for body in &bodies {
+            for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+                if let Op::Array(_, n) = inst.op
+                    && n > u32::MAX as usize
+                {
+                    return Err(Error::new(
+                        body.sites[inst.site].clone(),
+                        "array length does not fit usize",
+                    ));
+                }
+            }
+        }
+    }
     let main = signatures.iter().find(|f| f.name == "main");
     if let Some(main) = main.or_else(|| {
         signatures

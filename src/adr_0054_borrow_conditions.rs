@@ -35,8 +35,8 @@ fn maximum(ty: Ty) -> Option<u64> {
         Ty::U8 => Some(u8::MAX.into()),
         Ty::U32 => Some(u32::MAX.into()),
         Ty::U64 => Some(u64::MAX),
-        Ty::Usize => Some(usize::MAX as u64),
-        _ if ty.has_stable_length() => Some(usize::MAX as u64),
+        Ty::Usize => Some(crate::adr_0069_compilation_targets::maximum() as u64),
+        _ if ty.has_stable_length() => Some(crate::adr_0069_compilation_targets::maximum() as u64),
         _ => None,
     }
 }

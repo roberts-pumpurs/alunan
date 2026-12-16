@@ -464,3 +464,47 @@ fn standalone_sources_start_with_only_core() {
     );
     assert_eq!(ok(path, &["run", "flat.alu"]).stdout, b"x\n");
 }
+
+#[test]
+fn target_limits_apply_to_private_helpers_before_build_or_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let arm = "thumbv6m-none-eabi";
+    write(
+        path,
+        "word.alu",
+        "fn main() -> Unit {} fn n() -> usize { 4294967295 + 1 }",
+    );
+    ok(path, &["check", "word.alu"]);
+    for cmd in ["check", "build", "run"] {
+        err(
+            path,
+            &[cmd, "word.alu", "--target", arm],
+            "cannot prove the sum fits usize",
+        );
+    }
+    write(path, "word.alu", "fn n() -> usize { 4294967296 }");
+    err(
+        path,
+        &["check", "--target", "wasm32-wasip2", "word.alu"],
+        "4294967296 does not fit usize",
+    );
+    write(path, "word.alu", "fn n() -> u64 { 4294967296u64 + 1u64 }");
+    ok(path, &["check", "word.alu", "--target", arm]);
+    write(
+        path,
+        "word.alu",
+        "use std::io::Stdout; fn main() -> Unit needs Stdout {discard Stdout.line(b\"x\");}",
+    );
+    err(
+        path,
+        &["check", "--target", arm, "word.alu"],
+        "no binding for Stdout",
+    );
+    ok(path, &["check", "word.alu"]);
+    err(
+        path,
+        &["check", "--target", arm, "--target", arm, "word.alu"],
+        "repeated --target",
+    );
+}

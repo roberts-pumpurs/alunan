@@ -11,7 +11,6 @@ pub const PREFIX: &str = "zzAluHost";
 pub const PARALLEL: &str = "zzAluHostParallel";
 const INTERFACES: &str = include_str!("services.alu");
 pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
-    crate::adr_0074_trusted_declarations::admit()?;
     let mut result = String::new();
     for (name, def) in [
         ("PathPolicy", "trait PathPolicy { const pattern: Bytes }\n"),
@@ -41,10 +40,11 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
     Ok(result)
 }
 pub fn native(program: &Program) -> bool {
-    program.command.is_some_and(|i| program.signatures[i].params.iter().any(|(_,ty)| matches!(ty,Ty::AppendDir(scope) if program.aliases.visibility.modular || scope.read_only))) || program
-        .services
-        .iter()
-        .any(|s| matches!(s, HostService::Native))
+    program.command.is_some_and(|i| {
+        program.signatures[i].params.iter().any(|(_, ty)| {
+            matches!(ty, Ty::AppendDir(scope) if program.aliases.visibility.modular || scope.read_only)
+        })
+    }) || program.services.iter().any(|s| matches!(s, HostService::Native))
 }
 pub fn trusted(sig: &Signature, visibility: &crate::explicit::sources::Visibility) -> bool {
     sig.name == PARALLEL && visibility.toolchain(&sig.span)
@@ -168,7 +168,7 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), Stri
                 } else {
                     "AppendDir"
                 },
-                scope.name(&program.aliases, &[])
+                crate::adr_0067_modules::readable(&scope.name(&program.aliases, &[]))
             );
         } else {
             println!("launch {name} {ty:?}");
@@ -245,7 +245,7 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), Stri
     }
     if native(program) {
         println!(
-            "provider Darwin v1 {}",
+            "provider {target} v1 {}",
             crate::adr_0074_trusted_declarations::identity()
         );
     }

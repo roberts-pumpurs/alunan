@@ -1,4 +1,4 @@
-//! Versioned admission for the toolchain's Darwin provider. Package
+//! Versioned admission for the toolchain's POSIX providers. Package
 //! manifests cannot extend the admitted set, even through re-exports.
 use serde::Deserialize;
 
@@ -6,7 +6,7 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 struct Record {
     schema: u32,
-    target: String,
+    targets: Vec<String>,
     revision: u32,
     digest: String,
 }
@@ -32,9 +32,9 @@ pub fn identity() -> blake3::Hash {
 }
 fn verify(text: &str, target: &str, digest: blake3::Hash) -> Result<(), String> {
     let r: Record = toml::from_str(text).map_err(|e| format!("provider record: {e}"))?;
-    if r.schema != 1
+    if r.schema != 2
         || r.revision != 1
-        || r.target != target
+        || !r.targets.iter().any(|t| t == target)
         || r.digest != digest.to_hex().as_str()
     {
         return Err(format!(
@@ -46,7 +46,7 @@ fn verify(text: &str, target: &str, digest: blake3::Hash) -> Result<(), String> 
 pub fn admit() -> Result<(), String> {
     verify(
         RECORD,
-        crate::adr_0069_compilation_targets::NATIVE,
+        crate::adr_0069_compilation_targets::current().name,
         identity(),
     )
 }

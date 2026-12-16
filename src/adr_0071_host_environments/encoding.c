@@ -1,5 +1,5 @@
 // Fixed storage codecs. No retained pointers, network access or allocation.
-#include <CommonCrypto/CommonDigest.h>
+
 static size_t Encoding_number(void *ctx, uint8_t b) { return b; }
 static uint8_t Encoding_low(void *ctx, size_t n) { return (uint8_t)n; }
 static size_t Encoding_big(void *ctx, Bytes data) {
@@ -50,15 +50,55 @@ static _Bool Encoding_copyBytes(void *ctx, Array dest, Bytes data) {
 static _Bool Encoding_utf8(void *ctx, Bytes data) {
   return validate_utf8(data).error == 0;
 }
+// SHA-1 is the specified WebSocket upgrade transform. Process two
+// borrowed parts and the padding without materializing a joined input.
+static uint32_t rol32(uint32_t x, unsigned n) {
+  return (x << n) | (x >> (32 - n));
+}
 static _Bool Encoding_sha1(void *ctx, Bytes a, Bytes b, Array dest) {
-  if (a.len > UINT32_MAX || b.len > UINT32_MAX ||
-      dest.len < CC_SHA1_DIGEST_LENGTH)
+  if (dest.len < 20 || a.len > UINT32_MAX || b.len > UINT32_MAX)
     return 0;
-  CC_SHA1_CTX state;
-  return CC_SHA1_Init(&state) &&
-         CC_SHA1_Update(&state, a.data, (CC_LONG)a.len) &&
-         CC_SHA1_Update(&state, b.data, (CC_LONG)b.len) &&
-         CC_SHA1_Final(dest.data, &state);
+  uint64_t n = (uint64_t)a.len + b.len;
+  uint64_t end = (n + 72) & ~UINT64_C(63);
+  uint32_t h[5] = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0};
+  for (uint64_t at = 0; at < end; at += 64) {
+    uint32_t w[80] = {0};
+    for (unsigned j = 0; j < 64; j++) {
+      uint64_t i = at + j;
+      uint8_t x = i < a.len      ? a.data[i]
+                  : i < n        ? b.data[i - a.len]
+                  : i == n       ? 0x80
+                  : i >= end - 8 ? (uint8_t)((n * 8) >> (8 * (end - 1 - i)))
+                                 : 0;
+      w[j / 4] = (w[j / 4] << 8) | x;
+    }
+    for (unsigned i = 16; i < 80; i++)
+      w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    uint32_t v = h[0], x = h[1], y = h[2], z = h[3], u = h[4];
+    for (unsigned i = 0; i < 80; i++) {
+      uint32_t f = i < 20              ? (x & y) | (~x & z)
+                   : i >= 40 && i < 60 ? (x & y) | (x & z) | (y & z)
+                                       : x ^ y ^ z;
+      uint32_t k = i < 20   ? 0x5a827999
+                   : i < 40 ? 0x6ed9eba1
+                   : i < 60 ? 0x8f1bbcdc
+                            : 0xca62c1d6;
+      uint32_t t = rol32(v, 5) + f + u + k + w[i];
+      u = z;
+      z = y;
+      y = rol32(x, 30);
+      x = v;
+      v = t;
+    }
+    h[0] += v;
+    h[1] += x;
+    h[2] += y;
+    h[3] += z;
+    h[4] += u;
+  }
+  for (unsigned i = 0; i < 20; i++)
+    dest.data[i] = (uint8_t)(h[i / 4] >> (24 - 8 * (i % 4)));
+  return 1;
 }
 static _Bool Encoding_base64(void *ctx, Bytes src, Array dest) {
   static const char digits[] =

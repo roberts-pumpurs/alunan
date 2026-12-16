@@ -33,7 +33,9 @@ def compare(path, exe, reason):
         if exe.exists() or not (check == dump == build == run([ALU, "run", path, "ark"])):
             raise AssertionError((path, check, dump, build))
         return "rejected"
-    if check != (0, b"", b"") or dump[0] != 0:
+    hints = all(line.startswith((b"hint: ", b"  declared needs ", b"  required by ", b"  unused "))
+                for line in check[2].splitlines())
+    if check[:2] != (0, b"") or not hints or dump[0] != 0:
         raise AssertionError((path, check, dump[2]))
     if build != (0, b"", b""):
         raise AssertionError((path, build))

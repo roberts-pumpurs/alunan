@@ -180,7 +180,12 @@ impl Definition {
     }
 
     fn encode(&mut self, program: &Program, index: usize) -> Option<()> {
-        ("alunan definition v1", env!("ALUNAN_CHECKER")).hash(&mut self.hash);
+        (
+            "alunan definition v1",
+            env!("ALUNAN_CHECKER"),
+            crate::adr_0069_compilation_targets::current().name,
+        )
+            .hash(&mut self.hash);
         self.signature(program, &program.signatures[index])?;
         let body = &program.bodies[index];
         (body.entry, body.locals.len()).hash(&mut self.hash);

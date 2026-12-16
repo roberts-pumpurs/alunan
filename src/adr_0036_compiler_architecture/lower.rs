@@ -2647,10 +2647,19 @@ fn literal(expr: &Expr, expected: Option<Ty>) -> Result<(Ty, Input)> {
             if expected == Some(Ty::Int)
                 || matches!(expected, Some(Ty::Union(set)) if set.contains(Scalar::Int) && !set.contains(Scalar::Usize)) =>
         {
-            if *n > isize::MAX as usize {
+            if *n > crate::adr_0069_compilation_targets::maximum() / 2 {
                 return Err(Error::new(span.clone(), "literal does not fit Int"));
             }
             (Ty::Int, Input::Scalar(*n))
+        }
+        Kind::Constant(n, Ty::Usize) if *n > crate::adr_0069_compilation_targets::maximum() => {
+            return Err(Error::new(
+                span.clone(),
+                format!(
+                    "{n} does not fit usize, largest value is {}",
+                    crate::adr_0069_compilation_targets::maximum()
+                ),
+            ));
         }
         Kind::Constant(value, ty) => (*ty, Input::Scalar(*value)),
         _ => {

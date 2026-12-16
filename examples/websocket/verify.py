@@ -13,11 +13,9 @@ import socket
 import struct
 import subprocess
 import sys
-import time
 
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
-from websockets.exceptions import ConnectionClosed
 
 BIN = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "target/aarch64-apple-darwin/websocket"
 HOST = "127.0.0.1"
@@ -77,11 +75,15 @@ async def independent_server():
         await client(bad.sockets[0].getsockname()[1], "rejected", status=1)
 
 
+def upgrade(key=b"dGhlIHNhbXBsZSBub25jZQ=="):
+    return (b"GET / HTTP/1.1\r\nHost: localhost\r\nUpGrAdE: websocket\r\n"
+            b"Connection: keep-alive, Upgrade\r\nSec-WebSocket-Key: " + key +
+            b"\r\nSec-WebSocket-Version: 13\r\n\r\n")
+
+
 async def raw(port, key=b"dGhlIHNhbXBsZSBub25jZQ=="):
     reader, writer = await asyncio.open_connection(HOST, port)
-    request = (b"GET / HTTP/1.1\r\nHost: localhost\r\nUpGrAdE: websocket\r\n"
-               b"Connection: keep-alive, Upgrade\r\nSec-WebSocket-Key: " + key +
-               b"\r\nSec-WebSocket-Version: 13\r\n\r\n")
+    request = upgrade(key)
     writer.write(request)
     await writer.drain()
     headers = await reader.readuntil(b"\r\n\r\n")
@@ -103,6 +105,53 @@ def frame(op, data):
     else:
         header = bytes([op, 255]) + struct.pack("!Q", size)
     return header + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+
+
+async def invalid_headers(port):
+    for old, new in [
+        (b"GET /", b"GET /not valid"),
+        (b"GET /", b"GET /#fragment"),
+        (b"keep-alive, Upgrade", b"keep-alive Upgrade"),
+        (b"websocket", b"other websocket"),
+        (b"Host: localhost", b"Host: a b"),
+        (b"Host: localhost", b"Host: a\r\nHost: b"),
+        (b"Host:", b"Bad(name: t\r\nHost:"),
+        (b"Host:", b"Bad: a\x00b\r\nHost:"),
+        (b"Host:", b"Content-Length: 9\r\nHost:"),
+    ]:
+        reader, writer = await asyncio.open_connection(HOST, port)
+        try:
+            writer.write(upgrade().replace(old,new))
+            reply = await reader.readuntil(b"\r\n\r\n")
+            assert reply.startswith(b"HTTP/1.1 400"), (new, reply)
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+
+async def parallel_handshakes(port, pid, workers):
+    # A worker cannot park a half-read upgrade. Seeing all descriptors
+    # at this barrier proves every worker accepted a connection.
+    peers = await asyncio.gather(*(asyncio.open_connection(HOST, port) for _ in range(workers)))
+    try:
+        for _, writer in peers:
+            writer.write(upgrade()[:-1])
+        for _ in range(50):
+            if len(descriptors(pid)) == workers + 1:
+                break
+            await asyncio.sleep(.02)
+        else:
+            raise AssertionError("not all workers accepted a partial handshake")
+        for _, writer in peers:
+            writer.write(b"\n")
+        replies = await asyncio.wait_for(asyncio.gather(
+            *(r.readuntil(b"\r\n\r\n") for r, _ in peers)), 3)
+        assert all(r.startswith(b"HTTP/1.1 101") for r in replies)
+    finally:
+        for _, writer in peers:
+            writer.close()
+        await asyncio.gather(*(writer.wait_closed() for _, writer in peers))
+    print(f"all {workers} workers completed simultaneous upgrades", flush=True)
 
 
 async def framing(port):
@@ -180,6 +229,8 @@ async def exercise(port, proc):
     threads = subprocess.check_output(["ps", "-M", "-p", str(proc.pid)], text=True).splitlines()[1:]
     assert len(threads) == workers + 1, (len(threads), workers)
     print(f"{workers} workers plus launcher", flush=True)
+    await parallel_handshakes(port,proc.pid,workers)
+    await invalid_headers(port)
     assert await client(port, "hello") == b"hello"
     async with connect(uri, proxy=None) as peer:
         for message in ["", "café", b"", *[os.urandom(n) for n in (125, 126, 65535, 65536, 1048576)]]:
@@ -204,8 +255,15 @@ async def exercise(port, proc):
     assert len(remaining) == 1, remaining
     print("only listener remains after disconnects", flush=True)
     live = await asyncio.gather(*(connect(uri, proxy=None) for _ in range(2 * workers)))
+    reader, partial = await asyncio.open_connection(HOST, port)
+    partial.write(b"GET /")
+    await partial.drain()
+    await asyncio.sleep(.1)
     proc.send_signal(signal.SIGTERM)
     assert await asyncio.wait_for(proc.wait(), 4) == 0
+    await asyncio.wait_for(reader.read(), 1)
+    partial.close()
+    await partial.wait_closed()
     await asyncio.gather(*(peer.wait_closed() for peer in live))
     assert all(p.close_code == 1001 for p in live), [p.close_code for p in live]
     print(f"shutdown closed {len(live)} peers with 1001", flush=True)

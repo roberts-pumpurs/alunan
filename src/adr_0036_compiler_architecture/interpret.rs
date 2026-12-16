@@ -1120,13 +1120,19 @@ impl Program {
                         get(*a)
                             .scalar()
                             .checked_add(get(*b).scalar())
-                            .filter(|&n| body.locals[*a].0 != Ty::U32 || n <= u32::MAX as usize)
+                            .filter(|&n| match body.locals[*a].0 {
+                                Ty::U32 => n <= u32::MAX as usize,
+                                Ty::Usize => n <= crate::adr_0069_compilation_targets::maximum(),
+                                _ => true,
+                            })
                             .ok_or(Failure::Overflow),
                     ),
                     Op::WrappingAdd(a, b) => {
                         let sum = get(*a).scalar().wrapping_add(get(*b).scalar());
                         Value::Scalar(if body.locals[*a].0 == Ty::U32 {
                             sum & u32::MAX as usize
+                        } else if body.locals[*a].0 == Ty::Usize {
+                            sum & crate::adr_0069_compilation_targets::maximum()
                         } else {
                             sum
                         })

@@ -37,7 +37,7 @@ impl Cache {
         (
             "borrow",
             env!("ALUNAN_CHECKER"),
-            usize::BITS,
+            crate::adr_0069_compilation_targets::current().name,
             budget,
             inputs,
         )
@@ -47,7 +47,14 @@ impl Cache {
 
     pub fn comptime(&self, address: blake3::Hash, inputs: &[crate::comptime::Input]) -> Proof {
         let mut hash = Digest::default();
-        ("comptime v1", address, inputs, crate::comptime::BUDGET).hash(&mut hash);
+        (
+            "comptime v1",
+            crate::adr_0069_compilation_targets::current().name,
+            address,
+            inputs,
+            crate::comptime::BUDGET,
+        )
+            .hash(&mut hash);
         self.proof(hash.0.finalize())
     }
 
@@ -79,7 +86,7 @@ fn arithmetic_key(body: &Body, budget: Duration, checker: &str) -> blake3::Hash 
     (
         "arithmetic",
         checker,
-        usize::BITS,
+        crate::adr_0069_compilation_targets::current().name,
         budget,
         body.locals.len(),
         body.entry,
