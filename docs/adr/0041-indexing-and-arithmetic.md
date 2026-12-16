@@ -128,3 +128,20 @@ overflow, mutable bounds, result propagation, union tags and termination.
 Changing only the parameter and result widths invalidates a cached proof.
 The native backend uses `uint32_t` and `uint64_t`. The interpreter stores
 scalars in a machine word on the supported 64-bit target.
+
+## Checked and wrapping addition
+
+In [the addition example](../../tests/programs/fixed-add.alu), search
+for `checkedAdd(a, b)?`. Only the success path reaches `a + b`.
+[Discarding the result without propagation](../../tests/programs/fixed-add-unchecked.alu)
+allows overflow to reach the next addition and fails to compile.
+
+Both operands must have the same type. Adding one to 4,294,967,295
+returns `Err(Overflow)` for `u32` and `Ok(4294967296)` for `u64`.
+With `wrappingAdd`, the respective answers are zero and 4,294,967,296.
+The checker uses the same width when proving a bound on the result.
+
+Run `cargo test --locked fixed_add`. The interpreter and native code
+under sanitizers compare both operations with Rust's `overflowing_add`
+for 49 pairs at each width. Changing a wrapped zero from `u32` to
+`u64` invalidates the proof even if the source operands stay the same.

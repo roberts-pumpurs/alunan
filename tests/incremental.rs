@@ -2467,3 +2467,40 @@ fn fixed_width_rechecks_arithmetic_when_only_the_width_changes() {
     fs::write(&file, &wide).unwrap();
     assert!(invoke(dir.path(), &file, "check", &[]).status.success());
 }
+
+#[test]
+fn fixed_add_rechecks_wrapping_proofs_and_propagation() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let original = "
+        type Zero = { n: u32 | n == 0 };
+        fn wrapped() -> Zero { wrappingAdd(4294967295, 1) }
+        fn next(n: u32) -> Result<u32, Overflow> {
+            discard checkedAdd(n, 1)?;
+            Ok(n + 1)
+        }";
+    fs::write(&file, original).unwrap();
+    assert!(invoke(dir.path(), &file, "check", &[]).status.success());
+    assert!(trace(dir.path(), &file).contains("reuse arithmetic(wrapped)"));
+    for (bad, expected) in [
+        (original.replace("u32", "u64"), "required count bound"),
+        (original.replace("1)?;", "1);"), "sum fits u32"),
+        (
+            original.replace("checkedAdd(n, 1)", "checkedAdd(n, 0)"),
+            "sum fits u32",
+        ),
+        (
+            original.replace("checkedAdd(n, 1)", "checkedAdd(n, 1u64)"),
+            "expected u32, found u64",
+        ),
+        (
+            include_str!("programs/fixed-add-unchecked.alu").to_owned(),
+            "sum fits u32",
+        ),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    fs::write(&file, original).unwrap();
+    assert!(invoke(dir.path(), &file, "check", &[]).status.success());
+}

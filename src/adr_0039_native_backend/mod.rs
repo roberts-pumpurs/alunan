@@ -366,7 +366,14 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 Case::Err(e) => format!("{x}.error == {}", tag(*e)),
             }
         }
-        Op::CheckedAdd(a, b) => format!("checked_add({}, {})", local(*a), local(*b)),
+        Op::CheckedAdd(a, b) => {
+            let max = if body.locals[*a].0 == Ty::U32 {
+                "UINT32_MAX"
+            } else {
+                "SIZE_MAX"
+            };
+            format!("checked_add({}, {}, {max})", local(*a), local(*b))
+        }
         Op::WrappingAdd(a, b) => format!("{} + {}", local(*a), local(*b)),
         Op::GetByte(bytes, i) => format!("get_byte({}, {})", local(*bytes), local(*i)),
         Op::Len(x) => format!("{}.len", local(*x)),

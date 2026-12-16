@@ -983,10 +983,16 @@ impl Program {
                         get(*a)
                             .scalar()
                             .checked_add(get(*b).scalar())
+                            .filter(|&n| body.locals[*a].0 != Ty::U32 || n <= u32::MAX as usize)
                             .ok_or(Failure::Overflow),
                     ),
                     Op::WrappingAdd(a, b) => {
-                        Value::Scalar(get(*a).scalar().wrapping_add(get(*b).scalar()))
+                        let sum = get(*a).scalar().wrapping_add(get(*b).scalar());
+                        Value::Scalar(if body.locals[*a].0 == Ty::U32 {
+                            sum & u32::MAX as usize
+                        } else {
+                            sum
+                        })
                     }
                     Op::GetByte(bytes, i) => Value::plain(
                         get(*bytes)

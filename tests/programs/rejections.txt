@@ -53,6 +53,7 @@ finish-discard.alu cannot discard the cleanup owner, bind and release or transfe
 finish-missing.alu missing match arm for Err(FinishError<Int, ReadError, WriteError>.Both(_, _))
 finish-record-lost.alu cannot discard the cleanup owner, bind and release or transfer it
 finish-record-wrong.alu cannot propagate a cleanup owner to a different allocator identity
+fixed-add-unchecked.alu cannot prove the sum fits u32
 fixed-width-mixed.alu expected u64, found usize
 fixed-width-overflow.alu cannot prove the sum fits u32
 grant-escape.alu grant `G` cannot leave this scope

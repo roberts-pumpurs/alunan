@@ -34,8 +34,8 @@ typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; un
 typedef struct { void *context; Result (*call)(void *, Array); } Reader;
 typedef struct { void *context; Result (*call)(void *, Bytes); } Writer;
 
-static Result checked_add(size_t a, size_t b) {
-    if (b > SIZE_MAX - a) return (Result){.error=OVERFLOW, .value=0};
+static Result checked_add(size_t a, size_t b, size_t max) {
+    if (b > max - a) return (Result){.error=OVERFLOW, .value=0};
     return (Result){.error=OK, .value=a + b};
 }
 

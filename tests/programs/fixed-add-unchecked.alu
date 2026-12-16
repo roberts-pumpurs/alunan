@@ -1,0 +1,4 @@
+fn increment(n: u32) -> u32 {
+    discard checkedAdd(n, 1);
+    n + 1
+}

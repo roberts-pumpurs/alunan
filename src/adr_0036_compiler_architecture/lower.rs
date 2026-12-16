@@ -2146,26 +2146,35 @@ impl Builder<'_> {
                     format!("{name} expects two arguments"),
                 ));
             };
-            let first = self.expect(
-                a,
-                if name == "getByte" {
-                    Ty::Bytes
-                } else {
-                    Ty::Usize
-                },
-            )?;
-            let second = self.expect(b, Ty::Usize)?;
-            return Ok(match name {
-                "checkedAdd" => (
-                    Ty::Result(ResultShape::USIZE, Errors::OVERFLOW),
-                    Op::CheckedAdd(first, second),
-                ),
-                "wrappingAdd" => (Ty::Usize, Op::WrappingAdd(first, second)),
-                "getByte" => (
+            if name == "getByte" {
+                let bytes = self.expect(a, Ty::Bytes)?;
+                let index = self.expect(b, Ty::Usize)?;
+                return Ok((
                     Ty::Result(ResultShape::U8, Errors::BOUNDS),
-                    Op::GetByte(first, second),
-                ),
-                _ => unreachable!(),
+                    Op::GetByte(bytes, index),
+                ));
+            }
+            let hint = match (name, expected) {
+                ("checkedAdd", Some(Ty::Result(shape, _))) => Some(shape.ty()),
+                ("wrappingAdd", ty) => ty,
+                _ => None,
+            };
+            let first = self.expr_with_type(a, hint.filter(|t| t.is_counter()))?;
+            let width = self.ty(first);
+            if !width.is_counter() {
+                return Err(Error::new(
+                    a.span.clone(),
+                    format!("{name} expects usize, u32 or u64 operands"),
+                ));
+            }
+            let second = self.expect(b, width)?;
+            return Ok(if name == "checkedAdd" {
+                (
+                    Ty::Result(ResultShape::from_value(width).unwrap(), Errors::OVERFLOW),
+                    Op::CheckedAdd(first, second),
+                )
+            } else {
+                (width, Op::WrappingAdd(first, second))
             });
         }
         if name == "Ok" {

@@ -390,10 +390,11 @@ fn check_with_budget(
     let mut bounds = locals.iter().map(|n| fits(n, &max)).collect::<Vec<_>>();
     // A branch such as flag != true && flag != false has no witness.
     // The reachability query must not invent an out-of-range parameter.
+    let max32 = Int::from_u64(u32::MAX.into());
     let scalar_range = |ty, n: &Int| match ty {
         Ty::Bool => Some(Bool::and(&[n.ge(0), n.le(1)])),
         Ty::U8 => Some(Bool::and(&[n.ge(0), n.le(255)])),
-        Ty::U32 => Some(fits(n, &Int::from_u64(u32::MAX.into()))),
+        Ty::U32 => Some(fits(n, &max32)),
         _ => None,
     };
     bounds.extend(
@@ -441,12 +442,17 @@ fn check_with_budget(
             // The solver represents an error by -1. Zero is a valid count,
             // even for an empty slice. Only a successful extraction can
             // turn a result into a nonnegative scalar.
+            let upper = if body.locals[inst.dest].0 == Ty::U32 {
+                &max32
+            } else {
+                &max
+            };
             let result = if matches!(inst.op, Op::Failure(_))
                 || matches!(body.locals[inst.dest].0, Ty::Error(_))
             {
                 Int::from_i64(-1)
             } else {
-                value(inst, &state, &mut vars, &max)
+                value(inst, &state, &mut vars, upper)
             };
             if let Op::AssumeLimit(value, ref bound) = inst.op {
                 path = Bool::and(&[path, satisfies(&state[value], bound, &state)]);
@@ -481,12 +487,7 @@ fn check_with_budget(
                         | Op::Store(bytes, i, _) => {
                             Bool::and(&[state[*i].ge(0), state[*i].lt(&state[*bytes])])
                         }
-                        Op::Binary(Binary::Add | Binary::Sub, ..)
-                            if body.locals[inst.dest].0 == Ty::U32 =>
-                        {
-                            fits(&result, &Int::from_u64(u32::MAX.into()))
-                        }
-                        _ => fits(&result, &max),
+                        _ => fits(&result, upper),
                     };
                 let violation = Bool::fresh_const("violation");
                 let target = Bool::fresh_const("target");

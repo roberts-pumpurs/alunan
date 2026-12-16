@@ -3177,3 +3177,55 @@ fn nested_owner_survives_either_failed_allocation_or_write() {
 fn fixed_width_preserves_maxima_through_copies_results_unions_and_recursion() {
     compare_sanitized_program("fixed-width", "");
 }
+
+#[test]
+fn fixed_add_matches_rust_for_every_pair_of_boundary_values() {
+    use std::fmt::Write;
+    compare_sanitized_program("fixed-add", "");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pairs.alu");
+    let mut source = String::new();
+    let mut calls = String::new();
+    for (width, max) in [(32, u64::from(u32::MAX)), (64, u64::MAX)] {
+        writeln!(
+            source,
+            "fn test{width}(a: u{width}, b: u{width}, low: u{width}, overflow: Bool) -> Bool {{
+            if wrappingAdd(a, b) != low {{ return false; }}
+            match checkedAdd(a, b) {{
+                Ok(n) => !overflow && n == low,
+                Err(_) => overflow,
+            }}
+        }}"
+        )
+        .unwrap();
+        let inputs = [0, 1, 2, max / 2, max / 2 + 1, max - 1, max];
+        for a in inputs {
+            for b in inputs {
+                let (low, overflow) = if width == 32 {
+                    let (low, overflow) = (a as u32).overflowing_add(b as u32);
+                    (u64::from(low), overflow)
+                } else {
+                    a.overflowing_add(b)
+                };
+                writeln!(
+                    calls,
+                    "if !test{width}({a}, {b}, {low}, {overflow}) {{ return {width}; }}"
+                )
+                .unwrap();
+            }
+        }
+    }
+    writeln!(source, "fn main(args: &[Bytes]) -> Int {{ {calls} 0 }}").unwrap();
+    fs::write(&file, source).unwrap();
+    let reference = Command::new(ALUNAN).arg("run").arg(&file).output().unwrap();
+    assert!(reference.status.success(), "{reference:?}");
+    let dump = Command::new(ALUNAN)
+        .arg("dump-c")
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let native = dir.path().join("pairs");
+    sanitize(&dump.stdout, &native);
+    assert_eq!(Command::new(native).output().unwrap(), reference);
+}

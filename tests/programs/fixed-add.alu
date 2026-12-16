@@ -1,0 +1,35 @@
+fn checked32(a: u32, b: u32) -> Result<u32, Overflow> {
+    discard checkedAdd(a, b)?;
+    Ok(a + b)
+}
+
+fn checked64(a: u64, b: u64) -> Result<u64, Overflow> {
+    discard checkedAdd(a, b)?;
+    Ok(a + b)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let high = 4294967295u32;
+    let top = 18446744073709551615u64;
+    let exact = match checked32(high - 1, 1) {
+        Ok(n) => n == high,
+        Err(_) => false,
+    };
+    let failed = match checked32(high, 1) {
+        Ok(_) => false,
+        Err(_) => true,
+    };
+    if !exact || !failed { return 1; }
+    if wrappingAdd(high, 1) != 0 || wrappingAdd(high, high) != high - 1 { return 2; }
+    let full = match checked64(top, 0) {
+        Ok(n) => n == top,
+        Err(_) => false,
+    };
+    let overflow = match checked64(top, 1) {
+        Ok(_) => false,
+        Err(_) => true,
+    };
+    if !full || !overflow { return 3; }
+    if wrappingAdd(top, 1) != 0 || wrappingAdd(top, top) != top - 1 { return 4; }
+    0
+}
