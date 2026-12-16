@@ -145,3 +145,47 @@ and unoptimized native program completed calls with depths 1,000,001
 and 1,000,002 on a 1 MiB stack. The interpreter saves all arguments
 above the current frame before replacing its slots. Native code
 releases any reserved array space before transferring control.
+
+## Decreasing once per cycle
+
+The original compiler required a decrease on every call inside a
+recursive group. That rejects a helper which simply forwards its
+arguments to another member. The revised compiler permits direct
+forwarding if every path back crosses a call with a proven decrease.
+
+[The experiment](pilot/tail_cycles.py) gives each of three functions
+two possible destinations. Each of the six directed edges can be
+absent, pass `n` or pass `n - 1`. All functions return at zero.
+An independent Boolean per function lets a caller select any simple
+cycle. The reference enumerates all permutations of two or three
+functions and checks the calls along each cycle, including the last
+call back to the first function.
+
+| Graphs | Count | Every call decreases | Every cycle decreases |
+| --- | ---: | --- | --- |
+| No recursion or every recursive call decreases | 178 | Accepted, 9.47 ms | Accepted, 9.43 ms |
+| Forwarding with a decrease on every cycle | 318 | Rejected, 15.31 ms | Accepted, 10.13 ms |
+| At least one cycle passes the same counter throughout | 233 | Rejected, 18.23 ms | Rejected, 15.66 ms |
+
+Times are median wall times per `check` invocation across each group
+on one arm64 Mac. Each graph ran once per compiler with a fresh cache,
+including process startup. The old compiler ran first. Use the
+acceptance counts to choose the rule. The timings include different
+amounts of diagnostic work.
+
+Run the first command with a release binary built at `94b39aa`.
+Build the current compiler with `cargo build --locked --release`.
+
+```sh
+python3 docs/research/pilot/tail_cycles.py --strict /tmp/alu-strict
+python3 docs/research/pilot/tail_cycles.py target/release/alunan
+cargo test --locked mutual_tail
+```
+
+[The relay](../../tests/programs/mutual-tail-forward.alu) also exposed
+a native code generation error. When a return immediately followed
+a label, Clang parsed the `musttail` attribute as a declaration
+attribute. Surrounding the return with braces keeps the attribute
+on the statement. The example then ran with a 1 MiB stack at
+`-O0` and passed the native sanitizer tests. The proof adds no
+runtime counter or branch.

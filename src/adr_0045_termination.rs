@@ -238,6 +238,12 @@ pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> 
         }
         let members: std::collections::BTreeSet<_> = component.iter().map(|&n| graph[n]).collect();
         let first = &signatures[*members.first().unwrap()];
+        let mut forwarding = DiGraph::new();
+        let node: HashMap<_, _> = members
+            .iter()
+            .map(|&i| (i, forwarding.add_node(i)))
+            .collect();
+        let mut transfers = Vec::new();
         for &i in members.iter().rev() {
             let sig = &signatures[i];
             let body = &mut bodies[i];
@@ -270,7 +276,7 @@ pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> 
                     format!("recursive calls are unsupported here: {reason}"),
                 ));
             }
-            for block in body.blocks.values_mut() {
+            for (block_id, block) in body.blocks.iter_mut() {
                 let len = block.instructions.len();
                 for (pos, inst) in block.instructions.iter_mut().enumerate() {
                     let Op::Call(target, args, _) = &mut inst.op else {
@@ -288,22 +294,48 @@ pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> 
                             "recursive calls are unsupported outside tail position, return the call directly after cleanup",
                         ));
                     }
-                    let pairs = body
+                    let pairs: Vec<_> = body
                         .locals
                         .iter()
                         .zip(args)
                         .filter_map(|((id, local), arg)| local.0.is_counter().then_some((id, *arg)))
                         .collect();
-                    *target = Target::Tail(call.function);
-                    let check = Instruction {
-                        dest: body.locals.alloc(Local(Ty::Unit)),
-                        op: Op::CheckDecrease(pairs),
-                        site: inst.site,
-                    };
-                    block.instructions.insert(pos, check);
+                    let next = call.function;
+                    let unchanged = pairs.iter().all(|(param, arg)| param == arg);
+                    if unchanged {
+                        forwarding.add_edge(node[&i], node[&next], ());
+                    }
+                    *target = Target::Tail(next);
+                    transfers.push((i, next, block_id, pairs, unchanged));
                     break;
                 }
             }
+        }
+
+        // Every infinite sequence must revisit a forwarding component.
+        // An edge between two such components can preserve the tuple:
+        // returning requires at least one independently proved decrease.
+        // Inside a component retain the check even on unchanged edges,
+        // so unreachable calls can discharge it through their path guards.
+        let mut group = HashMap::new();
+        for (id, component) in kosaraju_scc(&forwarding).into_iter().enumerate() {
+            for member in component {
+                group.insert(forwarding[member], id);
+            }
+        }
+        for (i, next, block, pairs, unchanged) in transfers {
+            if unchanged && group[&i] != group[&next] {
+                continue;
+            }
+            let body = &mut bodies[i];
+            let instructions = &mut body.blocks[block].instructions;
+            let position = instructions.len() - 1;
+            let check = Instruction {
+                dest: body.locals.alloc(Local(Ty::Unit)),
+                op: Op::CheckDecrease(pairs),
+                site: instructions[position].site,
+            };
+            instructions.insert(position, check);
         }
     }
     Ok(())

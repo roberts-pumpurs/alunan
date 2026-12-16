@@ -214,7 +214,7 @@ server. Reconsider the default if routine bounded code needs the marker.
 Can [ping](../../tests/programs/mutual-tail.alu) reach zero through
 `pong`? Search for both names. Each function tests zero and passes
 `n - 1` to the other. The compiler finds the cycle in the call graph
-and proves a strict decrease at every internal call. For
+and proves that every trip around it decreases the counter. For
 [several counters](../../tests/programs/mutual-tail-tuple.alu), it
 compares unsigned parameters in declaration order. A smaller first
 counter permits resetting the second.
@@ -228,5 +228,26 @@ The [stack experiment](../research/termination.md#mutual-tail-calls)
 supports matching scalar parameter and result types. Members can
 declare `Stall`. The current implementation rejects other effects,
 callbacks and handler installations in the cycle. It also rejects
-cycles that decrease only once per round. Numeric helpers used in
-types retain the restrictions in [ADR 0044](0044-pure-functions.md).
+counter changes that it cannot prove decrease the tuple. Numeric
+helpers used in types retain the restrictions in [ADR 0044](0044-pure-functions.md).
+
+### Passing a counter unchanged
+
+In [the three-function example](../../tests/programs/mutual-tail-forward.alu),
+search for `relay(` and `step(`. Both calls pass `n` unchanged.
+Only `step` can return control to `start`, and it passes `n - 1`.
+Changing the Boolean cannot undo the decrease.
+
+The checker builds a second graph containing only calls that pass
+every unsigned parameter in its original slot. An edge that has no
+return path in this graph can forward the counters unchanged. All
+other recursive calls must prove a strict decrease. In particular,
+[the shorter cycle](../../tests/programs/mutual-tail-subcycle.alu)
+can go straight back to `start` from `relay`. The decrement in
+`step` cannot justify that path. The diagnostics identify both calls
+on the shorter cycle.
+
+The [enumeration](../research/termination.md#decreasing-once-per-cycle)
+checks all 729 three-function graphs in this model. An expression
+such as `n - 0` still takes the strict proof path. The compiler
+recognizes direct forwarding by parameter identity.

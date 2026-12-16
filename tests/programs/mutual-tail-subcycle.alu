@@ -1,0 +1,14 @@
+fn start(n: usize, repeat: Bool) -> Bool needs Stall {
+    if n == 0 { return true; }
+    relay(n, repeat)
+}
+
+fn relay(n: usize, repeat: Bool) -> Bool needs Stall {
+    if repeat { return start(n, repeat); }
+    step(n, repeat)
+}
+
+fn step(n: usize, repeat: Bool) -> Bool needs Stall {
+    if n == 0 { return false; }
+    start(n - 1, repeat)
+}

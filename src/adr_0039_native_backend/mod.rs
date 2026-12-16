@@ -599,7 +599,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 .map(local)
                 .collect::<Vec<_>>()
                 .join(", ");
-            return format!("__attribute__((musttail)) return f{next}({values});");
+            // Directly after a label Clang parses the attribute as part
+            // of a declaration. A compound statement keeps it on return.
+            return format!("{{ __attribute__((musttail)) return f{next}({values}); }}");
         }
         Op::Call(Target::Function(call), args, _) => {
             let mut values = args.iter().copied().map(local).collect::<Vec<_>>();

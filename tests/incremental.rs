@@ -2968,9 +2968,16 @@ fn mutual_tail_checks_each_edge_and_rejects_pending_work_after_an_edit() {
     );
     for edge in ["ping", "pong"] {
         let same = source.replace(&format!("{edge}(n - 1"), &format!("{edge}(n"));
-        let error = rejected_edits(home, &file, &same);
+        fs::write(&file, &same).unwrap();
+        trace(home, &file);
+        assert_eq!(
+            invoke(home, &file, "dump-c", &[]),
+            invoke(&home.join("clean"), &file, "dump-c", &[])
+        );
+        let reset = source.replace(&format!("{edge}(n - 1"), &format!("{edge}(7"));
+        let error = rejected_edits(home, &file, &reset);
         assert!(
-            error.contains("recursive calls decrease") && error.contains(&format!("{edge}(n,")),
+            error.contains("recursive calls decrease") && error.contains(&format!("{edge}(7,")),
             "{error}"
         );
     }
@@ -4372,4 +4379,38 @@ fn pair_reborrow_preserves_permissions_and_ignores_redundant_type_annotations() 
         let diagnostic = rejected_edits(home, &file, &edit);
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
+}
+
+#[test]
+fn mutual_tail_rechecks_unchanged_callers_when_another_edge_stops_decreasing() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/mutual-tail-forward.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    let output = invoke(home, &file, "run", &[]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output, invoke(&home.join("clean"), &file, "run", &[]));
+    let stalled = rejected_edits(home, &file, &source.replace("n - 1", "n"));
+    assert_eq!(
+        stalled.matches("recursive calls decrease").count(),
+        3,
+        "{stalled}"
+    );
+    let subcycle = include_str!("programs/mutual-tail-subcycle.alu");
+    fs::write(
+        &file,
+        subcycle.replace("if repeat { return start(n, repeat); }", ""),
+    )
+    .unwrap();
+    trace(home, &file);
+    let stalled = rejected_edits(home, &file, subcycle);
+    assert_eq!(
+        stalled.matches("recursive calls decrease").count(),
+        2,
+        "{stalled}"
+    );
+    assert!(stalled.contains("relay(n, repeat)") && stalled.contains("start(n, repeat)"));
+    assert!(!stalled.contains("step(n, repeat)"));
 }

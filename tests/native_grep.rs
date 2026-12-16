@@ -3342,6 +3342,7 @@ fn mutual_tail_transfers_swap_arguments_on_a_small_stack_even_without_optimizati
 fn mutual_tail_transfers_release_array_storage_before_switching_frames() {
     compare_statuses("mutual-tail-arrays", &[0, 1, 0, 1]);
     compare_sanitized_program("mutual-tail-tuple", "");
+    compare_sanitized_program("mutual-tail-forward", "");
     let dump = Command::new(ALUNAN)
         .args(["dump-c", "tests/programs/mutual-tail-arrays.alu"])
         .output()
