@@ -1643,19 +1643,7 @@ fn checked_paths_count_dynamic_matches_before_and_after_a_rule_edit() {
         ),
     ] {
         fs::write(&src, program).unwrap();
-        let dump = Command::new(ALUNAN)
-            .arg("dump-c")
-            .arg(&src)
-            .output()
-            .unwrap();
-        assert!(dump.status.success(), "{dump:?}");
-        let c = String::from_utf8(dump.stdout).unwrap();
-        let (before, matcher) = c.split_once("// startsWith at line").unwrap();
-        let counted = format!(
-            "#include <stdio.h>\n{before}// startsWith at line{}",
-            matcher.replacen('{', "{ fputc('M', stderr);", 1)
-        );
-        sanitize(counted.as_bytes(), &exe);
+        count_prefix_checks(&src, &exe);
         for arg in ["api/hits.log", "security/hits.log", ""] {
             let reference = Command::new(ALUNAN)
                 .arg("run")
@@ -2233,4 +2221,69 @@ fn effect_sets_charge_the_expanded_permissions_through_handlers_and_callbacks() 
         }
     }
     fs::remove_file(exe).unwrap();
+}
+
+fn count_prefix_checks(src: &std::path::Path, exe: &std::path::Path) {
+    let dump = Command::new(ALUNAN)
+        .arg("dump-c")
+        .arg(src)
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let c = String::from_utf8(dump.stdout).unwrap();
+    let (before, matcher) = c.split_once("// startsWith at line").unwrap();
+    let counted = format!(
+        "#include <stdio.h>\n{before}// startsWith at line{}",
+        matcher.replacen('{', "{ fputc('M', stderr);", 1)
+    );
+    sanitize(counted.as_bytes(), exe);
+}
+
+#[test]
+fn policy_constants_share_checks_without_sharing_handlers() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("topic.alu");
+    let exe = dir.path().join("topic");
+    let source = include_str!("programs/policy-constants.alu");
+    for (program, same) in [
+        (source.to_owned(), true),
+        (
+            source.replace(
+                "b\"audit\";\n    const prefix: Bytes = b\"app/\"",
+                "b\"audit\";\n    const prefix: Bytes = b\"audit/\"",
+            ),
+            false,
+        ),
+    ] {
+        fs::write(&src, program).unwrap();
+        count_prefix_checks(&src, &exe);
+        for arg in ["", "app", "app/", "app/hits", "audit/hits"] {
+            let reference = Command::new(ALUNAN)
+                .arg("run")
+                .arg(&src)
+                .arg(arg)
+                .output()
+                .unwrap();
+            let native = Command::new(&exe).arg(arg).output().unwrap();
+            let mut expected = String::new();
+            let mut calls = 0;
+            for topic in ["app/hits", arg] {
+                calls += 1;
+                if topic.starts_with("app/") {
+                    expected += &format!("metrics\n{topic}\n");
+                    if same {
+                        expected += &format!("audit\n{topic}\n");
+                    } else {
+                        calls += 1;
+                    }
+                }
+            }
+            assert!(reference.status.success(), "{reference:?}");
+            assert_eq!(native.status, reference.status);
+            assert!(reference.stderr.is_empty());
+            assert_eq!(reference.stdout, expected.as_bytes());
+            assert_eq!(native.stdout, reference.stdout);
+            assert_eq!(native.stderr, vec![b'M'; calls], "{arg} same={same}");
+        }
+    }
 }

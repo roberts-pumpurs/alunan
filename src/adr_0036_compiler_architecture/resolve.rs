@@ -535,6 +535,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     let mut services = Vec::new();
     let mut functions = Vec::new();
     let mut handlers = Vec::new();
+    let mut constants = vec![];
     let mut traits = Vec::new();
     let mut sets = crate::adr_0029_scoped_io::Sets::default();
     let mut implementations = Vec::new();
@@ -545,7 +546,9 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 implementations.push(declaration);
                 continue;
             }
-            Declaration::Trait { name, span, .. } => (name, span),
+            Declaration::Constants { name, span, .. } | Declaration::Trait { name, span, .. } => {
+                (name, span)
+            }
             Declaration::Function(f) => (&f.header.name, &f.header.span),
             Declaration::Struct { name, span, .. }
             | Declaration::Enum { name, span, .. }
@@ -571,6 +574,30 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
         }
         match declaration {
             Declaration::Impl { .. } => unreachable!(),
+            Declaration::Constants {
+                name,
+                contract,
+                members,
+                span,
+            } => {
+                if contract.is_some() {
+                    aliases.push((
+                        name.clone(),
+                        Pending::Struct {
+                            brand: None,
+                            copy: false,
+                            fields: vec![],
+                            span: span.clone(),
+                        },
+                    ));
+                }
+                constants.push(crate::adr_0035_library_policies::constants::Declaration {
+                    name,
+                    contract,
+                    members,
+                    span,
+                });
+            }
             Declaration::Trait {
                 name,
                 methods,
@@ -670,6 +697,8 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     }
     crate::aliases::resolve(&mut out.defs.aliases, aliases, &functions)?;
     out.defs.aliases.resolve_payloads(payloads)?;
+    out.defs.constants =
+        crate::adr_0035_library_policies::constants::resolve(&out.defs.aliases, constants)?;
     let sets = sets.resolve(&out.defs)?;
     for header in functions
         .iter_mut()

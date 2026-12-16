@@ -1,0 +1,68 @@
+trait TopicPolicy {
+    const prefix: Bytes;
+    const label: Bytes;
+}
+
+type App = Metrics;
+struct Metrics implements TopicPolicy {
+    const prefix: Bytes = b"app/";
+    const label: Bytes = b"metrics";
+}
+struct Audit implements TopicPolicy {
+    const label: Bytes = b"audit";
+    const prefix: Bytes = b"app/";
+}
+
+effect Publish<S> {
+    fn send(topic: Bytes) -> Unit;
+}
+
+handler Log implements Publish<Metrics> {
+    fn send(topic: Bytes) -> Unit needs Stdout {
+        discard Stdout.line(App.label);
+        discard Stdout.line(topic);
+    }
+}
+handler Record implements Publish<Audit> {
+    fn send(topic: Bytes) -> Unit needs Stdout {
+        discard Stdout.line(Audit.label);
+        discard Stdout.line(topic);
+    }
+}
+
+fn startsWith(raw: Bytes, prefix: Bytes) -> Bool {
+    let mut i = 0;
+    while i < prefix.len() {
+        if i >= raw.len() || raw[i] != prefix[i] { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn appTopic(raw: Bytes) -> Bool { startsWith(raw, App.prefix) }
+fn auditTopic(raw: Bytes) -> Bool { startsWith(raw, Audit.prefix) }
+type AppTopic = { p: Bytes | appTopic(p) };
+type AuditTopic = { p: Bytes | auditTopic(p) };
+effects Reports = Publish<Metrics>, Publish<Audit>;
+
+fn count(topic: AppTopic) -> Unit needs Publish<App> {
+    Publish<Metrics>.send(topic);
+}
+
+fn record(topic: AuditTopic) -> Unit needs Publish<Audit> {
+    Publish<Audit>.send(topic);
+}
+
+fn both(raw: Bytes) -> Unit needs Reports {
+    if !appTopic(raw) { return (); }
+    count(raw);
+    if auditTopic(raw) { record(raw); }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    handle (handle both(b"app/hits") with Log) with Record;
+    if argv.len() > 1 {
+        handle (handle both(argv[1]) with Log) with Record;
+    }
+    0
+}

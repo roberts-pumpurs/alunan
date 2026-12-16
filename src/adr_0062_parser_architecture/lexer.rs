@@ -131,6 +131,17 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
         {
             tokens[i].1 = Token::Constructor(name);
         }
+        if matches!(
+            &tokens[i..],
+            [
+                (_, Token::Name("const"), _),
+                (_, Token::Name(_), _),
+                (_, Token::Fixed(":"), _),
+                ..
+            ]
+        ) {
+            tokens[i].1 = Token::Fixed("const");
+        }
         // Keep `effects` as an ordinary name outside a set declaration.
         if matches!(
             &tokens[i..],

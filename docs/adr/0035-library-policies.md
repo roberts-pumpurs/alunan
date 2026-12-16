@@ -268,3 +268,24 @@ the checker tracks each loan through moves, copies and branch joins.
 A function returning a struct `from { x, y }` can still keep both loans
 live when its caller reads just one view. The signature gives no
 field-by-field mapping from the returned views to those inputs.
+
+## Associated byte constants
+
+Search for `implements TopicPolicy` in [the topic program](../../tests/programs/policy-constants.alu).
+Both declarations set `prefix` to `b"app/"`. `App` names `Metrics`,
+so `Publish<App>` uses the metrics handler. `Publish<Audit>` needs its
+own handler even with the same prefix. [The wrong call](../../tests/programs/policy-wrong.alu)
+fails at `log(topic)`.
+
+The first implementation accepts traits containing byte constants.
+Each implementing struct supplies one byte literal per member.
+The compiler resolves `App.prefix` to those bytes. It creates no
+policy instance and uses the ordinary literal checks for lengths
+and refinements. The program defines `startsWith` in Alunan.
+
+Run `cargo test --locked policy_constants`. With equal prefixes the
+native test counts one call to `startsWith` per input. After changing
+only the audit prefix to `b"audit/"`, the test counts a second call
+when the first check passes. The two handlers retain their own labels
+in both builds. These local handlers demonstrate effect identity.
+The host still needs to issue capabilities for external publishers.

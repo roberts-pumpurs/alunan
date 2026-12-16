@@ -87,6 +87,12 @@ impl Builder<'_> {
             ));
         }
         let id = if let Kind::Name(name) = &base.kind {
+            if !self.names.contains_key(name)
+                && let Some(record) = self.defs.aliases.record(name)
+                && let Some(bytes) = self.defs.constants.get(record, field, span)?
+            {
+                return Ok(self.emit(Ty::Bytes, Op::Bytes(bytes), span));
+            }
             self.binding_info(name, &base.span)?.0
         } else {
             self.expr(base)?
@@ -598,6 +604,9 @@ impl Builder<'_> {
                     (Kind::Name(name), false) | (Kind::Borrow(name), true) => name,
                     _ => return Ok(None),
                 };
+                if !self.names.contains_key(name) {
+                    return Ok(None);
+                }
                 let (id, mutable) = self.binding_info(name, &base.span)?;
                 let Some(record) = self.ty(id).record() else {
                     return Ok(None);

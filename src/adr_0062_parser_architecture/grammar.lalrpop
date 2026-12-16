@@ -1,9 +1,13 @@
-use super::{binary, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Initializer, Issue, Kind, LimitExpr, Need, StateArg, Statement, Stmt, Token, TypeName};
+use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Initializer, Issue, Kind, LimitExpr, Need, StateArg, Statement, Stmt, Token, TypeName};
 use crate::data::{Binary, Ty};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
 
 pub Declaration: Declaration = {
+    <l:@L> "trait" <name:Name> "{" <members:ConstantSpec+> "}" <r:@R> =>
+        Declaration::Constants { name, contract:None, members, span:l..r },
+    <l:@L> "struct" <name:Name> "implements" <contract:Name> "{" <members:ConstantValue+> "}" <r:@R> =>
+        Declaration::Constants { name, contract:Some(contract), members, span:l..r },
     <l:@L> "trait" <name:Name> <r:@R> "{" <methods:(<Header> ";")*> "}" =>
         Declaration::Trait {name,methods,span:l..r},
     <l:@L> "impl" <bound:Name> "for" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
@@ -34,6 +38,10 @@ pub Declaration: Declaration = {
     <l:@L> "handler" <name:Name> <brands:("<" <List<Name>> ">")?> <captures:("(" <List<Capture>> ")")?> "implements" <effect:NamedType> <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Handler { name, brands: brands.unwrap_or_default(), captures: captures.unwrap_or_default(), effect, methods, span: l..r },
 };
+ConstantSpec: Constant = <l:@L> "const" <name:Name> ":" <ty:Type> <r:@R> ";"? =>
+    Constant { name, ty, value: None, span:l..r };
+ConstantValue: Constant = <l:@L> "const" <name:Name> ":" <ty:Type> "=" <value:"bytes"> <r:@R> ";"? =>
+    Constant { name, ty, value: Some(value), span:l..r };
 StructParameters: crate::syntax::StructParameters = {
     "<" <brand:Name> ">" => (Some(brand), vec![]),
     "<" <lifetimes:StoredLifetimes> ">" => (None, lifetimes),
@@ -358,6 +366,7 @@ extern {
         "enum" => Token::Fixed("enum"),
         "fn" => Token::Fixed("fn"),
         "effects" => Token::Fixed("effects"),
+        "const" => Token::Fixed("const"),
         "effect" => Token::Fixed("effect"),
         "handler" => Token::Fixed("handler"),
         "implements" => Token::Fixed("implements"),

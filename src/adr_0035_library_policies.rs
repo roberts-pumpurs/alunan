@@ -1,3 +1,5 @@
+pub mod constants;
+
 use crate::{
     data::{Span, Ty},
     diagnostic::{Error, Result},

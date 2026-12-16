@@ -15,7 +15,20 @@ lalrpop_mod!(
 
 pub type StructParameters = (Option<String>, Vec<(String, Span)>);
 
+pub struct Constant {
+    pub name: String,
+    pub ty: TypeName,
+    pub value: Option<Vec<u8>>,
+    pub span: Span,
+}
+
 pub enum Declaration {
+    Constants {
+        name: String,
+        contract: Option<String>,
+        members: Vec<Constant>,
+        span: Span,
+    },
     Trait {
         name: String,
         methods: Vec<Header>,

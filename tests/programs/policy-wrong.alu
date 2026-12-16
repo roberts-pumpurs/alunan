@@ -1,0 +1,6 @@
+trait TopicPolicy { const prefix: Bytes }
+struct Logs implements TopicPolicy { const prefix: Bytes = b"app/" }
+struct Audit implements TopicPolicy { const prefix: Bytes = b"app/" }
+effect Publish<S> { fn send(topic: Bytes) -> Unit; }
+fn log(topic: Bytes) -> Unit needs Publish<Logs> { Publish.send(topic); }
+fn wrong(topic: Bytes) -> Unit needs Publish<Audit> { log(topic); }

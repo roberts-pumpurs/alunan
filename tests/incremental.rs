@@ -1438,3 +1438,32 @@ fn effect_sets_recheck_a_widened_contract_and_erase_alias_names() {
     );
     compare_erased_names(source, &explicit, &wider, "report requires Reset");
 }
+
+#[test]
+fn policy_constants_recheck_edited_rules_even_when_the_alias_stays_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("topics.alu");
+    let source = include_str!("programs/policy-constants.alu");
+    let changed = source.replacen("b\"app/\"", "b\"api/\"", 1);
+    let broken = source.replace("App.prefix", "App.missing");
+    for (program, success, out) in [
+        (source, true, "metrics\napp/hits\naudit\napp/hits\n"),
+        (changed.as_str(), true, ""),
+        (broken.as_str(), false, ""),
+        (source, true, "metrics\napp/hits\naudit\napp/hits\n"),
+    ] {
+        fs::write(&src, program).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        for cmd in ["run", "dump-c"] {
+            let cached = invoke(dir.path(), &src, cmd, &[]);
+            assert_eq!(cached, invoke(clean.path(), &src, cmd, &[]));
+            assert_eq!(cached.status.success(), success, "{cached:?}");
+            if cmd == "run" {
+                assert_eq!(cached.stdout, out.as_bytes());
+            }
+            if !success {
+                assert!(String::from_utf8_lossy(&cached.stderr).contains("no constant `missing`"));
+            }
+        }
+    }
+}
