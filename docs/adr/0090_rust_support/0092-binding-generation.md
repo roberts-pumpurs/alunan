@@ -118,3 +118,27 @@ support nor a general guarantee about Rust runtime dependencies.
   cache. Reject the missing item before emitting an executable.
 * Change the schema version, safety qualifier and result type separately.
   Diagnose each at its own stage. Test the final link in both profiles.
+
+## Prototype evidence
+
+The [reader](../../../src/adr_0092_binding_generation/discovery.rs)
+accepts rustdoc JSON version 61 from `nightly-2026-11-25`. It follows
+public paths, aliases and glob exports within one library. It rejects
+unresolved external origins and checks the requested function for a
+safe, synchronous Rust ABI with one shared byte slice and a u32 result.
+
+The [generator](../../../src/adr_0091_cargo_integration/bridge.rs)
+compiles the typed Rust call before building the static library.
+A documentation-only function appears in JSON and then fails with
+E0425. The diagnostic includes the Alunan import, rustc error and
+the directory containing the generated adapter. A successful
+`alunan explain --host` reports the generated adapter and bridge.
+The [package tests](../../../tests/packages/rust.rs) check that
+identical invocations give the same report and that editing the
+inspection copy cannot change the call.
+
+The [C backend](../../../src/adr_0039_native_backend/mod.rs) uses
+the checked symbol and passes the slice pointer and length. Build
+links the archive and [checks native imports](0098-build-execution.md#prototype-evidence)
+before replacing the executable. Rust calls have no interpreter or
+compile-time implementation.

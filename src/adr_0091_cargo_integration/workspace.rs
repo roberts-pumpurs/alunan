@@ -41,16 +41,23 @@ fn package(name: &str) -> String {
 }
 
 impl Workspace {
-    pub fn create(
-        base: &Path,
-        requests: &Edges<Request>,
-        old: Option<&Selection>,
-    ) -> Result<Self, String> {
+    pub fn new(base: &Path) -> Result<Self, String> {
         let target = base.join("target/rust");
         fs::create_dir_all(&target).map_err(|e| e.to_string())?;
         let directory = tempfile::tempdir_in(target).map_err(|e| e.to_string())?;
-        let dir = directory.path();
-        let mut root = String::from("[workspace]\nresolver = \"2\"\n");
+        Ok(Self { directory })
+    }
+
+    pub fn write_manifests(
+        &self,
+        base: &Path,
+        requests: &Edges<Request>,
+        old: Option<&Selection>,
+    ) -> Result<(), String> {
+        let dir = self.path();
+        // A reviewed copy must remain an external dependency. Otherwise
+        // cargo rustdoc selects workspace defaults instead of the edge's features.
+        let mut root = String::from("[workspace]\nresolver = \"2\"\nexclude = [\"reviewed\"]\n");
         root.push_str(&package("alunan_bridge"));
         root.push_str("[dependencies]\n");
         for (index, (owner, edges)) in requests.iter().enumerate() {
@@ -83,7 +90,7 @@ impl Workspace {
         if let Some(old) = old {
             write(dir, "Cargo.lock", &old.cargo_lock)?;
         }
-        Ok(Self { directory })
+        Ok(())
     }
 
     pub fn lockfile(&self) -> Result<String, String> {
@@ -105,13 +112,76 @@ impl Workspace {
             .directory
             .path()
             .with_file_name(hash.finalize().to_hex().as_str());
-        if !path.try_exists().map_err(|e| e.to_string())? {
-            fs::rename(self.directory.path(), &path).map_err(|e| e.to_string())?;
+        match fs::rename(self.directory.path(), &path) {
+            Ok(()) => Ok(path),
+            Err(_) if path.is_dir() => Ok(path),
+            Err(e) => Err(e.to_string()),
         }
-        Ok(path)
     }
 
     pub fn metadata(&self, target: &str, locked: bool) -> Result<(Metadata, String), String> {
+        let tools = Tools::new("stable")?;
+        let data = self.resolve_with(&tools, target, locked)?;
+        let report = format!(
+            "Rust resolution for {target}, resolver 2, isolated Cargo configuration\nCargo {}\nrustc {}\n",
+            tools.cargo.display(),
+            tools.rustc.display()
+        );
+        Ok((data, report))
+    }
+
+    pub fn path(&self) -> &Path {
+        self.directory.path()
+    }
+
+    pub fn resolve_with(
+        &self,
+        tools: &Tools,
+        target: &str,
+        locked: bool,
+    ) -> Result<Metadata, String> {
+        let mut cmd = tools.cargo();
+        cmd.args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--filter-platform",
+            target,
+            "--manifest-path",
+        ])
+        .arg(self.directory.path().join("Cargo.toml"));
+        if locked {
+            cmd.arg("--locked");
+        }
+        if std::env::var_os("CARGO_NET_OFFLINE").is_some_and(|v| v == "true" || v == "1") {
+            cmd.arg("--offline");
+        }
+        let data = run(cmd, "Cargo resolution")?;
+        serde_json::from_slice(&data).map_err(|e| format!("invalid Cargo metadata: {e}"))
+    }
+}
+
+pub(super) fn run(mut cmd: Command, step: &str) -> Result<Vec<u8>, String> {
+    let output = cmd.output().map_err(|e| format!("{step}: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "{step} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    Ok(output.stdout)
+}
+
+pub(super) struct Tools {
+    cwd: TempDir,
+    cargo: PathBuf,
+    rustc: PathBuf,
+    rustdoc: PathBuf,
+    cache: PathBuf,
+}
+
+impl Tools {
+    pub fn new(channel: &str) -> Result<Self, String> {
         // Cargo discovers config in the invocation directory and its ancestors.
         // Never invoke it from the user's workspace or use its wrappers.
         let cwd = tempfile::tempdir_in("/tmp").map_err(|e| e.to_string())?;
@@ -131,10 +201,10 @@ impl Workspace {
                 command.env("RUSTUP_HOME", path);
             }
             let out = command
-                .args(["which", "--toolchain", "stable", name])
+                .args(["which", "--toolchain", channel, name])
                 .output()
                 .map_err(|e| {
-                    format!("Rust resolution requires rustup and the stable toolchain: {e}")
+                    format!("Rust resolution requires rustup and the {channel} toolchain: {e}")
                 })?;
             if !out.status.success() {
                 return Err(String::from_utf8_lossy(&out.stderr).into_owned());
@@ -162,44 +232,31 @@ impl Workspace {
                 }
             }
         }
-        let mut cmd = Command::new(&cargo);
-        cmd.current_dir(cwd.path())
+        let rustdoc = tool("rustdoc")?;
+        Ok(Self {
+            cwd,
+            cargo,
+            rustc,
+            rustdoc,
+            cache,
+        })
+    }
+    fn command(&self, tool: &Path) -> Command {
+        let mut cmd = Command::new(tool);
+        cmd.current_dir(self.cwd.path())
             .env_clear()
-            .env("HOME", cwd.path())
-            .env("PATH", "/usr/bin:/bin")
-            .env("CARGO_HOME", cache)
-            .env("RUSTC", &rustc)
-            .args([
-                "metadata",
-                "--format-version",
-                "1",
-                "--filter-platform",
-                target,
-                "--manifest-path",
-            ])
-            .arg(self.directory.path().join("Cargo.toml"));
-        if locked {
-            cmd.arg("--locked");
-        }
-        if std::env::var_os("CARGO_NET_OFFLINE").is_some_and(|v| v == "true" || v == "1") {
-            cmd.arg("--offline");
-        }
-        let output = cmd
-            .output()
-            .map_err(|e| format!("{}: {e}", cargo.display()))?;
-        if !output.status.success() {
-            return Err(format!(
-                "Cargo resolution failed: {}",
-                String::from_utf8_lossy(&output.stderr)
-            ));
-        }
-        let metadata: Metadata = serde_json::from_slice(&output.stdout)
-            .map_err(|e| format!("invalid Cargo metadata: {e}"))?;
-        let report = format!(
-            "Rust resolution for {target}, resolver 2, isolated Cargo configuration\nCargo {}\nrustc {}\n",
-            cargo.display(),
-            rustc.display()
-        );
-        Ok((metadata, report))
+            .env("HOME", self.cwd.path())
+            .env("PATH", "/usr/bin:/bin");
+        cmd
+    }
+    pub fn cargo(&self) -> Command {
+        let mut cmd = self.command(&self.cargo);
+        cmd.env("CARGO_HOME", &self.cache)
+            .env("RUSTC", &self.rustc)
+            .env("RUSTDOC", &self.rustdoc);
+        cmd
+    }
+    pub fn rustc(&self) -> Command {
+        self.command(&self.rustc)
     }
 }

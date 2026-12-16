@@ -1,0 +1,233 @@
+//! rustdoc IDs are document-local. Resolve the public spelling first and
+//! check the resulting item, even if a re-export crossed a private module.
+use serde::{Deserialize, de::IgnoredAny};
+use std::collections::{BTreeMap, BTreeSet};
+
+const SCHEMA: u32 = 61;
+type Id = u32;
+
+#[derive(Deserialize)]
+struct Version {
+    format_version: u32,
+}
+
+#[derive(Deserialize)]
+pub struct Document {
+    root: Id,
+    index: BTreeMap<Id, Item>,
+}
+
+#[derive(Deserialize)]
+struct Item {
+    name: Option<String>,
+    visibility: Visibility,
+    inner: Inner,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Visibility {
+    Named(String),
+    Restricted(IgnoredAny),
+}
+
+#[derive(Deserialize)]
+struct Inner {
+    module: Option<Module>,
+    function: Option<Function>,
+    r#use: Option<Export>,
+}
+
+#[derive(Deserialize)]
+struct Module {
+    items: Vec<Id>,
+}
+
+#[derive(Deserialize)]
+struct Export {
+    id: Option<Id>,
+    name: String,
+    is_glob: bool,
+}
+
+#[derive(Deserialize)]
+struct Function {
+    header: Header,
+    sig: Signature,
+    generics: Generics,
+}
+
+#[derive(Deserialize)]
+struct Header {
+    is_unsafe: bool,
+    is_async: bool,
+    abi: Abi,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Abi {
+    Named(String),
+    Other(IgnoredAny),
+}
+
+#[derive(Deserialize)]
+struct Generics {
+    params: Vec<IgnoredAny>,
+    where_predicates: Vec<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct Signature {
+    inputs: Vec<(String, Type)>,
+    output: Option<Type>,
+    is_c_variadic: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Type {
+    Primitive { primitive: String },
+    Reference { borrowed_ref: Reference },
+    Slice { slice: Box<Type> },
+    Other(IgnoredAny),
+}
+
+#[derive(Deserialize)]
+struct Reference {
+    is_mutable: bool,
+    lifetime: Option<String>,
+    r#type: Box<Type>,
+}
+
+impl Type {
+    fn primitive(&self, name: &str) -> bool {
+        matches!(self,Self::Primitive {primitive} if primitive == name)
+    }
+
+    fn bytes(&self) -> bool {
+        matches!(self,Self::Reference{borrowed_ref:r} if !r.is_mutable && r.lifetime.is_none()
+            && matches!(&*r.r#type, Self::Slice{slice} if slice.primitive("u8")))
+    }
+}
+
+impl Document {
+    pub fn parse(json: &[u8], producer: &str) -> Result<Self, String> {
+        let version: Version = serde_json::from_slice(json)
+            .map_err(|e| format!("{producer}: missing rustdoc schema: {e}"))?;
+        if version.format_version != SCHEMA {
+            return Err(format!(
+                "{producer}: rustdoc schema {}, expected {SCHEMA}",
+                version.format_version
+            ));
+        }
+        serde_json::from_slice(json)
+            .map_err(|e| format!("{producer}: invalid rustdoc schema {SCHEMA}: {e}"))
+    }
+
+    fn item(&self, id: Id) -> Result<&Item, String> {
+        self.index
+            .get(&id)
+            .ok_or_else(|| "unresolved Rust re-export origin".to_string())
+    }
+
+    fn lookup(
+        &self,
+        module: Id,
+        name: &str,
+        leaf: bool,
+        visited: &mut BTreeSet<Id>,
+    ) -> Result<BTreeSet<Id>, String> {
+        if !visited.insert(module) {
+            return Ok(BTreeSet::new());
+        }
+        let items = &self
+            .item(module)?
+            .inner
+            .module
+            .as_ref()
+            .ok_or("expected a Rust module")?
+            .items;
+        let mut explicit = BTreeSet::new();
+        let mut globs = Vec::new();
+        for &id in items {
+            let item = self.item(id)?;
+            if !matches!(&item.visibility, Visibility::Named(s) if s=="public") {
+                continue;
+            }
+            let origin = if let Some(export) = &item.inner.r#use {
+                if export.is_glob {
+                    globs.push(export.id);
+                    continue;
+                }
+                if export.name != name {
+                    continue;
+                }
+                export.id.ok_or("unknown Rust export origin")?
+            } else if item.name.as_deref() == Some(name) {
+                id
+            } else {
+                continue;
+            };
+            let found = &self.item(origin)?.inner;
+            if leaf && found.function.is_some() || !leaf && found.module.is_some() {
+                explicit.insert(origin);
+            }
+        }
+        if explicit.is_empty() {
+            for glob in globs {
+                explicit.extend(self.lookup(
+                    glob.ok_or("unknown Rust glob origin")?,
+                    name,
+                    leaf,
+                    visited,
+                )?);
+            }
+        }
+        Ok(explicit)
+    }
+
+    pub fn checksum(&self, path: &[String]) -> Result<(), String> {
+        let mut current = self.root;
+        for (i, name) in path.iter().enumerate() {
+            let matches = self.lookup(current, name, i + 1 == path.len(), &mut BTreeSet::new())?;
+            if matches.len() > 1 {
+                return Err(format!("ambiguous Rust export {name}"));
+            }
+            current = matches
+                .into_iter()
+                .next()
+                .ok_or_else(|| format!("no public Rust item {name}"))?;
+        }
+        let f = self
+            .item(current)?
+            .inner
+            .function
+            .as_ref()
+            .ok_or("expected a Rust function")?;
+        if f.header.is_unsafe
+            || f.header.is_async
+            || !matches!(&f.header.abi,Abi::Named(name) if name=="Rust")
+            || f.sig.is_c_variadic
+            || !f.generics.params.is_empty()
+            || !f.generics.where_predicates.is_empty()
+            || !matches!(&f.sig.inputs[..], [(_,arg)] if arg.bytes())
+            || !f.sig.output.as_ref().is_some_and(|ty| ty.primitive("u32"))
+        {
+            return Err("expected a safe Rust fn(&[u8]) -> u32".into());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn refuses_unknown_schema_before_decoding_items() {
+        let error = Document::parse(br#"{"format_version":62,"index":null}"#, "fixture")
+            .err()
+            .unwrap();
+        assert_eq!(error, "fixture: rustdoc schema 62, expected 61");
+    }
+}

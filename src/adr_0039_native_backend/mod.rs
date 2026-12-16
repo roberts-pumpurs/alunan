@@ -272,6 +272,10 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let dst = local(inst.dest);
     let expr = match &inst.op {
         Op::Comptime(..) => unreachable!("comptime calls folded before execution"),
+        Op::Rust(index, id) => {
+            let bytes = local(*id);
+            format!("alu_rust_{index}({bytes}.data, {bytes}.len)")
+        }
         Op::Abort => return format!("_Exit({});", crate::adr_0047_abort::STATUS),
         Op::FixedArena(size) => format!("&(Arena){{storage_{dst}, {size}, 0}}"),
         Op::OpenArena(id) => format!(
@@ -1133,6 +1137,17 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         c.push_str("#define _XOPEN_SOURCE 700\n#define _DARWIN_C_SOURCE\n");
     }
     c.push_str(include_str!("runtime.c"));
+    for (index, import) in program.aliases.visibility.rust.calls.iter().enumerate() {
+        let symbol = import
+            .symbol
+            .as_ref()
+            .ok_or("missing checked Rust binding")?;
+        writeln!(
+            c,
+            "extern uint32_t {symbol}(const uint8_t *, size_t);\n#define alu_rust_{index} {symbol}"
+        )
+        .unwrap();
+    }
     writeln!(c,"_Static_assert(sizeof(void*) == {} && sizeof(size_t) == sizeof(void*) && sizeof(intptr_t) == sizeof(void*) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, \"unexpected target layout\");",crate::adr_0069_compilation_targets::current().bits/8).unwrap();
     // An installation needs its interface even if the body never
     // requests it. Abstract policy interfaces have no runtime users.

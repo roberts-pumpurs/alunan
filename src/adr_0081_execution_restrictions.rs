@@ -115,6 +115,13 @@ pub fn needs(
     }
     for effect in effects {
         let rule = match effect {
+            Effect::Foreign(index) => {
+                let name = &defs.aliases.visibility.rust.dependencies[*index].effect;
+                return Err(Error::new(
+                    sig.span.clone(),
+                    format!("{name} cannot establish an execution restriction"),
+                ));
+            }
             Effect::Panic => Panic,
             Effect::Abort => Abort,
             Effect::Suspend => Suspend,

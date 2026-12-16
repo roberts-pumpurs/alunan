@@ -18,7 +18,10 @@ at a workspace root, `alunan build --locked` in a package, or
 `alunan explain --host --bin server` to trace the required services.
 Use `alunan targets` to see the native default, build tools and runners.
 The command checks which executables are on `PATH` without starting them.
-Build checks the SDK and invokes the tools. Check needs neither.
+Native builds check the SDK and invoke the linker. Programs with
+[Rust imports](examples/rust-checksum/README.md) also need rustup,
+stable Rust and `nightly-2026-11-25` during source checking.
+Install both toolchains to run the full compiler test suite.
 Programs start with core. Import allocation and host operations
 explicitly. A host operation also requires a declared effect and the
 corresponding binding or launch grant.

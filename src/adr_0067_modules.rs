@@ -6,7 +6,7 @@ pub use contracts::check_exports;
 
 use crate::{
     adr_0068_packages::{Graph, Root},
-    adr_0070_core_by_default as prelude,
+    adr_0070_core_by_default as prelude, adr_0092_binding_generation as rust,
     syntax::{lexer, names::Space},
 };
 use std::{
@@ -43,6 +43,7 @@ struct Module {
     text: String,
     tokens: Vec<(usize, usize)>,
     skip: Map<usize, usize>,
+    permissions: Map<usize, usize>,
     restricted: Map<usize, usize>,
     root: usize,
     parent: Option<usize>,
@@ -140,11 +141,13 @@ struct Tree {
     binary: bool,
     modules: Vec<Module>,
     libraries: Map<PathBuf, usize>,
-    rust_aliases: Map<usize, Set<String>>,
+    rust: rust::Bindings,
+    rust_aliases: Map<usize, Map<String, usize>>,
     stack: Set<PathBuf>,
     facilities: Set<String>,
 }
 pub struct Crate {
+    pub rust: rust::Bindings,
     pub exports: Set<String>,
     pub trusted: Set<usize>,
     pub package_modules: usize,
@@ -191,10 +194,30 @@ impl Original {
 }
 
 impl Tree {
+    fn rust_dependency(&self, m: &Module, position: usize) -> Result<usize> {
+        let Some(aliases) = self.rust_aliases.get(&m.root) else {
+            return Err(m.fail(position, "Rust imports require a package. Run alunan check in the directory containing alunan.toml without a file argument"));
+        };
+        let alias = m.at(position);
+        aliases.get(alias).copied().ok_or_else(|| {
+            m.fail(
+                position,
+                format!("declare rust.dependencies.{alias} in this package's alunan.toml"),
+            )
+        })
+    }
+
     fn package_root(&mut self, graph: &Graph, dir: &Path, path: &Path) -> Result<usize> {
+        let owner = crate::adr_0068_packages::relative(&graph.root, dir);
         self.rust_aliases.insert(
             self.modules.len(),
-            graph.nodes[dir].rust.dependencies.keys().cloned().collect(),
+            self.rust
+                .dependencies
+                .iter()
+                .enumerate()
+                .filter(|(_, dep)| dep.owner == owner)
+                .map(|(index, dep)| (dep.alias.clone(), index))
+                .collect(),
         );
         self.load(path, None)
     }
@@ -307,24 +330,24 @@ impl Tree {
         while i < m.tokens.len() {
             let start = i;
             let name = m.at(i);
+            if name == "Foreign"
+                && m.at(i + 1) == "<"
+                && m.at(i + 2) == "rust"
+                && m.at(i + 3) == ":"
+                && m.at(i + 4) == ":"
+                && m.at(i + 6) == ">"
+            {
+                let dep = self.rust_dependency(&m, i + 5)?;
+                m.permissions.insert(i, dep);
+                i += 7;
+                continue;
+            }
             if name == "use"
                 && matches!(m.at(i + 1), "foreign" | "reviewed")
                 && m.at(i + 2) == "rust"
+                && !braces.is_empty()
             {
-                let Some(aliases) = self.rust_aliases.get(&root) else {
-                    return Err(m.fail(i, "Rust imports require a package. Run alunan check in the directory containing alunan.toml without a file argument"));
-                };
-                if m.at(i + 3) != ":" || m.at(i + 4) != ":" || m.at(i + 5).is_empty() {
-                    return Err(m.fail(i, "expected rust::dependency::item"));
-                }
-                let alias = m.at(i + 5);
-                if !aliases.contains(alias) {
-                    return Err(m.fail(
-                        i,
-                        format!("declare rust.dependencies.{alias} in this package's alunan.toml"),
-                    ));
-                }
-                return Err(m.fail(i, format!("{} Rust import from {alias} requires a typed bridge, which is not yet supported", m.at(i+1))));
+                return Err(m.fail(i, "place the Rust import at module scope"));
             }
             if name.starts_with("zzAlu") {
                 return Err(m.fail(i, "reserved compiler identifier"));
@@ -407,6 +430,55 @@ impl Tree {
                         }
                         _ => return Err(m.fail(i, "expected ; or inline module")),
                     }
+                    m.skip.insert(start, i);
+                }
+                "use" if matches!(m.at(i + 1), "foreign" | "reviewed") && m.at(i + 2) == "rust" => {
+                    let site = i;
+                    let reviewed = m.at(i + 1) == "reviewed";
+                    if m.at(i + 3) != ":" || m.at(i + 4) != ":" {
+                        return Err(m.fail(i, "expected rust::dependency::item"));
+                    }
+                    let dependency = self.rust_dependency(&m, i + 5)?;
+                    if m.at(i + 6) != ":" || m.at(i + 7) != ":" {
+                        return Err(m.fail(i, "expected an item after the Rust dependency"));
+                    }
+                    i += 8;
+                    let mut imports = vec![];
+                    m.use_tree(vec![], &mut i, scope, &mut imports)?;
+                    if m.at(i) != ";" || imports.is_empty() {
+                        return Err(m.fail(i, "expected a named Rust import followed by ;"));
+                    }
+                    for import in imports {
+                        if !rust::identifier(&import.alias)
+                            || import.alias.starts_with("zzAlu")
+                            || !import.path.iter().all(|s| rust::identifier(s))
+                        {
+                            return Err(
+                                m.fail(site, "expected a public Rust item path and a named alias")
+                            );
+                        }
+                        let symbol = format!("zzAluRustCall{}", self.rust.calls.len());
+                        self.rust.calls.push(rust::Import {
+                            mode: if reviewed {
+                                rust::Mode::Reviewed
+                            } else {
+                                rust::Mode::Foreign
+                            },
+                            dependency,
+                            symbol: None,
+                            path: import.path,
+                            site: m.fail(site, "Rust import"),
+                        });
+                        m.declare(
+                            import.alias,
+                            Space::Value,
+                            Binding {
+                                item: Item::Symbol(symbol),
+                                scope,
+                            },
+                        )?;
+                    }
+                    i += 1;
                     m.skip.insert(start, i);
                 }
                 "use" => {
@@ -610,6 +682,15 @@ impl Tree {
             if let Some(&scope) = m.restricted.get(&i) {
                 restricted.insert(text.len() + (a - start), scope);
             }
+            if let Some(&dep) = m.permissions.get(&i) {
+                let symbol = format!("zzAluForeign{dep}");
+                text.push_str(&m.text[start..a]);
+                start = m.tokens[i + 6].1;
+                edits.push((text.len()..text.len() + symbol.len(), a..start));
+                text.push_str(&symbol);
+                i += 7;
+                continue;
+            }
             if let Some(&next) = m.skip.get(&i) {
                 text.push_str(&m.text[start..a]);
                 start = m.tokens[next - 1].1;
@@ -733,12 +814,19 @@ impl Tree {
     }
 }
 
-pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
+pub fn load(
+    root: &Root,
+    graph: Option<&Graph>,
+    selection: Option<&crate::adr_0091_cargo_integration::Selection>,
+) -> Result<Crate> {
     let mut tree = Tree {
         binary: root.binary.is_some(),
         ..Tree::default()
     };
     if let Some(g) = graph {
+        if let Some(selection) = selection {
+            tree.rust = selection.bindings(&g.root)?;
+        }
         tree.package_root(g, &root.package, &root.file)?;
         let node = &g.nodes[&root.package];
         if root.binary.is_some() && node.lib.is_some() {
@@ -809,6 +897,7 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
         });
     }
     Ok(Crate {
+        rust: tree.rust,
         files,
         trusted,
         package_modules,

@@ -210,7 +210,37 @@ impl Metadata {
         if !refusals.is_empty() {
             return Err(refusals.join("\n"));
         }
-        report.push_str("Rust metadata only, no foreign calls or runtime grants\n");
         Ok(result)
+    }
+}
+
+impl Metadata {
+    pub(super) fn check_unit(
+        &self,
+        id: &str,
+        features: &[String],
+        name: &str,
+    ) -> Result<(), String> {
+        let pkg = self
+            .packages
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| format!("unexpected Cargo unit {name}"))?;
+        let node = self
+            .resolve
+            .nodes
+            .iter()
+            .find(|n| n.id == id)
+            .ok_or_else(|| format!("unresolved Cargo unit {name}"))?;
+        if node.features != features || !pkg.targets.iter().any(|t| t.name == name) {
+            return Err(format!(
+                "Rust unit {name} does not match the selected target and features"
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn root(&self) -> &str {
+        &self.resolve.root
     }
 }

@@ -19,6 +19,7 @@ macro_rules! witnesses {
 }
 
 witnesses!(Op,
+    "examples/rust-checksum/src/main.alu" => [Rust],
     "tests/programs/unsigned-bits.alu" => [Bits, Convert],
     "tests/sync-file.alu" => [SyncFile, FileAppendSome],
     "tests/read-file.alu" => [FileRead],
@@ -107,7 +108,17 @@ fn ownership_model_inventory_checks_source_sites_across_erasure() {
             package: Default::default(),
             binary: Some("inventory".into()),
         };
-        let (_, declarations, visibility) = Sources::load_root(&root, None).unwrap();
+        let (_, declarations, visibility) = if kinds.contains(&"Rust") {
+            let file = root.file.canonicalize().unwrap();
+            let graph = crate::adr_0068_packages::Graph::at(&file).unwrap();
+            let roots = graph
+                .select(false, None, Some("rust-checksum"), true)
+                .unwrap();
+            let resolution = graph.resolve(&roots, true).unwrap();
+            Sources::load_root(&roots[0], Some(&graph), Some(&resolution[&file].selection)).unwrap()
+        } else {
+            Sources::load_root(&root, None, None).unwrap()
+        };
         let mut before = Sites::new();
         let program = compile_observed(
             declarations,

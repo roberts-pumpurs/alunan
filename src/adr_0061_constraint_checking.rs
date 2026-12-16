@@ -315,6 +315,7 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
         | Op::IsMember(..)
         | Op::IsInfoExit(..)
         | Op::IsCase(..)
+        | Op::Rust(..)
         | Op::Utf8Offset(_)
         | Op::Utf8Incomplete(_)
         | Op::PanicCode(_)
@@ -735,6 +736,7 @@ fn check_with_budget(
                 inst.op,
                 Op::Bits(..)
                     | Op::Field(..)
+                    | Op::Rust(..)
                     | Op::Utf8Offset(_)
                     | Op::Utf8Incomplete(_)
                     | Op::PanicCode(_)

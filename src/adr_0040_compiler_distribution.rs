@@ -14,7 +14,7 @@ fn xcrun(args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-pub fn build(c: &str, output: &Path, trace: bool) -> Result<(), String> {
+pub fn build(c: &str, output: &Path, trace: bool, archive: Option<&Path>) -> Result<(), String> {
     use crate::adr_0069_compilation_targets::{Backend, current};
     let target = current();
     match target.backend {
@@ -40,6 +40,7 @@ pub fn build(c: &str, output: &Path, trace: bool) -> Result<(), String> {
                     "-fno-sanitize=undefined",
                 ])
                 .arg(src)
+                .args(archive)
                 .arg("-o")
                 .arg(output)
                 .status()
@@ -100,8 +101,13 @@ pub fn build(c: &str, output: &Path, trace: bool) -> Result<(), String> {
             xcrun(&["--sdk", "macosx", "--show-sdk-version"])?
         );
     }
-    let mut child = Command::new(clang)
-        .args(["-isysroot", &sdk, "-std=c11", "-O2", "-x", "c", "-", "-o"])
+    let mut link = Command::new(clang);
+    link.args(["-isysroot", &sdk, "-std=c11", "-O2", "-x", "c", "-"]);
+    if let Some(path) = archive {
+        link.args(["-x", "none", "-Wl,-dead_strip"]).arg(path);
+    }
+    let mut child = link
+        .arg("-o")
         .arg(output)
         .stdin(Stdio::piped())
         .spawn()

@@ -227,6 +227,7 @@ fn direct_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         | Op::UnwrapError(x, _)
         | Op::SnapshotLimit(x)
         | Op::Copy(x)
+        | Op::Rust(_, x)
         | Op::Len(x)
         | Op::OpenFile { path: x, .. }
         | Op::FileAppend(_, x)

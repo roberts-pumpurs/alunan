@@ -1,0 +1,7 @@
+use reviewed rust::checksums::digest;
+
+fn main() -> Int forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
+    if digest(b"\x01\x00\xff") != 256u32 { return 1; }
+    if digest(b"") != 0u32 { return 2; }
+    0
+}

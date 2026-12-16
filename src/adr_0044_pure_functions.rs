@@ -92,6 +92,14 @@ impl Eligibility<'_> {
         if self.active[index] {
             return Err(reject("cyclic helper dependency"));
         }
+        if body
+            .blocks
+            .values()
+            .flat_map(|b| &b.instructions)
+            .any(|i| matches!(i.op, Op::Rust(..)))
+        {
+            return Err(reject("Rust calls are unavailable in numeric bounds"));
+        }
         if !sig.needs.is_empty()
             || sig.policy.is_some()
             || !sig.callbacks.is_empty()

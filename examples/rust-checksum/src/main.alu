@@ -1,0 +1,17 @@
+use foreign rust::checksums::digest;
+
+fn checksum(data: Bytes) -> u32 needs Foreign<rust::checksums>, Abort, Stall {
+    digest(data)
+}
+
+fn main() -> Int needs Foreign<rust::checksums>, Abort, Stall {
+    let mut bytes = [0u8; 5];
+    bytes[1] = 1u8;
+    bytes[3] = 255u8;
+    let data = &bytes[1..4];
+    if checksum(data) != 256u32 { return 1; }
+    bytes[1] = 2u8;
+    if checksum(&bytes[1..4]) != 257u32 { return 2; }
+    if checksum(b"") != 0u32 { return 3; }
+    0
+}

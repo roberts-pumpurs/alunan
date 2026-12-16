@@ -134,6 +134,20 @@ build, run and host explanation leave the generator's marker absent
 and preserve the previous lock. A separate target-specific dependency
 blocks the ARM board check with the same lock used on the host.
 
-These checks cover metadata and import refusal. The compiler does
-not yet run rustdoc, compile Rust adapters or classify the runtime
-inputs of a linked Rust bridge.
+Before rustdoc or rustc runs on the crate, the [unit checks](../../../src/adr_0091_cargo_integration/bridge/units.rs)
+compare Cargo's plan with the selected target, package IDs, features
+and permitted library kinds. They match compiler artifacts to the
+plan and inspect Rust metadata for target, panic strategy, allocator
+hooks and dependency hashes. The bridge permits core and compiler
+builtins. A dependency on alloc or std fails even when the checksum
+never allocates. The second build must reproduce the dependency hashes.
+
+The [native import check](../../../src/adr_0071_host_environments/linked.rs)
+still applies. A fixture adds a call to `putchar`. The reviewed import
+fails admission. The foreign import passes source checking and fails
+at link verification. The previous executable survives.
+
+The Rust bridge uses the release profile in both debug and release
+builds of Alunan. An unoptimized Rust profile, allocator providers and
+complete attribution of native object code remain open. Checking dynamic
+imports cannot bound the behavior of arbitrary foreign instructions.

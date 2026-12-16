@@ -144,7 +144,7 @@ impl Definition {
                 Effect::User(i) => self.service(program, *i)?,
                 Effect::Free(i) | Effect::Alloc(i) => i.hash(&mut self.hash),
                 Effect::Raise(e) if builtin(*e) => e.hash(&mut self.hash),
-                Effect::File(..) | Effect::Raise(_) => return None,
+                Effect::Foreign(_) | Effect::File(..) | Effect::Raise(_) => return None,
                 Effect::Reset
                 | Effect::Stdout
                 | Effect::Stderr
@@ -211,6 +211,9 @@ impl Definition {
             block.instructions.len().hash(&mut self.hash);
             for inst in &block.instructions {
                 inst.dest.hash(&mut self.hash);
+                if matches!(inst.op, Op::Rust(..)) {
+                    return None;
+                }
                 if let Op::Comptime(target, args) = &inst.op {
                     self.references.push(*target);
                     (std::mem::discriminant(&inst.op), args).hash(&mut self.hash);

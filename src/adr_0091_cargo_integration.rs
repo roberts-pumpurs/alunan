@@ -1,6 +1,8 @@
 //! One Cargo resolver-2 workspace per Alunan root. No Cargo invocation for
 //! roots whose Alunan dependency closure contains no Rust edges.
+mod bridge;
 mod metadata;
+pub use bridge::Bridge;
 mod workspace;
 
 use crate::adr_0068_packages::{Graph, Root, relative};
@@ -56,7 +58,12 @@ impl Runtime {
 
 type Edges<T> = Map<PathBuf, Map<String, T>>;
 
-#[derive(Deserialize, Serialize)]
+pub struct Resolution {
+    pub selection: Selection,
+    pub report: String,
+}
+
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
     version: u8,
@@ -67,7 +74,7 @@ pub struct Selection {
     cargo_lock: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Library {
     package: String,
@@ -76,7 +83,7 @@ struct Library {
     source: Source,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Source {
     Local(PathBuf),
@@ -170,7 +177,8 @@ pub fn resolve(
     if locked && old.is_none_or(|s| s.requests != requests) {
         return Err("Rust dependency selection is missing or stale under --locked".into());
     }
-    let workspace = workspace::Workspace::create(&graph.root, &requests, old)?;
+    let workspace = workspace::Workspace::new(&graph.root)?;
+    workspace.write_manifests(&graph.root, &requests, old)?;
     let target = targets::current().name;
     let (metadata, mut report) = workspace.metadata(target, locked).map_err(|reason| {
         let mut entries = Vec::new();
@@ -201,4 +209,42 @@ pub fn resolve(
         path.display()
     ));
     Ok(Some((selection, report)))
+}
+
+impl Selection {
+    pub fn bindings(
+        &self,
+        base: &Path,
+    ) -> Result<crate::adr_0092_binding_generation::Bindings, String> {
+        use crate::adr_0092_binding_generation::{Bindings, Dependency};
+        let mut bindings = Bindings::default();
+        let mut identities = Vec::new();
+        for (adapter, (owner, edges)) in self.resolved.iter().enumerate() {
+            for (alias, lib) in edges {
+                let mut identity = lib.clone();
+                if let Source::Local(path) = &lib.source {
+                    identity.source = Source::Local(
+                        base.join(owner)
+                            .join(path)
+                            .canonicalize()
+                            .map_err(|e| e.to_string())?,
+                    );
+                }
+                let index = bindings.dependencies.len();
+                let instance = identities
+                    .iter()
+                    .position(|lib| *lib == identity)
+                    .unwrap_or(index);
+                identities.push(identity);
+                bindings.dependencies.push(Dependency {
+                    adapter,
+                    owner: owner.clone(),
+                    alias: alias.clone(),
+                    instance,
+                    effect: format!("Foreign<rust::{alias}>"),
+                });
+            }
+        }
+        Ok(bindings)
+    }
 }

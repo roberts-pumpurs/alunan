@@ -1,0 +1,6 @@
+[package]
+name = "rust-checksum"
+version = "0.1.0"
+
+[rust.dependencies]
+checksums = { package = "byte-sum", path = "checksums", features = ["digest"] }

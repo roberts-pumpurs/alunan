@@ -294,7 +294,7 @@ from the manifests and committed lock. The generated copy carries
 no authority.
 
 A standalone Rust import or an alias visible only through a dependency
-fails at the import. The compiler also refuses a directly declared
-import until [binding generation](0092-binding-generation.md) can
-check the call. A successful metadata check establishes no runtime
-classification, permission to call Rust or link guarantee.
+fails at the import. Direct imports trigger [binding generation](0092-binding-generation.md#prototype-evidence).
+The pinned toolchain must reproduce the selected graph and Cargo.lock.
+The compiler checks the generated adapter and its runtime dependencies
+in a fresh workspace. A final executable still needs a link check.

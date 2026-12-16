@@ -2380,6 +2380,33 @@ impl Builder<'_> {
         span: &Span,
         expected: Option<Ty>,
     ) -> Result<(Ty, Op)> {
+        if let Some((index, import)) = self.defs.aliases.visibility.rust.function(name) {
+            let dep = &self.defs.aliases.visibility.rust.dependencies[import.dependency];
+            let path = format!("rust::{}::{}", dep.alias, import.path.join("::"));
+            let [arg] = args else {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("{path} expects one Bytes argument"),
+                ));
+            };
+            match import.mode {
+                crate::adr_0092_binding_generation::Mode::Foreign => {
+                    self.require(
+                        &[Effect::Foreign(dep.instance), Effect::Abort, Effect::Stall],
+                        span,
+                        &path,
+                    )?;
+                }
+                crate::adr_0092_binding_generation::Mode::Reviewed if import.symbol.is_none() => {
+                    return Err(Error::new(span.clone(), "unverified Rust review"));
+                }
+                crate::adr_0092_binding_generation::Mode::Reviewed => {}
+            }
+            let depth = self.loans.len();
+            let input = self.argument(arg, Ty::Bytes)?;
+            self.loans.truncate(depth);
+            return Ok((Ty::U32, Op::Rust(index, input)));
+        }
         if name == "Some" {
             let [item] = args else {
                 return Err(Error::new(span.clone(), "Some expects one borrowed view"));

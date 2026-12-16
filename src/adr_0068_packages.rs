@@ -165,6 +165,10 @@ pub fn package_hint(file: &Path) -> Option<String> {
 impl Graph {
     pub fn discover() -> Result<Self, String> {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+        Self::at(&cwd)
+    }
+
+    pub fn at(cwd: &Path) -> Result<Self, String> {
         let current = cwd
             .ancestors()
             .find(|p| p.join("alunan.toml").is_file())
@@ -293,7 +297,11 @@ impl Graph {
         stack.remove(dir);
         Ok(())
     }
-    pub fn resolve(&self, roots: &[Root], locked: bool) -> Result<Map<PathBuf, String>, String> {
+    pub fn resolve(
+        &self,
+        roots: &[Root],
+        locked: bool,
+    ) -> Result<Map<PathBuf, cargo::Resolution>, String> {
         // The lockfile itself is replaced by rename. Lock the stable directory
         // so concurrent selections of different binaries preserve both entries.
         let directory = fs::File::open(&self.root).map_err(|e| e.to_string())?;
@@ -340,8 +348,8 @@ impl Graph {
             let resolution = cargo::resolve(self, root, old.as_ref(), locked)
                 .map_err(|e| format!("{}: {e}", root.file.display()))?;
             if let Some((selection, report)) = resolution {
-                rust.insert(key, selection);
-                reports.insert(root.file.clone(), report);
+                rust.insert(key, selection.clone());
+                reports.insert(root.file.clone(), cargo::Resolution { selection, report });
             }
         }
         let content = toml::to_string(&Lock {
@@ -350,7 +358,7 @@ impl Graph {
             rust,
         })
         .map_err(|e| e.to_string())?;
-        if (!reports.is_empty() || content != previous) && Self::discover()? != *self {
+        if (!reports.is_empty() || content != previous) && Self::at(&self.current)? != *self {
             return Err("package inputs changed during resolution, retry the command".into());
         }
         if content == previous {

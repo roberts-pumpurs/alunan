@@ -315,3 +315,335 @@ fn target_specific_generators_are_checked_without_changing_the_locked_solution()
         "Rust std is unavailable",
     );
 }
+
+const COMMAND: &str = include_str!("../../examples/rust-checksum/src/main.alu");
+const LIB: &str = include_str!("../../examples/rust-checksum/checksums/src/lib.rs");
+
+fn checksum_command() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(
+        dir,
+        "alunan.toml",
+        include_str!("../../examples/rust-checksum/alunan.toml"),
+    );
+    write(
+        dir,
+        "checksums/Cargo.toml",
+        include_str!("../../examples/rust-checksum/checksums/Cargo.toml"),
+    );
+    write(dir, "src/main.alu", COMMAND);
+    write(dir, "checksums/src/lib.rs", LIB);
+    tmp
+}
+
+#[test]
+fn rust_checksum_borrows_a_slice_and_rebuilds_an_edited_path_dependency() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    let host = report(dir, &[]);
+    assert!(host.contains(
+        "rust::checksums::digest as fn(Bytes) -> u32 needs Foreign<rust::checksums>, Abort, Stall"
+    ), "{host}");
+    assert_eq!(host, report(dir, &["--locked"]));
+    let sources = Path::new(
+        host.lines()
+            .find_map(|line| line.strip_prefix("Generated Rust sources "))
+            .unwrap(),
+    );
+    assert!(
+        fs::read_to_string(sources.join("lib.rs"))
+            .unwrap()
+            .contains("from_raw_parts")
+    );
+    let adapter = sources.join("alunan_adapter_0/lib.rs");
+    assert!(
+        fs::read_to_string(&adapter)
+            .unwrap()
+            .contains("alu_checksums::r#digest")
+    );
+    fs::write(adapter, "compile_error!(\"edited inspection copy\");").unwrap();
+    ok(dir, &["run", "--locked"]);
+    assert!(
+        !fs::read_dir(dir.join("target/rust")).unwrap().any(|e| e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".tmp"))
+    );
+    let lock = fs::read(dir.join("alunan.lock")).unwrap();
+    write(
+        dir,
+        "checksums/src/lib.rs",
+        &LIB.replace("fold(0u32", "fold(1u32"),
+    );
+    assert_eq!(command(dir, &["run", "--locked"]).status.code(), Some(1));
+    assert_eq!(lock, fs::read(dir.join("alunan.lock")).unwrap());
+    write(
+        dir,
+        "src/main.alu",
+        &COMMAND.replace(
+            "    if checksum(data)",
+            "    bytes[1] = 4u8;\n    if checksum(data)",
+        ),
+    );
+    err(dir, &["check", "--locked"], "borrow");
+}
+
+#[test]
+fn rust_effects_require_the_exact_dependency_abort_and_stall() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    for (change, reason) in [
+        (
+            COMMAND.replacen("Foreign<rust::checksums>, ", "", 1),
+            "requires Foreign<rust::checksums>",
+        ),
+        (COMMAND.replacen("Abort, ", "", 1), "requires Abort"),
+        (COMMAND.replacen(", Stall", "", 1), "requires Stall"),
+        (
+            COMMAND.replace("-> Int needs Foreign<rust::checksums>, ", "-> Int needs "),
+            "requires Foreign<rust::checksums>",
+        ),
+        (
+            COMMAND.replace("Stall {", "Stall forbids Wait {"),
+            "cannot establish an execution restriction",
+        ),
+        (
+            COMMAND.replace(
+                "use foreign rust::checksums::digest;",
+                "use reviewed rust::checksums::other as digest;",
+            ),
+            "no matching admission",
+        ),
+    ] {
+        write(dir, "src/main.alu", &change);
+        err(dir, &["check"], reason);
+    }
+    write(dir, "src/main.alu", COMMAND);
+    err(
+        dir,
+        &["check", "--target", "wasm32-wasip2"],
+        "does not admit ambient Rust execution",
+    );
+}
+
+#[test]
+fn rust_discovery_respects_visibility_features_and_actual_call_types() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    let lib = format!(
+        "{LIB}\n#[cfg(doc)] pub fn phantom(_: &[u8])->u32 {{ 1 }}\npub unsafe fn unchecked(_: &[u8])->u32 {{ 1 }}\npub fn retain(_: &'static [u8])->u32 {{ 2 }}\npub fn wide(_: &[u8])->u64 {{ 3 }}\npub mod names {{ pub use super::sum::hash as first; pub use super::sum::hash as second; }}\npub use names::*;"
+    );
+    write(dir, "checksums/src/lib.rs", &lib);
+    write(
+        dir,
+        "src/main.alu",
+        &COMMAND.replace("::digest;", "::first as digest;"),
+    );
+    ok(dir, &["run"]);
+    write(
+        dir,
+        "src/main.alu",
+        &COMMAND.replace("::digest;", "::phantom as digest;"),
+    );
+    let result = command(dir, &["check", "--locked"]);
+    assert_eq!(result.status.code(), Some(2));
+    let error = String::from_utf8(result.stderr).unwrap();
+    assert!(
+        error.contains("E0425") && error.contains("src/main.alu:1"),
+        "{error}"
+    );
+    let sources = Path::new(
+        error
+            .lines()
+            .find_map(|line| line.strip_prefix("Generated Rust sources "))
+            .unwrap(),
+    );
+    assert!(
+        fs::read_to_string(sources.join("alunan_adapter_0/lib.rs"))
+            .unwrap()
+            .contains("alu_checksums::r#phantom")
+    );
+    for (item, reason) in [
+        ("sum::hash", "no public Rust item sum"),
+        ("unchecked", "safe Rust fn"),
+        ("retain", "safe Rust fn"),
+        ("wide", "safe Rust fn"),
+    ] {
+        write(
+            dir,
+            "src/main.alu",
+            &COMMAND.replace("::digest;", &format!("::{item} as digest;")),
+        );
+        err(dir, &["check", "--locked"], reason);
+    }
+    write(dir, "src/main.alu", COMMAND);
+    let manifest = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    write(
+        dir,
+        "alunan.toml",
+        &manifest.replace(", features = [\"digest\"]", ""),
+    );
+    err(dir, &["check"], "no public Rust item digest");
+}
+
+#[test]
+fn rust_runtime_is_checked_even_when_the_imported_body_appears_pure() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    write(dir, "checksums/src/lib.rs", &LIB.replace("#![no_std]", ""));
+    err(dir, &["check"], "Rust unit");
+    write(
+        dir,
+        "checksums/src/lib.rs",
+        &LIB.replace("#![no_std]", "#![no_std]\nextern crate alloc;"),
+    );
+    err(dir, &["check"], "Rust unit");
+}
+
+#[test]
+fn rust_review_requires_the_exact_implementation_even_with_an_unchanged_lock() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    let reviewed = COMMAND
+        .replace("use foreign", "use reviewed")
+        .replace(" needs Foreign<rust::checksums>, Abort, Stall", "");
+    write(dir, "src/main.alu", &reviewed);
+    let host = report(dir, &[]);
+    assert!(host.contains("reviewed byte-sum v1"), "{host}");
+    assert_eq!(host, report(dir, &["--locked"]));
+    ok(dir, &["run", "--locked"]);
+    let lock = fs::read(dir.join("alunan.lock")).unwrap();
+    write(
+        dir,
+        "checksums/src/lib.rs",
+        &LIB.replace("fold(0u32", "fold(1u32"),
+    );
+    for step in ["check", "build", "run"] {
+        err(dir, &[step, "--locked"], "no matching admission");
+    }
+    fs::remove_dir_all(dir.join("target")).unwrap();
+    err(dir, &["check", "--locked"], "no matching admission");
+    assert_eq!(lock, fs::read(dir.join("alunan.lock")).unwrap());
+    write(dir, "checksums/src/lib.rs", LIB);
+    let manifest = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    write(
+        dir,
+        "alunan.toml",
+        &manifest.replace(", features", ", default-features = true, features"),
+    );
+    err(dir, &["check"], "no matching admission");
+}
+
+#[test]
+fn rust_effect_on_a_different_instance_does_not_authorize_the_call() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    checksum(dir, "other", 2, "");
+    let manifest = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    write(
+        dir,
+        "alunan.toml",
+        &(manifest + "\nother = {package='my-checksum', path='other'}\n"),
+    );
+    write(
+        dir,
+        "src/main.alu",
+        &COMMAND.replace("Foreign<rust::checksums>", "Foreign<rust::other>"),
+    );
+    err(dir, &["check"], "requires Foreign<rust::checksums>");
+}
+
+#[test]
+fn rust_effect_tracks_the_instance_through_library_and_manifest_aliases() {
+    let tmp = setup();
+    let dir = tmp.path();
+    checksum(dir, "first", 1, "");
+    checksum(dir, "second", 2, "");
+    write(
+        dir,
+        "shared/alunan.toml",
+        &(manifest("shared") + "[rust.dependencies]\nsums={package='my-checksum',path='../first'}"),
+    );
+    write(
+        dir,
+        "shared/src/lib.alu",
+        r#"use foreign rust::sums::hash;
+pub fn sum(data: Bytes) -> u32 needs Foreign<rust::sums>, Abort, Stall { hash(data) }
+"#,
+    );
+    let app = manifest("app")
+        + "[dependencies]\napi={path='../shared',package='shared'}\n[rust.dependencies]\nchecksums={package='my-checksum',path='../first'}";
+    write(dir, "app/alunan.toml", &app);
+    write(
+        dir,
+        "app/src/main.alu",
+        r#"use api::sum as checksum;
+fn main() -> Int needs Foreign<rust::checksums>, Abort, Stall {
+    if checksum(b"abc") != 294u32 { return 1; }
+    0
+}"#,
+    );
+    ok(dir, &["run", "-p", "app"]);
+    write(
+        dir,
+        "app/alunan.toml",
+        &app.replace("../first", "../second"),
+    );
+    err(dir, &["check", "-p", "app"], "requires Foreign<rust::sums>");
+}
+
+#[test]
+fn rust_panics_abort_the_child_without_returning_into_alunan() {
+    use std::os::unix::process::ExitStatusExt;
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    write(
+        dir,
+        "checksums/src/lib.rs",
+        "#![no_std]\npub fn digest(_: &[u8]) -> u32 { panic!() }",
+    );
+    let child = command(dir, &["run"]);
+    assert_eq!(
+        child.status.signal(),
+        Some(6),
+        "{}",
+        String::from_utf8_lossy(&child.stderr)
+    );
+}
+
+#[test]
+fn rust_logging_invalidates_review_and_fails_the_native_import_check() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    write(
+        dir,
+        "checksums/src/lib.rs",
+        &LIB.replace(
+            "        bytes\n",
+            r#"        extern "C" { fn putchar(ch: i32) -> i32; }
+        unsafe { putchar(65); }
+        bytes
+"#,
+        ),
+    );
+    write(
+        dir,
+        "src/main.alu",
+        &COMMAND.replace("use foreign", "use reviewed"),
+    );
+    err(dir, &["check"], "no matching admission");
+    write(dir, "src/main.alu", COMMAND);
+    assert!(report(dir, &["--locked"]).contains("needs Foreign<rust::checksums>, Abort, Stall"));
+    write(dir, "output", "previous build");
+    err(
+        dir,
+        &["build", "--locked", "-o", "output"],
+        "unexpected native import putchar",
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("output")).unwrap(),
+        "previous build"
+    );
+}

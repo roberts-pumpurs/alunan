@@ -19,7 +19,7 @@ subset leaves the rest of a proposal open.
 | 0082, 0083 | [WebSocket peers](../examples/websocket/README.md) use joined workers, scoped TCP, counted transfers, random masks, control frames and bounded message storage. | Plain IPv4 TCP. Each worker can serve 32 simultaneous connections. No general shared-memory task API. |
 | 0087 | [WASI commands](adr/0087-wasi-commands.md) run on 0.2.12 and 0.3.3. The compiler checks the linked component's imports and command export before installation. | The profiles cover streams, clocks and entropy. They exclude arguments, files and sockets. |
 | 0088, 0089 | [Bound callbacks](adr/0088-bound-callbacks.md) keep local byte views borrowed through the enclosing call. [Nested outbound calls](adr/0083-scoped-streams.md#nested-outbound-calls) keep separate socket buffers. The compiler reports the per-thread bound. | A server connection callback cannot open a socket scope. The native scheduler uses ucontext. |
-| 0091, 0098 | [Cargo resolution](adr/0090_rust_support/0091-cargo-integration.md#prototype-evidence) records a selection per root. [Build policy](adr/0090_rust_support/0098-build-execution.md#prototype-evidence) rejects active scripts and procedural macros before compilation. | Metadata only. Rust calls, reviews, runtime classification and linking remain open. |
+| 0090 to 0095, 0098 | [Cargo resolution](adr/0090_rust_support/0091-cargo-integration.md#prototype-evidence) selects dependencies per root. The [checksum commands](../examples/rust-checksum/README.md) lend bytes to Rust through foreign and reviewed imports. [Build policy](adr/0090_rust_support/0098-build-execution.md#prototype-evidence) checks active build steps, compiler artifacts and the linked executable. | Native targets, optimized Rust core, safe `fn(&[u8]) -> u32` and one reviewed implementation. Rust owners, errors, generics, callbacks and alloc or std runtimes remain open. |
 | 0114, 0115 | [Unsigned operations](adr/0114-unsigned-bits.md) and [mutable slice lengths](adr/0115-mutable-slice-lengths.md) support the WebSocket codecs in core. | The checker tracks unsigned ranges and mask bounds. It cannot prove arbitrary bit identities. |
 | 0116 | [TCP failures](adr/0116-tcp-transfer-errors.md) preserve the confirmed prefix and cause. | Counts cover one transfer. They do not confirm delivery to the peer. |
 | 0117, 0118 | [Signed record results](adr/0117-signed-record-results.md) distinguish [wall time and monotonic marks](adr/0118-clock-domains.md). | The command has one monotonic origin. Signed integers support comparisons. Signed arithmetic remains open. |
@@ -113,6 +113,8 @@ the built-in providers. They establish no Lean or Veil proof.
 
 ### Reproduce the checks
 
+Install stable Rust and `nightly-2026-11-25` through rustup for the
+[Rust integration tests](../tests/packages/rust.rs).
 Run `cargo test --locked` and `cargo test --release --locked`.
 Build the release compiler before running
 `python3 docs/research/pilot/corpus.py`. The corpus compares

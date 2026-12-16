@@ -35,6 +35,7 @@ struct Module {
 #[derive(Default, Clone)]
 pub struct Visibility {
     pub modular: bool,
+    pub rust: crate::adr_0092_binding_generation::Bindings,
     package_modules: usize,
     restricted: BTreeMap<usize, usize>,
     modules: Vec<Module>,
@@ -121,9 +122,10 @@ impl Sources {
     pub fn load_root(
         root: &crate::adr_0068_packages::Root,
         graph: Option<&crate::adr_0068_packages::Graph>,
+        rust: Option<&crate::adr_0091_cargo_integration::Selection>,
     ) -> std::result::Result<(Self, Vec<Declaration>, Visibility), String> {
         if graph.is_some() || crate::adr_0067_modules::uses_modules(&root.file)? {
-            Self::from_crate(crate::adr_0067_modules::load(root, graph)?)
+            Self::from_crate(crate::adr_0067_modules::load(root, graph, rust)?)
         } else {
             Self::load(&root.file)
         }
@@ -141,6 +143,7 @@ impl Sources {
         let mut declarations = vec![];
         let mut preceding_lines = 0;
         visibility.modular = true;
+        visibility.rust = krate.rust;
         visibility.package_modules = krate.package_modules;
         for (i, file) in krate.files.into_iter().enumerate() {
             let crate::adr_0067_modules::ResolvedFile {

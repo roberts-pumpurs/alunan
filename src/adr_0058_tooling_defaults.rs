@@ -2,7 +2,7 @@ use crate::{
     adr_0000_first_compiler, adr_0039_native_backend as native,
     adr_0040_compiler_distribution as distribution,
     adr_0068_packages::{Graph, Root},
-    adr_0069_compilation_targets as targets, compiler,
+    adr_0069_compilation_targets as targets, adr_0091_cargo_integration as cargo, compiler,
     explicit::sources::Sources,
 };
 use std::{
@@ -84,13 +84,38 @@ struct Checked {
     root: Root,
     sources: Sources,
     program: compiler::Program,
+    bridge: Option<cargo::Bridge>,
 }
 
-fn check(cmd: &str, root: Root, graph: Option<&Graph>, opts: &Options) -> Result<Checked, String> {
-    let (sources, declarations, visibility) = Sources::load_root(&root, graph)?;
+fn check(
+    cmd: &str,
+    root: Root,
+    graph: Option<&Graph>,
+    opts: &Options,
+    rust: Option<&cargo::Resolution>,
+) -> Result<Checked, String> {
+    let (sources, declarations, mut visibility) =
+        Sources::load_root(&root, graph, rust.map(|r| &r.selection))?;
+    let check_bridge = |bindings: &mut crate::adr_0092_binding_generation::Bindings| {
+        let resolution = rust.ok_or("Rust imports need a resolved package")?;
+        cargo::Bridge::check(
+            graph.ok_or("Rust imports need a package")?,
+            &resolution.selection,
+            bindings,
+        )
+    };
+    // A reviewed contract needs its evidence before effect checking. For
+    // ordinary imports diagnose missing permissions before invoking rustc.
+    let mut bridge = visibility
+        .rust
+        .calls
+        .iter()
+        .any(|call| call.mode == crate::adr_0092_binding_generation::Mode::Reviewed)
+        .then(|| check_bridge(&mut visibility.rust))
+        .transpose()?;
     let modules = visibility.modular;
     let cache = crate::adr_0038_cache_lifetime::Cache::for_source(&root.file);
-    let program = compiler::compile_observed(
+    let mut program = compiler::compile_observed(
         declarations,
         visibility,
         opts.trace,
@@ -119,7 +144,11 @@ fn check(cmd: &str, root: Root, graph: Option<&Graph>, opts: &Options) -> Result
             compiler::ENTRY_ERROR
         ));
     }
+    if bridge.is_none() && !program.aliases.visibility.rust.calls.is_empty() {
+        bridge = Some(check_bridge(&mut program.aliases.visibility.rust)?);
+    }
     Ok(Checked {
+        bridge,
         root,
         sources,
         program,
@@ -132,6 +161,7 @@ impl Checked {
             root,
             program,
             sources,
+            bridge,
         } = self;
         let target = targets::current().name;
         let out = if let Some(output) = &opts.output {
@@ -162,7 +192,13 @@ impl Checked {
             .unwrap_or(Path::new("."));
         let stage = tempfile::tempdir_in(parent).map_err(|e| e.to_string())?;
         let exe = stage.path().join(name);
-        distribution::build(&c, &exe, opts.trace).map_err(|e| format!("target {target}: {e}"))?;
+        distribution::build(
+            &c,
+            &exe,
+            opts.trace,
+            bridge.as_ref().map(|b| b.archive.as_path()),
+        )
+        .map_err(|e| format!("target {target}: {e}"))?;
         match targets::current().backend {
             targets::Backend::Wasi(version) => crate::host::wasi::verify(program, &exe, version),
             targets::Backend::Darwin | targets::Backend::Linux(_) => {
@@ -237,13 +273,17 @@ pub fn command() -> Result<u8, String> {
     };
     let checked = roots
         .into_iter()
-        .map(|r| check(cmd, r, graph.as_ref(), &opts))
+        .map(|r| {
+            let resolved = rust.get(&r.file);
+            check(cmd, r, graph.as_ref(), &opts, resolved)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     for unit in &checked {
         let Checked {
             program,
             sources,
             root,
+            bridge,
         } = unit;
         match cmd {
             "check" => {}
@@ -271,16 +311,18 @@ pub fn command() -> Result<u8, String> {
                         targets::NATIVE
                     ));
                 }
-                if crate::host::native(program) {
+                if bridge.is_some() || crate::host::native(program) {
                     use std::os::unix::process::CommandExt;
                     let name = root.binary.as_deref().ok_or("run requires a binary")?;
                     let exe = unit.build(name, graph.as_ref(), &opts)?;
                     // Keep the command's PID and signal disposition. No
                     // parent process can exit while a server keeps listening.
-                    let error = std::process::Command::new(exe)
-                        .arg0(&root.file)
-                        .args(&opts.args)
-                        .exec();
+                    let mut command = std::process::Command::new(exe);
+                    command.arg0(&root.file).args(&opts.args);
+                    let name = name.to_owned();
+                    // exec skips Rust destructors, including the private Cargo workspace.
+                    drop(checked);
+                    let error = command.exec();
                     return Err(format!("cannot run {name}: {error}"));
                 }
                 let argv = std::iter::once(root.file.as_os_str().as_encoded_bytes())
@@ -291,7 +333,10 @@ pub fn command() -> Result<u8, String> {
             "explain" => {
                 output(&crate::host::explain(program, &sources.text, target)?)?;
                 if let Some(report) = rust.get(&root.file) {
-                    output(report)?;
+                    output(&report.report)?;
+                }
+                if let Some(b) = bridge {
+                    output(&b.report)?;
                 }
             }
             "dump-ir" => output(&program.dump(&sources.text))?,

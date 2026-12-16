@@ -10,7 +10,9 @@ number in the [chronological index](../../README.md#architecture-decision-record
 and its own place in [decisions by layer](../README.md). The folder
 takes its number from the first record. The compiler [resolves declared dependencies](0091-cargo-integration.md#prototype-evidence)
 and [rejects build scripts and procedural macros](0098-build-execution.md#prototype-evidence).
-Calls through Rust imports remain unavailable.
+The [checksum commands](../../../examples/rust-checksum/README.md)
+exercise both import modes on native targets. The compiler accepts
+one safe signature, `fn(&[u8]) -> u32`, and one reviewed implementation.
 
 ## Decisions in this series
 
@@ -49,7 +51,7 @@ extensions. A proposal alone does not enable a binding. The general
 
 ## Reference program
 
-Use the [checksum example](../../../IDEAS.md#rust-crates) first. Both
+Use the [checksum example](../../../examples/rust-checksum/README.md) first. Both
 imports should take the same borrowed bytes and produce the same number
 for a deterministic fixture. Change the implementation to write a log
 without changing its public Rust signature. The ordinary foreign call

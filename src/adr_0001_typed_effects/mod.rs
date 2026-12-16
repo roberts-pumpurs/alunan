@@ -19,6 +19,7 @@ pub enum Effect {
     Panic,
     Raise(crate::data::Errors),
     User(usize),
+    Foreign(usize),
 }
 
 pub struct Service {
@@ -48,6 +49,9 @@ pub struct Definitions {
 
 impl Definitions {
     pub fn effect(&self, name: &str) -> Option<Effect> {
+        if let Some(id) = self.aliases.visibility.rust.permission(name) {
+            return Some(Effect::Foreign(id));
+        }
         match name {
             "Stdin" => Some(Effect::Stdin),
             "Stall" => Some(Effect::Stall),
@@ -82,6 +86,7 @@ impl Definitions {
             Effect::Stderr => "Stderr",
             Effect::File(op, _) => op.name(),
             Effect::User(index) => &self.services[index].name,
+            Effect::Foreign(index) => &self.aliases.visibility.rust.dependencies[index].effect,
         }
     }
 }

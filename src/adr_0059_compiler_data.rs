@@ -660,6 +660,7 @@ pub enum LineOutput {
 
 #[derive(PartialEq, Eq, Hash)]
 pub enum Op {
+    Rust(usize, LocalId),
     Abort,
     Constant(usize),
     Comptime(usize, Vec<crate::comptime::Input>),

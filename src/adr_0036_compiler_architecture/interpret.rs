@@ -710,6 +710,7 @@ impl Program {
                 let get = |id: LocalId| &stack[scope.slot(id)];
                 let value = match &instr.op {
                     Op::Comptime(..) => unreachable!("comptime calls folded before execution"),
+                    Op::Rust(..) => unreachable!("Rust imports require native execution"),
                     Op::Abort => return Err(Aborted),
                     Op::Bytes(bytes) => Value::Bytes(bytes),
                     Op::Record(values) => Value::Record(

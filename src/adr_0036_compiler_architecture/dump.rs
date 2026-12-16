@@ -319,6 +319,7 @@ impl Program {
             }
             Op::Failure(reason) => format!("Err({reason:?})"),
             Op::Comptime(..) => unreachable!("comptime calls folded before execution"),
+            Op::Rust(index, x) => format!("rust {index}({})", local(*x)),
             Op::Abort => "abort()".into(),
             Op::CheckDecrease(_)
             | Op::CheckProgress(_)

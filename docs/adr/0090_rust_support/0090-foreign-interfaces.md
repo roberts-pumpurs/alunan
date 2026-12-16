@@ -242,3 +242,22 @@ depend on runtime values and account for their failure paths.
    the unreviewed import.
 8. Add a build script with an observable action. Under a policy that
    disallows build-time execution, reject before that action occurs.
+
+## Prototype evidence
+
+Run the [two checksum commands](../../../examples/rust-checksum/README.md).
+Search for `use foreign` and `use reviewed` in the example, then follow
+`checksums` in its manifest to the public re-export. The foreign
+command propagates the dependency effect, Abort and Stall through a
+helper. The [package tests](../../../tests/packages/rust.rs) rename
+one instance across a package boundary and then switch the application
+to a different version. Only the first application can call the helper
+under its declared effect. A panic terminates the child process.
+
+The [admission check](../../../src/adr_0091_cargo_integration/bridge/admission.rs)
+matches the selected implementation before type checking a reviewed
+call. It compiles the verified bytes in a private directory. Editing
+the live source invalidates the next check even under `--locked`.
+Neither a matching signature nor a review of a sibling admits an item.
+Only the [checksum contract](../../../examples/rust-checksum/README.md#what-the-review-covers)
+has a record. No package can supply another one.

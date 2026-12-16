@@ -130,6 +130,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::SetInfoExit(x, _)
                 | Op::IsInfoExit(x, _)
                 | Op::PanicCode(x)
+                | Op::Rust(_, x)
                 | Op::Len(x)
                 | Op::MoveBuffer(x)
                 | Op::BufferView(x)
