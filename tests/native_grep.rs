@@ -2768,9 +2768,7 @@ fn scoped_io_keeps_the_host_file_open_and_denies_an_unbound_append() {
     }
 }
 
-#[test]
-fn generic_scopes_dispatch_to_the_two_requested_handles_without_runtime_policy_checks() {
-    let source = "tests/programs/append-scopes.alu";
+fn check_append_writers(source: &str, branches: usize, cases: &[(&str, i32, &str, &str)]) {
     let tmp = tempfile::tempdir().unwrap();
     let exe = tmp.path().join("writers");
     let dump = Command::new(ALUNAN)
@@ -2780,7 +2778,7 @@ fn generic_scopes_dispatch_to_the_two_requested_handles_without_runtime_policy_c
     assert!(dump.status.success(), "{dump:?}");
     let c = std::str::from_utf8(&dump.stdout).unwrap();
     assert!(!c.contains("*/*.log"));
-    assert_eq!(c.matches("; else goto ").count(), 2);
+    assert_eq!(c.matches("; else goto ").count(), branches);
     let host = r#"
 static Result append_bytes(void *context, Bytes bytes) {
     int fd = *(int *)context;
@@ -2800,14 +2798,36 @@ int main(int argc, char **argv) {
         format!("#define ALUNAN_EMBEDDED\n{c}\n{host}").as_bytes(),
         &exe,
     );
-    for (fail, status, first, second) in [
-        ("0", 0, "data", "saved"),
-        ("1", 2, "", ""),
-        ("2", 2, "data", ""),
-    ] {
+    for &(fail, status, first, second) in cases {
         let out = Command::new(&exe).args(["data", fail]).output().unwrap();
         assert_eq!(out.status.code(), Some(status), "{out:?}");
         assert_eq!(out.stdout, first.as_bytes());
         assert_eq!(out.stderr, second.as_bytes());
     }
+}
+
+#[test]
+fn generic_scopes_dispatch_to_the_two_requested_handles_without_runtime_policy_checks() {
+    check_append_writers(
+        "tests/programs/append-scopes.alu",
+        2,
+        &[
+            ("0", 0, "data", "saved"),
+            ("1", 2, "", ""),
+            ("2", 2, "data", ""),
+        ],
+    );
+}
+
+#[test]
+fn callback_files_bind_only_the_requested_writer() {
+    check_append_writers(
+        "tests/programs/callback-files.alu",
+        1,
+        &[
+            ("0", 0, "event", ""),
+            ("1", 2, "", ""),
+            ("2", 0, "event", ""),
+        ],
+    );
 }

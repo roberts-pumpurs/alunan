@@ -91,6 +91,37 @@ pub fn instantiate(
     Ok(())
 }
 
+pub fn file(ty: Ty) -> Policy {
+    let Ty::AppendFile(policy) = ty else {
+        unreachable!("checked file input")
+    };
+    policy
+}
+
+// Resolve both sides of a named callback in the caller's scope. A repeated
+// parameter uses its first file as the source, then matches_operation checks
+// every occurrence against the corresponding expected type.
+pub fn callback<'a>(
+    sig: &'a Signature,
+    lookup: impl Fn(usize) -> Policy,
+) -> std::borrow::Cow<'a, Signature> {
+    if sig.file_parameters.is_empty() {
+        return std::borrow::Cow::Borrowed(sig);
+    }
+    let mut resolved = sig.clone();
+    for (_, ty) in &mut resolved.params {
+        if let Ty::AppendFile(Policy::Parameter(i)) = *ty {
+            *ty = Ty::AppendFile(lookup(i));
+        }
+    }
+    for effect in &mut resolved.needs {
+        if let Effect::FsAppend(Policy::Parameter(i)) = *effect {
+            *effect = Effect::FsAppend(lookup(i));
+        }
+    }
+    std::borrow::Cow::Owned(resolved)
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{allocation::System, compiler::compile};
@@ -213,6 +244,104 @@ mod tests {
                 .err()
                 .unwrap_or_else(|| panic!("accepted {src}"));
             assert!(err.message.contains(reason), "expected {reason}: {err:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod callbacks {
+    use crate::{allocation::System, compiler::compile};
+    use std::{cell::RefCell, io};
+    const SOURCE: &str = include_str!("../tests/programs/callback-files.alu");
+
+    #[test]
+    fn callback_files_preserve_authority_at_invocation_and_forwarding() {
+        let swapped = include_str!("../tests/programs/callback-files-swapped.alu");
+        for (src, reason) in [
+            (swapped.to_owned(), "file policy mismatch forwarding store"),
+            (
+                SOURCE.replace("writer(first, second,", "writer(second, first,"),
+                "file policy mismatch in writer",
+            ),
+            (
+                SOURCE.replace("needs FsAppend<Logs>", "needs FsAppend<Audit>"),
+                "publish requires FsAppend<Logs>",
+            ),
+            (
+                SOURCE.replace("relay(log, audit,", "relay(audit, log,"),
+                "publish requires FsAppend<Audit>",
+            ),
+            (
+                SOURCE.replace("dest.append(data)", "other.append(data)"),
+                "AppendFile.append requires FsAppend<Y>",
+            ),
+            (
+                SOURCE
+                    .replace("publish<Y, X>", "publish<X>")
+                    .replace("other: &mut AppendFile<Y>", "other: &mut AppendFile<X>"),
+                "does not match",
+            ),
+            (
+                SOURCE.replace("writer(first, second,", "writer(first, first,"),
+                "already borrowed",
+            ),
+        ] {
+            let error = compile(&src)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {src}"));
+            assert!(
+                error.message.contains(reason),
+                "expected {reason}: {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn callback_files_charge_the_selected_policy_independent_of_parameter_order() {
+        for (receiver, policy) in [("dest", "X"), ("other", "Y")] {
+            for order in ["X, Y", "Y, X"] {
+                for (files, first, second) in [
+                    ("log, audit", "Logs", "Audit"),
+                    ("audit, log", "Audit", "Logs"),
+                ] {
+                    for permission in ["Logs", "Audit"] {
+                        let needed = if policy == "X" { first } else { second };
+                        let src = SOURCE
+                            .replace("publish<Y, X>", &format!("publish<{order}>"))
+                            .replace("dest.append(data)", &format!("{receiver}.append(data)"))
+                            .replace("needs FsAppend<X>", &format!("needs FsAppend<{policy}>"))
+                            .replace("relay(log, audit,", &format!("relay({files},"))
+                            .replace(
+                                "needs FsAppend<Logs>",
+                                &format!("needs FsAppend<{permission}>"),
+                            );
+                        if permission != needed {
+                            let err = compile(&src).err().unwrap();
+                            assert_eq!(err.message, format!("publish requires FsAppend<{needed}>"));
+                            continue;
+                        }
+                        let program = compile(&src).unwrap();
+                        let calls = RefCell::new(Vec::new());
+                        let record = |id, bytes: &[u8]| {
+                            calls.borrow_mut().push((id, bytes.to_owned()));
+                            Ok(())
+                        };
+                        let status = program
+                            .command_with_files(
+                                &[b"test"],
+                                &mut io::empty(),
+                                &mut io::sink(),
+                                &mut io::sink(),
+                                &mut System,
+                                &[&|b| record("Logs", b), &|b| record("Audit", b)],
+                            )
+                            .unwrap()
+                            .unwrap();
+                        assert_eq!(status, 0);
+                        assert_eq!(calls.into_inner(), [(needed, b"event".to_vec())]);
+                    }
+                }
+            }
         }
     }
 }

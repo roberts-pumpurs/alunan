@@ -192,3 +192,18 @@ of policies, permissions and repeated parameters. The interpreter and
 native code route the two writes to separate host writers. A failure
 on the first prevents the second. The native backend emits one body
 per helper. The host chooses each writer in command parameter order.
+
+## Forwarding a writer
+
+[callback-files.alu](../../tests/programs/callback-files.alu) passes
+`publish` to `relay`, which passes it to `send`. Search for
+`FsAppend<X>` to see which parameter `publish` can write through.
+At the call in `main`, `X` becomes `Logs`. Receiving the second
+handle gives `publish` no permission to append through it.
+
+The compiler checks the file positions when the helper calls the
+callback and again when it forwards the callback. [Swapping the
+arguments](../../tests/programs/callback-files-swapped.alu) fails in
+`relay`, even if nobody calls it. The diagnostic points to both
+callback types. Run `cargo test --locked callback_files` for the
+two declaration orders, both destinations and failures on either writer.

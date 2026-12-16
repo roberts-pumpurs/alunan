@@ -1,4 +1,5 @@
 use super::*;
+use crate::adr_0030_generic_scopes::{self as scopes, Policy};
 
 impl Builder<'_> {
     pub(super) fn callback(&self, name: &str) -> Option<(&Callback, Provider)> {
@@ -69,6 +70,7 @@ impl Builder<'_> {
             return Err(Error::new(arg.span.clone(), "expected a named callback"));
         };
         let expected = &self.defs.services[formal.service].operations[0];
+        let caller_policy = |i: usize| scopes::file(self.ty(values[formal.file_inputs[i]]));
         let caller_brand =
             |&input: &usize| crate::identity::parameter(self.ty(values[input])).unwrap();
         let mismatch = || {
@@ -126,6 +128,24 @@ impl Builder<'_> {
                     &actual.span,
                 ));
             }
+            for (i, &source) in actual.file_inputs.iter().enumerate() {
+                let got = scopes::file(self.function.params[source].1);
+                let want = caller_policy(i);
+                if got != want {
+                    let display =
+                        |p: Policy| p.name(&self.defs.aliases, &self.function.file_parameters);
+                    return Err(Error::new(
+                        arg.span.clone(),
+                        format!(
+                            "file policy mismatch forwarding {name}: expected {}, found {}",
+                            display(want),
+                            display(got)
+                        ),
+                    )
+                    .related(actual.span.clone(), "forwarded callback declared here")
+                    .related(formal.span.clone(), "required callback declared here"));
+                }
+            }
             for (&source, &target) in actual.brand_inputs.iter().zip(&formal.brand_inputs) {
                 let got = crate::identity::parameter(self.function.params[source].1).unwrap();
                 let want = caller_brand(&target);
@@ -157,7 +177,19 @@ impl Builder<'_> {
         if actual.policy.is_some() || !actual.callbacks.is_empty() {
             return Err(contract_mismatch(actual, &actual.span));
         }
-        let bindings = crate::identity::callback_order(actual, expected)
+        let expected = scopes::callback(expected, caller_policy);
+        let mut policies = vec![None; actual.file_parameters.len()];
+        for ((_, ty), (_, expected)) in actual.params.iter().zip(&expected.params) {
+            if let (Ty::AppendFile(Policy::Parameter(i)), Ty::AppendFile(p)) = (*ty, *expected) {
+                policies[i].get_or_insert(p);
+            }
+        }
+        if policies.contains(&None) {
+            return Err(contract_mismatch(actual, &actual.span));
+        }
+        let resolved = scopes::callback(actual, |i| policies[i].unwrap());
+        let actual = resolved.as_ref();
+        let bindings = crate::identity::callback_order(actual, &expected)
             .ok_or_else(|| contract_mismatch(actual, &actual.span))?;
         if matches!(formal.effects, CallbackEffects::Pure) && !actual.needs.is_empty() {
             return Err(Error::new(

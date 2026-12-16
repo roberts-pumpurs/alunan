@@ -87,7 +87,14 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         // Number identities in first-use order so renaming or reordering
         // the enclosing generics leaves the shared service type unchanged.
         let mut brands = Vec::new();
+        let mut files = Vec::new();
         for ty in &params {
+            if let Some(generic) = header.generics.iter().find(|g| {
+                g.bound.is_none() && crate::adr_0030_generic_scopes::supplies(ty, &g.name)
+            }) && !files.contains(&generic.name)
+            {
+                files.push(generic.name.clone());
+            }
             if let Some(name) = storage_argument(defs, ty)
                 && !brands.iter().any(|b| b == name)
             {
@@ -120,12 +127,15 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             span: span.clone(),
         };
         crate::adr_0024_permission_aliases::name_sources(&mut operation)?;
-        operation
-            .generics
-            .extend(brands.iter().map(|name| crate::syntax::Generic {
-                name: name.clone(),
-                bound: None,
-            }));
+        operation.generics.extend(
+            brands
+                .iter()
+                .chain(&files)
+                .map(|name| crate::syntax::Generic {
+                    name: name.clone(),
+                    bound: None,
+                }),
+        );
         operation.name = "invoke".into();
         let op = signature(defs, operation, &[])?;
         if let CallbackEffects::Open(var) = &effects
@@ -162,8 +172,10 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             });
         callbacks.push((
             brands,
+            files,
             Callback {
                 brand_inputs: Vec::new(),
+                file_inputs: Vec::new(),
                 span,
                 position,
                 name,
@@ -199,7 +211,13 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         !variables.contains(&t.name) || !t.args.is_empty() || t.bound.is_some()
     });
     let mut sig = signature(defs, header, &[])?;
-    for (brands, mut callback) in callbacks {
+    for (brands, files, mut callback) in callbacks {
+        for name in files {
+            let input = sig.params.iter().position(|(_,ty)| {
+                matches!(ty, Ty::AppendFile(crate::adr_0030_generic_scopes::Policy::Parameter(i)) if sig.file_parameters[*i] == name)
+            }).ok_or_else(|| Error::new(callback.span.clone(), format!("no parameter supplies callback file policy `{name}`")))?;
+            callback.file_inputs.push(input);
+        }
         for name in brands {
             let input = sig
                 .params

@@ -1,0 +1,28 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Audit implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+
+fn publish<Y, X>(dest: &mut AppendFile<X>, other: &mut AppendFile<Y>, data: Bytes)
+    -> Result<Unit, WriteError> needs FsAppend<X> {
+    dest.append(data)
+}
+
+fn send<A, B, E: NoRaise>(first: &mut AppendFile<A>, second: &mut AppendFile<B>,
+    writer: fn(&mut AppendFile<A>, &mut AppendFile<B>, Bytes) -> Result<Unit, WriteError> needs E)
+    -> Result<Unit, WriteError> needs E {
+    writer(first, second, b"event")
+}
+
+fn relay<T, S, F: NoRaise>(target: &mut AppendFile<S>, audit: &mut AppendFile<T>,
+    store: fn(&mut AppendFile<S>, &mut AppendFile<T>, Bytes) -> Result<Unit, WriteError> needs F)
+    -> Result<Unit, WriteError> needs F {
+    send(target, audit, store)
+}
+
+fn main(argv: &[Bytes], log: &mut AppendFile<Logs>, audit: &mut AppendFile<Audit>)
+    -> Int needs FsAppend<Logs> {
+    match relay(log, audit, publish) {
+        Ok(_) => 0,
+        Err(_) => 2,
+    }
+}

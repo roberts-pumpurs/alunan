@@ -1860,6 +1860,30 @@ impl Builder<'_> {
         let op = &self.defs.services[id].operations[slot];
         let values = self.arguments(name, op, args, span)?;
         let mut result = op.result;
+        if self.defs.services[id].callback && !op.file_parameters.is_empty() {
+            let (callback, _) = self.callback(name).unwrap();
+            for ((arg, &value), (_, formal)) in args.iter().zip(&values).zip(&op.params) {
+                if let Ty::AppendFile(crate::adr_0030_generic_scopes::Policy::Parameter(i)) =
+                    *formal
+                {
+                    let expected = self.function.params[callback.file_inputs[i]].1;
+                    if expected != self.ty(value) {
+                        let display = |ty: Ty| {
+                            ty.scoped_name(&self.defs.aliases, &self.function.file_parameters)
+                        };
+                        return Err(Error::new(
+                            arg.span.clone(),
+                            format!(
+                                "file policy mismatch in {name}: expected {}, found {}",
+                                display(expected),
+                                display(self.ty(value))
+                            ),
+                        )
+                        .related(callback.span.clone(), "callback declared here"));
+                    }
+                }
+            }
+        }
         if self.defs.services[id].callback && !op.brands.is_empty() {
             let (callback, _) = self.callback(name).unwrap();
             let lookup = |i: usize| {
