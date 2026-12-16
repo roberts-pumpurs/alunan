@@ -1,29 +1,13 @@
 use crate::{
-    data::{Scalar, Span, Ty, View},
+    data::{Span, Ty},
     diagnostic::{Error, Result},
 };
 
-/// A nominal wrapper carries its declaration identity during checking.
-/// Both execution paths store only the field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Record {
     pub id: usize,
-    pub field: Field,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Field {
-    Scalar(Scalar),
-    View(View),
-}
-
-impl Field {
-    pub fn ty(self) -> Ty {
-        match self {
-            Self::Scalar(s) => s.ty(),
-            Self::View(v) => v.ty(),
-        }
-    }
+    pub width: usize,
+    pub borrowed: bool,
 }
 
 pub enum Requirement {
@@ -31,46 +15,36 @@ pub enum Requirement {
     Predicate(usize),
 }
 
-pub struct Declaration {
-    pub requirement: Option<Requirement>,
+pub struct Field {
     pub name: String,
-    pub field: String,
+    pub ty: Ty,
+    pub requirement: Option<Requirement>,
+}
+
+pub struct Declaration {
+    pub name: String,
+    pub fields: Vec<Field>,
     pub copy: bool,
     pub span: Span,
 }
 
 impl Declaration {
-    pub fn resolve(&self, id: usize, ty: Ty) -> Result<Record> {
-        let field = match ty {
-            Ty::Bool => Field::Scalar(Scalar::Bool),
-            Ty::U8 => Field::Scalar(Scalar::U8),
-            Ty::Usize => Field::Scalar(Scalar::Usize),
-            Ty::Int => Field::Scalar(Scalar::Int),
-            Ty::Unit => Field::Scalar(Scalar::Unit),
-            Ty::Bytes => Field::View(View::Bytes),
-            Ty::Text => Field::View(View::Text),
-            _ => {
-                return Err(Error::new(
-                    self.span.clone(),
-                    "a struct field currently requires a scalar, Bytes or &str",
-                ));
-            }
-        };
-        Ok(Record { id, field })
+    pub fn record(&self, id: usize) -> Record {
+        Record {
+            id,
+            width: self.fields.len(),
+            borrowed: self.fields.iter().any(|f| f.ty.borrowed_view()),
+        }
     }
 
-    pub fn check_field(&self, field: &str, site: &Span) -> Result<()> {
-        if self.field != field {
-            return Err(Error::new(
-                site.clone(),
-                format!("{} has no field `{field}`", self.name),
-            )
-            .related(
-                self.span.clone(),
-                format!("declared field `{}`", self.field),
-            ));
-        }
-        Ok(())
+    pub fn index(&self, name: &str, site: &Span) -> Result<usize> {
+        self.fields
+            .iter()
+            .position(|f| f.name == name)
+            .ok_or_else(|| {
+                Error::new(site.clone(), format!("{} has no field `{name}`", self.name))
+                    .related(self.span.clone(), format!("{} declared here", self.name))
+            })
     }
 }
 
@@ -171,6 +145,82 @@ mod tests {
         ] {
             let err = compile(&code).err().unwrap_or_else(|| panic!("accepted {code}"));
             assert!(err.message.contains(reason), "{err:?} expected {reason}\n{code}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod record_fields {
+    use crate::compiler::compile;
+
+    #[test]
+    fn distinct_projections_retain_only_their_own_loan_and_bound() {
+        let source = r#"
+            struct Pair implements Copy { left: Bytes, right: Bytes }
+            fn check(flag: Bool) -> Unit {
+                let mut a = [b'a'; 2];
+                let mut b = [b'b'; 2];
+                let original = Pair { left: &a[0..2], right: &b[0..2] };
+                let pair = TRANSFER;
+                WRITE[0] = b'z';
+                discard pair.READ.len();
+            }
+        "#;
+        for transfer in [
+            "move original",
+            "copy original",
+            "if flag { move original } else { Pair { left: &a[0..2], right: &b[0..2] } }",
+        ] {
+            for write in ["a", "b"] {
+                for read in ["left", "right"] {
+                    let edited = source
+                        .replace("TRANSFER", transfer)
+                        .replace("WRITE", write)
+                        .replace("READ", read);
+                    let result = compile(&edited);
+                    if (write == "a") == (read == "left") {
+                        let error = result.err().unwrap();
+                        assert!(
+                            error.message.contains("invalidate borrowed bytes"),
+                            "{error:?}"
+                        );
+                    } else {
+                        result.unwrap();
+                    }
+                }
+            }
+        }
+        let guard = include_str!("../tests/programs/record-wrong-guard.alu");
+        for first in ["first", "second"] {
+            for second in ["first", "second"] {
+                let edit = guard
+                    .replace("row.first.len", &format!("row.{first}.len"))
+                    .replace("row.second[", &format!("row.{second}["));
+                assert_eq!(compile(&edit).is_ok(), first == second, "{edit}");
+            }
+        }
+    }
+
+    #[test]
+    fn plain_fields_retain_literal_and_guard_evidence_through_moves_and_joins() {
+        let source = include_str!("../tests/programs/record-proofs.alu");
+        for text in ["raw", "b\"word\"", "b\"\"", "unchecked"] {
+            for alternate in ["raw", "b\"word\"", "b\"\"", "unchecked"] {
+                let edit = source
+                    .replace("raw: Bytes, pick", "raw: Bytes, unchecked: Bytes, pick")
+                    .replace(", true);", ", b\"\", true);")
+                    .replace(", false);", ", b\"\", false);")
+                    .replace("text: b\"word\"", &format!("text: {alternate}"))
+                    .replace("text: raw,", &format!("text: {text},"));
+                let valid = |t: &str| matches!(t, "raw" | "b\"word\"");
+                let result = compile(&edit);
+                if valid(text) && valid(alternate) {
+                    result.unwrap();
+                } else {
+                    let error = result.err().unwrap();
+                    assert!(error.message.contains("present"), "{error:?}");
+                }
+            }
         }
     }
 }

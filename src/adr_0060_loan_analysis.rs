@@ -55,7 +55,7 @@ impl Loan {
         Ok(())
     }
 }
-type Loans = BTreeMap<(LocalId, LocalId), Loan>;
+type Loans = BTreeMap<(Place, LocalId), Loan>;
 
 #[derive(Clone, Default)]
 struct Flow {
@@ -94,7 +94,7 @@ impl Flow {
     }
 }
 
-fn merge_loan(loans: &mut Loans, key: (LocalId, LocalId), incoming: &Loan) -> bool {
+fn merge_loan(loans: &mut Loans, key: (Place, LocalId), incoming: &Loan) -> bool {
     let Some(old) = loans.get_mut(&key) else {
         loans.insert(key, incoming.clone());
         return true;
@@ -129,7 +129,9 @@ fn transfer(
     }
     let loans = &mut flow.loans;
     if let Op::CheckEscape(view, owner) = inst.op
-        && let Some(loan) = loans.get(&(view, owner))
+        && let Some((_, loan)) = loans
+            .iter()
+            .find(|((p, root), _)| p.local == view && *root == owner)
     {
         return Err(Error::new(
             inst.span.clone(),
@@ -145,7 +147,7 @@ fn transfer(
     // and each text source. Indexing keeps only the latter loans.
     if let Op::TextParts(_) = inst.op {
         new.insert(
-            (inst.dest, inst.dest),
+            (Place::whole(inst.dest), inst.dest),
             Loan {
                 reserved: false,
                 origin: inst.span.clone(),
@@ -159,7 +161,7 @@ fn transfer(
         && exclusive(owner)
     {
         new.insert(
-            (inst.dest, body.storage(owner)),
+            (Place::whole(inst.dest), body.storage(owner)),
             Loan {
                 reserved: false,
                 origin: inst.span.clone(),
@@ -178,7 +180,7 @@ fn transfer(
             let owner = args[index];
             if exclusive(owner) {
                 new.insert(
-                    (inst.dest, body.storage(owner)),
+                    (Place::whole(inst.dest), body.storage(owner)),
                     Loan {
                         reserved: ty == Ty::SlicePair,
                         origin: inst.span.clone(),
@@ -190,7 +192,8 @@ fn transfer(
             }
         }
     }
-    for (&(view, owner), loan) in loans.iter_mut() {
+    for (&(place, owner), loan) in loans.iter_mut() {
+        let view = place.local;
         let writable = |ty| {
             matches!(
                 ty,
@@ -199,9 +202,13 @@ fn transfer(
         };
         let mutable = loan.reserved || writable(body.locals[view].0);
         let (reads, writes) = match &inst.op {
-            Op::TextParts(parts) => (parts.contains(&view), false),
+            Op::Record(parts) | Op::TextParts(parts) => (parts.contains(&view), false),
             Op::Concat(parts, _) => (*parts == view, false),
             Op::Pair(parts) => (parts.contains(&view), false),
+            Op::Field(record, i) => (
+                ty.borrowed_view() && *record == view && place.field.is_none_or(|f| f == *i),
+                false,
+            ),
             Op::Part(pair, _) => (*pair == view, false),
             Op::Call(_, args, _) => (
                 args.contains(&view),
@@ -277,11 +284,36 @@ fn transfer(
                     }
                     _ => next.region,
                 };
-                merge_loan(&mut new, (inst.dest, owner), &next);
+                // A constructor can store the same view in several fields.
+                // A call can rearrange fields, so its result keeps all
+                // declared input loans until the last use of a view.
+                if let Op::Record(fields) = &inst.op {
+                    for (i, &id) in fields.iter().enumerate() {
+                        if id == view {
+                            merge_loan(&mut new, (Place::field(inst.dest, i), owner), &next);
+                        }
+                    }
+                } else {
+                    let field = match inst.op {
+                        Op::Copy(_) | Op::Take(_) => place.field,
+                        _ => None,
+                    };
+                    merge_loan(
+                        &mut new,
+                        (
+                            Place {
+                                local: inst.dest,
+                                field,
+                            },
+                            owner,
+                        ),
+                        &next,
+                    );
+                }
             }
         }
     }
-    loans.retain(|(view, _), _| *view != inst.dest);
+    loans.retain(|(view, _), _| view.local != inst.dest);
     loans.extend(new);
     Ok(())
 }
@@ -304,7 +336,7 @@ pub fn check(
     for &id in &params {
         if body.locals[id].0.borrowed_view() {
             initial.loans.insert(
-                (id, id),
+                (Place::whole(id), id),
                 Loan {
                     reserved: false,
                     origin: sig.span.clone(),
@@ -331,7 +363,7 @@ pub fn check(
         }
         if let Exit::Return(Some(value)) = block.exit {
             for (&(view, owner), loan) in &mut flow.loans {
-                if view != value {
+                if view.local != value {
                     continue;
                 }
                 let source = body.array_owner(owner);
@@ -357,16 +389,16 @@ pub fn check(
                 if success == next {
                     out.forget(dest);
                     if body.locals[result].0.text_result() {
-                        out.loans.retain(|(view, _), _| *view != dest);
+                        out.loans.retain(|(view, _), _| view.local != dest);
                         for (&(view, owner), loan) in &flow.loans {
-                            if view == result {
-                                out.loans.insert((dest, owner), loan.clone());
+                            if view.local == result {
+                                out.loans.insert((Place::whole(dest), owner), loan.clone());
                             }
                         }
                     }
                 } else if body.locals[result].0.text_result() {
                     // A propagated error carries only an offset and a tag.
-                    out.loans.retain(|(view, _), _| *view != result);
+                    out.loans.retain(|(view, _), _| view.local != result);
                 }
             }
             if let Some(guard) = choice(block, next)

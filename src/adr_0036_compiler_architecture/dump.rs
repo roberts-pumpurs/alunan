@@ -102,18 +102,24 @@ impl Program {
             Op::Constant(n) => n.to_string(),
             Op::Bytes(bytes) => format!("b\"{}\"", bytes.escape_ascii()),
             Op::Copy(x) if matches!(ty, Ty::Receiver(..)) => format!("&{}", local(*x)),
-            Op::Copy(x)
-                if let Ty::Record(r) = ty
-                    && body.locals[*x].0 != ty =>
-            {
-                let t = &self.aliases.records[r.id];
-                format!("{} {{ {}: {} }}", t.name, t.field, local(*x))
+            Op::Record(values) => {
+                let t = &self.aliases.records[ty.record().unwrap().id];
+                let fields = t
+                    .fields
+                    .iter()
+                    .zip(values)
+                    .map(|(f, x)| format!("{}: {}", f.name, local(*x)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{} {{ {fields} }}", t.name)
             }
-            Op::Copy(x)
-                if let Ty::Record(r) | Ty::SelfRef(r) = body.locals[*x].0
-                    && body.locals[*x].0 != ty =>
-            {
-                format!("{}.{}", local(*x), self.aliases.records[r.id].field)
+            Op::Field(x, index) => {
+                let record = body.locals[*x].0.record().unwrap();
+                format!(
+                    "{}.{}",
+                    local(*x),
+                    self.aliases.records[record.id].fields[*index].name
+                )
             }
             Op::Copy(x) => format!("copy {}", local(*x)),
             Op::Take(x) | Op::MoveBuffer(x) => format!("move {}", local(*x)),

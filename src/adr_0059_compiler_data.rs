@@ -112,6 +112,13 @@ impl Scalar {
 }
 
 impl Ty {
+    pub fn record(self) -> Option<crate::adr_0035_library_policies::Record> {
+        match self {
+            Self::Record(r) | Self::SelfRef(r) | Self::Receiver(_, Some(r)) => Some(r),
+            _ => None,
+        }
+    }
+
     pub fn text_result(self) -> bool {
         matches!(self, Self::Result(Success::Text, _))
     }
@@ -126,7 +133,7 @@ impl Ty {
                 | Self::TextParts
                 | Self::Optional(_)
         ) || self.text_result()
-            || matches!(self, Self::Record(record) if record.field.ty().borrowed_view())
+            || matches!(self, Self::Record(record) if record.borrowed)
     }
     pub fn holds_buffer(self) -> bool {
         self.storage().is_some()
@@ -289,6 +296,26 @@ impl Binary {
 
 pub type LocalId = Idx<Local>;
 pub struct Local(pub Ty);
+
+/// A proof or loan can describe a single field of an aggregate.
+/// None covers a whole local, including opaque call results.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Place {
+    pub local: LocalId,
+    pub field: Option<usize>,
+}
+
+impl Place {
+    pub fn whole(local: LocalId) -> Self {
+        Self { local, field: None }
+    }
+    pub fn field(local: LocalId, index: usize) -> Self {
+        Self {
+            local,
+            field: Some(index),
+        }
+    }
+}
 pub type BlockId = Idx<Block>;
 
 #[derive(PartialEq, Eq, Hash)]
@@ -379,6 +406,8 @@ pub enum Op {
     Binary(Binary, LocalId, LocalId),
     Call(Target, Vec<LocalId>, Option<Conditions<LocalId>>),
     Slice(LocalId, LocalId, LocalId),
+    Record(Vec<LocalId>),
+    Field(LocalId, usize),
     Pair([LocalId; 2]),
     Part(LocalId, usize),
     Read(LocalId),

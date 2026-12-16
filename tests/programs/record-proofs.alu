@@ -1,0 +1,30 @@
+type Checked = { text: Bytes | present(text) };
+fn present(text: Bytes) -> Bool { text.len() > 0 }
+struct Row implements Copy { text: Bytes, other: Bytes, n: usize }
+
+fn print(text: Checked) -> Unit needs Stdout { discard Stdout.line(text); }
+
+fn check(raw: Bytes, pick: Bool) -> Unit needs Stdout {
+    if !present(raw) { return (); }
+    let row = if pick {
+        Row { n: 1, text: raw, other: b"" }
+    } else {
+        Row { other: b"", text: b"word", n: 2 }
+    };
+    let saved = copy row;
+    let last = move row;
+    print(saved.text);
+    print(last.text);
+    if present(last.other) { print(last.other); }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    check(b"checked", true);
+    check(b"unused", false);
+    let mut data = [b'a'; 2];
+    let row = Row { n: 2, text: &data[0..1], other: &data[1..2] };
+    data[0] = b'b';
+    discard Stdout.line(row.other);
+    data[1] = b'b';
+    if row.n == 2 { 0 } else { 1 }
+}

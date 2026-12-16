@@ -9,7 +9,7 @@ fn read_only(ty: Ty) -> bool {
     use crate::ownership::Access;
     match ty {
         Ty::Receiver(..) | Ty::SelfRef(_) => true,
-        Ty::Record(r) => read_only(r.field.ty()),
+        Ty::Record(_) => true,
         Ty::Variable
         | Ty::ByteArray
         | Ty::ByteRef(Access::Exclusive)

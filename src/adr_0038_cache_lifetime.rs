@@ -67,6 +67,7 @@ fn arithmetic_key(body: &Body, budget: Duration, checker: &str) -> blake3::Hash 
     // the machine word, while a nested Result can still carry an error.
     for local in body.locals.values() {
         std::mem::discriminant(&local.0).hash(&mut hash);
+        local.0.record().map(|r| r.width).hash(&mut hash);
     }
     for (_, block) in body.blocks.iter() {
         block.instructions.len().hash(&mut hash);

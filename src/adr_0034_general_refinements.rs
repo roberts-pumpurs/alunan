@@ -1,4 +1,4 @@
-use crate::data::{Body, Exit, LocalId, Op, PredicateSite, Signature, Span, Target, Ty};
+use crate::data::{Body, Exit, LocalId, Op, Place, PredicateSite, Signature, Span, Target, Ty};
 use crate::diagnostic::{Error, Result};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -106,11 +106,22 @@ pub fn check(
         .skip(sig.captures.len())
         .map(|(id, _)| id)
         .collect();
-    let mut facts = HashMap::<LocalId, Evidence>::new();
+    let mut facts = HashMap::<Place, Evidence>::new();
     for &(i, predicate) in &sig.predicates {
-        facts.entry(params[i]).or_default().establish(predicate);
+        facts
+            .entry(Place::whole(params[i]))
+            .or_default()
+            .establish(predicate);
     }
-    let guards = HashMap::<LocalId, (LocalId, usize, bool)>::new();
+    // A projection has one definition. A guard on row.text also
+    // establishes the fact for a later projection of that field.
+    let mut projections = la_arena::ArenaMap::new();
+    for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+        if let Op::Field(src, index) = inst.op {
+            projections.insert(inst.dest, Place::field(src, index));
+        }
+    }
+    let guards = HashMap::<LocalId, (Place, usize, bool)>::new();
     let mut incoming = HashMap::from([(body.entry, (facts, guards))]);
     let mut errors = vec![];
     let mut work = vec![body.entry];
@@ -118,15 +129,21 @@ pub fn check(
         let block = &body.blocks[id];
         let (mut facts, mut guards) = incoming[&id].clone();
         for inst in &block.instructions {
-            facts.remove(&inst.dest);
-            guards.retain(|test, (arg, _, _)| *test != inst.dest && *arg != inst.dest);
+            let dest = Place::whole(inst.dest);
+            facts.remove(&dest);
+            if let Some(record) = body.locals[inst.dest].0.record() {
+                for i in 0..record.width {
+                    facts.remove(&Place::field(inst.dest, i));
+                }
+            }
+            guards.retain(|test, (arg, _, _)| *test != inst.dest && arg.local != inst.dest);
             match &inst.op {
                 Op::Bytes(bytes) => {
                     literals.insert(inst.dest, (bytes, &inst.span));
-                    facts.insert(inst.dest, Evidence::literal(inst.dest));
+                    facts.insert(dest, Evidence::literal(inst.dest));
                 }
                 Op::CheckPredicate(arg, pred, site) => {
-                    if let Some(evidence) = facts.get_mut(arg)
+                    if let Some(evidence) = facts.get_mut(&Place::whole(*arg))
                         && let Some(missing) = evidence.require(*pred)
                     {
                         for id in missing {
@@ -172,37 +189,58 @@ pub fn check(
                         .signature(functions, services)
                         .and_then(|callee| callee.result_predicate)
                     {
-                        facts.entry(inst.dest).or_default().establish(predicate);
+                        facts.entry(dest).or_default().establish(predicate);
                     }
                 }
                 Op::Call(Target::Function(call), args, _) if rules.contains(call.function) => {
                     // Reconsider the call on every visit. Another incoming
                     // edge may have removed a previously established fact.
                     if facts
-                        .get(&args[0])
+                        .get(&Place::whole(args[0]))
                         .is_some_and(|evidence| evidence.proves(call.function, rules))
                     {
                         redundant.insert(inst.dest);
                     } else {
                         redundant.remove(&inst.dest);
                     }
-                    guards.insert(inst.dest, (args[0], call.function, true));
+                    let tested = projections
+                        .get(args[0])
+                        .copied()
+                        .unwrap_or(Place::whole(args[0]));
+                    guards.insert(inst.dest, (tested, call.function, true));
                 }
                 Op::Not(src) => {
                     if let Some(&(arg, pred, positive)) = guards.get(src) {
                         guards.insert(inst.dest, (arg, pred, !positive));
                     }
                 }
-                Op::Copy(src) => {
-                    if let Some(inherited) = facts.get(src).cloned() {
-                        facts.insert(inst.dest, inherited);
+                Op::Record(values) => {
+                    for (i, &id) in values.iter().enumerate() {
+                        if let Some(proof) = facts.get(&Place::whole(id)).cloned() {
+                            facts.insert(Place::field(inst.dest, i), proof);
+                        }
                     }
-                    if body.locals[inst.dest].0 == Ty::Bytes
-                        && let Ty::Record(r) | Ty::SelfRef(r) = body.locals[*src].0
-                        && let Some(crate::adr_0035_library_policies::Requirement::Predicate(p)) =
-                            aliases.records[r.id].requirement
+                }
+                Op::Field(src, index) => {
+                    if let Some(proof) = facts.get(&Place::field(*src, *index)).cloned() {
+                        facts.insert(dest, proof);
+                    }
+                    let r = body.locals[*src].0.record().unwrap();
+                    if let Some(crate::adr_0035_library_policies::Requirement::Predicate(p)) =
+                        aliases.records[r.id].fields[*index].requirement
                     {
-                        facts.entry(inst.dest).or_default().establish(p);
+                        facts.entry(dest).or_default().establish(p);
+                    }
+                }
+                Op::Copy(src) | Op::Take(src) => {
+                    if let Some(record) = body.locals[inst.dest].0.record() {
+                        for i in 0..record.width {
+                            if let Some(proof) = facts.get(&Place::field(*src, i)).cloned() {
+                                facts.insert(Place::field(inst.dest, i), proof);
+                            }
+                        }
+                    } else if let Some(inherited) = facts.get(&Place::whole(*src)).cloned() {
+                        facts.insert(dest, inherited);
                     }
                     if let Some(&guard) = guards.get(src) {
                         guards.insert(inst.dest, guard);
@@ -211,7 +249,7 @@ pub fn check(
                 _ => {}
             }
         }
-        let mut visit = |next, extra: Option<(LocalId, usize)>| {
+        let mut visit = |next, extra: Option<(Place, usize)>| {
             let mut out = facts.clone();
             if let Some((arg, predicate)) = extra {
                 out.entry(arg).or_default().establish(predicate);

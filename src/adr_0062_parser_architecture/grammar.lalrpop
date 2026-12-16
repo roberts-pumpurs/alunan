@@ -8,8 +8,8 @@ pub Declaration: Declaration = {
         Declaration::Trait {name,methods,span:l..r},
     <l:@L> "impl" <bound:Name> "for" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Impl {bound,record,methods,span:l..r},
-    <l:@L> "struct" <name:Name> <marker:("implements" <Name>)?> "{" <field:Name> ":" <ty:Type> ","? "}" <r:@R> =>
-        Declaration::Struct {name,marker,field,ty,span:l..r},
+    <l:@L> "struct" <name:Name> <marker:("implements" <Name>)?> "{" <fields:Fields<Type>> "}" <r:@R> =>
+        Declaration::Struct {name,marker,fields,span:l..r},
     <l:@L> "enum" <name:Name> "{" <variants:(<Variant> ",")*> <last:Variant?> "}" <r:@R> =>
         Declaration::Enum { name, variants: variants.into_iter().chain(last).collect(), span: l..r },
     <l:@L> "type" <name:Name> <parameter:("(" <List<AliasParam>> ")")?> "=" <ty:Type> ";" <r:@R> =>
@@ -108,6 +108,9 @@ BoundName: (String, crate::data::Span) = <l:@L> <n:Name> <r:@R> => (n, l..r);
 Variant: crate::syntax::Variant = <l:@L> <name:Name> <payload:("(" <List<Type>> ")")?> <r:@R> =>
     crate::syntax::Variant { name, payload: payload.unwrap_or_default(), span:l..r };
 Name: String = <s:"identifier"> => s.to_owned();
+Field<T>: (String, T) = <name:Name> ":" <value:T> => (name, value);
+Fields<T>: Vec<(String, T)> = <first:Field<T>> <rest:("," <Field<T>>)*> ","? =>
+    std::iter::once(first).chain(rest).collect();
 List<T>: Vec<T> = <first:T> <rest:("," <T>)*> =>
     std::iter::once(first).chain(rest).collect();
 
@@ -195,8 +198,8 @@ Pattern: Pattern = {
     <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),
 };
 PostfixKind: Kind = {
-    <name:"constructor"> "{" <field:Name> ":" <value:Expr> ","? "}" =>
-        Kind::Construct(name.into(),field,Box::new(value)),
+    <name:"constructor"> "{" <fields:Fields<Expr>> "}" =>
+        Kind::Construct(name.into(),fields),
     <l:@L> <name:Name> "type-open" <arg:Type> ">" <r:@R> =>
         Kind::Applied(TypeName { name, args:vec![arg], bound:None,span:l..r }),
     "&" "[" <items:List<Expr>?> "]" => Kind::TextParts(items.unwrap_or_default()),

@@ -1,0 +1,6 @@
+struct Window { first: Bytes, second: Bytes, start: usize }
+
+fn wrong(row: Window) -> u8 {
+    if row.start < row.first.len() { return row.second[row.start]; }
+    b'?'
+}

@@ -10,7 +10,7 @@ use crate::{
 };
 
 pub struct Program {
-    aliases: crate::aliases::Aliases,
+    pub(crate) aliases: crate::aliases::Aliases,
     pub signatures: Vec<Signature>,
     pub bodies: Vec<Body>,
     pub command: Option<usize>,

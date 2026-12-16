@@ -259,3 +259,12 @@ method can read byte zero. Both execution paths store only the field.
 Changing `n > 0` to `n >= 0` breaks the subtraction. Changing it to
 `n > 1` breaks construction. The incremental test compares the full
 diagnostic against a fresh check for each edit.
+
+Run `cargo test --locked record_fields`. The [Match constructor](../../tests/programs/record-fields.alu)
+evaluates `label()` before `mark(7)` even though the struct declares
+`marked` before `prefix`. A [guard on one field](../../tests/programs/record-wrong-guard.alu)
+cannot justify indexing another. When a local struct holds two views,
+the checker tracks each loan through moves, copies and branch joins.
+A function returning a struct `from { x, y }` can still keep both loans
+live when its caller reads just one view. The signature gives no
+field-by-field mapping from the returned views to those inputs.

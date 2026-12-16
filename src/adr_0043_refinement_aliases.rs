@@ -181,10 +181,14 @@ impl Aliases {
             Alias::Predicate(i) => Some(*i),
             _ => None,
         });
-        let fields = self.records.iter().filter_map(|r| match r.requirement {
-            Some(Requirement::Predicate(i)) => Some(i),
-            _ => None,
-        });
+        let fields =
+            self.records
+                .iter()
+                .flat_map(|r| &r.fields)
+                .filter_map(|f| match f.requirement {
+                    Some(Requirement::Predicate(i)) => Some(i),
+                    _ => None,
+                });
         aliases.chain(fields)
     }
 
@@ -283,7 +287,16 @@ impl Aliases {
     }
 }
 
-fn dependency<'a>(t: &'a TypeName, pending: &BTreeMap<String, TypeName>) -> Option<&'a TypeName> {
+pub enum Pending {
+    Alias(TypeName),
+    Struct {
+        fields: Vec<(String, TypeName)>,
+        copy: bool,
+        span: crate::data::Span,
+    },
+}
+
+fn dependency<'a>(t: &'a TypeName, pending: &BTreeMap<String, Pending>) -> Option<&'a TypeName> {
     if pending.contains_key(&t.name) {
         Some(t)
     } else {
@@ -291,10 +304,69 @@ fn dependency<'a>(t: &'a TypeName, pending: &BTreeMap<String, TypeName>) -> Opti
     }
 }
 
+fn resolve_type(aliases: &Aliases, mut t: TypeName) -> Result<Alias> {
+    if let Some(Bound::Predicate {
+        binder,
+        function,
+        argument,
+    }) = &t.bound
+    {
+        if binder != argument {
+            return Err(Error::new(
+                t.span,
+                "predicate must refer to the refinement binder",
+            ));
+        }
+        let index = *aliases
+            .functions
+            .get(function)
+            .ok_or_else(|| Error::new(t.span.clone(), format!("unknown predicate {function}")))?;
+        t.bound = None;
+        if aliases.ty(&t)? != Ty::Bytes {
+            return Err(Error::new(t.span, "expected a Bytes refinement"));
+        }
+        Ok(Alias::Predicate(index))
+    } else if let Some(index) = aliases.predicate(&t) {
+        Ok(Alias::Predicate(index))
+    } else if matches!(t.name.as_str(), "|" | "FinishError") || aliases.errors(&t.name).is_some() {
+        Ok(Alias::Errors(Errors::parse(&t, aliases)?))
+    } else {
+        Ok(Alias::Value(aliases.ty(&t)?))
+    }
+}
+
+fn resolve_field(
+    aliases: &Aliases,
+    name: String,
+    t: TypeName,
+) -> Result<crate::adr_0035_library_policies::Field> {
+    let site = t.span.clone();
+    let (ty, requirement) = if let Some(bound) = aliases.parameter_bound(&t, &name, &[])? {
+        (limits::base(&t), Some(Requirement::Bound(bound)))
+    } else {
+        match resolve_type(aliases, t)? {
+            Alias::Predicate(index) => (Ty::Bytes, Some(Requirement::Predicate(index))),
+            Alias::Value(
+                ty @ (Ty::Bool | Ty::U8 | Ty::Usize | Ty::Int | Ty::Unit | Ty::Bytes | Ty::Text),
+            ) => (ty, None),
+            _ => {
+                return Err(Error::new(
+                    site,
+                    "a struct field currently requires a scalar, Bytes or &str",
+                ));
+            }
+        }
+    };
+    Ok(crate::adr_0035_library_policies::Field {
+        name,
+        ty,
+        requirement,
+    })
+}
+
 pub fn resolve(
     aliases: &mut Aliases,
-    declarations: Vec<(String, TypeName)>,
-    mut records: BTreeMap<String, crate::adr_0035_library_policies::Declaration>,
+    declarations: Vec<(String, Pending)>,
     functions: &[Function],
 ) -> Result<()> {
     aliases.functions = functions
@@ -308,7 +380,13 @@ pub fn resolve(
     while let Some((first, _)) = pending.first_key_value() {
         let name = path.pop().unwrap_or_else(|| first.clone());
         visiting.insert(name.clone());
-        if let Some(dep) = dependency(&pending[&name], &pending) {
+        let dep = match &pending[&name] {
+            Pending::Alias(t) => dependency(t, &pending),
+            Pending::Struct { fields, .. } => {
+                fields.iter().find_map(|(_, ty)| dependency(ty, &pending))
+            }
+        };
+        if let Some(dep) = dep {
             if visiting.contains(&dep.name) {
                 return Err(Error::new(
                     dep.span.clone(),
@@ -320,64 +398,42 @@ pub fn resolve(
             continue;
         }
         visiting.remove(&name);
-        let mut t = pending.remove(&name).unwrap();
-        let mut record = records.remove(&name);
-        let mut alias = if let Some(ref mut r) = record
-            && let Some(bound) = aliases.parameter_bound(&t, &r.field, &[])?
-        {
-            r.requirement = Some(Requirement::Bound(bound));
-            Alias::Value(limits::base(&t))
-        } else if let Some(Bound::Predicate {
-            binder,
-            function,
-            argument,
-        }) = &t.bound
-        {
-            if binder != argument {
-                return Err(Error::new(
-                    t.span,
-                    "predicate must refer to the refinement binder",
-                ));
+        let (alias, span) = match pending.remove(&name).unwrap() {
+            Pending::Alias(t) => {
+                let span = t.span.clone();
+                (resolve_type(aliases, t)?, span)
             }
-            let index = functions
-                .iter()
-                .position(|f| f.header.name == *function)
-                .ok_or_else(|| {
-                    Error::new(t.span.clone(), format!("unknown predicate {function}"))
-                })?;
-            t.bound = None;
-            if aliases.ty(&t)? != Ty::Bytes {
-                return Err(Error::new(t.span, "expected a Bytes refinement"));
-            }
-            Alias::Predicate(index)
-        } else if let Some(index) = aliases.predicate(&t) {
-            Alias::Predicate(index)
-        } else if matches!(t.name.as_str(), "|" | "FinishError")
-            || aliases.errors(&t.name).is_some()
-        {
-            Alias::Errors(Errors::parse(&t, aliases)?)
-        } else {
-            Alias::Value(aliases.ty(&t)?)
-        };
-        if let Some(mut record) = record {
-            let field = match alias {
-                Alias::Predicate(index) => {
-                    record.requirement = Some(Requirement::Predicate(index));
-                    Ty::Bytes
+            Pending::Struct { fields, copy, span } => {
+                let mut declaration = crate::adr_0035_library_policies::Declaration {
+                    name: name.clone(),
+                    fields: vec![],
+                    copy,
+                    span: span.clone(),
+                };
+                let mut seen = BTreeSet::new();
+                for (field, ty) in fields {
+                    if field == "ptr" {
+                        return Err(Error::new(ty.span, "ptr is reserved for byte references"));
+                    }
+                    if !seen.insert(field.clone()) {
+                        return Err(Error::new(
+                            ty.span,
+                            format!("duplicate field `{field}` in {name}"),
+                        ));
+                    }
+                    declaration.fields.push(resolve_field(aliases, field, ty)?);
                 }
-                Alias::Value(ty) => ty,
-                Alias::Errors(_) => return Err(Error::new(t.span, "error fields are unsupported")),
-            };
-            let ty = record.resolve(aliases.records.len(), field)?;
-            aliases.records.push(record);
-            alias = Alias::Value(Ty::Record(ty));
-        }
+                let record = declaration.record(aliases.records.len());
+                aliases.records.push(declaration);
+                (Alias::Value(Ty::Record(record)), span)
+            }
+        };
         if matches!(
             name.as_str(),
             "Unit" | "Bool" | "u8" | "usize" | "Int" | "Result"
         ) || name == "Bytes" && !matches!(alias, Alias::Value(Ty::Bytes))
         {
-            return Err(Error::new(t.span, format!("cannot redefine {name}")));
+            return Err(Error::new(span, format!("cannot redefine {name}")));
         }
         aliases.names.insert(name, alias);
     }

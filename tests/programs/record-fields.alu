@@ -1,0 +1,48 @@
+type Hit = Match;
+type Nonempty = { x: Bytes | present(x) };
+type Positive = { n: usize | n > 0 };
+struct Match implements Copy {
+    line: Positive,
+    text: Nonempty,
+    marked: Bool,
+    prefix: &str,
+}
+
+fn present(x: Bytes) -> Bool { x.len() > 0 }
+fn show(line: Nonempty) -> Unit needs Stdout { discard Stdout.line(line); }
+
+fn mark(n: usize) -> Bool needs Stdout {
+    discard Stdout.line(b"marked");
+    n == 7
+}
+
+fn label() -> &str needs Stdout {
+    discard Stdout.line(b"label");
+    "hit"
+}
+
+fn make(raw: Bytes) -> Hit from raw needs Stdout {
+    if !present(raw) {
+        return Match { marked: false, text: b"none", prefix: "", line: 1 };
+    }
+    Hit { prefix: label(), marked: mark(7), line: 7, text: raw }
+}
+
+fn display(hit: Hit) -> usize needs Stdout {
+    if hit.marked {
+        discard Stdout.line(bytes(hit.prefix));
+        show(hit.text);
+    }
+    hit.line - 1
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut buffer = [b'a'; 2];
+    let hit = make(&buffer[0..2]);
+    let saved = copy hit;
+    if display(move hit) != 6 { return 1; }
+    discard Stdout.line(saved.text);
+    buffer[0] = b'b';
+    if display(make(b"")) != 0 { return 2; }
+    0
+}

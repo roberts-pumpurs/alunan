@@ -850,3 +850,38 @@ fn result_transfer_rechecks_edited_parameter_types_and_ownership() {
         }
     }
 }
+
+#[test]
+fn record_fields_invalidate_checks_after_reordering_or_weakening_a_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/record-fields.alu");
+    for (edit, expected) in [
+        (source.to_owned(), ""),
+        (
+            source.replace(
+                "line: Positive,\n    text: Nonempty",
+                "text: Nonempty,\n    line: Positive",
+            ),
+            "",
+        ),
+        (
+            source.replace("line: Positive", "line: usize"),
+            "subtraction stays nonnegative",
+        ),
+        (
+            source.replace("text: Nonempty", "text: Bytes"),
+            "cannot prove present",
+        ),
+        (source.replace("text: raw", "text: b\"edited\""), ""),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        for verb in ["run", "dump-ir", "dump-c"] {
+            let cached = invoke(dir.path(), &file, verb, &[]);
+            assert_eq!(cached, invoke(clean.path(), &file, verb, &[]));
+            assert_eq!(cached.status.success(), expected.is_empty(), "{cached:?}");
+            assert!(String::from_utf8_lossy(&cached.stderr).contains(expected));
+        }
+    }
+}

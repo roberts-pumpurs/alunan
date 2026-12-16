@@ -28,8 +28,7 @@ pub enum Declaration {
     Struct {
         name: String,
         marker: Option<String>,
-        field: String,
-        ty: TypeName,
+        fields: Vec<(String, TypeName)>,
         span: Span,
     },
     Enum {
@@ -155,7 +154,7 @@ pub enum Pattern {
 }
 
 pub enum Kind {
-    Construct(String, String, Box<Expr>),
+    Construct(String, Vec<(String, Expr)>),
     Applied(TypeName),
     TextParts(Vec<Expr>),
     Pair(Box<Expr>, Box<Expr>),

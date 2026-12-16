@@ -97,3 +97,22 @@ see which fields it borrows.
 
 [ADR 0023](0023-mixed-field-borrows.md) defines the same field syntax
 for mixed permissions and free functions.
+
+## Cost of a shared receiver
+
+Run `python3 docs/research/pilot/record_calls.py` on arm64 macOS.
+The [C experiment](../research/pilot/record_calls.py) makes eight million
+non-inlined calls on a 40-byte record with two byte views and an index.
+One index in four misses. All three builds check the same sum. With Apple
+Clang 21 at `-O2`, twelve runs in rotating order gave these medians.
+
+| Argument | CPU time | Executable text |
+| --- | ---: | ---: |
+| Whole value | 6.054 ms | 452 bytes |
+| One shared pointer | 6.092 ms | 436 bytes |
+| Two field pointers | 6.026 ms | 448 bytes |
+
+The times are too close to pick a winner. The native compiler passes
+one pointer for ordinary `&self`. It avoids copying the record and gave
+the smallest code here. Field pointers let a method work across different
+layouts. The experiment does not test the Alunan permission checks.

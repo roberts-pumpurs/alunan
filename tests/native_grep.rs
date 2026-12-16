@@ -1835,3 +1835,10 @@ fn finish_owned_result_transfer_balances_work_cleanup_and_growth_failures() {
         fs::remove_file(exe).unwrap();
     }
 }
+
+#[test]
+fn record_fields_preserve_constructor_order_proofs_and_shared_views() {
+    compare_sanitized_program("record-fields", "label\nmarked\nhit\naa\naa\n");
+    compare_sanitized_program("record-guard", "");
+    compare_sanitized_program("record-proofs", "checked\nchecked\nword\nword\na\n");
+}

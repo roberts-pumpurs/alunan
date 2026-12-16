@@ -13,10 +13,10 @@ fn paired(t: Ty) -> bool {
     matches!(t, Ty::Error(e) | Ty::BorrowedError(e) | Ty::Result(_, e) if e.paired())
 }
 
-fn ty(t: Ty) -> &'static str {
+fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
     match t {
-        Ty::Record(r) => ty(r.field.ty()),
-        Ty::Receiver(_, Some(r)) | Ty::SelfRef(r) => ty(r.field.ty()),
+        Ty::Record(r) => return format!("R{}", r.id).into(),
+        Ty::Receiver(_, Some(r)) | Ty::SelfRef(r) => return format!("const R{} *", r.id).into(),
         Ty::Receiver(_, None) | Ty::Variable => unreachable!("uninstantiated effect"),
         Ty::Never => "void",
         Ty::Bool => "_Bool",
@@ -46,6 +46,7 @@ fn ty(t: Ty) -> &'static str {
         Ty::Buffer(_) => "Buffer *",
         Ty::Allocator(_) => "Allocator *",
     }
+    .into()
 }
 
 fn local(id: LocalId) -> String {
@@ -163,6 +164,25 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             )
         }
         Op::UnwrapError(x, _) => format!("{}.value", local(*x)),
+        Op::Record(fields) => {
+            let init = fields
+                .iter()
+                .copied()
+                .map(local)
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("({}){{{init}}}", ty(body.locals[inst.dest].0))
+        }
+        Op::Field(x, i) if matches!(body.locals[*x].0, Ty::SelfRef(_)) => {
+            format!("{}->f{i}", local(*x))
+        }
+        Op::Field(x, i) => format!("{}.f{i}", local(*x)),
+        Op::Copy(x)
+            if matches!(body.locals[inst.dest].0, Ty::Receiver(..))
+                && matches!(body.locals[*x].0, Ty::Record(_)) =>
+        {
+            format!("&{}", local(*x))
+        }
         Op::Copy(x) => forward(local(*x), body.locals[*x].0, body.locals[inst.dest].0),
         Op::Take(x) | Op::MoveBuffer(x) => local(*x),
         Op::Payload(x) if body.locals[*x].0.nested_result() => format!("{}.inner", local(*x)),
@@ -460,9 +480,9 @@ fn prototype(sig: &Signature, i: usize, method: bool) -> String {
         args.push("void".into());
     }
     let result = if matches!(sig.result, Ty::Buffer(_)) {
-        "Buffer"
+        "Buffer".into()
     } else if sig.result == Ty::Never {
-        "_Noreturn void"
+        "_Noreturn void".into()
     } else {
         ty(sig.result)
     };
@@ -476,7 +496,7 @@ fn interfaces(c: &mut String, program: &Program, methods: &BTreeSet<usize>) {
     for (i, service) in program.interfaces.iter().enumerate() {
         writeln!(c, "// {}\ntypedef struct {{", service.name).unwrap();
         for (slot, op) in service.operations.iter().enumerate() {
-            let mut args = vec!["void *"];
+            let mut args = vec![std::borrow::Cow::Borrowed("void *")];
             args.extend(op.params.iter().map(|(_, t)| ty(*t)));
             writeln!(
                 c,
@@ -557,6 +577,13 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         }
     }
     let mut c = String::from(include_str!("runtime.c"));
+    for (i, record) in program.aliases.records.iter().enumerate() {
+        writeln!(c, "// {}\ntypedef struct {{", record.name).unwrap();
+        for (index, field) in record.fields.iter().enumerate() {
+            writeln!(c, "    {} f{index}; // {}", ty(field.ty), field.name).unwrap();
+        }
+        writeln!(c, "}} R{i};").unwrap();
+    }
     let operations = || {
         used.iter()
             .flat_map(|&i| program.bodies[i].blocks.values())

@@ -38,6 +38,8 @@ enum Value<'a> {
     Arguments(&'a [&'a [u8]]),
     Array(Box<[u8]>),
     SlicePair([(usize, usize, usize); 2]),
+    Record(Box<[Value<'a>]>),
+    Receiver(usize),
     ResultPair([Result<usize, Fault>; 2]),
     Buffer(Buffer),
     OwnedSuccess(Buffer),
@@ -78,6 +80,8 @@ impl Value<'_> {
             Self::NoView => Self::NoView,
             Self::Scalar(n) => Self::Scalar(n),
             Self::SlicePair(parts) => Self::SlicePair(parts),
+            Self::Receiver(slot) => Self::Receiver(slot),
+            Self::Record(ref fields) => Self::Record(fields.iter().map(Self::copy).collect()),
             Self::ResultPair(parts) => Self::ResultPair(parts),
             Self::Bytes(b) => Self::Bytes(b),
             Self::TextParts(base, parts) => Self::TextParts(base, parts),
@@ -518,6 +522,8 @@ impl Program {
                             | Op::Index(..)
                             | Op::Slice(..)
                             | Op::Copy(_)
+                            | Op::Record(_)
+                            | Op::Field(..)
                             | Op::Not(_)
                             | Op::Binary(..)
                             | Op::WrappingAdd(..)
@@ -530,7 +536,29 @@ impl Program {
                 let value = match &instr.op {
                     Op::Abort => return Err(Aborted),
                     Op::Bytes(bytes) => Value::Bytes(bytes),
+                    Op::Record(values) => {
+                        Value::Record(values.iter().map(|&id| get(id).copy()).collect())
+                    }
+                    Op::Field(src, index) => {
+                        let record = match get(*src) {
+                            Value::Receiver(slot) => &stack[*slot],
+                            value => value,
+                        };
+                        let Value::Record(fields) = record else {
+                            unreachable!("checked struct")
+                        };
+                        fields[*index].copy()
+                    }
                     Op::Constant(n) => Value::Scalar(*n),
+                    Op::Copy(x)
+                        if matches!(body.locals[instr.dest].0, Ty::Receiver(..))
+                            && matches!(body.locals[*x].0, Ty::Record(_)) =>
+                    {
+                        Value::Receiver(scope.slot(*x))
+                    }
+                    Op::Take(x) if matches!(body.locals[*x].0, Ty::Record(_)) => {
+                        stack[scope.slot(*x)].take_owned()
+                    }
                     Op::Copy(x) | Op::Take(x)
                         if body.locals[*x].0.buffer_result()
                             && !matches!(body.locals[instr.dest].0, Ty::BorrowedError(_)) =>
@@ -893,7 +921,8 @@ impl Program {
                 Exit::Diverge => unreachable!("a Never call cannot return"),
                 Exit::Return(value) => {
                     if let Some(id) = value
-                        && body.locals[id].0.holds_buffer()
+                        && (body.locals[id].0.holds_buffer()
+                            || matches!(body.locals[id].0, Ty::Record(_)))
                     {
                         break 'run stack[scope.slot(id)].take_owned();
                     }

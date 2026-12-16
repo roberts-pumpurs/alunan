@@ -1,0 +1,35 @@
+struct Window implements Copy { first: Bytes, second: Bytes, start: usize }
+trait Reader {
+    fn byte(&self) -> u8;
+}
+impl Reader for Window {
+    fn byte(&self) -> u8 {
+        if self.start < self.second.len() { return self.second[self.start]; }
+        b'?'
+    }
+}
+
+fn read<T: Reader>(window: &T) -> u8 { window.byte() }
+
+effect Visit<T> { fn visit(row: T) -> u8; }
+handler Inspector implements Visit<Window> {
+    fn visit(row: Window) -> u8 { read(&row) }
+}
+
+fn check(row: Window) -> Bool needs Visit<Window> {
+    let saved = copy row;
+    let value = Visit<Window>.visit(move row);
+    if saved.start < saved.second.len() {
+        return value == saved.second[saved.start];
+    }
+    value == b'?'
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let a = Window { second: b"xyz", first: b"", start: 2 };
+    let b = Window { first: b"abc", second: b"", start: 0 };
+    if read(&a) != b'z' || read(&b) != b'?' { return 1; }
+    let good = handle check(move a) with Inspector;
+    let empty = handle check(move b) with Inspector;
+    if good && empty { 0 } else { 2 }
+}

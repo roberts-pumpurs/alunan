@@ -1049,3 +1049,58 @@ fn result_transfer_checks_the_parameter_before_releasing_the_caller() {
         assert!(error.contains(reason), "{i} expected {reason}: {error}");
     }
 }
+
+#[test]
+fn record_fields_identify_missing_mistyped_or_invalidated_values() {
+    let source = include_str!("programs/record-fields.alu");
+    let proofs = include_str!("programs/record-proofs.alu");
+    for (i, (edit, reason)) in [
+        (
+            source.replace("line: Positive", "text: Positive"),
+            "duplicate field `text`",
+        ),
+        (source.replace("line: 7,", ""), "missing field `line`"),
+        (
+            source.replace("line: 7,", "line: 7, line: 8,"),
+            "duplicate field `line`",
+        ),
+        (
+            source.replace("text: raw", "textz: raw"),
+            "no field `textz`",
+        ),
+        (
+            source.replace("marked: mark(7)", "marked: 7"),
+            "expected Bool",
+        ),
+        (source.replace("line: 7", "line: 0"), "required count bound"),
+        (
+            source.replace("text: b\"none\"", "text: b\"\""),
+            "present rejects",
+        ),
+        (
+            source.replace("saved.text", "hit.text"),
+            "use of a moved struct",
+        ),
+        (
+            proofs.replace("line(row.other)", "line(row.text)"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            proofs.replace("print(saved.text)", "print(saved.other)"),
+            "present rejects",
+        ),
+        (
+            include_str!("programs/record-wrong-guard.alu").to_owned(),
+            "index is below",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let diagnostic = rejection(&format!("record-fields-{i}"), &edit);
+        assert!(
+            diagnostic.contains(reason),
+            "{i} expected {reason}: {diagnostic}"
+        );
+    }
+}

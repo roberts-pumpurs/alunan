@@ -70,7 +70,12 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
         let mut moved = incoming[&id].clone();
         for inst in &block.instructions {
             moved.remove(&inst.dest);
-            if let Op::Take(src) | Op::IsSome(src) | Op::IsCase(src, _) | Op::Copy(src) = inst.op {
+            if let Op::Take(src)
+            | Op::IsSome(src)
+            | Op::IsCase(src, _)
+            | Op::Field(src, _)
+            | Op::Copy(src) = inst.op
+            {
                 if matches!(inst.op, Op::Copy(_)) && !matches!(body.locals[src].0, Ty::Record(_)) {
                     continue;
                 }

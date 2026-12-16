@@ -12,7 +12,62 @@ use z3::{
     ast::{Ast, Bool, Int, forall_const},
 };
 
-type State = ArenaMap<LocalId, Int>;
+// A record holds a snapshot of each value or view length. Keep them
+// separate so a guard on one field cannot prove a fact about another.
+#[derive(Clone, Default)]
+struct State {
+    locals: ArenaMap<LocalId, Int>,
+    fields: ArenaMap<LocalId, Vec<Int>>,
+}
+
+impl std::ops::Index<LocalId> for State {
+    type Output = Int;
+    fn index(&self, id: LocalId) -> &Int {
+        &self.locals[id]
+    }
+}
+
+impl State {
+    fn initial(body: &Body) -> Self {
+        let mut state = Self::default();
+        for (id, local) in body.locals.iter() {
+            state.locals.insert(id, Int::fresh_const("local"));
+            if let Some(record) = local.0.record() {
+                state.fields.insert(
+                    id,
+                    (0..record.width)
+                        .map(|_| Int::fresh_const("field"))
+                        .collect(),
+                );
+            }
+        }
+        state
+    }
+
+    fn values(&self) -> impl Iterator<Item = &Int> {
+        self.locals.values().chain(self.fields.values().flatten())
+    }
+
+    fn assign(&mut self, inst: &Instruction, result: Int, vars: &mut Vec<Int>) {
+        if let Some(fields) = self.fields.get(inst.dest) {
+            let next = match &inst.op {
+                Op::Record(ids) => ids.iter().map(|&id| self[id].clone()).collect(),
+                Op::Copy(src) | Op::Take(src) => self.fields[*src].clone(),
+                // A new call on a loop iteration can return different fields.
+                _ => fields
+                    .iter()
+                    .map(|_| {
+                        let field = Int::fresh_const("field");
+                        vars.push(field.clone());
+                        field
+                    })
+                    .collect(),
+            };
+            self.fields.insert(inst.dest, next);
+        }
+        self.locals.insert(inst.dest, result);
+    }
+}
 
 // Retain the last inputs and answer at each call site of a helper used
 // in a bound. These are solver variables only. On a loop back edge the
@@ -146,7 +201,9 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::Array(crate::moves::ArrayInit::Copy(src), _) => state[*src].clone(),
         Op::Array(crate::moves::ArrayInit::Fill(_), _) => state[inst.dest].clone(),
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
-        Op::Pair(_)
+        Op::Field(src, index) => state.fields[*src][*index].clone(),
+        Op::Record(_)
+        | Op::Pair(_)
         | Op::Abort
         | Op::CheckEscape(..)
         | Op::CheckCallbackExit(_)
@@ -276,7 +333,8 @@ fn check_with_budget(
     params.set_symbol("engine", "spacer");
     let int = Sort::int();
     let observations = Observations::new(body);
-    let domain = vec![&int; body.locals.len() + observations.width + 1];
+    let initial = State::initial(body);
+    let domain = vec![&int; initial.values().count() + observations.width + 1];
     let mut blocks = ArenaMap::new();
     for (n, (id, _)) in body.blocks.iter().enumerate() {
         let block = FuncDecl::new(format!("block{n}"), &domain, &Sort::bool());
@@ -285,10 +343,6 @@ fn check_with_budget(
     }
     // A Bytes slot represents its length. Parameters range over all inputs,
     // including lengths too large for any test machine to allocate.
-    let mut initial = State::new();
-    for (id, _) in body.locals.iter() {
-        initial.insert(id, Int::fresh_const("local"));
-    }
     let mut locals: Vec<_> = initial.values().cloned().collect();
     // A symbolic upper bound lets Spacer infer invariants without unrolling
     // loops to usize::MAX. A failure at a smaller width proves nothing about
@@ -397,7 +451,8 @@ fn check_with_budget(
             }
             if matches!(
                 inst.op,
-                Op::Utf8Offset(_)
+                Op::Field(..)
+                    | Op::Utf8Offset(_)
                     | Op::Utf8Incomplete(_)
                     | Op::PanicCode(_)
                     | Op::BufferView(_)
@@ -455,7 +510,7 @@ fn check_with_budget(
                 path = Bool::and(&[path, ok]);
             }
             observations.observe(inst, &result, &state, &mut history, &mut path);
-            state.insert(inst.dest, result);
+            state.assign(inst, result, &mut vars);
         }
         // Diagnose independent sites together. A successor can only
         // execute after every operation in this block succeeded.
@@ -485,9 +540,9 @@ fn check_with_budget(
                 // A failed operation can resume at a local attempt. No
                 // success count or other payload survives on that edge.
                 let mut failed = state.clone();
-                failed.insert(result, Int::from_i64(-1));
+                failed.locals.insert(result, Int::from_i64(-1));
                 edge(failure, &path, &failed);
-                state.insert(dest, state[result].clone());
+                state.locals.insert(dest, state[result].clone());
                 // Extracting Ok(Err(Overflow)) succeeds. Only a scalar
                 // payload establishes that the mathematical sum fits.
                 let ok = if matches!(body.locals[dest].0, Ty::Result(..)) {
