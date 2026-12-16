@@ -219,13 +219,7 @@ pub(super) fn scoped_signature(
             _ if defs.aliases.record(&t.name).is_some() => {
                 let ty = defs.aliases.result_type(&t, &brands)?;
                 if ty.holds_buffer() {
-                    owners.insert(params.len(), false);
-                    if mutable {
-                        return Err(Error::new(
-                            t.span,
-                            "split an owned struct before mutating its fields",
-                        ));
-                    }
+                    owners.insert(params.len(), mutable);
                 }
                 ty
             }
@@ -234,7 +228,7 @@ pub(super) fn scoped_signature(
         if mutable && !owners.contains_key(&params.len()) {
             return Err(Error::new(
                 t.span,
-                "mut parameters require an owned Buffer, String or Result containing one",
+                "mut parameters require a buffer, string or aggregate that owns storage",
             ));
         }
         params.push((param, parameter));

@@ -183,7 +183,7 @@ declaration adds no runtime parameter.
 Run `cargo test --locked permission_aliases` for direct calls, methods,
 [generic effects](../../tests/programs/permission-effect.alu), wrong
 sources and signature edits. [Mixed aliases](../../tests/programs/mixed-fields.alu) can update
-a counter while returning a view. Borrowing storage owned by a field remains open. A call returning a
+a counter while returning a view. A returned view can also [borrow an owned field](0023-mixed-field-borrows.md#views-of-owned-fields). A call returning a
 struct of views still keeps every declared source live for each view.
 
 [Two sources](../../tests/programs/permission-ranges.alu) can share

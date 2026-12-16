@@ -1014,7 +1014,16 @@ fn result_transfer_moves_the_original_allocation_across_three_calls() {
 
 #[test]
 fn owned_remainder_moves_two_headers_and_releases_only_successful_allocations() {
-    let program = compile(include_str!("../../tests/programs/owned-remainder.alu")).unwrap();
+    check_record_storage(include_str!("../../tests/programs/owned-remainder.alu"));
+}
+
+#[test]
+fn field_storage_keeps_both_headers_in_place_until_the_split() {
+    check_record_storage(include_str!("../../tests/programs/field-storage.alu"));
+}
+
+fn check_record_storage(src: &str) {
+    let program = compile(src).unwrap();
     for (fail_at, expected, released) in [
         (None, "data\nlabel\n", vec!["data", "label"]),
         (Some(1), "\nlabel\n", vec!["label"]),

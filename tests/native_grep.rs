@@ -1854,8 +1854,18 @@ fn typed_remainders_preserve_selected_proofs_layout_and_loans() {
 #[test]
 fn owned_remainder_keeps_headers_alive_across_returns_and_balances_each_failure() {
     compare_sanitized_program("owned-views", "xx\n");
-    let source = "tests/programs/owned-remainder.alu";
-    let exe = executable("owned-remainder");
+    check_record_storage("owned-remainder");
+}
+
+#[test]
+fn field_storage_borrows_without_copying_or_allocating() {
+    check_record_storage("field-storage");
+}
+
+fn check_record_storage(name: &str) {
+    let path = format!("tests/programs/{name}.alu");
+    let source = path.as_str();
+    let exe = executable(name);
     sanitized_command(source, &exe);
     let reference = Command::new(ALUNAN).args(["run", source]).output().unwrap();
     assert!(reference.status.success(), "{reference:?}");

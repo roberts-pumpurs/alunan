@@ -1,0 +1,7 @@
+struct Pending<A> { data: Buffer<A>, pattern: Bytes }
+fn stale<A>(state: Pending<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A>, Stdout {
+    let line = state.data.bytes();
+    let { data, .._ } = move state;
+    Buffer.free(move data, alloc);
+    discard Stdout.line(line);
+}

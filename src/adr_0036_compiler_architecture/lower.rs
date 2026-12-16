@@ -1133,6 +1133,11 @@ impl Builder<'_> {
                         self.lookup(local, &receiver.span)?;
                         self.trait_method(id, name, args, span)?
                     }
+                } else if args.is_empty()
+                    && matches!(name.as_str(), "bytes" | "asStr" | "len")
+                    && let Some(view) = self.storage_view(receiver, name, span)?
+                {
+                    view
                 } else if name == "mapErr" {
                     self.map_error(receiver, args, span)?
                 } else if matches!(name.as_str(), "appendGrowing" | "appendWithinCapacity") {

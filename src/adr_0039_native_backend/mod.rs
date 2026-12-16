@@ -208,6 +208,15 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             };
             return format!("{dst} = {};", local(*v));
         }
+        Op::FieldView(x, i) => {
+            let base = local(*x);
+            let field = match body.locals[*x].0 {
+                Ty::Fields(..) => format!("{base}.f{i}->"),
+                Ty::SelfRef(..) => format!("{base}->f{i}."),
+                _ => format!("{base}.f{i}."),
+            };
+            format!("(Bytes){{{field}data, {field}len}}")
+        }
         Op::Field(x, i) if matches!(body.locals[*x].0, Ty::Fields(..)) => {
             format!("*{}.f{i}", local(*x))
         }

@@ -46,6 +46,12 @@ enum Value<'a> {
     OwnedSuccess(Buffer),
     OwnedFailure(Buffer, Fault),
     Allocator(usize),
+    FieldView {
+        slot: usize,
+        field: usize,
+        start: usize,
+        end: usize,
+    },
     Slice {
         array: usize,
         start: usize,
@@ -60,6 +66,17 @@ impl Value<'_> {
         // Store its range relative to the original owner.
         match *self {
             Value::Bytes(bytes) => Value::Bytes(&bytes[start..end]),
+            Value::FieldView {
+                slot,
+                field,
+                start: base,
+                ..
+            } => Value::FieldView {
+                slot,
+                field,
+                start: base + start,
+                end: base + end,
+            },
             Value::Slice {
                 array, start: base, ..
             } => Value::Slice {
@@ -88,6 +105,17 @@ impl Value<'_> {
             Self::Bytes(b) => Self::Bytes(b),
             Self::TextParts(base, parts) => Self::TextParts(base, parts),
             Self::Arguments(a) => Self::Arguments(a),
+            Self::FieldView {
+                slot,
+                field,
+                start,
+                end,
+            } => Self::FieldView {
+                slot,
+                field,
+                start,
+                end,
+            },
             Self::Slice { array, start, end } => Self::Slice { array, start, end },
             Self::Result(r) => Self::Result(r),
             Self::NestedSuccess(r) => Self::NestedSuccess(r),
@@ -129,6 +157,17 @@ impl Value<'_> {
             Self::Buffer(buffer) | Self::OwnedSuccess(buffer) | Self::OwnedFailure(buffer, _) => {
                 buffer.bytes()
             }
+            Self::FieldView {
+                slot,
+                field,
+                start,
+                end,
+            } => {
+                let Value::Record(fields) = &stack[*slot] else {
+                    unreachable!("checked storage field")
+                };
+                &fields[*field].bytes(stack)[*start..*end]
+            }
             Self::Slice { array, start, end } => &stack[*array].bytes(stack)[*start..*end],
             _ => unreachable!("checked bytes"),
         }
@@ -145,7 +184,11 @@ impl Value<'_> {
         // Bytes and slices in a Result slot are successful text views.
         if matches!(
             self,
-            Self::Bytes(_) | Self::Slice { .. } | Self::OwnedSuccess(_) | Self::NestedSuccess(_)
+            Self::Bytes(_)
+                | Self::Slice { .. }
+                | Self::FieldView { .. }
+                | Self::OwnedSuccess(_)
+                | Self::NestedSuccess(_)
         ) {
             return Ok(0);
         }
@@ -573,6 +616,18 @@ impl Program {
                         fields[*index].take_owned()
                     }
                     Op::LendFields(src, indices) => Value::Fields(scope.slot(*src), indices),
+                    Op::FieldView(src, index) => {
+                        let (slot, field) = field_slot(stack, scope.slot(*src), *index);
+                        let Value::Record(fields) = &stack[slot] else {
+                            unreachable!()
+                        };
+                        Value::FieldView {
+                            slot,
+                            field,
+                            start: 0,
+                            end: fields[field].bytes(stack).len(),
+                        }
+                    }
                     Op::Field(src, index) => {
                         let (slot, field) = field_slot(stack, scope.slot(*src), *index);
                         let Value::Record(fields) = &stack[slot] else {

@@ -102,5 +102,6 @@ would abandon the buffer.
 Run `cargo test --locked borrowed_patterns` for permissions and
 [an overlapping write](../../tests/programs/borrow-pattern-stale.alu).
 Run `cargo test --locked owned_results` for allocation and output
-failures. A borrowed pattern can name scalar and view fields.
-Borrowing an owned field or naming the borrowed remainder stays open.
+failures. A borrowed pattern can also bind
+[a reference to owned storage](0023-mixed-field-borrows.md#views-of-owned-fields).
+Naming the borrowed remainder remains open.

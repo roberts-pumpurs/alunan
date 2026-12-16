@@ -79,6 +79,7 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
             | Op::BorrowPlace(src)
             | Op::LendFields(src, _)
             | Op::StoreField(src, _, _)
+            | Op::FieldView(src, _)
             | Op::Field(src, _)
             | Op::Copy(src) = inst.op
             {

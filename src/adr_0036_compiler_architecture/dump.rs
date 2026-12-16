@@ -125,10 +125,15 @@ impl Program {
                     local(*v)
                 )
             }
-            Op::Field(x, index) => {
+            Op::Field(x, index) | Op::FieldView(x, index) => {
                 let record = body.locals[*x].0.record().unwrap();
+                let suffix = match inst.op {
+                    Op::FieldView(..) if ty == Ty::Text => ".asStr()",
+                    Op::FieldView(..) => ".bytes()",
+                    _ => "",
+                };
                 format!(
-                    "{}.{}",
+                    "{}.{}{suffix}",
                     local(*x),
                     self.aliases.records.get(record).fields[*index].name
                 )

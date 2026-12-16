@@ -440,6 +440,7 @@ pub enum Op {
     Slice(LocalId, LocalId, LocalId),
     Record(Vec<LocalId>),
     Field(LocalId, usize),
+    FieldView(LocalId, usize),
     Pair([LocalId; 2]),
     Part(LocalId, usize),
     Read(LocalId),

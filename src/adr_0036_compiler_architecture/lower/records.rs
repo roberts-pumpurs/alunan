@@ -483,16 +483,6 @@ impl Builder<'_> {
         site: &Span,
     ) -> Result<LocalId> {
         self.check_field(id, mutable, i, access, site)?;
-        let record = self.ty(id).record().unwrap();
-        if self.defs.aliases.records.get(record).fields[i]
-            .ty
-            .holds_buffer()
-        {
-            return Err(Error::new(
-                site.clone(),
-                "split the struct before borrowing owned storage",
-            ));
-        }
         let place = Place::field(self.held.root(id), i);
         Ok(self.hold(id, Ty::FieldRef, place, access, site))
     }
@@ -545,6 +535,58 @@ impl Builder<'_> {
     ) -> Result<LocalId> {
         let r = self.ty(self.held.root(id)).record().unwrap();
         let decl = self.defs.aliases.records.get(r);
+        if decl.fields[index].ty.holds_buffer() {
+            return Err(Error::new(
+                site.clone(),
+                "cannot copy an owned field through a reference, use `.*.bytes()` or `.*.asStr()`",
+            ));
+        }
         Ok(self.field_value(id, index, &decl.fields[index], site))
+    }
+
+    pub(super) fn storage_view(
+        &mut self,
+        receiver: &Expr,
+        method: &str,
+        site: &Span,
+    ) -> Result<Option<(Ty, Op)>> {
+        let (id, index) = match &receiver.kind {
+            Kind::Member(base, field) if let Kind::Name(name) = &base.kind => {
+                let (id, mutable) = self.binding_info(name, &base.span)?;
+                let Some(record) = self.ty(id).record() else {
+                    return Ok(None);
+                };
+                let idx = self
+                    .defs
+                    .aliases
+                    .records
+                    .get(record)
+                    .index(field, &receiver.span)?;
+                self.check_field(id, mutable, idx, Access::Shared, &receiver.span)?;
+                (id, idx)
+            }
+            Kind::Deref(reference)
+                if let Some(place) = self.field_reference(reference, Access::Shared)? =>
+            {
+                place
+            }
+            _ => return Ok(None),
+        };
+        let record = self.ty(self.held.root(id)).record().unwrap();
+        let Ty::Buffer(storage) = self.defs.aliases.records.get(record).fields[index].ty else {
+            return Ok(None);
+        };
+        let op = Op::FieldView(id, index);
+        let ty = storage.view.ty();
+        Ok(Some(match (method, ty) {
+            ("len", _) => (Ty::Usize, Op::Len(self.emit(ty, op, site))),
+            ("bytes", Ty::Bytes) | ("asStr", Ty::Text) => (ty, op),
+            _ => {
+                return Err(Error::new(
+                    site.clone(),
+                    format!("invalid {} method `{method}`", storage.name()),
+                ));
+            }
+        }))
     }
 }

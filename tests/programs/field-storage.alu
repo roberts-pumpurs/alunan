@@ -1,0 +1,35 @@
+struct State<A> { data: Buffer<A>, label: String<A>, count: usize }
+
+impl State {
+    fn line(self only { &data }) -> Bytes from self.data { self.data.bytes() }
+    fn name(self only { &label }) -> &str from self.label { self.label.asStr() }
+    fn update(self only { &mut count }) -> Unit { self.count = 1; }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    let mut text: String<A> = String.empty();
+    discard appendGrowing(&mut buffer, b"data", alloc);
+    discard text.appendGrowing("label", alloc);
+    let state = State { data: move buffer, label: move text, count: 0 };
+    show(move state, alloc)
+}
+
+fn show<A>(mut state: State<A>, alloc: &mut Allocator<A>) -> Int needs Free<A>, Stdout {
+    let line = state.line();
+    let name = state.name();
+    state.update();
+    let same = -> Bool {
+        let saved = &state.data;
+        let { label, .._ } = &state;
+        saved.*.bytes().len() == line.len() && label.*.asStr().len() == name.len()
+    };
+    let part = &line[0..line.len()];
+    discard Stdout.line(part);
+    discard Stdout.line(bytes(name));
+    let { data, ..pending } = move state;
+    let { label, count } = move pending;
+    Buffer.free(move data, alloc);
+    String.free(move label, alloc);
+    if same && count == 1 { 0 } else { 1 }
+}

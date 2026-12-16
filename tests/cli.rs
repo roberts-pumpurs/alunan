@@ -1706,3 +1706,17 @@ fn callback_lifetimes_point_to_both_signatures_for_the_wrong_source() {
         assert!(err.contains(text), "{err}");
     }
 }
+
+#[test]
+fn field_storage_reports_the_move_that_invalidates_a_view() {
+    let stale = include_str!("programs/field-storage-stale.alu");
+    let error = rejection("field-storage", stale);
+    for text in [
+        "invalidate borrowed bytes",
+        "state.data.bytes()",
+        "move state",
+        "Stdout.line(line)",
+    ] {
+        assert!(error.contains(text), "{error}");
+    }
+}

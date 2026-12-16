@@ -140,5 +140,27 @@ each named reference replaced by direct field access.
 
 Field assignments currently accept scalar values. The checker handles
 named references to scalar and borrowed view fields within one function.
-Passing the individual references across calls and borrowing owned
-storage through a field remain open.
+Passing the individual references across calls remains open.
+
+## Views of owned fields
+
+In [the field storage example](../../tests/programs/field-storage.alu),
+`show` receives the entire owner. The `mut` on its parameter lets it
+update `count`. Follow `state.line()` to `from self.data` and
+`state.name()` to `from self.label`. Neither view borrows the count.
+After both prints, `move state` can transfer the two owners for cleanup.
+
+The direct spelling is `state.data.bytes()`. Given a reference
+`let saved = &state.data`, write `saved.*.bytes()`. Reading
+`saved.*` alone would copy an owner. The interpreter keeps the
+original record slot, field and byte range across calls. Native
+code reads the embedded buffer header. Neither path allocates a
+second copy of the data.
+
+Run `cargo test --locked field_storage` for 120 combinations of
+receivers, views, conflicting accesses and last uses. The [early
+split](../../tests/programs/field-storage-stale.alu) fails at the move.
+Changing `update` to take `&mut data` also fails, even if its body
+still changes only the count. The tests inject failures into both
+allocations and both writes. Mutation of the stored bytes still
+requires a split.

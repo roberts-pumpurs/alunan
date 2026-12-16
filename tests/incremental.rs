@@ -1218,3 +1218,23 @@ fn callback_lifetimes_recheck_changes_to_an_implementation_source() {
         }
     }
 }
+
+#[test]
+fn field_storage_rechecks_a_view_when_a_method_gains_write_access() {
+    let source = include_str!("programs/field-storage.alu");
+    let changed = source.replace("only { &mut count }", "only { &mut count, &mut data }");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    for (edit, ok) in [(source, true), (changed.as_str(), false), (source, true)] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        let cached = invoke(dir.path(), &file, "run", &[]);
+        assert_eq!(cached, invoke(clean.path(), &file, "run", &[]));
+        if ok {
+            assert_eq!(cached.stdout, b"data\nlabel\n");
+        } else {
+            assert_eq!(cached.status.code(), Some(2));
+            assert!(String::from_utf8_lossy(&cached.stderr).contains("invalidate borrowed bytes"));
+        }
+    }
+}

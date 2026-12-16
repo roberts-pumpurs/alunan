@@ -238,6 +238,16 @@ fn live_views(body: &Body) -> ArenaMap<BlockId, BTreeSet<LocalId>> {
     }
 }
 
+fn storage_field(body: &Body, aliases: &crate::aliases::Aliases, place: Place) -> bool {
+    let Some(i) = place.field else {
+        return false;
+    };
+    let Some(record) = body.locals[place.local].0.record() else {
+        return false;
+    };
+    record.brand.is_some() && aliases.records.get(record).fields[i].ty.holds_buffer()
+}
+
 fn transfer(
     flow: &mut Flow,
     inst: &Instruction,
@@ -310,6 +320,46 @@ fn transfer(
             },
         );
     }
+    // A view of an owned field borrows the record slot, even if the
+    // record itself contains no borrowed fields. A receiver can lend
+    // the same storage through a method's declared return sources.
+    let mut lend = |owner: Place, view: Place| {
+        new.insert(
+            (
+                view,
+                Origin {
+                    owner,
+                    site: inst.dest,
+                },
+            ),
+            Loan {
+                reserved: false,
+                origin: inst.span.clone(),
+                when: flow.when.clone(),
+                region: None,
+                conflicts: BTreeMap::new(),
+            },
+        );
+    };
+    match &inst.op {
+        Op::FieldView(src, i) => lend(Place::field(*src, *i), Place::whole(inst.dest)),
+        Op::Copy(src) | Op::LendFields(src, _)
+            if let Ty::SelfRef(record, _) | Ty::Fields(record, _) = ty
+                && record.brand.is_some() =>
+        {
+            for (i, field) in aliases.records.get(record).fields.iter().enumerate() {
+                if field.ty.holds_buffer() {
+                    let source = if let Op::LendFields(_, indices) = &inst.op {
+                        indices[i]
+                    } else {
+                        i
+                    };
+                    lend(Place::field(*src, source), Place::field(inst.dest, i));
+                }
+            }
+        }
+        _ => {}
+    }
     if let Op::Call(_, args, _) = &inst.op {
         for source in from {
             let owner = args[source.param];
@@ -362,24 +412,33 @@ fn transfer(
             Op::Take(src) => body.locals[*src].0.borrowed_view(),
             _ => true,
         } && view_inputs(&inst.op).any(|x| x == view);
-        let writes = match &inst.op {
-            Op::Call(_, args, _) => {
-                exclusive(owner) && args.iter().any(|&arg| body.storage(arg) == owner)
+        let writes = if storage_field(body, aliases, origin.owner) {
+            let shared = crate::ownership::Loan {
+                place: origin.owner,
+                access: crate::ownership::Access::Shared,
+                span: loan.origin.clone(),
+            };
+            body.held.conflicts(body, aliases, inst, &shared)
+        } else {
+            match &inst.op {
+                Op::Call(_, args, _) => {
+                    exclusive(owner) && args.iter().any(|&arg| body.storage(arg) == owner)
+                }
+                Op::Slice(id, ..) | Op::ByteRef(id, _) => *id == owner && (mutable || writable(ty)),
+                Op::GetByte(id, _)
+                | Op::Index(id, _)
+                | Op::Array(crate::moves::ArrayInit::Copy(id), _) => *id == owner && mutable,
+                Op::Read(id) => *id == owner,
+                Op::Take(id) if body.locals[*id].0.borrowed_view() => false,
+                Op::Append { buffer: id, .. }
+                | Op::Take(id)
+                | Op::MoveBuffer(id)
+                | Op::Clear(id)
+                | Op::Free { buffer: id, .. }
+                | Op::Store(id, ..)
+                | Op::CheckLive(id) => body.storage(*id) == owner,
+                _ => false,
             }
-            Op::Slice(id, ..) | Op::ByteRef(id, _) => *id == owner && (mutable || writable(ty)),
-            Op::GetByte(id, _)
-            | Op::Index(id, _)
-            | Op::Array(crate::moves::ArrayInit::Copy(id), _) => *id == owner && mutable,
-            Op::Read(id) => *id == owner,
-            Op::Take(id) if body.locals[*id].0.borrowed_view() => false,
-            Op::Append { buffer: id, .. }
-            | Op::Take(id)
-            | Op::MoveBuffer(id)
-            | Op::Clear(id)
-            | Op::Free { buffer: id, .. }
-            | Op::Store(id, ..)
-            | Op::CheckLive(id) => body.storage(*id) == owner,
-            _ => false,
         };
         if writes {
             let overlap = loan.region.clone().map(|view| {
@@ -551,9 +610,14 @@ fn analyze<const PRUNE: bool>(
                     continue;
                 }
                 let source = body.array_owner(owner.local);
-                if !sig.from.iter().any(|s| {
-                    params[s.param] == source && (s.field.is_none() || s.field == owner.field)
-                }) {
+                // Moving a record into a function never lends its owned
+                // storage to the caller, even if it also carries views.
+                if (matches!(body.locals[owner.local].0, Ty::Record(_))
+                    && storage_field(body, aliases, owner))
+                    || !sig.from.iter().any(|s| {
+                        params[s.param] == source && (s.field.is_none() || s.field == owner.field)
+                    })
+                {
                     let message = if let Some(i) = owner.field
                         && let Some(param) = params.iter().position(|&id| id == source)
                         && let Some(record) = sig.params[param].1.record()
@@ -700,5 +764,146 @@ mod subslices {
             assert!(err.message.contains(reason), "{err:?}");
         }
         compile("fn end(x: Bytes) -> Bytes { &x[x.len()..x.len()] }").unwrap();
+    }
+}
+
+#[cfg(test)]
+mod field_storage {
+    use crate::compiler::compile;
+
+    #[test]
+    fn derived_views_prevent_splitting_or_exclusively_borrowing_the_owner() {
+        let src = include_str!("../tests/programs/field-storage.alu");
+        for (src, reason) in [
+            (
+                src.replace("    discard Stdout.line(part);", "").replace(
+                    "Buffer.free(move data, alloc);",
+                    "Buffer.free(move data, alloc); discard Stdout.line(part);",
+                ),
+                "invalidate borrowed bytes",
+            ),
+            (
+                src.replace("    discard Stdout.line(bytes(name));", "")
+                    .replace(
+                        "String.free(move label, alloc);",
+                        "String.free(move label, alloc); discard Stdout.line(bytes(name));",
+                    ),
+                "invalidate borrowed bytes",
+            ),
+            (
+                src.replace("state.update();", "state.update(); let whole = &mut state;"),
+                "invalidate borrowed bytes",
+            ),
+            (
+                src.replace(
+                    "state.update();",
+                    "state.update(); let dataRef = &mut state.data;",
+                ),
+                "invalidate borrowed bytes",
+            ),
+            (
+                src.replace(
+                    "state.update();",
+                    "state.update(); let labelRef = &mut state.label;",
+                ),
+                "invalidate borrowed bytes",
+            ),
+            (
+                src.replace("saved.*.bytes().len()", "saved.*.asStr().len()"),
+                "invalid Buffer method",
+            ),
+            (
+                src.replace("saved.*.bytes().len()", "saved.*.len()")
+                    .replace("let { label, .._ }", "discard saved.*; let { label, .._ }"),
+                "cannot copy an owned field",
+            ),
+            (
+                src.replace("if same", "discard state.data.len(); if same"),
+                "moved struct",
+            ),
+        ] {
+            let err = compile(&src).err().unwrap();
+            assert!(err.message.contains(reason), "{err:?} expected {reason}");
+        }
+    }
+
+    #[test]
+    fn whole_and_partial_receivers_protect_their_declared_storage() {
+        let template = "
+            struct State<A> { data: Buffer<A>, label: String<A>, count: usize }
+            impl State {
+                fn line(RECEIVER) -> Bytes from SOURCE { self.data.bytes() }
+                fn update(self only { &mut count }) -> Unit { self.count = 1; }
+                fn exclusive(self only { &mut data }) -> Unit {}
+            }
+            fn via(x: State only { &data }) -> Bytes from x.data { x.data.bytes() }
+            fn test<A>(mut state: State<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+                let hold = &state.data;
+                let line = VIEW;
+                BEFORE
+                discard line.len();
+                AFTER
+                let { data, label, .._ } = move state;
+                Buffer.free(move data, alloc);
+                String.free(move label, alloc);
+            }";
+        for recv in [
+            "&self",
+            "self only { &data }",
+            "self only { &count, &data }",
+        ] {
+            let code = template
+                .replace("RECEIVER", recv)
+                .replace("SOURCE", if recv == "&self" { "self" } else { "self.data" });
+            for view in [
+                "state.line()",
+                "state.data.bytes()",
+                "via(&state)",
+                "hold.*.bytes()",
+            ] {
+                let whole = view == "state.line()" && recv == "&self";
+                for (access, conflict) in [
+                    ("let borrowed = &mut state.data;", true),
+                    ("let borrowed = &mut state.label;", whole),
+                    ("let borrowed = &mut state;", true),
+                    ("state.update();", false),
+                    ("state.exclusive();", true),
+                ] {
+                    for before in [true, false] {
+                        let src = code
+                            .replace("VIEW", view)
+                            .replace("BEFORE", if before { access } else { "" })
+                            .replace("AFTER", if before { "" } else { access });
+                        let checked = compile(&src);
+                        if before && conflict {
+                            let err = checked.err().expect(&src);
+                            assert!(
+                                err.message.contains("invalidate borrowed bytes"),
+                                "{src} {err:?}"
+                            );
+                        } else {
+                            checked.unwrap();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_moved_record_can_return_independent_views_only() {
+        let src = include_str!("../tests/programs/owned-views.alu");
+        compile(src).unwrap();
+        let bad = src
+            .replace(
+                "let { data, line }",
+                "let own = state.data.bytes(); let { data, line }",
+            )
+            .replace("    line\n", "    own\n");
+        let err = compile(&bad).err().unwrap();
+        assert!(
+            err.message.contains("escape") || err.message.contains("invalidate borrowed bytes"),
+            "{err:?}"
+        );
     }
 }

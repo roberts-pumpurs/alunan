@@ -90,6 +90,7 @@ impl Held {
             match &mut inst.op {
                 Op::BorrowPlace(src)
                 | Op::Copy(src)
+                | Op::FieldView(src, _)
                 | Op::Field(src, _)
                 | Op::StoreField(src, _, _)
                 | Op::LendFields(src, _)
@@ -120,14 +121,30 @@ impl Held {
                 return Event::None;
             }
         }
+        if self.conflicts(body, aliases, inst, loan) {
+            Event::Conflict
+        } else {
+            Event::None
+        }
+    }
+
+    pub fn conflicts(
+        &self,
+        body: &Body,
+        aliases: &Aliases,
+        inst: &Instruction,
+        loan: &Loan,
+    ) -> bool {
         let target = body.locals[inst.dest].0;
         let access = |i| aliases.writes.access(target.writes(), i);
-        let conflict = match &inst.op {
+        match &inst.op {
             Op::BorrowPlace(_) => {
                 let other = self.get(inst.dest).unwrap();
                 loan.conflicts(other.place, other.access)
             }
-            Op::Field(src, i) => loan.conflicts(Place::field(*src, *i), Access::Shared),
+            Op::FieldView(src, i) | Op::Field(src, i) => {
+                loan.conflicts(Place::field(*src, *i), Access::Shared)
+            }
             Op::StoreField(src, i, _) => loan.conflicts(Place::field(*src, *i), Access::Exclusive),
             Op::Take(src) => loan.conflicts(Place::whole(*src), Access::Exclusive),
             Op::Copy(src) if let Ty::SelfRef(record, _) = target => {
@@ -139,11 +156,6 @@ impl Held {
                 .enumerate()
                 .any(|(i, &j)| loan.conflicts(Place::field(*src, j), access(i))),
             _ => false,
-        };
-        if conflict {
-            Event::Conflict
-        } else {
-            Event::None
         }
     }
 }
