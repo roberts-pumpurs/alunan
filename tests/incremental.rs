@@ -2052,3 +2052,25 @@ fn disk_cache_ignores_function_renumbering_but_preserves_call_equality() {
     let text = rejected_edits(home, &file, &other);
     assert!(text.contains("requires result <= ident(n)"), "{text}");
 }
+
+#[test]
+fn handoff_reports_the_file_owner_at_both_calls_and_unreachable_breaks() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let dead = include_str!("programs/handoff-file-dead.alu");
+    let good = dead.replace("flag && !flag", "flag");
+    fs::write(&file, &good).unwrap();
+    assert!(invoke(dir.path(), &file, "check", &[]).status.success());
+    let direct = format!("{}pump()\n}}", dead.split_once("loop {\n").unwrap().0);
+    for (source, is_loop) in [(dead, true), (direct.as_str(), false)] {
+        let text = rejected_edits(dir.path(), &file, source);
+        assert!(
+            text.contains("close or transfer the file before this permanent handoff"),
+            "{text}"
+        );
+        assert_eq!(text.contains("cannot establish a reachable break"), is_loop);
+        assert!(text.contains("owner acquired here"));
+    }
+    fs::write(&file, good).unwrap();
+    assert!(invoke(dir.path(), &file, "check", &[]).status.success());
+}

@@ -1,0 +1,24 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+
+fn stop<S, G>(file: AppendFile<S, G>) -> Never needs FsClose<S, G>, Abort {
+    discard AppendFile.close(move file);
+    abort()
+}
+
+fn main(argv: &[Bytes], logs: &AppendDir<Logs>) -> Int
+    needs FsOpenAppend<Logs>, FsClose<Logs>, Abort, Stall {
+    with grant(logs) as dir<G> {
+        match dir.openAppend(b"api/today.log") {
+            Err(_) => 1,
+            Ok(file) => -> Int {
+                if argv.len() == 1 { stop(move file); }
+                if argv.len() == 2 { abort(); }
+                discard AppendFile.close(move file);
+                abort()
+            },
+        }
+    }
+}

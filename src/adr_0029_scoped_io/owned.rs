@@ -382,3 +382,37 @@ fn generic_directory_selects_the_caller_pattern_at_each_instantiation() {
         assert_eq!(err.message, "path does not match Audit.pattern");
     }
 }
+
+#[path = "../../tests/support/handoff.rs"]
+mod handoff;
+
+#[test]
+fn handoff_closes_local_and_transferred_files_once_unless_aborted_directly() {
+    let program = compile(handoff::SOURCE).unwrap();
+    for (count, fail, calls) in handoff::CASES {
+        let host = Host {
+            fail,
+            calls: RefCell::default(),
+            bytes: RefCell::default(),
+        };
+        let outcome = program
+            .command_with_files(
+                &vec![b"arg".as_slice(); count],
+                &mut io::empty(),
+                &mut io::sink(),
+                &mut io::sink(),
+                &mut NoHeap,
+                Grants {
+                    directories: &[&host],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        if fail == 1 {
+            assert_eq!(outcome.unwrap(), 1);
+        } else {
+            assert!(outcome.is_err(), "{outcome:?}");
+        }
+        assert_eq!(host.calls.into_inner(), calls, "{count} {fail}");
+    }
+}

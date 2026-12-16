@@ -61,11 +61,7 @@ pub fn check(
         if let Some(id) = live.iter().min_by_key(|i| i.into_raw()) {
             return Err(Error::new(
                 site.clone(),
-                if body.locals[*id].0.owns_file() {
-                    "close or transfer the file before this permanent handoff"
-                } else {
-                    "free or transfer the buffer before this permanent handoff"
-                },
+                crate::adr_0046_never::handoff(body.locals[*id].0),
             )
             .related(
                 owners[id].clone(),
@@ -82,7 +78,7 @@ pub fn check(
         if let Some(event) = body.event_loops.get_mut(id)
             && let Some(owner) = live.iter().min_by_key(|i| i.into_raw())
         {
-            event.owner = Some(owners[owner].clone());
+            event.owner = Some((*owner, owners[owner].clone()));
         }
         // Every split is straight-line. The record's obligation ends
         // once each owned field has become a separate live owner.

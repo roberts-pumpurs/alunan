@@ -114,3 +114,17 @@ allows any input consistent with the signature and any result consistent
 with an opaque call's contract. It cannot establish that a service will
 eventually choose an exit. The compiler repeats this reachability query
 even if it has cached arithmetic proofs for the function.
+
+## Files at a handoff
+
+Search [handoff-file.alu](../../tests/programs/handoff-file.alu) for
+`move file`. One path gives the file to `stop`, another closes it locally.
+Both consume it once, even if the host reports a close error. The middle
+path calls `abort()` directly with the file still open. The host sees
+no close request on that path.
+
+Run `cargo test --locked handoff`. Both engines use the same seven
+[host cases](../../tests/support/handoff.rs). The checker points to
+the file owner when a call to `pump` or an [impossible break](../../tests/programs/handoff-file-dead.alu)
+would strand it. Replacing `flag && !flag` with `flag` permits cleanup
+after the loop.

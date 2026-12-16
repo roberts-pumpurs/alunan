@@ -33,11 +33,13 @@ static int lookup(void *ctx, Bytes path, OwnedFile *file) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 5) return 90;
+    if (argc < 3) return 90;
+    // Direct abort uses _Exit. Record each operation before it returns.
+    setvbuf(stdout, NULL, _IONBF, 0);
     Log log = {open(argv[1], O_WRONLY | O_APPEND), -1, atoi(argv[2])};
     if (log.source < 0) return 91;
-    char *args[] = {argv[0], argv[3], argv[4], NULL};
-    int status = alunan_command(3, args, (Directory){&log, lookup});
+    argv[2] = argv[0];
+    int status = alunan_command(argc - 2, argv + 2, (Directory){&log, lookup});
     if (log.fd >= 0 || close(log.source)) return 92;
     return status;
 }

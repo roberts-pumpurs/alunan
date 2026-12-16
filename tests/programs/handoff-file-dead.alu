@@ -1,0 +1,12 @@
+enum CloseError { Failed }
+effect Events { fn tick() -> Unit; }
+fn pump() -> Never needs Events { loop { Events.tick(); } }
+
+fn run<S, G>(file: AppendFile<S, G>, flag: Bool) -> Never needs FsClose<S, G>, Events {
+    loop {
+        Events.tick();
+        if flag && !flag { break; }
+    }
+    discard AppendFile.close(move file);
+    pump()
+}

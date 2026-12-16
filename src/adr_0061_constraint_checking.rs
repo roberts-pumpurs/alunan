@@ -631,7 +631,7 @@ fn check_with_budget(
         Ok(result)
     };
     for (head, event) in body.event_loops.iter() {
-        let Some(owner) = &event.owner else {
+        let Some((id, owner)) = &event.owner else {
             continue;
         };
         let reachable = |id| {
@@ -651,9 +651,15 @@ fn check_with_budget(
         if query(&entry, &event.site, "event loop entry")? == SatResult::Unsat {
             continue;
         }
-        return Err(Error::new(event.site.clone(),
-            "free or transfer the buffer before this permanent handoff, cannot establish a reachable break")
-            .related(owner.clone(),"owner acquired here, deferred cleanup cannot run after handoff"));
+        let action = crate::adr_0046_never::handoff(body.locals[*id].0);
+        return Err(Error::new(
+            event.site.clone(),
+            format!("{action}, cannot establish a reachable break"),
+        )
+        .related(
+            owner.clone(),
+            "owner acquired here, deferred cleanup cannot run after handoff",
+        ));
     }
     // Prove all sites at once on success. A possible violation needs
     // individual queries to recover its precise span and target bound.

@@ -1,5 +1,5 @@
 use crate::{
-    data::{BlockId, Body, Op, Span, Target, Ty},
+    data::{BlockId, Body, LocalId, Op, Span, Target, Ty},
     diagnostic::{Error, Result},
     effects::Service,
 };
@@ -7,7 +7,15 @@ use crate::{
 pub struct EventLoop {
     pub after: BlockId,
     pub site: Span,
-    pub owner: Option<Span>,
+    pub owner: Option<(LocalId, Span)>,
+}
+
+pub fn handoff(ty: Ty) -> &'static str {
+    if ty.owns_file() {
+        "close or transfer the file before this permanent handoff"
+    } else {
+        "free or transfer the buffer before this permanent handoff"
+    }
 }
 
 pub fn value(ty: Ty, span: &Span) -> Result<()> {

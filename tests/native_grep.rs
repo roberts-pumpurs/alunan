@@ -3089,3 +3089,44 @@ fn checked_offsets_emit_only_the_source_guard_for_a_proved_read() {
         );
     }
 }
+
+#[path = "support/handoff.rs"]
+mod handoff;
+
+#[test]
+fn handoff_native_file_closes_match_the_interpreter_on_abort_and_denial() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("test.alu");
+    let exe = tmp.path().join("test");
+    let path = tmp.path().join("existing.log");
+    fs::write(&src, handoff::SOURCE).unwrap();
+    fs::write(&path, b"old").unwrap();
+    let dump = Command::new(ALUNAN)
+        .arg("dump-c")
+        .arg(&src)
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let harness = format!(
+        "#define ALUNAN_EMBEDDED\n{}\n{}",
+        String::from_utf8(dump.stdout).unwrap(),
+        include_str!("directory_host.c")
+    );
+    sanitize(harness.as_bytes(), &exe);
+    for (count, fail, calls) in handoff::CASES {
+        let out = Command::new(&exe)
+            .arg(&path)
+            .arg(fail.to_string())
+            .args(std::iter::repeat_n("arg", count - 1))
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(if fail == 1 { 1 } else { 134 }),
+            "{out:?}"
+        );
+        assert_eq!(out.stdout, calls.as_bytes(), "{count} {fail}");
+        assert!(out.stderr.is_empty(), "{out:?}");
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+    }
+}
