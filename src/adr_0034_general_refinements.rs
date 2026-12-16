@@ -225,9 +225,7 @@ pub fn check(
                                     bytes: bytes.clone(),
                                     site: match site {
                                         PredicateSite::Return => sig.span.clone(),
-                                        PredicateSite::Value | PredicateSite::Directory(_) => {
-                                            inst.span.clone()
-                                        }
+                                        PredicateSite::Value => inst.span.clone(),
                                     },
                                     literal: literal.clone(),
                                 });
@@ -248,13 +246,13 @@ pub fn check(
                             "declared return type requires this predicate",
                         )
                         .related(f.span.clone(), "check this predicate before returning"),
-                        PredicateSite::Value | PredicateSite::Directory(_) => Error::new(
+                        PredicateSite::Value => Error::new(
                             inst.span.clone(),
                             format!("cannot prove {} for this argument on every path", f.name),
                         )
                         .related(f.span.clone(), "check this predicate before the call"),
                     };
-                    if let PredicateSite::Directory(span) = site {
+                    if let Some(span) = body.directory_sites.get(inst.dest) {
                         error = error
                             .related(span.clone(), format!("this directory requires {}", f.name));
                         if let Some(known) = facts

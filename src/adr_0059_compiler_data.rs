@@ -458,7 +458,6 @@ impl Target {
 #[derive(PartialEq, Eq, Hash)]
 pub enum PredicateSite {
     Value,
-    Directory(Span),
     Return,
 }
 
@@ -622,6 +621,7 @@ pub struct Block {
 
 pub struct Body {
     pub held: crate::adr_0023_mixed_field_borrows::Held,
+    pub directory_sites: la_arena::ArenaMap<LocalId, Span>,
     pub limit_sites: la_arena::ArenaMap<LocalId, limits::Site>,
     // Each exclusive byte view keeps its immediate parent for reborrows.
     pub slice_parents: la_arena::ArenaMap<LocalId, LocalId>,

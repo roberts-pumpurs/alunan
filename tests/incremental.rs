@@ -1992,3 +1992,63 @@ fn resolution_diagnostics_report_independent_alias_errors_without_cascades() {
     fs::write(&file, good).unwrap();
     assert_eq!(invoke(home, &file, "run", &[]), original);
 }
+
+#[test]
+fn checked_open_line_shifts_reuse_arithmetic_and_refresh_the_directory_label() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/checked-open.alu");
+    let missing = include_str!("programs/checked-open-missing.alu");
+    fs::write(&file, source).unwrap();
+    assert!(trace(dir.path(), &file).contains("rerun arithmetic(main)"));
+    fs::write(&file, format!("// shifted\n{source}")).unwrap();
+    let shifted = trace(dir.path(), &file);
+    assert!(shifted.contains("reuse arithmetic(main)"), "{shifted}");
+    let out = invoke(dir.path(), &file, "dump-c", &[]);
+    assert_eq!(out, invoke(&dir.path().join("clean"), &file, "dump-c", &[]));
+    assert!(out.status.success());
+    let errors = rejected_edits(dir.path(), &file, &format!("// shifted\n{missing}"));
+    let line = missing
+        .lines()
+        .position(|s| s.contains("visit(next, raw)"))
+        .unwrap()
+        + 2;
+    assert!(
+        errors.contains(&format!("source.alu:{line}:35")),
+        "{errors}"
+    );
+    assert!(errors.contains("this directory requires pathMatches<Audit>"));
+}
+
+#[test]
+fn disk_cache_ignores_function_renumbering_but_preserves_call_equality() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    for (source, count) in [(PILOT, 3), (include_str!("programs/observed-call.alu"), 1)] {
+        fs::write(&file, source).unwrap();
+        assert_eq!(
+            trace(home, &file).matches("rerun arithmetic").count(),
+            count
+        );
+        let shifted = format!("fn unrelated() -> Bool {{ false }}\n{source}");
+        fs::write(&file, &shifted).unwrap();
+        let log = trace(home, &file);
+        assert_eq!(log.matches("reuse arithmetic").count(), count, "{log}");
+        let clean = tempfile::tempdir().unwrap();
+        for cmd in ["run", "dump-c"] {
+            let args: &[&str] = if cmd == "run" { &["ark"] } else { &[] };
+            let cached = invoke(home, &file, cmd, args);
+            assert!(cached.status.success(), "{cached:?}");
+            assert_eq!(cached, invoke(clean.path(), &file, cmd, args));
+        }
+    }
+    let wrong = include_str!("programs/observed-call-wrong.alu");
+    let text = rejected_edits(home, &file, wrong);
+    assert!(text.contains("requires result <= zero(n)"), "{text}");
+    let other = wrong
+        .replace("AtMost(zero(n))", "AtMost(ident(n))")
+        .replace("    ident(n)\n", "    zero(n)\n");
+    let text = rejected_edits(home, &file, &other);
+    assert!(text.contains("requires result <= ident(n)"), "{text}");
+}

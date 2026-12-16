@@ -11,6 +11,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
     }
     body.held = Default::default();
     body.limit_sites = ArenaMap::new();
+    body.directory_sites = ArenaMap::new();
     body.slice_parents = ArenaMap::new();
     body.event_loops = ArenaMap::new();
     for block in body.blocks.values_mut() {

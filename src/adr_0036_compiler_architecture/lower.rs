@@ -114,6 +114,7 @@ pub fn lower(
         body: Body {
             held: Default::default(),
             limit_sites: Default::default(),
+            directory_sites: Default::default(),
             slice_parents: Default::default(),
             event_loops: Default::default(),
             borrowed_buffers: Default::default(),
@@ -1726,21 +1727,24 @@ impl Builder<'_> {
             );
             self.body.limit_sites.insert(proof, contract.site.clone());
         }
-        let directory = callee.path_input().map(|i| argument(i).span.clone());
         for &(param, predicate) in &callee.predicates {
-            let site = match (predicate, &directory) {
-                (crate::aliases::policies::Predicate::Policy(_, record), Some(span))
-                    if record == callee.policy.as_ref().unwrap().record =>
-                {
-                    PredicateSite::Directory(span.clone())
-                }
-                _ => PredicateSite::Value,
-            };
-            self.emit(
+            let proof = self.emit(
                 Ty::Unit,
-                Op::CheckPredicate(values[param], predicate.index(&self.defs.aliases), site),
+                Op::CheckPredicate(
+                    values[param],
+                    predicate.index(&self.defs.aliases),
+                    PredicateSite::Value,
+                ),
                 &argument(param).span,
             );
+            if let crate::aliases::policies::Predicate::Policy(_, record) = predicate
+                && let Some(i) = callee.path_input()
+                && record == callee.policy.as_ref().unwrap().record
+            {
+                self.body
+                    .directory_sites
+                    .insert(proof, argument(i).span.clone());
+            }
         }
         // The call can update exactly these fields, even if it raises.
         for i in start..self.loans.len() {

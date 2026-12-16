@@ -80,6 +80,7 @@ named-slice-conflict.alu exclusive access would invalidate borrowed bytes, canno
 nested-overflow.alu cannot prove the byte index is below the slice length
 nested-result-missing-marker.alu expected Result<u8, BoundsError>, found Result<Result<u8, BoundsError>, BoundsError>
 never-break.alu pump can fall through, but Never rules out a normal return
+observed-call-wrong.alu cannot prove the required count bound
 open-leak.alu owner may leave scope without AppendFile.close
 open-literal.alu path does not match Logs.pattern
 open-mixed.alu file policy mismatch in write: expected Audit, found Logs

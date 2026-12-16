@@ -53,3 +53,20 @@ would solve the bottleneck.
 - Run two commands in one checkout and in separate worktrees. Interrupt
   a cache write. Repeat with a read-only cache and after a compiler
   upgrade. Each command must still produce the clean build's answer.
+
+## Edits that preserve a proof
+
+Run `cargo test --locked -- disk_cache_ignores_function checked_open_line_shifts`.
+Inserting `fn unrelated() -> Bool { false }` before grep used to rerun
+the checks for `main` and `search`. Only `matches` reused its proof.
+All three now reuse their proofs. The arithmetic checker compares calls
+to the same helper. Number helpers in order of first use within each
+body, sharing the numbers between bounds and ordinary calls. Changing
+[one call](../../tests/programs/observed-call-wrong.alu) still invalidates
+the proof that the two results agree.
+
+A comment before [a checked open](../../tests/programs/checked-open.alu)
+also used to invalidate the proof for `main`. Keep the directory argument's
+location in a side table keyed by the instruction's destination. Removing
+a guard still reports the directory on the current line. The compiler
+checks path predicates on every invocation.

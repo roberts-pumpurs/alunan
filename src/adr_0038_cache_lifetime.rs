@@ -1,6 +1,6 @@
 //! Cache successful arithmetic proofs only. Never load executable code,
 //! program graphs, declarations or diagnostic locations from disk.
-use crate::data::Body;
+use crate::data::{Body, Op, Target};
 use std::{
     fs,
     hash::{Hash, Hasher},
@@ -69,10 +69,34 @@ fn arithmetic_key(body: &Body, budget: Duration, checker: &str) -> blake3::Hash 
         std::mem::discriminant(&local.0).hash(&mut hash);
         local.0.record().map(|r| r.width).hash(&mut hash);
     }
-    for (_, block) in body.blocks.iter() {
+    // ADR 0061 compares calls to the same numeric helper. Number
+    // functions on first use in this body, so inserting a declaration
+    // cannot invalidate an unrelated proof. Bound and value calls must
+    // share one numbering or two different helpers could compare equal.
+    let mut functions = std::collections::HashMap::new();
+    let mut local_function = |id: usize| {
+        let next = functions.len();
+        *functions.entry(id).or_insert(next)
+    };
+    for block in body.blocks.values() {
         block.instructions.len().hash(&mut hash);
         for inst in &block.instructions {
-            (inst.dest, &inst.op).hash(&mut hash);
+            (inst.dest, std::mem::discriminant(&inst.op)).hash(&mut hash);
+            match &inst.op {
+                Op::BoundCall(f, args, value) => (local_function(*f), args, value).hash(&mut hash),
+                Op::Call(target, args, bound) => {
+                    std::mem::discriminant(target).hash(&mut hash);
+                    match target {
+                        Target::Function(call) => local_function(call.function).hash(&mut hash),
+                        other => other.hash(&mut hash),
+                    }
+                    (args, bound).hash(&mut hash);
+                }
+                // Byte predicates are checked independently before the
+                // solver runs. They add no numeric assumptions.
+                Op::CheckPredicate(arg, _, site) => (arg, site).hash(&mut hash),
+                other => other.hash(&mut hash),
+            }
         }
         block.exit.hash(&mut hash);
     }

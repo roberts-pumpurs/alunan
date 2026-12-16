@@ -1,0 +1,13 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn ident(n: usize) -> usize { n }
+fn zero(n: usize) -> usize { 0 }
+
+fn read(n: usize) -> AtMost(ident(n)) {
+    ident(n)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if read(argv.len()) == 0 { return 1; }
+    0
+}
