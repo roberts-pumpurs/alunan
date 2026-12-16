@@ -505,10 +505,15 @@ impl Builder<'_> {
                         Ok((id, self.ty(id)))
                     })?;
                     let id = if let Some((mut bound, site)) = conditions {
+                        let base = self.defs.aliases.limit_base(ty)?;
                         if *mutable {
                             return Err(Error::new(
                                 ty.span.clone(),
-                                "a refined count must be immutable",
+                                if base == Ty::Bytes {
+                                    "a refined view must be immutable"
+                                } else {
+                                    "a refined count must be immutable"
+                                },
                             ));
                         }
                         for (_, limit) in bound.clauses.iter_mut().flatten() {
@@ -521,11 +526,10 @@ impl Builder<'_> {
                                 *id = self.emit(width, Op::SnapshotLimit(*id), &ty.span);
                             });
                         }
-                        let base = self.defs.aliases.limit_base(ty)?;
                         let value = self.expect(init, base)?;
                         let proof = self.emit(Ty::Unit, Op::CheckLimit(value, bound), &init.span);
                         self.body.limit_sites.insert(proof, site);
-                        self.emit(base, Op::Copy(value), &s.span)
+                        self.bind_local(value, init, &s.span)
                     } else if let Some(predicate) =
                         self.defs.predicate(ty, self.function.policy.as_ref())?
                     {

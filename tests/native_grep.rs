@@ -3933,3 +3933,8 @@ fn length_guard_preserves_only_the_loop_choice_and_write_conditions() {
 fn borrow_contract_checks_the_write_without_adding_a_runtime_test() {
     check_guarded_output("borrow-contract", 2, &["xx\nxx!x\nL\nR"]);
 }
+
+#[test]
+fn prefix_contract_preserves_the_checked_view_without_an_extra_copy() {
+    compare_sanitized_program("prefix-contract", "alun\nfallback\nfallback\n");
+}

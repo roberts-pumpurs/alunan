@@ -1,0 +1,24 @@
+type AtMost(limit: usize) = { x: usize | x <= limit };
+type Checked = { x: Bytes | valid(x) };
+
+fn valid(x: Bytes) -> Bool { x.len() > 0 && x[0] != b'#' }
+
+fn prefix(buffer: Bytes, n: AtMost(buffer.len()))
+    -> { result: Bytes | result.len() == n } from buffer {
+    &buffer[0..n]
+}
+
+fn select(input: Bytes) -> Checked from input {
+    let saved: { b: Bytes | b.len() == input.len() } = input;
+    if valid(input) { return saved; }
+    b"fallback"
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let line: { b: Bytes | b.len() == 4 } = prefix(b"alunan", 4);
+    if line[3] != b'n' { return 1; }
+    discard Stdout.line(select(line));
+    discard Stdout.line(select(prefix(b"#", 1)));
+    discard Stdout.line(select(prefix(b"", 0)));
+    0
+}

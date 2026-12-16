@@ -4760,3 +4760,54 @@ fn borrow_contract_rechecks_edited_declarations_and_calls() {
     assert_eq!(run.stdout, b"xx\nxx!x\nL\nR\n");
     assert_eq!(run, invoke(&home.join("restored"), &file, "run", &[]));
 }
+
+#[test]
+fn prefix_contract_distinguishes_body_and_caller_obligations() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/prefix-contract.alu");
+    fs::write(&file, source).unwrap();
+    let compiled = invoke(home, &file, "dump-c", &[]);
+    assert!(compiled.status.success());
+    let plain = source
+        .replace(": { b: Bytes | b.len() == input.len() }", "")
+        .replace(": { b: Bytes | b.len() == 4 }", "");
+    fs::write(&file, plain).unwrap();
+    assert_eq!(compiled, invoke(home, &file, "dump-c", &[]));
+
+    let implementation = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/prefix-contract-bad.alu"),
+    );
+    assert!(
+        implementation.contains("&buffer[0..0]") && implementation.contains("result.len() == n"),
+        "{implementation}"
+    );
+    assert!(!implementation.contains("line[3]"));
+    let uses = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/prefix-contract-weak.alu"),
+    );
+    assert!(
+        uses.contains("line.len() == 4") && uses.contains("line[3]"),
+        "{uses}"
+    );
+    assert!(!uses.contains("&buffer[0..n]"));
+    let stale = include_str!("programs/predicate-alias-stale.alu")
+        .replace("stale: Bytes", "stale: { b: Bytes | b.len() == 2 }");
+    let problem = rejected_edits(home, &file, &stale);
+    assert!(
+        problem.contains("invalidate borrowed bytes") && problem.contains("let stale:"),
+        "{problem}"
+    );
+    let other = source
+        .replace("if valid(input)", "if valid(saved)")
+        .replace("return saved", "return input");
+    fs::write(&file, other).unwrap();
+    let reference = invoke(home, &file, "run", &[]);
+    assert_eq!(reference.stdout, b"alun\nfallback\nfallback\n");
+    assert_eq!(reference, invoke(&home.join("restored"), &file, "run", &[]));
+}

@@ -176,3 +176,23 @@ the script from the newer checkout.
 cargo build --release --locked
 python3 docs/research/pilot/aliases.py ../previous/target/release/alunan target/release/alunan
 ```
+
+## A prefix with a checked length
+
+Search [prefix-contract.alu](../../tests/programs/prefix-contract.alu)
+for `prefix(`. The result promises exactly `n` bytes. The local
+annotation on `line` depends on that promise, as does the read at
+`line[3]`. The example also checks one view with both a length
+annotation and an ordinary predicate. The guard on `input` proves
+`valid(saved)` because both names identify the same view.
+
+[Returning an empty slice](../../tests/programs/prefix-contract-bad.alu)
+fails at the return and labels the declared equality. The caller
+still checks against that equality. [Changing the promise to an
+upper bound](../../tests/programs/prefix-contract-weak.alu) leaves
+the body valid but fails at the binding and at the index.
+
+Run `cargo test --locked prefix_contract`. The two local length
+annotations leave the generated C byte for byte identical to the
+version without those annotations. Binding a stale view still fails
+even if the new name has no later uses.
