@@ -1,0 +1,9 @@
+fn release<S>(buffer: Buffer<S>, alloc: &mut Allocator<S>) -> Unit needs Free<S> {
+    Buffer.free(move buffer, alloc);
+}
+
+fn wrong<A, B>(buffer: Buffer<A>, other: &mut Allocator<B>) -> Unit needs Free<B> {
+    defer release(move buffer, other);
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

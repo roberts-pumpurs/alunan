@@ -3744,7 +3744,7 @@ fn inline_recovery_infers_the_later_allocator_and_the_callback_parameter() {
 
 #[test]
 fn buffer_pair_releases_only_acquired_blocks_in_order() {
-    check_pair_releases(
+    check_release_order(
         "tests/programs/buffer-pair.alu",
         "4",
         &[
@@ -3760,7 +3760,7 @@ fn buffer_pair_releases_only_acquired_blocks_in_order() {
 
 #[test]
 fn buffer_pair_finish_returns_both_values_when_close_fails() {
-    check_pair_releases(
+    check_release_order(
         "tests/programs/buffer-pair-finish.alu",
         "2",
         &[
@@ -3774,7 +3774,7 @@ fn buffer_pair_finish_returns_both_values_when_close_fails() {
     );
 }
 
-fn check_pair_releases(source: &str, first: &str, cases: &[(&str, i32, &str, &str)]) {
+fn check_release_order(source: &str, first: &str, cases: &[(&str, i32, &str, &str)]) {
     let dir = tempfile::tempdir().unwrap();
     let exe = dir.path().join("pair");
     sanitized_command(source, &exe);
@@ -3793,7 +3793,7 @@ fn check_pair_releases(source: &str, first: &str, cases: &[(&str, i32, &str, &st
 
 #[test]
 fn pair_pattern_mutation_reaches_the_transferred_owner() {
-    check_pair_releases(
+    check_release_order(
         "tests/programs/pair-pattern.alu",
         "4",
         &[
@@ -3801,6 +3801,22 @@ fn pair_pattern_mutation_reaches_the_transferred_owner() {
             ("8 2 0 0 2 0", 1, "1", ""),
             ("8 0 0 0 2 2", 0, "21", "hi\n\n"),
             ("8 0 0 1 2 2", 0, "21", "\n"),
+        ],
+    );
+}
+
+#[test]
+fn named_release_keeps_the_owning_result_until_the_last_write() {
+    check_release_order(
+        "tests/programs/named-release.alu",
+        "2",
+        &[
+            ("8 1 0 0 1 0", 1, "", ""),
+            ("8 2 0 0 2 0", 1, "1", ""),
+            ("8 3 0 0 3 0", 1, "21", ""),
+            ("8 0 0 1 3 1", 2, "231", ""),
+            ("8 0 0 2 3 2", 2, "231", "hi\n"),
+            ("8 0 0 0 3 2", 0, "231", "hi\nsent!\n"),
         ],
     );
 }

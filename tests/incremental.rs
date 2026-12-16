@@ -4276,3 +4276,54 @@ fn pair_pattern_checks_coverage_access_and_ownership_after_edits() {
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }
+
+#[test]
+fn named_release_checks_the_owner_parameter_and_the_allocator_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/named-release.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    for (edit, reason) in [
+        (
+            include_str!("programs/named-release-borrowed.alu").to_owned(),
+            "must consume owned storage",
+        ),
+        (
+            include_str!("programs/named-release-wrong.alu").to_owned(),
+            "expected A, found B",
+        ),
+        (
+            source.replace(
+                "defer releaseTitle(move title",
+                "defer releaseData(move title",
+            ),
+            "expected Buffer, found String",
+        ),
+        (
+            source.replace(
+                "Result<Buffer<B>, OutOfMemory>",
+                "Result<Buffer<B>, WriteError>",
+            ),
+            "expected Result<Buffer, WriteError>, found Result<Buffer, OutOfMemory>",
+        ),
+        (
+            source.replace(
+                "let bytesToSend",
+                "releaseBuilt(move built, alloc); let bytesToSend",
+            ),
+            "reserved by defer",
+        ),
+        (
+            source.replace(
+                "defer releaseBuilt(move built, alloc);",
+                "defer releaseBuilt(move built, alloc); defer releaseBuilt(move built, alloc);",
+            ),
+            "reserved by defer",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

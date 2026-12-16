@@ -1,0 +1,9 @@
+fn clear<A>(data: &mut Buffer<A>, alloc: &mut Allocator<A>) -> Unit {
+    data.clear();
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int {
+    let buffer: Buffer<A> = Buffer.empty();
+    defer clear(move buffer, alloc);
+    0
+}

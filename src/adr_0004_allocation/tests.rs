@@ -1806,3 +1806,38 @@ fn pair_pattern_last_borrow_ends_before_both_owners_move() {
         assert_eq!(out, bytes.as_bytes());
     }
 }
+
+#[test]
+fn named_release_frees_the_original_or_replacement_allocation_once() {
+    let program = compile(include_str!("../../tests/programs/named-release.alu")).unwrap();
+    let title = &b"hi"[..];
+    let partial = &b"sent"[..];
+    let finished = &b"sent!"[..];
+    for (fail_at, write_failure, code, released, bytes) in [
+        (Some(1), 0, 1, vec![], ""),
+        (Some(2), 0, 1, vec![title], ""),
+        (Some(3), 0, 1, vec![partial, title], ""),
+        (None, 1, 2, vec![partial, finished, title], ""),
+        (None, 2, 2, vec![partial, finished, title], "hi\n"),
+        (None, 0, 0, vec![partial, finished, title], "hi\nsent!\n"),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut output = FailingLine(0, write_failure, vec![]);
+        assert_eq!(
+            program.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut output,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(code)
+        );
+        assert_eq!(alloc.requests, [2, 4, 8][..fail_at.unwrap_or(3)]);
+        assert_eq!(alloc.released, released);
+        assert_eq!(output.2, bytes.as_bytes());
+    }
+}

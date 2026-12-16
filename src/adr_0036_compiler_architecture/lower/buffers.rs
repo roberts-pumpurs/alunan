@@ -352,10 +352,11 @@ impl Builder<'_> {
             _ => return Err(invalid()),
         };
         let callee = &self.signatures[function];
-        let [(_, Ty::Record(expected)), (_, Ty::Allocator(_))] = callee.params.as_slice() else {
+        let [(_, expected), (_, Ty::Allocator(_))] = callee.params.as_slice() else {
             return Err(invalid());
         };
-        if expected.brand.is_none()
+        if !callee.owners.contains_key(&0)
+            || !expected.holds_buffer()
             || !callee.callbacks.is_empty()
             || callee.result != Ty::Unit
             || !callee
@@ -363,7 +364,10 @@ impl Builder<'_> {
                 .iter()
                 .all(|effect| matches!(effect, Effect::Free(_)))
         {
-            return Err(invalid().related(callee.span.clone(), "a deferred release must consume an owning struct, return Unit and require only Free"));
+            return Err(invalid().related(
+                callee.span.clone(),
+                "a deferred release must consume owned storage, return Unit and require only Free",
+            ));
         }
         let [owner, alloc] = args.as_slice() else {
             return Err(invalid());
@@ -372,8 +376,11 @@ impl Builder<'_> {
             return Err(invalid());
         };
         let (id, _) = self.access(name, &owner.span, Access::Exclusive)?;
-        if !matches!(self.ty(id), Ty::Record(actual) if expected.id == actual.id) {
-            return Err(self.mismatch(&owner.span, Ty::Record(*expected), self.ty(id)));
+        // The signature and caller number their allocators independently.
+        // Match the entire owner shape here, then bind the allocator below.
+        let shape = |ty| crate::identity::substitute(ty, |_| 0);
+        if shape(*expected) != shape(self.ty(id)) {
+            return Err(self.mismatch(&owner.span, shape(*expected), shape(self.ty(id))));
         }
         let start = self.loans.len();
         let (allocator, _) = self.resource(alloc, Resource::Allocator)?;
@@ -467,7 +474,9 @@ impl Builder<'_> {
             if failed || release.timing == Timing::Always {
                 // The final move belongs to this exit. A reservation must
                 // leave the original binding available for intervening borrows.
-                let owner = if release.function.is_some() {
+                let owner = if release.function.is_some()
+                    && !matches!(self.ty(release.owner), Ty::Buffer(_))
+                {
                     self.emit(
                         self.ty(release.owner),
                         Op::Take(release.owner),

@@ -199,10 +199,10 @@ The caller can still grow the data field. The method receives its latest
 allocation when the scope exits.
 
 The compiler accepts a named function or a type-qualified method that
-takes an owning struct and an allocator, returns `Unit` and requires
-only `Free` permissions. It checks the identities and permissions at the
+takes an owner and an allocator, returns `Unit` and requires only
+`Free` permissions. It checks the identities and permissions at the
 declaration. It places the actual move and call on each applicable exit.
-The method body must release or transfer each field. A [competing move](../../tests/programs/deferred-owner-moved.alu)
+The body must release or transfer every owner. A [competing move](../../tests/programs/deferred-owner-moved.alu)
 fails at the move and points back to the reservation.
 
 Run `cargo test --locked deferred_owner`. The interpreter records four
@@ -211,6 +211,27 @@ Scope exit releases scratch, label and the updated data, in that order.
 The tests fail each allocation and each write in turn. The native
 harness checks the release count under the address and undefined
 behavior sanitizers.
+
+### Releasing the result of a build
+
+In [the named release example](../../tests/programs/named-release.alu),
+search for `releaseBuilt`. The caller lends the bytes to the writer
+and leaves the final move to `defer`. The cleanup function matches
+the result. It frees the buffer on success. On failure, `build`
+has already run `errdefer releaseData`. The caller still releases
+the title on either path.
+
+A function taking [a mutable borrow](../../tests/programs/named-release-borrowed.alu)
+cannot discharge the caller's obligation. The compiler checks the
+entire parameter type, including the error type of a result, and
+rejects [a different allocator](../../tests/programs/named-release-wrong.alu)
+at the argument that conflicts.
+
+Run `cargo test --locked named_release`. The interpreter and native
+tests fail each of three requests and both writes in turn. On
+successful growth the allocator releases request 2, the original
+buffer. Scope exit releases request 3, its replacement, then
+request 1, the title. Failed growth leaves request 2 for `errdefer`.
 
 ## Exchanging storage before release
 
