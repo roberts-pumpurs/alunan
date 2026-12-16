@@ -168,3 +168,43 @@ graph in the checked program.
 
 A diagnostic can show inputs that satisfy the displayed comparisons.
 Other conditions may still prevent execution from reaching that code.
+
+## Reusing numeric borrow proofs
+
+Build `738cd10` in a separate checkout and pass its release binary to
+the [same script](pilot/guards.py) as the current compiler. Run each
+command from the current checkout.
+
+```sh
+cargo build --locked --release
+python3 docs/research/pilot/guards.py /path/to/738cd10/target/release/alunan
+python3 docs/research/pilot/guards.py
+cargo test --locked -- disk_cache_reuses_only disk_cache_distinguishes_derived guarded_snapshot
+```
+
+Each entry gives the median milliseconds for seven standalone checks
+on the same M4 Pro, first at `738cd10`, then with reuse. Each sequence
+starts with a fresh home directory. The script counts Z3 calls in the
+trace separately from cache hits.
+
+| Program | Empty cache | Unchanged | Edit | Borrow queries after edit |
+| --- | ---: | ---: | ---: | ---: |
+| Guarded snapshot | 39.52 / 38.75 | 6.28 / 4.12 | 40.34 / 39.64 | 1 / 1 |
+| Adjacent writes | 101.92 / 102.26 | 9.31 / 4.54 | 101.67 / 97.28 | 9 / 0 |
+| Grep | 646.78 / 645.53 | 5.11 / 5.05 | 58.52 / 58.04 | 0 / 0 |
+| Derived view | 43.10 / 42.15 | 7.41 / 4.28 | 39.05 / 38.17 | 1 / 1 |
+
+Keep the successful numeric proofs. All four unchanged checks now
+make zero borrow queries. Grep already needed none. Editing the byte
+written in [adjacent-write.alu](../../tests/programs/adjacent-write.alu)
+preserves every range and guard. Arithmetic still rechecks the edited
+body, which accounts for most of the time. Reversing a comparison or
+shortening the chain of comparisons causes a fresh borrow query.
+
+The loan pass still finds conflicts on each revision. For each numeric
+query the key includes stable inputs, their defining arithmetic, guard
+polarity, the original slice offsets and the proposed access. The same
+definitions feed Z3. Changing only [addition](../../tests/programs/adjacent-derived.alu)
+to [subtraction](../../tests/programs/adjacent-derived-wrong.alu)
+now invalidates the proof. At `i = 1` the new offset is zero and
+the borrowed prefix still covers that byte.

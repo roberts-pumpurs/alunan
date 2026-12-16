@@ -1,0 +1,15 @@
+fn update(i: usize) -> Unit needs Stdout {
+    let mut bytes = [b'.'; 4];
+    if i > 0 && i < 2 {
+        let next = i + 1;
+        let prefix = &bytes[0..i];
+        bytes[next] = b'!';
+        discard Stdout.line(prefix);
+        discard Stdout.line(&bytes[0..4]);
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    update(argv.len());
+    0
+}

@@ -338,7 +338,7 @@ pub fn check(
     {
         return Ok(());
     }
-    let proof = cache.map(|c| c.proof(body, BUDGET));
+    let proof = cache.map(|c| c.arithmetic(body, BUDGET));
     if proof.as_ref().is_some_and(|p| p.valid()) {
         if let Some(name) = trace {
             eprintln!("reuse arithmetic({name}) graph and proof settings unchanged");

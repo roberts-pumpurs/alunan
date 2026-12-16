@@ -200,6 +200,7 @@ impl Translation {
 fn direct<const PRUNE: bool>(graph: &Graphs, i: usize) -> Option<Error> {
     let mut proofs = Proofs {
         signature: &graph.signatures[i],
+        cache: None,
         remaining: crate::constraints::BUDGET,
         trace: false,
     };

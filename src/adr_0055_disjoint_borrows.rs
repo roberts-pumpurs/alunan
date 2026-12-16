@@ -3,7 +3,7 @@ use z3::ast::{Bool, Int};
 
 // Offsets are relative to the original array. Keep the individual
 // terms so nested views never require a runtime address comparison.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Region {
     exact: bool,
     offsets: Vec<LocalId>,
@@ -73,7 +73,7 @@ impl Region {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Write {
     Byte(ByteIndex),
     Slice(Region),

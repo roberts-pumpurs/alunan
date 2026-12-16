@@ -1,4 +1,4 @@
-//! Cache successful arithmetic proofs only. Never load executable code,
+//! Cache successful arithmetic and numeric borrow proofs only. Never load executable code,
 //! program graphs, declarations or diagnostic locations from disk.
 use crate::data::{Body, Op, Target};
 use std::{
@@ -28,11 +28,27 @@ impl Cache {
         ))
     }
 
-    pub fn proof(&self, body: &Body, budget: Duration) -> Proof {
-        let key = arithmetic_key(body, budget, env!("ALUNAN_CHECKER"));
+    pub fn arithmetic(&self, body: &Body, budget: Duration) -> Proof {
+        self.proof(arithmetic_key(body, budget, env!("ALUNAN_CHECKER")))
+    }
+
+    pub fn borrow(&self, inputs: impl Hash, budget: Duration) -> Proof {
+        let mut hash = Digest::default();
+        (
+            "borrow",
+            env!("ALUNAN_CHECKER"),
+            usize::BITS,
+            budget,
+            inputs,
+        )
+            .hash(&mut hash);
+        self.proof(hash.0.finalize())
+    }
+
+    fn proof(&self, key: blake3::Hash) -> Proof {
         Proof {
             path: self.0.join(key.to_hex().as_str()),
-            receipt: blake3::derive_key("alunan arithmetic proof success v1", key.as_bytes()),
+            receipt: blake3::derive_key("alunan proof success v1", key.as_bytes()),
         }
     }
 }
@@ -55,6 +71,7 @@ impl Hasher for Digest {
 fn arithmetic_key(body: &Body, budget: Duration, checker: &str) -> blake3::Hash {
     let mut hash = Digest::default();
     (
+        "arithmetic",
         checker,
         usize::BITS,
         budget,

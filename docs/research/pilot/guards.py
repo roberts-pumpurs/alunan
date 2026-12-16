@@ -2,13 +2,14 @@
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter_ns
 
 ROOT = Path(__file__).resolve().parents[3]
-COMPILER = ROOT / "target/release/alunan"
+COMPILER = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "target/release/alunan"
 
 
 def sequence(path, source, edited):
@@ -26,6 +27,7 @@ def sequence(path, source, edited):
 
 for name, original, edit in [
     ("tests/programs/guarded-snapshot.alu", "mid <= index", "index >= mid"),
+    ("tests/programs/adjacent-write.alu", "b'X'", "b'Q'"),
     ("examples/grep.alu", "start <=", "start == 0 && start <="),
     ("tests/programs/guarded-view.alu", "mid <= lower && lower <= index", "mid <= index"),
 ]:

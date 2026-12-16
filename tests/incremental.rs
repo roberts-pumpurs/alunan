@@ -1713,7 +1713,10 @@ fn guarded_snapshot_is_rechecked_after_a_counter_reset() {
         assert_eq!(check, invoke(&home.join("clean"), &file, "check", &[]));
         assert_eq!(check.status.code(), Some(status), "{check:?}");
         if status == 0 {
-            assert_eq!(trace(home, &file).matches("borrow proof choose").count(), 1);
+            assert_eq!(
+                trace(home, &file).matches("reuse borrow(choose)").count(),
+                1
+            );
         } else {
             assert!(String::from_utf8_lossy(&check.stderr).contains("invalidate borrowed bytes"));
         }
@@ -2073,4 +2076,70 @@ fn handoff_reports_the_file_owner_at_both_calls_and_unreachable_breaks() {
     }
     fs::write(&file, good).unwrap();
     assert!(invoke(dir.path(), &file, "check", &[]).status.success());
+}
+
+#[test]
+fn disk_cache_reuses_only_the_current_borrow_conditions_and_byte_ranges() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let adjacent = include_str!("programs/adjacent-write.alu");
+    let guarded = include_str!("programs/guarded-view.alu");
+    let shifted = format!("// shift\n{adjacent}");
+    fs::write(&file, adjacent).unwrap();
+    let original = trace(home, &file);
+    assert!(original.contains("borrow proof update"), "{original}");
+    for src in [&shifted, &shifted.replace("b'X'", "b'Q'")] {
+        fs::write(&file, src).unwrap();
+        let log = trace(home, &file);
+        assert!(log.contains("reuse borrow(update)"), "{log}");
+        assert!(!log.contains("borrow proof "), "{log}");
+        let result = invoke(home, &file, "run", &[]);
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(result, invoke(clean.path(), &file, "run", &[]));
+        assert!(result.status.success());
+        assert_eq!(result.stdout.contains(&b'Q'), src.contains("b'Q'"));
+    }
+    for bad in [
+        shifted.replace("data[2] =", "data[3] ="),
+        shifted.replace("&middle[2..3]", "&middle[1..3]"),
+        shifted.replace("&data[1..4]", "&data[0..4]"),
+        shifted.replace("used <= index", "used <= data.len()"),
+        shifted.replace("data[index] =", "let mut i = index; i = 0; data[i] ="),
+    ] {
+        let text = rejected_edits(home, &file, &bad);
+        assert!(
+            text.contains("cannot prove the byte ranges are disjoint"),
+            "{text}"
+        );
+    }
+
+    fs::write(&file, guarded).unwrap();
+    assert!(trace(home, &file).contains("borrow proof choose"));
+    assert!(trace(home, &file).contains("reuse borrow(choose)"));
+    let bad = include_str!("programs/overlapping-guards.alu");
+    let text = rejected_edits(home, &file, &format!("// shifted\n{bad}"));
+    assert!(
+        text.contains("source.alu:8:9") && text.contains("numeric guards overlap"),
+        "{text}"
+    );
+    fs::write(&file, guarded).unwrap();
+    assert!(trace(home, &file).contains("reuse borrow(choose)"));
+}
+
+#[test]
+fn disk_cache_distinguishes_derived_offsets_with_the_same_operands() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let good = include_str!("programs/adjacent-derived.alu");
+    let bad = include_str!("programs/adjacent-derived-wrong.alu");
+    fs::write(&file, good).unwrap();
+    let original = invoke(dir.path(), &file, "run", &[]);
+    assert_eq!(original.stdout, b".\n..!.\n");
+    assert!(trace(dir.path(), &file).contains("reuse borrow(update)"));
+    let text = rejected_edits(dir.path(), &file, bad);
+    assert!(text.contains("numeric guards overlap for i = 1"), "{text}");
+    assert!(text.contains("borrow starts here"));
+    fs::write(&file, good).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), original);
 }

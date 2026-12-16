@@ -153,6 +153,7 @@ pub fn compile_saved(
         crate::cleanup::check(body, sig, signatures, &program.interfaces, &program.aliases)?;
         let mut proofs = crate::adr_0054_borrow_conditions::Proofs {
             signature: sig,
+            cache,
             remaining: crate::constraints::BUDGET,
             trace,
         };

@@ -70,3 +70,12 @@ also used to invalidate the proof for `main`. Keep the directory argument's
 location in a side table keyed by the instruction's destination. Removing
 a guard still reports the directory on the current line. The compiler
 checks path predicates on every invocation.
+
+## Borrow conditions
+
+Recompute live loans and candidate conflicts. Save only successful
+[numeric exclusions](0054-borrow-conditions.md) under a separate key
+from whole-body arithmetic proofs. Both keys include the compiler,
+target word size and proof budget. A hit skips a solver call. The
+[edit measurements](../research/refinement-borrows.md#reusing-numeric-borrow-proofs)
+cover a changed guard and a changed byte with the same destination.

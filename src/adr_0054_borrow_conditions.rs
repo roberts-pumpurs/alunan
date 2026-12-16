@@ -15,13 +15,15 @@ pub struct Proofs<'a> {
     pub remaining: Duration,
     pub trace: bool,
     pub signature: &'a Signature,
+    pub cache: Option<&'a crate::adr_0038_cache_lifetime::Cache>,
 }
 
+#[derive(Hash)]
 enum Input<'a> {
     Parameter(&'a str),
     Constant(usize),
     Snapshot,
-    Derived,
+    Derived(&'a Op),
 }
 
 // A block can execute twice in one invocation only if it lies on a cycle.
@@ -47,7 +49,7 @@ fn repeated_blocks(body: &Body) -> std::collections::BTreeSet<BlockId> {
 }
 
 // Reassignment and handler writes invalidate the slot.
-fn inputs<'a>(body: &Body, signature: &'a Signature) -> BTreeMap<LocalId, Input<'a>> {
+fn inputs<'a>(body: &'a Body, signature: &'a Signature) -> BTreeMap<LocalId, Input<'a>> {
     let repeated = repeated_blocks(body);
     let mut inputs = BTreeMap::new();
     let mut defined = std::collections::BTreeSet::new();
@@ -105,7 +107,7 @@ fn inputs<'a>(body: &Body, signature: &'a Signature) -> BTreeMap<LocalId, Input<
             _ => unreachable!(),
         };
         if stable {
-            inputs.insert(dest, Input::Derived);
+            inputs.insert(dest, Input::Derived(op));
         }
     }
     inputs
@@ -128,11 +130,26 @@ impl Proofs<'_> {
                 && stable.contains_key(&a)
                 && stable.contains_key(&b)
             {
-                guards.push((op, a, b, positive, &inst.span));
+                guards.push((op, a, b, positive));
+                error = error.related(inst.span.clone(), format!("guard is {positive}"));
             }
         }
         if guards.is_empty() && overlap.is_none() {
             return Err(error);
+        }
+        // The dataflow pass rediscovers conflicts on every revision.
+        // Only reuse the numeric contradiction for this precise query.
+        let proof = self
+            .cache
+            .map(|cache| cache.borrow((&stable, &guards, overlap), crate::constraints::BUDGET));
+        if proof.as_ref().is_some_and(|p| p.valid()) {
+            if self.trace {
+                eprintln!(
+                    "reuse borrow({}) bytes {:?} unchanged guards and ranges",
+                    self.signature.name, error.span
+                );
+            }
+            return Ok(());
         }
         let solver = Solver::new();
         let mut terms = BTreeMap::new();
@@ -149,7 +166,7 @@ impl Proofs<'_> {
                 .entry(id)
                 .or_insert_with(|| {
                     let x = Int::fresh_const("input");
-                    if !matches!(stable[&id], Input::Derived) {
+                    if !matches!(stable[&id], Input::Derived(_)) {
                         solver.assert(x.ge(0));
                         solver.assert(x.le(Int::from_u64(usize::MAX as u64)));
                     }
@@ -159,19 +176,17 @@ impl Proofs<'_> {
         };
         // These are mathematical equalities only. A subtraction in an
         // untaken branch must never imply its result is nonnegative.
-        for inst in body.blocks.values().flat_map(|b| &b.instructions) {
-            if !matches!(stable.get(&inst.dest), Some(Input::Derived)) {
-                continue;
-            }
-            let value = match inst.op {
+        for (&dest, input) in &stable {
+            let Input::Derived(op) = *input else { continue };
+            let value = match *op {
                 Op::Copy(x) => term(x),
                 Op::Binary(Binary::Add, x, y) => term(x) + term(y),
                 Op::Binary(Binary::Sub, x, y) => term(x) - term(y),
                 _ => unreachable!(),
             };
-            solver.assert(term(inst.dest).eq(value));
+            solver.assert(term(dest).eq(value));
         }
-        for (op, a, b, positive, span) in guards {
+        for (op, a, b, positive) in guards {
             let (left, right) = (term(a), term(b));
             let predicate = match op {
                 Binary::Lt => left.lt(&right),
@@ -183,7 +198,6 @@ impl Proofs<'_> {
                 Binary::Add | Binary::Sub => unreachable!("Boolean condition"),
             };
             solver.assert(if positive { predicate } else { predicate.not() });
-            error = error.related(span.clone(), format!("guard is {positive}"));
         }
         if let Some((view, write)) = overlap {
             solver.assert(write.overlaps(view, term));
@@ -212,7 +226,15 @@ impl Proofs<'_> {
             );
         }
         match result {
-            SatResult::Unsat => Ok(()),
+            SatResult::Unsat => {
+                if let Some(proof) = proof
+                    && let Err(error) = proof.publish()
+                    && self.trace
+                {
+                    eprintln!("could not save borrow({}): {error}", self.signature.name);
+                }
+                Ok(())
+            }
             SatResult::Unknown => {
                 error.message = "inconclusive safety check, cannot prove the borrow and access guards are disjoint within the function budget".into();
                 Err(error)
@@ -314,6 +336,7 @@ mod tests {
         let program = compile(SAFE).unwrap();
         let mut proofs = Proofs {
             signature: &program.signatures[0],
+            cache: None,
             remaining: Duration::ZERO,
             trace: false,
         };
