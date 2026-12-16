@@ -24,6 +24,7 @@ pub enum Ty {
     ByteArray,
     SlicePair,
     ResultPair(crate::recover::ResultPair),
+    FieldRef,
     ByteRef(crate::ownership::Access),
     U8,
     Usize,
@@ -185,6 +186,7 @@ impl Ty {
                 return format!("&{}", aliases.records.get(r).name);
             }
             Self::Record(record) => return aliases.records.get(record).name.clone(),
+            Self::FieldRef => "field reference",
             Self::Variable => "type parameter",
             Self::Never => "Never",
             Self::Bool => "Bool",
@@ -387,6 +389,7 @@ pub enum Op {
     Bytes(std::sync::Arc<[u8]>),
     Copy(LocalId),
     Take(LocalId),
+    BorrowPlace(LocalId),
     LendFields(LocalId, Vec<usize>),
     StoreField(LocalId, usize, LocalId),
     ForgetField(LocalId, usize),

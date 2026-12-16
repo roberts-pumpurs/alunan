@@ -17,14 +17,18 @@ pub struct Loan {
     pub span: Span,
 }
 
-pub fn check(loans: &[Loan], place: Place, access: Access, name: &str, span: &Span) -> Result<()> {
-    if let Some(first) = loans.iter().find(|loan| {
-        loan.place.local == place.local
-            && (loan.place.field.is_none()
+impl Loan {
+    pub fn conflicts(&self, place: Place, access: Access) -> bool {
+        self.place.local == place.local
+            && (self.place.field.is_none()
                 || place.field.is_none()
-                || loan.place.field == place.field)
-            && (loan.access == Access::Exclusive || access == Access::Exclusive)
-    }) {
+                || self.place.field == place.field)
+            && (self.access == Access::Exclusive || access == Access::Exclusive)
+    }
+}
+
+pub fn check(loans: &[Loan], place: Place, access: Access, name: &str, span: &Span) -> Result<()> {
+    if let Some(first) = loans.iter().find(|loan| loan.conflicts(place, access)) {
         return Err(
             Error::new(span.clone(), format!("`{name}` is already borrowed"))
                 .related(first.span.clone(), "borrowed here"),

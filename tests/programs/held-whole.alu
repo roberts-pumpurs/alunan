@@ -1,0 +1,10 @@
+struct Row { count: usize, buffer: Bytes }
+fn reset(row: Row only { &mut count }) -> Unit { row.count = 0; }
+
+fn test() -> usize {
+    let mut row = Row { count: 1, buffer: b"x" };
+    let line = &row.buffer;
+    let whole = &mut row;
+    reset(whole);
+    line.*.len()
+}

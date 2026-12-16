@@ -741,6 +741,7 @@ impl Program {
                     | Op::CheckCallbackExit(_)
                     | Op::ReserveRelease(_)
                     | Op::CheckLive(_)
+                    | Op::BorrowPlace(_)
                     | Op::ForgetField(..)
                     | Op::ForgetCounter
                     | Op::BoundLiteral(_)

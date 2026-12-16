@@ -1910,3 +1910,8 @@ fn mixed_field_borrows_update_the_original_through_calls_and_remainders() {
     compare_sanitized_program("mixed-fields", "aa\naa\naa\n");
     compare_sanitized_program("mixed-forward", "");
 }
+
+#[test]
+fn mixed_field_borrows_use_the_original_slots_after_last_use_analysis() {
+    compare_sanitized_program("held-fields", "ax\n");
+}

@@ -38,6 +38,7 @@ struct Builder<'a> {
     instance: &'a super::resolve::instances::Instance,
     defs: &'a Definitions,
     active: Vec<(Effect, usize)>,
+    held: crate::adr_0023_mixed_field_borrows::Held,
     loans: Vec<Loan>,
     releases: Vec<crate::defer::Release>,
     signatures: &'a [Signature],
@@ -75,6 +76,7 @@ pub fn lower(
         instance,
         defs,
         active: Vec::new(),
+        held: Default::default(),
         loans: Vec::new(),
         releases: Vec::new(),
         signatures,
@@ -150,6 +152,7 @@ pub fn lower(
         let unit = b.emit(Ty::Unit, Op::Constant(0), &function.span);
         b.normal_return(unit, &function.span)?;
     }
+    b.held.check(&mut b.body, &defs.aliases)?;
     Ok(Lowered {
         library: b.library,
         body: b.body,
@@ -221,7 +224,13 @@ impl Builder<'_> {
     }
     fn access(&self, name: &str, span: &Span, access: Access) -> Result<(LocalId, bool)> {
         let binding = self.binding_info(name, span)?;
-        crate::ownership::check(&self.loans, Place::whole(binding.0), access, name, span)?;
+        crate::ownership::check(
+            &self.loans,
+            Place::whole(self.held.root(binding.0)),
+            access,
+            name,
+            span,
+        )?;
         let mut current = binding.0;
         while let Some(&parent) = self.body.slice_parents.get(current) {
             crate::ownership::check(
@@ -434,6 +443,11 @@ impl Builder<'_> {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
                     let dest = match init {
+                        Initializer::Value(value)
+                            if let Some(id) = self.borrow_record(value)? =>
+                        {
+                            id
+                        }
                         Initializer::Value(value) if bytes::projection(value) => {
                             self.byte_reference(value, Access::Shared)?
                         }
@@ -531,6 +545,12 @@ impl Builder<'_> {
                         continue;
                     }
                     if let Kind::Deref(reference) = &place.kind {
+                        if let Some((id, field)) =
+                            self.field_reference(reference, Access::Exclusive)?
+                        {
+                            self.write_scalar(id, field, rhs, false, &place.span)?;
+                            continue;
+                        }
                         let id = self.byte_reference(reference, Access::Exclusive)?;
                         if self.ty(id) != Ty::ByteRef(Access::Exclusive) {
                             return Err(Error::new(
@@ -1157,6 +1177,9 @@ impl Builder<'_> {
                 }
             }
             Kind::Deref(reference) => {
+                if let Some((id, field)) = self.field_reference(reference, Access::Shared)? {
+                    return self.read_held_field(id, field, span);
+                }
                 let id = self.byte_reference(reference, Access::Shared)?;
                 (Ty::U8, Op::LoadByte(id))
             }

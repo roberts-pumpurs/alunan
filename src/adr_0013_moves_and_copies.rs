@@ -39,6 +39,7 @@ pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
         Ty::Optional(_) => "use move to transfer an Option",
         Ty::ResultPair(_) => "use move to transfer a pair of results",
         Ty::Result(..) => "use move to transfer a Result",
+        Ty::FieldRef => "use `.*` to read a borrowed field",
         Ty::ByteRef(_) => "pass the reference directly or use `.*` to copy its byte",
         Ty::ByteArray => "cannot copy a byte array implicitly, use `copy` for independent storage",
         Ty::Buffer(s) if s.view == crate::data::View::Text => {
@@ -75,6 +76,7 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
             if let Op::Take(src)
             | Op::IsSome(src)
             | Op::IsCase(src, _)
+            | Op::BorrowPlace(src)
             | Op::LendFields(src, _)
             | Op::StoreField(src, _, _)
             | Op::Field(src, _)

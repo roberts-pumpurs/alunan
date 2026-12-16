@@ -1,8 +1,10 @@
 use crate::{
-    data::{Span, Ty},
-    ownership::Access,
+    aliases::Aliases,
+    data::{BlockId, Body, LocalId, Op, Place, Span, Ty},
+    diagnostic::{Error, Result},
+    ownership::{Access, Loan},
 };
-use std::cell::RefCell;
+use std::{cell::RefCell, collections::BTreeMap};
 
 pub type Field = ((String, Span), Access);
 
@@ -40,6 +42,145 @@ impl Ty {
             Self::Fields(_, writes) | Self::SelfRef(_, writes) => writes,
             _ => None,
         }
+    }
+}
+
+// A named borrow never changes its target. Keep the name until its
+// last use has been checked, then access the original slot directly.
+#[derive(Default)]
+pub struct Held(la_arena::ArenaMap<LocalId, (LocalId, Loan)>);
+
+impl Held {
+    pub fn insert(&mut self, alias: LocalId, parent: LocalId, loan: Loan) {
+        self.0.insert(alias, (parent, loan));
+    }
+    pub fn get(&self, local: LocalId) -> Option<&Loan> {
+        self.0.get(local).map(|(_, loan)| loan)
+    }
+    pub fn root(&self, local: LocalId) -> LocalId {
+        self.get(local).map_or(local, |loan| loan.place.local)
+    }
+
+    // Reading through a reborrow is also a use of its parent. The
+    // reverse is not true while the reborrow still needs the field.
+    fn through(&self, mut via: LocalId, other: LocalId) -> bool {
+        while let Some((parent, _)) = self.0.get(via) {
+            if via == other {
+                return true;
+            }
+            via = *parent;
+        }
+        false
+    }
+
+    pub fn check(&self, body: &mut Body, aliases: &Aliases) -> Result<()> {
+        if self.0.iter().next().is_none() {
+            return Ok(());
+        }
+        let mut incoming = la_arena::ArenaMap::<BlockId, BTreeMap<LocalId, Span>>::new();
+        // Liveness grows at joins and loop heads. The use span records
+        // one witness for the diagnostic, independent of the set size.
+        loop {
+            let mut changed = false;
+            for (id, block) in body.blocks.iter().rev() {
+                let mut live = BTreeMap::new();
+                for next in block.exit.successors() {
+                    if let Some(after) = incoming.get(next) {
+                        live.extend(after.clone());
+                    }
+                }
+                for inst in block.instructions.iter().rev() {
+                    live.remove(&inst.dest);
+                    let mut access = |place: Place, mode: Access| -> Result<()> {
+                        let via = place.local;
+                        let place = Place {
+                            local: self.root(via),
+                            ..place
+                        };
+                        for (&other, site) in &live {
+                            if self.through(via, other) {
+                                continue;
+                            }
+                            let loan = &self.0[other].1;
+                            if loan.conflicts(place, mode) {
+                                let field = place.field.or(loan.place.field);
+                                let name = if let Some(i) = field {
+                                    let r = body.locals[place.local].0.record().unwrap();
+                                    format!("field `{}`", aliases.records.get(r).fields[i].name)
+                                } else {
+                                    "the whole struct".to_owned()
+                                };
+                                return Err(Error::new(
+                                    inst.span.clone(),
+                                    format!("conflicting borrow of {name}"),
+                                )
+                                .related(loan.span.clone(), "borrow starts here")
+                                .related(site.clone(), "this use still needs the borrow"));
+                            }
+                        }
+                        if self.0.get(via).is_some() {
+                            live.insert(via, inst.span.clone());
+                        }
+                        Ok(())
+                    };
+                    let target = body.locals[inst.dest].0;
+                    match &inst.op {
+                        Op::BorrowPlace(src) => {
+                            let loan = &self.0[inst.dest].1;
+                            access(
+                                Place {
+                                    local: *src,
+                                    ..loan.place
+                                },
+                                loan.access,
+                            )?;
+                        }
+                        Op::Field(src, i) => access(Place::field(*src, *i), Access::Shared)?,
+                        Op::StoreField(src, i, _) => {
+                            access(Place::field(*src, *i), Access::Exclusive)?
+                        }
+                        Op::Take(src) => access(Place::whole(*src), Access::Exclusive)?,
+                        Op::Copy(src) if matches!(target, Ty::SelfRef(..)) => {
+                            for i in 0..target.record().unwrap().width {
+                                access(
+                                    Place::field(*src, i),
+                                    aliases.writes.access(target.writes(), i),
+                                )?;
+                            }
+                        }
+                        Op::Copy(src) => access(Place::whole(*src), Access::Shared)?,
+                        Op::LendFields(src, indices) => {
+                            for (i, &j) in indices.iter().enumerate() {
+                                access(
+                                    Place::field(*src, j),
+                                    aliases.writes.access(target.writes(), i),
+                                )?;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if incoming.get(id).map_or(0, BTreeMap::len) != live.len() {
+                    incoming.insert(id, live);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        for inst in body.blocks.values_mut().flat_map(|b| &mut b.instructions) {
+            match &mut inst.op {
+                Op::Copy(src)
+                | Op::Field(src, _)
+                | Op::StoreField(src, _, _)
+                | Op::LendFields(src, _) => {
+                    *src = self.root(*src);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 }
 
@@ -113,5 +254,56 @@ mod tests {
             }";
         let err = compile(src).err().unwrap();
         assert!(err.message.contains("read-only validator"), "{err:?}");
+    }
+}
+
+#[cfg(test)]
+mod held_tests {
+    use crate::compiler::compile;
+
+    #[test]
+    fn mixed_field_borrows_check_each_held_reference_at_both_calls() {
+        let template = include_str!("../tests/programs/held-fields.alu")
+            .split("    let line")
+            .next()
+            .unwrap();
+        for call in ["row.visit();", "scan(&mut row);"] {
+            for (borrow, ok) in [
+                ("&row.pattern", true),
+                ("&row.buffer", true),
+                ("&mut row.file", true),
+                ("&row.count", false),
+                ("&mut row.buffer", false),
+                ("&mut row.count", false),
+            ] {
+                let src = format!("{template} let held = {borrow}; {call} discard held.*; 0 }}");
+                let result = compile(&src);
+                if ok {
+                    result.unwrap();
+                } else {
+                    let err = result.err().unwrap();
+                    assert!(err.message.contains("conflicting borrow"), "{src} {err:?}");
+                    compile(&format!(
+                        "{template} let held = {borrow}; discard held.*; {call} 0 }}"
+                    ))
+                    .unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_field_borrows_follow_loop_back_edges_and_exits() {
+        let src = "
+            struct Row { count: usize }
+            fn test() -> Unit {
+                let mut row = Row { count: 1 };
+                let n = &row.count;
+                let mut i = 0;
+                while i < 2 { discard n.*; row.count = i; i += 1; }
+            }";
+        let err = compile(src).err().unwrap();
+        assert!(err.message.contains("conflicting borrow"), "{err:?}");
+        compile(&src.replace("i += 1;", "break;")).unwrap();
     }
 }

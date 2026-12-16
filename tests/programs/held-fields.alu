@@ -1,0 +1,30 @@
+struct Row { file: u8, count: usize, buffer: Bytes, pattern: Bytes }
+type Scan = Row only { &buffer, &pattern, &mut count };
+
+fn scan(row: Scan) -> Unit {
+    if row.count < row.buffer.len() && row.pattern.len() > 0 {
+        row.count += 1;
+    }
+}
+
+impl Row {
+    fn visit(self: Scan) -> Unit { scan(&mut self); }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut row = Row { file: 0u8, count: 0, pattern: b"a", buffer: b"ax" };
+    let line = &row.buffer;
+    let file = &mut row.file;
+    row.visit();
+    scan(&mut row);
+    file.* = b'z';
+    discard Stdout.line(line.*);
+    if file.* != b'z' || row.count != 2 { return 1; }
+    let all = &mut row;
+    all.count = 0;
+    scan(all);
+    let count = &mut all.count;
+    if count.* != 1 { return 2; }
+    count.* = 3;
+    if all.count == 3 { 0 } else { 3 }
+}

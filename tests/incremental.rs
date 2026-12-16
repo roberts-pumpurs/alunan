@@ -1083,3 +1083,41 @@ fn mixed_field_borrows_recheck_the_callers_index_when_a_method_can_change_it() {
         }
     }
 }
+
+#[test]
+fn mixed_field_borrows_erase_named_references_and_recheck_earlier_writes() {
+    let source = include_str!("programs/held-fields.alu");
+    let direct = source
+        .replace("let line = &row.buffer;", "")
+        .replace("line.*", "row.buffer")
+        .replace("let file = &mut row.file;", "")
+        .replace("file.*", "row.file")
+        .replace("let all = &mut row;", "")
+        .replace("scan(all);", "scan(&mut row);")
+        .replace("let count = &mut all.count;", "")
+        .replace("count.*", "row.count")
+        .replace("all.count", "row.count");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    fs::write(&file, direct).unwrap();
+    let expected = invoke(dir.path(), &file, "dump-c", &[]);
+    assert!(expected.status.success(), "{expected:?}");
+    for (edit, ok) in [
+        (source.to_owned(), true),
+        (
+            source.replace("row.visit();", "let whole = &mut row; whole.visit();"),
+            false,
+        ),
+        (source.to_owned(), true),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        let cached = invoke(dir.path(), &file, "dump-c", &[]);
+        assert_eq!(cached, invoke(clean.path(), &file, "dump-c", &[]));
+        if ok {
+            assert_eq!(cached, expected);
+        } else {
+            assert!(String::from_utf8_lossy(&cached.stderr).contains("conflicting borrow"));
+        }
+    }
+}

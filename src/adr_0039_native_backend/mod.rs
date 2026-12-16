@@ -21,6 +21,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Record(r) => return format!("R{}", r.id).into(),
         Ty::Receiver(_, Some(r)) | Ty::SelfRef(r, _) => return format!("const R{} *", r.id).into(),
         Ty::Receiver(_, None) | Ty::Variable => unreachable!("uninstantiated effect"),
+        Ty::FieldRef => unreachable!("erased field reference"),
         Ty::Never => "void",
         Ty::Bool => "_Bool",
         Ty::Unit | Ty::U8 => "uint8_t",
@@ -436,6 +437,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         | Op::SnapshotLimit(_)
         | Op::AssumeLimit(..)
         | Op::CheckLimit(..)
+        | Op::BorrowPlace(_)
         | Op::ForgetField(..)
         | Op::ForgetCounter
         | Op::CheckPredicate(..) => {

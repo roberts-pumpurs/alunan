@@ -102,7 +102,7 @@ impl Builder<'_> {
         let index = decl.index(field, span)?;
         crate::ownership::check(
             &self.loans,
-            Place::field(id, index),
+            Place::field(self.held.root(id), index),
             Access::Shared,
             field,
             span,
@@ -223,7 +223,7 @@ impl Builder<'_> {
         let decl = aliases.records.get(ty.record().unwrap());
         let field = &decl.fields[i].name;
         if access == Access::Exclusive
-            && !mutable
+            && !(mutable && matches!(ty, Ty::Record(_)))
             && aliases.writes.access(ty.writes(), i) != Access::Exclusive
         {
             return Err(Error::new(
@@ -233,7 +233,13 @@ impl Builder<'_> {
                 ),
             ));
         }
-        crate::ownership::check(&self.loans, Place::field(id, i), access, field, site)
+        crate::ownership::check(
+            &self.loans,
+            Place::field(self.held.root(id), i),
+            access,
+            field,
+            site,
+        )
     }
 
     pub(super) fn store_field(
@@ -258,6 +264,19 @@ impl Builder<'_> {
         let decl = self.defs.aliases.records.get(record);
         let i = decl.index(field, site)?;
         self.check_field(id, mutable, i, Access::Exclusive, site)?;
+        self.write_scalar(id, i, rhs, increment, site)
+    }
+
+    pub(super) fn write_scalar(
+        &mut self,
+        id: LocalId,
+        i: usize,
+        rhs: &Expr,
+        increment: bool,
+        site: &Span,
+    ) -> Result<()> {
+        let record = self.ty(self.held.root(id)).record().unwrap();
+        let decl = self.defs.aliases.records.get(record);
         let field = &decl.fields[i];
         if !matches!(field.ty, Ty::Usize | Ty::Int | Ty::U8 | Ty::Bool) {
             return Err(Error::new(
@@ -324,7 +343,7 @@ impl Builder<'_> {
             let access = self.defs.aliases.writes.access(target.writes(), i);
             self.check_field(id, mutable, field, access, site)?;
             self.loans.push(Loan {
-                place: Place::field(id, field),
+                place: Place::field(self.held.root(id), field),
                 access,
                 span: site.clone(),
             });
@@ -397,5 +416,102 @@ impl Builder<'_> {
                 bound,
             ),
         )))
+    }
+}
+
+impl Builder<'_> {
+    pub(super) fn borrow_record(&mut self, expr: &Expr) -> Result<Option<LocalId>> {
+        let (base, field) = match &expr.kind {
+            Kind::Member(base, field) if field != "ptr" => (base.as_ref(), Some(field)),
+            _ => (expr, None),
+        };
+        let (name, access) = match &base.kind {
+            Kind::Shared(name) => (name, Access::Shared),
+            Kind::Borrow(name) => (name, Access::Exclusive),
+            _ => return Ok(None),
+        };
+        let site = &expr.span;
+        let (id, mutable) = self.binding_info(name, site)?;
+        let (Ty::Record(record) | Ty::SelfRef(record, _) | Ty::Fields(record, _)) = self.ty(id)
+        else {
+            return Ok(None);
+        };
+        let decl = self.defs.aliases.records.get(record);
+        let root = self.held.root(id);
+        let (ty, place) = if let Some(field) = field {
+            let i = decl.index(field, site)?;
+            self.check_field(id, mutable, i, access, site)?;
+            if decl.fields[i].ty.holds_buffer() {
+                return Err(Error::new(
+                    site.clone(),
+                    "split the struct before borrowing owned storage",
+                ));
+            }
+            (Ty::FieldRef, Place::field(root, i))
+        } else {
+            if matches!(self.ty(id), Ty::Fields(..)) {
+                return Err(Error::new(
+                    site.clone(),
+                    "cannot borrow the whole struct through a partial receiver",
+                ));
+            }
+            for i in 0..record.width {
+                self.check_field(id, mutable, i, access, site)?;
+            }
+            let writes = if access == Access::Exclusive {
+                self.defs.aliases.writes.intern((0..record.width).collect())
+            } else {
+                None
+            };
+            (Ty::SelfRef(record, writes), Place::whole(root))
+        };
+        let alias = self.emit(ty, Op::BorrowPlace(id), site);
+        self.held.insert(
+            alias,
+            id,
+            Loan {
+                place,
+                access,
+                span: site.clone(),
+            },
+        );
+        Ok(Some(alias))
+    }
+
+    pub(super) fn field_reference(
+        &self,
+        expr: &Expr,
+        access: Access,
+    ) -> Result<Option<(LocalId, usize)>> {
+        let Kind::Name(name) = &expr.kind else {
+            return Ok(None);
+        };
+        let (id, _) = self.binding_info(name, &expr.span)?;
+        let Some(loan) = self.held.get(id) else {
+            return Ok(None);
+        };
+        let Some(field) = loan.place.field else {
+            return Ok(None);
+        };
+        if access == Access::Exclusive && loan.access != access {
+            return Err(Error::new(
+                expr.span.clone(),
+                "cannot write through a shared field reference",
+            )
+            .related(loan.span.clone(), "borrowed here"));
+        }
+        crate::ownership::check(&self.loans, loan.place, access, name, &expr.span)?;
+        Ok(Some((id, field)))
+    }
+
+    pub(super) fn read_held_field(
+        &mut self,
+        id: LocalId,
+        index: usize,
+        site: &Span,
+    ) -> Result<LocalId> {
+        let r = self.ty(self.held.root(id)).record().unwrap();
+        let decl = self.defs.aliases.records.get(r);
+        Ok(self.field_value(id, index, &decl.fields[index], site))
     }
 }

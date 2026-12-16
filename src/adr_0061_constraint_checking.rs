@@ -230,6 +230,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::Append { .. }
         | Op::ByteRef(..)
         | Op::StoreField(..)
+        | Op::BorrowPlace(_)
         | Op::ForgetField(..)
         | Op::StoreByte(..)
         | Op::Store(..)

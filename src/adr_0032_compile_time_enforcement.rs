@@ -22,7 +22,8 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
         block.instructions.retain_mut(|inst| match &mut inst.op {
             // Invalidation writes an existing counter, which remains live.
             Op::ForgetCounter => false,
-            Op::ForgetField(..)
+            Op::BorrowPlace(_)
+            | Op::ForgetField(..)
             | Op::CheckDecrease(_)
             | Op::CheckPredicate(..)
             | Op::BoundLiteral(_)
@@ -140,7 +141,8 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 Op::Record(args) | Op::TextParts(args) | Op::Call(_, args, _) => {
                     args.iter_mut().for_each(rename)
                 }
-                Op::ForgetField(..)
+                Op::BorrowPlace(_)
+                | Op::ForgetField(..)
                 | Op::CheckDecrease(_)
                 | Op::CheckPredicate(..)
                 | Op::BoundLiteral(_)

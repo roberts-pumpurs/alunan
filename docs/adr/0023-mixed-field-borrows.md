@@ -130,6 +130,15 @@ it forgets earlier values of fields the callee can change. Keeping
 those facts would let [this method](../../tests/programs/mixed-stale.alu)
 move an index past the end of the input after the caller checked it.
 
-Run `cargo test --locked mixed_field_borrows`. Field assignment currently
-accepts scalar values. Binding a reference to a field or a whole record
-for later use remains open.
+Run `cargo test --locked mixed_field_borrows`. The [held references](../../tests/programs/held-fields.alu)
+cover the six cases above for methods and free functions. Use `line.*`
+to read a field through its reference and `file.* = b'z'` to write a
+scalar. Borrowing [the whole record](../../tests/programs/held-whole.alu)
+first fails at the binding. The diagnostic points to the earlier borrow
+and the later read. The compiler emits the same C for this example with
+each named reference replaced by direct field access.
+
+Field assignments currently accept scalar values. The checker handles
+named references to scalar and borrowed view fields within one function.
+Passing the individual references across calls and borrowing owned
+storage through a field remain open.

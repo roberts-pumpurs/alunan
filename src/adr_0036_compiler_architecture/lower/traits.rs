@@ -27,7 +27,7 @@ impl Builder<'_> {
                     .related(decl.span.clone(), "receiver type declared here"));
                 }
                 self.loans.push(Loan {
-                    place: Place::whole(id),
+                    place: Place::whole(self.held.root(id)),
                     access: Access::Shared,
                     span: arg.span.clone(),
                 });
@@ -85,7 +85,7 @@ impl Builder<'_> {
                     ));
                 }
                 self.loans.push(Loan {
-                    place: Place::whole(receiver),
+                    place: Place::whole(self.held.root(receiver)),
                     access: Access::Shared,
                     span: span.clone(),
                 });

@@ -1540,3 +1540,54 @@ fn mixed_field_borrows_enforce_writes_and_bounds_in_all_commands() {
         );
     }
 }
+
+#[test]
+fn mixed_field_borrows_report_the_binding_conflict_and_last_use() {
+    let bad = include_str!("programs/held-whole.alu");
+    let err = rejection("held-whole", bad);
+    for marker in [
+        "conflicting borrow of field `buffer`",
+        "&row.buffer",
+        "&mut row",
+        "line.*",
+    ] {
+        assert!(err.contains(marker), "{err}");
+    }
+    let source = include_str!("programs/held-fields.alu");
+    for (i, (code, reason)) in [
+        (
+            source.replace("&mut row.file", "&row.file"),
+            "shared field reference",
+        ),
+        (
+            source.replace("row.visit();", "let other = move row;"),
+            "conflicting borrow",
+        ),
+        (
+            source.replace("count.* = 3;", "all.count = 3; count.* = 3;"),
+            "conflicting borrow",
+        ),
+        (
+            source.replace("count.* = 3;", "row.count = 3; count.* = 3;"),
+            "conflicting borrow",
+        ),
+        (
+            source.replace("let all = &mut row", "let mut all = &row"),
+            "mutable binding",
+        ),
+        (
+            source.replace("file.* = b'z';", "file = b'z';"),
+            "assignment requires",
+        ),
+        (
+            source.replace("Stdout.line(line.*)", "Stdout.line(line)"),
+            "use `.*`",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let error = rejection(&format!("held-field-{i}"), &code);
+        assert!(error.contains(reason), "expected {reason}: {error}");
+    }
+}
