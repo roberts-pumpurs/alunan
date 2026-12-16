@@ -30,7 +30,7 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
     if sig
         .params
         .iter()
-        .any(|(n, ty)| n == "self" || matches!(ty, Ty::ByteArray | Ty::ByteRef(..)))
+        .any(|(n, ty)| n == "self" || matches!(ty, Ty::ByteRef(..)))
         || !sig.limits.is_empty()
         || !sig.predicates.is_empty()
         || !sig.owners.is_empty()
@@ -44,7 +44,7 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
     {
         return Err(Error::new(
             sig.span,
-            "trait methods take values and return an unrefined scalar or a Result with scalar success",
+            "trait methods take values or byte slices and return an unrefined scalar or a Result with scalar success",
         ));
     }
     Ok(sig)

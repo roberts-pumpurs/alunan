@@ -667,6 +667,7 @@ fn station_simulation_is_core_only_and_board_bindings_are_target_specific() {
     let text = String::from_utf8(trace.stdout).unwrap();
     for op in [
         "ProbeRead.sample",
+        "readCode<SensorPort> -> I2cWriteRead<SensorPort>.writeRead -> ProbeWrite.request",
         "LampWrite.set",
         "OverrunAck.clear",
         "EventsQuery.overrun",
@@ -944,6 +945,58 @@ fn socket_loans_require_the_provider_and_explicit_suspension() {
         );
         for cmd in ["check", "build", "run"] {
             err(path, &[cmd, "loan.alu"], diagnostic);
+        }
+    }
+}
+
+#[test]
+fn endpoint_methods_preserve_loans_and_the_full_declared_permission_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let program = r#"
+use std::hal::i2c::{BusError, I2cWriteRead};
+use std::board::chipA::{ProbeRead, ProbeWrite};
+struct Port { enabled: Bool }
+impl I2cWriteRead<{ProbeRead, ProbeWrite}> for Port {
+    fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError> needs ProbeRead {
+        if into.len() == 1 { into[0] = ProbeRead.sample(); }
+        Ok(())
+    }
+}
+fn readCode<E,D:I2cWriteRead<E>>(port: &mut D) -> Result<u8, BusError> needs E {
+    let mut reply = [0u8;1];
+    port.writeRead(b"\x01", &mut reply)?;
+    Ok(reply[0])
+}
+fn main() -> Unit needs ProbeRead, ProbeWrite {
+    let mut port = Port { enabled: true };
+    discard readCode(&mut port);
+}
+"#;
+    let args = ["check", "--target", "thumbv6m-none-eabi", "port.alu"];
+    write(path, "port.alu", program);
+    ok(path, &args);
+    for (invalid, error) in [
+        (
+            program.replace("needs ProbeRead, ProbeWrite", "needs ProbeRead"),
+            "readCode requires ProbeWrite",
+        ),
+        (
+            program.replace(r#"b"\x01""#, "&reply[0..1]"),
+            "already borrowed",
+        ),
+        (
+            program.replace("I2cWriteRead<{ProbeRead, ProbeWrite}>", "I2cWriteRead<{}>"),
+            "ProbeRead",
+        ),
+    ] {
+        write(path, "port.alu", &invalid);
+        for cmd in ["check", "build", "run"] {
+            err(
+                path,
+                &[cmd, "--target", "thumbv6m-none-eabi", "port.alu"],
+                error,
+            );
         }
     }
 }

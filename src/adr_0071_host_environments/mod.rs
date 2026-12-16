@@ -17,7 +17,7 @@ const INTERFACES: &str = concat!(include_str!("services.alu"), include_str!("chi
 pub fn chip_service(service: &str) -> bool {
     matches!(
         name(service),
-        "ProbeRead" | "LampWrite" | "EventsQuery" | "OverrunAck" | "LineConfigure"
+        "ProbeRead" | "ProbeWrite" | "LampWrite" | "EventsQuery" | "OverrunAck" | "LineConfigure"
     )
 }
 pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {

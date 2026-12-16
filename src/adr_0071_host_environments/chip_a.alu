@@ -1,3 +1,6 @@
+effect zzAluHostProbeWrite {
+    fn request() -> Bool;
+}
 effect zzAluHostProbeRead {
     fn sample() -> u8;
 }

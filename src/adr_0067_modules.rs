@@ -692,10 +692,11 @@ pub fn readable(message: &str) -> String {
     let mut rest = message;
     while let Some((before, after)) = rest.split_once("zzAlu") {
         out.push_str(before);
-        rest = if let Some((_, word)) = after
-            .strip_prefix("Lib_")
-            .and_then(|s| s.split_once('_'))
-            .and_then(|(_, s)| s.split_once('_'))
+        rest = if after.starts_with("Lib_")
+            && let Some(word) = prelude::SOURCES
+                .iter()
+                .filter_map(|src| after.strip_prefix(&src.prefix()))
+                .min_by_key(|word| word.len())
         {
             word
         } else if let Some(word) = after.strip_prefix("Host") {

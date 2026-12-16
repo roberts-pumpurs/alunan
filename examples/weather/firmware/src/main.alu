@@ -1,18 +1,10 @@
-use station::{Probe, readCode, sample, Fault, Input, Indicator};
-use board::{overrun, ProbeRead, LampWrite, EventsQuery, OverrunAck, LineConfigure};
-
-struct Port { enabled: Bool }
-impl Probe<{ProbeRead}> for Port {
-    fn code(&self) -> u8 needs ProbeRead {
-        if !self.enabled { return 255u8; }
-        ProbeRead.sample()
-    }
-}
+use station::{readCode, sample, Fault, Input, Indicator};
+use board::{sensor, overrun, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure};
 
 handler ProbeInput implements Input {
-    fn read() -> Result<u8, Fault> needs ProbeRead {
-        let port = Port { enabled: true };
-        readCode(&port)
+    fn read() -> Result<u8, Fault> needs ProbeRead, ProbeWrite {
+        let mut port = sensor();
+        readCode(&mut port)
     }
 }
 handler LampOutput implements Indicator {
@@ -22,7 +14,7 @@ handler LampOutput implements Indicator {
     }
 }
 
-fn main() -> Int needs ProbeRead, LampWrite, EventsQuery, OverrunAck, LineConfigure {
+fn main() -> Int needs ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure {
     if overrun() { return 2; }
     let result = handle (handle sample() with ProbeInput) with LampOutput;
     match move result { Ok(_) => 0, Err(_) => 1, }

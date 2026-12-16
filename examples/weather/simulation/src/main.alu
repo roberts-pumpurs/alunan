@@ -1,15 +1,23 @@
-use station::{Probe, readCode, sample, Fault, Input, Indicator};
+use std::hal::i2c::{I2cWriteRead, BusError};
+use station::{readCode, sample, Fault, Input, Indicator};
 
-struct Script { value: u8 }
-impl Probe<{}> for Script {
-    fn code(&self) -> u8 { self.value }
+struct Script { value: u8, consumed: Bool }
+
+impl I2cWriteRead<{}> for Script {
+    fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError> {
+        if command.len() != 1 || command[0] != 1u8 || into.len() != 1 { return Err(BusError.Invalid); }
+        if self.consumed { return Err(BusError.Exhausted); }
+        self.consumed = true;
+        into[0] = self.value;
+        Ok(())
+    }
 }
 
 handler FixedInput(probe: &mut [u8]) implements Input {
     fn read() -> Result<u8, Fault> {
         if probe.len() == 0 { return Err(Fault.Read); }
-        let port = Script { value: probe[0] };
-        readCode(&port)
+        let mut port = Script { value: probe[0], consumed: false };
+        readCode(&mut port)
     }
 }
 
@@ -28,6 +36,10 @@ fn cycle(probe: &mut [u8], state: &mut [u8]) -> Bool {
 }
 
 fn main() -> Int {
+    let mut port = Script { value: 42u8, consumed: false };
+    let code = match readCode(&mut port) { Ok(c) => c, Err(_) => {return 5;}, };
+    if code != 42u8 || !port.consumed { return 6; }
+    match readCode(&mut port) { Ok(_) => {return 7;}, Err(_) => {}, };
     let mut probe = [29u8; 1];
     let mut state = [2u8; 1];
     if !cycle(&mut probe, &mut state) || state[0] != 0u8 { return 1; }

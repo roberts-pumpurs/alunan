@@ -31,11 +31,16 @@ pub const SOURCES: &[Source] = &[
     library!("std::fs", "readFile", "readFile"),
     library!("std::time", "elapsed", "elapsed", "ClockError"),
     library!("std::time", "elapsedSince", "elapsedSince"),
+    library!("std::hal::i2c", "i2c", "BusError", "I2cWriteRead"),
     library!("core::bytes", "find", "find"),
 ];
 impl Source {
+    pub fn prefix(&self) -> String {
+        format!("Lib_{}_", self.module.replace("::", "_"))
+    }
+
     pub fn symbol(&self, name: &str) -> String {
-        format!("zzAluLib_{}_{name}", self.module.replace("::", "_"))
+        format!("zzAlu{}{name}", self.prefix())
     }
 }
 
@@ -76,6 +81,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
         "std::board::chipA",
         &[
             "ProbeRead",
+            "ProbeWrite",
             "LampWrite",
             "EventsQuery",
             "OverrunAck",

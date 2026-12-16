@@ -1,4 +1,19 @@
 #define REG32(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
+// The virtual controller has one fixed endpoint at seven-bit address 0x48.
+// The receive command latches a byte until the next successful transaction.
+static _Bool ProbeWrite_request(void *ctx) {
+  REG32(0x40000020) = 0x90; // START, address + write
+  if (REG32(0x40000024) & 1)
+    return 0;
+  REG32(0x40000028) = 1; // identification register
+  if (REG32(0x40000024) & 1)
+    return 0;
+  REG32(0x40000020) = 0x91; // repeated START, address + read
+  if (REG32(0x40000024) & 1)
+    return 0;
+  REG32(0x4000002c) = 1; // receive one byte, NACK, STOP
+  return 1;
+}
 static uint8_t ProbeRead_sample(void *ctx) {
   return (uint8_t)REG32(0x40000000);
 }

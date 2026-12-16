@@ -17,7 +17,7 @@ FLASH, RAM, IO = 0x08000000, 0x20000000, 0x40000000
 ALU = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path("../../target/debug/alunan")
 
 
-def execute(image, code, events, injection):
+def execute(image, code, events, injection, loss=0):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     cpu.mem_map(FLASH, 128 * 1024)
     cpu.mem_map(RAM, 32 * 1024)
@@ -40,13 +40,18 @@ def execute(image, code, events, injection):
     remaining = events
     delay = None
     delivered = 0
+    phase = 0
 
     def memory(machine, access, addr, size, value, _):
-        nonlocal remaining, delay
+        nonlocal remaining, delay, phase
         assert size == 4 and addr % 4 == 0
         offset = addr - IO
         if access == UC_MEM_READ:
-            value = {0: code, 16: remaining}[offset]
+            if offset == 36:
+                phase += 1
+                value = int(phase == loss)
+            else:
+                value = {0: code, 16: remaining}[offset]
             machine.mem_write(addr, struct.pack("<I", value))
             trace.append(("read", offset, value))
         else:
@@ -101,10 +106,19 @@ def execute(image, code, events, injection):
     if count and events & 2:
         status = 2
     else:
-        expected.append(("read", 0, code))
-        status = int(code == 255)
-        if not status:
-            expected.append(("write", 4, int(code >= 30)))
+        # Address 0x48 for write, command 1, repeated START for read.
+        for index, (register, byte) in enumerate([(32, 0x90), (40, 1), (32, 0x91)], 1):
+            expected.append(("write", register, byte))
+            expected.append(("read", 36, int(index == loss)))
+            if index == loss:
+                status = 1
+                break
+        else:
+            expected.append(("write", 44, 1))  # receive, NACK and STOP
+            expected.append(("read", 0, code))
+            status = int(code == 255)
+            if not status:
+                expected.append(("write", 4, int(code >= 30)))
     expected.append(("write", 28, status))
     assert trace == expected, (trace, expected)
 
@@ -114,8 +128,11 @@ for target in ["wasm32-wasip2", "wasm32-wasip3"]:
     print(target, "command passed")
 arm = "thumbv6m-none-eabi"
 subprocess.run([ALU, "build", "--locked", "-p", "firmware", "--target", arm], check=True)
+image = Path("target") / arm / "firmware/firmware"
 for sample in (0, 29, 30, 254, 255):
     for bits in range(4):
         for interrupt in ("pending", "late", "twice", "disabled"):
-            execute(Path("target") / arm / "firmware/firmware", sample, bits, interrupt)
-print("80 ARM runs matched IRQ delivery, register sequence and command status")
+            execute(image, sample, bits, interrupt)
+for loss in (1, 2, 3):
+    execute(image, 42, 0, "disabled", loss)
+print("80 IRQ schedules and 3 arbitration losses matched the ARM register trace")

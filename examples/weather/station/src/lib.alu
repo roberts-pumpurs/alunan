@@ -1,3 +1,5 @@
+use std::hal::i2c::I2cWriteRead;
+
 pub enum Fault { Read, Write }
 
 pub effect Input {
@@ -13,12 +15,12 @@ pub fn sample() -> Result<Unit, Fault> needs Input, Indicator {
     Indicator.set(code >= 30u8)
 }
 
-pub trait Probe<E> {
-    fn code(&self) -> u8 needs E;
-}
-
-pub fn readCode<E, P: Probe<E>>(port: &P) -> Result<u8, Fault> needs E {
-    let code = port.code();
-    if code == 255u8 { return Err(Fault.Read); }
-    Ok(code)
+pub fn readCode<E, D: I2cWriteRead<E>>(device: &mut D) -> Result<u8, Fault> needs E {
+    let mut reply = [0u8; 1];
+    match device.writeRead(b"\x01", &mut reply) {
+        Ok(_) => {},
+        Err(_) => { return Err(Fault.Read); },
+    };
+    if reply[0] == 255u8 { return Err(Fault.Read); }
+    Ok(reply[0])
 }

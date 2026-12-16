@@ -1,4 +1,5 @@
-pub use std::board::chipA::{ProbeRead, LampWrite, EventsQuery, OverrunAck, LineConfigure, withLine};
+use std::hal::i2c::{I2cWriteRead, BusError};
+pub use std::board::chipA::{ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure, withLine};
 
 pub fn ackOverrun(seen: &mut [u8]) -> Unit needs EventsQuery, OverrunAck
     forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
@@ -7,3 +8,21 @@ pub fn ackOverrun(seen: &mut [u8]) -> Unit needs EventsQuery, OverrunAck
         seen[0] = 1u8;
     }
 }
+
+pub struct SensorPort { lost: Bool }
+
+impl I2cWriteRead<{ProbeRead, ProbeWrite}> for SensorPort {
+    fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError>
+        needs ProbeRead, ProbeWrite {
+        if command.len() != 1 || command[0] != 1u8 || into.len() != 1 { return Err(BusError.Invalid); }
+        if self.lost { return Err(BusError.Unavailable); }
+        if !ProbeWrite.request() {
+            self.lost = true;
+            return Err(BusError.ArbitrationLost);
+        }
+        into[0] = ProbeRead.sample();
+        Ok(())
+    }
+}
+
+pub fn sensor() -> SensorPort { SensorPort { lost: false } }

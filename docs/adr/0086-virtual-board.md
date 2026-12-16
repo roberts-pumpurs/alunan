@@ -41,7 +41,7 @@ the linked image. Since ordinary calls form an acyclic graph and tail
 transfers become jumps, this overestimates one context. Count the sum
 twice for foreground and interrupt code, then add 36 bytes for the
 exception frame and alignment. Reject missing frame data or a bound
-above 8192 bytes. The weather build with Zig 0.14.1 reported 196 bytes.
+above 8192 bytes. The weather build with Zig 0.14.1 reported 212 bytes.
 A large image can fail this conservative test even if its largest
 functions run on disjoint paths.
 
@@ -50,12 +50,34 @@ offsets from 0x40000000.
 
 | Offset | Operation | Contract |
 | --- | --- | --- |
-| 0x00 | ProbeRead.sample | Low byte contains the sample. The driver treats 255 as failure. |
+| 0x00 | ProbeRead.sample | Low byte holds the last completed sample. The driver treats 255 as failure. |
 | 0x04 | LampWrite.set | Write 0 for off and 1 for on. |
 | 0x10 | EventsQuery.overrun | Read bit 1. Bit 0 reports completion. |
 | 0x10 | OverrunAck.clear | Write exactly 2, then issue DSB. Preserve completion. |
 | 0x14 | LineConfigure.enable, disable | Write 1 or 0. Disable ends with DSB. |
 | 0x1c | Startup completion | Write the command status. |
+| 0x20 | Address | Issue START with 0x90 for write. Issue repeated START with 0x91 for read. |
+| 0x24 | Arbitration status | Bit 0 reports loss after an address or command byte. |
+| 0x28 | Command | Write 1 to select the identification register. |
+| 0x2c | Receive | Write 1 to latch one byte, send NACK and issue STOP. |
+
+## Sensor endpoint
+
+Can the driver select a different sensor? Search for
+`I2cWriteRead` in [the station](../../examples/weather/station/src/lib.alu)
+and [Chip A](../../examples/weather/chip-a/src/lib.alu). Follow
+`ProbeWrite_request` in the [provider](../../src/adr_0071_host_environments/chip_a.c)
+to see the fixed seven-bit address 0x48. The driver never receives a
+controller or an address. The endpoint accepts command byte 1 and
+a one-byte destination. It rejects every other shape before bus access.
+
+ProbeWrite issues the complete transaction. ProbeRead reads the latch.
+After arbitration loss the provider stops issuing commands immediately.
+The endpoint rejects further calls on that value. The [emulator](../../examples/weather/verify.py)
+injects loss at each of the three arbitration checks. It requires no
+STOP, sample read or lamp write on these paths. The virtual controller
+completes each command synchronously. These checks cover one endpoint
+and one caller. Sharing a bus between live owners needs a separate rule.
 
 ## IRQ0
 

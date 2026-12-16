@@ -11,7 +11,7 @@ declares the same set as a terminal writer?
 
 ```sh
 rg -n 'Writer<|fn flag|fn forward' tests/trait-sets.alu
-rg -n 'fn readCode|impl Probe' examples/weather
+rg -n 'fn readCode|impl I2cWriteRead' examples/weather
 rg -n 'receiver_effects|substitute' src/adr_0036_compiler_architecture/{resolve,lower}/traits.rs
 ```
 
@@ -36,8 +36,15 @@ In the [test](../../tests/trait-sets.alu), Quiet implements Writer with
 the empty set. Changing its argument to Output also changes the caller's
 obligation, even if the body still writes nothing. In the
 [station](../../examples/weather/station/src/lib.alu), a script supplies
-the empty set. The ARM port supplies ProbeRead. The same readCode helper
-works in both programs.
+the empty set. The ARM port supplies ProbeRead and ProbeWrite. Both
+programs call the same readCode helper.
+
+A trait method can borrow a mutable byte slice alongside its receiver.
+Check the receiver and all arguments as one call. Keep the loans live
+through the call and reject overlapping input and output buffers.
+[The I2C trait](../../src/library/i2c.alu) borrows both a command and
+a destination. The driver can inspect its destination again after
+writeRead returns. Trait method results still exclude borrowed views.
 
 Each receiver binds one argument per trait effect parameter.
 [Duplex](../../tests/duplex.alu) has independent read and write sets.

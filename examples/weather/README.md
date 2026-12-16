@@ -8,8 +8,10 @@ The [simulator](simulation/src/main.alu) supplies a script and a byte
 of local storage. Its manifest depends only on station. The
 [firmware](firmware/src/main.alu) supplies a port and a lamp backed by
 the [virtual board](../../docs/adr/0086-virtual-board.md). The same
-generic driver reads either port. The script's effect argument is empty.
-The firmware's is ProbeRead.
+generic driver calls [I2cWriteRead](../../src/library/i2c.alu) on either
+port. The script expects command byte 1, returns 42 once and rejects
+a second read. Its effect set is empty. The [chip endpoint](chip-a/src/lib.alu)
+requires ProbeWrite for the transaction and ProbeRead for the result.
 
 From the repository root run
 
@@ -42,6 +44,8 @@ The cases combine five inputs and four event patterns with four IRQ0
 schedules. The emulator enters the linked vector immediately, later
 in the enabled window, twice, or never. It checks the acknowledgement
 mask and the handler's stack pointer before resuming the foreground.
+Three more runs inject arbitration loss. Each checks that the controller
+stops issuing commands and leaves the lamp alone.
 Run the firmware build with `--trace` to see the static stack bound.
 This virtual board has no nested interrupts or physical bus timing.
 Never flash this image onto a physical board.

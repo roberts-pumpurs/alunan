@@ -1,0 +1,5 @@
+pub enum BusError { Invalid, Exhausted, ArbitrationLost, Unavailable }
+
+pub trait I2cWriteRead<E> {
+    fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError> needs E;
+}
