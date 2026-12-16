@@ -46,7 +46,7 @@ standalone fixtures. The two workspaces have their own live checks.
 | Target | Evidence |
 | --- | --- |
 | aarch64-apple-darwin | [WebSocket test](../examples/websocket/verify.py) in a normal build and with AddressSanitizer and UndefinedBehaviorSanitizer. All 18 workers reached the partial upgrade barrier, 72 peers exchanged messages, a 32 MiB transfer resumed and 36 live peers received close code 1001. Only the listener remained after abrupt disconnects. The process exited and the port rebound. |
-| aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu | The same client and server suite ran in isolated Linux containers with eight online CPUs, 32 concurrent peers and 16 live peers at shutdown. Docker Desktop translated the x86-64 run on Apple silicon. |
+| aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu | The same client and server suite ran in isolated Linux containers with eight online CPUs, 32 concurrent peers and 16 live peers at shutdown. Docker Desktop translated the x86-64 run on Apple silicon. With Linux arm64 restricted to CPU 0 or CPUs 0 and 2, the server started one and two workers respectively. |
 | wasm32-wasip2, wasm32-wasip3 | Wasmtime executed both [station commands](../examples/weather/verify.py). The components export the corresponding versioned run interface and import no services. The [WASI checks](../tests/wasi.py) also verify exact imports, clocks, entropy, early input release and a 1,048,577-byte round trip under [both profiles](adr/0087-wasi-commands.md). |
 | thumbv6m-none-eabi | The same script loaded the linked firmware into Unicorn and checked 40 register traces. No hardware was flashed. |
 

@@ -1,4 +1,7 @@
 #include <sys/random.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 // Service declarations are included only after provider selection.
 #include <fcntl.h>
 #include <limits.h>
@@ -18,8 +21,15 @@ static void request_stop(int sig) {
 }
 static _Bool Threads_stopping(void *ctx) { return atomic_load(&stopping); }
 static size_t Threads_count(void *ctx) {
+#ifdef __linux__
+  cpu_set_t allowed;
+  if (sched_getaffinity(0, sizeof allowed, &allowed))
+    return 0;
+  return CPU_COUNT(&allowed);
+#else
   long n = sysconf(_SC_NPROCESSORS_ONLN);
   return n > 0 ? (size_t)n : 0;
+#endif
 }
 static Result Stdout_line(void *ctx, Bytes src) {
   return write_line(&output_fd, src);

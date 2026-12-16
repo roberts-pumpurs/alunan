@@ -20,8 +20,9 @@ callback has only integer arguments.
 
 Import `parallel` and `Threads` from `std::thread`. A call requires
 Threads and the effects of the named worker. The launcher must grant
-`ALUNAN_THREADS=all` before application entry. The provider reads the
-online CPU count. For N CPUs it starts N workers. Each receives a
+`ALUNAN_THREADS=all` before application entry. On Linux the provider
+counts CPUs in the calling thread’s affinity mask. On Darwin it counts
+online CPUs. For N CPUs it starts N workers. Each receives a
 different index in 0 through N minus one and the same count N. Reject
 counts outside 1 through 1024. The operating system schedules workers.
 This guarantees neither core affinity nor simultaneous CPU occupancy.

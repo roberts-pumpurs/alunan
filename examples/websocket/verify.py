@@ -5,6 +5,7 @@
 """Run with uv run verify.py after alunan build --locked."""
 import asyncio
 import base64
+from contextlib import asynccontextmanager
 import hashlib
 import os
 from pathlib import Path
@@ -76,6 +77,48 @@ async def independent_server():
 
     async with await asyncio.start_server(wrong_accept, HOST, 0) as bad:
         await client(bad.sockets[0].getsockname()[1], "rejected", status=1)
+
+
+async def client_protocol_errors():
+    async def masked(reader, opcode):
+        head, size = await reader.readexactly(2)
+        assert head == opcode and 128 <= size <= 253
+        key = await reader.readexactly(4)
+        data = await reader.readexactly(size - 128)
+        return bytes(b ^ key[i % 4] for i, b in enumerate(data))
+
+    async def exchange(reader, writer, invalid):
+        request = await reader.readuntil(b"\r\n\r\n")
+        key = request.split(b"Sec-WebSocket-Key: ")[1].split(b"\r\n")[0]
+        assert len(base64.b64decode(key, validate=True)) == 16
+        proof = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
+        writer.write(b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n"
+                     b"Upgrade: websocket\r\nSec-WebSocket-Accept: " + base64.b64encode(proof) + b"\r\n\r\n")
+        assert await masked(reader, 129) == b"test"
+        writer.write(invalid)
+        await writer.drain()
+        return await masked(reader, 136)
+
+    for invalid, expected in [
+        (frame(129, b"wrong mask"), 1002),
+        (b"\x81\x01\xff", 1007),
+        (b"\x88\x02\x03\xe8", 1000),
+        (b"\x82\x7f" + struct.pack("!Q", 1 << 63), 1002),
+        (b"\x82\x7f" + struct.pack("!Q", 1048577), 1009),
+    ]:
+        result = asyncio.get_running_loop().create_future()
+
+        async def handler(reader, writer):
+            try:
+                result.set_result(await exchange(reader, writer, invalid))
+            except Exception as error:
+                result.set_exception(error)
+            finally:
+                writer.close()
+
+        async with await asyncio.start_server(handler, HOST, 0) as bad:
+            assert await client(bad.sockets[0].getsockname()[1], "test", status=1) == b""
+            assert await asyncio.wait_for(result, 2) == struct.pack("!H", expected)
 
 
 def upgrade(key=b"dGhlIHNhbXBsZSBub25jZQ=="):
@@ -171,6 +214,7 @@ async def framing(port):
         (frame(137, b"a" * 126), 1002), (frame(9, b""), 1002),
         (frame(136, b"\x01"), 1002), (frame(136, b"\x03\xed"), 1002),
         (frame(129, b"\xff"), 1007), (frame(136, b"\x03\xe8\xff"), 1007),
+        (b"\x82\xff" + struct.pack("!Q", 1 << 63), 1002),
         (b"\x82\xfe\x00\x02", 1002), (b"\x82\xff" + struct.pack("!Q", 1048577), 1009),
     ]:
         reader, writer = await raw(port)
@@ -180,7 +224,8 @@ async def framing(port):
         writer.close()
 
 
-async def slow_reader(port, uri):
+@asynccontextmanager
+async def blocked_reader(port):
     reader, writer = await raw(port)
     sock = writer.get_extra_info("socket")
     # The producer sends more than either kernel can buffer.
@@ -198,17 +243,24 @@ async def slow_reader(port, uri):
     try:
         await asyncio.sleep(.35)
         assert not producer.done(), "sender never experienced backpressure"
-        async with connect(uri, proxy=None) as peer:
-            await peer.send("other connection")
-            assert await asyncio.wait_for(peer.recv(), 2) == "other connection"
+        yield reader, writer, producer
+    finally:
+        producer.cancel()
+        writer.transport.abort()
+        await asyncio.gather(producer, return_exceptions=True)
+
+
+async def slow_reader(port, uri, workers):
+    async with blocked_reader(port) as (reader, writer, producer):
+        if workers > 1:
+            async with connect(uri, proxy=None) as peer:
+                await peer.send("other connection")
+                assert await asyncio.wait_for(peer.recv(), 2) == "other connection"
         writer.transport.resume_reading()
         for _ in range(256):
             assert await reader.readexactly(10) == b"\x82\x7f" + struct.pack("!Q", 131072)
             assert await reader.readexactly(131072) == bytes(131072)
         await producer
-    finally:
-        producer.cancel()
-        writer.close()
 
 
 def descriptors(pid):
@@ -238,10 +290,11 @@ async def exercise(port, proc):
             await asyncio.sleep(.03)
     else:
         raise TimeoutError("server startup")
-    workers = os.sysconf("SC_NPROCESSORS_ONLN")
     if sys.platform == "linux":
+        workers = len(os.sched_getaffinity(0))
         threads = list(Path(f"/proc/{proc.pid}/task").iterdir())
     else:
+        workers = os.sysconf("SC_NPROCESSORS_ONLN")
         threads = subprocess.check_output(["ps", "-M", "-p", str(proc.pid)], text=True).splitlines()[1:]
     assert len(threads) == workers + 1, (len(threads), workers)
     print(f"{workers} workers plus launcher", flush=True)
@@ -260,8 +313,8 @@ async def exercise(port, proc):
     assert await asyncio.gather(*(p.recv() for p in peers)) == [f"worker {i}" for i in range(len(peers))]
     await asyncio.gather(*(p.close() for p in peers))
     print(f"{len(peers)} concurrent peers passed", flush=True)
-    await slow_reader(port, uri)
-    print("32 MiB slow reader resumed, other connection progressed", flush=True)
+    await slow_reader(port, uri, workers)
+    print("32 MiB slow reader resumed" + (", other connection progressed" if workers > 1 else ""), flush=True)
     for _ in range(40):
         _, writer = await raw(port)
         writer.write(b"\x82\xfe")
@@ -271,22 +324,26 @@ async def exercise(port, proc):
     assert len(remaining) == 1, remaining
     print("only listener remains after disconnects", flush=True)
     live = await asyncio.gather(*(connect(uri, proxy=None) for _ in range(2 * workers)))
-    reader, partial = await asyncio.open_connection(HOST, port)
-    partial.write(b"GET /")
-    await partial.drain()
-    await asyncio.sleep(.1)
-    proc.send_signal(signal.SIGTERM)
-    assert await asyncio.wait_for(proc.wait(), 4) == 0
-    await asyncio.wait_for(reader.read(), 1)
-    partial.close()
-    await partial.wait_closed()
+    async with blocked_reader(port):
+        if workers > 1:
+            reader, partial = await asyncio.open_connection(HOST, port)
+            partial.write(b"GET /")
+            await partial.drain()
+            await asyncio.sleep(.1)
+        proc.send_signal(signal.SIGTERM)
+        assert await asyncio.wait_for(proc.wait(), 4) == 0
+        if workers > 1:
+            await asyncio.wait_for(reader.read(), 1)
+            partial.close()
+            await partial.wait_closed()
     await asyncio.gather(*(peer.wait_closed() for peer in live))
     assert all(p.close_code == 1001 for p in live), [p.close_code for p in live]
-    print(f"shutdown closed {len(live)} peers with 1001", flush=True)
+    print(f"shutdown interrupted a blocked write and closed {len(live)} peers with 1001", flush=True)
 
 
 async def main():
     await independent_server()
+    await client_protocol_errors()
     port = unused_port()
     address = f"{HOST}:{port}"
     env = dict(BASE, ALUNAN_THREADS="all", ALUNAN_LISTEN=address)

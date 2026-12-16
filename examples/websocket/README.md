@@ -61,6 +61,9 @@ upgrade open per worker, then completes every upgrade. It checks
 threads and sockets through `ps` and `lsof` on macOS and procfs on Linux.
 On an 18-CPU system the test opens 72 concurrent peers, delays a
 reader through a 32 MiB transfer and checks 36 shutdown close codes.
+A second slow reader stays blocked during shutdown. The test checks
+that the process joins its workers within four seconds. Linux uses
+the process affinity mask. Darwin uses the online CPU count.
 Each worker can park 32 streams. A partial message or blocked write
 can delay other streams on the same worker.
 

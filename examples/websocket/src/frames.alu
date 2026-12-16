@@ -58,22 +58,23 @@ fn validClose(data: Bytes) -> Bool needs Encoding {
     n >= 1000 && n <= 1014 && n != 1004 && n != 1005 && n != 1006
 }
 
-fn length(second: u8) -> usize needs NetReceive, Stall, Encoding {
+enum LengthError { Malformed, Truncated }
+
+fn length(second: u8) -> Result<usize, LengthError> needs NetReceive, Stall, Encoding {
     let mut n = Encoding.number(second);
     if n >= 128 { n -= 128; }
-    if n < 126 { return n; }
+    if n < 126 { return Ok(n); }
     let mut ext = [0u8; 8];
     if n == 126 {
-        if !readExact(&mut ext[0..2]) { return 1048578; }
+        if !readExact(&mut ext[0..2]) { return Err(LengthError.Truncated); }
         let count = Encoding.big(&ext[0..2]);
-        if count < 126 { return 1048578; }
-        return count;
+        if count < 126 { return Err(LengthError.Malformed); }
+        return Ok(count);
     }
-    if !readExact(&mut ext) || ext[0] >= 128u8 { return 1048578; }
+    if !readExact(&mut ext) { return Err(LengthError.Truncated); }
     let count = Encoding.big(&ext[0..8]);
-    if count < 65536 { return 1048578; }
-    if count > 1048576 { return 1048577; }
-    count
+    if ext[0] >= 128u8 || count < 65536 { return Err(LengthError.Malformed); }
+    Ok(count)
 }
 
 fn payload(data: &mut [u8], masked: Bool) -> Bool needs NetReceive, Stall, Encoding {
@@ -111,8 +112,11 @@ pub fn receive(client: Bool) -> Result<Bool, ReadError> needs Peer, Encoding, Ne
         if raw >= 128 { raw -= 128; }
         if raw > 10 || (raw > 2 && raw < 8) { return fail(b"\x03\xea"); }
         let code = Encoding.low(raw);
-        let n = length(head[1]);
-        if n == 1048578 { return fail(b"\x03\xea"); }
+        let n = match length(head[1]) {
+            Ok(size) => size,
+            Err(LengthError.Malformed) => { return fail(b"\x03\xea"); },
+            Err(LengthError.Truncated) => { return Ok(false); },
+        };
         if code >= 8u8 {
             if !fin || n > 125 { return fail(b"\x03\xea"); }
             if !payload(&mut small[0..n], masked) { return Ok(false); }
