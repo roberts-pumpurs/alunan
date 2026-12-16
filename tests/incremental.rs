@@ -1173,3 +1173,24 @@ fn named_lifetimes_erase_to_the_same_code_and_recheck_new_dependencies() {
         }
     }
 }
+
+#[test]
+fn stored_lifetimes_recheck_the_call_when_the_key_joins_the_return_lifetime() {
+    let src = include_str!("programs/window.alu");
+    let changed = src.replace("&'key [u8]", "&'data [u8]");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    for (edit, ok) in [(src, true), (changed.as_str(), false), (src, true)] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        let cached = invoke(dir.path(), &file, "run", &[]);
+        assert_eq!(cached, invoke(clean.path(), &file, "run", &[]));
+        if ok {
+            assert!(cached.status.success(), "{cached:?}");
+            assert_eq!(cached.stdout, b"xx\n");
+        } else {
+            assert_eq!(cached.status.code(), Some(2));
+            assert!(String::from_utf8_lossy(&cached.stderr).contains("invalidate borrowed bytes"));
+        }
+    }
+}

@@ -13,6 +13,8 @@ lalrpop_mod!(
     "/adr_0062_parser_architecture/grammar.rs"
 );
 
+pub type StructParameters = (Option<String>, Vec<(String, Span)>);
+
 pub enum Declaration {
     Trait {
         name: String,
@@ -20,12 +22,15 @@ pub enum Declaration {
         span: Span,
     },
     Impl {
+        lifetimes: Vec<(String, Span)>,
+        arguments: Vec<(String, Span)>,
         bound: Option<String>,
         record: String,
         methods: Vec<Function>,
         span: Span,
     },
     Struct {
+        lifetimes: Vec<(String, Span)>,
         name: String,
         brand: Option<String>,
         marker: Option<String>,

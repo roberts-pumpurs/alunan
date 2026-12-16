@@ -1,8 +1,9 @@
+pub mod stored;
 use crate::{
     aliases::Aliases,
-    data::{Signature, Ty},
+    data::{Signature, Span, Ty},
     diagnostic::{Error, Result},
-    syntax::{Bound, Header, Parameter},
+    syntax::{Bound, Header, Parameter, TypeName},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -29,8 +30,17 @@ pub fn resolve_lifetimes(declaration: &mut crate::syntax::Declaration) -> Result
     }
 }
 
+fn take_lifetime(ty: &mut TypeName) -> Option<(String, Span)> {
+    if let Some(Bound::Lifetime(name, site)) = &mut ty.bound {
+        let life = (std::mem::take(name), site.clone());
+        ty.bound = None;
+        Some(life)
+    } else {
+        None
+    }
+}
+
 fn name_sources(header: &mut Header) -> Result<()> {
-    use crate::{data::Span, syntax::TypeName};
     let mut declared = std::collections::BTreeSet::new();
     for generic in &header.generics {
         if generic.name.starts_with('\'') && !declared.insert(generic.name.clone()) {
@@ -54,16 +64,8 @@ fn name_sources(header: &mut Header) -> Result<()> {
             ))
         }
     };
-    fn take(ty: &mut TypeName) -> Option<(String, Span)> {
-        if let Some(Bound::Lifetime(name, site)) = &mut ty.bound {
-            let life = (std::mem::take(name), site.clone());
-            ty.bound = None;
-            Some(life)
-        } else {
-            None
-        }
-    }
-    let output = take(&mut header.result).or_else(|| header.result.args.first_mut().and_then(take));
+    let output = take_lifetime(&mut header.result)
+        .or_else(|| header.result.args.first_mut().and_then(take_lifetime));
     if let Some((name, site)) = &output {
         check(name, site)?;
         if !header.from.is_empty() {
@@ -84,7 +86,7 @@ fn name_sources(header: &mut Header) -> Result<()> {
         let Parameter::Value { name, ty, .. } = param else {
             continue;
         };
-        if let Some(life) = take(ty) {
+        if let Some(life) = take_lifetime(ty) {
             input(life, name.clone())?;
         }
         if let Some(Bound::BorrowFields(fields)) = &mut ty.bound {

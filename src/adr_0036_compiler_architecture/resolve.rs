@@ -495,7 +495,8 @@ impl Resolved {
     }
 }
 
-pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
+pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
+    crate::adr_0024_permission_aliases::stored::expand(&mut declarations)?;
     let mut out = Resolved::default();
     let mut names = std::collections::HashMap::new();
     let mut aliases = Vec::new();
@@ -545,6 +546,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                 span,
             } => traits.push((name, methods, span)),
             Declaration::Struct {
+                lifetimes: _,
                 name,
                 brand,
                 marker,
@@ -710,6 +712,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             record,
             methods,
             span,
+            ..
         } = declaration
         else {
             unreachable!()

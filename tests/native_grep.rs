@@ -1937,3 +1937,8 @@ fn borrowed_patterns_keep_disjoint_fields_live_until_their_own_last_use() {
 fn named_lifetimes_keep_the_matching_buffer_live_after_mutating_the_count() {
     compare_sanitized_program("named-lifetimes", "ax\n");
 }
+
+#[test]
+fn stored_lifetimes_keep_the_input_alive_after_the_window_goes_out_of_scope() {
+    compare_sanitized_program("window", "xx\n");
+}

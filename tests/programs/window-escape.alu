@@ -1,0 +1,11 @@
+struct Window<'data> { bytes: &'data [u8] }
+
+impl<'data> Window<'data> {
+    fn bytes(&self) -> &'data [u8] { self.bytes }
+}
+
+fn invalid() -> Bytes {
+    let line = [b'x'; 2];
+    let window = Window { bytes: &line[0..2] };
+    window.bytes()
+}

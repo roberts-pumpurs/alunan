@@ -211,5 +211,25 @@ fails at the return expression.
 
 Run `cargo test --locked named_lifetimes`. The two spellings of the
 scanner emit identical C. The incremental test adds the second source
-and compares the error against a clean check. Stored references and
-lifetimes in callback types still need separate checks.
+and compares the error against a clean check. Callback types still need separate checks.
+
+## Stored lifetime checks
+
+The [window program](../../tests/programs/window.alu) has two inputs.
+Search for `Window<'line, 'k>`. The first argument supplies the
+lifetime of `bytes`, even though the implementation declares `'k`
+first. The method returns a view tied to `'line`. After the block
+ends, the program can overwrite `prefix` before printing. Writing to
+`line` at that point fails. Returning [a view of a local array](../../tests/programs/window-escape.alu)
+fails at the method call.
+
+The [resolver](../../src/adr_0024_permission_aliases/stored.rs) expands
+`&self` to a list of all fields with their stored lifetime names.
+The backend still passes one pointer. Adding the same lifetime to
+a second field keeps both sources live at the caller. Run
+`cargo test --locked stored_lifetimes` to compare clean and cached
+checks, including a change to the lifetime of the key.
+
+This covers struct declarations, constructors and inherent methods.
+Explicit lifetime arguments on ordinary struct parameters and mixing
+allocator and lifetime parameters on one struct remain open.

@@ -1678,3 +1678,16 @@ fn named_lifetimes_report_the_unlisted_field_in_every_command() {
         );
     }
 }
+
+#[test]
+fn stored_lifetimes_reject_a_window_over_local_storage_in_every_command() {
+    let bad = include_str!("programs/window-escape.alu");
+    let e = rejection("window-escape", bad);
+    for label in [
+        "borrowed bytes could escape",
+        "&line[0..2]",
+        "window.bytes()",
+    ] {
+        assert!(e.contains(label), "{e}");
+    }
+}

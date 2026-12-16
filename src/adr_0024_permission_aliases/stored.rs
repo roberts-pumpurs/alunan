@@ -1,0 +1,229 @@
+// A stored lifetime selects the fields that can supply an output.
+// Expand a whole receiver to a complete list before resolving the
+// method's lifetime names. The full list still uses one pointer.
+use crate::{
+    adr_0023_mixed_field_borrows::Field,
+    data::Span,
+    diagnostic::{Error, Result},
+    ownership::Access,
+    syntax::{Bound, Declaration, Generic, Parameter},
+};
+use std::collections::BTreeMap;
+
+struct Stored {
+    arity: usize,
+    fields: Vec<(String, Option<usize>)>,
+}
+
+fn unique(names: &[(String, Span)]) -> Result<()> {
+    for (i, (name, site)) in names.iter().enumerate() {
+        if names[..i].iter().any(|(n, _)| n == name) {
+            return Err(Error::new(
+                site.clone(),
+                format!("duplicate lifetime `{name}`"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
+    let mut records = BTreeMap::new();
+    for declaration in &mut *declarations {
+        let Declaration::Struct {
+            name,
+            lifetimes,
+            fields,
+            ..
+        } = declaration
+        else {
+            continue;
+        };
+        if lifetimes.is_empty()
+            && !fields
+                .iter()
+                .any(|(_, ty)| matches!(ty.bound, Some(Bound::Lifetime(..))))
+        {
+            continue;
+        }
+        unique(lifetimes)?;
+        let mut stored = Stored {
+            arity: lifetimes.len(),
+            fields: Vec::new(),
+        };
+        for (field, ty) in fields {
+            let slot = if let Some((life, site)) = super::take_lifetime(ty) {
+                Some(
+                    lifetimes
+                        .iter()
+                        .position(|(n, _)| *n == life)
+                        .ok_or_else(|| {
+                            Error::new(site, format!("undeclared lifetime `{life}` on {name}"))
+                        })?,
+                )
+            } else {
+                None
+            };
+            stored.fields.push((field.clone(), slot));
+        }
+        if !lifetimes.is_empty() {
+            records.insert(name.clone(), stored);
+        }
+    }
+    for declaration in declarations {
+        let Declaration::Impl {
+            bound: None,
+            record,
+            lifetimes,
+            arguments,
+            methods,
+            span,
+        } = declaration
+        else {
+            continue;
+        };
+        let Some(stored) = records.get(record) else {
+            if !arguments.is_empty() {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("{record} declares no stored lifetimes"),
+                ));
+            }
+            continue;
+        };
+        unique(lifetimes)?;
+        if stored.arity != arguments.len() {
+            return Err(Error::new(
+                span.clone(),
+                format!("expected {} lifetime arguments for {record}", stored.arity),
+            ));
+        }
+        for (life, site) in arguments.iter() {
+            if !lifetimes.iter().any(|(name, _)| name == life) {
+                return Err(Error::new(
+                    site.clone(),
+                    format!("undeclared lifetime `{life}` on impl"),
+                ));
+            }
+        }
+        for method in methods {
+            let header = &mut method.header;
+            header
+                .generics
+                .extend(lifetimes.iter().map(|(name, _)| Generic {
+                    name: name.clone(),
+                    bound: None,
+                }));
+            let Some(Parameter::Value { ty, .. }) = header.params.first_mut() else {
+                continue;
+            };
+            if ty.bound.is_some() {
+                continue;
+            }
+            if !ty.args.is_empty() && matches!(ty.name.as_str(), "&Self" | "&mut Self") {
+                return Err(Error::new(
+                    ty.span.clone(),
+                    "expected a receiver without type arguments",
+                ));
+            }
+            let access = match ty.name.as_str() {
+                "&Self" => Access::Shared,
+                "&mut Self" => Access::Exclusive,
+                _ => continue,
+            };
+            ty.name = "&Self".into();
+            ty.bound = Some(Bound::BorrowFields(
+                stored
+                    .fields
+                    .iter()
+                    .map(|(name, slot)| Field {
+                        name: (name.clone(), ty.span.clone()),
+                        access,
+                        lifetime: slot.map(|i| arguments[i].clone()),
+                    })
+                    .collect(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::compiler::compile;
+
+    #[test]
+    fn stored_lifetimes_bind_by_position_and_check_unused_declarations() {
+        let src = include_str!("../../tests/programs/window.alu");
+        let (record, rest) = src.split_once('\n').unwrap();
+        compile(&format!("{rest}\n{record}")).unwrap();
+        for (src, reason) in [
+            (
+                src.replace("Window<'data, 'key>", "Window<'data, 'data>"),
+                "duplicate lifetime",
+            ),
+            (
+                src.replace("Window<'line, 'k>", "Window<'k>"),
+                "expected 2 lifetime arguments",
+            ),
+            (
+                src.replace("impl<'k, 'line>", "impl<'k, 'other>"),
+                "undeclared lifetime",
+            ),
+            (
+                src.replace("&'key [u8]", "&'wrong [u8]"),
+                "undeclared lifetime",
+            ),
+            (
+                src.replace("Window<'line, 'k>", "Window<'k, 'line>"),
+                "self.bytes",
+            ),
+            (src.replace("self.bytes }", "self.key }"), "self.key"),
+            (
+                src.replace("-> &'line [u8]", "-> &[u8]"),
+                "ambiguous borrow",
+            ),
+            (
+                src.replace("-> &'line [u8]", "-> &'data [u8]"),
+                "undeclared lifetime",
+            ),
+            (
+                src.replace("fn bytes(", "fn bytes<'line>("),
+                "duplicate lifetime",
+            ),
+            (
+                src.replace("let mut line = [b'x'; 2];", "")
+                    .replace("let window =", "let line = [b'x'; 2]; let window =")
+                    .replace("line[0] = b'y';", ""),
+                "outlive the array",
+            ),
+        ] {
+            let error = compile(&src).err().unwrap();
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn stored_lifetimes_protect_every_field_with_the_same_lifetime() {
+        let src = include_str!("../../tests/programs/window.alu")
+            .replace("&'key [u8]", "&'data [u8]")
+            .replace("Window<'data, 'key>", "Window<'data>")
+            .replace(
+                "impl<'k, 'line> Window<'line, 'k>",
+                "impl<'line> Window<'line>",
+            );
+        let ok = src.replace("prefix[0] = b'q';", "");
+        compile(&ok).unwrap();
+        for name in ["line", "prefix"] {
+            let hit = ok.replace(
+                "discard Stdout.line(hit);",
+                &format!("{name}[0] = 0u8; discard Stdout.line(hit);"),
+            );
+            let e = compile(&hit).err().unwrap();
+            assert!(e.message.contains("invalidate borrowed bytes"), "{e:?}");
+        }
+    }
+}

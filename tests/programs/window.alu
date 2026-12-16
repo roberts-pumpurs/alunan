@@ -1,0 +1,18 @@
+struct Window<'data, 'key> { bytes: &'data [u8], key: &'key [u8] }
+
+impl<'k, 'line> Window<'line, 'k> {
+    fn bytes(&self) -> &'line [u8] { self.bytes }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut line = [b'x'; 2];
+    let mut prefix = [b'p'; 1];
+    let hit = -> Bytes {
+        let window = Window { key: &prefix[0..1], bytes: &line[0..2] };
+        window.bytes()
+    };
+    prefix[0] = b'q';
+    discard Stdout.line(hit);
+    line[0] = b'y';
+    0
+}
