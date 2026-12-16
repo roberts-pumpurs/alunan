@@ -32,11 +32,16 @@ macOS with Clang's AddressSanitizer and UndefinedBehaviorSanitizer.
 | [Two cleanup obligations](../tests/support/cleanup.rs) | 9 | 135 | 45 command runs |
 | [Split and recover a pair](../tests/programs/finish-split.alu) | 4 | 15 | 48 command runs |
 | [Nested slice aliases](../tests/support/nested_ranges.rs) | 84 | 21 | 84 function calls |
+| [Two arenas and a swap](../tests/programs/arena-swap.alu) | 2 | 8 | 4 command runs |
+| [Two files in one grant](../tests/programs/grant-transfer.alu) | 1 | 9 | 19 command runs |
+| [Nested catches and cleanup](../tests/support/exit_scopes.rs) | 2 | 6 | 8 command runs |
 
 The tests predict the verdict from the source choices before the
 compiler builds its graph. Both engines matched the expected output
-for every legal case. Next, check which allocator releases each block
-when a buffer grows or a replacement allocation fails.
+for every legal case. The [finite model](#one-allocation-and-two-bindings)
+also checks the compiler's verdict and graph for 154 small functions.
+Next, audit the operations that the model leaves out, starting with
+ownership at a branch join.
 
 ## What counts as a failure
 
@@ -163,13 +168,41 @@ Only successful allocations create a block for the host to release.
   algorithms agree with Alunan on the borrow and the conflicting clear.
   This comparison covers [loans](adr/0060-loan-analysis.md) without
   numerical [guards](adr/0054-borrow-conditions.md) or partial writes.
-
-| Boundary | Evidence required |
-| --- | --- |
-| [Allocators](adr/0027-allocator-identity.md) and [resource effects](adr/0028-resource-effects.md) | Check growth, failed replacement, swap and reset. Verify the allocator of every release and reject escaping an arena through a returned view or callback. |
-| [Files](adr/0029-scoped-io.md) and [grants](adr/0031-grant-identity.md) | Count opens, transfers and closes by handle on both close outcomes. Reject a second close and a handle that escapes its grant. |
-| [Handlers](adr/0063-stateful-handlers.md), [panic](adr/0048-panic-recovery.md) and [raise](adr/0049-typed-raise.md) | Exercise a captured loan, callback and nested catch. Verify which scope each exit leaves and observe releases before control reaches the handler. |
-| [Permanent handoff](adr/0046-never.md) and [abort](adr/0047-abort.md) | Require transfer or release before a permanent handoff. Verify that only process abort skips scheduled cleanup. |
+- [x] Check [allocator identity](adr/0027-allocator-identity.md) and
+  [resource effects](adr/0028-resource-effects.md) with
+  [two arenas](../tests/programs/arena-swap.alu). Two one-byte buffers
+  leave room for a two-byte replacement in a four-byte pool. With
+  three bytes the replacement fails. Try both paths with and without
+  a swap. The [interpreter](../src/adr_0004_allocation.rs) and
+  [native host](../tests/native_arena.c) track live blocks per arena
+  in tests. Reset must find no live blocks in that pool. The view of
+  `marker` in the other pool must still read `K`. Returning a view of
+  either local buffer through `view` or `through` must fail.
+- [x] Follow [file owners](adr/0029-scoped-io.md) through a
+  [grant](adr/0031-grant-identity.md). In
+  [the transfer program](../tests/programs/grant-transfer.alu),
+  `deliver` splits a pair and sends the second file first. The
+  [host trace](../tests/support/grants.rs) must read `12BbAa` after
+  two opens. Capitals mark appends and lowercase letters mark closes.
+  Try all 16 combinations of append and close failures, plus three
+  paths where an open fails. Reject a second close in every arm of
+  `finish` and a pair returned outside the grant.
+- [x] Check a [handler capture](adr/0063-stateful-handlers.md) across
+  callbacks and nested [panic](adr/0048-panic-recovery.md) and
+  [raise](adr/0049-typed-raise.md) catches. In
+  [the program](../tests/programs/handler-cleanup.alu), `Record`
+  writes `X` before the validator runs. The catches protect a read-only
+  call. The two `?` operators propagate errors out of the attempt.
+  On either error and on success, the host observes the inner release,
+  the writes of `oo` and `X`, then the outer release. This checks the
+  order at recovery. A protected call cannot take a mutable allocator
+  argument or mutate a handler capture.
+- [x] Compare [permanent handoff](adr/0046-never.md) and
+  [abort](adr/0047-abort.md). Adding a conditional `Never` call inside
+  the attempt strands scheduled releases and must fail.
+  Direct process abort skips both releases and the native exit hook.
+  Run `cargo test --locked handoff` for the legal release and transfer
+  paths for buffers and files.
 
 ### 4. Audit coverage and check a formal model
 
@@ -187,17 +220,54 @@ open wherever the model still excludes an operation.
   empty cache across `check`, `run` and `build`. Use the
   [incremental tests](../tests/incremental.rs) and
   [program corpus](research/pilot/corpus.py). The `ownership_model`
-  tests now replay a move before the last read, a lost cleanup payload
-  and a write into a nested slice. They compare diagnostics across
-  commands and rerun the restored sources.
-- [ ] Start the [formal proof experiment](../IDEAS.md#formal-proofs)
-  with one allocation, two bindings and one shared view. Define how
-  borrow, last use, move, release and exit change the state. Prove
-  that each permitted step preserves exactly one owner per live
-  allocation and that a live view always refers to live storage.
-  Remove one precondition and require a counterexample. Document
-  how each step corresponds to the compiler before extending the
-  model to joins.
+  tests replay a move before the last read, a lost cleanup payload,
+  a write into a nested slice, an escaping callback view, a second
+  close and access to a captured array. They compare diagnostics
+  across commands and rerun the restored sources.
+- [x] Start the [formal proof experiment](../IDEAS.md#formal-proofs)
+  with the finite model below. Check preservation and exhibit a
+  counterexample when release ignores a live view.
+- [ ] Extend the comparison to a branch that moves the owner on
+  just one path. Check which binding the program can use at the join.
+
+#### One allocation and two bindings
+
+Run `cargo test --locked ownership_model`. The
+[model](../src/adr_0014_explicit_cleanup/model.rs) starts with one
+live allocation owned by `a`. It records the allocation's liveness,
+two independent ownership bits, a view of either binding or neither,
+and whether the function returned. That gives 48 states.
+
+Exactly one binding must own a live allocation. Neither binding may
+own a dead one. A view needs its original owner. Return requires all
+storage released. The test checks the initial state and every permitted
+step out of each state satisfying those conditions. This proves them
+by induction for the model. Remove the live-view check on release and
+two steps suffice to break it. Borrow `a`, then free `a`.
+
+| Source | Typed graph | Condition |
+| --- | --- | --- |
+| `let v = a.bytes()` | `BufferView` | The binding owns the block. The model has one view slot. |
+| `discard v.len()` | `Len` | This is the view's only read in the generated functions. |
+| `let b = move a` | `MoveBuffer` | The source owns the block and its view has ended. |
+| `Buffer.free(move b, alloc)` | `Free` | The binding owns the block and has no live view. |
+| End of the function | `Return(None)` | No binding owns the block. |
+
+Why does a move invalidate a view even when no bytes change? Search
+for `Op::BufferView` and `Op::MoveBuffer` in the
+[interpreter](../src/adr_0036_compiler_architecture/interpret.rs)
+and the [native backend](../src/adr_0039_native_backend/mod.rs).
+The interpreter's view refers to the source slot, which the move
+empties. Native code keeps a pointer and a length. The
+[loan check](../src/adr_0060_loan_analysis.rs) rejects the move
+before either engine can observe that difference.
+
+The generator allows at most one move, one view with one read and
+two releases. It compares all 154 statement orders that respect
+declaration order with the graph before ownership checks. The compiler
+rejects 149 and preserves the same operations after erasure for the
+five legal functions. This checks a straight-line fragment. It leaves
+joins, multiple views and the general lowering proof open.
 
 Record the command that checks each rule. A proof about a model
 applies to the compiler only if lowering preserves the assumptions
