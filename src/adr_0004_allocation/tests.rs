@@ -931,6 +931,11 @@ fn finish_owned_releases_the_completed_value_once_and_keeps_the_cleanup_error() 
 }
 
 #[test]
+fn nested_cause_preserves_the_cleanup_code_alongside_the_completed_buffer() {
+    check_finished_owner(include_str!("../../tests/programs/nested-cause-owned.alu"));
+}
+
+#[test]
 fn finish_record_preserves_field_changes_and_error_offsets_after_a_failed_close() {
     check_finished_owner(include_str!("../../tests/programs/finish-record.alu"));
 }

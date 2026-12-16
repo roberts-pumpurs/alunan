@@ -2811,7 +2811,7 @@ fn finish_error_unions_recheck_work_cleanup_and_wrapper_types() {
         (
             source.replace(
                 "CloseError { Busy, Denied }",
-                "CloseError { Busy, Denied, Code(usize) }",
+                "CloseError { Busy, Denied, Code(usize, PanicInfo) }",
             ),
             "fieldless error",
         ),
@@ -3091,4 +3091,41 @@ fn slice_results_recheck_named_ranges_and_forwarded_promises() {
         let diagnostic = rejected_edits(home, &file, &source.replace(from, to));
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
+}
+
+#[test]
+fn nested_cause_rechecks_the_payload_after_alias_resolution() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/nested-cause.alu");
+    fs::write(&file, source).unwrap();
+    let valid = invoke(home, &file, "run", &[]);
+    assert!(valid.status.success(), "{valid:?}");
+    for (from, to, expected) in [
+        ("At(usize)", "At(usize, ReadError)", "cannot nest Issue"),
+        ("Bad(Token)", "Bad(Wrapped)", "cannot nest"),
+        (
+            "Wrapped.Inner(Issue.Bad(1u8))",
+            "Wrapped.Inner(Issue.At(false))",
+            "expected usize",
+        ),
+        (
+            "Inner(Problem)",
+            "Inner(Utf8Error)",
+            "Wrapped.Inner expects Utf8Error",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &source.replace(from, to));
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    for source in [
+        include_str!("programs/nested-cause-recursive.alu"),
+        "type Combined = FinishError<usize, Issue, ReadError>; enum Issue { Bad(ReadError) }",
+    ] {
+        let diagnostic = rejected_edits(home, &file, source);
+        assert!(diagnostic.contains("cannot nest"), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]), valid);
 }

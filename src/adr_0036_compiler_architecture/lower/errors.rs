@@ -139,6 +139,12 @@ impl Builder<'_> {
                 }
                 return Err(self.mismatch(&value.span, ty, self.ty(id)));
             }
+            if let Some((actual, op)) = self.error_constructor(value, None)? {
+                if !error.contains(actual) {
+                    return Err(self.mismatch(&value.span, ty, Ty::Error(actual)));
+                }
+                return Ok(self.emit(ty, op, &value.span));
+            }
             let failure = recover::failure(&self.defs.aliases, value, error)?;
             return Ok(self.emit(ty, Op::Failure(failure), &value.span));
         }

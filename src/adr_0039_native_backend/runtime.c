@@ -19,18 +19,21 @@ typedef struct {
 
 enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL, OVERFLOW, BOUNDS_ERROR, PANIC_INFO, UTF8_INVALID, UTF8_INCOMPLETE = 255 };
 // PANIC_INFO uses variant 0 for panic and 1 for Raise<PanicInfo>.
-// Each leaf error tag fits in one byte. Its value keeps all 64 bits.
-typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; size_t value; } Result;
-typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; size_t value, second; } WideResult;
+// Each cause has an error tag, a payload variant and a scalar union tag.
+// Keep both payload words intact, including every bit of a u64 or Float.
+#define RESULT_HEADER uint16_t variant; uint8_t error, cause, next_cause, \
+    cause_variant, next_variant, member:4, next_member:4
+typedef struct { RESULT_HEADER; size_t value; } Result;
+typedef struct { RESULT_HEADER; size_t value, second; } WideResult;
 typedef struct { Result p0, p1; } ResultPair;
 typedef struct { WideResult p0; Result p1; } WideLeftPair;
 typedef struct { Result p0; WideResult p1; } WideRightPair;
 typedef struct { WideResult p0, p1; } WidePair;
-typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { struct { size_t value, second; }; Bytes text; }; } TextResult;
-typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { struct { size_t value, second; }; Result inner; }; } NestedResult;
-typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { struct { size_t value, second; }; WideResult inner; }; } WideNestedResult;
-typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { struct { size_t value, second; }; Buffer buffer; }; } BufferResult;
-typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; union { size_t value; Buffer buffer; }; size_t second; } WideBufferResult;
+typedef struct { RESULT_HEADER; union { struct { size_t value, second; }; Bytes text; }; } TextResult;
+typedef struct { RESULT_HEADER; union { struct { size_t value, second; }; Result inner; }; } NestedResult;
+typedef struct { RESULT_HEADER; union { struct { size_t value, second; }; WideResult inner; }; } WideNestedResult;
+typedef struct { RESULT_HEADER; union { struct { size_t value, second; }; Buffer buffer; }; } BufferResult;
+typedef struct { RESULT_HEADER; union { size_t value; Buffer buffer; }; size_t second; } WideBufferResult;
 typedef struct { void *context; Result (*call)(void *, Array); } Reader;
 typedef struct { void *context; Result (*call)(void *, Bytes); } Writer;
 

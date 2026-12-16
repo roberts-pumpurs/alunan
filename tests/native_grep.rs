@@ -1803,6 +1803,7 @@ fn finish_owned_and_finish_record_result_transfer_balances_work_cleanup_and_grow
     ][..];
     for (program, size, cases) in [
         ("finish-owned", "4", completed),
+        ("nested-cause-owned", "4", completed),
         ("finish-record", "4", completed),
         (
             "result-transfer",
@@ -3360,4 +3361,55 @@ fn guard_width_compares_unsigned_bytes_and_full_width_counts() {
 #[test]
 fn slice_results_return_named_views_across_two_frames() {
     compare_sanitized_program("split-result-named", "T.\n..HT.!\n");
+}
+
+#[test]
+fn nested_cause_preserves_both_variant_tags_and_scalar_union_members() {
+    compare_sanitized_program("nested-cause", "");
+}
+
+#[test]
+fn nested_cause_keeps_the_last_encodable_payload_variant() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("last.alu");
+    let exe = dir.path().join("last");
+    let mut variants = (0..254).map(|i| format!("V{i}, ")).collect::<String>();
+    for expected in [true, false] {
+        let source = format!(
+            r#"
+            enum Wrapped {{ Detail(Issue) }}
+            enum Issue {{ {variants} Bad(u64) }}
+            fn check(r: Result<Unit, Issue>) -> Int {{
+                match move r {{
+                    Ok(_) => 1,
+                    Err(Issue.Bad(n)) => match n == 18446744073709551615 {{ true => 0, false => 2 }},
+                    Err(_) => 3,
+                }}
+            }}
+            fn main(argv: &[Bytes]) -> Int {{
+                let r: Result<Unit, Wrapped> = Err(Wrapped.Detail(Issue.Bad(18446744073709551615)));
+                match move r {{
+                    Ok(_) => 4,
+                    Err(Wrapped.Detail(issue)) => check(Err(issue)),
+                }}
+            }}"#
+        );
+        fs::write(&file, source).unwrap();
+        let dump = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(&file)
+            .output()
+            .unwrap();
+        let reference = Command::new(ALUNAN).arg("run").arg(&file).output().unwrap();
+        if expected {
+            assert!(reference.status.success(), "{reference:?}");
+            assert!(dump.status.success());
+            sanitize(&dump.stdout, &exe);
+            assert_eq!(Command::new(&exe).output().unwrap(), reference);
+        } else {
+            assert_eq!(reference, dump);
+            assert!(String::from_utf8_lossy(&dump.stderr).contains("first 255 variants"));
+        }
+        variants.push_str("Last, ");
+    }
 }

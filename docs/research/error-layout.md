@@ -95,3 +95,30 @@ result with the second word at byte 40. The probe writes `SIZE_MAX`
 there and checks the count, address, length, capacity and offset.
 Both layouts occur in one program. The work function returns the
 40-byte result and the call to `finish` returns the 48-byte result.
+
+## Nested scalar causes
+
+Run `python3 docs/research/pilot/nested_causes.py` on arm64 macOS.
+The [model](pilot/nested_causes.py) pairs two failures and recovers
+each one separately. Two million iterations vary the error tags,
+payload variants and scalar union members. Each iteration checks
+both original payloads near `SIZE_MAX`. Apple Clang 21.0.0 compiled
+both layouts at `-O2`. Ten runs alternate their order.
+
+| Header | Scalar result bytes | Two-field result bytes | Code bytes | Median CPU ms |
+| --- | ---: | ---: | ---: | ---: |
+| 16-bit nested variants and one byte per member | 24 | 32 | 908 | 11.957 |
+| 8-bit nested variants and four bits per member | 16 | 24 | 912 | 6.561 |
+
+Use the compact layout. It keeps both result sizes unchanged and
+took less time in this loop. These timings include assertions.
+The outer variant still has 16 bits. Each nested variant uses one
+byte and reserves zero for a fieldless error. Each of the eight
+scalar types fits in four bits. The compiler rejects a nested enum
+with a payload variant after position 255. Widening the layout would
+lift this restriction at the cost of eight bytes on every result.
+
+The [compiler test](../../tests/native_grep.rs) exercises positions
+255 and 256. Run `cargo test --locked nested_cause` and repeat the
+[owned result probe](pilot/owned_errors.py) to check that the new
+header leaves the buffer and record offsets unchanged.

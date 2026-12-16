@@ -132,12 +132,14 @@ fn forward(source: String, from: Ty, to: Ty) -> String {
         return source;
     }
     let second = if paired(from) && paired(to) {
-        format!(", .next_cause={source}.next_cause, .second={source}.second")
+        format!(
+            ", .next_cause={source}.next_cause, .next_variant={source}.next_variant, .next_member={source}.next_member, .second={source}.second"
+        )
     } else {
         String::new()
     };
     format!(
-        "({}){{.error = {source}.error, .variant = {source}.variant, .cause = {source}.cause, .value = {source}.value{second}}}",
+        "({}){{.error = {source}.error, .variant = {source}.variant, .cause = {source}.cause, .cause_variant={source}.cause_variant, .member={source}.member, .value = {source}.value{second}}}",
         ty(to)
     )
 }
@@ -218,7 +220,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             let to = body.locals[inst.dest].0;
             let source = forward(local(*x), from, to);
             let wrap = format!(
-                "{dst}.cause = {dst}.error; {dst}.variant = {}; {dst}.error = {};",
+                "{dst}.member = {dst}.cause; {dst}.cause_variant = {dst}.variant; {dst}.cause = {dst}.error; {dst}.variant = {}; {dst}.error = {};",
                 c.index + 1,
                 tag(c.member)
             );
@@ -256,10 +258,12 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                     format!(".buffer=*{a}")
                 }
                 crate::recover::Field::Value(_) => error_value(*first_id),
-                crate::recover::Field::Error(_) => format!(".cause={a}.error, .value={a}.value"),
+                crate::recover::Field::Error(_) => format!(
+                    ".cause={a}.error, .cause_variant={a}.variant, .member={a}.cause, .value={a}.value"
+                ),
             };
             format!(
-                "({}){{.error={}, .variant={}, {first}, .next_cause={b}.error, .second={b}.value}}",
+                "({}){{.error={}, .variant={}, {first}, .next_cause={b}.error, .next_variant={b}.variant, .next_member={b}.cause, .second={b}.value}}",
                 ty(body.locals[inst.dest].0),
                 tag(c.member),
                 c.index + 1
@@ -268,21 +272,21 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::UnwrapError(x, 0) if matches!(body.locals[inst.dest].0, Ty::Buffer(_)) => {
             format!("&{}.buffer", local(*x))
         }
-        Op::UnwrapError(x, 1) => format!(
-            "(Result){{.error={}.next_cause, .value={}.second}}",
-            local(*x),
-            local(*x)
-        ),
+        Op::UnwrapError(x, 1) => {
+            let from = local(*x);
+            format!(
+                "(Result){{.error={from}.next_cause, .variant={from}.next_variant, .cause={from}.next_member, .value={from}.second}}"
+            )
+        }
         Op::UnwrapError(x, _)
             if matches!(
                 body.locals[inst.dest].0,
                 Ty::Error(_) | Ty::BorrowedError(_)
             ) =>
         {
+            let from = local(*x);
             format!(
-                "(Result){{.error={}.cause, .value={}.value}}",
-                local(*x),
-                local(*x)
+                "(Result){{.error={from}.cause, .variant={from}.cause_variant, .cause={from}.member, .value={from}.value}}"
             )
         }
         Op::UnwrapError(x, 0) if matches!(body.locals[inst.dest].0, Ty::Union(_)) => {
@@ -1036,11 +1040,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 .unwrap();
             }
             if matches!(layout, Ty::Record(_)) && results.contains(&(i, false)) {
-                writeln!(c, "typedef struct {{ uint32_t error; uint16_t variant; uint8_t cause, next_cause; union {{ struct {{ size_t value, second; }}; R{i} record; }}; }} RecordResult{i};").unwrap();
+                writeln!(c, "typedef struct {{ RESULT_HEADER; union {{ struct {{ size_t value, second; }}; R{i} record; }}; }} RecordResult{i};").unwrap();
             }
             if matches!(layout, Ty::Record(_)) && results.contains(&(i, true)) {
                 // Cleanup carries both the record and the second payload.
-                writeln!(c, "typedef struct {{ uint32_t error; uint16_t variant; uint8_t cause, next_cause; union {{ size_t value; R{i} record; }}; size_t second; }} WideRecordResult{i};").unwrap();
+                writeln!(c, "typedef struct {{ RESULT_HEADER; union {{ size_t value; R{i} record; }}; size_t second; }} WideRecordResult{i};").unwrap();
             }
         }
     }

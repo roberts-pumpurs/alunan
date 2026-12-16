@@ -136,8 +136,8 @@ zero writes. A failed write keeps its original error. The
 to `?` and shows both the source error and the destination result.
 
 A constructor must accept the entire source error type. The compiler
-accepts built-in errors, fieldless error enums and [unions of those
-types](0018-finish.md#several-possible-failures-on-each-side). A [typed raise](../../tests/programs/map-err-raise.alu) can use
+accepts built-in errors, enums with [scalar payloads](0018-finish.md#keeping-a-payload-in-each-cause)
+and [unions of those types](0018-finish.md#several-possible-failures-on-each-side). A [typed raise](../../tests/programs/map-err-raise.alu) can use
 the same constructor. A [borrowed pattern](../../tests/programs/map-err-borrow.alu)
 can inspect a UTF-8 failure and leave the result available for a later
 move. A caller must own the error to return it by value.

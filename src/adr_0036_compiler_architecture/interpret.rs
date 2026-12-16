@@ -14,11 +14,34 @@ use std::io;
 enum Fault {
     Plain(Failure),
     RaisedInfo(u8),
-    Fields(Errors, usize, Result<Payload, Failure>, Option<Failure>),
-    Cleanup(Errors, usize, Failure),
+    Fields(Errors, usize, Result<Payload, Cause>, Option<Cause>),
+    Cleanup(Errors, usize, Cause),
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Cause {
+    Plain(Failure),
+    Scalar(Errors, usize, Payload),
+}
+
+impl Cause {
+    fn load(self) -> Fault {
+        match self {
+            Self::Plain(e) => Fault::Plain(e),
+            Self::Scalar(member, index, value) => Fault::Fields(member, index, Ok(value), None),
+        }
+    }
 }
 
 impl Fault {
+    fn cause(self) -> Cause {
+        match self {
+            Self::Plain(_) | Self::RaisedInfo(_) => Cause::Plain(self.outer()),
+            Self::Fields(member, index, Ok(value), None) => Cause::Scalar(member, index, value),
+            _ => unreachable!("checked error cause"),
+        }
+    }
+
     fn outer(self) -> Failure {
         match self {
             Self::Plain(error) => error,
@@ -1192,14 +1215,12 @@ impl Program {
                             get(*src).copy()
                         };
                         match value {
-                            Value::Result(Err(e @ (Fault::Plain(_) | Fault::RaisedInfo(_)))) => {
-                                Value::Result(Err(Fault::Fields(
-                                    c.member,
-                                    c.index,
-                                    Err(e.outer()),
-                                    None,
-                                )))
-                            }
+                            Value::Result(Err(e)) => Value::Result(Err(Fault::Fields(
+                                c.member,
+                                c.index,
+                                Err(e.cause()),
+                                None,
+                            ))),
                             success => success,
                         }
                     }
@@ -1224,7 +1245,7 @@ impl Program {
                     }
                     Op::PairError([a, b], c) => {
                         use crate::recover::Field;
-                        let second = get(*b).result().unwrap_err().outer();
+                        let second = get(*b).result().unwrap_err().cause();
                         let pair = |first| {
                             Value::Result(Err(Fault::Fields(
                                 c.member,
@@ -1235,7 +1256,7 @@ impl Program {
                         };
                         match c.payload.first {
                             Field::Value(_) => pair(Ok(Payload::save(get(*a)))),
-                            Field::Error(_) => pair(Err(get(*a).result().unwrap_err().outer())),
+                            Field::Error(_) => pair(Err(get(*a).result().unwrap_err().cause())),
                             Field::Owner(crate::recover::CleanupOwner::Record(_)) => {
                                 let Value::Record(fields) = stack[scope.slot(*a)].take_owned()
                                 else {
@@ -1266,7 +1287,9 @@ impl Program {
                     Op::UnwrapError(src, index) => match (get(*src).result().unwrap_err(), index) {
                         (Fault::Fields(_, _, Err(error), _), 0)
                         | (Fault::Cleanup(_, _, error), 1)
-                        | (Fault::Fields(_, _, _, Some(error)), 1) => Value::plain(Err(error)),
+                        | (Fault::Fields(_, _, _, Some(error)), 1) => {
+                            Value::Result(Err(error.load()))
+                        }
                         (Fault::Fields(_, _, Ok(value), _), 0) => value.load(),
                         _ => unreachable!("checked payload pattern"),
                     },

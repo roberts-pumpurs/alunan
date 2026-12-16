@@ -1,0 +1,2 @@
+enum Source { Another(Reason) }
+enum Reason { Root(Source) }

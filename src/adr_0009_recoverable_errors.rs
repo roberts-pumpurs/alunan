@@ -395,7 +395,7 @@ mod tests {
             ),
             ("enum A { Loop(A) }".into(), "fieldless error"),
             (
-                "enum A { Bad(ReadError | B) } enum B { Offset(usize) }".into(),
+                "enum A { Bad(ReadError | B) } enum B { Offset(usize, ReadError) }".into(),
                 "fieldless error",
             ),
         ] {

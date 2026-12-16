@@ -100,10 +100,9 @@ The work error reports incomplete input at byte 2. Cleanup reports
 an invalid byte at offset 1. The program inspects both errors through
 a borrow and then moves the result. Swapping the fields fails the test.
 
-The compiler accepts a scalar, a scalar union or a leaf error as the first field
-and a leaf error as the second. A leaf is a built-in error or an enum
-without payloads. [The layout experiment](../research/error-layout.md#two-fields)
-explains the limits. Run `cargo test --locked paired_errors` for
+The compiler accepts a scalar, a scalar union or an error as the first
+field and an error as the second. Both errors can carry a [scalar
+payload](#keeping-a-payload-in-each-cause). Run `cargo test --locked paired_errors` for
 constructors, missing or reversed fields, matches and propagation.
 
 The [buffer program](../../tests/programs/paired-buffer.alu) releases
@@ -123,7 +122,6 @@ simulated closes and propagates the combined error into a union.
 [finish.alu](../../tests/programs/finish.alu) checks the order of two
 UTF-8 failures. Run `cargo test --locked finish_outcomes` for both
 engines, missing arms, type errors and edits to a previous build.
-Each operation currently needs a single leaf error type.
 
 ## Who owns the value after cleanup fails?
 
@@ -195,9 +193,32 @@ byte at offset 1.
 Each side can name a different union of built-in errors and fieldless
 enums. Each cause byte records the actual error. The two payload words
 keep their original order. Wrapping a union with `mapErr` requires a
-constructor that accepts every possible member. An enum that already
-carries another payload needs more information than this layout keeps.
+constructor that accepts every possible member. The compiler checks every
+payload variant after it resolves all aliases.
 
 Run `cargo test --locked finish_error_unions` for all 16 combinations,
 an equivalent alias, a narrower constructor and a [missing work
 error](../../tests/programs/finish-error-unions-narrow.alu).
+
+## Keeping a payload in each cause
+
+Can `finish` distinguish `Issue.Bad(true)` from `Issue.Bad(1u8)`?
+In [nested-cause.alu](../../tests/programs/nested-cause.alu), follow
+`Combined.Both` to the two calls to `inspect`. Both values have the
+same bits. Each cause keeps its own enum variant, scalar union member
+and payload. The same rule applies to `mapErr(Wrapped.Inner)` and
+direct construction with `Wrapped.Inner(Issue.Bad(1u8))`.
+
+A nested enum can mix fieldless variants with variants carrying one
+scalar or scalar union. Its payload variants must appear in the first
+255 positions. The [layout comparison](../research/error-layout.md#nested-scalar-causes)
+explains this prototype limit. The checker rejects [recursive
+causes](../../tests/programs/nested-cause-recursive.alu), a second
+nested error and a nested pair.
+
+Run `cargo test --locked nested_cause` for 25 combinations, both sides
+of the variant limit and changes to a type alias. In the [owned
+example](../../tests/programs/nested-cause-owned.alu), a failed close
+returns the original buffer alongside a full-width error code. Run
+`cargo test --locked finish_owned` for native allocation, close and
+output failures under sanitizers.

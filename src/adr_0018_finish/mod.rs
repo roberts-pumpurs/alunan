@@ -199,6 +199,7 @@ impl Arguments {
 }
 
 struct Instance {
+    site: Span,
     member: Errors,
     args: Arguments,
     name: String,
@@ -264,18 +265,21 @@ impl Instances {
         }
     }
 
+    // Alias resolution can intern a FinishError before payload types are known.
+    pub fn check_causes(&self, aliases: &Aliases) -> Result<()> {
+        for i in self.iter() {
+            aliases.check_cause(i.args.work, &i.site)?;
+            aliases.check_cause(i.args.cleanup, &i.site)?;
+        }
+        Ok(())
+    }
+
     pub fn intern(&self, args: Arguments, aliases: &Aliases, site: &Span) -> Result<Errors> {
         if let Some(i) = self.iter().find(|i| i.args == args) {
             return Ok(i.member);
         }
-        for error in [args.work, args.cleanup] {
-            if !aliases.leaves(error) {
-                return Err(Error::new(
-                    site.clone(),
-                    "finish currently requires built-in errors or fieldless error enums for each operation",
-                ));
-            }
-        }
+        aliases.check_cause(args.work, site)?;
+        aliases.check_cause(args.cleanup, site)?;
         let index = aliases.enums().count();
         let member = match args.value {
             Work::Owner(_) => Errors::owned_pair(index),
@@ -296,6 +300,7 @@ impl Instances {
         let name = format!("FinishError<{}>", args.names(aliases).join(", "));
         Ok(slots[next]
             .get_or_init(|| Instance {
+                site: site.clone(),
                 member,
                 args,
                 name,

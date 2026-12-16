@@ -105,15 +105,11 @@ impl Aliases {
     }
 
     pub fn resolve_payloads(&mut self, pending: Vec<(Errors, usize, Vec<TypeName>)>) -> Result<()> {
-        let leaf = |ty: &TypeName| -> Result<Errors> {
-            let payload = Errors::parse(ty, self)?;
-            if !self.leaves(payload) {
-                return Err(Error::new(
-                    ty.span.clone(),
-                    "expected built-in errors or fieldless error enums as payload",
-                ));
-            }
-            Ok(payload)
+        let mut causes = vec![];
+        let mut cause = |ty: &TypeName| -> Result<Errors> {
+            let group = Errors::parse(ty, self)?;
+            causes.push((group, ty.span.clone()));
+            Ok(group)
         };
         let mut payloads = std::collections::HashMap::new();
         for (member, index, types) in pending {
@@ -129,13 +125,17 @@ impl Aliases {
                     };
                     Field::Value(set)
                 }
-                _ => Field::Error(leaf(&types[0])?),
+                _ => Field::Error(cause(&types[0])?),
             };
-            let second = types.get(1).map(leaf).transpose()?;
+            let second = types.get(1).map(&mut cause).transpose()?;
             payloads.insert((member, index), Payload { first, second });
         }
+        // An alias or a wrapper can precede the enum it contains.
         self.payloads = payloads;
-        Ok(())
+        for (group, site) in causes {
+            self.check_cause(group, &site)?;
+        }
+        self.finish.check_causes(self)
     }
 
     fn is_error_type(&self, ty: &TypeName) -> bool {
@@ -143,8 +143,40 @@ impl Aliases {
         error(ty) || ty.name == "|" && ty.args.iter().any(error)
     }
 
-    pub fn leaves(&self, group: Errors) -> bool {
-        group.iter().all(|member| self.leaf(member))
+    pub fn check_cause(&self, group: Errors, site: &crate::data::Span) -> Result<()> {
+        for member in group.iter() {
+            if self.leaf(member) {
+                continue;
+            }
+            if member.paired()
+                || self
+                    .payloads
+                    .iter()
+                    .any(|(&(e, _), p)| member == e && !matches!(p.first, Field::Value(_)))
+            {
+                return Err(Error::new(
+                    site.clone(),
+                    format!(
+                        "cannot nest {}, each cause must be a built-in error, a fieldless error or an enum with one scalar or scalar union per payload",
+                        member.name(self)
+                    ),
+                ));
+            }
+            if self
+                .payloads
+                .keys()
+                .any(|&(e, index)| e == member && index >= u8::MAX as usize)
+            {
+                return Err(Error::new(
+                    site.clone(),
+                    format!(
+                        "cannot nest {}, payload variants must be among the first 255 variants",
+                        member.name(self)
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn leaf(&self, member: Errors) -> bool {

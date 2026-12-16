@@ -1,7 +1,7 @@
 typedef struct { Writer writer; int (*close)(void *); } OwnedFile;
 typedef struct { void *context; int (*open_append)(void *, Bytes, OwnedFile *); } Directory;
 typedef struct {
-    uint32_t error; uint16_t variant; uint8_t cause, next_cause;
+    RESULT_HEADER;
     union { struct { size_t value, second; }; OwnedFile file; };
 } OpenResult;
 

@@ -1,0 +1,77 @@
+type Token = Bool | u8 | Float | u64;
+type Problem = Issue | Utf8Error;
+type Combined = FinishError<usize, Problem, Problem>;
+enum Wrapped { Inner(Problem) }
+enum Issue { Empty, Bad(Token), At(usize) }
+
+fn work(i: usize) -> Result<usize, Problem> {
+    if i == 1 { return Err(Issue.Empty); }
+    if i == 2 { return Err(Issue.Bad(true)); }
+    if i == 3 { return Err(Issue.At(18446744073709551615)); }
+    if i == 4 { discard utf8(b"a\xe2")?; }
+    Ok(17)
+}
+
+fn close(i: usize) -> Result<Unit, Problem> {
+    if i == 1 { return Err(Issue.Bad(1u8)); }
+    if i == 2 { return Err(Issue.Bad(-0.75)); }
+    if i == 3 { return Err(Issue.Bad(18446744073709551615u64)); }
+    if i == 4 { discard utf8(b"ab\xff")?; }
+    Ok(())
+}
+
+fn inspect(result: Result<Unit, Problem>, i: usize, first: Bool) -> Bool {
+    match move result {
+        Ok(_) => false,
+        Err(Issue.Empty) => i == 1 && first,
+        Err(Issue.At(n)) => i == 3 && first && n == 18446744073709551615,
+        Err(Issue.Bad(v)) => match move v {
+            b: Bool => i == 2 && first && b,
+            n: u8 => i == 1 && !first && n == 1u8,
+            x: Float => i == 2 && !first && x == -0.75,
+            n: u64 => i == 3 && !first && n == 18446744073709551615,
+        },
+        Err(e: Utf8Error) => i == 4 && e.incomplete() == first
+            && ((first && e.offset() == 1) || (!first && e.offset() == 2)),
+    }
+}
+
+fn verify(a: usize, b: usize) -> Bool {
+    match finish(work(a), close(b)) {
+        Ok(n) => a == 0 && b == 0 && n == 17,
+        Err(Combined.Work(w)) => b == 0 && inspect(Err(w), a, true),
+        Err(Combined.Cleanup(n, c)) => a == 0 && n == 17 && inspect(Err(c), b, false),
+        Err(Combined.Both(w, c)) => inspect(Err(w), a, true) && inspect(Err(c), b, false),
+    }
+}
+
+fn wrap(i: usize) -> Result<usize, Wrapped | Combined> {
+    let n = work(i).mapErr(Wrapped.Inner)?;
+    Ok(n)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut i = 0;
+    while i < 5 {
+        let mut j = 0;
+        while j < 5 {
+            if !verify(i, j) { return 1; }
+            j += 1;
+        }
+        let valid = match wrap(i) {
+            Ok(n) => i == 0 && n == 17,
+            Err(Wrapped.Inner(e)) => inspect(Err(e), i, true),
+            Err(_: Combined) => false,
+        };
+        if !valid { return 2; }
+        i += 1;
+    }
+    let direct: Result<Unit, Wrapped> = Err(Wrapped.Inner(Issue.Bad(1u8)));
+    match move direct {
+        Ok(_) => 3,
+        Err(Wrapped.Inner(e)) => match inspect(Err(e), 1, false) {
+            true => 0,
+            false => 4,
+        },
+    }
+}
