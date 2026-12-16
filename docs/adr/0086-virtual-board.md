@@ -23,7 +23,7 @@ checks the accesses in the linked image.
 
 Use the illustrative [Chip A](0077-register-access.md) as a virtual
 device. A command explicitly requests each fixed service from
-`std::board::chipA`. The sensor and lamp also require
+`std::board::chipA`. The sensor, lamp, event register and IRQ0 require
 [exclusive device loans](0124-device-loans.md). Reject these requests
 on other targets. The architecture
 alone supplies no board. Require the admitted startup and memory
@@ -36,15 +36,27 @@ IRQ0 at slot 16 when the program uses withLine. Startup copies
 initialized data and clears BSS. The linker leaves at least 8 KiB
 for stack. A write of the command status completes a run.
 
-The [image check](../../src/adr_0078_interrupts.rs) verifies these
-vectors against the ELF symbols. It sums the static frame sizes in
+The [image check](../../src/adr_0078_interrupts.rs) compares the
+vectors in flash with the ELF entry and function symbols. It checks
+that executable code lies in flash and that the startup copy and
+clear ranges match the RAM segments below the stack. It rejects
+overlapping loads. The [layout tests](../../examples/weather/verify.py)
+move code past flash, place BSS inside the stack and change each
+startup range independently. A failed build keeps the previous image.
+
+The checker sums the static frame sizes in
 the linked image. Since ordinary calls form an acyclic graph and tail
 transfers become jumps, this overestimates one context. Count the sum
 twice for foreground and interrupt code, then add 36 bytes for the
 exception frame and alignment. Reject missing frame data or a bound
-above 8192 bytes. The weather build with Zig 0.14.1 reported 212 bytes.
+above 8192 bytes. The weather build with Zig 0.14.1 reported 244 bytes.
 A large image can fail this conservative test even if its largest
 functions run on disjoint paths.
+
+The linker keeps symbols and frame sizes. Dropping debug sections
+and aligning segments to four bytes reduced the ELF file from
+1,041,168 to 2,696 bytes. Both builds load the same 672 bytes into
+flash at identical addresses.
 
 All register accesses are aligned, little-endian 32-bit operations at
 offsets from 0x40000000.
@@ -114,7 +126,11 @@ the register context, reserves the exception frame and runs the linked
 IRQ0 vector on the interrupted stack. It checks stack restoration,
 then resumes the foreground. A second delivery sees the flag left
 by the first. Writes of 2 clear overrun while preserving completion.
-After a disable, the controller delivers no pending request.
+While disabled, the controller retains device flags and cannot
+enter the handler. In [rebind.alu](../../examples/weather/rebind.alu)
+the emulator injects an overrun between the foreground read and
+clear. Only the next binding acknowledges it. With no new flag,
+the second entry returns without an acknowledgement.
 
 This verifies a single virtual route with no nested delivery. The
 [hardware review](reviews/hardware.md) still requires evidence for

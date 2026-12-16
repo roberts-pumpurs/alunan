@@ -8,7 +8,8 @@ The [simulator](simulation/src/main.alu) lends a script and a lamp
 to the handlers. After each cycle it checks the number of reads and
 writes, the requested lamp state and the exact fault. A failed write
 still counts as one attempt. Its manifest depends only on station. The
-[firmware](firmware/src/main.alu) borrows the sensor port and lamp from
+[firmware](firmware/src/main.alu) borrows the sensor port, lamp, IRQ0
+and event register from
 [virtual board startup](../../docs/adr/0124-device-loans.md). The same
 generic driver calls [I2cWriteRead](../../src/library/i2c.alu) on either
 port. The script expects command byte 1, returns 42 once and rejects
@@ -54,6 +55,16 @@ touching the controller.
 Three cases inject a lamp fault. Readings 29 and 30 each produce one
 write, one status read and exit status 3. Reading 255 produces status
 1 without touching either lamp register.
+
+Two runs of [rebind.alu](rebind.alu) check that IRQ0 releases the
+state before the foreground reads it. One run latches another event
+during that read. Only the next binding sees the new flag. The
+other run delivers a stale interrupt and expects no second write.
+
+The script relinks the firmware with four incorrect layouts in a
+temporary directory. Alunan must reject misplaced code, a stack
+overlap and incorrect addresses for the startup copy and clear.
+Each failure must leave the previous executable intact.
 Run the firmware build with `--trace` to see the static stack bound.
 This virtual board has no nested interrupts or physical bus timing.
 Never flash this image onto a physical board.

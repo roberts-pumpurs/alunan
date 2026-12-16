@@ -4,13 +4,19 @@ struct zzAluHostLamp {
 effect zzAluHostLampWrite {
     fn set(lamp: &mut zzAluHostLamp, on: Bool) -> Bool;
 }
+struct zzAluHostEvents {
+    reserved: Unit
+}
+struct zzAluHostIrq0 {
+    reserved: Unit
+}
 effect zzAluHostEventsQuery {
-    fn overrun() -> Bool;
+    fn overrun(events: &zzAluHostEvents) -> Bool;
 }
 effect zzAluHostOverrunAck {
-    fn clear() -> Unit;
+    fn clear(events: &mut zzAluHostEvents) -> Unit;
 }
 effect zzAluHostLineConfigure {
-    fn enable() -> Unit;
-    fn disable() -> Unit;
+    fn enable(line: &mut zzAluHostIrq0) -> Unit;
+    fn disable(line: &mut zzAluHostIrq0) -> Unit;
 }

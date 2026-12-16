@@ -1,5 +1,5 @@
 use station::{readCode, sample, Fault, Input, Indicator};
-use board::{SensorPort, Lamp, overrun, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure};
+use board::{SensorPort, Lamp, Irq0, Events, overrun, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure};
 
 handler ProbeInput(port: &mut SensorPort) implements Input {
     fn read() -> Result<u8, Fault> needs ProbeRead, ProbeWrite {
@@ -13,9 +13,9 @@ handler LampOutput(lamp: &mut Lamp) implements Indicator {
     }
 }
 
-fn main(port: &mut SensorPort, lamp: &mut Lamp) -> Int
+fn main(port: &mut SensorPort, lamp: &mut Lamp, line: &mut Irq0, events: &mut Events) -> Int
     needs ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure {
-    if overrun() { return 2; }
+    if overrun(&mut line, &mut events) { return 2; }
     let result = handle (handle sample() with ProbeInput(&mut port))
         with LampOutput(&mut lamp);
     match move result { Ok(_) => 0, Err(Fault.Read) => 1, Err(Fault.Write) => 3, }

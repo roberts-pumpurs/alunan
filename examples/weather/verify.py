@@ -3,10 +3,13 @@
 # dependencies = ["pyelftools==0.32", "unicorn==2.1.4"]
 # ///
 """Load the linked image exactly as the virtual board would."""
+import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 from elftools.elf.elffile import ELFFile
 from unicorn import (Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS,
@@ -17,7 +20,44 @@ FLASH, RAM, IO = 0x08000000, 0x20000000, 0x40000000
 ALU = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path("../../target/debug/alunan")
 
 
-def execute(image, code, events, injection, loss=0, lamp_fault=False, retry=False):
+def check_layout(image):
+    """Relink the same program with bad placements that still fit the linker script."""
+    layout = Path(__file__).resolve().parents[2] / "src/adr_0071_host_environments/chip_a.ld"
+    original = layout.read_text()
+    cases = [
+        (original.replace("LOADADDR(.data)", "LOADADDR(.data) + 4"), "data load disagrees"),
+        (original.replace("_bss_start = .", "_bss_start = . + 4"), "BSS disagrees"),
+        (original.replace(".bss (NOLOAD)", ".bss 0x20006000 (NOLOAD)")
+                 .replace("_stack_top - 8K", "_stack_top - 4K"), "outside data RAM"),
+        (original.replace(".text :", ".text 0x08020000 :")
+                 .replace("128K", "256K"), "load outside flash"),
+    ]
+    with TemporaryDirectory() as temp:
+        work = Path(temp)
+        installed = work / "firmware"
+        shutil.copyfile(image, installed)
+        script = work / "zig"
+        script.write_text("""#!/usr/bin/env python3
+import os, sys
+args = sys.argv[1:]
+args[args.index("-T") + 1] = os.environ["TEST_LAYOUT"]
+os.execv(os.environ["REAL_ZIG"], ["zig", *args])
+""")
+        script.chmod(0o755)
+        env = dict(os.environ, PATH=temp + os.pathsep + os.environ["PATH"],
+                   REAL_ZIG=shutil.which("zig"), TEST_LAYOUT=str(work / "test.ld"))
+        for changed, expected in cases:
+            (work / "test.ld").write_text(changed)
+            result = subprocess.run(
+                [ALU, "build", "--locked", "-p", "firmware", "--target", arm, "-o", installed],
+                capture_output=True, text=True, env=env,
+            )
+            assert result.returncode and expected in result.stderr, result.stderr
+            assert installed.read_bytes() == image.read_bytes()
+    print("4 invalid linked layouts rejected before installation")
+
+
+def emulate(image, code, events, injection, loss=0, lamp_fault=False):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     cpu.mem_map(FLASH, 128 * 1024)
     cpu.mem_map(RAM, 32 * 1024)
@@ -26,6 +66,8 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False, retry=Fals
     with image.open("rb") as f:
         elf = ELFFile(f)
         assert elf.header.e_machine == "EM_ARM"
+        table = elf.get_section_by_name(".symtab")
+        symbols = {sym.name: sym.entry.st_value for sym in table.iter_symbols()}
         for segment in elf.iter_segments():
             if segment.header.p_type == "PT_LOAD" and segment.header.p_filesz:
                 addr = segment.header.p_paddr
@@ -35,8 +77,27 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False, retry=Fals
         assert stack == RAM + 32768 and reset & 1 and reset == elf.header.e_entry
     cpu.reg_write(UC_ARM_REG_SP, stack)
     vector = struct.unpack("<I", cpu.mem_read(FLASH + 16 * 4, 4))[0]
-    if not retry:
-        assert vector & 1 and FLASH <= vector < FLASH + 131072
+    if "irq0" in symbols:
+        assert vector == symbols["irq0"] and vector & 1 and FLASH <= vector < FLASH + 131072
+    enabled = False
+    takes = 0
+
+    def binding():
+        return struct.unpack("<I", cpu.mem_read(symbols["bound"], 4))[0]
+
+    def read_state(machine, access, addr, size, value, _):
+        nonlocal remaining, takes
+        if enabled:
+            return
+        assert binding() == 0, "foreground reached state before teardown"
+        takes += 1
+        if injection == "during-take" and takes == 1:
+            # Latch a fresh device event between the foreground load and clear.
+            remaining |= 2
+
+    if injection in ("during-take", "stale"):
+        state = symbols["arrays"]
+        cpu.hook_add(UC_HOOK_MEM_READ, read_state, begin=state, end=state)
     trace = []
     remaining = events
     delay = None
@@ -44,7 +105,7 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False, retry=Fals
     phase = 0
 
     def memory(machine, access, addr, size, value, _):
-        nonlocal remaining, delay, phase
+        nonlocal remaining, delay, phase, enabled
         assert size == 4 and addr % 4 == 0
         offset = addr - IO
         if access == UC_MEM_READ:
@@ -60,8 +121,16 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False, retry=Fals
             if offset == 16:
                 remaining &= ~value
             if offset == 20:
-                delay = {"pending": 0, "late": 3, "twice": 0}.get(injection) if value else None
+                assert value == int(not enabled)
+                assert RAM <= binding() < RAM + 32768
+                enabled = bool(value)
+                delay = None
+                if enabled and injection != "disabled":
+                    delay = 3 if injection == "late" else 0
             if offset == 28:
+                assert not enabled
+                if "bound" in symbols:
+                    assert binding() == 0, "stale IRQ context at return"
                 machine.emu_stop()
 
     cpu.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, memory, begin=IO, end=IO + 4095)
@@ -80,6 +149,7 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False, retry=Fals
         cpu.emu_start(foreground, FLASH + 131072, count=10000)
         if delay != 0:
             break
+        assert enabled
         delay = None
         foreground = cpu.reg_read(UC_ARM_REG_PC) | 1
         context = cpu.context_save()
@@ -95,6 +165,13 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False, retry=Fals
         if injection == "twice" and delivered == 1:
             delay = 1
 
+    if injection in ("during-take", "stale"):
+        assert takes == 2
+    return trace, delivered, remaining
+
+
+def execute(image, code, events, injection, loss=0, lamp_fault=False, retry=False):
+    trace, delivered, remaining = emulate(image, code, events, injection, loss, lamp_fault)
     expected = [] if retry else [("write", 20, 1)]
     count = {"pending": 1, "late": 1, "twice": 2, "disabled": 0}[injection]
     assert delivered == count
@@ -137,6 +214,7 @@ for target in ["wasm32-wasip2", "wasm32-wasip3"]:
 arm = "thumbv6m-none-eabi"
 subprocess.run([ALU, "build", "--locked", "-p", "firmware", "--target", arm], check=True)
 image = Path("target") / arm / "firmware/firmware"
+check_layout(image)
 for sample in (0, 29, 30, 254, 255):
     for bits in range(4):
         for interrupt in ("pending", "late", "twice", "disabled"):
@@ -148,4 +226,17 @@ for sample in (29, 30, 255):
 subprocess.run([ALU, "build", "--target", arm, "retry.alu"], check=True)
 for loss in (1, 2, 3):
     execute(Path("target") / arm / "retry", 42, 0, "disabled", loss, retry=True)
-print("80 IRQ schedules, 3 arbitration losses, 3 retries and 3 lamp faults matched the ARM register trace")
+subprocess.run([ALU, "build", "--target", arm, "rebind.alu"], check=True)
+for injection in ("stale", "during-take"):
+    trace, delivered, remaining = emulate(Path("target") / arm / "rebind", 0, 3, injection)
+    assert delivered == 2 and remaining == 1
+    pending = 3 if injection == "during-take" else 1
+    expected = [
+        ("write", 20, 1), ("read", 16, 3), ("write", 16, 2), ("write", 20, 0),
+        ("read", 16, pending), ("write", 20, 1), ("read", 16, pending),
+    ]
+    if pending == 3:
+        expected.append(("write", 16, 2))
+    expected.extend([("write", 20, 0), ("read", 16, 1), ("write", 28, 0)])
+    assert trace == expected, (trace, expected)
+print("80 IRQ schedules, 3 arbitration losses, 3 retries, 3 lamp faults and 2 rebindings matched the ARM trace")

@@ -1114,6 +1114,8 @@ fn station_simulation_is_core_only_and_board_bindings_are_target_specific() {
     for op in [
         "launch port SensorPort exclusive borrow",
         "launch lamp Lamp exclusive borrow",
+        "launch line Irq0 exclusive borrow",
+        "launch events Events exclusive borrow",
         "ProbeRead.sample",
         "readCode<SensorPort> -> I2cWriteRead<SensorPort>.writeRead -> ProbeWrite.request",
         "LampWrite.set",
@@ -1331,19 +1333,31 @@ fn the_irq_scope_requires_both_authorities_and_a_bounded_handler() {
     let path = dir.path();
     let target = "thumbv6m-none-eabi";
     let source = r#"
-use std::board::chipA::{LineConfigure, withLine, OverrunAck};
-fn handleEvent(state: &mut [u8]) -> Unit needs OverrunAck forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
-    OverrunAck.clear();
+use std::board::chipA::{Irq0, Irq0 as Vector, Events, LineConfigure, withLine, OverrunAck};
+fn handleEvent(events: &mut Events, state: &mut [u8]) -> Unit needs OverrunAck forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
+    OverrunAck.clear(&mut events);
 }
 fn take(state: &mut [u8]) -> Bool forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise { true }
-fn main() -> Unit needs LineConfigure, OverrunAck {
+fn main(line: &mut Irq0, events: &mut Events) -> Unit needs LineConfigure, OverrunAck {
     let mut state = [0u8; 1];
-    discard withLine(&mut state,handleEvent,take);
+    discard withLine(&mut line, &mut events, &mut state, handleEvent, take);
 }
 "#;
     write(path, "irq.alu", source);
     ok(path, &["check", "irq.alu", "--target", target]);
     for (invalid, diagnostic) in [
+        (
+            source.replace("main(line:", "main(also: &mut Vector, line:"),
+            "only one Irq0",
+        ),
+        (
+            source.replace("main(line:", "main(also: &mut Events, line:"),
+            "only one Events",
+        ),
+        (
+            source.replace("clear(&mut events)", "clear()"),
+            "OverrunAck.clear expects 1 argument",
+        ),
         (
             source.replace("needs LineConfigure, OverrunAck", "needs LineConfigure"),
             "requires OverrunAck",
@@ -1357,7 +1371,10 @@ fn main() -> Unit needs LineConfigure, OverrunAck {
             "forbids Wait",
         ),
         (
-            source.replace("let mut state", "LineConfigure.enable(); let mut state"),
+            source.replace(
+                "let mut state",
+                "LineConfigure.enable(&mut line); let mut state",
+            ),
             "only the scoped withLine provider",
         ),
     ] {
@@ -1365,6 +1382,39 @@ fn main() -> Unit needs LineConfigure, OverrunAck {
         for cmd in ["check", "build", "run"] {
             err(path, &[cmd, "irq.alu", "--target", target], diagnostic);
         }
+    }
+}
+
+#[test]
+fn irq_handler_cannot_borrow_a_foreground_service_even_with_the_required_promises() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = r#"
+use std::board::chipA::{Irq0, Events, LineConfigure, withLine};
+effect Sink {
+    fn save() -> Unit forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise;
+}
+handler Foreground(bytes: &mut [u8]) implements Sink {
+    fn save() -> Unit forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
+        if bytes.len() > 0 { bytes[0] = 1u8; }
+    }
+}
+fn handleEvent(events: &mut Events, state: &mut [u8]) -> Unit needs Sink forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
+    Sink.save();
+}
+fn take(state: &mut [u8]) -> Bool forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise { true }
+fn main(line: &mut Irq0, events: &mut Events) -> Unit needs LineConfigure {
+    let mut extra = [0u8; 1];
+    let mut state = [0u8; 1];
+    discard handle withLine(&mut line, &mut events, &mut state, handleEvent, take) with Foreground(&mut extra);
+}
+"#;
+    write(dir.path(), "irq.alu", src);
+    for cmd in ["check", "build", "run"] {
+        err(
+            dir.path(),
+            &[cmd, "irq.alu", "--target", "thumbv6m-none-eabi"],
+            "foreground service",
+        );
     }
 }
 
@@ -1545,12 +1595,11 @@ fn endpoint_methods_preserve_loans_and_the_full_declared_permission_set() {
     let path = dir.path();
     let program = r#"
 use std::hal::i2c::{BusError, I2cWriteRead};
-use std::board::chipA::{EventsQuery, OverrunAck};
+use std::io::{Stdin, Stdout};
 struct Port { enabled: Bool }
-impl I2cWriteRead<{EventsQuery, OverrunAck}> for Port {
-    fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError> needs EventsQuery {
-        if EventsQuery.overrun() { return Err(BusError.Unavailable); }
-        Ok(())
+impl I2cWriteRead<{Stdin, Stdout}> for Port {
+    fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError> needs Stdin {
+        match Stdin.read(&mut into) { Ok(_) => Ok(()), Err(_) => Err(BusError.Unavailable), }
     }
 }
 fn readCode<E,D:I2cWriteRead<E>>(port: &mut D) -> Result<u8, BusError> needs E {
@@ -1558,36 +1607,33 @@ fn readCode<E,D:I2cWriteRead<E>>(port: &mut D) -> Result<u8, BusError> needs E {
     port.writeRead(b"\x01", &mut reply)?;
     Ok(reply[0])
 }
-fn main() -> Unit needs EventsQuery, OverrunAck {
+fn main() -> Unit needs Stdin, Stdout {
     let mut port = Port { enabled: true };
     discard readCode(&mut port);
 }
 "#;
-    let args = ["check", "--target", "thumbv6m-none-eabi", "port.alu"];
+    let args = ["check", "--target", "aarch64-apple-darwin", "port.alu"];
     write(path, "port.alu", program);
     ok(path, &args);
     for (invalid, error) in [
         (
-            program.replace("needs EventsQuery, OverrunAck", "needs EventsQuery"),
-            "readCode requires OverrunAck",
+            program.replace("needs Stdin, Stdout", "needs Stdin"),
+            "readCode requires Stdout",
         ),
         (
             program.replace(r#"b"\x01""#, "&reply[0..1]"),
             "already borrowed",
         ),
         (
-            program.replace(
-                "I2cWriteRead<{EventsQuery, OverrunAck}>",
-                "I2cWriteRead<{}>",
-            ),
-            "EventsQuery",
+            program.replace("I2cWriteRead<{Stdin, Stdout}>", "I2cWriteRead<{}>"),
+            "Stdin",
         ),
     ] {
         write(path, "port.alu", &invalid);
         for cmd in ["check", "build", "run"] {
             err(
                 path,
-                &[cmd, "--target", "thumbv6m-none-eabi", "port.alu"],
+                &[cmd, "--target", "aarch64-apple-darwin", "port.alu"],
                 error,
             );
         }

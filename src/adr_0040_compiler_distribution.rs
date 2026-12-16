@@ -72,6 +72,8 @@ pub fn build(c: &str, output: &Path, trace: bool) -> Result<(), String> {
                         "-ffreestanding",
                         "-nostdlib",
                         "-fstack-size-section",
+                        // The board loads words from flash, with no virtual memory pages.
+                        "-Wl,-z,max-page-size=4",
                         "-T",
                     ])
                     .arg(layout)

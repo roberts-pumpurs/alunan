@@ -114,6 +114,8 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     (
         "std::board::chipA",
         &[
+            "Events",
+            "Irq0",
             "Lamp",
             "LampWrite",
             "EventsQuery",

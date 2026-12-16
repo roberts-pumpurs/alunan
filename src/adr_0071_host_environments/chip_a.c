@@ -25,37 +25,42 @@ static _Bool LampWrite_set(void *ctx, Lamp *lamp, _Bool on) {
   return (REG32(0x40000008) & 1) == 0;
 }
 #endif
-static _Bool EventsQuery_overrun(void *ctx) {
+#ifdef ALU_EVENTS
+static _Bool EventsQuery_overrun(void *ctx, const Events *events) {
   return (REG32(0x40000010) & 2) != 0;
 }
-static uint8_t OverrunAck_clear(void *ctx) {
+static uint8_t OverrunAck_clear(void *ctx, Events *events) {
   REG32(0x40000010) = 2;
   __asm__ volatile("dsb" ::: "memory");
   return 0;
 }
-static uint8_t LineConfigure_enable(void *ctx) {
+#endif
+#ifdef ALU_IRQ0
+static uint8_t LineConfigure_enable(void *ctx, Irq0 *line) {
   __asm__ volatile("dmb" ::: "memory");
   REG32(0x40000014) = 1;
   __asm__ volatile("dsb\n isb" ::: "memory");
   return 0;
 }
-static uint8_t LineConfigure_disable(void *ctx) {
+static uint8_t LineConfigure_disable(void *ctx, Irq0 *line) {
   REG32(0x40000014) = 0;
   __asm__ volatile("dsb\n isb" ::: "memory");
   return 0;
 }
+#endif
 
 #ifdef ALU_IRQ
 typedef struct {
+  Events *events;
   Array state;
   void *context;
-  uint8_t (*invoke)(void *, Array);
+  uint8_t (*invoke)(void *, Events *, Array);
 } Binding;
 // Only IRQ0 can enter this image. The controller serializes delivery and
 // masks it at reset. The caller waits for disable before retiring the loan.
 static Binding *volatile bound;
 static void irq0(void) {
   Binding *line = bound;
-  line->invoke(line->context, line->state);
+  line->invoke(line->context, line->events, line->state);
 }
 #endif

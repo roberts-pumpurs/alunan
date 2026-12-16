@@ -13,6 +13,8 @@ pub const CONNECT: &str = "zzAluHostWithConnection";
 pub const STREAM: &str = "zzAluHostTcpStream";
 pub const SENSOR: &str = "zzAluHostSensorPort";
 pub const LAMP: &str = "zzAluHostLamp";
+pub const EVENTS: &str = "zzAluHostEvents";
+pub const IRQ0: &str = "zzAluHostIrq0";
 pub const LINE: &str = "zzAluHostWithLine";
 pub const PARALLEL: &str = "zzAluHostParallel";
 const INTERFACES: &str = concat!(include_str!("services.alu"), include_str!("chip_a.alu"));
@@ -48,6 +50,11 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
             .nth(1)
             .ok_or("missing service name")?;
         if items.contains(name)
+            || name == EVENTS
+                && (items.contains(LINE)
+                    || items.contains("zzAluHostEventsQuery")
+                    || items.contains("zzAluHostOverrunAck"))
+            || name == IRQ0 && (items.contains(LINE) || items.contains("zzAluHostLineConfigure"))
             || name == LAMP && items.contains("zzAluHostLampWrite")
             || name == "zzAluHostRandomError" && items.contains("zzAluHostEntropy")
             || name == "zzAluHostWallInstant" && items.contains("zzAluHostWallNow")
@@ -85,11 +92,10 @@ pub fn device(aliases: &crate::aliases::Aliases, ty: Ty) -> Option<&'static str>
     if !aliases.visibility.toolchain(&decl.span) {
         return None;
     }
-    match decl.name.as_str() {
-        SENSOR => Some(name(SENSOR)),
-        LAMP => Some(name(LAMP)),
-        _ => None,
-    }
+    [SENSOR, LAMP, EVENTS, IRQ0]
+        .into_iter()
+        .find(|&slot| slot == decl.name)
+        .map(name)
 }
 
 pub fn native(program: &Program) -> bool {
@@ -202,6 +208,36 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 continue;
             };
             let target = &program.signatures[call.function];
+            if line(target, visibility) {
+                // withLine takes the configuration provider, then onEvent and take.
+                let [_, Provider::Local(slot), _] = call.providers.as_slice() else {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "withLine requires a named interrupt handler",
+                    ));
+                };
+                let callback = &body.installations[*slot];
+                let handler = &program.signatures[callback.methods[0].function];
+                for effect in &handler.needs {
+                    if let Effect::User(index) = *effect {
+                        let service = &program.interfaces[index];
+                        if chip_service(&service.name)
+                            && visibility.toolchain(&service.operations[0].span)
+                        {
+                            continue;
+                        }
+                    }
+                    return Err(crate::diagnostic::Error::new(
+                        callback.span.clone(),
+                        "interrupt handler requires a foreground service",
+                    )
+                    .related(
+                        handler.span.clone(),
+                        "only admitted chip effects may cross into the interrupt",
+                    ));
+                }
+                continue;
+            }
             let serving = target.name == SERVE && visibility.toolchain(&target.span);
             if !serving && !trusted(target, visibility) {
                 continue;

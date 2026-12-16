@@ -5,6 +5,8 @@ MEMORY {
 }
 _stack_top = ORIGIN(RAM) + LENGTH(RAM);
 SECTIONS {
+    /* Keep symbols and stack sizes for image verification. */
+    /DISCARD/ : { *(.debug*) }
     .vectors : { KEEP(*(.vectors)) } > FLASH
     .text : { *(.text*) *(.rodata*) } > FLASH
     .ARM.exidx : { *(.ARM.exidx*) } > FLASH

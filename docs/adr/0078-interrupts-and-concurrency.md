@@ -270,3 +270,18 @@ image. A source-only check cannot certify the linked image.
 6. Reserve too little stack for a permitted nested entry. Diagnose
    the path and required bytes. Inspect a valid image for the selected
    vector, mask restoration and absence of runtime ownership checks.
+
+## Prototype evidence
+
+The [virtual board](0086-virtual-board.md#irq0) supplies one line
+and one event register through [startup loans](0124-device-loans.md).
+Search for `withLine` in [rebind.alu](../../examples/weather/rebind.alu).
+Each call opens one delivery interval and disables IRQ0 before
+`take` runs. The caller regains both devices between calls. A new
+event during the first take remains pending until the next interval.
+The [emulator](../../examples/weather/verify.py) checks both intervals
+and the pointer lifetime in the linked image.
+
+This provider has infallible setup and no higher priority line.
+The two calls do not exercise a persistent `Window.masked`, fallible
+setup, or nested delivery. Those parts of the proposal remain open.

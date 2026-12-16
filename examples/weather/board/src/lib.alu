@@ -1,4 +1,4 @@
-pub use chip::{SensorPort, Lamp, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure};
+pub use chip::{SensorPort, Lamp, Irq0, Events, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure};
 use chip::{withLine, ackOverrun};
 
 fn takeOverrun(seen: &mut [u8]) -> Bool
@@ -9,7 +9,7 @@ fn takeOverrun(seen: &mut [u8]) -> Bool
     previous == 1u8
 }
 
-pub fn overrun() -> Bool needs EventsQuery, OverrunAck, LineConfigure {
+pub fn overrun(line: &mut Irq0, events: &mut Events) -> Bool needs EventsQuery, OverrunAck, LineConfigure {
     let mut seen = [0u8; 1];
-    withLine(&mut seen, ackOverrun, takeOverrun)
+    withLine(&mut line, &mut events, &mut seen, ackOverrun, takeOverrun)
 }

@@ -1261,6 +1261,12 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                     crate::host::SENSOR => {
                         writeln!(c, "#define ALU_SENSOR\ntypedef R{i} SensorPort;").unwrap()
                     }
+                    crate::host::EVENTS => {
+                        writeln!(c, "#define ALU_EVENTS\ntypedef R{i} Events;").unwrap()
+                    }
+                    crate::host::IRQ0 => {
+                        writeln!(c, "#define ALU_IRQ0\ntypedef R{i} Irq0;").unwrap()
+                    }
                     crate::host::LAMP => {
                         writeln!(c, "#define ALU_LAMP\ntypedef R{i} Lamp;").unwrap()
                     }

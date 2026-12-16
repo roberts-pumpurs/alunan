@@ -1,0 +1,29 @@
+use std::board::chipA::{Irq0, Events, withLine, LineConfigure, EventsQuery, OverrunAck};
+
+fn observe(events: &mut Events, state: &mut [u8]) -> Unit needs EventsQuery, OverrunAck
+    forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
+    if state.len() == 1 && EventsQuery.overrun(&events) {
+        OverrunAck.clear(&mut events);
+        state[0] = 1u8;
+    }
+}
+
+fn take(state: &mut [u8]) -> Bool
+    forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
+    if state.len() != 1 { return false; }
+    let previous = state[0];
+    state[0] = 0u8;
+    previous == 1u8
+}
+
+fn main(line: &mut Irq0, events: &mut Events) -> Int
+    needs LineConfigure, EventsQuery, OverrunAck {
+    let mut state = [0u8; 1];
+    let first = withLine(&mut line, &mut events, &mut state, observe, take);
+    if !first || state[0] != 0u8 { return 1; }
+    let pending = EventsQuery.overrun(&events);
+    let second = withLine(&mut line, &mut events, &mut state, observe, take);
+    if pending != second || state[0] != 0u8 { return 2; }
+    if EventsQuery.overrun(&events) { return 3; }
+    0
+}

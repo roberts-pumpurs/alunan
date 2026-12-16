@@ -1,12 +1,14 @@
 // Typecheck both callbacks and reserve their frames. The virtual interrupt
 // provider supplies the delivery point and serializes repeated invocations.
 fn zzAluHostWithLine<E: NoRaise>(
+    line: &mut zzAluHostIrq0,
+    events: &mut zzAluHostEvents,
     seen: &mut [u8],
-    onEvent: fn(&mut [u8]) -> Unit needs E forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise,
+    onEvent: fn(&mut zzAluHostEvents, &mut [u8]) -> Unit needs E forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise,
     take: fn(&mut [u8]) -> Bool forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise
 ) -> Bool needs zzAluHostLineConfigure, E {
-    zzAluHostLineConfigure.enable();
-    onEvent(&mut seen);
-    zzAluHostLineConfigure.disable();
+    zzAluHostLineConfigure.enable(&mut line);
+    onEvent(&mut events, &mut seen);
+    zzAluHostLineConfigure.disable(&mut line);
     take(&mut seen)
 }

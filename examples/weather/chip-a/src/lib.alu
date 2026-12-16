@@ -1,9 +1,9 @@
-pub use std::board::chipA::{SensorPort, Lamp, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure, withLine};
+pub use std::board::chipA::{SensorPort, Lamp, Irq0, Events, ProbeRead, ProbeWrite, LampWrite, EventsQuery, OverrunAck, LineConfigure, withLine};
 
-pub fn ackOverrun(seen: &mut [u8]) -> Unit needs EventsQuery, OverrunAck
+pub fn ackOverrun(events: &mut Events, seen: &mut [u8]) -> Unit needs EventsQuery, OverrunAck
     forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
-    if seen.len() > 0 && EventsQuery.overrun() {
-        OverrunAck.clear();
+    if seen.len() > 0 && EventsQuery.overrun(&events) {
+        OverrunAck.clear(&mut events);
         seen[0] = 1u8;
     }
 }
