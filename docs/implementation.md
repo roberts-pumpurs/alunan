@@ -890,11 +890,17 @@ for the packaged compiler.
   false match between two functions' allocator slots. Run
   `cargo test --locked inline_finish`.
 
-- [ ] Diagnose a wrapped owner passed to a bare record parameter
+- [x] [Diagnose a wrapped owner passed to a bare record parameter](adr/0057-contract-diagnostics.md#passing-a-wrapped-record)
   under ADRs 0027 and 0057. In `adr_0027_allocator_identity.rs`
   distinguish the parameter type from its allocator before looking up
   caller names. Reorder the callee parameters and compare diagnostics
   across commands. Run `cargo test --locked allocator_parameter`.
+
+- [ ] Preserve the allocator identity of a selected storage field
+  under ADRs 0027 and 0053. In `lower/records.rs` instantiate the
+  field type before joining branches. Reject selecting references to
+  different allocators in either branch order. Accept selecting byte
+  views after projecting each field. Run `cargo test --locked selected_storage`.
 
 ### Verification rules
 

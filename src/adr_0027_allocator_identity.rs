@@ -84,25 +84,22 @@ pub fn callback_order(actual: &Signature, expected: &Signature) -> Option<Vec<us
 }
 
 pub fn mismatch(expected: Ty, actual: Ty, names: &[String]) -> Option<String> {
-    if let (Some(want), Some(got)) = (expected.owned_record(), actual.owned_record())
-        && want.id == got.id
-        && want.brand != got.brand
-    {
-        return Some(format!(
-            "allocator identity mismatch for struct: expected {}, found {}",
-            names[want.brand?], names[got.brand?]
-        ));
+    // A Result and its payload can refer to the same record. Report
+    // an identity mismatch only if changing the identity fixes the type.
+    let want = parameter(expected)?;
+    let got = parameter(actual)?;
+    if want == got || substitute(expected, |_| got) != actual {
+        return None;
     }
-    let want = expected.storage()?;
-    let got = actual.storage()?;
-    (want.view == got.view && want.brand != got.brand).then(|| {
-        format!(
-            "allocator identity mismatch for {}: expected {}, found {}",
-            want.name(),
-            names[want.brand],
-            names[got.brand]
-        )
-    })
+    let kind = if expected.owned_record().is_some() {
+        "struct"
+    } else {
+        expected.storage()?.name()
+    };
+    Some(format!(
+        "allocator identity mismatch for {kind}: expected {}, found {}",
+        names[want], names[got]
+    ))
 }
 
 // A callee's identity parameters are local to its signature. Infer each

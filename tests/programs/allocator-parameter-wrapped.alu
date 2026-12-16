@@ -1,0 +1,8 @@
+struct Row<A> { data: Buffer<A> }
+fn forward<X, A>(unused: &mut Allocator<X>, row: Row<A>) -> Row<A> {
+    move row
+}
+
+fn wrong<S>(extra: &mut Allocator<S>, result: Result<Row<S>, OutOfMemory>) -> Row<S> {
+    forward(extra, move result)
+}

@@ -5371,3 +5371,29 @@ fn inline_finish_distinguishes_caller_and_callee_allocator_slots() {
     assert_eq!(run, invoke(&home.join("clean"), &file, "run", &[]));
     assert_eq!(run.stdout, b"next\nsaved\n");
 }
+
+#[test]
+fn allocator_parameter_reports_the_record_and_its_wrapped_argument() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let good = include_str!("programs/allocator-parameter.alu");
+    let bad = include_str!("programs/allocator-parameter-wrapped.alu");
+    for order in ["X, A", "A, X"] {
+        fs::write(&file, good.replace("X, A", order)).unwrap();
+        trace(home, &file);
+        let run = invoke(home, &file, "run", &[]);
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(run, invoke(&home.join("clean"), &file, "run", &[]));
+        let edit = bad.replace("X, A", order);
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(
+            diagnostic.contains("expected Row, found Result<Row, OutOfMemory>"),
+            "{diagnostic}"
+        );
+        assert!(diagnostic.contains("parameter `row` of `forward` requires the record by value"));
+        assert!(diagnostic.contains("forward(extra, move result)"));
+        assert!(diagnostic.contains(&format!("fn forward<{order}>")));
+        assert!(!diagnostic.contains("allocator identity mismatch"));
+    }
+}

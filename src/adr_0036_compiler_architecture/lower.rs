@@ -1839,7 +1839,13 @@ impl Builder<'_> {
                 let value = self.expr(arg)?;
                 let actual = self.ty(value);
                 if !matches!(actual, Ty::Record(got) if got.accepted_by(want)) {
-                    return Err(self.mismatch(&arg.span, *ty, actual));
+                    return Err(self.mismatch(&arg.span, *ty, actual).related(
+                        callee.span.clone(),
+                        format!(
+                            "parameter `{}` of `{name}` requires the record by value",
+                            callee.params[index].0
+                        ),
+                    ));
                 }
                 values.push(value);
             } else if callee.owners.contains_key(&index) {

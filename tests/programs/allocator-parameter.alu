@@ -1,0 +1,24 @@
+struct Row<A> { data: Buffer<A> }
+
+fn forward<X, A>(unused: &mut Allocator<X>, row: Row<A>) -> Row<A> {
+    move row
+}
+
+fn read<S>(extra: &mut Allocator<S>, result: Result<Row<S>, OutOfMemory>)
+    -> Result<Row<S>, OutOfMemory> {
+    let row = (move result)?;
+    Ok(forward(extra, move row))
+}
+
+fn main<S>(argv: &[Bytes], alloc: &mut Allocator<S>) -> Int needs Free<S> {
+    let buffer: Buffer<S> = Buffer.empty();
+    let result = read(alloc, Ok(Row { data: move buffer }));
+    match move result {
+        Err(_) => 1,
+        Ok(row) => {
+            let { data } = move row;
+            Buffer.free(move data, alloc);
+            0
+        },
+    }
+}

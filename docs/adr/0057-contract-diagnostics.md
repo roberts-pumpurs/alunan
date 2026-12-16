@@ -196,3 +196,19 @@ Run `cargo test --locked prefix_contract`. The two local length
 annotations leave the generated C byte for byte identical to the
 version without those annotations. Binding a stale view still fails
 even if the new name has no later uses.
+
+## Passing a wrapped record
+
+[The invalid call](../../tests/programs/allocator-parameter-wrapped.alu)
+passes `move result` where `forward` requires a `Row<A>`. Both types
+mention the same record. Changing the allocator cannot turn a
+`Result<Row<S>, OutOfMemory>` into a row. Report the two types at
+the call and identify the parameter in the declaration.
+
+The old diagnostic treated the second allocator in `forward<X, A>`
+as an index into the caller's single allocator. Reordering the
+parameters hid the crash. The compiler now names an allocator mismatch
+only when substituting the identity makes the types equal.
+[The valid caller](../../tests/programs/allocator-parameter.alu)
+uses `?` to take the row before the call. Run
+`cargo test --locked allocator_parameter` for both parameter orders.
