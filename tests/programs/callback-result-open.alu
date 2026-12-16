@@ -1,0 +1,8 @@
+fn bridge<E>(notify: fn() needs E) -> Result<Unit, Overflow> needs E {
+    notify()?;
+    Ok(())
+}
+
+fn unused<F>(notify: fn() needs F) -> Result<Unit, Overflow> needs F {
+    bridge(notify)
+}

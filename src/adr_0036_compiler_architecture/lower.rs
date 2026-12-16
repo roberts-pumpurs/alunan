@@ -1745,14 +1745,20 @@ impl Builder<'_> {
         let callee = &self.signatures[function];
         let name = &callee.name;
         let raising = callee.can_raise();
-        if route == Route::Bare
-            && self.forwards_callback(callee, args)
-            && !matches!(callee.result, Ty::Result(..))
+        if route != Route::Catch
+            && let Some(variable) = self.forwarded_effect(callee, args)
         {
-            return Err(Error::new(
-                span.clone(),
-                format!("add `?` to {name}, the forwarded callback can raise"),
-            ));
+            if matches!(callee.result, Ty::Result(..)) {
+                return Err(Error::new(span.clone(),format!(
+                    "{name} returns a Result and the forwarded callback can raise, require `{variable}: NoRaise`"))
+                    .related(callee.span.clone(), "this helper forwards the callback's effects"));
+            }
+            if route == Route::Bare {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("add `?` to {name}, the forwarded callback can raise"),
+                ));
+            }
         }
         if raising {
             crate::adr_0050_explicit_propagation::check(&self.defs.aliases, callee, span, &route)?;

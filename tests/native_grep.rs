@@ -1878,3 +1878,8 @@ fn owned_remainder_keeps_headers_alive_across_returns_and_balances_each_failure(
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn callback_bound_allows_ordinary_effects_through_result_helpers() {
+    compare_sanitized_program("callback-result-forward", "done\n");
+}

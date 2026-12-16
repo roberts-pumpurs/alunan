@@ -167,3 +167,10 @@ The [comparison](../research/callback-bounds.md) covers inferred
 restrictions, fixed effect lists and `NoRaise`. Run
 `cargo test --locked callback_bound` for the forwarding rules and
 [an invalid writer](../../tests/programs/callback-bound-panic.alu).
+
+The rule also covers an [open callback returning Unit](../../tests/programs/callback-result-open.alu)
+passed through a helper that returns a Result. The helper can forward a
+raise from `notify()?` or return an ordinary error. Neither `bridge(notify)`
+nor `bridge(notify)?` accounts for both exits. In the [bounded forwarder](../../tests/programs/callback-result-forward.alu),
+`E: NoRaise` ensures that control reaches `Buffer.free` after the call.
+It still permits `Stdout`. Run `cargo test --locked callback_bound`.

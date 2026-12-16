@@ -16,17 +16,25 @@ impl Builder<'_> {
             .map(|(i, cb)| (cb, Provider::Parameter(first + i)))
     }
 
-    pub(super) fn forwards_callback(&self, callee: &Signature, args: &[Expr]) -> bool {
-        callee.callbacks.iter().any(|formal| {
-            let Some(Expr {
-                kind: Kind::Name(name),
-                ..
-            }) = args.get(formal.position)
-            else {
-                return false;
-            };
-            formal.open() && self.callback(name).is_some_and(|(actual, _)| actual.open())
-        })
+    pub(super) fn forwarded_effect(&self, callee: &Signature, args: &[Expr]) -> Option<&str> {
+        callee
+            .callbacks
+            .iter()
+            .filter(|cb| cb.open())
+            .find_map(|formal| {
+                let Some(Expr {
+                    kind: Kind::Name(name),
+                    ..
+                }) = args.get(formal.position)
+                else {
+                    return None;
+                };
+                let (actual, _) = self.callback(name)?;
+                match &actual.effects {
+                    CallbackEffects::Open(var) => Some(var.as_str()),
+                    _ => None,
+                }
+            })
     }
 
     // An open callback needs a marker even when the chosen implementation
@@ -48,9 +56,7 @@ impl Builder<'_> {
             }
         } else if let Some(function) = self.target(name, &expr.span) {
             let callee = &self.signatures[function];
-            if callee.can_raise()
-                || self.forwards_callback(callee, args) && !matches!(callee.result, Ty::Result(..))
-            {
+            if callee.can_raise() || self.forwarded_effect(callee, args).is_some() {
                 return self
                     .function_call(function, args, &expr.span, Route::Forward)
                     .map(Some);

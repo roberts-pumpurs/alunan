@@ -422,8 +422,9 @@ for the packaged compiler.
 - [ ] Check whether a break can reach cleanup when an event loop
   starts with live owners. A constant false guard currently hides a
   permanent handoff.
-- [ ] Check an unused generic forwarding an open callback through a helper
-  returning a Result. Its caller needs a bound excluding raises.
+- [x] Check [unused forwarders](../tests/programs/callback-result-open.alu)
+  that pass open callbacks to helpers returning a Result. Run
+  `cargo test --locked callback_bound` for the required `NoRaise` bound.
 
 ### Verification rules
 

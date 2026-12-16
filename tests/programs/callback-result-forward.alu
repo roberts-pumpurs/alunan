@@ -1,0 +1,24 @@
+struct State<A> { data: Buffer<A> }
+
+fn bridge<E>(notify: fn() needs E) -> Result<Unit, Overflow> needs E {
+    notify()?;
+    Ok(())
+}
+
+fn outer<A, E: NoRaise>(state: State<A>, alloc: &mut Allocator<A>, notify: fn() needs E)
+    -> Result<Unit, Overflow> needs E, Free<A> {
+    let result = bridge(notify);
+    let { data } = move state;
+    Buffer.free(move data, alloc);
+    move result
+}
+
+fn report() -> Unit needs Stdout { discard Stdout.line(b"done"); }
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Free<A>, Stdout {
+    let buffer: Buffer<A> = Buffer.empty();
+    match outer(State { data: move buffer }, alloc, report) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}

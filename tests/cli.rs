@@ -1294,3 +1294,16 @@ fn owned_remainder_rejects_leaks_partial_moves_and_stale_loans() {
         );
     }
 }
+
+#[test]
+fn callback_bound_checks_result_helpers_even_without_a_raising_caller() {
+    let source = include_str!("programs/callback-result-open.alu");
+    for (i, suffix) in ["", "?", "??"].into_iter().enumerate() {
+        let code = source.replace("bridge(notify)", &format!("bridge(notify){suffix}"));
+        let error = rejection(&format!("callback-bound-forward-{i}"), &code);
+        assert!(error.contains("require `F: NoRaise`"), "{error}");
+    }
+    let source = include_str!("programs/callback-result-forward.alu");
+    let error = rejection("callback-bound-owner", &source.replace("E: NoRaise", "E"));
+    assert!(error.contains("require `E: NoRaise`"), "{error}");
+}
