@@ -398,12 +398,12 @@ impl Builder<'_> {
             }
             let arm_value = tail.unwrap_or_else(|| self.emit(Ty::Unit, Op::Constant(0), site));
             let dest = *result.get_or_insert_with(|| self.local(self.ty(arm_value)));
-            if self.ty(dest) != self.ty(arm_value) {
-                return Err(Error::new(
-                    site.clone(),
-                    "match arms must produce the same type",
-                ));
-            }
+            self.check_branch_type(
+                dest,
+                arm_value,
+                site,
+                "match arms must produce the same type",
+            )?;
             self.bind_result(dest, arm_value, site);
             self.exit(Exit::Jump(join), &arm.span);
             self.current = next;

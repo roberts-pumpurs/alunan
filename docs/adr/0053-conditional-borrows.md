@@ -179,3 +179,17 @@ field tag. Run `cargo test --locked selected_storage` for both
 choices, each failed allocation, a failed write and release order.
 The tests also pass the view and a mutable field permission to one
 call in either argument order.
+
+### Fields from different allocators
+
+Search [the invalid selection](../../tests/programs/selected-storage-brand.alu)
+for `Row<S>` and `Row<T>`. Both fields come from the declaration
+`Row<A>`. Using the declaration's allocator for both references let
+the checker mistake `S` for `T`. Resolve each field on its own
+receiver before comparing the arms of `if` or `match`.
+
+[The byte view example](../../tests/programs/selected-storage-views.alu)
+calls `.bytes()` in each branch. The resulting `Bytes` carries a
+borrow of the selected field. It needs no allocator. Even if the
+host refuses the first allocation, the five bytes in the local arena
+remain available. Run `cargo test --locked selected_storage`.

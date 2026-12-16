@@ -1,0 +1,14 @@
+struct Row<A> { data: Buffer<A> }
+fn peek<S, T>(left: Row<S>, right: Row<T>, a: &mut Allocator<S>, b: &mut Allocator<T>, first: Bool)
+    -> usize needs Free<S>, Free<T> {
+    let p = if first { &left.data } else { &right.data };
+    let n = p.*.len();
+    release(move left, a);
+    release(move right, b);
+    n
+}
+
+fn release<A>(row: Row<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    let { data } = move row;
+    Buffer.free(move data, alloc);
+}

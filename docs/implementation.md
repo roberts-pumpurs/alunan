@@ -896,11 +896,19 @@ for the packaged compiler.
   caller names. Reorder the callee parameters and compare diagnostics
   across commands. Run `cargo test --locked allocator_parameter`.
 
-- [ ] Preserve the allocator identity of a selected storage field
+- [x] [Preserve the allocator identity of a selected storage field](adr/0053-conditional-borrows.md#fields-from-different-allocators)
   under ADRs 0027 and 0053. In `lower/records.rs` instantiate the
   field type before joining branches. Reject selecting references to
   different allocators in either branch order. Accept selecting byte
   views after projecting each field. Run `cargo test --locked selected_storage`.
+
+- [ ] Select an exclusive storage field with `if` or `match` under
+  ADRs 0023, 0053 and 0060. After checking both field types in
+  `lower/records.rs`, carry the selected address in `interpret.rs`
+  and the native backend. Check direct writes and derived views
+  in `adr_0060_loan_analysis.rs`. Accept clearing the selected
+  field through `p.*`. Reject changing it before a view's last read.
+  Run `cargo test --locked selected_storage`.
 
 ### Verification rules
 

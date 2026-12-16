@@ -1,0 +1,28 @@
+struct Row<A> { data: Buffer<A> }
+
+fn release<A>(row: Row<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    let { data } = move row;
+    Buffer.free(move data, alloc);
+}
+
+fn print<S, T>(left: Row<S>, right: Row<T>, a: &mut Allocator<S>, b: &mut Allocator<T>, first: Bool)
+    -> Int needs Free<S>, Free<T>, Stdout {
+    let line = if first { left.data.bytes() } else { right.data.bytes() };
+    discard Stdout.line(line);
+    release(move right, b);
+    release(move left, a);
+    0
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc, Free, Stdout {
+    let mut pool = Arena.fixed(5);
+    with allocator(pool) as scratch<S> {
+        let mut a: Buffer<A> = Buffer.empty();
+        let mut b: Buffer<S> = Buffer.empty();
+        discard appendGrowing(&mut a, b"left", alloc);
+        discard appendGrowing(&mut b, b"right", scratch);
+        let x = Row { data: move a };
+        let y = Row { data: move b };
+        print(move x, move y, alloc, scratch, argv.len() > 1)
+    }
+}

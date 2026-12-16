@@ -412,6 +412,35 @@ impl Builder<'_> {
         }
     }
 
+    fn check_branch_type(
+        &self,
+        dest: LocalId,
+        value: LocalId,
+        site: &Span,
+        message: &str,
+    ) -> Result<()> {
+        let (expected, actual) = (self.ty(dest), self.ty(value));
+        if expected == actual {
+            return Ok(());
+        }
+        if let (Ty::SelectedStorage(a), Ty::SelectedStorage(b)) = (expected, actual)
+            && a.view == b.view
+        {
+            let read = match a.view {
+                View::Bytes => "bytes",
+                View::Text => "asStr",
+            };
+            return Err(Error::new(
+                site.clone(),
+                format!(
+                    "cannot select &{} fields from different allocators, call `.{read}()` in each branch to select a view",
+                    a.name()
+                ),
+            ));
+        }
+        Err(Error::new(site.clone(), message))
+    }
+
     fn conditional(
         &mut self,
         condition: &Expr,
@@ -439,12 +468,12 @@ impl Builder<'_> {
                 return Err(self.mismatch(site, ty, self.ty(value)));
             }
             let result = *dest.get_or_insert_with(|| self.local(self.ty(value)));
-            if self.ty(result) != self.ty(value) {
-                return Err(Error::new(
-                    span.clone(),
-                    "if branches must produce the same type",
-                ));
-            }
+            self.check_branch_type(
+                result,
+                value,
+                span,
+                "if branches must produce the same type",
+            )?;
             self.bind_result(result, value, site);
             self.exit(Exit::Jump(join), site);
         }

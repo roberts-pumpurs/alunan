@@ -5397,3 +5397,46 @@ fn allocator_parameter_reports_the_record_and_its_wrapped_argument() {
         assert!(!diagnostic.contains("allocator identity mismatch"));
     }
 }
+
+#[test]
+fn selected_storage_preserves_both_allocator_parameters_before_projecting_views() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/selected-storage-views.alu");
+    let bad = include_str!("programs/selected-storage-brand.alu");
+    for choice in [
+        "if first { &left.data } else { &right.data }",
+        "if first { &right.data } else { &left.data }",
+        "match first { true => &left.data, false => &right.data }",
+    ] {
+        let views = choice
+            .replace("&left.data", "left.data.bytes()")
+            .replace("&right.data", "right.data.bytes()");
+        let valid = source.replace(
+            "if first { left.data.bytes() } else { right.data.bytes() }",
+            &views,
+        );
+        fs::write(&file, valid).unwrap();
+        trace(home, &file);
+        let run = invoke(home, &file, "run", &[]);
+        let expected = if choice.starts_with("if first { &right") {
+            "left\n"
+        } else {
+            "right\n"
+        };
+        assert_eq!(run.stdout, expected.as_bytes());
+        assert_eq!(run, invoke(&home.join("clean"), &file, "run", &[]));
+        let edit = bad.replace("if first { &left.data } else { &right.data }", choice);
+        for (program, method) in [
+            (&edit, ".bytes()"),
+            (&edit.replace("Buffer", "String"), ".asStr()"),
+        ] {
+            let diagnostic = rejected_edits(home, &file, program);
+            assert!(
+                diagnostic.contains("different allocators") && diagnostic.contains(method),
+                "{diagnostic}"
+            );
+        }
+    }
+}

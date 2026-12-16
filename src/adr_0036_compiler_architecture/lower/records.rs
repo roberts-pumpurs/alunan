@@ -840,7 +840,10 @@ impl Builder<'_> {
         let i = place.field.unwrap();
         let record = self.ty(place.local).record().unwrap();
         let field = &self.defs.aliases.records.get(record).fields[i];
-        let (ty, op) = match ResultShape::from_value(field.ty) {
+        // The declaration numbers the field's allocator locally. A
+        // choice compares references in the enclosing function.
+        let field_ty = crate::identity::substitute(field.ty, |_| record.brand.unwrap());
+        let (ty, op) = match ResultShape::from_value(field_ty) {
             Some(ResultShape::Scalar(scalar)) => (
                 Ty::SelectedField(scalar, loan.access),
                 Op::FieldAddress(alias, i),

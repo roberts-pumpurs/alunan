@@ -4069,3 +4069,18 @@ fn inline_finish_preserves_argument_order_and_releases_after_failed_writes() {
         ],
     );
 }
+
+#[test]
+fn selected_storage_views_keep_the_arena_separate_from_host_allocations() {
+    check_release_order(
+        "tests/programs/selected-storage-views.alu",
+        "4",
+        &[
+            ("8 0 0 0 1 1 none", 0, "1", "right\n"),
+            ("8 1 0 0 1 1 none", 0, "", "right\n"),
+            ("8 0 0 0 1 1", 0, "1", "left\n"),
+            ("8 1 0 0 1 1", 0, "", "\n"),
+            ("8 0 0 1 1 1", 0, "1", ""),
+        ],
+    );
+}
