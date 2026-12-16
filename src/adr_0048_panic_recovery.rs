@@ -16,6 +16,7 @@ fn read_only(ty: Ty) -> bool {
         | Ty::Variable
         | Ty::ByteArray
         | Ty::ByteRef(Access::Exclusive)
+        | Ty::RecoveryPair(..)
         | Ty::SlicePair
         | Ty::OwnedFile(_)
         | Ty::Capability(..)

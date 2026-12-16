@@ -3642,6 +3642,11 @@ fn recovery_value_reads_the_count_and_propagates_only_the_ticket_on_failure() {
     check_database_close("tests/programs/recovery-value.alu");
 }
 
+#[test]
+fn recovery_pair_releases_the_returned_ticket_once_on_failure() {
+    check_database_close("tests/programs/recovery-pair.alu");
+}
+
 fn check_database_close(program: &str) {
     let dir = tempfile::tempdir().unwrap();
     let exe = dir.path().join("retry");

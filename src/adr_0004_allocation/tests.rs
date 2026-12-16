@@ -1655,6 +1655,11 @@ fn recovery_value_keeps_the_allocation_until_the_retry() {
     check_database_close("recovery-value");
 }
 
+#[test]
+fn recovery_pair_carries_the_owner_across_the_return() {
+    check_database_close("recovery-pair");
+}
+
 fn check_database_close(program: &str) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("tests/programs/{program}.alu"));

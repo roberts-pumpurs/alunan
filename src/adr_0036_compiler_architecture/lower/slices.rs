@@ -158,6 +158,22 @@ impl Builder<'_> {
             return Ok(());
         }
         let pair = self.expr(expr)?;
+        if let Ty::RecoveryPair(record, errors) = self.ty(pair) {
+            let [owner, reason] = names;
+            if owner == "_" {
+                return Err(Error::new(
+                    span.clone(),
+                    "cannot discard the cleanup owner, bind and release or transfer it",
+                ));
+            }
+            if reason != "_" {
+                let error = self.emit(Ty::Error(errors), Op::UnwrapError(pair, 1), span);
+                self.names.insert(reason.clone(), (error, false));
+            }
+            let handle = self.emit(Ty::Record(record), Op::UnwrapError(pair, 0), span);
+            self.names.insert(owner.clone(), (handle, false));
+            return Ok(());
+        }
         let Ty::ResultPair(parts) = self.ty(pair) else {
             return Err(Error::new(
                 expr.span.clone(),

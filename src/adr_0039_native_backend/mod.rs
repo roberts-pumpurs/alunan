@@ -64,7 +64,9 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         },
         Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
-        Ty::Result(ResultShape::Recovery(r, _), _) => return format!("Recovery{}", r.id).into(),
+        Ty::RecoveryPair(r, _) | Ty::Result(ResultShape::Recovery(r, _), _) => {
+            return format!("Recovery{}", r.id).into();
+        }
         Ty::Result(ResultShape::Record(r), e) if e.owns() => {
             return format!("WideRecordResult{}", r.id).into();
         }

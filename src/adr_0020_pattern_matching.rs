@@ -264,6 +264,11 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             (Some(_), Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
             (Some(_), Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
             (Some(ResultShape::Recovery(..)), Some("Err"), Pattern::Pair(_)) => Case::Err(errors),
+            (Some(ResultShape::Recovery(..)), Some("Err"), Pattern::Binding(name, None))
+                if name != "_" =>
+            {
+                Case::Err(errors)
+            }
             (Some(ResultShape::Recovery(..)), Some("Err"), _) => {
                 return Err(Error::new(
                     arm.span.clone(),

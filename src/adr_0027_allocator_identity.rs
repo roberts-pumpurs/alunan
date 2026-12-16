@@ -26,6 +26,7 @@ fn slot(ty: &mut Ty) -> Option<&mut usize> {
         }
         Ty::Allocator(i) => Some(i),
         Ty::Record(r)
+        | Ty::RecoveryPair(r, _)
         | Ty::Result(ResultShape::Record(r) | ResultShape::Recovery(r, _), _)
         | Ty::SelfRef(r, _)
         | Ty::Fields(r, _) => r.brand.as_mut(),

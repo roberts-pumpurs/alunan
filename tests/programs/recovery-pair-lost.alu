@@ -1,0 +1,13 @@
+import "support/database.alu";
+
+fn report<A>(result: Result<Unit, (PendingClose<A>, CloseError)>) -> Int {
+    match move result {
+        Ok(_) => 0,
+        Err(failure) => {
+            let (_, reason) = move failure;
+            match move reason { CloseError.Busy => 1 }
+        },
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

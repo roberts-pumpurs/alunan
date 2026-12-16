@@ -201,6 +201,17 @@ impl Builder<'_> {
                         self.body.borrowed_buffers.insert(id, value);
                         id
                     }
+                    Test::Result(Case::Err(e), Some(ResultShape::Recovery(r, _)))
+                        if bindings.len() == 1 =>
+                    {
+                        if borrow.is_some() {
+                            return Err(Error::new(
+                                arm.span.clone(),
+                                "borrow the cleanup fields with Err((owner, error))",
+                            ));
+                        }
+                        self.emit(Ty::RecoveryPair(r, e), Op::Take(value), &arm.span)
+                    }
                     Test::Result(Case::Err(e), Some(ResultShape::Recovery(..))) if index == 1 => {
                         self.emit(error_type(e), Op::UnwrapError(value, index), &arm.span)
                     }

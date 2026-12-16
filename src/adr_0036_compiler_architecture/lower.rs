@@ -1138,6 +1138,7 @@ impl Builder<'_> {
                         | Ty::Error(_)
                         | Ty::OwnedFile(_)
                         | Ty::ResultPair(_)
+                        | Ty::RecoveryPair(..)
                         | Ty::Optional(_)
                         | Ty::Record(_)
                         | Ty::Union(_)
@@ -1609,6 +1610,10 @@ impl Builder<'_> {
                     ));
                 };
                 if let ResultShape::Recovery(record, _) = success {
+                    if matches!(arg.kind, Kind::Move(_)) {
+                        let pair = self.expect(arg, Ty::RecoveryPair(record, errors))?;
+                        return Ok(self.emit(ty, Op::Take(pair), span));
+                    }
                     let Kind::Pair(owner, reason) = &arg.kind else {
                         return Err(Error::new(
                             arg.span.clone(),

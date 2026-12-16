@@ -154,6 +154,16 @@ Run `cargo test --locked recovery_value`. The tests cover the
 [wrong success type](../../tests/programs/recovery-value-wrong.alu),
 a missing boolean arm, a changed owner and allocation failure.
 
+## Transferring both error fields
+
+[The forwarding example](../../tests/programs/recovery-pair.alu)
+binds both fields with `Err(failure)` and returns them with
+`Err(move failure)`. Search for `let (ticket, cause) = move failure`
+to find where the caller takes responsibility for the ticket.
+The whole pair and the ticket each move once.
+[Ignoring the ticket](../../tests/programs/recovery-pair-lost.alu)
+fails at the split. Run `cargo test --locked recovery_pair`.
+
 ## Private fields on retry handles
 
 Search [database.alu](../../tests/programs/support/database.alu) for

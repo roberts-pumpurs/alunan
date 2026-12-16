@@ -3962,3 +3962,46 @@ fn recovery_value_rechecks_success_type_and_ticket_after_edits() {
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }
+
+#[test]
+fn recovery_pair_rechecks_moves_and_release_obligations() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    fs::write(
+        home.join("support/database.alu"),
+        include_str!("programs/support/database.alu"),
+    )
+    .unwrap();
+    let src = include_str!("programs/recovery-pair.alu");
+    fs::write(&file, src).unwrap();
+    trace(home, &file);
+    for (edit, reason) in [
+        (
+            include_str!("programs/recovery-pair-lost.alu").to_owned(),
+            "cannot discard the cleanup owner",
+        ),
+        (
+            src.replace("Err(move failure)", "Ok(n)"),
+            "releasing or transferring field",
+        ),
+        (
+            src.replace(
+                "let (ticket, cause) = move failure;",
+                "let (ticket, cause) = failure;",
+            ),
+            "use move to transfer the cleanup owner",
+        ),
+        (
+            src.replace(
+                "PendingClose.retry",
+                "let (again, _) = move failure; PendingClose.retry",
+            ),
+            "moved",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

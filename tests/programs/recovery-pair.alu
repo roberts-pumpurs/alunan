@@ -1,0 +1,28 @@
+import "support/database.alu";
+
+fn count<A>(result: Result<Unit, (PendingClose<A>, CloseError)>, n: usize)
+    -> Result<usize, (PendingClose<A>, CloseError)> {
+    match move result {
+        Ok(_) => Ok(n),
+        Err(failure) => Err(move failure),
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    let opened = openDatabase(alloc);
+    match move opened {
+        Err(_) => 1,
+        Ok(db) => {
+            let size = db.size();
+            let closed = Database.close(move db, alloc, argv.len() < 2);
+            match count(move closed, size) {
+                Ok(n) => { if n == 4 { 0 } else { 3 } },
+                Err(failure) => {
+                    let (ticket, cause) = move failure;
+                    PendingClose.retry(move ticket, alloc);
+                    match move cause { CloseError.Busy => 2 }
+                },
+            }
+        },
+    }
+}

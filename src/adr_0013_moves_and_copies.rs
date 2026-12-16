@@ -53,6 +53,7 @@ pub fn check_copy(ty: Ty, name: &str, span: &Span) -> Result<()> {
         Ty::BorrowedError(_) => "cannot take ownership of a borrowed error",
         Ty::Union(_) => "use move to transfer a union or copy to duplicate it",
         Ty::Optional(_) => "use move to transfer an Option",
+        Ty::RecoveryPair(..) => "use move to transfer the cleanup owner and error together",
         Ty::ResultPair(_) => "use move to transfer a pair of results",
         Ty::Result(..) => "use move to transfer a Result",
         Ty::ResultRef => "inspect a borrowed result with `match &name`",

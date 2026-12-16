@@ -799,8 +799,10 @@ impl Program {
                     }
                     Op::Copy(x) | Op::Take(x)
                         if (body.locals[*x].0.owns_file()
-                            || matches!(body.locals[*x].0, Ty::Result(..))
-                                && body.locals[*x].0.holds_buffer())
+                            || matches!(
+                                body.locals[*x].0,
+                                Ty::RecoveryPair(..) | Ty::Result(..)
+                            ) && body.locals[*x].0.holds_buffer())
                             && !matches!(body.locals[instr.dest].0, Ty::BorrowedError(_)) =>
                     {
                         stack[scope.slot(*x)].take_owned()

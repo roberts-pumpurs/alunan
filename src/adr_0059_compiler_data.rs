@@ -64,6 +64,7 @@ pub enum Ty {
     ByteArray,
     SlicePair,
     ResultPair(crate::recover::ResultPair),
+    RecoveryPair(crate::adr_0035_library_policies::Record, Errors),
     FieldRef,
     SelectedField(Scalar, crate::ownership::Access),
     ResultRef,
@@ -234,6 +235,7 @@ impl Ty {
     pub fn owned_record(self) -> Option<crate::adr_0035_library_policies::Record> {
         match self {
             Self::Record(r)
+            | Self::RecoveryPair(r, _)
             | Self::Result(ResultShape::Record(r) | ResultShape::Recovery(r, _), _)
                 if r.brand.is_some() =>
             {
@@ -244,7 +246,7 @@ impl Ty {
     }
     pub fn recovery(self) -> Option<crate::adr_0035_library_policies::Record> {
         match self {
-            Self::Result(ResultShape::Recovery(r, _), _) => Some(r),
+            Self::RecoveryPair(r, _) | Self::Result(ResultShape::Recovery(r, _), _) => Some(r),
             _ => None,
         }
     }
@@ -360,6 +362,13 @@ impl Ty {
             }
             Self::Allocator(_) => "Allocator",
             Self::Buffer(storage) => storage.name(),
+            Self::RecoveryPair(r, errors) => {
+                return format!(
+                    "({}, {})",
+                    Self::Record(r).name(aliases),
+                    errors.name(aliases)
+                );
+            }
             Self::Result(ResultShape::Recovery(r, scalar), errors) => {
                 return format!(
                     "Result<{}, ({}, {})>",

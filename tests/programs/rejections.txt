@@ -142,6 +142,7 @@ private-field-read.alu field `data` is private to the file defining PendingClose
 raise-wrong.alu validate requires Catch<PatternError> here
 receiver-missing.alu SearchState without { count } lacks required field `count`
 record-wrong-guard.alu cannot prove the byte index is below the slice length
+recovery-pair-lost.alu cannot discard the cleanup owner, bind and release or transfer it
 recovery-value-wrong.alu expected usize, found Bool
 refill-index.alu cannot prove the byte index is below the slice length
 remainder-removed.alu State without { file } has no field `file`
