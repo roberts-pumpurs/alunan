@@ -1,0 +1,42 @@
+fn forward<A>(pending: Result<String<A>, OutOfMemory>) -> Result<String<A>, OutOfMemory> {
+    move pending
+}
+
+fn combine<A>(work: Result<String<A>, OutOfMemory>, fail: Bool)
+    -> Result<String<A>, FinishError<String<A>, OutOfMemory, WriteError>> {
+    let closed: Result<Unit, WriteError> = match fail {
+        true => Err(WriteError.Full),
+        false => Ok(()),
+    };
+    finish(move work, move closed)
+}
+
+fn send<A>(mut outcome: Result<String<A>, FinishError<String<A>, OutOfMemory, WriteError>>,
+           alloc: &mut Allocator<A>) -> Int needs Free<A>, Stdout {
+    let failed = match &mut outcome {
+        Ok(_) => false,
+        Err(FinishError.Work(_)) => false,
+        Err(FinishError.Cleanup(text, _)) => -> Bool { text.clear(); true },
+        Err(FinishError.Both(_, _)) => true,
+    };
+    match move outcome {
+        Ok(text) => -> Int {
+            defer String.free(move text, alloc);
+            discard Stdout.line(bytes(text.asStr()));
+            0
+        },
+        Err(FinishError.Work(_)) => 1,
+        Err(FinishError.Cleanup(text, _)) => -> Int {
+            defer String.free(move text, alloc);
+            discard Stdout.line(bytes(text.asStr()));
+            match failed { true => 2, false => 4 }
+        },
+        Err(FinishError.Both(_, _)) => 3,
+    }
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let original = forward(String.concat(&["pending"], alloc));
+    let result = combine(move original, args.len() > 1);
+    send(move result, alloc)
+}

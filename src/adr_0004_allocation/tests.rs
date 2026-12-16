@@ -980,3 +980,32 @@ fn finish_owned_exclusive_match_updates_the_returned_string_in_place() {
         );
     }
 }
+
+#[test]
+fn result_transfer_moves_the_original_allocation_across_three_calls() {
+    let program = compile(include_str!("../../tests/programs/result-transfer.alu")).unwrap();
+    let args: &[&[u8]] = &[b"program", b"fail"];
+    for (argv, fail_at, status, expected) in [
+        (&args[..1], None, 0, "pending\n"),
+        (&args[..1], Some(1), 1, ""),
+        (args, None, 2, "\n"),
+        (args, Some(1), 3, ""),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            program.command(argv, &mut io::empty(), &mut out, &mut vec![], &mut alloc),
+            Some(status)
+        );
+        assert_eq!(out, expected.as_bytes());
+        assert_eq!(alloc.requests, [7]);
+        if fail_at.is_some() {
+            assert!(alloc.released.is_empty());
+        } else {
+            assert_eq!(alloc.released, [expected.trim_end().as_bytes()]);
+        }
+    }
+}

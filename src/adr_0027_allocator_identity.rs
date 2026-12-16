@@ -21,7 +21,7 @@ pub fn brand(t: &TypeName, names: &[String]) -> Result<usize> {
 
 pub fn parameter(ty: Ty) -> Option<usize> {
     match ty {
-        Ty::Buffer(storage) => Some(storage.brand),
+        Ty::Buffer(storage) | Ty::Result(Success::Buffer(storage), _) => Some(storage.brand),
         Ty::Allocator(i) => Some(i),
         _ => None,
     }

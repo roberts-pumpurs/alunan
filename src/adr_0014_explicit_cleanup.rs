@@ -441,4 +441,29 @@ mod owned_results {
             assert!(err.message.contains(reason), "{err:?} expected {reason}");
         }
     }
+    #[test]
+    fn result_transfer_keeps_the_owner_live_until_all_arguments_finish() {
+        let src = r#"
+            fn dispose<A>(work: Result<Buffer<A>, BoundsError>, n: usize,
+                          alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+                match move work {
+                    Ok(b) => Buffer.free(move b, alloc),
+                    Err(_) => (),
+                }
+            }
+
+            fn run<X>(alloc: &mut Allocator<X>, n: usize) -> Result<Unit, Overflow> needs Free<X> {
+                let b: Buffer<X> = Buffer.empty();
+                dispose(Ok(move b), checkedAdd(n, 1)?, alloc);
+                Ok(())
+            }
+        "#;
+        let err = compile(src).err().unwrap();
+        assert!(err.message.contains("without Buffer.free"), "{err:?}");
+        compile(
+            &src.replace("let b:", "let next = checkedAdd(n, 1)?; let b:")
+                .replace("Ok(move b), checkedAdd(n, 1)?", "Ok(move b), next"),
+        )
+        .unwrap();
+    }
 }

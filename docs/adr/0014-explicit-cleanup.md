@@ -83,3 +83,24 @@ that can leave a scope. A handler can continue after that scope ends,
 so it must never lose an owner along the way. Only [process abort](0047-abort.md)
 explicitly permits skipping the release when the process ends.
 Task cancellation remains open.
+
+## Transferring a completed operation
+
+In [result-transfer.alu](../../tests/programs/result-transfer.alu),
+`forward` takes a `Result<String<A>, OutOfMemory>`. It can return
+`move pending` without receiving an allocator handle. The type carries
+the identity needed to check the later release. The call to `send`
+supplies the handle. Its `mut outcome` parameter lets the helper change
+the string in a cleanup error before releasing it.
+
+The caller remains responsible for a moved argument until the call
+starts. In `dispose(Ok(move b), checkedAdd(n, 1)?, alloc)`, overflow
+would skip the call and leave the first argument with no owner.
+Compute the checked sum before transferring the buffer.
+
+Run `cargo test --locked result_transfer`. The tests cover this exit,
+[a wrong allocator](../../tests/programs/result-transfer-wrong.alu),
+reusing the moved result, stale views, failed allocation and cleanup.
+The compiler requires the same error set on both sides of the call.
+Bind a bare `Err` to an explicitly typed result before passing it
+when no success value identifies the allocator.

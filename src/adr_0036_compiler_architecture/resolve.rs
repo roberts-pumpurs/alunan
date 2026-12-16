@@ -122,12 +122,6 @@ pub(super) fn scoped_signature(
         else {
             return Err(Error::new(span, "callbacks require an ordinary function"));
         };
-        if mutable && !matches!(t.name.as_str(), "Buffer" | "String") {
-            return Err(Error::new(
-                t.span,
-                "mut parameters currently require an owned Buffer or String",
-            ));
-        }
         if !matches!(scope, Scope::Library) {
             binding(defs, &param, &span)?;
         }
@@ -162,15 +156,21 @@ pub(super) fn scoped_signature(
                 owners.insert(params.len(), mutable);
                 Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?)
             }
-            "Result" if matches!(scope, Scope::Library) => {
+            "Result" => {
                 let ty = defs.aliases.result_type(&t, &brands)?;
                 if ty.buffer_result() {
-                    owners.insert(params.len(), false);
+                    owners.insert(params.len(), mutable);
                 }
                 ty
             }
             _ => defs.aliases.ty(&t)?,
         };
+        if mutable && !owners.contains_key(&params.len()) {
+            return Err(Error::new(
+                t.span,
+                "mut parameters require an owned Buffer, String or Result containing one",
+            ));
+        }
         params.push((param, parameter));
     }
     if let Some((parameter, _)) = &receiver
@@ -198,9 +198,7 @@ pub(super) fn scoped_signature(
                 format!("duplicate allocator handle for identity `{brand}`"),
             ));
         }
-        if !resources.any(|(_, ty)| {
-            identity::parameter(*ty) == Some(i) || ty.storage().is_some_and(|s| s.brand == i)
-        }) {
+        if !resources.any(|(_, ty)| identity::parameter(*ty) == Some(i)) {
             return Err(Error::new(
                 span,
                 format!("no parameter supplies allocator identity `{brand}`"),

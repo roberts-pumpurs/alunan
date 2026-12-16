@@ -1030,3 +1030,22 @@ fn finish_owned_requires_an_explicit_release_or_transfer_on_every_exit() {
         assert!(error.contains(reason), "{i} expected {reason}: {error}");
     }
 }
+
+#[test]
+fn result_transfer_checks_the_parameter_before_releasing_the_caller() {
+    let source = include_str!("programs/result-transfer.alu");
+    let wrong = include_str!("programs/result-transfer-wrong.alu");
+    for (i, (edit, reason)) in [
+        (wrong.to_owned(), "expected X, found Y"),
+        (source.replace("combine(move original,", "combine(original,"), "use move to transfer a Result"),
+        (source.replace("    move pending", "    return Err(OutOfMemory);"), "without String.free"),
+        (source.replace("    send(move result", "    discard send(move result, alloc); send(move result"), "use of a moved result"),
+        (source.replace("mut outcome:", "outcome:"), "borrow it exclusively"),
+        (source.replace("    send(move result", "    send(move original"), "send expects Result<String, FinishError"),
+        (source.replace("fn forward<A>(pending: Result<String<A>, OutOfMemory>) -> Result<String<A>, OutOfMemory>", "fn forward<A>(pending: Result<Buffer<A>, OutOfMemory>) -> Result<Buffer<A>, OutOfMemory>"), "forward expects Result<Buffer"),
+        (source.replace("let result = combine", "let saved = match &original { Ok(text) => text.asStr(), Err(_) => \"\" }; let result = combine").replace("    send(move result", "    discard Stdout.line(bytes(saved)); send(move result"), "invalidate borrowed bytes"),
+    ].into_iter().enumerate() {
+        let error = rejection(&format!("result-transfer-{i}"), &edit);
+        assert!(error.contains(reason), "{i} expected {reason}: {error}");
+    }
+}

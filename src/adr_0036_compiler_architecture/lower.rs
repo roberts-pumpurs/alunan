@@ -1374,7 +1374,26 @@ impl Builder<'_> {
         let mut values = Vec::new();
         for (index, (_, ty)) in callee.params.iter().enumerate() {
             let arg = &args[callee.argument_position(index)];
-            if callee.owners.contains_key(&index) {
+            if let Ty::Result(Success::Buffer(want), errors) = *ty {
+                // A move produces a fresh Result slot. Match the shape here,
+                // then infer its allocator alongside the other arguments.
+                let expected = matches!(&arg.kind, Kind::Call(n, _) if n == "Ok").then_some(*ty);
+                let value = self.expr_with_type(arg, expected)?;
+                let actual = self.ty(value);
+                if !matches!(actual, Ty::Result(Success::Buffer(got), e)
+                    if got.view == want.view && errors == e)
+                {
+                    return Err(Error::new(
+                        arg.span.clone(),
+                        format!(
+                            "{name} expects {}, found {}",
+                            ty.name(&self.defs.aliases),
+                            actual.name(&self.defs.aliases)
+                        ),
+                    ));
+                }
+                values.push(value);
+            } else if callee.owners.contains_key(&index) {
                 let owner = if matches!(arg.kind, Kind::Move(_) | Kind::Name(_) | Kind::Borrow(_)) {
                     self.moving_buffer(arg)?
                 } else {

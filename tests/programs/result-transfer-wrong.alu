@@ -1,0 +1,12 @@
+fn release<A>(result: Result<Buffer<A>, OutOfMemory>, alloc: &mut Allocator<A>)
+    -> Unit needs Free<A> {
+    match move result {
+        Ok(data) => Buffer.free(move data, alloc),
+        Err(_) => (),
+    }
+}
+
+fn wrong<X, Y>(x: &mut Allocator<X>, y: &mut Allocator<Y>) -> Unit needs Free<Y> {
+    let data: Buffer<X> = Buffer.empty();
+    release(Ok(move data), y)
+}
