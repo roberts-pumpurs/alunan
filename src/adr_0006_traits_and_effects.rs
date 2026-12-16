@@ -417,6 +417,53 @@ mod tests {
     }
 
     #[test]
+    fn trait_effect_dispatch_uses_the_impl_order_and_stops_at_the_failed_write() {
+        let p = compile(include_str!("../tests/programs/trait-effect.alu")).unwrap();
+        for (fail, count, bytes) in [(0, 2, &b"bin\nbark\n"[..]), (1, 1, b""), (2, 2, b"bin\n")] {
+            let mut out = crate::effects::FailingLine(0, fail, vec![]);
+            assert_eq!(
+                p.command(
+                    &[b"x"],
+                    &mut std::io::empty(),
+                    &mut out,
+                    &mut vec![],
+                    &mut crate::allocation::System
+                ),
+                Some(fail as u8)
+            );
+            assert_eq!(out.0, count);
+            assert_eq!(out.2, bytes);
+        }
+    }
+
+    #[test]
+    fn trait_effect_contract_applies_to_unused_helpers_and_pure_implementations() {
+        for effect in ["Suspend", "Stdout", "Emit<Bytes>"] {
+            let contract = format!(
+                "effect Emit<T> {{ fn emit(data: T) -> Unit; }}
+                trait Report {{ fn send(&self) -> Unit needs {effect}; }}"
+            );
+            for caller in [
+                "fn unused<R: Report>(r: &R) -> Unit NEEDS { r.send(); }",
+                "struct Quiet { ready: Bool }
+                 impl Report for Quiet { fn send(&self) -> Unit {} }
+                 fn unused() -> Unit NEEDS { let r = Quiet { ready: false }; r.send(); }",
+            ] {
+                let src = format!("{contract} {caller}");
+                reject(
+                    &src.replace("NEEDS", ""),
+                    &format!("Report.send requires {effect}"),
+                );
+                compile(&src.replace("NEEDS", &format!("needs {effect}"))).unwrap();
+            }
+        }
+        reject(
+            include_str!("../tests/programs/trait-effect-extra.alu"),
+            "requires Stdout beyond the Reporter contract",
+        );
+    }
+
+    #[test]
     fn matcher_and_emit_distinguish_instances_and_canonicalize_aliases() {
         let src = include_str!("../tests/programs/emit.alu");
         let p = compile(src).unwrap();

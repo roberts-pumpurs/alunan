@@ -111,18 +111,44 @@ impl Builder<'_> {
         let mut values = self.arguments(name, method, args, span)?;
         self.loans.truncate(start);
         values.insert(0, receiver);
+        let operation = format!("{}.{name}", contract.name);
+        // The call graph only contains concrete implementations. A trait
+        // can promise fewer restrictions on suspension than its impl.
+        if method.needs.contains(&Effect::Suspend)
+            && !self.function.needs.contains(&Effect::Suspend)
+        {
+            return Err(
+                Error::new(span.clone(), format!("{operation} requires Suspend"))
+                    .related(
+                        self.function.span.clone(),
+                        format!("{} does not declare Suspend", self.function.name),
+                    )
+                    .related(method.span.clone(), "this signature allows suspension"),
+            );
+        }
+        let providers = self
+            .require(&method.needs, span, &operation)
+            .map_err(|e| e.related(method.span.clone(), "trait method declared here"))?;
         let target = if let Some(record) = concrete {
             let implementation = contract
                 .implementations
                 .iter()
                 .find(|i| i.record.id == record.id)
                 .unwrap();
+            let function = implementation.methods[slot];
+            let needs = &self.signatures[function].needs;
+            // Each implementation receives just its own handlers in declaration order.
+            let providers = if *needs == method.needs {
+                providers
+            } else {
+                self.require(needs, span, &operation)?
+            };
             Target::Function(Call {
-                function: implementation.methods[slot],
-                providers: vec![],
+                function,
+                providers,
             })
         } else {
-            Target::Abstract(format!("{}.{name}", contract.name))
+            Target::Abstract(operation)
         };
         Ok((method.result, Op::Call(target, values, None)))
     }

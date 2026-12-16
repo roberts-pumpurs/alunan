@@ -10,28 +10,41 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
         return Err(Error::new(header.span, "a trait method starts with &self"));
     }
     header.params.remove(0);
-    if !header.generics.is_empty() || !header.needs.is_empty() {
+    if !header.generics.is_empty() {
         return Err(Error::new(
             header.span,
-            "trait methods currently require a pure, non-generic signature",
+            "trait methods currently require a non-generic signature",
         ));
     }
     let sig = signature(defs, header, &[])?;
+    if sig.can_raise() {
+        return Err(Error::new(
+            sig.span,
+            "trait methods cannot yet declare Panic or Raise",
+        ));
+    }
+    let success = match sig.result {
+        Ty::Result(shape, _) => Some(shape),
+        ty => crate::data::ResultShape::from_value(ty),
+    };
     if sig
         .params
         .iter()
         .any(|(n, ty)| n == "self" || matches!(ty, Ty::ByteArray | Ty::ByteRef(..)))
         || !sig.limits.is_empty()
         || !sig.predicates.is_empty()
-        || !matches!(
-            sig.result,
-            Ty::Usize | Ty::U32 | Ty::U64 | Ty::Float | Ty::Bool | Ty::U8 | Ty::Unit
-        )
+        || !sig.owners.is_empty()
+        || !sig.file_parameters.is_empty()
+        || sig.result_predicate.is_some()
+        || sig.result.owns_resource()
+        || success
+            .and_then(crate::unions::Scalars::from_shape)
+            .is_none()
         || sig.result_bound.is_some()
     {
         return Err(Error::new(
             sig.span,
-            "trait methods currently take values and return an unrefined scalar",
+            "trait methods take values and return an unrefined scalar or a Result with scalar success",
         ));
     }
     Ok(sig)
@@ -218,6 +231,19 @@ impl Resolved {
                     sig.span,
                     format!("duplicate implementation of {}", sig.name),
                 ));
+            }
+            for &effect in &sig.needs {
+                if !crate::resources::allowed(&decl.needs, effect) {
+                    let effect = crate::resources::describe(&self.defs, &sig, effect);
+                    return Err(Error::new(
+                        sig.span,
+                        format!(
+                            "{name}.{} requires {effect} beyond the {bound} contract",
+                            sig.name
+                        ),
+                    )
+                    .related(decl.span.clone(), "trait method declared here"));
+                }
             }
             if !sig.matches_operation(decl) {
                 return Err(Error::new(

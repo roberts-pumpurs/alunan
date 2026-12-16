@@ -1,0 +1,68 @@
+effect Audit {
+    fn seen() -> Unit;
+}
+
+effect Emit<T> {
+    fn emit(data: T) -> Result<Unit, WriteError>;
+}
+
+trait Reporter {
+    fn report(&self, line: Bytes) -> Result<Unit, WriteError> needs Audit, Emit<Bytes>;
+}
+
+struct Prefix { byte: u8 }
+struct Silent { enabled: Bool }
+
+impl Reporter for Prefix {
+    fn report(&self, line: Bytes) -> Result<Unit, WriteError> needs Emit<Bytes>, Audit {
+        if line.len() > 0 && line[0] == self.byte {
+            Audit.seen();
+            return Emit.emit(line);
+        }
+        Ok(())
+    }
+}
+
+impl Reporter for Silent {
+    fn report(&self, line: Bytes) -> Result<Unit, WriteError> {
+        Ok(())
+    }
+}
+
+handler Count(total: &mut usize) implements Audit {
+    fn seen() -> Unit {
+        if total < 10 { total += 1; }
+    }
+}
+
+handler Terminal implements Emit<Bytes> {
+    fn emit(data: Bytes) -> Result<Unit, WriteError> needs Stdout {
+        Stdout.line(data)
+    }
+}
+
+fn visit<R: Reporter>(out: &R, line: Bytes) -> Result<Unit, WriteError> needs Audit, Emit<Bytes> {
+    out.report(line)
+}
+
+fn relay<T: Reporter>(r: &T, line: Bytes) -> Result<Unit, WriteError> needs Emit<Bytes>, Audit {
+    visit(r, line)
+}
+
+fn run() -> Result<Unit, WriteError> needs Audit, Emit<Bytes> {
+    let a = Prefix { byte: b'b' };
+    let b = Silent { enabled: false };
+    relay(&b, b"blank")?;
+    relay(&a, b"oak")?;
+    relay(&a, b"bin")?;
+    a.report(b"bark")
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut total = 0;
+    let result = handle (handle run() with Count(&mut total)) with Terminal;
+    match move result {
+        Ok(_) => { if total == 2 { 0 } else { 3 } },
+        Err(_) => { if total == 1 { 1 } else { 2 } },
+    }
+}

@@ -98,12 +98,34 @@ See the [dispatch experiment](../research/trait-dispatch.md) for the
 cost of this choice.
 
 The prototype supports one shared, trait-bound receiver per helper.
-Methods take values and return an unrefined scalar without effects.
+Methods take values and return a scalar, a scalar union or a
+`Result` whose success has one of those types.
 A concrete receiver can call a method directly if only one implemented
 trait defines it. The [borrowed matcher](../../tests/programs/matcher-view.alu)
 exercises both call forms. Mutable receivers and general type parameters
 remain open. [Policy traits](0035-library-policies.md) can require
 associated byte constants.
+
+## Effects on trait methods
+
+To find what `out.report(line)` can do, search for `trait Reporter`
+in [the reporting program](../../tests/programs/trait-effect.alu).
+It declares `needs Audit, Emit<Bytes>`. Check both permissions at
+every call, including calls on a concrete receiver. A change to
+the selected implementation cannot silently change its callers'
+permissions. The same rule covers `Suspend` even if the current
+implementation always returns immediately.
+
+An implementation can use fewer services. Search for `impl Reporter`
+to see which ones. `Prefix` declares them in reverse order. `Silent`
+uses neither. The compiler passes each implementation only the
+handlers it declares, in its own order. A method that requests
+[an extra effect](../../tests/programs/trait-effect-extra.alu)
+fails at the implementation with a reference to the trait declaration.
+
+Run `cargo test --locked trait_effect`. A failed first write skips
+the second report. Both engines count the attempts and preserve
+the bytes written before failure.
 
 ## Choosing a handler by policy
 

@@ -3605,3 +3605,23 @@ fn host_capability_local_handler_needs_only_its_declared_output() {
     assert_eq!(result.stdout, b"message\none\n");
     assert_eq!(Command::new(&exe).args(args).output().unwrap(), result);
 }
+
+#[test]
+fn trait_effect_dispatch_uses_both_handlers_and_stops_at_the_failed_write() {
+    let exe = executable("trait-effect");
+    sanitized_command("tests/programs/trait-effect.alu", &exe);
+    for (args, status, bytes) in [
+        ("8 0 0 0 0 2", 0, &b"bin\nbark\n"[..]),
+        ("8 0 0 1 0 1", 1, b""),
+        ("8 0 0 2 0 2", 2, b"bin\n"),
+    ] {
+        let out = Command::new(&exe)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert_eq!(out.stdout, bytes);
+        assert!(out.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
+}

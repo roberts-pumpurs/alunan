@@ -3541,3 +3541,43 @@ fn host_capability_rechecks_the_policy_effect_and_authority_independently() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(home, &file, "dump-c", &[]), good);
 }
+
+#[test]
+fn trait_effect_edits_recheck_the_contract_the_impl_and_the_caller() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let good = include_str!("programs/trait-effect.alu");
+    fs::write(&file, good).unwrap();
+    let original = invoke(home, &file, "run", &[]);
+    assert_eq!(original.stdout, b"bin\nbark\n");
+    for (before, after, reason) in [
+        (
+            "Audit, Emit<Bytes>;",
+            "Audit;",
+            "requires Emit<Bytes> beyond the Reporter contract",
+        ),
+        (
+            "Emit<Bytes>, Audit {",
+            "Emit<Bytes>, Audit, Stdout {",
+            "requires Stdout beyond the Reporter contract",
+        ),
+        (
+            "Audit, Emit<Bytes> {",
+            "Emit<Bytes> {",
+            "Reporter.report requires Audit",
+        ),
+    ] {
+        let err = rejected_edits(home, &file, &good.replacen(before, after, 1));
+        assert!(
+            err.contains(reason) && err.contains("trait method declared here"),
+            "{err}"
+        );
+    }
+    fs::write(
+        &file,
+        good.replace("Emit<Bytes>, Audit", "Audit, Emit<Bytes>"),
+    )
+    .unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]), original);
+}

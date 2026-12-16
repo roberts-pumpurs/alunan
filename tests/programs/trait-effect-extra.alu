@@ -1,0 +1,13 @@
+trait Reporter {
+    fn report(&self, line: Bytes) -> Result<Unit, WriteError>;
+}
+
+struct Terminal { enabled: Bool }
+
+impl Reporter for Terminal {
+    fn report(&self, line: Bytes) -> Result<Unit, WriteError> needs Stdout {
+        Stdout.line(line)
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

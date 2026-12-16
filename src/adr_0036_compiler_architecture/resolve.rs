@@ -922,13 +922,13 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
             need.register(&mut out.defs, &f.header.generics, &templates)?;
         }
     }
+    for header in traits.iter().flat_map(|(_, methods, _)| methods) {
+        for need in &header.needs {
+            need.register(&mut out.defs, &[], &templates)?;
+        }
+    }
     for declaration in &implementations {
-        if let Declaration::Impl {
-            bound: None,
-            methods,
-            ..
-        } = declaration
-        {
+        if let Declaration::Impl { methods, .. } = declaration {
             for need in methods.iter().flat_map(|f| &f.header.needs) {
                 need.register(&mut out.defs, &[], &templates)?;
             }

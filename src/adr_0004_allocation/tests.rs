@@ -1,4 +1,5 @@
 use super::{Allocator, Buffer, System};
+use crate::effects::FailingLine;
 use crate::{compiler::compile, stream::Failure};
 use std::io::{self, ErrorKind, Read};
 
@@ -1506,17 +1507,6 @@ fn window_value_releases_only_the_scratch_buffer_before_returning_the_view() {
         } else {
             assert_eq!(alloc.released, [b"temporary"]);
         }
-    }
-}
-
-struct FailingLine(usize, usize, Vec<u8>);
-impl crate::effects::HostOutput for FailingLine {
-    fn line(&mut self, data: &[u8]) -> io::Result<()> {
-        self.0 += 1;
-        if self.0 == self.1 {
-            return Err(ErrorKind::BrokenPipe.into());
-        }
-        self.2.line(data)
     }
 }
 

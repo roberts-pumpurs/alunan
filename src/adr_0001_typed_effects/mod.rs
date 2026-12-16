@@ -168,3 +168,17 @@ impl<W: Write> HostOutput for W {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) struct FailingLine(pub usize, pub usize, pub Vec<u8>);
+
+#[cfg(test)]
+impl HostOutput for FailingLine {
+    fn line(&mut self, data: &[u8]) -> io::Result<()> {
+        self.0 += 1;
+        if self.0 == self.1 {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        self.2.line(data)
+    }
+}
