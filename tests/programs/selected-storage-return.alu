@@ -1,0 +1,21 @@
+struct Pair<A> { left: Buffer<A>, right: Buffer<A> }
+fn update<S>(row: Pair<S> only { &mut left, &mut right }, alloc: &mut Allocator<S>, first: Bool)
+    -> Bytes from { row.left, row.right } needs Alloc<S>, Free<S> {
+    let dst = if first { &mut row.left } else { &mut row.right };
+    discard appendGrowing(&mut dst.*, b"hi", alloc);
+    dst.*.bytes()
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let a: Buffer<A> = Buffer.empty();
+    let b: Buffer<A> = Buffer.empty();
+    let mut row = Pair { left: move a, right: move b };
+    discard appendGrowing(&mut row.left, b"L", alloc);
+    discard appendGrowing(&mut row.right, b"R", alloc);
+    let line = update(&mut row, alloc, argv.len() > 1);
+    discard Stdout.line(line);
+    let { left, right } = move row;
+    Buffer.free(move right, alloc);
+    Buffer.free(move left, alloc);
+    0
+}

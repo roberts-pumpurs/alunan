@@ -910,12 +910,14 @@ for the packaged compiler.
   field through `p.*`. Reject changing it before a view's last read.
   Run `cargo test --locked selected_storage`.
 
-- [ ] Append through a selected storage field under ADRs 0026, 0027,
-  0053 and 0060. After mutable field selection, update `lower/buffers.rs`
-  and `adr_0060_loan_analysis.rs`. Check the allocator before growth.
-  Allow writes within capacity without an allocator. Reject borrowing
-  the destination as the source. Compare both engines on allocation
-  failure and verify release order. Run `cargo test --locked selected_storage`.
+- [x] [Append through a selected storage field](adr/0053-conditional-borrows.md#appending-through-the-selected-address)
+  under ADRs 0026, 0027, 0053 and 0060. Check the allocator before
+  growth in `lower/buffers.rs`. Allow writes within capacity without
+  an allocator. Keep the destination live through the append in
+  `adr_0060_loan_analysis.rs`. Reject borrowing it as the source.
+  Check returned views against both declared fields. Compare both
+  engines on allocation failure and verify release order.
+  Run `cargo test --locked selected_storage`.
 
 ### Verification rules
 

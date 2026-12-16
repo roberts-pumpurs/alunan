@@ -170,7 +170,16 @@ fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
     let inputs: &[LocalId] = match op {
         Op::Call(_, args, _) | Op::TextParts(args) | Op::Record(args) => args,
         Op::Pair(args) | Op::Recovery(args) => args,
-        Op::MatchesPath(x, y) | Op::FindText(x, y) => {
+        Op::MatchesPath(x, y)
+        | Op::FindText(x, y)
+        | Op::Append {
+            buffer: Place {
+                local: y,
+                field: None,
+            },
+            bytes: x,
+            ..
+        } => {
             return std::slice::from_ref(x).iter().copied().chain(Some(*y));
         }
         Op::LendFields(x, _)
@@ -300,10 +309,8 @@ fn transfer(
             Ty::SelectedStorage(_, crate::ownership::Access::Exclusive)
         )
     };
-    let exclusive = |id: LocalId| {
-        let ty = body.locals[id].0;
-        ty.storage().is_some() || ty == Ty::ByteArray || selected(ty)
-    };
+    let exclusive =
+        |id: LocalId| body.locals[id].0.storage().is_some() || body.locals[id].0 == Ty::ByteArray;
     let mut new = Loans::new();
     // A list literal borrows both the temporary array in this frame
     // and each text source. Indexing keeps only the latter loans.
@@ -437,12 +444,12 @@ fn transfer(
                     )?;
                     if matches!(ty, Ty::SelectedField(..)) || selected(ty) {
                         merge_loan(&mut new, (Place::whole(inst.dest), origin), loan);
-                    } else if matches!(inst.op, Op::BufferView(_)) {
-                        // Keep the guarded source as well as the new loan of
-                        // the reference itself. Either can invalidate the bytes.
+                    } else if let Op::BufferView(address) = inst.op {
+                        // The field owns the bytes. Keep the address as the
+                        // borrow site so a write through it also ends the view.
                         let source = Origin {
                             owner: held.place,
-                            site: inst.dest,
+                            site: address,
                         };
                         merge_loan(&mut new, (Place::whole(inst.dest), source), loan);
                     }
@@ -483,6 +490,8 @@ fn transfer(
                 span: loan.origin.clone(),
             };
             body.held.conflicts(body, aliases, inst, &shared)
+                || matches!(inst.op, Op::Clear(p) | Op::Append { buffer: p, .. }
+                    if p == Place::whole(origin.site))
         } else {
             match &inst.op {
                 // Returning a slice lends it exclusively, just like

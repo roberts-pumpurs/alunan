@@ -1982,3 +1982,56 @@ fn inline_finish_releases_owners_after_evaluating_both_arguments() {
         );
     }
 }
+
+#[test]
+fn selected_storage_append_replaces_only_the_destination_on_success() {
+    let program = compile(include_str!(
+        "../../tests/programs/selected-storage-append.alu"
+    ))
+    .unwrap();
+    let argv: &[&[u8]] = &[b"test", b"first"];
+    for (argc, fail_at, requests, released, lines) in [
+        (
+            1,
+            None,
+            vec![4, 4, 8],
+            vec!["east", "eastwest", "!"],
+            "!\neastwest\n",
+        ),
+        (1, Some(1), vec![4, 4], vec!["east"], "\neast\n"),
+        (1, Some(2), vec![4, 4, 4], vec!["west", "!"], "!\nwest\n"),
+        (1, Some(3), vec![4, 4, 8], vec!["east", "!"], "!\neast\n"),
+        (
+            2,
+            None,
+            vec![4, 4, 8],
+            vec!["west", "!", "westeast"],
+            "westeast\n!\n",
+        ),
+        (2, Some(1), vec![4, 4, 4], vec!["!", "east"], "east\n!\n"),
+        (2, Some(2), vec![4, 4], vec!["west"], "west\n\n"),
+        (2, Some(3), vec![4, 4, 8], vec!["!", "west"], "west\n!\n"),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            program.command(
+                &argv[..argc],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(0)
+        );
+        assert_eq!(out, lines.as_bytes());
+        assert_eq!(alloc.requests, requests);
+        assert_eq!(
+            alloc.released,
+            released.into_iter().map(str::as_bytes).collect::<Vec<_>>()
+        );
+    }
+}

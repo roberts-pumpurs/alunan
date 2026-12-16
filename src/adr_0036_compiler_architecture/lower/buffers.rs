@@ -211,6 +211,25 @@ impl Builder<'_> {
         ))
     }
 
+    fn append_field(&self, dest: &Expr, explicit: bool) -> Result<Option<(Place, View)>> {
+        if let Kind::Deref(reference) = &dest.kind
+            && let (Kind::Borrow(name), true) | (Kind::Name(name), false) =
+                (&reference.kind, explicit)
+            && let Some(&(id, _)) = self.names.get(name)
+            && let Ty::SelectedStorage(view, mode) = self.ty(id)
+        {
+            if mode != Access::Exclusive {
+                return Err(Error::new(
+                    dest.span.clone(),
+                    "cannot write through a shared field reference",
+                ));
+            }
+            self.access(name, &dest.span, Access::Exclusive)?;
+            return Ok(Some((Place::whole(id), view)));
+        }
+        self.storage_field(dest, Access::Exclusive, explicit)
+    }
+
     pub(super) fn append(
         &mut self,
         receiver: Option<&Expr>,
@@ -237,11 +256,9 @@ impl Builder<'_> {
             }
         };
         let start = self.loans.len();
-        let (buffer, brand, part_type) = if let Some((place, view)) =
-            self.storage_field(dest, Access::Exclusive, receiver.is_none())?
-        {
-            let root = self.held.root(place.local);
-            let brand = self.ty(root).record().unwrap().brand;
+        let field = self.append_field(dest, receiver.is_none())?;
+        let (buffer, brand, part_type) = if let Some((place, view)) = field {
+            let brand = self.field_allocator(place.local);
             if receiver.is_some() != (view == View::Text) {
                 return Err(Error::new(
                     dest.span.clone(),
@@ -250,7 +267,7 @@ impl Builder<'_> {
             }
             self.loans.push(Loan {
                 place: Place {
-                    local: root,
+                    local: self.held.root(place.local),
                     ..place
                 },
                 access: Access::Exclusive,

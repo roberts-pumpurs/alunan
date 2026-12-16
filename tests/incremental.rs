@@ -5517,3 +5517,87 @@ fn selected_storage_protects_the_address_and_each_derived_view() {
         assert!(error.contains(reason), "{error}");
     }
 }
+
+#[test]
+fn selected_storage_append_checks_both_loans_and_the_allocator_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/selected-storage-append.alu");
+    let text = include_str!("programs/selected-storage-append-text.alu");
+    let grow = include_str!("programs/selected-storage-return.alu");
+    for program in [source, text, grow] {
+        fs::write(&file, program).unwrap();
+        trace(home, &file);
+    }
+    for (edit, reason) in [
+        (
+            source.replace("src.*.bytes()", "dst.*.bytes()"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace("src.*.bytes()", "row.left.bytes()"),
+            "conflicting borrow of field",
+        ),
+        (
+            source.replace("let src =", "row.left.clear(); let src ="),
+            "conflicting borrow of field",
+        ),
+        (
+            source
+                .replace("let src =", "let old = dst.*.bytes(); let src =")
+                .replace("src.*.clear();", "discard Stdout.line(old); src.*.clear();"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replacen(
+                "&mut row.left } else { &mut row.right",
+                "&row.left } else { &row.right",
+                1,
+            ),
+            "cannot write through a shared field reference",
+        ),
+        (
+            text.replace("appendGrowing(\"old\"", "appendGrowing(p.*.asStr()"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            grow.split_once("fn main")
+                .unwrap()
+                .0
+                .replace("update<S>", "update<S, T>")
+                .replace("Allocator<S>", "Allocator<T>")
+                .replace("Alloc<S>, Free<S>", "Alloc<T>, Free<T>"),
+            "allocator identity mismatch: expected S, found T",
+        ),
+        (
+            grow.replace("from { row.left, row.right }", "from row.left"),
+            "`row.right` is outside the declared return sources",
+        ),
+        (
+            grow.replace(
+                "discard Stdout.line(line);",
+                "row.right.clear(); discard Stdout.line(line);",
+            ),
+            "invalidate borrowed bytes",
+        ),
+        (
+            grow.replace(
+                "    dst.*.bytes()",
+                "    let old = dst.*.bytes(); dst.*.clear(); old",
+            ),
+            "invalidate borrowed bytes",
+        ),
+        (
+            grow.replace("Pair<S> only", "Pair only"),
+            "growth requires a named allocator identity",
+        ),
+        (
+            grow.replace(", Free<S>", ""),
+            "appendGrowing requires Free<S>",
+        ),
+    ] {
+        let error = rejected_edits(home, &file, &edit);
+        assert!(error.contains(reason), "{error}");
+    }
+}

@@ -220,3 +220,28 @@ the field lost the borrow of the enclosing result. That allowed a
 [release before the last read](../../tests/programs/selected-storage-mut-result-stale.alu).
 The checker now carries the result loan through the address and
 each derived view. Run `cargo test --locked selected_storage`.
+
+### Appending through the selected address
+
+Can `appendGrowing(&mut dst.*, src.*.bytes(), alloc)` release its own
+input? Search [the buffer example](../../tests/programs/selected-storage-append.alu)
+for `dst`, `src` and `first`. Both choices use the same Boolean and
+select opposite fields. If either choice changes, the checker must
+still prove that the two fields differ on every path to the append.
+
+With `first` true, the program appends `east` to `west`. Growth requests
+eight bytes and releases the old four-byte block. If the allocator
+refuses that request, the destination still contains `west`. The
+program clears the other buffer and reuses its capacity for `!`.
+
+Growth requires the destination's allocator and both `Alloc` and
+`Free`. In [the string example](../../tests/programs/selected-storage-append-text.alu),
+`mark` can omit the allocator because `appendWithinCapacity` returns
+`Full` if the two bytes of `é` do not fit.
+
+Which fields must a caller keep alive after
+[`update`](../../tests/programs/selected-storage-return.alu) returns?
+Read `from { row.left, row.right }`. Inside `update`, the checker
+tracks writes through `dst` as well as by field name. The local
+address disappears on return. The caller must keep both possible
+sources unchanged through the last read of `line`.

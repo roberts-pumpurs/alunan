@@ -1,0 +1,25 @@
+struct Pair<A> { left: String<A>, right: String<A> }
+
+impl Pair {
+    fn mark(self only { &mut left, &mut right }, first: Bool) -> Unit {
+        let p = match first { true => &mut self.left, false => &mut self.right };
+        p.*.clear();
+        discard p.*.appendWithinCapacity("é");
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let first = argv.len() > 1;
+    let a: String<A> = String.empty();
+    let b: String<A> = String.empty();
+    let mut row = Pair { left: move a, right: move b };
+    let p = match first { true => &mut row.left, false => &mut row.right };
+    discard p.*.appendGrowing("old", alloc);
+    row.mark(first);
+    discard Stdout.line(bytes(row.left.asStr()));
+    discard Stdout.line(bytes(row.right.asStr()));
+    let { left, right } = move row;
+    String.free(move right, alloc);
+    String.free(move left, alloc);
+    0
+}

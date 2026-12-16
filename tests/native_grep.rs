@@ -4107,3 +4107,37 @@ fn selected_storage_clear_changes_only_the_chosen_field() {
         ],
     );
 }
+
+#[test]
+fn selected_storage_append_keeps_the_prefix_if_growth_fails() {
+    check_guarded_output("selected-storage-return", 1, &["Rhi", "Lhi"]);
+    check_guarded_output(
+        "selected-storage-append",
+        2,
+        &["!\neastwest", "westeast\n!"],
+    );
+    check_guarded_output("selected-storage-append-text", 2, &["\né", "é\n"]);
+    check_release_order(
+        "tests/programs/selected-storage-append.alu",
+        "4",
+        &[
+            ("8 0 0 0 3 2 none", 0, "231", "!\neastwest\n"),
+            ("8 1 0 0 2 2 none", 0, "2", "\neast\n"),
+            ("8 2 0 0 3 2 none", 0, "31", "!\nwest\n"),
+            ("8 3 0 0 3 2 none", 0, "21", "!\neast\n"),
+            ("8 0 0 0 3 2", 0, "123", "westeast\n!\n"),
+            ("8 1 0 0 3 2", 0, "23", "east\n!\n"),
+            ("8 2 0 0 2 2", 0, "1", "west\n\n"),
+            ("8 3 0 0 3 2", 0, "21", "west\n!\n"),
+            ("8 0 0 1 3 2", 0, "123", "!\n"),
+        ],
+    );
+    check_release_order(
+        "tests/programs/selected-storage-append-text.alu",
+        "3",
+        &[
+            ("8 1 0 0 1 2", 0, "", "\n\n"),
+            ("8 0 0 0 1 2", 0, "1", "é\n\n"),
+        ],
+    );
+}
