@@ -1,0 +1,9 @@
+struct State<A> { data: Buffer<A>, count: usize }
+
+fn fill<S>(row: State<S> only { &mut data }, scratch: &mut Allocator<S>) -> Unit needs Alloc<S>, Free<S> {
+    discard appendGrowing(&mut row.data, b"data", scratch);
+}
+
+fn wrong<P, S>(other: &mut Allocator<P>, state: &mut State<S>, scratch: &mut Allocator<S>) -> Unit needs Alloc<P>, Free<P>, Alloc<S>, Free<S> {
+    fill(&mut state, other);
+}

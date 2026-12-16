@@ -1962,3 +1962,8 @@ fn callback_lifetimes_apply_to_fresh_inputs_on_each_call() {
 fn field_writes_preserve_the_other_field_when_one_request_fails() {
     check_record_storage("field-writes");
 }
+
+#[test]
+fn field_growth_preserves_disjoint_views_and_frees_after_each_failure() {
+    check_record_storage("field-growth");
+}

@@ -1802,3 +1802,56 @@ fn field_writes_need_permission_and_end_earlier_views() {
         );
     }
 }
+
+#[test]
+fn field_growth_requires_the_identity_even_when_forwarded() {
+    let bad = include_str!("programs/field-growth-wrong.alu");
+    let good = include_str!("programs/field-growth.alu");
+    let error = rejection("field-growth", bad);
+    for text in [
+        "expected S, found P",
+        "identity fixed by this argument",
+        "fill(&mut state, other)",
+    ] {
+        assert!(error.contains(text), "{error}");
+    }
+    for (edit, reason) in [
+        (
+            good.replace("State<S> only", "State only"),
+            "growth requires a named allocator identity",
+        ),
+        (
+            good.replace("&mut State<P>", "&mut State"),
+            "name the allocator identity",
+        ),
+        (
+            good.replace(
+                "State<S> only { &mut data }",
+                "State<S> only { &mut count }",
+            ),
+            "selects no owned storage",
+        ),
+        (
+            good.replace("State<S> only", "State<Missing> only"),
+            "declared allocator identity",
+        ),
+        (
+            good.replace("State<S> only { &mut label }", "State<S> only { &label }"),
+            "requires a mutable binding",
+        ),
+        (
+            good.replace("rename(alloc, &mut state);", "prepare(&mut state, alloc);"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            good.replace("needs Alloc<P>, Free<P>", "needs Alloc<P>"),
+            "Free<P>",
+        ),
+    ] {
+        let diagnostic = rejection("field-growth", &edit);
+        assert!(
+            diagnostic.contains(reason),
+            "{diagnostic} expected {reason}"
+        );
+    }
+}

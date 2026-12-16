@@ -131,7 +131,7 @@ pub(super) fn scoped_signature(
         if params.iter().any(|(n, _)| *n == param) {
             return Err(Error::new(span, "duplicate parameter"));
         }
-        let parameter = match t.name.as_str() {
+        let mut parameter = match t.name.as_str() {
             _ if let Some((param, id)) = &receiver
                 && param == &t.name
                 && t.args.is_empty()
@@ -154,6 +154,9 @@ pub(super) fn scoped_signature(
                 if let Scope::Method(record) = scope
                     && params.is_empty() =>
             {
+                if !t.args.is_empty() {
+                    return Err(Error::new(t.span, "use `&self` without type arguments"));
+                }
                 match &t.bound {
                     Some(crate::syntax::Bound::BorrowFields(fields)) => {
                         crate::adr_0022_receiver_fields::parameter(&defs.aliases, record, fields)?
@@ -162,11 +165,10 @@ pub(super) fn scoped_signature(
                     _ => return Err(Error::new(t.span, "expected a receiver field list")),
                 }
             }
-            "&str" => Ty::Text,
+            "&str" if t.args.is_empty() => Ty::Text,
             _ if let Some(permission) = defs.aliases.permission(&t) => permission,
             _ if let Some(crate::syntax::Bound::BorrowFields(fields)) = &t.bound => {
-                let Some(source) = defs.aliases.record(&t.name).filter(|_| t.args.is_empty())
-                else {
+                let Some(source) = defs.aliases.record(&t.name) else {
                     return Err(Error::new(t.span, "expected a struct before `only`"));
                 };
                 crate::adr_0022_receiver_fields::parameter(&defs.aliases, source, fields)?
@@ -175,7 +177,6 @@ pub(super) fn scoped_signature(
                 .name
                 .strip_prefix('&')
                 .and_then(|n| defs.aliases.record(n))
-                && t.args.is_empty()
                 && t.bound.is_none() =>
             {
                 Ty::SelfRef(record, None)
@@ -192,7 +193,6 @@ pub(super) fn scoped_signature(
                 .name
                 .strip_prefix("&mut ")
                 .and_then(|n| defs.aliases.record(n))
-                && t.args.is_empty()
                 && t.bound.is_none() =>
             {
                 let writes = defs.aliases.writes.intern((0..record.width).collect());
@@ -200,7 +200,7 @@ pub(super) fn scoped_signature(
             }
             "&mut [u8]" => Ty::ByteArray,
             "&mut u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Exclusive),
-            "&u8" => Ty::ByteRef(crate::ownership::Access::Shared),
+            "&u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Shared),
             "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
             "&mut Buffer" | "&mut String" => {
                 Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?)
@@ -225,6 +225,20 @@ pub(super) fn scoped_signature(
             }
             _ => defs.aliases.ty(&t)?,
         };
+        if let Ty::SelfRef(record, _) | Ty::Fields(record, _) = &mut parameter {
+            // A permission can hide its owner's allocator. Never use the
+            // declaration's local index as a brand in this signature.
+            record.brand = if t.args.is_empty() {
+                None
+            } else if record.brand.is_some() {
+                Some(identity::brand(&t, &brands)?)
+            } else {
+                return Err(Error::new(
+                    t.span,
+                    "this permission selects no owned storage",
+                ));
+            };
+        }
         if mutable && !owners.contains_key(&params.len()) {
             return Err(Error::new(
                 t.span,

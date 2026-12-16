@@ -187,3 +187,17 @@ In [the field writes example](../../tests/programs/field-writes.alu),
 that takes `state: State<S>` must pass an `Allocator<S>`, even if
 its first type parameter names a different allocator. Run
 `cargo test --locked field_writes` to check growth of both fields.
+
+[The growth helper](../../tests/programs/field-growth.alu) takes
+`row: State<S> only { &mut data }` and `scratch: &mut Allocator<S>`.
+Follow `S` to `needs Alloc<S>, Free<S>`. The caller lends one field
+and keeps responsibility for releasing it. Both engines use the
+original field. Neither stores an allocator identity in the struct.
+
+Removing `<S>` from the permission allows reads, clears and writes
+within capacity. Growth and forwarding to a helper that requires
+`State<S>` then fail. A function can also name the allocator on
+`&State<S>` or `&mut State<S>`. The checker verifies the identity
+even when the caller catches a panic. Run `cargo test --locked
+field_growth` for [a mismatched call](../../tests/programs/field-growth-wrong.alu),
+both argument orders, a renamed identity and failed requests.

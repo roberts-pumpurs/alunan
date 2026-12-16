@@ -175,17 +175,12 @@ impl Builder<'_> {
             }
         };
         let start = self.loans.len();
-        let (buffer, brand, part_type) = if let Some((place, storage)) =
+        let (buffer, brand, part_type) = if let Some((place, view)) =
             self.storage_field(dest, Access::Exclusive, receiver.is_none())?
         {
             let root = self.held.root(place.local);
-            if alloc.is_some() && !matches!(self.ty(root), Ty::Record(_)) {
-                return Err(Error::new(
-                    dest.span.clone(),
-                    "grow through the owner so the allocator identity is known",
-                ));
-            }
-            if receiver.is_some() != (storage.view == View::Text) {
+            let brand = self.ty(root).record().unwrap().brand;
+            if receiver.is_some() != (view == View::Text) {
                 return Err(Error::new(
                     dest.span.clone(),
                     "use a String method for text and a buffer function for bytes",
@@ -199,7 +194,7 @@ impl Builder<'_> {
                 access: Access::Exclusive,
                 span: dest.span.clone(),
             });
-            (place, storage.brand, storage.view.ty())
+            (place, brand, view.ty())
         } else if receiver.is_some() {
             let Kind::Name(local) = &dest.kind else {
                 return Err(Error::new(
@@ -229,7 +224,7 @@ impl Builder<'_> {
                 access: Access::Exclusive,
                 span: dest.span.clone(),
             });
-            (Place::whole(id), brand, Ty::Text)
+            (Place::whole(id), Some(brand), Ty::Text)
         } else {
             let (id, brand) = self.resource(dest, Resource::Buffer)?;
             if self.ty(id).storage().unwrap().view != View::Bytes {
@@ -238,10 +233,16 @@ impl Builder<'_> {
                     format!("raw writes require a Buffer, use message.{name} with &str"),
                 ));
             }
-            (Place::whole(id), brand, Ty::Bytes)
+            (Place::whole(id), Some(brand), Ty::Bytes)
         };
         let bytes = self.argument(part, part_type)?;
         let (allocator, errors) = if let Some(arg) = alloc {
+            let brand = brand.ok_or_else(|| {
+                Error::new(
+                    dest.span.clone(),
+                    "growth requires a named allocator identity on the struct permission",
+                )
+            })?;
             let allocator = self.allocator_for(brand, arg, &dest.span)?;
             self.require(
                 &[Effect::Alloc(Some(brand)), Effect::Free(Some(brand))],

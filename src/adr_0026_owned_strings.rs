@@ -22,7 +22,13 @@ impl Storage {
     }
 
     pub fn name(self) -> &'static str {
-        match self.view {
+        self.view.owner_name()
+    }
+}
+
+impl View {
+    pub fn owner_name(self) -> &'static str {
+        match self {
             View::Text => "String",
             View::Bytes => "Buffer",
         }

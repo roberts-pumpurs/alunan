@@ -1057,3 +1057,8 @@ fn check_record_storage(src: &str) {
 fn field_writes_reuse_capacity_and_keep_both_releases_explicit() {
     check_record_storage(include_str!("../../tests/programs/field-writes.alu"));
 }
+
+#[test]
+fn field_growth_charges_the_caller_and_preserves_partial_success() {
+    check_record_storage(include_str!("../../tests/programs/field-growth.alu"));
+}

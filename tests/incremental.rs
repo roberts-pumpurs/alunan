@@ -1259,3 +1259,29 @@ fn field_writes_recheck_which_field_changes_after_a_view() {
         }
     }
 }
+
+#[test]
+fn field_growth_rechecks_a_lost_brand_and_erases_its_name() {
+    let src = include_str!("programs/field-growth.alu");
+    let renamed = src.replace("<P>", "<Pool>");
+    let erased = src.replace("&mut State<P>", "&mut State");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    fs::write(&file, src).unwrap();
+    let baseline = invoke(dir.path(), &file, "dump-c", &[]);
+    assert!(baseline.status.success(), "{baseline:?}");
+    for (edit, ok) in [(&renamed, true), (&erased, false), (&renamed, true)] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        let cached = invoke(dir.path(), &file, "dump-c", &[]);
+        assert_eq!(cached, invoke(clean.path(), &file, "dump-c", &[]));
+        if ok {
+            assert_eq!(cached, baseline);
+        } else {
+            assert_eq!(cached.status.code(), Some(2));
+            assert!(
+                String::from_utf8_lossy(&cached.stderr).contains("name the allocator identity")
+            );
+        }
+    }
+}

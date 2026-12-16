@@ -329,7 +329,7 @@ impl Builder<'_> {
         Ok(())
     }
 
-    pub(super) fn lend_fields(&mut self, arg: &Expr, target: Ty) -> Result<LocalId> {
+    pub(super) fn lend_fields(&mut self, arg: &Expr, mut target: Ty) -> Result<LocalId> {
         let site = &arg.span;
         let (Kind::Shared(name) | Kind::Name(name) | Kind::Borrow(name)) = &arg.kind else {
             return Err(Error::new(site.clone(), "borrow the struct with `&`"));
@@ -394,6 +394,17 @@ impl Builder<'_> {
             Ty::Fields(..) => Op::LendFields(id, indices),
             _ => unreachable!(),
         };
+        if let Ty::SelfRef(r, _) | Ty::Fields(r, _) = &mut target
+            && r.brand.is_some()
+        {
+            let Some(brand) = source.brand else {
+                return Err(Error::new(
+                    site.clone(),
+                    "name the allocator identity on the incoming struct permission before forwarding it",
+                ));
+            };
+            r.brand = Some(brand);
+        }
         Ok(self.emit(target, op, site))
     }
 
@@ -549,7 +560,7 @@ impl Builder<'_> {
         receiver: &Expr,
         access: Access,
         explicit_borrow: bool,
-    ) -> Result<Option<(Place, Storage)>> {
+    ) -> Result<Option<(Place, View)>> {
         let (id, index) = match &receiver.kind {
             Kind::Member(base, field) => {
                 let name = match (&base.kind, explicit_borrow) {
@@ -591,11 +602,10 @@ impl Builder<'_> {
             _ => return Ok(None),
         };
         let record = self.ty(self.held.root(id)).record().unwrap();
-        let Ty::Buffer(mut storage) = self.defs.aliases.records.get(record).fields[index].ty else {
+        let Ty::Buffer(storage) = self.defs.aliases.records.get(record).fields[index].ty else {
             return Ok(None);
         };
-        storage.brand = record.brand.unwrap();
-        Ok(Some((Place::field(id, index), storage)))
+        Ok(Some((Place::field(id, index), storage.view)))
     }
 
     pub(super) fn storage_method(
@@ -609,7 +619,7 @@ impl Builder<'_> {
         } else {
             Access::Shared
         };
-        let Some((place, storage)) = self.storage_field(receiver, access, false)? else {
+        let Some((place, view)) = self.storage_field(receiver, access, false)? else {
             return Ok(None);
         };
         if method == "clear" {
@@ -617,14 +627,14 @@ impl Builder<'_> {
         }
         let op = Op::FieldView(place.local, place.field.unwrap());
 
-        let ty = storage.view.ty();
+        let ty = view.ty();
         Ok(Some(match (method, ty) {
             ("len", _) => (Ty::Usize, Op::Len(self.emit(ty, op, site))),
             ("bytes", Ty::Bytes) | ("asStr", Ty::Text) => (ty, op),
             _ => {
                 return Err(Error::new(
                     site.clone(),
-                    format!("invalid {} method `{method}`", storage.name()),
+                    format!("invalid {} method `{method}`", view.owner_name()),
                 ));
             }
         }))

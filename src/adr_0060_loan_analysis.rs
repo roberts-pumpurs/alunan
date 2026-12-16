@@ -245,7 +245,7 @@ fn storage_field(body: &Body, aliases: &crate::aliases::Aliases, place: Place) -
     let Some(record) = body.locals[place.local].0.record() else {
         return false;
     };
-    record.brand.is_some() && aliases.records.get(record).fields[i].ty.holds_buffer()
+    aliases.records.get(record).fields[i].ty.holds_buffer()
 }
 
 fn transfer(
@@ -344,8 +344,7 @@ fn transfer(
     match &inst.op {
         Op::FieldView(src, i) => lend(Place::field(*src, *i), Place::whole(inst.dest)),
         Op::Copy(src) | Op::LendFields(src, _)
-            if let Ty::SelfRef(record, _) | Ty::Fields(record, _) = ty
-                && record.brand.is_some() =>
+            if let Ty::SelfRef(record, _) | Ty::Fields(record, _) = ty =>
         {
             for (i, field) in aliases.records.get(record).fields.iter().enumerate() {
                 if field.ty.holds_buffer() {

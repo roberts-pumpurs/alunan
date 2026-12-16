@@ -23,7 +23,7 @@ pub fn parameter(ty: Ty) -> Option<usize> {
     match ty {
         Ty::Buffer(storage) | Ty::Result(Success::Buffer(storage), _) => Some(storage.brand),
         Ty::Allocator(i) => Some(i),
-        Ty::Record(r) => r.brand,
+        Ty::Record(r) | Ty::SelfRef(r, _) | Ty::Fields(r, _) => r.brand,
         _ => None,
     }
 }
@@ -283,5 +283,61 @@ mod field_writes {
         let missing = src.replace("needs Alloc<S>, Free<S>", "needs Free<S>");
         let err = compile(&missing).err().unwrap();
         assert!(err.message.contains("Alloc"), "{err:?}");
+    }
+}
+
+#[cfg(test)]
+mod field_growth {
+    use crate::compiler::compile;
+
+    #[test]
+    fn both_argument_orders_check_the_callers_identity_and_effects() {
+        let wrong = include_str!("../tests/programs/field-growth-wrong.alu");
+        for (src, mismatch) in [
+            (wrong.to_owned(), "expected S, found P"),
+            (
+                wrong
+                    .replace(
+                        "row: State<S> only { &mut data }, scratch: &mut Allocator<S>",
+                        "scratch: &mut Allocator<S>, row: State<S> only { &mut data }",
+                    )
+                    .replace("fill(&mut state, other)", "fill(other, &mut state)"),
+                "expected P, found S",
+            ),
+        ] {
+            let error = compile(&src).err().unwrap();
+            assert!(error.message.contains(mismatch), "{error:?}");
+            let correct = src
+                .replace(", other)", ", scratch)")
+                .replace("fill(other,", "fill(scratch,")
+                .replace("Alloc<P>, Free<P>, ", "");
+            compile(&correct).unwrap();
+            let missing = correct.replace(
+                "needs Alloc<S>, Free<S> {\n    fill",
+                "needs Alloc<P>, Free<P> {\n    fill",
+            );
+            let error = compile(&missing).err().unwrap();
+            assert!(error.message.contains("Alloc<S>"), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn a_catch_checks_the_shared_permissions_before_handling_panic() {
+        let src = "
+            struct State<A> { data: Buffer<A>, count: usize }
+            fn together<T>(left: &State<T>, right: State<T> only { &data }) -> Unit needs Panic {
+                if left.data.len() != right.data.len() { panic(PanicInfo(2)); }
+            }
+            fn check<P, S>(left: &State<P>, right: &State<S>) -> Unit {
+                discard handle together(&left, &right) with CatchPanic;
+            }";
+        let err = compile(src).err().unwrap();
+        assert_eq!(&src[err.span.clone()], "&right");
+        assert!(err.message.contains("expected P, found S"), "{err:?}");
+        compile(
+            &src.replace("check<P, S>", "check<P>")
+                .replace("&State<S>", "&State<P>"),
+        )
+        .unwrap();
     }
 }

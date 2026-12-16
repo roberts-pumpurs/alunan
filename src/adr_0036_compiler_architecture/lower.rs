@@ -1892,18 +1892,11 @@ impl Builder<'_> {
                     e
                 }
             })?;
-        let (result, mut providers) = if route == Route::Catch {
-            let effects = callee
-                .needs
-                .iter()
-                .copied()
-                .filter(|e| e.raised().is_none())
-                .collect::<Vec<_>>();
-            let providers = self.require(&effects, span, name)?;
-            self.check_providers(&providers, span)?;
-            (callee.result, providers)
-        } else if callee.brands.is_empty() {
-            (callee.result, self.require(&callee.needs, span, name)?)
+        let (result, effects) = if callee.brands.is_empty() {
+            (
+                callee.result,
+                std::borrow::Cow::Borrowed(callee.needs.as_slice()),
+            )
         } else {
             let types = values
                 .iter()
@@ -1911,7 +1904,19 @@ impl Builder<'_> {
                 .map(|(i, &id)| (self.ty(id), &args[callee.argument_position(i)].span))
                 .collect::<Vec<_>>();
             let (result, effects) = crate::identity::instantiate(callee, self.function, &types)?;
-            (result, self.require(&effects, span, name)?)
+            (result, std::borrow::Cow::Owned(effects))
+        };
+        let mut providers = if route == Route::Catch {
+            let effects = effects
+                .iter()
+                .copied()
+                .filter(|e| e.raised().is_none())
+                .collect::<Vec<_>>();
+            let providers = self.require(&effects, span, name)?;
+            self.check_providers(&providers, span)?;
+            providers
+        } else {
+            self.require(&effects, span, name)?
         };
         for callback in &callee.callbacks {
             providers.push(self.callback_argument(

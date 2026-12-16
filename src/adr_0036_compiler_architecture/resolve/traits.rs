@@ -193,8 +193,10 @@ impl Resolved {
                 .related(decl.span.clone(), "trait method declared here"));
             }
             sig.name = format!("{bound}<{name}>.{}", sig.name);
+            let mut receiver = record;
+            receiver.brand = None;
             sig.params
-                .insert(0, ("self".into(), Ty::SelfRef(record, None)));
+                .insert(0, ("self".into(), Ty::SelfRef(receiver, None)));
             slots[slot] = Some(self.add(sig, f.body));
         }
         let methods = slots
