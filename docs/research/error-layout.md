@@ -163,3 +163,13 @@ the reason.
 Keep the storage header and ticket separate. A failed close can
 return both. The work error and the successful buffer can share
 space because only one is present. The scalar case still uses 56 bytes.
+
+## Alternative owners
+
+Run `cargo build --locked` and `python3 docs/research/pilot/owned_errors.py`.
+For [Store.detach](../../tests/programs/recovery-storage.alu) on arm64
+macOS, a separate slot for the returned buffer would take the result
+from 40 to 64 bytes. The buffer and store cannot both be live in this
+result. A C union keeps the result at 40 bytes, the same size as the
+scalar version. The probe checks the two alternatives separately.
+The existing error tag selects the active member.

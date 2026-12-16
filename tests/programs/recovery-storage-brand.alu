@@ -1,0 +1,7 @@
+enum CloseError { Busy }
+struct Store<A> { data: Buffer<A> }
+
+fn detach<A, B>(store: Store<A>, data: Buffer<B>)
+    -> Result<Buffer<B>, (Store<A>, CloseError)> {
+    Err((move store, CloseError.Busy))
+}

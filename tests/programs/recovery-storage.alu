@@ -1,0 +1,57 @@
+enum CloseError { Busy }
+struct Store<A> { data: Buffer<A> }
+
+impl<A> Store<A> {
+    fn size(&self) -> usize { self.data.len() }
+
+    fn detach(store: Store<A>, busy: Bool) -> Result<Buffer<A>, (Store<A>, CloseError)> {
+        if busy { return Err((move store, CloseError.Busy)); }
+        let { data } = move store;
+        Ok(move data)
+    }
+}
+
+fn relay<A>(result: Result<Buffer<A>, (Store<A>, CloseError)>)
+    -> Result<Buffer<A>, (Store<A>, CloseError)> {
+    match move result {
+        Ok(data) => Ok(move data),
+        Err(failure) => Err(move failure),
+    }
+}
+
+fn inspect<A>(result: Result<Buffer<A>, (Store<A>, CloseError)>, alloc: &mut Allocator<A>)
+    -> Result<Bool, (Store<A>, CloseError)> needs Free<A> {
+    let count = match &result {
+        Ok(data) => data.len(),
+        Err((store, _)) => store.size(),
+    };
+    let data = (move result)?;
+    defer Buffer.free(move data, alloc);
+    Ok(data.len() == count && count == 4)
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    match appendGrowing(&mut buffer, b"data", alloc) {
+        Err(_) => {
+            Buffer.free(move buffer, alloc);
+            1
+        },
+        Ok(_) => {
+            let store = Store { data: move buffer };
+            let result = Store.detach(move store, argv.len() > 1);
+            match inspect(relay(move result), alloc) {
+                Ok(true) => 0,
+                Ok(false) => 3,
+                Err((returned, reason)) => {
+                    let count = returned.size();
+                    let { data } = move returned;
+                    Buffer.free(move data, alloc);
+                    match move reason {
+                        CloseError.Busy => { if count == 4 { 2 } else { 4 } },
+                    }
+                },
+            }
+        },
+    }
+}

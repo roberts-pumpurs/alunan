@@ -122,3 +122,23 @@ int main(void) {
            offsetof(BufferRecoveryID, record));
 }
 """.replace("RecoveryID", "Recovery" + index))
+
+source = emitted("recovery-storage")
+index = re.search(rb"} Recovery(\d+);", source)[1].decode()
+measure(source, r"""
+#undef main
+#include <assert.h>
+#include <stdio.h>
+int main(void) {
+    typedef struct { uint32_t error; size_t value; RID record; } ScalarOnly;
+    typedef struct { uint32_t error; Buffer buffer; size_t value; RID record; } Separate;
+    uint8_t bytes[] = "data";
+    RecoveryID success = {.buffer={bytes, 4, 4}};
+    RecoveryID failure = {.error=1, .value=SIZE_MAX, .record={{bytes, 4, 4}}};
+    assert(success.buffer.data == bytes && success.buffer.capacity == 4);
+    assert(failure.record.f0.data == bytes && failure.value == SIZE_MAX);
+    assert(sizeof(success) == sizeof(ScalarOnly));
+    printf("alternative owners %zu, scalar only %zu, separate slots %zu\n",
+           sizeof(success), sizeof(ScalarOnly), sizeof(Separate));
+}
+""".replace("RID", "R" + index).replace("RecoveryID", "Recovery" + index))

@@ -71,7 +71,7 @@ finish-missing.alu missing match arm for Err(FinishError<Int, ReadError, WriteEr
 finish-record-lost.alu cannot discard the cleanup owner, bind and release or transfer it
 finish-record-wrong.alu cannot propagate a cleanup owner to a different allocator identity
 finish-recovery-buffer-brand.alu the work buffer and retry handle must use the same allocator identity
-finish-recovery-buffer-lost.alu cannot discard the work buffer, bind and release or transfer it
+finish-recovery-buffer-lost.alu cannot discard the returned Buffer, bind and release or transfer it
 finish-recovery-callback-wrong.alu allocator identity mismatch in verify: expected B, found A
 finish-recovery-lost.alu cannot discard the retry pair, bind it and release or transfer the cleanup owner
 finish-union-wrong.alu cannot propagate FinishError<Bool | u8, ReadError, PanicInfo> here
@@ -181,6 +181,8 @@ raise-wrong.alu validate requires Catch<PatternError> here
 receiver-missing.alu SearchState without { count } lacks required field `count`
 record-wrong-guard.alu cannot prove the byte index is below the slice length
 recovery-pair-lost.alu cannot discard the cleanup owner, bind and release or transfer it
+recovery-storage-brand.alu the returned storage and recovery owner must use the same allocator identity
+recovery-storage-lost.alu cannot discard the returned Buffer, bind and release or transfer it
 recovery-value-wrong.alu expected usize, found Bool
 refill-index.alu cannot prove the byte index is below the slice length
 remainder-removed.alu State without { file } has no field `file`

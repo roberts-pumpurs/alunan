@@ -1,0 +1,13 @@
+enum CloseError { Busy }
+struct Store<A> { data: Buffer<A> }
+
+fn release<A>(result: Result<Buffer<A>, (Store<A>, CloseError)>, alloc: &mut Allocator<A>)
+    -> Unit needs Free<A> {
+    match move result {
+        Ok(_) => (),
+        Err((store, _)) => {
+            let { data } = move store;
+            Buffer.free(move data, alloc);
+        },
+    }
+}

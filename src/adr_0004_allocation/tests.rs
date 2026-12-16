@@ -1942,3 +1942,8 @@ fn finish_recovery_preserves_both_allocations_and_their_release_order() {
         }
     }
 }
+
+#[test]
+fn recovery_storage_moves_the_only_allocation_to_the_active_arm() {
+    database_outcomes("recovery-storage", &[0, 2]);
+}

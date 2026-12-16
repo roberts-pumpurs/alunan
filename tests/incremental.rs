@@ -5208,7 +5208,7 @@ fn finish_recovery_checks_each_owner_before_and_after_generic_forwarding() {
     for (edit, reason) in [
         (
             include_str!("programs/finish-recovery-buffer-lost.alu").to_owned(),
-            "cannot discard the work buffer",
+            "cannot discard the returned Buffer",
         ),
         (
             include_str!("programs/finish-recovery-buffer-brand.alu").to_owned(),
@@ -5245,6 +5245,68 @@ fn finish_recovery_checks_each_owner_before_and_after_generic_forwarding() {
             src.replace(
                 "Cleanup(data, _)) => busy && data.len() == 5",
                 "Cleanup(data, _)) => { Buffer.free(move data, alloc); true }",
+            ),
+            "borrow",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}
+
+#[test]
+fn recovery_storage_checks_success_and_failure_owners_across_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/recovery-storage.alu");
+    for program in [
+        source.to_owned(),
+        source.replace("Buffer", "String").replace(
+            "appendGrowing(&mut buffer, b\"data\", alloc)",
+            "buffer.appendGrowing(\"data\", alloc)",
+        ),
+    ] {
+        fs::write(&file, &program).unwrap();
+        trace(home, &file);
+        for (args, code) in [(&[][..], 0), (&["busy"][..], 2)] {
+            let run = invoke(home, &file, "run", args);
+            assert_eq!(run, invoke(&home.join("clean"), &file, "run", args));
+            assert_eq!(run.status.code(), Some(code));
+            let exe = home.join("detach");
+            let build = invoke(home, &file, "build", &["-o", exe.to_str().unwrap()]);
+            assert!(build.status.success(), "{build:?}");
+            assert_eq!(run, Command::new(exe).args(args).output().unwrap());
+        }
+    }
+    for (edit, reason) in [
+        (
+            include_str!("programs/recovery-storage-lost.alu").to_owned(),
+            "cannot discard the returned Buffer",
+        ),
+        (
+            include_str!("programs/recovery-storage-brand.alu").to_owned(),
+            "same allocator identity",
+        ),
+        (
+            source.replace(
+                "let count = match &result",
+                "discard move result; let count = match &result",
+            ),
+            "Buffer or Store",
+        ),
+        (
+            source.replace("Err((returned, reason))", "Err((_, reason))"),
+            "cannot discard the cleanup owner",
+        ),
+        (
+            source.replace("defer Buffer.free(move data, alloc);", ""),
+            "without Buffer.free",
+        ),
+        (
+            source.replace(
+                "Ok(data) => data.len()",
+                "Ok(data) => { Buffer.free(move data, alloc); 4 }",
             ),
             "borrow",
         ),

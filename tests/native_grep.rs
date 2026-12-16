@@ -4037,3 +4037,17 @@ fn finish_recovery_releases_both_owners_after_close_and_output_failures() {
         );
     }
 }
+
+#[test]
+fn recovery_storage_releases_the_original_block_after_either_transfer() {
+    check_release_order(
+        "tests/programs/recovery-storage.alu",
+        "4",
+        &[
+            ("8 0 0 0 1 0 none", 0, "1", ""),
+            ("8 0 0 0 1 0", 2, "1", ""),
+            ("8 1 0 0 1 0 none", 1, "", ""),
+            ("8 1 0 0 1 0", 1, "", ""),
+        ],
+    );
+}

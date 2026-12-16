@@ -138,12 +138,15 @@ impl Builder<'_> {
             if let Test::Result(case, Some(shape @ ResultShape::Recovery(record, _))) = case {
                 if borrow.is_none()
                     && case.binds_owner()
-                    && self.ty(value).buffer_result()
+                    && let Ty::Buffer(storage) = shape.ty()
                     && bindings.first().is_none_or(|name| name == "_")
                 {
                     return Err(Error::new(
                         arm.span.clone(),
-                        "cannot discard the work buffer, bind and release or transfer it",
+                        format!(
+                            "cannot discard the returned {}, bind and release or transfer it",
+                            storage.name()
+                        ),
                     ));
                 }
                 match case {

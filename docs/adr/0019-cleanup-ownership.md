@@ -125,8 +125,8 @@ returns a `PendingClose` on failure. Only that type's methods are available.
 The program borrows the handle, clears its buffer, retries twice and
 releases the buffer even if the last retry fails.
 
-The compiler accepts `Result<T, (Owner<A>, E)>` when `T` is a scalar
-and the owner holds storage without borrowed views. Here `E` is a built-in error or
+The compiler accepts `Result<T, (Owner<A>, E)>` when `T` is a scalar,
+a buffer or a string and the owner holds storage without borrowed views. Here `E` is a built-in error or
 an enum without payloads. A consuming match must bind the owner.
 [Ignoring it](../../tests/programs/pending-close-lost.alu) fails at
 the pattern. A borrowed match leaves the owner in the result. The
@@ -198,3 +198,22 @@ fails at the call and points back to the ticket.
 Run `cargo test --locked inline_retry`. The interpreter and native
 tests check one four-byte allocation and one release after either
 a successful close or a retry. A failed allocation reaches neither.
+
+## Returning storage or the original owner
+
+In [recovery-storage.alu](../../tests/programs/recovery-storage.alu),
+search for `Store.detach`. Success returns the buffer inside the
+store. Failure returns the store itself, so the caller can still
+query its size. Both paths move the original binding.
+
+The caller borrows the result to read its size. The question mark
+in `inspect` transfers a failed store into a result whose success
+type is now `Bool`. On success, the caller frees the detached buffer.
+On failure, it takes the buffer out of the returned store and frees it.
+
+The compiler rejects [discarding the buffer](../../tests/programs/recovery-storage-lost.alu)
+and currently requires [one allocator identity](../../tests/programs/recovery-storage-brand.alu)
+for both alternatives. Run `cargo test --locked recovery_storage` for
+a buffer, a string, a refused allocation and a borrowed release.
+The [layout probe](../research/error-layout.md#alternative-owners)
+checks that the success value needs no extra storage.

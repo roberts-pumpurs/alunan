@@ -356,6 +356,17 @@ impl Aliases {
                     return Ok(Ty::Result(shape, member));
                 }
                 member
+            } else if let Ty::Buffer(storage) = success {
+                if record.brand != Some(storage.brand) {
+                    return Err(Error::new(
+                        value.span.clone(),
+                        "the returned storage and recovery owner must use the same allocator identity",
+                    ));
+                }
+                return Ok(Ty::Result(
+                    ResultShape::Recovery(record, RecoveryValue::Storage(storage.view)),
+                    errors,
+                ));
             } else {
                 errors
             };

@@ -14,6 +14,25 @@ fn paired(t: Ty) -> bool {
     matches!(t, Ty::Error(e) | Ty::BorrowedError(e) | Ty::Result(_, e) if e.paired())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum RecoveryLayout {
+    Pair,
+    WithScalar,
+    WithBuffer,
+}
+
+fn recovery_layout(t: Ty) -> RecoveryLayout {
+    if !t.finish_recovery() {
+        // Only one alternative is live. A buffer fits in the space
+        // already needed for the error and the returned resource.
+        RecoveryLayout::Pair
+    } else if t.buffer_result() {
+        RecoveryLayout::WithBuffer
+    } else {
+        RecoveryLayout::WithScalar
+    }
+}
+
 fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
     match t {
         Ty::Fields(r, None) => return format!("P{}", r.id).into(),
@@ -66,14 +85,13 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         },
         Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
-        Ty::Result(ResultShape::Recovery(r, RecoveryValue::Storage(_)), _) => {
-            return format!("BufferRecovery{}", r.id).into();
-        }
-        Ty::Result(ResultShape::Recovery(r, _), e) if e.owns() => {
-            return format!("WideRecovery{}", r.id).into();
-        }
         Ty::RecoveryPair(r, _) | Ty::Result(ResultShape::Recovery(r, _), _) => {
-            return format!("Recovery{}", r.id).into();
+            let name = match recovery_layout(t) {
+                RecoveryLayout::Pair => "Recovery",
+                RecoveryLayout::WithScalar => "WideRecovery",
+                RecoveryLayout::WithBuffer => "BufferRecovery",
+            };
+            return format!("{name}{}", r.id).into();
         }
         Ty::Result(ResultShape::Record(r), e) if e.owns() => {
             return format!("WideRecordResult{}", r.id).into();
@@ -1012,7 +1030,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             results.insert((record.id, errors.owns()));
             values.insert(record.id);
         } else if let Some(record) = layout.recovery() {
-            recoveries.insert((record.id, layout.finish_recovery(), layout.buffer_result()));
+            recoveries.insert((record.id, recovery_layout(layout)));
             values.insert(record.id);
         } else if let Ty::Fields(record, writes) = layout {
             projections.insert((record.id, writes));
@@ -1103,17 +1121,21 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 }
             }
             writeln!(c, "}} {};", ty(layout)).unwrap();
-            if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, false, false)) {
+            if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, RecoveryLayout::Pair)) {
                 writeln!(
                     c,
-                    "typedef struct {{ uint32_t error; size_t value; R{i} record; }} Recovery{i};"
+                    "typedef struct {{ uint32_t error; union {{ Buffer buffer; struct {{ size_t value; R{i} record; }}; }}; }} Recovery{i};"
                 )
                 .unwrap();
             }
-            if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, true, true)) {
+            if matches!(layout, Ty::Record(_))
+                && recoveries.contains(&(i, RecoveryLayout::WithBuffer))
+            {
                 writeln!(c, "typedef struct {{ RESULT_HEADER; union {{ size_t value; Buffer buffer; }}; size_t second; R{i} record; }} BufferRecovery{i};").unwrap();
             }
-            if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, true, false)) {
+            if matches!(layout, Ty::Record(_))
+                && recoveries.contains(&(i, RecoveryLayout::WithScalar))
+            {
                 writeln!(c, "typedef struct {{ RESULT_HEADER; size_t value, second; R{i} record; }} WideRecovery{i};").unwrap();
             }
             if matches!(layout, Ty::Record(_)) && results.contains(&(i, false)) {
