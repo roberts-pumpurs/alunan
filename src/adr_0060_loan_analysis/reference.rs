@@ -120,10 +120,12 @@ impl Translation {
                         read(*bytes);
                         writes.push((*buffer, point));
                     }
-                    Op::Rust(_, src) => {
-                        read(*src);
-                        if body.locals[*src].0 == Ty::ByteArray {
-                            writes.push((*src, point));
+                    Op::Rust(_, args) => {
+                        for &src in args {
+                            read(src);
+                            if body.locals[src].0 == Ty::ByteArray {
+                                writes.push((src, point));
+                            }
                         }
                     }
                     Op::Call(target, args, _) => {

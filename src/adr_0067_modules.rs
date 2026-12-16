@@ -855,7 +855,7 @@ pub fn load(
         if tree.rust.calls.iter().any(|call| {
             call.native
                 .as_ref()
-                .is_some_and(|n| n.signature.output == rust::Output::ResultU32)
+                .is_some_and(|n| matches!(n.signature.output, rust::Output::Result(_)))
         }) {
             tree.facilities.insert(rust::RUST_ERROR.into());
         }

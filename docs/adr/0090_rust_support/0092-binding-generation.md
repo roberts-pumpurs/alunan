@@ -127,7 +127,8 @@ public paths, aliases and glob exports within one library. It rejects
 unresolved external origins and checks the requested function for a
 safe, synchronous Rust ABI. The argument can be a shared byte slice,
 a mutable byte slice or a [byte array passed by value](0093-types-and-ownership.md#fixed-size-inputs).
-The result can be a u32 or [a u32 success or error](../0128-rust-error-codes.md).
+Rust can return a u32 or a [fixed byte array](0093-types-and-ownership.md#fixed-size-results).
+Either can be the success type of a Result with a [u32 error](../0128-rust-error-codes.md).
 The module loader resolves the signature before checking the Alunan
 arguments and the caller's result handling.
 

@@ -9,7 +9,9 @@ use super::{
 };
 use crate::{
     adr_0069_compilation_targets::{self as targets, Backend},
-    adr_0092_binding_generation::{Bindings, ByteInput, Document, Mode, Native, Output, Signature},
+    adr_0092_binding_generation::{
+        Bindings, ByteInput, Document, Mode, Native, Output, Payload, Signature,
+    },
     ownership::Access,
 };
 use std::{collections::BTreeMap, fmt::Write, fs, path::PathBuf};
@@ -148,14 +150,14 @@ impl Build<'_> {
                 && signature
                     != (Signature {
                         input: ByteInput::Slice(Access::Shared),
-                        output: Output::U32,
+                        output: Output::Value(Payload::U32),
                     })
             {
                 return Err("unreviewed Rust signature".into());
             }
             signatures.push(signature);
             let input = signature.input.rust_type();
-            let output = signature.rust_output();
+            let output = signature.output.rust_type();
             let rust_path = call
                 .path
                 .iter()
@@ -313,9 +315,14 @@ fn write_entry(
     adapter: usize,
     index: usize,
 ) {
+    let slot = match signature.output.payload() {
+        Payload::U32 => "u32",
+        Payload::Array(_) => "u8",
+    };
     let tail = match signature.output {
-        Output::U32 => ") -> u32",
-        Output::ResultU32 => ", ok: *mut u32, err: *mut u32) -> u8",
+        Output::Value(Payload::U32) => ") -> u32".into(),
+        Output::Value(Payload::Array(_)) => ", ok: *mut u8)".into(),
+        Output::Result(_) => format!(", ok: *mut {slot}, err: *mut u32) -> u8"),
     };
     match signature.input {
         ByteInput::Slice(access) => {
@@ -348,12 +355,21 @@ pub unsafe extern "C" fn {symbol}(data: *const u8{tail} {{"#
         }
     }
     let call = format!("alunan_adapter_{adapter}::invoke_{index}(bytes)");
+    let store = match signature.output.payload() {
+        Payload::U32 => "unsafe { ok.write(value) };".into(),
+        // An empty destination need not have a non-null data pointer.
+        Payload::Array(0) => "let _ = value;".into(),
+        Payload::Array(n) => format!("unsafe {{ ok.cast::<[u8; {n}]>().write(value) }};"),
+    };
     match signature.output {
-        Output::U32 => writeln!(root, "    {call}").unwrap(),
-        Output::ResultU32 => writeln!(
+        Output::Value(Payload::U32) => writeln!(root, "    {call}").unwrap(),
+        Output::Value(Payload::Array(_)) => {
+            writeln!(root, "    let value = {call};\n    {store}").unwrap()
+        }
+        Output::Result(_) => writeln!(
             root,
             r#"    match {call} {{
-        Ok(value) => {{ unsafe {{ ok.write(value) }}; 0 }}
+        Ok(value) => {{ {store} 0 }}
         Err(code) => {{ unsafe {{ err.write(code) }}; 1 }}
     }}"#
         )

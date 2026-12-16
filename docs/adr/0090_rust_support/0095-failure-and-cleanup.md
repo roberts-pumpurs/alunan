@@ -123,5 +123,7 @@ the error mapping. The [boundary test](../../../src/adr_0091_cargo_integration/t
 links a C caller to the generated Rust archive and checks that the
 inactive slot keeps its original value. It then links the generated
 Alunan caller to a producer that returns tag 2 and checks for SIGABRT.
-This covers scalar results. Owner transfer and cleanup still need
-their own checks.
+For [array results](0093-types-and-ownership.md#fixed-size-results),
+the caller lends the success slot directly. The package test checks
+that a failed call preserves those bytes even when Rust changed the
+input. Owner transfer and cleanup still need their own checks.

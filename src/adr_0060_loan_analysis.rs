@@ -183,7 +183,7 @@ fn view_inputs<'a>(body: &'a Body, op: &'a Op) -> impl Iterator<Item = LocalId> 
 
 fn direct_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
     let inputs: &[LocalId] = match op {
-        Op::Call(_, args, _) | Op::TextParts(args) | Op::Record(args) => args,
+        Op::Call(_, args, _) | Op::Rust(_, args) | Op::TextParts(args) | Op::Record(args) => args,
         Op::Pair(args) | Op::Recovery(args) => args,
         Op::MatchesPath(x, y)
         | Op::FindText(x, y)
@@ -227,7 +227,6 @@ fn direct_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         | Op::UnwrapError(x, _)
         | Op::SnapshotLimit(x)
         | Op::Copy(x)
-        | Op::Rust(_, x)
         | Op::Len(x)
         | Op::OpenFile { path: x, .. }
         | Op::FileAppend(_, x)
@@ -515,14 +514,13 @@ fn transfer(
                 // Returning a slice lends it exclusively, just like
                 // passing it to a call alongside a live reborrow.
                 Op::Pair(args) if ty == Ty::SlicePair => args.contains(&owner),
-                Op::Call(_, args, _) => {
+                Op::Call(_, args, _) | Op::Rust(_, args) => {
                     exclusive(owner) && args.iter().any(|&arg| body.storage(arg) == owner)
                 }
                 Op::Slice(id, ..) | Op::ByteRef(id, _) => *id == owner && (mutable || writable(ty)),
                 Op::GetByte(id, _)
                 | Op::Index(id, _)
                 | Op::Array(crate::moves::ArrayInit::Copy(id), _) => *id == owner && mutable,
-                Op::Rust(_, id) => exclusive(*id) && *id == owner,
                 Op::Read(id) | Op::FileRead(_, id) => *id == owner,
                 Op::Swap(places) => places
                     .iter()

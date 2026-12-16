@@ -1,6 +1,6 @@
 //! rustdoc IDs are document-local. Resolve the public spelling first and
 //! check the resulting item, even if a re-export crossed a private module.
-use super::{Access, ByteInput, Output, Signature};
+use super::{Access, ByteInput, Output, Payload, Signature};
 use serde::{Deserialize, de::IgnoredAny};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -150,6 +150,16 @@ impl Type {
         matches!(self,Self::Primitive {primitive} if primitive == name)
     }
 
+    fn payload(&self) -> Option<Payload> {
+        if self.primitive("u32") {
+            return Some(Payload::U32);
+        }
+        match self.bytes()? {
+            ByteInput::Array(n) => Some(Payload::Array(n)),
+            ByteInput::Slice(_) => None,
+        }
+    }
+
     fn bytes(&self) -> Option<ByteInput> {
         if let Self::Array { array } = self {
             if !array.r#type.primitive("u8") || !array.len.bytes().all(|b| b.is_ascii_digit()) {
@@ -175,8 +185,8 @@ impl Type {
 
 impl Document {
     fn output(&self, ty: &Type) -> Option<Output> {
-        if ty.primitive("u32") {
-            return Some(Output::U32);
+        if let Some(value) = ty.payload() {
+            return Some(Output::Value(value));
         }
         let Type::Named { resolved_path } = ty else {
             return None;
@@ -188,11 +198,11 @@ impl Document {
             || self.external_crates.get(&path.crate_id)?.name != "core"
             || !params.constraints.is_empty()
             || params.args.len() != 2
-            || !params.args.iter().all(|arg| arg.r#type.primitive("u32"))
+            || !params.args[1].r#type.primitive("u32")
         {
             return None;
         }
-        Some(Output::ResultU32)
+        Some(Output::Result(params.args[0].r#type.payload()?))
     }
 
     pub fn parse(json: &[u8], producer: &str) -> Result<Self, String> {
@@ -289,7 +299,7 @@ impl Document {
             .as_ref()
             .ok_or("expected a Rust function")?;
         let unsupported = || {
-            "expected a safe Rust fn(&[u8]), fn(&mut [u8]) or fn([u8; N]) returning u32 or Result<u32, u32>"
+            "expected a safe Rust fn(&[u8]), fn(&mut [u8]) or fn([u8; N]) returning u32 or [u8; N], optionally in Result<_, u32>"
                 .to_string()
         };
         if f.header.is_unsafe

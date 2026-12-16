@@ -272,7 +272,15 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let dst = local(inst.dest);
     let expr = match &inst.op {
         Op::Comptime(..) => unreachable!("comptime calls folded before execution"),
-        Op::Rust(index, id) => format!("alu_rust_{index}({})", local(*id)),
+        Op::Rust(index, args) => {
+            let args = args
+                .iter()
+                .copied()
+                .map(local)
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("alu_rust_{index}({args})")
+        }
         Op::Abort => return format!("_Exit({});", crate::adr_0047_abort::STATUS),
         Op::FixedArena(size) => format!("&(Arena){{storage_{dst}, {size}, 0}}"),
         Op::OpenArena(id) => format!(
@@ -1136,7 +1144,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     c.push_str(include_str!("runtime.c"));
     for (index, import) in program.aliases.visibility.rust.calls.iter().enumerate() {
         use crate::{
-            adr_0092_binding_generation::{ByteInput, Output, RUST_ERROR},
+            adr_0092_binding_generation::{ByteInput, Output, Payload as RustPayload, RUST_ERROR},
             ownership::Access,
         };
         let native = import
@@ -1154,12 +1162,32 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             ByteInput::Array(_) => ("Bytes", "const uint8_t *", "bytes.data"),
         };
         match native.signature.output {
-            Output::U32 => writeln!(
+            Output::Value(RustPayload::U32) => writeln!(
                 c,
                 "extern uint32_t {symbol}({params});\nstatic uint32_t alu_rust_{index}({view} bytes) {{ return {symbol}({args}); }}"
             )
             .unwrap(),
-            Output::ResultU32 => {
+            Output::Value(RustPayload::Array(_)) => writeln!(
+                c,
+                "extern void {symbol}({params}, uint8_t *);\nstatic uint8_t alu_rust_{index}({view} bytes, Array out) {{ {symbol}({args}, out.data); return 0; }}"
+            ).unwrap(),
+            Output::Result(payload) => {
+                let value = match payload {
+                    RustPayload::U32 => {
+                        writeln!(c, r#"extern uint8_t {symbol}({params}, uint32_t *, uint32_t *);
+static Result alu_rust_{index}({view} bytes) {{
+    uint32_t ok, err;
+    switch ({symbol}({args}, &ok, &err)) {{"#).unwrap();
+                        "ok"
+                    }
+                    RustPayload::Array(_) => {
+                        writeln!(c, r#"extern uint8_t {symbol}({params}, uint8_t *, uint32_t *);
+static Result alu_rust_{index}({view} bytes, Array out) {{
+    uint32_t err;
+    switch ({symbol}({args}, out.data, &err)) {{"#).unwrap();
+                        "0"
+                    }
+                };
                 let (member, variant) = program
                     .aliases
                     .variant(RUST_ERROR, "Code", &(0..0))
@@ -1168,11 +1196,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 let variant = variant + 1;
                 writeln!(
                     c,
-                    r#"extern uint8_t {symbol}({params}, uint32_t *, uint32_t *);
-static Result alu_rust_{index}({view} bytes) {{
-    uint32_t ok, err;
-    switch ({symbol}({args}, &ok, &err)) {{
-    case 0: return (Result){{.value = ok}};
+                    r#"    case 0: return (Result){{.value = {value}}};
     case 1: return (Result){{.error = {error}, .variant = {variant}, .value = err}};
     default: abort();
     }}

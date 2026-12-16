@@ -148,5 +148,38 @@ a by-value copy from a borrowed slice with the same length refinement.
 
 The reader accepts decimal lengths in rustdoc. The generated Rust
 function pointer checks the complete type against the compiled item.
-Array results and generic lengths remain open. Run
+Generic lengths remain open. Run
 `cargo test --locked --test packages rust_array_arguments`.
+
+### Fixed-size results
+
+If Rust changes its input and then fails, which bytes can Alunan read?
+
+```sh
+rg -n 'rust_array_results|fn pair|match pair|takeFirst' tests/packages/rust.rs
+rg -n 'prove_rust_length|RustPayload::Array' src/adr_0036_compiler_architecture/lower.rs
+rg -n 'ok.cast|err.write' src/adr_0091_cargo_integration/bridge.rs
+```
+
+The [test](../../../tests/packages/rust.rs) calls
+`pair(&mut buf[0..2], &mut buf[2..4])`. Rust takes only the first
+slice. It increments byte 0 and returns `Err(17)` on the first call.
+Alunan sees the increment and the original bytes at offsets 2 and 3.
+On the second call Rust succeeds. Both destination bytes now match
+the updated input.
+
+A Rust return type of `[u8; N]` adds a final Alunan argument
+`{ out: &mut [u8] | out.len() == N }` and returns Unit. For
+`Result<[u8; N], u32>`, the Alunan result is `Result<Unit, RustError>`.
+Read `alunan explain --host` to see the caller's signature. Follow the
+Rust declaration to distinguish the destination from an input that
+Rust can change on either path.
+
+The checker requires an exact length proof. Both loans remain live
+through the call. Adjacent ranges work. Overlapping ranges fail even
+when Rust takes its input by value. The adapter writes all N bytes
+on success and leaves the destination alone on error. At length zero
+it still calls Rust and never accesses the destination pointer. The
+caller supplies the storage. The conversion needs no allocator.
+
+Run `cargo test --locked --test packages rust_array_results`.

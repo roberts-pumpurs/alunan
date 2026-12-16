@@ -29,9 +29,34 @@ pub enum Mode {
 pub const RUST_ERROR: &str = "zzAluLib_core_rust_RustError";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Output {
+pub enum Payload {
     U32,
-    ResultU32,
+    Array(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    Value(Payload),
+    Result(Payload),
+}
+
+impl Output {
+    pub fn payload(self) -> Payload {
+        match self {
+            Self::Value(value) | Self::Result(value) => value,
+        }
+    }
+
+    pub fn rust_type(self) -> String {
+        let value = match self.payload() {
+            Payload::U32 => "u32".into(),
+            Payload::Array(n) => format!("[u8; {n}]"),
+        };
+        match self {
+            Self::Value(_) => value,
+            Self::Result(_) => format!("core::result::Result<{value}, u32>"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,27 +88,24 @@ pub struct Signature {
     pub output: Output,
 }
 
-impl Signature {
-    pub fn rust_output(self) -> &'static str {
-        match self.output {
-            Output::U32 => "u32",
-            Output::ResultU32 => "core::result::Result<u32, u32>",
-        }
-    }
-}
-
 impl std::fmt::Display for Signature {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.input {
-            ByteInput::Slice(Access::Shared) => f.write_str("fn(Bytes)")?,
-            ByteInput::Slice(Access::Exclusive) => f.write_str("fn(&mut [u8])")?,
-            ByteInput::Array(n) => write!(f, "fn({{ b: Bytes | b.len() == {n} }})")?,
+            ByteInput::Slice(Access::Shared) => f.write_str("fn(Bytes")?,
+            ByteInput::Slice(Access::Exclusive) => f.write_str("fn(&mut [u8]")?,
+            ByteInput::Array(n) => write!(f, "fn({{ b: Bytes | b.len() == {n} }}")?,
         }
-        let output = match self.output {
-            Output::U32 => "u32",
-            Output::ResultU32 => "Result<u32, RustError>",
+        let value = match self.output.payload() {
+            Payload::U32 => "u32",
+            Payload::Array(n) => {
+                write!(f, ", {{ out: &mut [u8] | out.len() == {n} }}")?;
+                "Unit"
+            }
         };
-        write!(f, " -> {output}")
+        match self.output {
+            Output::Value(_) => write!(f, ") -> {value}"),
+            Output::Result(_) => write!(f, ") -> Result<{value}, RustError>"),
+        }
     }
 }
 

@@ -130,7 +130,6 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::SetInfoExit(x, _)
                 | Op::IsInfoExit(x, _)
                 | Op::PanicCode(x)
-                | Op::Rust(_, x)
                 | Op::Len(x)
                 | Op::MoveBuffer(x)
                 | Op::BufferView(x)
@@ -198,9 +197,10 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                     rename(bytes);
                     allocator.iter_mut().for_each(rename);
                 }
-                Op::Record(args) | Op::TextParts(args) | Op::Call(_, args, _) => {
-                    args.iter_mut().for_each(rename)
-                }
+                Op::Record(args)
+                | Op::TextParts(args)
+                | Op::Rust(_, args)
+                | Op::Call(_, args, _) => args.iter_mut().for_each(rename),
                 Op::BorrowPlace(_)
                 | Op::ForgetField(..)
                 | Op::CheckDecrease(_)

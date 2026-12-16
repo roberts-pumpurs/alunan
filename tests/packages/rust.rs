@@ -898,6 +898,95 @@ fn main() -> Int needs Foreign<rust::hex>, Abort, Stall {
 }
 
 #[test]
+fn rust_array_results_write_exactly_the_destination_on_success() {
+    let tmp = hex_command();
+    let dir = tmp.path();
+    let codec = r#"#![no_std]
+pub fn reverse(mut bytes: [u8; 3]) -> [u8; 3] {
+    bytes.reverse();
+    bytes
+}
+
+pub fn pair(bytes: &mut [u8]) -> Result<[u8; 2], u32> {
+    bytes[0] += 1;
+    if bytes[0] == 2 { return Err(17); }
+    Ok([bytes[0], bytes[1]])
+}
+
+pub fn first(bytes: &[u8]) -> Result<[u8; 1], u32> {
+    bytes.first().map(|&b| [b]).ok_or(42)
+}
+
+pub fn empty(bytes: &mut [u8]) -> [u8; 0] {
+    bytes[0] = 9;
+    []
+}"#;
+    let caller = r#"use core::rust::RustError;
+use foreign rust::hex::{reverse, pair, first, empty};
+
+fn takeFirst(input: Bytes, dest: &mut [u8]) -> Result<Unit, RustError>
+    needs Foreign<rust::hex>, Abort, Stall {
+    if dest.len() != 1 { return Err(RustError.Code(1u32)); }
+    first(input, &mut dest)?;
+    Ok(())
+}
+
+fn main() -> Int needs Foreign<rust::hex>, Abort, Stall {
+    let mut buf = [7u8; 8];
+    buf[0] = 1u8;
+    buf[1] = 2u8;
+    buf[2] = 3u8;
+    reverse(&buf[0..3], &mut buf[3..6]);
+    if buf[2] != 3u8 || buf[3] != 3u8 || buf[4] != 2u8 || buf[5] != 1u8 || buf[6] != 7u8 { return 1; }
+    match pair(&mut buf[0..2], &mut buf[2..4]) {
+        Ok(_) => { return 2; },
+        Err(RustError.Code(code)) => { if code != 17u32 { return 3; } },
+    };
+    if buf[0] != 2u8 || buf[2] != 3u8 || buf[3] != 3u8 { return 4; }
+    match pair(&mut buf[0..2], &mut buf[2..4]) {
+        Ok(_) => {},
+        Err(_) => { return 5; },
+    };
+    if buf[0] != 3u8 || buf[2] != 3u8 || buf[3] != 2u8 { return 6; }
+    empty(&mut buf[0..1], &mut buf[8..8]);
+    if buf[0] != 9u8 { return 7; }
+    match takeFirst(&buf[0..1], &mut buf[7..8]) {
+        Ok(_) => {},
+        Err(_) => { return 8; },
+    };
+    match takeFirst(b"", &mut buf[7..8]) {
+        Ok(_) => 9,
+        Err(RustError.Code(code)) => { if code == 42u32 && buf[7] == 9u8 { 0 } else { 10 } },
+    }
+}"#;
+    write(dir, "codec/src/lib.rs", codec);
+    write(dir, "src/main.alu", caller);
+    let host = report(dir, &["--locked"]);
+    assert!(host.contains("rust::hex::pair as fn(&mut [u8], { out: &mut [u8] | out.len() == 2 }) -> Result<Unit, RustError>"), "{host}");
+    ok(dir, &["run", "--locked"]);
+    for (from, to, reason) in [
+        ("dest.len() != 1", "dest.len() < 1", "returns [u8; 1]"),
+        ("&mut buf[3..6]", "&mut buf[3..5]", "returns [u8; 3]"),
+        ("&mut buf[3..6]", "&mut buf[3..7]", "returns [u8; 3]"),
+        ("&mut buf[3..6]", "&mut buf[2..5]", "borrow"),
+        ("&mut buf[2..4]", "&mut buf[1..3]", "borrow"),
+        ("&mut buf[8..8]", "&mut buf[7..8]", "returns [u8; 0]"),
+        ("&mut buf[3..6]", "&buf[3..6]", "expected `&mut`"),
+        (", &mut buf[3..6]", "", "expects fn"),
+    ] {
+        write(dir, "src/main.alu", &caller.replace(from, to));
+        err(dir, &["check", "--locked"], reason);
+    }
+    write(dir, "src/main.alu", caller);
+    write(
+        dir,
+        "codec/src/lib.rs",
+        &codec.replace("-> [u8; 0]", "-> [u16; 0]"),
+    );
+    err(dir, &["build", "--locked"], "safe Rust fn");
+}
+
+#[test]
 fn rust_api_edits_recheck_the_call_even_when_the_lock_is_unchanged() {
     let tmp = hex_command();
     let dir = tmp.path();
