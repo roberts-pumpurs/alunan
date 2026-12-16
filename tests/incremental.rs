@@ -5079,3 +5079,26 @@ fn selected_storage_tracks_the_owner_until_the_last_derived_read() {
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }
+
+#[test]
+fn loop_progress_rechecks_repetition_after_an_update_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/loop-progress-sum.alu");
+    fs::write(&file, source).unwrap();
+    let cold = trace(home, &file);
+    assert!(cold.contains("counter repetition Unsat"), "{cold}");
+    let warm = trace(home, &file);
+    assert!(warm.contains("reuse arithmetic(reduce)"), "{warm}");
+    let cycle = include_str!("programs/loop-progress-sum-cycle.alu");
+    let error = rejected_edits(home, &file, cycle);
+    assert!(
+        error.contains("cannot prove loop progress") && error.contains("left > 1 || right > 1"),
+        "{error}"
+    );
+    fs::write(&file, source).unwrap();
+    let cached = invoke(home, &file, "run", &["x"]);
+    assert!(cached.status.success(), "{cached:?}");
+    assert_eq!(cached, invoke(&home.join("clean"), &file, "run", &["x"]));
+}

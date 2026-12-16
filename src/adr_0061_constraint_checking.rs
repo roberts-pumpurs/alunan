@@ -372,6 +372,68 @@ pub fn check(
     Ok(forwarding)
 }
 
+fn decreases(state: &State, pairs: impl DoubleEndedIterator<Item = (LocalId, LocalId)>) -> Bool {
+    pairs
+        .rev()
+        .fold(Bool::from_bool(false), |rest, (old, new)| {
+            let equal = state[new].eq(&state[old]);
+            Bool::or(&[state[new].lt(&state[old]), Bool::and(&[equal, rest])])
+        })
+}
+
+// A nonempty sequence of back edges returning to the same counters
+// is necessary for an infinite run over finite unsigned values. Joining
+// steps only by those counters can introduce extra paths, so a possible
+// repetition means the proof failed, not that the program loops forever.
+fn repeated_counters(
+    fp: &Fixedpoint,
+    index: usize,
+    vars: &[Int],
+    step: &Bool,
+    state: &State,
+    counters: &[LoopCounter],
+) -> Bool {
+    let int = Sort::int();
+    let steps = FuncDecl::new(
+        format!("steps{index}"),
+        &vec![&int; counters.len() * 2],
+        &Sort::bool(),
+    );
+    fp.register_relation(&steps);
+    let reaches = |start: &[Int], end: &[Int]| {
+        let args: Vec<&dyn Ast> = start.iter().chain(end).map(|v| v as &dyn Ast).collect();
+        steps.apply(&args).as_bool().unwrap()
+    };
+    let (before, after): (Vec<_>, Vec<_>) = counters
+        .iter()
+        .map(|c| (state[c.before].clone(), state[c.after].clone()))
+        .unzip();
+    rule(fp, vars, step, &reaches(&before, &after));
+
+    let initial: Vec<_> = counters
+        .iter()
+        .map(|_| Int::fresh_const("initial"))
+        .collect();
+    let mut bound = vars.to_vec();
+    bound.extend_from_slice(&initial);
+    rule(
+        fp,
+        &bound,
+        &Bool::and(&[step, &reaches(&initial, &before)]),
+        &reaches(&initial, &after),
+    );
+
+    let goal = Bool::fresh_const("repeats");
+    fp.register_relation(&goal.decl());
+    rule(fp, &initial, &reaches(&initial, &initial), &goal);
+    goal
+}
+
+enum Alternative {
+    Repetition(Bool),
+    NonIncreasing(usize, Bool),
+}
+
 struct Obligation<'a> {
     violation: Bool,
     target: Bool,
@@ -379,7 +441,7 @@ struct Obligation<'a> {
     message: &'static str,
     read_contract: bool,
     limit: Option<&'a crate::aliases::limits::Site>,
-    increase: Option<(usize, Bool)>,
+    alternative: Option<Alternative>,
 }
 
 fn check_with_budget(
@@ -488,37 +550,40 @@ fn check_with_budget(
                 ]);
             }
             if let Some(message) = requirement(&inst.op, body.locals[inst.dest].0) {
-                let safe =
-                    match &inst.op {
-                        Op::CheckDecrease(pairs) | Op::CheckProgress(pairs) => pairs
-                            .iter()
-                            .rev()
-                            .fold(Bool::from_bool(false), |rest, &(old, new)| {
-                                let equal = state[new].eq(&state[old]);
-                                Bool::or(&[state[new].lt(&state[old]), Bool::and(&[equal, rest])])
-                            }),
-                        Op::CheckLimit(value, bound) | Op::CheckRead(value, bound) => {
-                            let n = &state[*value];
-                            let satisfied = satisfies(n, bound, |id| state[id].clone());
-                            if matches!(body.locals[*value].0, Ty::Result(..)) {
-                                fits(n, &max).implies(&satisfied)
+                let safe = match &inst.op {
+                    Op::CheckDecrease(pairs) => decreases(&state, pairs.iter().copied()),
+                    Op::CheckProgress(counters) => decreases(
+                        &state,
+                        counters.iter().map(|c| {
+                            if c.increasing {
+                                (c.after, c.before)
                             } else {
-                                satisfied
+                                (c.before, c.after)
                             }
+                        }),
+                    ),
+                    Op::CheckLimit(value, bound) | Op::CheckRead(value, bound) => {
+                        let n = &state[*value];
+                        let satisfied = satisfies(n, bound, |id| state[id].clone());
+                        if matches!(body.locals[*value].0, Ty::Result(..)) {
+                            fits(n, &max).implies(&satisfied)
+                        } else {
+                            satisfied
                         }
-                        Op::Slice(array, start, end) => Bool::and(&[
-                            state[*start].ge(0),
-                            state[*start].le(&state[*end]),
-                            state[*end].le(&state[*array]),
-                        ]),
-                        Op::ByteRef(bytes, ByteIndex::First) => state[*bytes].gt(0),
-                        Op::Index(bytes, i)
-                        | Op::ByteRef(bytes, ByteIndex::At(i))
-                        | Op::Store(bytes, i, _) => {
-                            Bool::and(&[state[*i].ge(0), state[*i].lt(&state[*bytes])])
-                        }
-                        _ => fits(&result, upper),
-                    };
+                    }
+                    Op::Slice(array, start, end) => Bool::and(&[
+                        state[*start].ge(0),
+                        state[*start].le(&state[*end]),
+                        state[*end].le(&state[*array]),
+                    ]),
+                    Op::ByteRef(bytes, ByteIndex::First) => state[*bytes].gt(0),
+                    Op::Index(bytes, i)
+                    | Op::ByteRef(bytes, ByteIndex::At(i))
+                    | Op::Store(bytes, i, _) => {
+                        Bool::and(&[state[*i].ge(0), state[*i].lt(&state[*bytes])])
+                    }
+                    _ => fits(&result, upper),
+                };
                 let violation = Bool::fresh_const("violation");
                 let target = Bool::fresh_const("target");
                 fp.register_relation(&violation.decl());
@@ -526,9 +591,19 @@ fn check_with_budget(
                 let bad = Bool::and(&[&path, &safe.not()]);
                 rule(&fp, &vars, &bad, &violation);
                 rule(&fp, &vars, &Bool::and(&[&bad, &target_bounds]), &target);
-                // Only a mutual tail transfer can defer strict progress
-                // to another function. A self call jumps to this body's entry.
-                let increase = match (&inst.op, block.instructions.last().map(|i| &i.op)) {
+                let alternative = match (&inst.op, block.instructions.last().map(|i| &i.op)) {
+                    (Op::CheckProgress(counters), _) => {
+                        let step = Bool::and(&[&path, &target_bounds]);
+                        Some(Alternative::Repetition(repeated_counters(
+                            &fp,
+                            checks.len(),
+                            &vars,
+                            &step,
+                            &state,
+                            counters,
+                        )))
+                    }
+                    // A mutual tail transfer can defer strict progress to a peer.
                     (Op::CheckDecrease(pairs), Some(Op::Call(Target::Tail(next), ..))) => {
                         let changed = Bool::or(
                             &pairs
@@ -544,11 +619,15 @@ fn check_with_budget(
                             &Bool::and(&[&bad, &target_bounds, &changed]),
                             &goal,
                         );
-                        Some((*next, goal))
+                        Some(Alternative::NonIncreasing(*next, goal))
                     }
                     _ => None,
                 };
-                valid.push(safe);
+                // The second proof must see every iteration, including
+                // steps where the first proof's tuple increases.
+                if !matches!(alternative, Some(Alternative::Repetition(_))) {
+                    valid.push(safe);
+                }
                 checks.push(Obligation {
                     violation,
                     target,
@@ -556,7 +635,7 @@ fn check_with_budget(
                     message,
                     read_contract: matches!(inst.op, Op::CheckRead(..)),
                     limit: body.limit_sites.get(inst.dest),
-                    increase,
+                    alternative,
                 });
             }
             if matches!(
@@ -764,13 +843,19 @@ fn check_with_budget(
             continue;
         }
         let mut result = query(&check.target, &span, "target")?;
-        if result == SatResult::Sat
-            && let Some((next, goal)) = check.increase
-        {
-            result = query(&goal, &span, "tuple increase")?;
-            if result == SatResult::Unsat {
-                forwarding.push((next, span));
-                continue;
+        if result == SatResult::Sat {
+            match check.alternative {
+                Some(Alternative::Repetition(goal)) => {
+                    result = query(&goal, &span, "counter repetition")?;
+                }
+                Some(Alternative::NonIncreasing(next, goal)) => {
+                    result = query(&goal, &span, "tuple increase")?;
+                    if result == SatResult::Unsat {
+                        forwarding.push((next, span));
+                        continue;
+                    }
+                }
+                None => {}
             }
         }
         let mut error = match result {

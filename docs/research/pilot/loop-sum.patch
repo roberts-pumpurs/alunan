@@ -1,0 +1,90 @@
+--- a/src/adr_0061_constraint_checking.rs
++++ b/src/adr_0061_constraint_checking.rs
+@@ -373,4 +373,9 @@
+ }
+
++enum Alternative {
++    CounterSum(Bool),
++    NonIncreasing(usize, Bool),
++}
++
+ struct Obligation<'a> {
+     violation: Bool,
+@@ -380,5 +385,5 @@
+     read_contract: bool,
+     limit: Option<&'a crate::aliases::limits::Site>,
+-    increase: Option<(usize, Bool)>,
++    alternative: Option<Alternative>,
+ }
+
+@@ -529,5 +534,21 @@
+                 // Only a mutual tail transfer can defer strict progress
+                 // to another function. A self call jumps to this body's entry.
+-                let increase = match (&inst.op, block.instructions.last().map(|i| &i.op)) {
++                let alternative = match (&inst.op, block.instructions.last().map(|i| &i.op)) {
++                    (Op::CheckProgress(pairs), _) if pairs.len() > 1 => {
++                        // Each pair is already oriented toward a decrease.
++                        // Compare mathematical sums, which can exceed usize.
++                        let delta = pairs.iter().fold(Int::from_i64(0), |sum, &(old, new)| {
++                            sum + &state[new] - &state[old]
++                        });
++                        let goal = Bool::fresh_const("sum_stalled");
++                        fp.register_relation(&goal.decl());
++                        rule(
++                            &fp,
++                            &vars,
++                            &Bool::and(&[&path, &target_bounds, &delta.ge(0)]),
++                            &goal,
++                        );
++                        Some(Alternative::CounterSum(goal))
++                    }
+                     (Op::CheckDecrease(pairs), Some(Op::Call(Target::Tail(next), ..))) => {
+                         let changed = Bool::or(
+@@ -545,9 +566,13 @@
+                             &goal,
+                         );
+-                        Some((*next, goal))
++                        Some(Alternative::NonIncreasing(*next, goal))
+                     }
+                     _ => None,
+                 };
+-                valid.push(safe);
++                // Keep every back edge reachable for the sum proof, even
++                // when the tuple increases. One measure must cover the loop.
++                if !matches!(alternative, Some(Alternative::CounterSum(_))) {
++                    valid.push(safe);
++                }
+                 checks.push(Obligation {
+                     violation,
+@@ -557,5 +582,5 @@
+                     read_contract: matches!(inst.op, Op::CheckRead(..)),
+                     limit: body.limit_sites.get(inst.dest),
+-                    increase,
++                    alternative,
+                 });
+             }
+@@ -765,11 +790,17 @@
+         }
+         let mut result = query(&check.target, &span, "target")?;
+-        if result == SatResult::Sat
+-            && let Some((next, goal)) = check.increase
+-        {
+-            result = query(&goal, &span, "tuple increase")?;
+-            if result == SatResult::Unsat {
+-                forwarding.push((next, span));
+-                continue;
++        if result == SatResult::Sat {
++            match check.alternative {
++                Some(Alternative::CounterSum(goal)) => {
++                    result = query(&goal, &span, "counter sum")?;
++                }
++                Some(Alternative::NonIncreasing(next, goal)) => {
++                    result = query(&goal, &span, "tuple increase")?;
++                    if result == SatResult::Unsat {
++                        forwarding.push((next, span));
++                        continue;
++                    }
++                }
++                None => {}
+             }
+         }

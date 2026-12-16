@@ -1,6 +1,7 @@
 use crate::{
     data::{
-        Binary, BlockId, Body, Exit, Instruction, Local, LocalId, Op, Signature, Span, Target, Ty,
+        Binary, BlockId, Body, Exit, Instruction, Local, LocalId, LoopCounter, Op, Signature, Span,
+        Target, Ty,
     },
     diagnostic::{Error, Result},
     effects::Service,
@@ -92,9 +93,11 @@ pub fn progress(
             op: Op::SnapshotLimit(id),
             site: graph.sites.record(&guard.span),
         });
-        // The shared decrease proof compares the second slot to the
-        // first. Reverse an increasing counter instead of computing MAX-i.
-        pairs.push(if increasing { (id, prior) } else { (prior, id) });
+        pairs.push(LoopCounter {
+            before: prior,
+            after: id,
+            increasing,
+        });
     }
     graph.blocks[head].instructions.splice(..0, snapshots);
     graph.blocks[back].instructions.push(Instruction {
@@ -467,6 +470,23 @@ mod tests {
         compile(stride).unwrap();
         let err = compile(&stride.replace("step == 0 || ", "")).err().unwrap();
         assert!(err.message.contains("loop progress"), "{err:?}");
+    }
+
+    #[test]
+    fn loop_progress_checks_steps_after_the_first_increase() {
+        let source = "fn advance(input: usize) -> usize {
+            let mut n = input;
+            while n > 0 {
+                if n == 1 { n = 2; } else { break; }
+            }
+            n
+        }";
+        compile(source).unwrap();
+        for update in ["n = 1;", "n = 2;"] {
+            let cycle = source.replace("break;", update);
+            let error = compile(&cycle).err().unwrap();
+            assert!(error.message.contains("loop progress"), "{error:?}");
+        }
     }
 
     #[test]

@@ -172,10 +172,26 @@ Arithmetic must still fit. A `break` or return owes no further step.
 Run `cargo test --locked loop_progress` to check the scanner against
 a Rust iterator on 5,461 byte strings, compare native output and verify
 that the compiler erases the snapshots and comparisons. A zero proof
-budget produces an inconclusive safety diagnostic. The checker still
-rejects some loops whose progress needs a different counter order or
-an expression such as a sum. It cannot yet distinguish all such cases
-from a repeated state when the function declares `Stall`.
+budget produces an inconclusive safety diagnostic.
+
+### When either counter can grow
+
+In [loop-progress-sum.alu](../../tests/programs/loop-progress-sum.alu),
+search for `left -=` and `right -=`. Each arm consumes two units and
+creates one. The total falls even when the first counter grows.
+
+If the ordered comparison fails, the compiler asks whether one or
+more iterations can return the guard counters to the same values.
+Each unsigned counter has a finite range. An endless run would have
+to repeat a tuple. Ruling out repetition proves termination without
+computing a sum in the program.
+
+The solver joins steps by the guard counters. Other values can differ
+between those steps, so a possible repetition can still describe
+an infeasible path. Report a failed proof in that case. The checker
+still rejects some terminating loops, including cases with `Stall`.
+Run `cargo test --locked loop_progress` and compare the
+[64 variants](../research/termination.md#repeated-counter-states).
 
 ## Alternative and cost
 

@@ -569,6 +569,13 @@ pub enum PathCheck {
 }
 
 #[derive(PartialEq, Eq, Hash)]
+pub struct LoopCounter {
+    pub before: LocalId,
+    pub after: LocalId,
+    pub increasing: bool,
+}
+
+#[derive(PartialEq, Eq, Hash)]
 pub enum Op {
     Abort,
     Constant(usize),
@@ -652,7 +659,7 @@ pub enum Op {
     AssumeLimit(LocalId, Conditions<LocalId>),
     CheckLimit(LocalId, Conditions<LocalId>),
     CheckDecrease(Vec<(LocalId, LocalId)>),
-    CheckProgress(Vec<(LocalId, LocalId)>),
+    CheckProgress(Vec<LoopCounter>),
     CheckPredicate(LocalId, usize, PredicateSite),
     ScalarError(LocalId, crate::recover::Constructor),
     WrapError(LocalId, crate::recover::Constructor),

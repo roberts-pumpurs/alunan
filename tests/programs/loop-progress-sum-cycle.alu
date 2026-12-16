@@ -1,0 +1,19 @@
+fn reduce(a: usize, b: usize) -> Bool {
+    let mut left = a;
+    let mut right = b;
+    while left > 1 || right > 1 {
+        if left >= 2 {
+            if right >= 10 { break; }
+            left -= 1;
+            right += 2;
+        } else {
+            right -= 2;
+            left += 1;
+        }
+    }
+    left == 0
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if reduce(argv.len(), 0) { 0 } else { 1 }
+}

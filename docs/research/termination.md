@@ -259,3 +259,64 @@ every edge checked and computed arguments. These runs include
 process startup. Other tests ran concurrently. Checking every edge
 also removed 31 lines from the termination module. Keep that simpler
 rule. Any future shortcut must pass the mixed spelling examples.
+
+## Repeated counter states
+
+[The reduction](../../tests/programs/loop-progress-sum.alu) exchanges
+two units of one counter for one unit of the other. The total falls
+on every step. Either counter can increase, so neither order of
+lexicographic comparison proves termination.
+
+[The experiment](pilot/loop_measures.py) varies the two decrements
+between one and two and the two increments between zero and three.
+The reference follows every starting pair in `0..=12` to an exit or
+a repeated pair. Both counters stay in that range once inside it.
+Above that range, the first arm exits or reduces the left counter.
+The second arm reduces the right counter and leaves the left at
+most four. If the right counter still exceeds twelve, a subsequent
+first arm must exit. This covers all inputs for these 64 functions.
+
+On the arm64 Mac, each debug compiler checked each program once
+with a fresh cache. Times include process startup. All three
+compilers rejected all six cycles.
+
+| Proof | Finite programs accepted out of 58 | Median cold check |
+| --- | ---: | ---: |
+| Guard order at `bbe3352` | 16 | 104.02 ms |
+| Guard order, then sum | 19 | 122.20 ms |
+| Guard order, then repeated states | 58 | 213.52 ms |
+
+The sum variant compares mathematical integers. It requires a strict
+decrease on every step that returns to the guard. Allowing a different
+proof on each step would accept [this cycle](../../tests/programs/loop-progress-sum-cycle.alu).
+At `(2, 0)` the left counter falls and the total rises. At `(1, 2)`
+the total falls and the left counter rises. The two steps return to
+`(2, 0)`.
+
+Positive weights can prove 35 of the 64 programs. For decrements
+`x` and `z` and increments `y` and `w`, the ratio of left to right
+weights must exceed `y / x` and, for positive `w`, stay below
+`z / w`. The remaining finite programs rely on the exit at ten.
+Checking which states can follow each other captures that exit.
+Keep the guard order as the first proof. Query repetition only if
+the target admits a step that fails that proof.
+
+To reproduce, build the previous compiler and the
+[sum variant](pilot/loop-sum.patch) in a temporary directory.
+Run the three compilers on the same sources in order.
+
+```sh
+root=$PWD
+work=$(mktemp -d)
+git archive bbe3352 | tar -x -C "$work"
+(
+  cd "$work"
+  cargo build --locked
+  cp target/debug/alunan "$work/tuple"
+  git apply "$root/docs/research/pilot/loop-sum.patch"
+  cargo build --locked
+  cp target/debug/alunan "$work/sum"
+)
+cargo build --locked
+python3 docs/research/pilot/loop_measures.py "$work/tuple" "$work/sum" target/debug/alunan
+```

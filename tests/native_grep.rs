@@ -3986,3 +3986,26 @@ fn selected_storage_preserves_both_owners_through_read_and_failure() {
         fs::remove_file(exe).unwrap();
     }
 }
+
+#[test]
+fn loop_progress_reduction_matches_a_reference_through_the_break_boundary() {
+    let statuses = (1..=24)
+        .map(|input| {
+            let (mut left, mut right) = (input, 0);
+            while left > 1 || right > 1 {
+                if left >= 2 {
+                    if right >= 10 {
+                        break;
+                    }
+                    left -= 2;
+                    right += 1;
+                } else {
+                    right -= 2;
+                    left += 1;
+                }
+            }
+            i32::from(left != 0)
+        })
+        .collect::<Vec<_>>();
+    compare_statuses("loop-progress-sum", &statuses);
+}
