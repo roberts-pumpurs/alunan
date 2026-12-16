@@ -264,6 +264,17 @@ fn field_slot(stack: &[Value<'_>], mut slot: usize, mut field: usize) -> (usize,
     }
 }
 
+fn storage_at<'a>(stack: &'a mut [Value<'_>], slot: usize, field: Option<usize>) -> &'a mut Buffer {
+    let Some(i) = field else {
+        return stack[slot].buffer();
+    };
+    let (slot, field) = field_slot(stack, slot, i);
+    let Value::Record(fields) = &mut stack[slot] else {
+        unreachable!("checked storage field")
+    };
+    fields[field].buffer()
+}
+
 fn writable<'a>(stack: &'a mut [Value<'_>], slot: usize) -> &'a mut [u8] {
     // Slice creation flattens every derived offset to its backing array.
     let (parent, range) = match stack[slot] {
@@ -765,8 +776,8 @@ impl Program {
                         start: 0,
                         end: get(*id).bytes(stack).len(),
                     },
-                    Op::Clear(id) => {
-                        stack[scope.slot(*id)].buffer().clear();
+                    Op::Clear(p) => {
+                        storage_at(stack, scope.slot(p.local), p.field).clear();
                         Value::Scalar(0)
                     }
                     Op::Free { buffer, allocator } => {
@@ -779,15 +790,15 @@ impl Program {
                         bytes,
                         allocator,
                     } => {
-                        let slot = scope.slot(*buffer);
+                        let slot = scope.slot(buffer.local);
                         let index = allocator.map(|id| get(id).allocator());
-                        let mut dest = std::mem::take(stack[slot].buffer());
+                        let mut dest = std::mem::take(storage_at(stack, slot, buffer.field));
                         let source = stack[scope.slot(*bytes)].bytes(stack);
                         let result = match index {
                             Some(i) => dest.append(source, Some(allocators[i])),
                             None => dest.append(source, None),
                         };
-                        *stack[slot].buffer() = dest;
+                        *storage_at(stack, slot, buffer.field) = dest;
                         Value::plain(result.map(|()| 0))
                     }
                     Op::CheckDecrease(_)

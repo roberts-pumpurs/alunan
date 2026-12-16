@@ -162,5 +162,12 @@ receivers, views, conflicting accesses and last uses. The [early
 split](../../tests/programs/field-storage-stale.alu) fails at the move.
 Changing `update` to take `&mut data` also fails, even if its body
 still changes only the count. The tests inject failures into both
-allocations and both writes. Mutation of the stored bytes still
-requires a split.
+allocations and both writes. The [field writes example](../../tests/programs/field-writes.alu)
+allows `state.rename()` while the caller still reads `state.data`.
+Search for `&mut label` to see which field the method can change.
+It clears the string and writes five bytes into the same allocation.
+Calling `state.replace()` there would invalidate the view.
+
+Run `cargo test --locked field_writes`. The example requests four bytes
+for the buffer and five for the string. Neither method makes a request.
+The final split transfers both owners to explicit releases.

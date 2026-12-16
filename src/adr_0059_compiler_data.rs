@@ -422,9 +422,9 @@ pub enum Op {
     CheckCallbackExit(Vec<LocalId>),
     CheckEscape(LocalId, LocalId),
     BufferView(LocalId),
-    Clear(LocalId),
+    Clear(Place),
     Append {
-        buffer: LocalId,
+        buffer: Place,
         bytes: LocalId,
         allocator: Option<LocalId>,
     },

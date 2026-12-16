@@ -1,0 +1,8 @@
+struct State<A> { data: Buffer<A> }
+fn stale<A>(mut state: State<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A>, Stdout {
+    let view = state.data.bytes();
+    state.data.clear();
+    discard Stdout.line(view);
+    let { data } = move state;
+    Buffer.free(move data, alloc);
+}

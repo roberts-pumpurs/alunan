@@ -178,3 +178,12 @@ The separate call to `pool.reset()` adds `Reset`.
    string created with a caller's allocator after freeing the local one.
 4. Allocate and free inside a local scope. Reject a wrapper that omits
    `Alloc`. Repeat with only writes into existing capacity and accept it.
+
+## Growing a field
+
+In [the field writes example](../../tests/programs/field-writes.alu),
+`state.label.appendGrowing("xxxxx", alloc)` uses the identity of
+`state`. The struct declaration calls that identity `A`. A helper
+that takes `state: State<S>` must pass an `Allocator<S>`, even if
+its first type parameter names a different allocator. Run
+`cargo test --locked field_writes` to check growth of both fields.

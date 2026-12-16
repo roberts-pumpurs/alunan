@@ -256,3 +256,32 @@ mod owned_remainder {
         assert!(err.message.contains("expected Y, found X"), "{err:?}");
     }
 }
+
+#[cfg(test)]
+mod field_writes {
+    use crate::compiler::compile;
+
+    #[test]
+    fn growth_uses_the_owners_brand_even_when_the_field_declaration_uses_another_name() {
+        let src = "
+            struct State<A> { data: Buffer<A>, text: String<A> }
+            fn update<P,S>(mut state: State<S>, p: &mut Allocator<P>, s: &mut Allocator<S>) -> State<S> needs Alloc<S>, Free<S> {
+                let b = &mut state.data;
+                discard appendGrowing(&mut b.*, b\"data\", s);
+                let label = &mut state.text;
+                discard label.*.appendGrowing(\"text\", s);
+                move state
+            }";
+        compile(src).unwrap();
+        for wrong in [
+            src.replace("b\"data\", s", "b\"data\", p"),
+            src.replace("\"text\", s", "\"text\", p"),
+        ] {
+            let e = compile(&wrong).err().unwrap();
+            assert!(e.message.contains("expected S, found P"), "{e:?}");
+        }
+        let missing = src.replace("needs Alloc<S>, Free<S>", "needs Free<S>");
+        let err = compile(&missing).err().unwrap();
+        assert!(err.message.contains("Alloc"), "{err:?}");
+    }
+}

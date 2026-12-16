@@ -72,6 +72,15 @@ impl Program {
 
     fn operation(&self, inst: &Instruction, body: &Body) -> String {
         let ty = body.locals[inst.dest].0;
+        let storage = |p: Place| {
+            let name = local(p.local);
+            if let Some(i) = p.field {
+                let r = body.locals[p.local].0.record().unwrap();
+                format!("{name}.{}", self.aliases.records.get(r).fields[i].name)
+            } else {
+                name
+            }
+        };
         match &inst.op {
             Op::Bytes(bytes) if ty == Ty::Text => {
                 format!("{:?}", std::str::from_utf8(bytes).unwrap())
@@ -181,7 +190,7 @@ impl Program {
             Op::EmptyBuffer => format!("{}.empty()", ty.storage().unwrap().name()),
             Op::BufferView(x) if ty == Ty::Text => format!("{}.asStr()", local(*x)),
             Op::BufferView(x) => format!("{}.bytes()", local(*x)),
-            Op::Clear(x) => format!("{}.clear()", local(*x)),
+            Op::Clear(x) => format!("{}.clear()", storage(*x)),
             Op::Append {
                 buffer,
                 bytes,
@@ -189,11 +198,15 @@ impl Program {
             } if body.locals[*bytes].0 == Ty::Text => match allocator {
                 Some(a) => format!(
                     "{}.appendGrowing({}, {})",
-                    local(*buffer),
+                    storage(*buffer),
                     local(*bytes),
                     local(*a)
                 ),
-                None => format!("{}.appendWithinCapacity({})", local(*buffer), local(*bytes)),
+                None => format!(
+                    "{}.appendWithinCapacity({})",
+                    storage(*buffer),
+                    local(*bytes)
+                ),
             },
             Op::Append {
                 buffer,
@@ -201,7 +214,7 @@ impl Program {
                 allocator: Some(a),
             } => format!(
                 "appendGrowing({}, {}, {})",
-                local(*buffer),
+                storage(*buffer),
                 local(*bytes),
                 local(*a)
             ),
@@ -211,7 +224,7 @@ impl Program {
                 allocator: None,
             } => format!(
                 "appendWithinCapacity({}, {})",
-                local(*buffer),
+                storage(*buffer),
                 local(*bytes)
             ),
             Op::Free { buffer, allocator } => format!(

@@ -1720,3 +1720,85 @@ fn field_storage_reports_the_move_that_invalidates_a_view() {
         assert!(error.contains(text), "{error}");
     }
 }
+
+#[test]
+fn field_writes_need_permission_and_end_earlier_views() {
+    let source = include_str!("programs/field-writes.alu");
+    let stale = include_str!("programs/field-writes-stale.alu");
+    for (edit, reason) in [
+        (stale.to_owned(), "invalidate borrowed bytes"),
+        (
+            stale.replace("let view = state.data.bytes();", "let b = &mut state.data; let view = b.*.bytes();")
+                .replace("state.data.clear();", "b.*.clear();"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace("state.rename();", "let via = &mut state.label; let old = via.*.asStr(); discard via.*.appendWithinCapacity(old);"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            stale.replace(
+                "state.data.clear();",
+                "discard appendWithinCapacity(&mut state.data, view);",
+            ),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace("only { &mut data }", "only { &data }"),
+            "&mut data",
+        ),
+        (
+            source.replace("let saved = &mut", "let saved = &"),
+            "shared field reference",
+        ),
+        (
+            source.replace("state.rename();", "state.replace();"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace(
+                "state.rename();",
+                "discard appendGrowing(&mut state.data, b\"more\", alloc);",
+            ),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace(
+                "state.rename();",
+                "let old = state.label.asStr(); discard state.label.appendWithinCapacity(old);",
+            ),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace(
+                "state.rename();",
+                "discard state.label.appendWithinCapacity(state.label.asStr());",
+            ),
+            "already borrowed",
+        ),
+        (
+            source.replace(
+                "state.rename();",
+                "discard appendGrowing(&mut state.label, b\"more\", alloc);",
+            ),
+            "String method",
+        ),
+        (
+            source.replace(
+                "state.rename();",
+                "discard state.label.appendWithinCapacity(b\"raw\");",
+            ),
+            "expected &str",
+        ),
+        (
+            source.replace("    0\n", "    state.data.clear(); 0\n"),
+            "moved struct",
+        ),
+    ] {
+        let diagnostic = rejection("field-writes", &edit);
+        assert!(
+            diagnostic.contains(reason),
+            "{diagnostic} expected {reason}"
+        );
+    }
+}

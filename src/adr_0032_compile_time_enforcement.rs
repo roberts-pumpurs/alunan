@@ -96,7 +96,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::Len(x)
                 | Op::MoveBuffer(x)
                 | Op::BufferView(x)
-                | Op::Clear(x)
+                | Op::Clear(Place { local: x, .. })
                 | Op::Not(x)
                 | Op::Read(x)
                 | Op::Write(x)
@@ -136,7 +136,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                     bytes,
                     allocator,
                 } => {
-                    rename(buffer);
+                    rename(&mut buffer.local);
                     rename(bytes);
                     allocator.iter_mut().for_each(rename);
                 }

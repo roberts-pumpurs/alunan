@@ -1134,8 +1134,8 @@ impl Builder<'_> {
                         self.trait_method(id, name, args, span)?
                     }
                 } else if args.is_empty()
-                    && matches!(name.as_str(), "bytes" | "asStr" | "len")
-                    && let Some(view) = self.storage_view(receiver, name, span)?
+                    && matches!(name.as_str(), "bytes" | "asStr" | "len" | "clear")
+                    && let Some(view) = self.storage_method(receiver, name, span)?
                 {
                     view
                 } else if name == "mapErr" {
@@ -1166,7 +1166,7 @@ impl Builder<'_> {
                         }
                         "clear" => {
                             self.access(local, span, Access::Exclusive)?;
-                            (Ty::Unit, Op::Clear(id))
+                            (Ty::Unit, Op::Clear(Place::whole(id)))
                         }
                         "len" => {
                             let bytes = self.emit(storage.view.ty(), Op::BufferView(id), span);

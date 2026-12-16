@@ -1052,3 +1052,8 @@ fn check_record_storage(src: &str) {
         );
     }
 }
+
+#[test]
+fn field_writes_reuse_capacity_and_keep_both_releases_explicit() {
+    check_record_storage(include_str!("../../tests/programs/field-writes.alu"));
+}

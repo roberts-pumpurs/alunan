@@ -1957,3 +1957,8 @@ fn stored_lifetimes_keep_the_input_alive_after_the_window_goes_out_of_scope() {
 fn callback_lifetimes_apply_to_fresh_inputs_on_each_call() {
     compare_sanitized_program("callback-lifetimes", "cb\naa\n");
 }
+
+#[test]
+fn field_writes_preserve_the_other_field_when_one_request_fails() {
+    check_record_storage("field-writes");
+}

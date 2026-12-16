@@ -544,14 +544,18 @@ impl Builder<'_> {
         Ok(self.field_value(id, index, &decl.fields[index], site))
     }
 
-    pub(super) fn storage_view(
-        &mut self,
+    pub(super) fn storage_field(
+        &self,
         receiver: &Expr,
-        method: &str,
-        site: &Span,
-    ) -> Result<Option<(Ty, Op)>> {
+        access: Access,
+        explicit_borrow: bool,
+    ) -> Result<Option<(Place, Storage)>> {
         let (id, index) = match &receiver.kind {
-            Kind::Member(base, field) if let Kind::Name(name) = &base.kind => {
+            Kind::Member(base, field) => {
+                let name = match (&base.kind, explicit_borrow) {
+                    (Kind::Name(name), false) | (Kind::Borrow(name), true) => name,
+                    _ => return Ok(None),
+                };
                 let (id, mutable) = self.binding_info(name, &base.span)?;
                 let Some(record) = self.ty(id).record() else {
                     return Ok(None);
@@ -562,21 +566,57 @@ impl Builder<'_> {
                     .records
                     .get(record)
                     .index(field, &receiver.span)?;
-                self.check_field(id, mutable, idx, Access::Shared, &receiver.span)?;
+                self.check_field(id, mutable, idx, access, &receiver.span)?;
                 (id, idx)
             }
-            Kind::Deref(reference)
-                if let Some(place) = self.field_reference(reference, Access::Shared)? =>
-            {
+            Kind::Deref(reference) => {
+                let borrowed;
+                let reference = if explicit_borrow {
+                    let Kind::Borrow(name) = &reference.kind else {
+                        return Ok(None);
+                    };
+                    borrowed = Expr {
+                        kind: Kind::Name(name.clone()),
+                        span: reference.span.clone(),
+                    };
+                    &borrowed
+                } else {
+                    reference.as_ref()
+                };
+                let Some(place) = self.field_reference(reference, access)? else {
+                    return Ok(None);
+                };
                 place
             }
             _ => return Ok(None),
         };
         let record = self.ty(self.held.root(id)).record().unwrap();
-        let Ty::Buffer(storage) = self.defs.aliases.records.get(record).fields[index].ty else {
+        let Ty::Buffer(mut storage) = self.defs.aliases.records.get(record).fields[index].ty else {
             return Ok(None);
         };
-        let op = Op::FieldView(id, index);
+        storage.brand = record.brand.unwrap();
+        Ok(Some((Place::field(id, index), storage)))
+    }
+
+    pub(super) fn storage_method(
+        &mut self,
+        receiver: &Expr,
+        method: &str,
+        site: &Span,
+    ) -> Result<Option<(Ty, Op)>> {
+        let access = if method == "clear" {
+            Access::Exclusive
+        } else {
+            Access::Shared
+        };
+        let Some((place, storage)) = self.storage_field(receiver, access, false)? else {
+            return Ok(None);
+        };
+        if method == "clear" {
+            return Ok(Some((Ty::Unit, Op::Clear(place))));
+        }
+        let op = Op::FieldView(place.local, place.field.unwrap());
+
         let ty = storage.view.ty();
         Ok(Some(match (method, ty) {
             ("len", _) => (Ty::Usize, Op::Len(self.emit(ty, op, site))),

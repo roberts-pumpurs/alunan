@@ -90,6 +90,18 @@ impl Held {
             match &mut inst.op {
                 Op::BorrowPlace(src)
                 | Op::Copy(src)
+                | Op::Clear(Place {
+                    local: src,
+                    field: Some(_),
+                })
+                | Op::Append {
+                    buffer:
+                        Place {
+                            local: src,
+                            field: Some(_),
+                        },
+                    ..
+                }
                 | Op::FieldView(src, _)
                 | Op::Field(src, _)
                 | Op::StoreField(src, _, _)
@@ -144,6 +156,9 @@ impl Held {
             }
             Op::FieldView(src, i) | Op::Field(src, i) => {
                 loan.conflicts(Place::field(*src, *i), Access::Shared)
+            }
+            Op::Clear(place) | Op::Append { buffer: place, .. } => {
+                loan.conflicts(*place, Access::Exclusive)
             }
             Op::StoreField(src, i, _) => loan.conflicts(Place::field(*src, *i), Access::Exclusive),
             Op::Take(src) => loan.conflicts(Place::whole(*src), Access::Exclusive),

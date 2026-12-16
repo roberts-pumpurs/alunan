@@ -175,7 +175,32 @@ impl Builder<'_> {
             }
         };
         let start = self.loans.len();
-        let (buffer, brand, part_type) = if receiver.is_some() {
+        let (buffer, brand, part_type) = if let Some((place, storage)) =
+            self.storage_field(dest, Access::Exclusive, receiver.is_none())?
+        {
+            let root = self.held.root(place.local);
+            if alloc.is_some() && !matches!(self.ty(root), Ty::Record(_)) {
+                return Err(Error::new(
+                    dest.span.clone(),
+                    "grow through the owner so the allocator identity is known",
+                ));
+            }
+            if receiver.is_some() != (storage.view == View::Text) {
+                return Err(Error::new(
+                    dest.span.clone(),
+                    "use a String method for text and a buffer function for bytes",
+                ));
+            }
+            self.loans.push(Loan {
+                place: Place {
+                    local: root,
+                    ..place
+                },
+                access: Access::Exclusive,
+                span: dest.span.clone(),
+            });
+            (place, storage.brand, storage.view.ty())
+        } else if receiver.is_some() {
             let Kind::Name(local) = &dest.kind else {
                 return Err(Error::new(
                     dest.span.clone(),
@@ -204,7 +229,7 @@ impl Builder<'_> {
                 access: Access::Exclusive,
                 span: dest.span.clone(),
             });
-            (id, brand, Ty::Text)
+            (Place::whole(id), brand, Ty::Text)
         } else {
             let (id, brand) = self.resource(dest, Resource::Buffer)?;
             if self.ty(id).storage().unwrap().view != View::Bytes {
@@ -213,7 +238,7 @@ impl Builder<'_> {
                     format!("raw writes require a Buffer, use message.{name} with &str"),
                 ));
             }
-            (id, brand, Ty::Bytes)
+            (Place::whole(id), brand, Ty::Bytes)
         };
         let bytes = self.argument(part, part_type)?;
         let (allocator, errors) = if let Some(arg) = alloc {

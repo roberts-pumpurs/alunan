@@ -107,6 +107,15 @@ fn forward(source: String, from: Ty, to: Ty) -> String {
 
 fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let local = |id| binding(id, captures);
+    let storage = |p: Place| {
+        let base = local(p.local);
+        let Some(i) = p.field else { return base };
+        match body.locals[p.local].0 {
+            Ty::Fields(..) => format!("{base}.f{i}"),
+            Ty::SelfRef(..) => format!("(&{base}->f{i})"),
+            _ => format!("(&{base}.f{i})"),
+        }
+    };
     let dst = local(inst.dest);
     let expr = match &inst.op {
         Op::Abort => return format!("_Exit({});", crate::adr_0047_abort::STATUS),
@@ -335,7 +344,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             return format!("storage_{dst} = empty_buffer(); {dst} = &storage_{dst};");
         }
         Op::BufferView(x) => format!("(Bytes){{{}->data, {}->len}}", local(*x), local(*x)),
-        Op::Clear(x) => return format!("{}->len = 0; {dst} = 0;", local(*x)),
+        Op::Clear(x) => return format!("{}->len = 0; {dst} = 0;", storage(*x)),
         Op::Free { buffer, allocator } => {
             return format!(
                 "release({}, {}); {dst} = 0;",
@@ -349,7 +358,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             allocator,
         } => format!(
             "append({}, {}, {})",
-            local(*buffer),
+            storage(*buffer),
             local(*bytes),
             allocator.map(local).unwrap_or_else(|| "NULL".into())
         ),

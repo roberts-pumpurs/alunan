@@ -149,10 +149,13 @@ pub fn check(
                     }
                 }
                 Op::CheckLive(buffer)
-                | Op::Append { buffer, .. }
+                | Op::Append {
+                    buffer: crate::data::Place { local: buffer, .. },
+                    ..
+                }
                 | Op::FieldView(buffer, _)
                 | Op::BufferView(buffer)
-                | Op::Clear(buffer) => check_use(*buffer)?,
+                | Op::Clear(crate::data::Place { local: buffer, .. }) => check_use(*buffer)?,
                 Op::Call(target, args, _) => {
                     for &arg in args {
                         check_use(arg)?;

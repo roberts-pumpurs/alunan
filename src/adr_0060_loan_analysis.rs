@@ -430,10 +430,13 @@ fn transfer(
                 | Op::Array(crate::moves::ArrayInit::Copy(id), _) => *id == owner && mutable,
                 Op::Read(id) => *id == owner,
                 Op::Take(id) if body.locals[*id].0.borrowed_view() => false,
-                Op::Append { buffer: id, .. }
+                Op::Append {
+                    buffer: Place { local: id, .. },
+                    ..
+                }
                 | Op::Take(id)
                 | Op::MoveBuffer(id)
-                | Op::Clear(id)
+                | Op::Clear(Place { local: id, .. })
                 | Op::Free { buffer: id, .. }
                 | Op::Store(id, ..)
                 | Op::CheckLive(id) => body.storage(*id) == owner,

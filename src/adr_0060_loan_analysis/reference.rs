@@ -101,10 +101,21 @@ impl Translation {
                         loans.push((*src, point));
                         facts.loan_issued_at.push((Origin(id(x)), loan, point));
                     }
-                    Op::Clear(src) | Op::Free { buffer: src, .. } | Op::Read(src) => {
-                        writes.push((*src, point))
-                    }
-                    Op::Append { buffer, bytes, .. } => {
+                    Op::Clear(Place {
+                        local: src,
+                        field: None,
+                    })
+                    | Op::Free { buffer: src, .. }
+                    | Op::Read(src) => writes.push((*src, point)),
+                    Op::Append {
+                        buffer:
+                            Place {
+                                local: buffer,
+                                field: None,
+                            },
+                        bytes,
+                        ..
+                    } => {
                         read(*bytes);
                         writes.push((*buffer, point));
                     }
