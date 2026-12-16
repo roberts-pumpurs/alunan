@@ -140,6 +140,7 @@ struct Tree {
     binary: bool,
     modules: Vec<Module>,
     libraries: Map<PathBuf, usize>,
+    rust_aliases: Map<usize, Set<String>>,
     stack: Set<PathBuf>,
     facilities: Set<String>,
 }
@@ -190,12 +191,20 @@ impl Original {
 }
 
 impl Tree {
+    fn package_root(&mut self, graph: &Graph, dir: &Path, path: &Path) -> Result<usize> {
+        self.rust_aliases.insert(
+            self.modules.len(),
+            graph.nodes[dir].rust.dependencies.keys().cloned().collect(),
+        );
+        self.load(path, None)
+    }
+
     fn library(&mut self, graph: &Graph, dir: &Path) -> Result<usize> {
         if let Some(i) = self.libraries.get(dir) {
             return Ok(*i);
         }
         let node = &graph.nodes[dir];
-        let root = self.load(node.lib.as_ref().unwrap(), None)?;
+        let root = self.package_root(graph, dir, node.lib.as_ref().unwrap())?;
         self.libraries.insert(dir.into(), root);
         self.dependencies(graph, dir, root)?;
         Ok(root)
@@ -298,6 +307,25 @@ impl Tree {
         while i < m.tokens.len() {
             let start = i;
             let name = m.at(i);
+            if name == "use"
+                && matches!(m.at(i + 1), "foreign" | "reviewed")
+                && m.at(i + 2) == "rust"
+            {
+                let Some(aliases) = self.rust_aliases.get(&root) else {
+                    return Err(m.fail(i, "Rust imports require a package. Run alunan check in the directory containing alunan.toml without a file argument"));
+                };
+                if m.at(i + 3) != ":" || m.at(i + 4) != ":" || m.at(i + 5).is_empty() {
+                    return Err(m.fail(i, "expected rust::dependency::item"));
+                }
+                let alias = m.at(i + 5);
+                if !aliases.contains(alias) {
+                    return Err(m.fail(
+                        i,
+                        format!("declare rust.dependencies.{alias} in this package's alunan.toml"),
+                    ));
+                }
+                return Err(m.fail(i, format!("{} Rust import from {alias} requires a typed bridge, which is not yet supported", m.at(i+1))));
+            }
             if name.starts_with("zzAlu") {
                 return Err(m.fail(i, "reserved compiler identifier"));
             }
@@ -710,8 +738,8 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
         binary: root.binary.is_some(),
         ..Tree::default()
     };
-    tree.load(&root.file, None)?;
     if let Some(g) = graph {
+        tree.package_root(g, &root.package, &root.file)?;
         let node = &g.nodes[&root.package];
         if root.binary.is_some() && node.lib.is_some() {
             let lib = tree.library(g, &root.package)?;
@@ -720,6 +748,8 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
                 .insert(crate::adr_0068_packages::ident(&node.name)?, lib);
         }
         tree.dependencies(g, &root.package, 0)?;
+    } else {
+        tree.load(&root.file, None)?;
     }
     // All application and dependency modules precede bundled library files.
     let package_modules = tree.modules.len();

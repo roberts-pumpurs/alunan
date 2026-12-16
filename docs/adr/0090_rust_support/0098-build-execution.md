@@ -120,3 +120,20 @@ requires no final image must state which link evidence remains pending.
 * Change a native object without changing Cargo.lock. Reject stale
   evidence on a warm build. Keep a hosted tool's std dependency out
   of the target runtime report.
+
+## Prototype evidence
+
+The [metadata reader](../../../src/adr_0091_cargo_integration/metadata.rs)
+walks the selected non-development edges before the compiler can
+accept a Rust dependency. It rejects build scripts and procedural
+macros. Run `cargo test --locked --test packages rust::` to exercise
+the [generator fixture](../../../tests/packages/rust.rs). One edge
+enables the generator and another reaches the same library without
+requesting that feature. The diagnostic names both paths. Check,
+build, run and host explanation leave the generator's marker absent
+and preserve the previous lock. A separate target-specific dependency
+blocks the ARM board check with the same lock used on the host.
+
+These checks cover metadata and import refusal. The compiler does
+not yet run rustdoc, compile Rust adapters or classify the runtime
+inputs of a linked Rust bridge.

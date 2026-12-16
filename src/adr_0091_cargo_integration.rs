@@ -1,0 +1,204 @@
+//! One Cargo resolver-2 workspace per Alunan root. No Cargo invocation for
+//! roots whose Alunan dependency closure contains no Rust edges.
+mod metadata;
+mod workspace;
+
+use crate::adr_0068_packages::{Graph, Root, relative};
+use crate::adr_0069_compilation_targets::{self as targets, Backend};
+use crate::syntax::lexer::{Token, lex};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap as Map, BTreeSet as Set};
+use std::path::{Path, PathBuf};
+
+#[derive(Default, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    #[serde(default)]
+    pub dependencies: Map<String, Dependency>,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum Dependency {
+    Version(String),
+    Detailed(Request),
+}
+
+#[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Request {
+    package: Option<String>,
+    version: Option<String>,
+    path: Option<PathBuf>,
+    features: Set<String>,
+    default_features: bool,
+    runtime: Runtime,
+}
+
+#[derive(Clone, Copy, PartialEq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Runtime {
+    #[default]
+    Core,
+    Alloc,
+    Std,
+}
+
+impl Runtime {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Core => "core",
+            Self::Alloc => "alloc",
+            Self::Std => "std",
+        }
+    }
+}
+
+type Edges<T> = Map<PathBuf, Map<String, T>>;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    version: u8,
+    resolver: u8,
+    adapter: u8,
+    requests: Edges<Request>,
+    resolved: Edges<Library>,
+    cargo_lock: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Library {
+    package: String,
+    version: String,
+    target: String,
+    source: Source,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Source {
+    Local(PathBuf),
+    Registry(String),
+}
+
+impl Dependency {
+    fn request(&self, alias: &str, dir: &Path) -> Result<Request, String> {
+        if !matches!(lex(alias, &mut vec![]).as_slice(), [(_, Token::Name(n), _)] if *n == alias)
+            || crate::adr_0068_packages::ident(alias).is_err()
+        {
+            return Err("expected an Alunan identifier".into());
+        }
+        let mut req = match self {
+            Self::Version(v) => Request {
+                version: Some(v.clone()),
+                ..Request::default()
+            },
+            Self::Detailed(r) => r.clone(),
+        };
+        req.package.get_or_insert_with(|| alias.into());
+        match (&req.version, &req.path) {
+            (Some(version), None) if !version.is_empty() => {
+                semver::VersionReq::parse(version)
+                    .map_err(|e| format!("invalid Cargo version: {e}"))?;
+            }
+            (None, Some(path)) if !path.as_os_str().is_empty() => {
+                let manifest = dir.join(path).join("Cargo.toml");
+                let path = manifest
+                    .parent()
+                    .unwrap()
+                    .canonicalize()
+                    .map_err(|e| format!("{}: {e}", manifest.display()))?;
+                if !manifest.is_file() {
+                    return Err(format!("missing {}", manifest.display()));
+                }
+                req.path = Some(relative(dir, &path));
+            }
+            _ => return Err("choose exactly one nonempty path or version".into()),
+        }
+        Ok(req)
+    }
+}
+
+fn requests(graph: &Graph, root: &Root) -> Result<Edges<Request>, String> {
+    let mut pending = vec![&root.package];
+    let mut seen = Set::new();
+    let mut requests = Map::new();
+    while let Some(dir) = pending.pop() {
+        if !seen.insert(dir) {
+            continue;
+        }
+        let node = &graph.nodes[dir];
+        pending.extend(node.deps.values());
+        for (alias, dep) in &node.rust.dependencies {
+            let req = dep.request(alias, dir).map_err(|e| {
+                format!(
+                    "{}: rust.dependencies.{alias}: {e}",
+                    dir.join("alunan.toml").display()
+                )
+            })?;
+            if matches!(targets::current().backend, Backend::Thumb) && req.runtime == Runtime::Std {
+                return Err(format!(
+                    "{}: rust.dependencies.{alias}: Rust std is unavailable for {}",
+                    dir.join("alunan.toml").display(),
+                    targets::current().name
+                ));
+            }
+            requests
+                .entry(relative(&graph.root, dir))
+                .or_insert_with(Map::new)
+                .insert(alias.clone(), req);
+        }
+    }
+    Ok(requests)
+}
+
+pub fn resolve(
+    graph: &Graph,
+    root: &Root,
+    old: Option<&Selection>,
+    locked: bool,
+) -> Result<Option<(Selection, String)>, String> {
+    let requests = requests(graph, root)?;
+    if requests.is_empty() {
+        return Ok(None);
+    }
+    if old.is_some_and(|s| (s.version, s.resolver, s.adapter) != (1, 2, 1)) {
+        return Err("unsupported Rust selection in alunan.lock".into());
+    }
+    if locked && old.is_none_or(|s| s.requests != requests) {
+        return Err("Rust dependency selection is missing or stale under --locked".into());
+    }
+    let workspace = workspace::Workspace::create(&graph.root, &requests, old)?;
+    let target = targets::current().name;
+    let (metadata, mut report) = workspace.metadata(target, locked).map_err(|reason| {
+        let mut entries = Vec::new();
+        for (dir, edges) in &requests {
+            for alias in edges.keys() {
+                entries.push(format!(
+                    "{}: rust.dependencies.{alias}",
+                    dir.join("alunan.toml").display()
+                ));
+            }
+        }
+        format!("{}\n{reason}", entries.join("\n"))
+    })?;
+    let resolved = metadata.libraries(&graph.root, &requests, &mut report)?;
+    let cargo_lock = workspace.lockfile()?;
+    let selection = Selection {
+        version: 1,
+        resolver: 2,
+        adapter: 1,
+        requests,
+        resolved,
+        cargo_lock,
+    };
+    let path = workspace.publish(&root.file, &selection)?;
+    report.push_str(&format!(
+        "Rust root {} generated workspace {}\n",
+        root.file.display(),
+        path.display()
+    ));
+    Ok(Some((selection, report)))
+}

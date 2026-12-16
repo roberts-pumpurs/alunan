@@ -263,3 +263,38 @@ neither actual use of Rust std nor general build isolation.
    build and run. Report the path to the offending package.
 7. Compare a core-only target image with a hosted build. Verify the
    target runtime requirements independently of the tools on the host.
+
+## Prototype evidence
+
+Run `cargo test --locked --test packages rust::`. The
+[fixtures](../../../tests/packages/rust.rs) create local Rust crates.
+Two Alunan packages use the same alias for versions 1 and 2 of
+`my-checksum`. The library target is named `digest`. Selecting another
+root enables defaults there and leaves the first program's features
+unchanged.
+
+The [resolver](../../../src/adr_0091_cargo_integration.rs) runs
+before source checking for each selected package root. It locates
+Cargo and rustc with `rustup which --toolchain stable`. It invokes
+Cargo outside the checkout with a private Cargo home under
+`~/.cache/alunan/cargo-v1`. Set `CARGO_NET_OFFLINE=true` to require
+cached sources. Roots with no Rust edges skip this step.
+
+The [lock writer](../../../src/adr_0068_packages.rs) serializes
+updates on the workspace directory. Each selected entry contains
+relative requests, resolved library names, and the original Cargo.lock
+text. The tests move a checkout, delete its build directory, rebuild
+offline, and change a feature under `--locked`. Two concurrent
+commands select different binaries and leave both selections usable.
+
+Run `alunan explain --host` on a binary to find the generated
+manifests under `target/rust`, the target's active features and each
+edge's declared ceiling. The next invocation regenerates its inputs
+from the manifests and committed lock. The generated copy carries
+no authority.
+
+A standalone Rust import or an alias visible only through a dependency
+fails at the import. The compiler also refuses a directly declared
+import until [binding generation](0092-binding-generation.md) can
+check the call. A successful metadata check establishes no runtime
+classification, permission to call Rust or link guarantee.

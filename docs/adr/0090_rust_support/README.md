@@ -8,8 +8,9 @@ a function and defines what a caller can rely on in each case.
 Keep the records in this folder together. Each decision keeps its own
 number in the [chronological index](../../README.md#architecture-decision-records)
 and its own place in [decisions by layer](../README.md). The folder
-takes its number from the first record. The compiler does not implement
-these imports yet.
+takes its number from the first record. The compiler [resolves declared dependencies](0091-cargo-integration.md#prototype-evidence)
+and [rejects build scripts and procedural macros](0098-build-execution.md#prototype-evidence).
+Calls through Rust imports remain unavailable.
 
 ## Decisions in this series
 

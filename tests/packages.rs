@@ -3160,3 +3160,6 @@ fn fieldless_values_preserve_identity_across_calls_records_callbacks_and_results
         err(path, &["check", "main.alu"], diagnostic);
     }
 }
+
+#[path = "packages/rust.rs"]
+mod rust;

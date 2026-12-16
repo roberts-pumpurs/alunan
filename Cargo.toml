@@ -22,6 +22,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 semver = "1.0.28"
 object = { version = "0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 wasmparser = { version = "0.264.0", default-features = false, features = ["component-model"] }
+serde_json = "1.0.157"
 
 # Avoid Z3's interactive debug assertions in the compiler process.
 [profile.dev.package.z3-sys]

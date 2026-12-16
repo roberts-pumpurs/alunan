@@ -219,7 +219,7 @@ pub fn command() -> Result<u8, String> {
             }],
         )
     } else {
-        let graph = Graph::discover(opts.locked)?;
+        let graph = Graph::discover()?;
         let roots = graph.select(
             opts.workspace,
             opts.package.as_deref(),
@@ -231,6 +231,10 @@ pub fn command() -> Result<u8, String> {
     if (opts.output.is_some() || cmd.starts_with("dump-")) && roots.len() != 1 {
         return Err("select one root with --bin".into());
     }
+    let rust = match &graph {
+        Some(graph) => graph.resolve(&roots, opts.locked)?,
+        None => Default::default(),
+    };
     let checked = roots
         .into_iter()
         .map(|r| check(cmd, r, graph.as_ref(), &opts))
@@ -284,7 +288,12 @@ pub fn command() -> Result<u8, String> {
                     .collect::<Vec<_>>();
                 return adr_0000_first_compiler::run(program, &argv);
             }
-            "explain" => output(&crate::host::explain(program, &sources.text, target)?)?,
+            "explain" => {
+                output(&crate::host::explain(program, &sources.text, target)?)?;
+                if let Some(report) = rust.get(&root.file) {
+                    output(report)?;
+                }
+            }
             "dump-ir" => output(&program.dump(&sources.text))?,
             "dump-c" => output(&native::emit(program, &sources.text)?)?,
             "build" => {

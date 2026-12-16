@@ -1,5 +1,6 @@
 //! Resolve manifests without executing package code. Canonical directories
 //! identify live packages. Only relative paths go into the lock.
+use crate::adr_0091_cargo_integration as cargo;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap as Map, BTreeSet as Set};
 use std::fs;
@@ -12,6 +13,8 @@ struct Manifest {
     workspace: Option<Workspace>,
     #[serde(default)]
     dependencies: Map<String, Dependency>,
+    #[serde(default)]
+    rust: cargo::Manifest,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,12 +34,16 @@ struct Dependency {
     package: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct Lock {
     version: u8,
     package: Vec<Locked>,
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    rust: Map<PathBuf, cargo::Selection>,
 }
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 struct Locked {
     name: String,
     version: String,
@@ -44,13 +51,16 @@ struct Locked {
     dependencies: Map<String, PathBuf>,
 }
 
+#[derive(PartialEq)]
 pub struct Node {
     pub name: String,
     version: String,
     pub lib: Option<PathBuf>,
     pub bins: Map<String, PathBuf>,
     pub deps: Map<String, PathBuf>,
+    pub rust: cargo::Manifest,
 }
+#[derive(PartialEq)]
 pub struct Graph {
     pub root: PathBuf,
     pub nodes: Map<PathBuf, Node>,
@@ -72,7 +82,7 @@ fn directory(dir: &Path) -> Result<PathBuf, String> {
     dir.canonicalize()
         .map_err(|e| format!("{}: {e}", dir.display()))
 }
-fn relative(base: &Path, path: &Path) -> PathBuf {
+pub fn relative(base: &Path, path: &Path) -> PathBuf {
     let shared = base
         .components()
         .zip(path.components())
@@ -153,7 +163,7 @@ pub fn package_hint(file: &Path) -> Option<String> {
 }
 
 impl Graph {
-    pub fn discover(locked: bool) -> Result<Self, String> {
+    pub fn discover() -> Result<Self, String> {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
         let current = cwd
             .ancestors()
@@ -165,6 +175,12 @@ impl Graph {
             .filter(|p| p.join("alunan.toml").is_file())
         {
             let manifest = read(dir)?;
+            if manifest.package.is_none() && !manifest.rust.dependencies.is_empty() {
+                return Err(format!(
+                    "{}: rust.dependencies requires [package]",
+                    dir.join("alunan.toml").display()
+                ));
+            }
             if let Some(ws) = manifest.workspace {
                 let mut members = vec![];
                 if manifest.package.is_some() {
@@ -205,7 +221,6 @@ impl Graph {
             }
             graph.members.insert(name.clone(), path);
         }
-        graph.lock(locked)?;
         Ok(graph)
     }
 
@@ -272,12 +287,33 @@ impl Graph {
                 lib,
                 bins,
                 deps,
+                rust: m.rust,
             },
         );
         stack.remove(dir);
         Ok(())
     }
-    fn lock(&self, locked: bool) -> Result<(), String> {
+    pub fn resolve(&self, roots: &[Root], locked: bool) -> Result<Map<PathBuf, String>, String> {
+        // The lockfile itself is replaced by rename. Lock the stable directory
+        // so concurrent selections of different binaries preserve both entries.
+        let directory = fs::File::open(&self.root).map_err(|e| e.to_string())?;
+        directory.lock().map_err(|e| e.to_string())?;
+        let path = self.root.join("alunan.lock");
+        let stale = || format!("{} is missing or stale under --locked", path.display());
+        let previous = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !locked => String::new(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(stale()),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let old: Option<Lock> = if previous.is_empty() {
+            None
+        } else {
+            Some(toml::from_str(&previous).map_err(|e| format!("{}: {e}", path.display()))?)
+        };
+        if old.as_ref().is_some_and(|l| l.version != 1) {
+            return Err(format!("{}: unsupported lock version", path.display()));
+        }
         let mut package: Vec<_> = self
             .nodes
             .iter()
@@ -293,27 +329,42 @@ impl Graph {
             })
             .collect();
         package.sort_by(|a, b| a.source.cmp(&b.source));
+        if locked && old.as_ref().is_none_or(|l| l.package != package) {
+            return Err(stale());
+        }
+        let mut rust = old.map(|l| l.rust).unwrap_or_default();
+        let mut reports = Map::new();
+        for root in roots {
+            let key = relative(&self.root, &root.file);
+            let old = rust.remove(&key);
+            let resolution = cargo::resolve(self, root, old.as_ref(), locked)
+                .map_err(|e| format!("{}: {e}", root.file.display()))?;
+            if let Some((selection, report)) = resolution {
+                rust.insert(key, selection);
+                reports.insert(root.file.clone(), report);
+            }
+        }
         let content = toml::to_string(&Lock {
             version: 1,
             package,
+            rust,
         })
         .map_err(|e| e.to_string())?;
-        let path = self.root.join("alunan.lock");
-        if fs::read_to_string(&path).is_ok_and(|s| s == content) {
-            return Ok(());
+        if (!reports.is_empty() || content != previous) && Self::discover()? != *self {
+            return Err("package inputs changed during resolution, retry the command".into());
+        }
+        if content == previous {
+            return Ok(reports);
         }
         if locked {
-            return Err(format!(
-                "{} is missing or stale under --locked",
-                path.display()
-            ));
+            return Err(stale());
         }
         let mut temp = tempfile::NamedTempFile::new_in(&self.root).map_err(|e| e.to_string())?;
         use std::io::Write;
         temp.write_all(content.as_bytes())
             .map_err(|e| e.to_string())?;
         temp.persist(path).map_err(|e| e.to_string())?;
-        Ok(())
+        Ok(reports)
     }
     pub fn select(
         &self,
