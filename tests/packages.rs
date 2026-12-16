@@ -1874,3 +1874,172 @@ fn binary_selection_reports_only_the_selected_packages() {
     );
     ok(dir, &["run", "-p", "shared", "--bin", "probe"]);
 }
+
+#[test]
+fn lexical_imports_apply_to_one_block_and_its_children() {
+    let tmp = setup();
+    let dir = tmp.path();
+    let main = r#"
+mod local { pub fn ready() -> Bool { false } }
+use local::ready;
+fn main() -> Int {
+    if ready() { return 1; }
+    if true {
+        if !ready() { return 2; }
+        use api::{self as service, value as ready};
+        if true {
+            use crate::local::*;
+            if ready() { return 3; }
+            if !service::value() { return 4; }
+        }
+        if !ready() { return 5; }
+    }
+    if ready() { return 6; }
+    0
+}
+"#;
+    write(dir, "app/src/main.alu", main);
+    ok(dir, &["run", "-p", "app"]);
+    for (text, reason) in [
+        (
+            "fn main() -> Unit { if true { use api::value; } discard value(); }",
+            "value",
+        ),
+        ("fn main() -> Unit { use api::missing; }", "missing"),
+        ("fn main() -> Unit { use api::inner::value; }", "private"),
+        (
+            "fn main() -> Unit { use api::value; use api::value; }",
+            "conflicting import",
+        ),
+        (
+            "fn main() -> Unit { use std::io::Stdout; discard Stdout.line(b\"x\"); }",
+            "requires Stdout",
+        ),
+        (
+            "fn main() -> Unit { if true { use std::io::Stdout; } discard Stdout.line(b\"x\"); }",
+            "explicit use",
+        ),
+    ] {
+        write(dir, "app/src/main.alu", text);
+        for cmd in ["check", "build", "run"] {
+            err(dir, &[cmd, "-p", "app"], reason);
+        }
+    }
+}
+
+#[test]
+fn lexical_locals_precede_imports_only_after_binding() {
+    let tmp = setup();
+    let dir = tmp.path();
+    let main = r#"
+mod a { pub fn n() -> Int { 1 } }
+mod b { pub fn n() -> Int { 2 } }
+use a::*;
+use b::*;
+use api::value;
+fn input(n: Int) -> Int { n }
+fn arm(r: Result<Int, Full>) -> Int {
+    match move r { Ok(n) => n, Err(_) => 1, }
+}
+fn main() -> Int {
+    let value = value();
+    if !value { return 1; }
+    let n = input(0);
+    let result: Result<Int, Full> = Ok(n);
+    arm(move result)
+}
+"#;
+    write(dir, "app/src/main.alu", main);
+    ok(dir, &["run", "-p", "app"]);
+    for invalid in [
+        main.replace("input(0)", "input(n())"),
+        main.replace("Err(_) => 1", "Err(_) => n()"),
+    ] {
+        write(dir, "app/src/main.alu", &invalid);
+        err(dir, &["check", "-p", "app"], "ambiguous n");
+    }
+}
+
+#[test]
+fn lexical_namespaces_survive_aliases_globs_and_qualified_calls() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(
+        dir,
+        "shared/src/lib.alu",
+        r#"
+mod model {
+    pub struct Value { pub n: Int }
+    pub fn Value() -> Value { Value { n: 0 } }
+}
+pub use model::Value as Number;
+"#,
+    );
+    let main = r#"
+use api::Number as Both;
+mod model { pub struct Read { pub n: Int } }
+mod factory { pub fn Read() -> Int { 0 } }
+use model::*;
+use factory::*;
+fn main() -> Int {
+    let x: Both = Both();
+    let y: api::Number = api::Number();
+    let z: Read = Read { n: Read() };
+    if x.n != y.n { return 1; }
+    z.n
+}
+"#;
+    for text in [
+        main.to_owned(),
+        main.replace("model::*", "model::Read")
+            .replace("factory::*", "factory::Read"),
+    ] {
+        write(dir, "app/src/main.alu", &text);
+        ok(dir, &["run", "-p", "app"]);
+    }
+    write(
+        dir,
+        "app/src/main.alu",
+        &main.replace("use model::*;", "use model::Read; use api::Number as Read;"),
+    );
+    err(dir, &["check", "-p", "app"], "conflicting import Read");
+}
+
+#[test]
+fn lexical_module_aliases_preserve_capabilities_and_private_namespaces() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(
+        dir,
+        "shared/src/lib.alu",
+        r#"
+mod detail {
+    pub struct Data { pub n: Int }
+    fn Data() -> Int { 42 }
+}
+pub use detail::Data;
+pub use std::io as console;
+"#,
+    );
+    let src = r#"
+use api::{Data, console::Stdout as Out};
+fn main() -> Int needs Out, Stall {
+    use api::console::{self as out, WriteFailure};
+    use core::bytes::{self as bytes};
+    let d = Data { n: 0 };
+    discard (Out).write(b"");
+    if bytes::find(b"xy", b'x') != 0 {return 1;}
+    match out::line(b"ok") { Ok(_) => d.n, Err(_) => 1, }
+}
+"#;
+    write(dir, "app/src/main.alu", src);
+    assert_eq!(ok(dir, &["run", "-p", "app"]).stdout, b"ok\n");
+    write(dir, "app/src/main.alu", &src.replace("d.n", "Data()"));
+    err(dir, &["check", "-p", "app"], "Data");
+    write(
+        dir,
+        "app/src/main.alu",
+        &src.replace("needs Out, Stall", "needs Stall"),
+    );
+    err(dir, &["check", "-p", "app"], "requires Stdout");
+}

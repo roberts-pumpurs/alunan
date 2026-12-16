@@ -1,30 +1,31 @@
 use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, Statement, Stmt, StructField, Token, TypeName};
 use crate::data::{Binary, Ty};
+use super::names::{Names, Space};
 
-grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
+grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>, positions: &'err mut Option<Names>);
 
 pub Declaration: Declaration = {
     <l:@L> "import" <path:"text"> ";" <r:@R> => Declaration::Import { path, span:l..r },
     "pub" <f:Function> => Declaration::Function(Function { public:true, ..f }),
     <l:@L> "trait" <name:Name> "{" <members:ConstantSpec+> "}" <r:@R> =>
         Declaration::Constants { name, contract:None, members, span:l..r },
-    <l:@L> "struct" <name:Name> "implements" <contract:Name> "{" <members:ConstantValue+> "}" <r:@R> =>
+    <l:@L> "struct" <name:Name> "implements" <contract:TypeRef> "{" <members:ConstantValue+> "}" <r:@R> =>
         Declaration::Constants { name, contract:Some(contract), members, span:l..r },
     <l:@L> "trait" <name:Name> <r:@R> "{" <methods:(<Header> ";")*> "}" =>
         Declaration::Trait {name,parameter:vec![],methods,span:l..r},
     <l:@L> "trait" <name:Name> "<" <parameter:List<Name>> ">" <r:@R> "{" <methods:(<Header> ";")*> "}" =>
         Declaration::Trait {name,parameter,methods,span:l..r},
-    <l:@L> "impl" <bound:Name> "<" <effects:List<EffectSet>> ">" "for" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
+    <l:@L> "impl" <bound:TypeRef> "<" <effects:List<EffectSet>> ">" "for" <record:TypeRef> <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Impl {effects,brand:None,lifetimes:vec![], arguments:vec![], bound:Some(bound),record,methods,span:l..r},
-    <l:@L> "impl" <bound:Name> "for" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
+    <l:@L> "impl" <bound:TypeRef> "for" <record:TypeRef> <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Impl {effects:vec![],brand:None,lifetimes:vec![], arguments:vec![], bound:Some(bound),record,methods,span:l..r},
-    <l:@L> "impl" <record:Name> <r:@R> "{" <methods:InherentMethod*> "}" =>
+    <l:@L> "impl" <record:TypeRef> <r:@R> "{" <methods:InherentMethod*> "}" =>
         Declaration::Impl {effects:vec![],brand:None,lifetimes:vec![], arguments:vec![], bound:None,record,methods,span:l..r},
-    <l:@L> "impl" "<" <brand:Name> ">" <record:Name> "<" <argument:BoundName> ">" <r:@R> "{" <methods:InherentMethod*> "}" =>
+    <l:@L> "impl" "<" <brand:Name> ">" <record:TypeRef> "<" <argument:BoundName> ">" <r:@R> "{" <methods:InherentMethod*> "}" =>
         Declaration::Impl {effects:vec![],brand:Some((brand,argument)),lifetimes:vec![],arguments:vec![],bound:None,record,methods,span:l..r},
-    <l:@L> "impl" "<" <lifetimes:(<Lifetime> ",")+> <brand:Name> ">" <record:Name> "<" <arguments:(<Lifetime> ",")+> <argument:BoundName> ">" <r:@R> "{" <methods:InherentMethod*> "}" =>
+    <l:@L> "impl" "<" <lifetimes:(<Lifetime> ",")+> <brand:Name> ">" <record:TypeRef> "<" <arguments:(<Lifetime> ",")+> <argument:BoundName> ">" <r:@R> "{" <methods:InherentMethod*> "}" =>
         Declaration::Impl {effects:vec![],brand:Some((brand,argument)),lifetimes,arguments,bound:None,record,methods,span:l..r},
-    <l:@L> "impl" "<" <lifetimes:StoredLifetimes> ">" <record:Name> "<" <arguments:StoredLifetimes> ">" <r:@R> "{" <methods:InherentMethod*> "}" =>
+    <l:@L> "impl" "<" <lifetimes:StoredLifetimes> ">" <record:TypeRef> "<" <arguments:StoredLifetimes> ">" <r:@R> "{" <methods:InherentMethod*> "}" =>
         Declaration::Impl {effects:vec![],brand:None,lifetimes,arguments,bound:None,record,methods,span:l..r},
     <l:@L> "struct" <name:Name> <params:StructParameters?> <marker:("implements" <Name>)?> "{" <fields:TrailingList<StructField>> "}" <r:@R> => {
         let (parameters, lifetimes) = params.unwrap_or_default();
@@ -36,7 +37,7 @@ pub Declaration: Declaration = {
         Declaration::Alias { name, brand:None, parameter, ty, span: l..r },
     <l:@L> "type" <name:Name> "<" <brand:Name> ">" "=" <ty:Type> ";" <r:@R> =>
         Declaration::Alias { name, brand:Some(brand), parameter:None, ty, span:l..r },
-    <l:@L> "type" <name:Name> "<" <parameter:Name> ":" <contract:Name> ">" "=" <ty:Type> ";" <r:@R> =>
+    <l:@L> "type" <name:Name> "<" <parameter:Name> ":" <contract:TypeRef> ">" "=" <ty:Type> ";" <r:@R> =>
         Declaration::PolicyAlias { name, parameter, contract, ty, span:l..r },
     <f:Function> => Declaration::Function(f),
     <l:@L> "effects" <name:Name> <parameters:("<" <List<Name>> ">")?> "=" <members:List<Type>> ";" <r:@R> =>
@@ -61,14 +62,17 @@ StructField: StructField = <public:"pub"?> <position:@L> <name:Name> ":" <ty:Fie
     StructField { position, public: public.is_some(), name, ty };
 FieldType: TypeName = { Type, NamedReference };
 InherentMethod: Function = <public:"pub"?> <f:Function> => Function { public: public.is_some(), ..f };
-Function: Function = <header:Header> <body:Block> => Function { public:false, header, body };
+Function: Function = <header:Header> <body:Block> <end:@R> => {
+    if let Some(p) = positions { p.function(&header, end); }
+    Function { public:false, header, body }
+};
 Lifetime: (String, crate::data::Span) = <l:@L> <name:"lifetime"> <r:@R> => (name.to_owned(), l..r);
 EffectSet: Vec<Need> = "{" <needs:List<Type>?> "}" =>
     needs.unwrap_or_default().into_iter().map(|ty| Need{ty,alias:None}).collect();
-TypeParameter: Generic = <name:Name> <bound:(":" <BoundName>)?> => Generic { name, bound, arguments:vec![] };
+TypeParameter: Generic = <name:Name> <bound:(":" <TypeBound>)?> => Generic { name, bound, arguments:vec![] };
 Generic: Generic = {
     TypeParameter,
-    <name:Name> ":" <bound:BoundName> "<" <arguments:List<Name>> ">" => Generic {name,bound:Some(bound),arguments},
+    <name:Name> ":" <bound:TypeBound> "<" <arguments:List<Name>> ">" => Generic {name,bound:Some(bound),arguments},
     <name:"lifetime"> => Generic { name:name.to_owned(), bound:None,arguments:vec![] },
 };
 Header: Header = {
@@ -79,11 +83,11 @@ Header: Header = {
 };
 Output: (TypeName, Vec<String>) = {
     <result:ReturnType> <from:("from" <Sources>)?> => (result,from.unwrap_or_default()),
-    <l:@L> <name:Name> "<" <item:Type> "from" <sources:Sources> ">" <r:@R> =>
+    <l:@L> <name:TypeRef> "<" <item:Type> "from" <sources:Sources> ">" <r:@R> =>
         (TypeName { name, args:vec![item], bound:None, span:l..r },sources),
 };
 NamedReference: TypeName = {
-    <l:@L> "&" <life:Lifetime> <name:Name> <r:@R> =>
+    <l:@L> "&" <life:Lifetime> <name:TypeRef> <r:@R> =>
         TypeName { bound: Some(Bound::Lifetime(life.0, life.1)), name: format!("&{name}"), args: vec![], span: l..r },
     <l:@L> "&" <life:Lifetime> "[" <item:Type> "]" <r:@R> =>
         TypeName { bound: Some(Bound::Lifetime(life.0, life.1)), name: "&[]".into(), args: vec![item], span: l..r },
@@ -91,7 +95,7 @@ NamedReference: TypeName = {
 ViewResult: TypeName = {
     Type,
     NamedReference,
-    <l:@L> <name:Name> "<" <first:NamedReference> <rest:("," <Type>)*> ">" <r:@R> =>
+    <l:@L> <name:TypeRef> "<" <first:NamedReference> <rest:("," <Type>)*> ">" <r:@R> =>
         TypeName { name, args:std::iter::once(first).chain(rest).collect(), bound:None, span:l..r },
 };
 ReturnType: TypeName = {
@@ -106,7 +110,7 @@ MutableSlice: TypeName = {
         TypeName { name: item, args: vec![], span: l..r,
             bound: Some(Bound::Compare { binder, tests: std::iter::once(first).chain(rest).collect() }) },
 };
-MutableBytes: String = "&" "mut" "[" <item:Name> "]" => format!("&mut [{item}]");
+MutableBytes: String = "&" "mut" "[" <item:TypeRef> "]" => format!("&mut [{item}]");
 Source: String = { Name, <param:Name> "." <field:Name> => format!("{param}.{field}") };
 Sources: Vec<String> = { <name:Source> => vec![name], "{" <List<Source>> "}" };
 Capture: (String, TypeName) = <Name> ":" "&" "mut" <CaptureType>;
@@ -133,29 +137,29 @@ Param: Parameter = {
         Parameter::Callback { forbids:forbids.unwrap_or_default(), name, lifetimes:lifetimes.unwrap_or_default(), params: params.unwrap_or_default(), result, variable, span: l..r },
 };
 StoredParameter: TypeName = {
-    <l:@L> <name:Name> "<" <args:(<Lifetime> ",")+> <brand:NamedType> ">" <r:@R> =>
+    <l:@L> <name:TypeRef> "<" <args:(<Lifetime> ",")+> <brand:NamedType> ">" <r:@R> =>
         TypeName { name, args:vec![brand], span:l..r, bound:Some(Bound::Stored(None, args)) },
-    <l:@L> <name:Name> "<" <args:StoredLifetimes> ">" <r:@R> =>
+    <l:@L> <name:TypeRef> "<" <args:StoredLifetimes> ">" <r:@R> =>
         TypeName { name, args:vec![], span:l..r, bound:Some(Bound::Stored(None, args)) },
-    <l:@L> "&" <m:"mut"?> <name:Name> "<" <args:(<Lifetime> ",")+> <brand:NamedType> ">" <r:@R> =>
+    <l:@L> "&" <m:"mut"?> <name:TypeRef> "<" <args:(<Lifetime> ",")+> <brand:NamedType> ">" <r:@R> =>
         TypeName { name, args:vec![brand], span:l..r, bound:Some(Bound::Stored(
             Some(if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}), args)) },
-    <l:@L> "&" <m:"mut"?> <name:Name> "<" <args:StoredLifetimes> ">" <r:@R> =>
+    <l:@L> "&" <m:"mut"?> <name:TypeRef> "<" <args:StoredLifetimes> ">" <r:@R> =>
         TypeName { name, args:vec![], span:l..r, bound:Some(Bound::Stored(
             Some(if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}), args)) },
 };
 BorrowedGeneric: TypeName = {
-    <l:@L> "&" <name:Name> "<" <args:List<NamedType>> ">" <r:@R> =>
+    <l:@L> "&" <name:TypeRef> "<" <args:List<NamedType>> ">" <r:@R> =>
         TypeName { bound: None, name: format!("&{name}"), args, span: l..r },
-    <l:@L> "&" "mut" <name:Name> "<" <args:List<NamedType>> ">" <r:@R> =>
+    <l:@L> "&" "mut" <name:TypeRef> "<" <args:List<NamedType>> ">" <r:@R> =>
         TypeName { bound: None, name: format!("&mut {name}"), args, span: l..r },
 };
 ParameterType: TypeName = {
     StoredParameter,
     NamedReference,
-    <l:@L> "&" <life:Lifetime> "mut" "[" <item:Name> "]" <r:@R> =>
+    <l:@L> "&" <life:Lifetime> "mut" "[" <item:TypeRef> "]" <r:@R> =>
         TypeName { bound: Some(Bound::Lifetime(life.0,life.1)), name: format!("&mut [{item}]"), args: vec![], span: l..r },
-    <l:@L> "&" "mut" <name:Name> <r:@R> =>
+    <l:@L> "&" "mut" <name:TypeRef> <r:@R> =>
         TypeName { bound: None, name: format!("&mut {name}"), args: vec![], span: l..r },
     BorrowedGeneric,
     Type,
@@ -171,19 +175,19 @@ FieldSet: Bound = {
 Type: TypeName = {
     <l:@L> "(" <a:Type> "," <b:Type> ")" <r:@R> =>
         TypeName { name: "(,)".into(), args: vec![a,b], bound: None, span: l..r },
-    <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <selection:FieldSet> <r:@R> =>
+    <l:@L> <name:TypeRef> <args:("<" <List<Type>> ">")?> <selection:FieldSet> <r:@R> =>
         TypeName { name, args:args.unwrap_or_default(), bound:Some(selection), span:l..r },
-    <l:@L> "&" <name:Name> <r:@R> =>
+    <l:@L> "&" <name:TypeRef> <r:@R> =>
         TypeName { bound: None, name: format!("&{name}"), args: vec![], span: l..r },
     <l:@L> "&" "[" <item:Type> "]" <r:@R> =>
         TypeName { bound: None, name: "&[]".into(), args: vec![item], span: l..r },
     NamedType,
     <l:@L> <a:NamedType> <rest:("|" <NamedType>)+> <r:@R> =>
         TypeName { bound: None, name: "|".into(), args: std::iter::once(a).chain(rest).collect(), span: l..r },
-    <l:@L> "{" <binder:Name> ":" <name:Name> "|" <first:LimitClause> <rest:("&&" <LimitClause>)*> "}" <r:@R> =>
+    <l:@L> "{" <binder:Name> ":" <name:TypeRef> "|" <first:LimitClause> <rest:("&&" <LimitClause>)*> "}" <r:@R> =>
         TypeName { name, args: vec![], span: l..r,
             bound: Some(Bound::Compare { binder, tests: std::iter::once(first).chain(rest).collect() }) },
-    <l:@L> "{" <binder:Name> ":" <name:Name> "|" <function:Name> <policy:("call-open" <BoundName> ">")?> "(" <argument:Name> ")" "}" <r:@R> =>
+    <l:@L> "{" <binder:Name> ":" <name:TypeRef> "|" <function:ValueRef> <policy:("call-open" <TypeBound> ">")?> "(" <argument:Name> ")" "}" <r:@R> =>
         TypeName { name, args: vec![], span: l..r,
             bound: Some(Bound::Predicate { binder, function, policy, argument }) },
 };
@@ -200,14 +204,25 @@ Limit: LimitExpr = {
 };
 BoundArgument: LimitExpr = {
     Limit,
-    <name:Name> "(" <args:List<BoundArgument>?> ")" => LimitExpr::Call(name, args.unwrap_or_default()),
+    <name:ValueRef> "(" <args:List<BoundArgument>?> ")" => LimitExpr::Call(name, args.unwrap_or_default()),
 };
 NamedType: TypeName = {
-    <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <r:@R> =>
+    <l:@L> <name:TypeRef> <args:("<" <List<Type>> ">")?> <r:@R> =>
         TypeName { bound: None, name, args: args.unwrap_or_default(), span: l..r },
-    <l:@L> <name:Name> "(" <limit:List<BoundArgument>> ")" <r:@R> =>
+    <l:@L> <name:TypeRef> "(" <limit:List<BoundArgument>> ")" <r:@R> =>
         TypeName { bound: Some(Bound::Apply(limit)), name, args: vec![], span: l..r },
 };
+#[inline]
+TypeRef: String = <l:@L> <name:Name> => {
+    if let Some(p) = positions { p.references.insert(l, Space::Type); }
+    name
+};
+#[inline]
+ValueRef: String = <l:@L> <name:Name> => {
+    if let Some(p) = positions { p.references.insert(l, Space::Value); }
+    name
+};
+TypeBound: (String, crate::data::Span) = <l:@L> <n:TypeRef> <r:@R> => (n, l..r);
 BoundName: (String, crate::data::Span) = <l:@L> <n:Name> <r:@R> => (n, l..r);
 Variant: crate::syntax::Variant = <l:@L> <name:Name> <payload:("(" <List<Type>> ")")?> <r:@R> =>
     crate::syntax::Variant { name, payload: payload.unwrap_or_default(), span:l..r };
@@ -225,11 +240,12 @@ TrailingList<T>: Vec<T> = <first:T> <rest:("," <T>)*> ","? =>
 List<T>: Vec<T> = <first:T> <rest:("," <T>)*> =>
     std::iter::once(first).chain(rest).collect();
 
-Block: Vec<Stmt> = "{" <items:Item*> <tail:Expr?> "}" => {
+Block: Vec<Stmt> = <l:@L> "{" <items:Item*> <tail:Expr?> "}" <r:@R> => {
     let mut body: Vec<_> = items.into_iter().flatten().collect();
     if let Some(expr) = tail {
         body.push(Stmt { span: expr.span.clone(), kind: Statement::Tail(expr) });
     }
+    if let Some(p) = positions { p.block(l..r, &body); }
     body
 };
 
@@ -303,10 +319,14 @@ ArmBody: Vec<Stmt> = {
     Block,
     <expr:Expr> => vec![Stmt { span: expr.span.clone(), kind: Statement::Tail(expr) }],
 };
-Arm: Arm = {
+Arm: Arm = <arm:MatchArm> <end:@R> => {
+    if let Some(p) = positions { p.arm(&arm.pattern, arm.span.end..end); }
+    arm
+};
+MatchArm: Arm = {
     <l:@L> <pattern:VariantPattern> <r:@R> "=>" <body:ArmBody> =>
         Arm { variant: None, pattern, body, span: l..r },
-    <l:@L> <name:Name> ":" <member:Name> <r:@R> "=>" <body:ArmBody> =>
+    <l:@L> <name:Name> ":" <member:TypeRef> <r:@R> "=>" <body:ArmBody> =>
         Arm { variant: None, pattern: Pattern::Binding(name, Some(member)), body, span: l..r },
     <l:@L> <variant:Name> "=>" <body:ArmBody> <r:@R> =>
         Arm { variant: Some(variant), pattern: Pattern::Empty, body, span: l..r },
@@ -320,25 +340,41 @@ BoolPattern: Pattern = {
     "false" => Pattern::Bool(false),
 };
 VariantPattern: Pattern =
-    <family:Name> "." <variant:Name> <binding:("(" <List<Name>> ")")?> => Pattern::Variant(family, variant, binding.unwrap_or_default());
+    <family:TypeRef> "." <variant:Name> <binding:("(" <List<Name>> ")")?> => Pattern::Variant(family, variant, binding.unwrap_or_default());
 Pattern: Pattern = {
     "(" <a:Name> "," <b:Name> ")" => Pattern::Pair([a,b]),
     BoolPattern,
     VariantPattern,
-    <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),
+    <name:Name> <ty:(":" <TypeRef>)?> => Pattern::Binding(name, ty),
+};
+Receiver: Expr = <e:Postfix> => {
+    if let Some(p) = positions { p.receiver(&e); }
+    e
 };
 PostfixKind: Kind = {
-    <name:"constructor"> "{" <fields:TrailingList<Field<Expr>>> "}" =>
-        Kind::Construct(name.into(),fields),
-    <name:Name> "call-open" <policy:BoundName> ">" <args:Arguments> =>
+    <l:@L> <name:"constructor"> "{" <fields:TrailingList<Field<Expr>>> "}" => {
+        if let Some(p) = positions { p.references.insert(l, Space::Type); }
+        Kind::Construct(name.into(),fields)
+    },
+    <name:ValueRef> "call-open" <policy:TypeBound> ">" <args:Arguments> =>
         Kind::PolicyCall(name, policy, args),
-    <l:@L> <name:Name> "type-open" <arg:Type> ">" <r:@R> =>
+    <l:@L> <name:TypeRef> "type-open" <arg:Type> ">" <r:@R> =>
         Kind::Applied(TypeName { name, args:vec![arg], bound:None,span:l..r }),
     "&" "[" <items:List<Expr>?> "]" => Kind::TextParts(items.unwrap_or_default()),
-    "with" "grant" "(" <directory:BoundName> ")" "as" <handle:BoundName> "<" <grant:BoundName> ">" <body:Block> =>
-        Kind::GrantScope { directory, handle, grant, body },
-    "with" "allocator" "(" <pool:BoundName> ")" "as" <handle:BoundName> "<" <brand:BoundName> ">" <body:Block> =>
-        Kind::AllocatorScope { pool, handle, brand, body },
+    "with" "grant" "(" <directory:BoundName> ")" "as" <handle:BoundName> "<" <grant:BoundName> ">" <l:@L> <body:Block> <r:@R> => {
+        if let Some(p) = positions {
+            p.bind(&handle.0, Space::Value, l..r);
+            p.bind(&grant.0, Space::Type, l..r);
+        }
+        Kind::GrantScope { directory, handle, grant, body }
+    },
+    "with" "allocator" "(" <pool:BoundName> ")" "as" <handle:BoundName> "<" <brand:BoundName> ">" <l:@L> <body:Block> <r:@R> => {
+        if let Some(p) = positions {
+            p.bind(&handle.0, Space::Value, l..r);
+            p.bind(&brand.0, Space::Type, l..r);
+        }
+        Kind::AllocatorScope { pool, handle, brand, body }
+    },
     "attempt" "->" <result:Type> <body:Block> => Kind::Block {attempt:true,result,body},
     "->" <result:Type> <body:Block> => Kind::Block {attempt:false,result,body},
     "match" <input:Expr> "{" <arms:(<Arm> ",")*> <last:Arm?> "}" =>
@@ -349,7 +385,7 @@ PostfixKind: Kind = {
     "&" <name:Name> => Kind::Shared(name),
     "handle" <e:Expr> "with" "CatchPanic" => Kind::Catch(Box::new(e), None),
     "handle" <e:Expr> "with" "Catch" "<" <t:Type> ">" => Kind::Catch(Box::new(e), Some(t)),
-    "handle" <e:Expr> "with" <l:@L> <handler:Name> <args:("(" <List<Borrow>> ")")?> <r:@R> =>
+    "handle" <e:Expr> "with" <l:@L> <handler:ValueRef> <args:("(" <List<Borrow>> ")")?> <r:@R> =>
         Kind::Handle(Box::new(e), handler, args.unwrap_or_default(), l..r),
     <e:Postfix> <l:@L> "?" <r:@R> => Kind::Try(Box::new(e), l..r),
     <e:Postfix> "[" <a:Expr> ".." <b:Expr> "]" => match e.kind {
@@ -357,12 +393,12 @@ PostfixKind: Kind = {
         _=>Kind::Range(Box::new(e), Box::new(a), Box::new(b)),
     },
     <e:Postfix> "[" <i:Expr> "]" => Kind::Index(Box::new(e), Box::new(i)),
-    <e:Postfix> "." <name:Name> <args:Arguments> => Kind::Method(Box::new(e), name, args),
-    <e:Postfix> "." "*" => Kind::Deref(Box::new(e)),
-    <e:Postfix> "." <name:Name> => Kind::Member(Box::new(e), name),
-    "comptime" <name:Name> <args:Arguments> => Kind::Comptime(name,args),
-    <name:Name> <args:Arguments> => Kind::Call(name, args),
-    <name:Name> => Kind::Name(name),
+    <e:Receiver> "." <name:Name> <args:Arguments> => Kind::Method(Box::new(e), name, args),
+    <e:Receiver> "." "*" => Kind::Deref(Box::new(e)),
+    <e:Receiver> "." <name:Name> => Kind::Member(Box::new(e), name),
+    "comptime" <name:ValueRef> <args:Arguments> => Kind::Comptime(name,args),
+    <name:ValueRef> <args:Arguments> => Kind::Call(name, args),
+    <name:ValueRef> => Kind::Name(name),
     "(" <e:Expr> ")" => e.kind,
     "(" <a:Expr> "," <b:Expr> ")" => Kind::Pair(Box::new(a),Box::new(b)),
     "(" ")" => Kind::Constant(0, Ty::Unit),

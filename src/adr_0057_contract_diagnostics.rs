@@ -65,7 +65,6 @@ impl Error {
         Some(first)
     }
 
-    #[cfg(test)]
     pub fn render(self, path: &str, source: &str) -> String {
         self.render_sources([(path.into(), source, 0)], |_, span| span)
     }

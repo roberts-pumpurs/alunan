@@ -1,39 +1,42 @@
 pub use crate::host::declarations;
+use crate::syntax::names::Space;
 
 // Ordinary library files get the same name resolution and checking as
 // package modules. Only the reserved provider declarations are trusted.
 pub struct Source {
     pub module: &'static str,
     pub exports: &'static [&'static str],
+    types: &'static [&'static str],
     pub path: &'static str,
     pub text: &'static str,
 }
 macro_rules! library {
-    ($module:literal, $file:literal, $($item:literal),+) => {
+    ($module:literal, $file:literal, $($item:literal),* $(; $($ty:literal),+)?) => {
         Source {
             module: $module,
-            exports: &[$($item),+],
+            exports: &[$($item,)* $($($ty),+)?],
+            types: &[$($($ty),+)?],
             path: concat!("src/library/", $file, ".alu"),
             text: include_str!(concat!("library/", $file, ".alu")),
         }
     };
 }
 pub const SOURCES: &[Source] = &[
-    library!("std::net", "readExact", "readExact", "ReceiveFailure"),
-    library!("std::net", "sendAll", "sendAll", "SendFailure"),
-    library!("std::io", "line", "line", "NewlineFailure"),
-    library!("std::io", "writeAll", "writeAll", "WriteFailure"),
-    library!("std::io", "stdin", "readExact", "readToEnd", "InputFailure"),
+    library!("std::net", "readExact", "readExact"; "ReceiveFailure"),
+    library!("std::net", "sendAll", "sendAll"; "SendFailure"),
+    library!("std::io", "line", "line"; "NewlineFailure"),
+    library!("std::io", "writeAll", "writeAll"; "WriteFailure"),
+    library!("std::io", "stdin", "readExact", "readToEnd"; "InputFailure"),
     library!("std::random", "fillAll", "fillAll"),
     library!("std::fs", "append", "append"),
-    library!("std::fs", "copy", "copy", "CopyError"),
-    library!("std::fs", "record", "record", "RecordError"),
-    library!("std::fs", "recordSynced", "recordSynced", "SyncedError"),
+    library!("std::fs", "copy", "copy"; "CopyError"),
+    library!("std::fs", "record", "record"; "RecordError"),
+    library!("std::fs", "recordSynced", "recordSynced"; "SyncedError"),
     library!("std::fs", "readInto", "readInto"),
     library!("std::fs", "readFile", "readFile"),
     library!("std::time", "elapsed", "elapsed"),
     library!("std::time", "elapsedSince", "elapsedSince"),
-    library!("std::hal::i2c", "i2c", "BusError", "I2cWriteRead"),
+    library!("std::hal::i2c", "i2c", ; "BusError", "I2cWriteRead"),
     library!("core::bytes", "find", "find"),
     library!(
         "core::bytes",
@@ -50,6 +53,14 @@ pub const SOURCES: &[Source] = &[
     library!("core::encoding", "sha1", "sha1"),
 ];
 impl Source {
+    pub fn space(&self, name: &str) -> Space {
+        if self.types.contains(&name) {
+            Space::Type
+        } else {
+            Space::Value
+        }
+    }
+
     pub fn prefix(&self) -> String {
         format!("Lib_{}_", self.module.replace("::", "_"))
     }
@@ -132,7 +143,15 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     ),
 ];
 pub fn module(path: &str) -> bool {
-    LIBRARIES.iter().any(|(m, _)| *m == path) || SOURCES.iter().any(|s| s.module == path)
+    LIBRARIES
+        .iter()
+        .map(|(m, _)| *m)
+        .chain(SOURCES.iter().map(|s| s.module))
+        .any(|m| {
+            m == path
+                || m.strip_prefix(path)
+                    .is_some_and(|rest| rest.starts_with("::"))
+        })
 }
 pub fn origin(word: &str) -> String {
     LIBRARIES
@@ -146,31 +165,40 @@ pub fn optional(word: &str) -> bool {
         .iter()
         .any(|(_, items)| items.contains(&word))
 }
-pub fn resolve(path: &str) -> Result<String, String> {
+pub fn resolve(path: &str) -> Result<(Space, String), String> {
     if let Some((module, name)) = path.rsplit_once("::")
         && let Some(src) = SOURCES
             .iter()
             .find(|s| s.module == module && s.exports.contains(&name))
     {
-        return Ok(src.symbol(name));
+        return Ok((src.space(name), src.symbol(name)));
     }
     if let Some((m, name)) = path.rsplit_once("::")
         && LIBRARIES
             .iter()
             .any(|(n, items)| *n == m && items.contains(&name))
     {
-        return Ok(match (m, name) {
-            ("std::board::chipA", "withLine") => crate::host::LINE.into(),
-            ("std::net", "serve") => crate::host::SERVE.into(),
-            ("std::net", "withConnection") => crate::host::CONNECT.into(),
-            ("std::thread", "parallel") => crate::host::PARALLEL.into(),
-            ("std::io", "Stdout")
-            | ("std::board::chipA" | "std::net" | "std::thread" | "std::random" | "std::time", _) =>
-            {
-                format!("{}{name}", crate::host::PREFIX)
-            }
-            _ => name.into(),
-        });
+        let space = match name {
+            "parallel" | "serve" | "withConnection" | "withLine" | "appendGrowing" => Space::Value,
+            _ => Space::Type,
+        };
+        return Ok((
+            space,
+            match (m, name) {
+                ("std::board::chipA", "withLine") => crate::host::LINE.into(),
+                ("std::net", "serve") => crate::host::SERVE.into(),
+                ("std::net", "withConnection") => crate::host::CONNECT.into(),
+                ("std::thread", "parallel") => crate::host::PARALLEL.into(),
+                ("std::io", "Stdout")
+                | (
+                    "std::board::chipA" | "std::net" | "std::thread" | "std::random" | "std::time",
+                    _,
+                ) => {
+                    format!("{}{name}", crate::host::PREFIX)
+                }
+                _ => name.into(),
+            },
+        ));
     }
     Err(format!("unknown toolchain path {path}"))
 }

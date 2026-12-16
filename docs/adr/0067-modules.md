@@ -176,3 +176,25 @@ path to the record. A private field may hold that record.
 
 These rules apply to module trees. Legacy standalone files with
 `import "file.alu"` retain their earlier method lookup.
+
+### Block imports and namespaces
+
+Which branch of the WebSocket client reads stdin? Search the
+[client](../../examples/websocket/src/bin/client.alu) with
+`rg -n 'binary-stdin|readToEnd|Stdin' examples/websocket/src/bin/client.alu`.
+Only the binary input branch imports `readToEnd`. Run
+`alunan explain --host --bin client` in the package to trace the call
+to `Stdin.read`. The effect on `main` covers every branch.
+
+A block import applies throughout that block and its children.
+An inner import can shadow an outer one. A local takes effect after
+its initializer. In `let value = value();`, the call can still use
+the imported function. A pattern variable belongs to its match arm.
+Types and values have separate namespaces. One import can bring in
+a public type and a public function with the same name.
+
+The compiler parses each module once to [locate names and scopes](../../src/adr_0062_parser_architecture/names.rs)
+and again after [resolving imports](../../src/adr_0067_modules/lookup.rs).
+This costs an extra parse at compile time. The executable stores no
+lookup table. Search the [package tests](../../tests/packages.rs)
+for `lexical_` to see which uses the checker accepts and rejects.

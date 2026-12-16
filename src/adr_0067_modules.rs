@@ -1,12 +1,13 @@
 //! Collect modules before resolving paths. A binding names its original
 //! declaration, including through aliases and dependency diamonds.
 mod contracts;
+mod lookup;
 pub use contracts::check_exports;
 
 use crate::{
     adr_0068_packages::{Graph, Root},
     adr_0070_core_by_default as prelude,
-    syntax::lexer,
+    syntax::{lexer, names::Space},
 };
 use std::{
     collections::{BTreeMap as Map, BTreeSet as Set},
@@ -17,6 +18,7 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 enum Item {
+    Toolchain(String),
     Module(usize),
     Symbol(String),
 }
@@ -24,6 +26,11 @@ enum Item {
 struct Binding {
     item: Item,
     scope: Option<usize>,
+}
+#[derive(Default)]
+struct Block {
+    parent: Option<usize>,
+    imports: Vec<Import>,
 }
 struct Import {
     path: Vec<String>,
@@ -40,9 +47,10 @@ struct Module {
     root: usize,
     parent: Option<usize>,
     end: usize,
-    names: Map<String, Binding>,
+    names: Map<String, [Option<Binding>; 2]>,
+    declarations: Map<usize, Space>,
+    blocks: Map<usize, Block>,
     traits: Set<String>,
-    members: Set<usize>,
     imports: Vec<Import>,
     deps: Map<String, usize>,
 }
@@ -73,8 +81,11 @@ impl Module {
         }
         Err(self.fail(i, format!("unclosed {left}")))
     }
-    fn declare(&mut self, name: String, b: Binding) -> Result<()> {
-        if self.names.insert(name.clone(), b).is_some() {
+    fn declare(&mut self, name: String, space: Space, b: Binding) -> Result<()> {
+        if self.names.entry(name.clone()).or_default()[space as usize]
+            .replace(b)
+            .is_some()
+        {
             return Err(self.fail(0, format!("duplicate declaration {name}")));
         }
         Ok(())
@@ -226,7 +237,10 @@ impl Tree {
                     let Some(Binding {
                         item: Item::Module(child),
                         ..
-                    }) = self.modules[ancestor].names.get(m.at(*i))
+                    }) = self.modules[ancestor]
+                        .names
+                        .get(m.at(*i))
+                        .and_then(|b| b[Space::Type as usize].as_ref())
                     else {
                         return Err(m.fail(*i, "expected ancestor module"));
                     };
@@ -256,16 +270,9 @@ impl Tree {
         let id = self.modules.len();
         let root = parent.map_or(id, |i| self.modules[i].root);
         let mut errors = vec![];
-        let mut constructors = Set::new();
         let tokens = lexer::lex(&text, &mut errors)
             .into_iter()
-            .enumerate()
-            .map(|(i, (a, token, b))| {
-                if matches!(token, lexer::Token::Constructor(_)) {
-                    constructors.insert(i + 1);
-                }
-                (a, b)
-            })
+            .map(|(a, _, b)| (a, b))
             .collect();
         if let Some(e) = errors.first() {
             return Err(format!("{}: {}", path.display(), e.message));
@@ -284,8 +291,7 @@ impl Tree {
             ..Default::default()
         });
         let mut i = 0;
-        let mut fields = Vec::new();
-        let mut record = false;
+        let mut braces = Vec::new();
         while i < m.tokens.len() {
             let start = i;
             let name = m.at(i);
@@ -293,29 +299,34 @@ impl Tree {
                 return Err(m.fail(i, "reserved compiler identifier"));
             }
             if name == "{" {
-                fields.push(record || constructors.contains(&i));
-                record = false;
+                braces.push(i);
                 i += 1;
                 continue;
             }
             if name == "}" {
-                fields.pop().ok_or_else(|| m.fail(i, "unexpected }"))?;
+                braces.pop().ok_or_else(|| m.fail(i, "unexpected }"))?;
                 i += 1;
                 continue;
             }
-            if let Some(&in_fields) = fields.last() {
-                if fields.len() == 1 && name == "pub" && m.at(i + 1) == "(" {
+            if let Some(&open) = braces.last() {
+                if name == "use" && matches!(m.at(i - 1), "{" | ";" | "}") {
+                    i += 1;
+                    let mut imports = vec![];
+                    m.use_tree(vec![], &mut i, Some(id), &mut imports)?;
+                    if m.at(i) != ";" {
+                        return Err(m.fail(i, "expected ; after use"));
+                    }
+                    m.blocks.entry(open).or_default().imports.extend(imports);
+                    i += 1;
+                    m.skip.insert(start, i);
+                    continue;
+                }
+                if braces.len() == 1 && name == "pub" && m.at(i + 1) == "(" {
                     let scope = self.scope(id, &m, &mut i)?.unwrap();
                     // Keep pub for the grammar. The next token starts the field or method.
                     m.skip.insert(start + 1, i);
                     m.restricted.insert(i, scope);
                     continue;
-                }
-                // Member declarations and field labels do not resolve in the module.
-                if (fields.len() == 1 && matches!(m.at(i - 1), "fn" | "const"))
-                    || (in_fields && m.at(i + 1) == ":" && m.at(i + 2) != ":")
-                {
-                    m.members.insert(i);
                 }
                 i += 1;
                 continue;
@@ -329,6 +340,7 @@ impl Tree {
                     let child = self.modules.len();
                     m.declare(
                         name.clone(),
+                        Space::Type,
                         Binding {
                             item: Item::Module(child),
                             scope,
@@ -388,17 +400,23 @@ impl Tree {
                     {
                         return Err(m.fail(i, "missing or reserved declaration name"));
                     }
+                    let space = if matches!(kind, "fn" | "handler") {
+                        Space::Value
+                    } else {
+                        Space::Type
+                    };
                     let symbol = if id == 0 && name == "main" && kind == "fn" {
                         name.clone()
                     } else {
-                        format!("zzAlu{id}_{name}")
+                        format!("zzAlu{}_{name}", 2 * id + space as usize)
                     };
-                    record = kind == "struct";
                     if kind == "trait" {
                         m.traits.insert(name.clone());
                     }
+                    m.declarations.insert(i + 1, space);
                     m.declare(
                         name,
+                        space,
                         Binding {
                             item: Item::Symbol(symbol),
                             scope,
@@ -428,111 +446,6 @@ impl Tree {
         }
         true
     }
-    fn path(
-        &self,
-        origin: usize,
-        path: &[String],
-        active: &mut Set<(usize, String)>,
-    ) -> Result<Binding> {
-        let mut b = Binding {
-            item: Item::Module(origin),
-            scope: None,
-        };
-        let mut index = 0;
-        while index < path.len() {
-            let Item::Module(id) = b.item else {
-                return Err(format!("expected module before {}", path[index]));
-            };
-            let part = &path[index];
-            let m = &self.modules[id];
-            b = match part.as_str() {
-                "crate" if index == 0 => Binding {
-                    item: Item::Module(m.root),
-                    scope: None,
-                },
-                "self" if index == 0 => b,
-                "super" if path[..index].iter().all(|p| p == "super") => Binding {
-                    item: Item::Module(m.parent.ok_or("super above root")?),
-                    scope: None,
-                },
-                "super" => return Err("super must start a path".into()),
-                "core" | "alloc" | "std" if index == 0 && path.len() > 1 => {
-                    return Ok(Binding {
-                        item: Item::Symbol(prelude::resolve(&path.join("::"))?),
-                        scope: None,
-                    });
-                }
-                _ => self.lookup(id, part, active, index == 0)?,
-            };
-            if !self.inside(origin, b.scope) {
-                return Err(format!("private item {part} in {}", m.path.display()));
-            }
-            index += 1;
-        }
-        Ok(b)
-    }
-    fn lookup(
-        &self,
-        id: usize,
-        name: &str,
-        active: &mut Set<(usize, String)>,
-        first: bool,
-    ) -> Result<Binding> {
-        let m = &self.modules[id];
-        if let Some(b) = m.names.get(name) {
-            return Ok(b.clone());
-        }
-        let key = (id, name.to_owned());
-        if !active.insert(key.clone()) {
-            return Err(format!("cyclic import {name}"));
-        }
-        let result = (|| {
-            if let Some(u) = m.imports.iter().find(|u| u.alias == name) {
-                let b = self.path(id, &u.path, active)?;
-                if b.scope.is_some() && u.scope.is_none_or(|s| !self.inside(s, b.scope)) {
-                    return Err(format!("cannot widen visibility of {name}"));
-                }
-                return Ok(Binding {
-                    item: b.item,
-                    scope: u.scope,
-                });
-            }
-            let mut candidates = Map::new();
-            for u in m.imports.iter().filter(|u| u.alias == "*") {
-                let mut path = u.path.clone();
-                *path.last_mut().unwrap() = name.into();
-                if let Ok(b) = self.path(id, &path, active)
-                    && (b.scope.is_none() || u.scope.is_some_and(|s| self.inside(s, b.scope)))
-                {
-                    // Two globs may expose the same item. Keep the wider path.
-                    let (scope, _) = candidates
-                        .entry(b.item)
-                        .or_insert_with(|| (u.scope, path.join("::")));
-                    if scope.is_some_and(|s| self.inside(s, u.scope)) {
-                        *scope = u.scope;
-                    }
-                }
-            }
-            if candidates.len() > 1 {
-                return Err(format!(
-                    "ambiguous {name}: {:?}",
-                    candidates.values().map(|p| &p.1).collect::<Vec<_>>()
-                ));
-            }
-            if let Some((item, (scope, _))) = candidates.into_iter().next() {
-                return Ok(Binding { item, scope });
-            }
-            if first && let Some(dep) = self.modules[m.root].deps.get(name) {
-                return Ok(Binding {
-                    item: Item::Module(*dep),
-                    scope: Some(m.root),
-                });
-            }
-            Err(format!("unresolved name {name}"))
-        })();
-        active.remove(&key);
-        result
-    }
     // A public path can cross a private module through a re-export.
     // Ask the normal lookup for each spelling so shadowed and ambiguous
     // globs do not become paths that no caller could actually write.
@@ -543,7 +456,11 @@ impl Tree {
             spellings.extend(m.names.keys());
             spellings.extend(m.imports.iter().map(|u| &u.alias).filter(|s| *s != "*"));
             for name in &m.traits {
-                if let Item::Symbol(symbol) = &m.names[name].item {
+                if let Some(Binding {
+                    item: Item::Symbol(symbol),
+                    ..
+                }) = &m.names[name][Space::Type as usize]
+                {
                     traits.insert(symbol.clone());
                 }
             }
@@ -553,19 +470,29 @@ impl Tree {
             .iter()
             .enumerate()
             .map(|(id, m)| {
-                let mut bindings = m.names.values().cloned().collect::<Vec<_>>();
-                if m.imports.iter().any(|u| u.alias == "*") {
-                    for name in &spellings {
-                        if !m.names.contains_key(*name)
-                            && let Ok(b) = self.lookup(id, name, &mut Set::new(), false)
+                let mut bindings = m
+                    .names
+                    .values()
+                    .flatten()
+                    .flatten()
+                    .cloned()
+                    .collect::<Vec<_>>();
+                let names = if m.imports.iter().any(|u| u.alias == "*") {
+                    spellings.clone()
+                } else {
+                    m.imports.iter().map(|u| &u.alias).collect()
+                };
+                for name in names {
+                    for space in [Space::Type, Space::Value] {
+                        if !m
+                            .names
+                            .get(name)
+                            .is_some_and(|b| b[space as usize].is_some())
+                            && let Ok(Some(b)) =
+                                self.lookup(id, None, name, space, &mut Set::new(), false)
                         {
                             bindings.push(b);
                         }
-                    }
-                } else {
-                    for u in &m.imports {
-                        // resolve has already checked each explicit import.
-                        bindings.push(self.lookup(id, &u.alias, &mut Set::new(), false).unwrap());
                     }
                 }
                 bindings
@@ -610,6 +537,7 @@ impl Tree {
                     continue;
                 }
                 match &b.item {
+                    Item::Toolchain(_) => {}
                     Item::Symbol(name) => visit(name),
                     Item::Module(child) => pending.push(*child),
                 }
@@ -621,28 +549,33 @@ impl Tree {
         let mut edits = Vec::new();
         let mut restricted = Map::new();
         let m = &self.modules[id];
-        let mut aliases = Set::new();
-        for u in &m.imports {
-            if u.alias == "*" {
-                let base = &u.path[..u.path.len() - 1];
-                if !prelude::module(&base.join("::"))
-                    && !matches!(self.path(id, base, &mut Set::new())?.item, Item::Module(_))
-                {
-                    return Err(m.fail(0, "glob requires a module"));
-                }
-            } else {
-                if !aliases.insert(&u.alias) || m.names.contains_key(&u.alias) {
-                    return Err(m.fail(0, format!("conflicting import {}", u.alias)));
-                }
-                self.lookup(id, &u.alias, &mut Set::new(), true)
-                    .map_err(|e| m.fail(0, e))?;
+        self.validate_imports(id, None)?;
+        let positions = m.positions()?;
+        // A parent can declare an import after the child that uses it.
+        // Link only scopes that contain imports.
+        let m = &mut self.modules[id];
+        let mut stack = Vec::<(usize, usize)>::new();
+        for (&open, block) in &mut m.blocks {
+            let start = m.tokens[open].0;
+            let Some(&end) = positions.blocks.get(&start) else {
+                return Err(m.fail(open, "use requires a statement block"));
+            };
+            while stack.last().is_some_and(|&(_, end)| end <= start) {
+                stack.pop();
             }
+            block.parent = stack.last().map(|&(i, _)| i);
+            stack.push((open, end));
         }
+        let m = &self.modules[id];
+        for &open in m.blocks.keys() {
+            self.validate_imports(id, Some(open))?;
+        }
+        let mut block = None;
         let mut text = String::new();
         let mut start = 0;
         let mut i = 0;
         while i < m.tokens.len() {
-            let (a, b) = m.tokens[i];
+            let (a, _) = m.tokens[i];
             if let Some(&scope) = m.restricted.get(&i) {
                 restricted.insert(text.len() + (a - start), scope);
             }
@@ -658,10 +591,16 @@ impl Tree {
                 continue;
             }
             let word = m.at(i);
-            if !word.as_bytes()[0].is_ascii_alphabetic() && !word.starts_with('_')
-                || m.members.contains(&i)
-                || i > 0 && m.at(i - 1) == "."
-            {
+            if m.blocks.contains_key(&i) {
+                block = Some(i);
+            }
+            while let Some(open) = block {
+                if a < positions.blocks[&m.tokens[open].0] {
+                    break;
+                }
+                block = m.blocks[&open].parent;
+            }
+            if !word.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
                 i += 1;
                 continue;
             }
@@ -674,9 +613,34 @@ impl Tree {
                 }
                 path.push(m.at(last).into());
             }
-            let item = match self.path(id, &path, &mut Set::new()) {
-                Ok(b) => b.item,
-                Err(e) if last == i && e.starts_with("unresolved name") => {
+            let pos = m.tokens[last].0;
+            let declaration = m.declarations.get(&i);
+            let Some(mut space) = declaration
+                .or_else(|| positions.references.get(&pos))
+                .copied()
+            else {
+                if last > i {
+                    return Err(m.fail(i, "a path cannot declare a local name"));
+                }
+                i += 1;
+                continue;
+            };
+            if declaration.is_none() {
+                if last == i && positions.local(word, space, pos) {
+                    i += 1;
+                    continue;
+                }
+                if positions.receivers.contains(&pos) {
+                    space = Space::Type;
+                    if last == i && positions.local(word, space, pos) {
+                        i += 1;
+                        continue;
+                    }
+                }
+            }
+            let item = match self.path(id, block, &path, space, &mut Set::new()) {
+                Ok(Some(b)) => b.item,
+                Ok(None) if last == i => {
                     if prelude::optional(word) {
                         return Err(m.fail(
                             i,
@@ -688,6 +652,9 @@ impl Tree {
                     }
                     i += 1;
                     continue;
+                }
+                Ok(None) => {
+                    return Err(m.fail(i, format!("unresolved name {}", path.last().unwrap())));
                 }
                 Err(e) => return Err(m.fail(i, e)),
             };
@@ -717,7 +684,6 @@ impl Tree {
                 return Err(m.fail(i, "expected a declaration, found a module"));
             }
             i = last + 1;
-            let _ = b;
         }
         text.push_str(&m.text[start..]);
         let m = &mut self.modules[id];
@@ -775,6 +741,7 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
                 let binding = tree.modules[i]
                     .names
                     .get_mut(name)
+                    .and_then(|b| b[src.space(name) as usize].as_mut())
                     .ok_or_else(|| format!("{} missing {name}", src.path))?;
                 if binding.scope.is_some() {
                     return Err(format!("{} has private export {name}", src.path));

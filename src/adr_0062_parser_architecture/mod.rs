@@ -1,4 +1,5 @@
 pub(crate) mod lexer;
+pub(crate) mod names;
 use crate::{
     data::{Binary, Span, Ty},
     diagnostic::{Error, Result},
@@ -344,10 +345,23 @@ fn diagnostic(issue: Issue<'_>, tokens: &[Spanned<'_>]) -> Error {
 
 #[cfg(test)]
 fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
-    recover_at(source, 0)
+    recover_at(source, 0, &mut None)
 }
 
-fn recover_at(source: &str, offset: usize) -> (Vec<Declaration>, Vec<Error>) {
+pub fn name_positions(source: &str) -> Result<names::Names> {
+    let mut names = Some(names::Names::default());
+    let (_, errors) = recover_at(source, 0, &mut names);
+    if let Some(error) = Error::combine(errors) {
+        return Err(error);
+    }
+    Ok(names.unwrap())
+}
+
+fn recover_at(
+    source: &str,
+    offset: usize,
+    names: &mut Option<names::Names>,
+) -> (Vec<Declaration>, Vec<Error>) {
     let mut errors = Vec::new();
     let mut tokens = lex(source, &mut errors);
     crate::adr_0070_core_by_default::flat_imports(&mut tokens);
@@ -411,8 +425,13 @@ fn recover_at(source: &str, offset: usize) -> (Vec<Declaration>, Vec<Error>) {
         }
         let (chunk, rest) = remaining.split_at(end);
         let mut issues = Vec::new();
-        match parser.parse(&mut issues, chunk.iter().cloned().map(Ok)) {
-            Ok(declaration) => declarations.push(declaration),
+        match parser.parse(&mut issues, names, chunk.iter().cloned().map(Ok)) {
+            Ok(declaration) => {
+                if let Some(names) = names {
+                    names.declaration(&declaration, chunk[0].0..chunk.last().unwrap().2);
+                }
+                declarations.push(declaration);
+            }
             Err(issue) => issues.push(issue),
         }
         errors.extend(issues.into_iter().map(|issue| diagnostic(issue, chunk)));
@@ -432,7 +451,7 @@ pub fn parse(source: &str) -> Result<Vec<Declaration>> {
 }
 
 pub fn parse_at(source: &str, offset: usize) -> Result<Vec<Declaration>> {
-    let (declarations, errors) = recover_at(source, offset);
+    let (declarations, errors) = recover_at(source, offset, &mut None);
     if let Some(error) = Error::combine(errors) {
         return Err(error);
     }

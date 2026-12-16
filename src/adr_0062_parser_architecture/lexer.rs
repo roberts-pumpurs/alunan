@@ -180,6 +180,13 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
     let mut angles = Vec::new();
     let mut scopes = Vec::new();
     for i in 0..tokens.len() {
+        // copy x is ownership syntax. copy(...) names a function.
+        if tokens[i].1 == Token::Fixed("copy")
+            && (matches!(tokens.get(i + 1), Some((_, Token::Fixed("("), _)))
+                || i > 0 && tokens[i - 1].1 == Token::Fixed("fn"))
+        {
+            tokens[i].1 = Token::Name("copy");
+        }
         // `x { field: value }` starts a constructor. A type pattern
         // in `match x { name: Member => ... }` shares that prefix.
         if let [
