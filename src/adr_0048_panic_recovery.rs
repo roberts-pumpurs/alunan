@@ -19,7 +19,8 @@ fn read_only(ty: Ty) -> bool {
         | Ty::Arena
         | Ty::Allocator(_)
         | Ty::Buffer(_) => false,
-        Ty::Result(success, _) => read_only(success.ty()),
+        // A Unit success can still return an owner in Err.
+        Ty::Result(success, _) => !ty.holds_buffer() && read_only(success.ty()),
         Ty::ResultPair(_) => true,
         Ty::ByteRef(Access::Shared)
         | Ty::Optional(_)
@@ -86,6 +87,19 @@ mod tests {
             error.message.contains(message),
             "{error:?} expected {message}"
         );
+    }
+
+    #[test]
+    fn pending_close_cannot_move_a_cleanup_owner_into_a_read_only_catch() {
+        let src = include_str!("../tests/programs/pending-close-catch.alu");
+        rejects(src, "catch requires a read-only validator");
+        let plain = src
+            .replace(
+                "<A>(outcome: Result<Unit, (File<A>, Issue)>)",
+                "(outcome: Result<Unit, Issue>)",
+            )
+            .replace("Err((file, _))", "Err(_)");
+        compile(&plain).unwrap();
     }
 
     #[test]

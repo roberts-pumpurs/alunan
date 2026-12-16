@@ -1,0 +1,11 @@
+enum Issue { Busy }
+struct File<A> { data: Buffer<A> }
+fn stop<A>(outcome: Result<Unit, (File<A>, Issue)>) -> Unit needs Panic, Abort {
+    match move outcome {
+        Ok(_) => panic(PanicInfo(1)),
+        Err((file, _)) => abort(),
+    }
+}
+fn test<A>(outcome: Result<Unit, (File<A>, Issue)>) -> Unit needs Abort {
+    discard handle stop(move outcome) with CatchPanic;
+}

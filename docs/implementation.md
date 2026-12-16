@@ -542,7 +542,8 @@ for the packaged compiler.
 - [x] Schedule an [infallible consuming method](../tests/programs/deferred-owner.alu)
   with `defer` or `errdefer`. Run `cargo test --locked deferred_owner`
   for four allocation failures, two write failures and competing moves.
-- [ ] Check the ownership of a returned cleanup handle at a panic catch.
+- [x] Reject a [read-only catch that consumes a cleanup owner](../tests/programs/pending-close-catch.alu).
+  Run `cargo test --locked pending_close` for the same call with an ordinary error.
 - [ ] Match explicitly declared scalar unions outside errors. Check
   aliases, duplicate arms and ownership across calls.
 
