@@ -182,3 +182,22 @@ Run `cargo test --locked finish_union`. Both execution paths check five
 work outcomes with and without a close failure. Reordering the value
 union preserves the specialization. [Removing a member from the error
 type](../../tests/programs/finish-union-wrong.alu) fails at `?`.
+
+## Several possible failures on each side
+
+Can a caller tell which operation returned a truncated UTF-8 sequence?
+In [finish-error-unions.alu](../../tests/programs/finish-error-unions.alu),
+both operations return the same `Trouble` union. Follow the arguments
+of `inspect` in the `Combined.Both` arm. The first failure carries
+offset 2 and reports incomplete input. The second reports an invalid
+byte at offset 1.
+
+Each side can name a different union of built-in errors and fieldless
+enums. Each cause byte records the actual error. The two payload words
+keep their original order. Wrapping a union with `mapErr` requires a
+constructor that accepts every possible member. An enum that already
+carries another payload needs more information than this layout keeps.
+
+Run `cargo test --locked finish_error_unions` for all 16 combinations,
+an equivalent alias, a narrower constructor and a [missing work
+error](../../tests/programs/finish-error-unions-narrow.alu).

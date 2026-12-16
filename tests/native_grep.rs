@@ -3287,3 +3287,8 @@ fn finish_union_recovers_the_original_member_and_cleanup_error() {
 fn error_group_keeps_both_utf8_tags_and_each_enum_payload() {
     compare_sanitized_program("error-group", "");
 }
+
+#[test]
+fn finish_error_unions_preserve_both_causes_and_payloads_in_order() {
+    compare_sanitized_program("finish-error-unions", "");
+}

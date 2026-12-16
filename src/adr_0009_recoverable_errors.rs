@@ -393,10 +393,10 @@ mod tests {
                 source.replace("match relay()", "let p = relay(); match &p"),
                 "cannot return a borrowed error",
             ),
-            ("enum A { Loop(A) }".into(), "single built-in error"),
+            ("enum A { Loop(A) }".into(), "fieldless error"),
             (
-                "enum A { Bad(ReadError | WriteError) }".into(),
-                "single built-in error",
+                "enum A { Bad(ReadError | B) } enum B { Offset(usize) }".into(),
+                "fieldless error",
             ),
         ] {
             let err = compile(&code)

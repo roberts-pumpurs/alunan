@@ -55,7 +55,9 @@ impl Builder<'_> {
                 "match Err((owner, error)) to preserve the cleanup owner before mapping the error",
             ));
         }
-        if c.payload.second.is_some() || c.payload.first != recover::Field::Error(errors) {
+        if c.payload.second.is_some()
+            || !matches!(c.payload.first, recover::Field::Error(group) if group.contains(errors))
+        {
             return Err(Error::new(
                 constructor.span.clone(),
                 format!(
@@ -127,9 +129,16 @@ impl Builder<'_> {
     }
 
     pub(super) fn error_field(&mut self, value: &Expr, ty: Ty) -> Result<LocalId> {
-        if let Ty::Error(error) = ty
-            && !matches!(&value.kind, Kind::Name(name) if self.names.contains_key(name))
-        {
+        if let Ty::Error(error) = ty {
+            if let Kind::Name(name) = &value.kind
+                && self.names.contains_key(name)
+            {
+                let id = self.expr(value)?;
+                if matches!(self.ty(id), Ty::Error(actual) if error.contains(actual)) {
+                    return Ok(id);
+                }
+                return Err(self.mismatch(&value.span, ty, self.ty(id)));
+            }
             let failure = recover::failure(&self.defs.aliases, value, error)?;
             return Ok(self.emit(ty, Op::Failure(failure), &value.span));
         }

@@ -2780,3 +2780,45 @@ fn error_group_rechecks_alias_members_and_forwarding() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
 }
+
+#[test]
+fn finish_error_unions_recheck_work_cleanup_and_wrapper_types() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/finish-error-unions.alu");
+    fs::write(&file, source).unwrap();
+    let result = invoke(dir.path(), &file, "run", &[]);
+    assert!(result.status.success(), "{result:?}");
+    let alias = source.replace(
+        "Trouble, Trouble>",
+        "PanicInfo | Utf8Error | CloseError, Trouble>",
+    );
+    fs::write(&file, alias).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
+    for (bad, expected) in [
+        (
+            include_str!("programs/finish-error-unions-narrow.alu").to_owned(),
+            "cannot propagate FinishError<usize, ReadError | WriteError",
+        ),
+        (
+            source.replace("Inner(Trouble)", "Inner(PanicInfo | Utf8Error)"),
+            "Wrapped.Inner expects Utf8Error | PanicInfo, found Utf8Error | PanicInfo | CloseError",
+        ),
+        (
+            source.replace("Trouble, Trouble>", "Trouble, PanicInfo>"),
+            "expected Result<usize, FinishError",
+        ),
+        (
+            source.replace(
+                "CloseError { Busy, Denied }",
+                "CloseError { Busy, Denied, Code(usize) }",
+            ),
+            "fieldless error",
+        ),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
+}

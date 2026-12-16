@@ -107,10 +107,10 @@ impl Aliases {
     pub fn resolve_payloads(&mut self, pending: Vec<(Errors, usize, Vec<TypeName>)>) -> Result<()> {
         let leaf = |ty: &TypeName| -> Result<Errors> {
             let payload = Errors::parse(ty, self)?;
-            if !self.leaf(payload) {
+            if !self.leaves(payload) {
                 return Err(Error::new(
                     ty.span.clone(),
-                    "expected a single built-in error or fieldless error enum as payload",
+                    "expected built-in errors or fieldless error enums as payload",
                 ));
             }
             Ok(payload)
@@ -141,6 +141,10 @@ impl Aliases {
     fn is_error_type(&self, ty: &TypeName) -> bool {
         let error = |t: &TypeName| t.name == "FinishError" || self.errors(&t.name).is_some();
         error(ty) || ty.name == "|" && ty.args.iter().any(error)
+    }
+
+    pub fn leaves(&self, group: Errors) -> bool {
+        group.iter().all(|member| self.leaf(member))
     }
 
     pub fn leaf(&self, member: Errors) -> bool {

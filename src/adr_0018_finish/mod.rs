@@ -135,15 +135,24 @@ impl Arguments {
                 t.span = site.clone();
                 if let Some(i) = params.iter().position(|p| p.name == t.name) {
                     t.name = names[i].clone();
-                    if i == 0
-                        && let Work::Value(set) = self.value
-                        && matches!(set.shape(), ResultShape::Union(_))
-                    {
+                    let members: Vec<String> = match (i, self.value) {
+                        (0, Work::Value(set)) if matches!(set.shape(), ResultShape::Union(_)) => {
+                            set.members().map(|m| m.ty().name(aliases)).collect()
+                        }
+                        (1, _) if !self.work.single() => {
+                            self.work.iter().map(|m| m.name(aliases)).collect()
+                        }
+                        (2, _) if !self.cleanup.single() => {
+                            self.cleanup.iter().map(|m| m.name(aliases)).collect()
+                        }
+                        _ => Vec::new(),
+                    };
+                    if !members.is_empty() {
                         t.name = "|".into();
-                        t.args = set
-                            .members()
-                            .map(|member| TypeName {
-                                name: member.ty().name(aliases),
+                        t.args = members
+                            .into_iter()
+                            .map(|name| TypeName {
+                                name,
                                 args: vec![],
                                 bound: None,
                                 span: site.clone(),
@@ -260,10 +269,10 @@ impl Instances {
             return Ok(i.member);
         }
         for error in [args.work, args.cleanup] {
-            if !aliases.leaf(error) {
+            if !aliases.leaves(error) {
                 return Err(Error::new(
                     site.clone(),
-                    "finish currently requires one built-in or fieldless error type for each operation",
+                    "finish currently requires built-in errors or fieldless error enums for each operation",
                 ));
             }
         }

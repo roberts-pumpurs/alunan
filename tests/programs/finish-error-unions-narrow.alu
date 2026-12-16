@@ -1,0 +1,7 @@
+type Trouble = ReadError | WriteError;
+type Combined = FinishError<usize, ReadError, Trouble>;
+
+fn complete(work: Result<usize, Trouble>, cleanup: Result<Unit, Trouble>)
+    -> Result<usize, Combined> {
+    Ok(finish(move work, move cleanup)?)
+}

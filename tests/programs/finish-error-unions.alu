@@ -1,0 +1,67 @@
+enum CloseError { Busy, Denied }
+type Trouble = Utf8Error | CloseError | PanicInfo;
+type Combined = FinishError<usize, Trouble, Trouble>;
+enum Wrapped { Inner(Trouble) }
+
+fn work(mode: usize) -> Result<usize, Trouble> {
+    if mode == 1 { return Err(CloseError.Busy); }
+    if mode == 2 { discard utf8(b"ab\xe2")?; }
+    if mode == 3 { return Err(PanicInfo(17)); }
+    Ok(9)
+}
+
+fn cleanup(mode: usize) -> Result<Unit, Trouble> {
+    if mode == 1 { return Err(CloseError.Denied); }
+    if mode == 2 { discard utf8(b"a\xff")?; }
+    if mode == 3 { return Err(PanicInfo(19)); }
+    Ok(())
+}
+
+fn inspect(result: Result<Unit, Trouble>, mode: usize, first: Bool) -> Bool {
+    match move result {
+        Ok(_) => false,
+        Err(CloseError.Busy) => mode == 1 && first,
+        Err(CloseError.Denied) => mode == 1 && !first,
+        Err(e: Utf8Error) => mode == 2 && e.incomplete() == first
+            && ((first && e.offset() == 2) || (!first && e.offset() == 1)),
+        Err(p: PanicInfo) => mode == 3 && ((first && p.code() == 17) || (!first && p.code() == 19)),
+    }
+}
+
+fn complete(a: usize, b: usize) -> Result<usize, Combined> {
+    finish(work(a), cleanup(b))
+}
+
+fn verify(a: usize, b: usize) -> Bool {
+    match complete(a, b) {
+        Ok(n) => a == 0 && b == 0 && n == 9,
+        Err(Combined.Work(w)) => b == 0 && inspect(Err(w), a, true),
+        Err(Combined.Cleanup(n, c)) => a == 0 && n == 9 && inspect(Err(c), b, false),
+        Err(Combined.Both(w, c)) => inspect(Err(w), a, true) && inspect(Err(c), b, false),
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut i = 0;
+    while i < 4 {
+        let mut j = 0;
+        while j < 4 {
+            if !verify(i, j) { return 1; }
+            j += 1;
+        }
+        let wrapped = work(i).mapErr(Wrapped.Inner);
+        let valid = match move wrapped {
+            Ok(n) => i == 0 && n == 9,
+            Err(Wrapped.Inner(e)) => inspect(Err(e), i, true),
+        };
+        if !valid { return 2; }
+        i += 1;
+    }
+    match utf8(b"ab\xe2").mapErr(Wrapped.Inner) {
+        Ok(_) => 3,
+        Err(Wrapped.Inner(e)) => match inspect(Err(e), 2, true) {
+            true => 0,
+            false => 4,
+        },
+    }
+}
