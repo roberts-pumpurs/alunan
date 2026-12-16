@@ -166,6 +166,15 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             local(id)
         }
     };
+    // A union value and a nested error never occupy the same first field.
+    let error_value = |id: LocalId| {
+        if matches!(body.locals[id].0, Ty::Union(_)) {
+            let from = local(id);
+            format!(".cause={from}.tag, .value={from}.value")
+        } else {
+            format!(".value={}", scalar_bits(id))
+        }
+    };
     let storage = |p: Place| {
         let base = local(p.local);
         let Some(i) = p.field else { return base };
@@ -190,11 +199,11 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Constant(n) => format!("UINT64_C({n})"),
         Op::Bytes(bytes) => literal(bytes),
         Op::ScalarError(x, c) => format!(
-            "({}){{.error={}, .variant={}, .value={}}}",
+            "({}){{.error={}, .variant={}, {}}}",
             ty(body.locals[inst.dest].0),
             tag(c.member),
             c.index + 1,
-            scalar_bits(*x)
+            error_value(*x)
         ),
         Op::WrapError(x, c) => {
             let from = body.locals[*x].0;
@@ -229,8 +238,8 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             let x = local(*x);
             format!("(Result){{.error={x}.error, .value={x}.value}}")
         }
-        Op::PairError([a, b], c) => {
-            let (a, b) = (local(*a), local(*b));
+        Op::PairError([first_id, b], c) => {
+            let (a, b) = (local(*first_id), local(*b));
             let first = match c.payload.first {
                 crate::recover::Field::Owner(crate::recover::CleanupOwner::Record(_)) => {
                     format!(".record={a}")
@@ -238,8 +247,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 crate::recover::Field::Owner(crate::recover::CleanupOwner::Buffer(_)) => {
                     format!(".buffer=*{a}")
                 }
-                crate::recover::Field::Scalar(Scalar::Float) => format!(".value=float_bits({a})"),
-                crate::recover::Field::Scalar(_) => format!(".value={a}"),
+                crate::recover::Field::Value(_) => error_value(*first_id),
                 crate::recover::Field::Error(_) => format!(".cause={a}.error, .value={a}.value"),
             };
             format!(
@@ -267,6 +275,13 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 "(Result){{.error={}.cause, .value={}.value}}",
                 local(*x),
                 local(*x)
+            )
+        }
+        Op::UnwrapError(x, 0) if matches!(body.locals[inst.dest].0, Ty::Union(_)) => {
+            let from = local(*x);
+            format!(
+                "({}){{.tag={from}.cause, .value={from}.value}}",
+                ty(body.locals[inst.dest].0)
             )
         }
         Op::Payload(x) if matches!(body.locals[inst.dest].0, Ty::Union(_)) => {

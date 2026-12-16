@@ -1,0 +1,8 @@
+type Token = Bool | u8;
+type Issue = FinishError<Bool, ReadError, PanicInfo>;
+
+fn complete(work: Result<Token, ReadError>, cleanup: Result<Unit, PanicInfo>)
+    -> Result<Token, Issue> {
+    let value = finish(move work, move cleanup)?;
+    Ok(move value)
+}

@@ -118,14 +118,16 @@ impl Aliases {
         let mut payloads = std::collections::HashMap::new();
         for (member, index, types) in pending {
             let first = match types.as_slice() {
-                [ty, ..] if self.errors(&ty.name).is_none() && ty.name != "|" => {
-                    let Some(ResultShape::Scalar(s)) = ResultShape::from_value(self.ty(ty)?) else {
+                [ty, ..] if !self.is_error_type(ty) => {
+                    let Some(set) = ResultShape::from_value(self.ty(ty)?)
+                        .and_then(crate::unions::Scalars::from_shape)
+                    else {
                         return Err(Error::new(
                             ty.span.clone(),
-                            "expected a scalar or an error as the first field",
+                            "expected a scalar, a scalar union or an error as the first field",
                         ));
                     };
-                    Field::Scalar(s)
+                    Field::Value(set)
                 }
                 _ => Field::Error(leaf(&types[0])?),
             };
@@ -134,6 +136,11 @@ impl Aliases {
         }
         self.payloads = payloads;
         Ok(())
+    }
+
+    fn is_error_type(&self, ty: &TypeName) -> bool {
+        let error = |t: &TypeName| t.name == "FinishError" || self.errors(&t.name).is_some();
+        error(ty) || ty.name == "|" && ty.args.iter().any(error)
     }
 
     pub fn leaf(&self, member: Errors) -> bool {
@@ -482,13 +489,7 @@ fn resolve_type(aliases: &Aliases, mut t: TypeName) -> Result<Alias> {
         Ok(Alias::Predicate(index))
     } else if let Some(index) = aliases.predicate(&t) {
         Ok(Alias::Predicate(index))
-    } else if t.name == "FinishError"
-        || aliases.errors(&t.name).is_some()
-        || (t.name == "|"
-            && t.args
-                .iter()
-                .any(|a| a.name == "FinishError" || aliases.errors(&a.name).is_some()))
-    {
+    } else if aliases.is_error_type(&t) {
         Ok(Alias::Errors(Errors::parse(&t, aliases)?))
     } else {
         Ok(Alias::Value(aliases.ty(&t)?))

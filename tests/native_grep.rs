@@ -3277,3 +3277,8 @@ fn union_result_preserves_members_through_map_err_and_question_mark() {
 fn union_result_nested_preserves_borrowed_pairs_and_each_catch() {
     compare_sanitized_program("union-result-nested", "");
 }
+
+#[test]
+fn finish_union_recovers_the_original_member_and_cleanup_error() {
+    compare_sanitized_program("finish-union", "");
+}

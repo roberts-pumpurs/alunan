@@ -14,9 +14,7 @@ use std::io;
 enum Fault {
     Plain(Failure),
     RaisedInfo(u8),
-    Scalar(Errors, usize, usize),
-    Wrapped(Errors, usize, Failure),
-    Pair(Errors, usize, Result<usize, Failure>, Failure),
+    Fields(Errors, usize, Result<Payload, Failure>, Option<Failure>),
     Cleanup(Errors, usize, Failure),
 }
 
@@ -25,36 +23,36 @@ impl Fault {
         match self {
             Self::Plain(error) => error,
             Self::RaisedInfo(code) => Failure::Panic(code),
-            Self::Scalar(member, index, _)
-            | Self::Wrapped(member, index, _)
-            | Self::Cleanup(member, index, _)
-            | Self::Pair(member, index, ..) => Failure::Variant(member, index),
+            Self::Cleanup(member, index, _) | Self::Fields(member, index, ..) => {
+                Failure::Variant(member, index)
+            }
         }
     }
 }
 
-// Pairs and nested successes keep the member when Ok holds a union.
-#[derive(Clone, Copy)]
-enum SavedResult {
-    Scalar(Result<usize, Fault>),
+#[derive(Clone, Copy, Debug)]
+enum Payload {
+    Scalar(usize),
     Union(Scalar, usize),
 }
 
-impl SavedResult {
+impl Payload {
     fn save(value: &Value<'_>) -> Self {
         match value {
             Value::Union(member, n) => Self::Union(*member, *n),
-            _ => Self::Scalar(value.result()),
+            _ => Self::Scalar(value.scalar()),
         }
     }
 
     fn load<'a>(self) -> Value<'a> {
         match self {
             Self::Union(member, n) => Value::Union(member, n),
-            Self::Scalar(result) => Value::Result(result),
+            Self::Scalar(n) => Value::Scalar(n),
         }
     }
 }
+
+type SavedResult = Result<Payload, Fault>;
 
 // Booleans and bytes use the same scalar slots as offsets. The checker
 // establishes their types before the interpreter sees a program.
@@ -234,6 +232,21 @@ impl Value<'_> {
 
     fn plain(result: Result<usize, Failure>) -> Self {
         Self::Result(result.map_err(Fault::Plain))
+    }
+
+    fn save_result(&self) -> SavedResult {
+        match self {
+            Self::Union(..) => Ok(Payload::save(self)),
+            _ => self.result().map(Payload::Scalar),
+        }
+    }
+
+    fn load_result(result: SavedResult) -> Self {
+        match result {
+            Ok(Payload::Scalar(n)) => Self::Result(Ok(n)),
+            Ok(Payload::Union(member, n)) => Self::Union(member, n),
+            Err(error) => Self::Result(Err(error)),
+        }
     }
 
     fn result(&self) -> Result<usize, Fault> {
@@ -755,7 +768,7 @@ impl Program {
                         let Value::NestedSuccess(inner) = get(*id) else {
                             unreachable!("checked nested success")
                         };
-                        inner.load()
+                        Value::load_result(*inner)
                     }
                     Op::Payload(id) | Op::UnwrapError(id, 0)
                         if matches!(body.locals[instr.dest].0, Ty::SelfRef(..)) =>
@@ -954,7 +967,7 @@ impl Program {
                         Value::Scalar(0)
                     }
                     Op::Pair(parts) if matches!(body.locals[instr.dest].0, Ty::ResultPair(_)) => {
-                        Value::ResultPair(parts.map(|id| SavedResult::save(get(id))))
+                        Value::ResultPair(parts.map(|id| get(id).save_result()))
                     }
                     Op::Pair(parts) => Value::SlicePair(parts.map(|id| {
                         let Value::Slice { array, start, end } = *get(id) else {
@@ -967,7 +980,7 @@ impl Program {
                             let (array, start, end) = parts[*index];
                             Value::Slice { array, start, end }
                         }
-                        Value::ResultPair(parts) => parts[*index].load(),
+                        Value::ResultPair(parts) => Value::load_result(parts[*index]),
                         _ => unreachable!("checked pair"),
                     },
                     Op::Slice(source, a, b) if BOUNDED => {
@@ -1117,9 +1130,12 @@ impl Program {
                             work,
                         )?
                     }
-                    Op::ScalarError(src, c) => {
-                        Value::Result(Err(Fault::Scalar(c.member, c.index, get(*src).scalar())))
-                    }
+                    Op::ScalarError(src, c) => Value::Result(Err(Fault::Fields(
+                        c.member,
+                        c.index,
+                        Ok(Payload::save(get(*src))),
+                        None,
+                    ))),
                     Op::WrapError(src, c) => {
                         let value = if body.locals[*src].0.owns_resource() {
                             stack[scope.slot(*src)].take_owned()
@@ -1128,7 +1144,12 @@ impl Program {
                         };
                         match value {
                             Value::Result(Err(e @ (Fault::Plain(_) | Fault::RaisedInfo(_)))) => {
-                                Value::Result(Err(Fault::Wrapped(c.member, c.index, e.outer())))
+                                Value::Result(Err(Fault::Fields(
+                                    c.member,
+                                    c.index,
+                                    Err(e.outer()),
+                                    None,
+                                )))
                             }
                             success => success,
                         }
@@ -1156,10 +1177,15 @@ impl Program {
                         use crate::recover::Field;
                         let second = get(*b).result().unwrap_err().outer();
                         let pair = |first| {
-                            Value::Result(Err(Fault::Pair(c.member, c.index, first, second)))
+                            Value::Result(Err(Fault::Fields(
+                                c.member,
+                                c.index,
+                                first,
+                                Some(second),
+                            )))
                         };
                         match c.payload.first {
-                            Field::Scalar(_) => pair(Ok(get(*a).scalar())),
+                            Field::Value(_) => pair(Ok(Payload::save(get(*a)))),
                             Field::Error(_) => pair(Err(get(*a).result().unwrap_err().outer())),
                             Field::Owner(crate::recover::CleanupOwner::Record(_)) => {
                                 let Value::Record(fields) = stack[scope.slot(*a)].take_owned()
@@ -1189,13 +1215,10 @@ impl Program {
                         Value::Buffer(buffer)
                     }
                     Op::UnwrapError(src, index) => match (get(*src).result().unwrap_err(), index) {
-                        (Fault::Wrapped(_, _, error), 0)
-                        | (Fault::Pair(_, _, Err(error), _), 0)
+                        (Fault::Fields(_, _, Err(error), _), 0)
                         | (Fault::Cleanup(_, _, error), 1)
-                        | (Fault::Pair(_, _, _, error), 1) => Value::plain(Err(error)),
-                        (Fault::Scalar(_, _, value), 0) | (Fault::Pair(_, _, Ok(value), _), 0) => {
-                            Value::Scalar(value)
-                        }
+                        | (Fault::Fields(_, _, _, Some(error)), 1) => Value::plain(Err(error)),
+                        (Fault::Fields(_, _, Ok(value), _), 0) => value.load(),
                         _ => unreachable!("checked payload pattern"),
                     },
                     Op::Failure(kind) => Value::plain(Err(*kind)),
@@ -1206,7 +1229,7 @@ impl Program {
                         get(*value).copy()
                     }
                     Op::Ok(value) if body.locals[instr.dest].0.nested_result() => {
-                        Value::NestedSuccess(SavedResult::save(get(*value)))
+                        Value::NestedSuccess(get(*value).save_result())
                     }
                     Op::Ok(value)
                         if body.locals[instr.dest].0.record_result()
@@ -1305,7 +1328,7 @@ impl Program {
                             };
                             Value::Buffer(owner)
                         } else if let Value::NestedSuccess(inner) = get(result) {
-                            inner.load()
+                            Value::load_result(*inner)
                         } else {
                             Value::Scalar(n)
                         };

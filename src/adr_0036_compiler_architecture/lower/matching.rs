@@ -237,7 +237,7 @@ impl Builder<'_> {
                     Test::Result(Case::Wrapped(c), success) => {
                         let ty = match c.payload.field(index) {
                             recover::Field::Error(e) => error_type(e),
-                            recover::Field::Scalar(s) => s.ty(),
+                            recover::Field::Value(set) => set.shape().ty(),
                             recover::Field::Owner(_) => success.ty(),
                         };
                         self.emit(ty, Op::UnwrapError(input, index), &arm.span)

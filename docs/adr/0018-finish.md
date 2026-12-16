@@ -100,7 +100,7 @@ The work error reports incomplete input at byte 2. Cleanup reports
 an invalid byte at offset 1. The program inspects both errors through
 a borrow and then moves the result. Swapping the fields fails the test.
 
-The compiler accepts a scalar or a leaf error as the first field
+The compiler accepts a scalar, a scalar union or a leaf error as the first field
 and a leaf error as the second. A leaf is a built-in error or an enum
 without payloads. [The layout experiment](../research/error-layout.md#two-fields)
 explains the limits. Run `cargo test --locked paired_errors` for
@@ -164,3 +164,21 @@ The [native layout](../research/error-layout.md#owned-structs-in-cleanup-failure
 reserves a separate word for the error offset only when the error
 can contain an owner. As with other struct results, the package must
 own storage and contain no borrowed views.
+
+## Returning a union after failed cleanup
+
+Which value survives if the work returns `1u8` and the close fails?
+In [finish-union.alu](../../tests/programs/finish-union.alu), follow
+`read`, `finish` and `Combined.Cleanup` to `same`. The match selects
+the byte arm. A successful `true` has the same payload bits and a
+different member tag.
+
+The native error header uses the first cause byte for the member tag
+when the first field holds a union. The second cause byte still names
+the cleanup error. The payload words keep the value and the cleanup
+code. This uses the existing 24-byte layout for two-field errors.
+
+Run `cargo test --locked finish_union`. Both execution paths check five
+work outcomes with and without a close failure. Reordering the value
+union preserves the specialization. [Removing a member from the error
+type](../../tests/programs/finish-union-wrong.alu) fails at `?`.

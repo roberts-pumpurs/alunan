@@ -2706,3 +2706,35 @@ fn union_result_nested_rechecks_pair_members_and_catch_results() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
 }
+
+#[test]
+fn finish_union_rechecks_the_recovered_work_type_and_field_tag() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/finish-union.alu");
+    fs::write(&file, source).unwrap();
+    let result = invoke(dir.path(), &file, "run", &[]);
+    assert!(result.status.success(), "{result:?}");
+    let alias = source.replace("FinishError<Token,", "FinishError<u64 | Float | u8 | Bool,");
+    fs::write(&file, alias).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
+    for (bad, expected) in [
+        (
+            include_str!("programs/finish-union-wrong.alu").to_owned(),
+            "cannot propagate FinishError<Bool | u8, ReadError, PanicInfo>",
+        ),
+        (
+            source.replace("Retry(Token)", "Retry(Bool)"),
+            "expected Bool, found Bool | u8 | u64 | Float",
+        ),
+        (
+            source.replace("Cleanup(v, e)", "Cleanup(v)"),
+            "expects 2 payload bindings",
+        ),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
+}

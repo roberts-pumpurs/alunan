@@ -2,7 +2,7 @@
 //! The library body is ordinary Alunan and goes through the caller's checks.
 use crate::{
     aliases::Aliases,
-    data::{Errors, ResultShape, Scalar, Span, Ty},
+    data::{Errors, ResultShape, Span, Ty},
     diagnostic::{Error, Result},
     recover::{CleanupOwner, Field, Payload},
     syntax::{self, Declaration, Function, Parameter, TypeName},
@@ -11,7 +11,7 @@ use std::cell::OnceCell;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Work {
-    Scalar(Scalar),
+    Value(crate::unions::Scalars),
     // The enclosing Result supplies the allocator identity. A call may
     // rename that identity without changing the runtime error tag.
     Owner(CleanupOwner),
@@ -19,8 +19,10 @@ enum Work {
 
 impl Work {
     fn resolve(shape: Option<ResultShape>, site: &Span) -> Result<Self> {
+        if let Some(set) = shape.and_then(crate::unions::Scalars::from_shape) {
+            return Ok(Self::Value(set));
+        }
         match shape {
-            Some(ResultShape::Scalar(s)) => Ok(Self::Scalar(s)),
             Some(ResultShape::Buffer(s)) => Ok(Self::Owner(CleanupOwner::Buffer(s.view))),
             Some(ResultShape::Record(mut record)) => {
                 record.brand = Some(0);
@@ -28,14 +30,14 @@ impl Work {
             }
             _ => Err(Error::new(
                 site.clone(),
-                "finish requires a scalar, Buffer, String or owned struct work value",
+                "finish requires a scalar, scalar union, Buffer, String or owned struct work value",
             )),
         }
     }
 
     fn field(self) -> Field {
         match self {
-            Self::Scalar(s) => Field::Scalar(s),
+            Self::Value(set) => Field::Value(set),
             Self::Owner(v) => Field::Owner(v),
         }
     }
@@ -133,6 +135,22 @@ impl Arguments {
                 t.span = site.clone();
                 if let Some(i) = params.iter().position(|p| p.name == t.name) {
                     t.name = names[i].clone();
+                    if i == 0
+                        && let Work::Value(set) = self.value
+                        && matches!(set.shape(), ResultShape::Union(_))
+                    {
+                        t.name = "|".into();
+                        t.args = set
+                            .members()
+                            .map(|member| TypeName {
+                                name: member.ty().name(aliases),
+                                args: vec![],
+                                bound: None,
+                                span: site.clone(),
+                            })
+                            .collect();
+                        continue;
+                    }
                     if i == 0 && matches!(self.value, Work::Owner(_)) {
                         if let Work::Owner(CleanupOwner::Record(record)) = self.value {
                             let decl = aliases.records.get(record);
@@ -252,7 +270,7 @@ impl Instances {
         let index = aliases.enums().count();
         let member = match args.value {
             Work::Owner(_) => Errors::owned_pair(index),
-            Work::Scalar(_) => Errors::declared(index, true),
+            Work::Value(_) => Errors::declared(index, true),
         }
         .ok_or_else(|| {
             Error::new(

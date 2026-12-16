@@ -1,5 +1,5 @@
 use crate::{
-    data::{Errors, Scalar, Span, Ty},
+    data::{Errors, Span, Ty},
     diagnostic::{Error, Result},
 };
 
@@ -41,7 +41,7 @@ pub enum CleanupOwner {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
-    Scalar(Scalar),
+    Value(crate::unions::Scalars),
     Owner(CleanupOwner),
     Error(Errors),
 }
@@ -49,7 +49,7 @@ pub enum Field {
 impl Field {
     pub fn ty(self, brand: usize) -> Ty {
         match self {
-            Self::Scalar(s) => s.ty(),
+            Self::Value(set) => set.shape().ty(),
             Self::Owner(CleanupOwner::Buffer(view)) => {
                 Ty::Buffer(crate::data::Storage { view, brand })
             }

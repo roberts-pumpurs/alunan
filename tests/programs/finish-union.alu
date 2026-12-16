@@ -1,0 +1,67 @@
+type Token = Bool | u8 | Float | u64;
+type Combined = FinishError<Token, ReadError, PanicInfo>;
+enum Unsent { Retry(Token), Failed(Token, PanicInfo) }
+
+fn read(choice: usize) -> Result<Token, ReadError> {
+    if choice == 0 { return Err(ReadError.Failed); }
+    if choice == 1 { return Ok(true); }
+    if choice == 2 { return Ok(1u8); }
+    if choice == 3 { return Ok(-0.75); }
+    Ok(18446744073709551615u64)
+}
+
+fn close(fail: Bool) -> Result<Unit, PanicInfo> {
+    if fail { return Err(PanicInfo(17)); }
+    Ok(())
+}
+
+fn process(choice: usize, fail: Bool) -> Result<Token, Combined | Overflow> {
+    let result = finish(read(choice), close(fail))?;
+    Ok(move result)
+}
+
+fn same(value: Token, choice: usize) -> Bool {
+    match move value {
+        b: Bool => b && choice == 1,
+        n: u8 => n == 1u8 && choice == 2,
+        x: Float => x == -0.75 && choice == 3,
+        n: u64 => n == 18446744073709551615 && choice == 4,
+    }
+}
+
+fn verify(choice: usize, fail: Bool) -> Bool {
+    match process(choice, fail) {
+        Ok(v) => !fail && same(move v, choice),
+        Err(Combined.Work(_)) => !fail && choice == 0,
+        Err(Combined.Cleanup(v, e)) => fail && e.code() == 17 && same(move v, choice),
+        Err(Combined.Both(_, e)) => fail && choice == 0 && e.code() == 17,
+        Err(_: Overflow) => false,
+    }
+}
+
+fn send(value: Token, retry: Bool) -> Result<Unit, Unsent> {
+    if retry { return Err(Unsent.Retry(move value)); }
+    Err(Unsent.Failed(move value, PanicInfo(9)))
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut i = 0;
+    while i < 5 {
+        if !verify(i, false) || !verify(i, true) { return 1; }
+        i += 1;
+    }
+    let retry = match send(true, true) {
+        Ok(_) => false,
+        Err(Unsent.Retry(v)) => same(move v, 1),
+        Err(Unsent.Failed(_, _)) => false,
+    };
+    if !retry { return 2; }
+    match send(1u8, false) {
+        Ok(_) => 3,
+        Err(Unsent.Retry(_)) => 4,
+        Err(Unsent.Failed(v, e)) => match e.code() == 9 && same(move v, 2) {
+            true => 0,
+            false => 5,
+        },
+    }
+}
