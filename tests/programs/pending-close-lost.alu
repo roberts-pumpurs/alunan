@@ -1,0 +1,9 @@
+enum CloseError { Busy }
+struct PendingClose<A> { data: Buffer<A> }
+
+fn abandon<A>(outcome: Result<Unit, (PendingClose<A>, CloseError)>) -> Unit {
+    match move outcome {
+        Ok(_) => (),
+        Err((_, reason)) => (),
+    }
+}

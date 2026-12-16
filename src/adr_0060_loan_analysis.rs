@@ -169,7 +169,7 @@ fn merge_loan(loans: &mut Loans, key: (Place, Origin), incoming: &Loan) -> bool 
 fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
     let inputs: &[LocalId] = match op {
         Op::Call(_, args, _) | Op::TextParts(args) | Op::Record(args) => args,
-        Op::Pair(args) => args,
+        Op::Pair(args) | Op::Recovery(args) => args,
         Op::FindText(x, y) => return std::slice::from_ref(x).iter().copied().chain(Some(*y)),
         Op::LendFields(x, _)
         | Op::Field(x, _)
@@ -189,6 +189,7 @@ fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         | Op::Ok(x)
         | Op::WrapError(x, _)
         | Op::Payload(x)
+        | Op::UnwrapError(x, _)
         | Op::SnapshotLimit(x)
         | Op::Copy(x)
         | Op::Len(x)
@@ -348,7 +349,7 @@ fn transfer(
         );
     };
     match &inst.op {
-        Op::Payload(src) if matches!(ty, Ty::SelfRef(..)) => {
+        Op::Payload(src) | Op::UnwrapError(src, 0) if matches!(ty, Ty::SelfRef(..)) => {
             lend(Place::whole(*src), Place::whole(inst.dest))
         }
         Op::FieldView(src, i) => lend(Place::field(*src, *i), Place::whole(inst.dest)),

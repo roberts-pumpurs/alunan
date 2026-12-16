@@ -1,6 +1,6 @@
 use crate::{
     aliases::Aliases,
-    data::{Errors, Span, Success, Ty},
+    data::{Errors, ResultShape, Span, Ty},
     diagnostic::{Error, Result},
     stream::Failure,
     syntax::{Arm, Pattern},
@@ -75,7 +75,7 @@ pub enum Test {
     Some(Ty),
     None,
     Bool(bool),
-    Result(Case, Success),
+    Result(Case, ResultShape),
 }
 
 pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<Vec<Test>> {
@@ -139,7 +139,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
     let Ty::Result(success, errors) = ty else {
         return Err(Error::new(span.clone(), "match expects a Bool or Result"));
     };
-    let mut remaining = if success == Success::BOOL {
+    let mut remaining = if success == ResultShape::BOOL {
         vec![Case::Ok(Some(true)), Case::Ok(Some(false))]
     } else {
         vec![Case::Ok(None)]
@@ -169,6 +169,15 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         let case = match (arm.variant.as_deref(), &arm.pattern) {
             (Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
             (Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
+            (Some("Err"), Pattern::Pair(_)) if matches!(success, ResultShape::Recovery(_)) => {
+                Case::Err(errors)
+            }
+            (Some("Err"), _) if matches!(success, ResultShape::Recovery(_)) => {
+                return Err(Error::new(
+                    arm.span.clone(),
+                    "match Err((owner, error)) to preserve the cleanup owner",
+                ));
+            }
             (Some("Err"), Pattern::Variant(family, variant, names)) if !names.is_empty() => {
                 let c = crate::recover::Constructor::resolve(
                     aliases,
@@ -234,7 +243,11 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
     if let Some(missing) = remaining.first() {
         return Err(Error::new(
             span.clone(),
-            format!("missing match arm for {}", missing.name(aliases)),
+            if matches!(success, ResultShape::Recovery(_)) && !matches!(missing, Case::Ok(_)) {
+                "missing match arm for Err((owner, error))".to_owned()
+            } else {
+                format!("missing match arm for {}", missing.name(aliases))
+            },
         ));
     }
     Ok(cases)

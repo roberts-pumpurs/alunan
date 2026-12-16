@@ -3,7 +3,7 @@ pub mod policies;
 use crate::adr_0035_library_policies::Requirement;
 use crate::recover::{Field, Payload};
 use crate::{
-    data::{Errors, Success, Ty},
+    data::{Errors, ResultShape, Ty},
     diagnostic::{Error, Result},
     syntax::{Bound, Function, TypeName},
 };
@@ -119,7 +119,7 @@ impl Aliases {
         for (member, index, types) in pending {
             let first = match types.as_slice() {
                 [ty, _] if self.errors(&ty.name).is_none() && ty.name != "|" => {
-                    let Some(Success::Scalar(s)) = Success::from_value(self.ty(ty)?) else {
+                    let Some(ResultShape::Scalar(s)) = ResultShape::from_value(self.ty(ty)?) else {
                         return Err(Error::new(
                             ty.span.clone(),
                             "expected a scalar or an error as the first field",
@@ -250,10 +250,32 @@ impl Aliases {
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()
             && t.bound.is_none()
+            && error.name == "(,)"
+            && let [owner, reason] = error.args.as_slice()
+        {
+            let payload = self.result_type(owner, brands)?;
+            let Some(ResultShape::Record(record)) = ResultShape::from_value(payload) else {
+                return Err(Error::new(
+                    owner.span.clone(),
+                    "a recovery handle must own storage and contain no borrowed views",
+                ));
+            };
+            let errors = Errors::parse(reason, self)?;
+            if self.ty(value)? != Ty::Unit || !self.leaf(errors) {
+                return Err(Error::new(
+                    t.span.clone(),
+                    "expected Result<Unit, (Owner, E)> with one error type without payloads",
+                ));
+            }
+            return Ok(Ty::Result(ResultShape::Recovery(record), errors));
+        }
+        if t.name == "Result"
+            && let [value, error] = t.args.as_slice()
+            && t.bound.is_none()
             && self.record(&value.name).is_some_and(|r| r.brand.is_some())
         {
             let payload = self.result_type(value, brands)?;
-            let Some(success @ Success::Record(_)) = Success::from_value(payload) else {
+            let Some(success @ ResultShape::Record(_)) = ResultShape::from_value(payload) else {
                 return Err(Error::new(
                     value.span.clone(),
                     "a struct in a Result must own storage and contain no borrowed views",
@@ -269,7 +291,7 @@ impl Aliases {
         {
             let storage = crate::data::Storage::resolve(value, brands)?;
             return Ok(Ty::Result(
-                Success::Buffer(storage),
+                ResultShape::Buffer(storage),
                 Errors::parse_in(error, self, Some((storage, brands)))?,
             ));
         }
@@ -351,7 +373,7 @@ impl Aliases {
             ("u8", []) => Ok(Ty::U8),
             ("usize", []) => Ok(Ty::Usize),
             ("Result", [value, err]) => {
-                let success = Success::from_value(self.ty(value)?).ok_or_else(|| {
+                let success = ResultShape::from_value(self.ty(value)?).ok_or_else(|| {
                     Error::new(
                         value.span.clone(),
                         "expected a scalar or a Result with a scalar payload",

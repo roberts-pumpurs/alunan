@@ -146,4 +146,110 @@ mod tests {
             assert!(err.message.contains(expected), "{err:?}");
         }
     }
+
+    #[test]
+    fn pending_close_rejects_lost_owners_and_invalid_borrows() {
+        let src = include_str!("../tests/programs/pending-close.alu");
+        for (old, new, reason) in [
+            (
+                "let intact =",
+                "discard db.size(); let intact =",
+                "use of a moved struct",
+            ),
+            (
+                "ticket.data.len()",
+                "ticket.size()",
+                "PendingClose has no method size",
+            ),
+            (
+                "let outcome = forward(PendingClose.retry(move pending, alloc, true));",
+                "discard PendingClose.retry(move pending, alloc, true);",
+                "cannot discard an owner",
+            ),
+            (
+                "Err((pending, _)) => retry(move pending, alloc)",
+                "Err(_) => 1",
+                "match Err((owner, error))",
+            ),
+            (
+                "Err((pending, _)) => retry(move pending, alloc)",
+                "Err((pending, _)) => 1",
+                "releasing or transferring field `data` in PendingClose",
+            ),
+            (
+                "Err((move pending, CloseError.Locked))",
+                "Err(CloseError.Locked)",
+                "return the cleanup owner",
+            ),
+            (
+                "ticket.data.len() == size",
+                "-> Bool { discard PendingClose.retry(move ticket, alloc, true); true }",
+                "cannot move a shared receiver",
+            ),
+            (
+                "Err((ticket, _)) => ticket.data.len() == size,",
+                "",
+                "missing match arm for Err((owner, error))",
+            ),
+        ] {
+            let err = compile(&src.replace(old, new))
+                .err()
+                .unwrap_or_else(|| panic!("accepted {new}"));
+            assert!(err.message.contains(reason), "{err:?}");
+        }
+        let loan = r#"let view = match &outcome { Err((ticket, _)) => ticket.data.bytes(), Ok(_) => b"" };"#;
+        for site in ["discard match &mut outcome", "let code: Int"] {
+            let src = src.replace(site, &format!("{loan} {site}"));
+            compile(&src.replace(site, &format!("discard view.len(); {site}"))).unwrap();
+            let err = compile(&src.replace("if intact", "discard view.len(); if intact"))
+                .err()
+                .unwrap();
+            assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
+        }
+        let lost = compile(include_str!("../tests/programs/pending-close-lost.alu"))
+            .err()
+            .unwrap();
+        assert!(lost.message.contains("cannot discard the cleanup owner"));
+    }
+
+    #[test]
+    fn pending_close_requires_the_same_owner_and_allocator_across_propagation() {
+        for (input, output) in [
+            ("CloseError", "(Database<X>, CloseError)"),
+            ("(Database<X>, CloseError)", "CloseError"),
+            ("(Database<X>, CloseError)", "(PendingClose<X>, CloseError)"),
+            ("(Database<X>, CloseError)", "(Database<Y>, CloseError)"),
+        ] {
+            let src = format!("enum CloseError {{ Busy }}
+                struct Database<A> {{ data: Buffer<A> }}
+                struct PendingClose<A> {{ data: Buffer<A> }}
+                fn forward<X,Y>(input: Result<Unit, {input}>, x: &mut Allocator<X>, y: &mut Allocator<Y>)
+                    -> Result<Unit, {output}> {{ (move input)?; Ok(()) }}");
+            let err = compile(&src).err().unwrap();
+            assert!(
+                err.message.contains("must preserve the cleanup owner"),
+                "{err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pending_close_error_borrow_keeps_the_failure_path_reachable() {
+        let src = include_str!("../tests/programs/pending-close-index.alu");
+        for borrow in ["&bad", "&mut bad"] {
+            let src = src
+                .replace("let bad:", "let mut bad:")
+                .replace("&bad", borrow);
+            let err = compile(&src).err().unwrap();
+            assert!(
+                err.message.contains("cannot prove the byte index"),
+                "{err:?}"
+            );
+            compile(&src.replace(
+                "input[held.data.len()]",
+                "-> u8 { let n = held.data.len(); let byte = if n < input.len() { input[n] } else { b'x' }; byte }",
+            ))
+            .unwrap();
+        }
+    }
 }

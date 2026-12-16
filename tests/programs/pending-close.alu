@@ -1,0 +1,103 @@
+enum CloseError { Busy, Locked }
+struct Database<A> { data: Buffer<A> }
+struct PendingClose<A> { data: Buffer<A> }
+
+impl<A> Database<A> {
+    fn size(&self) -> usize { self.data.len() }
+
+    fn tryClose(db: Database<A>, alloc: &mut Allocator<A>, busy: Bool)
+        -> Result<Unit, (Database<A>, CloseError)> needs Free<A> {
+        if busy { return Err((move db, CloseError.Busy)); }
+        let { data } = move db;
+        Buffer.free(move data, alloc);
+        Ok(())
+    }
+
+    fn close(db: Database<A>) -> Result<Unit, (PendingClose<A>, CloseError)> {
+        let { data } = move db;
+        let pending = PendingClose { data: move data };
+        Err((move pending, CloseError.Locked))
+    }
+}
+
+impl<A> PendingClose<A> {
+    fn retry(pending: PendingClose<A>, alloc: &mut Allocator<A>, locked: Bool)
+        -> Result<Unit, (PendingClose<A>, CloseError)> needs Free<A> {
+        if locked { return Err((move pending, CloseError.Locked)); }
+        let { data } = move pending;
+        Buffer.free(move data, alloc);
+        Ok(())
+    }
+}
+
+fn forward<A>(outcome: Result<Unit, (PendingClose<A>, CloseError)>)
+    -> Result<Unit, (PendingClose<A>, CloseError)> {
+    (move outcome)?;
+    Ok(())
+}
+
+fn release<A>(pending: PendingClose<A>, alloc: &mut Allocator<A>) -> Result<Unit, CloseError> needs Free<A> {
+    let outcome = forward(PendingClose.retry(move pending, alloc, false));
+    match move outcome {
+        Ok(_) => Ok(()),
+        Err((last, reason)) => -> Result<Unit, CloseError> {
+            let { data } = move last;
+            Buffer.free(move data, alloc);
+            Err(reason)
+        },
+    }
+}
+
+fn retry<A>(pending: PendingClose<A>, alloc: &mut Allocator<A>) -> Int needs Free<A> {
+    let outcome = forward(PendingClose.retry(move pending, alloc, true));
+    match move outcome {
+        Ok(_) => 2,
+        Err((again, _)) => -> Int {
+            let released = release(move again, alloc);
+            match move released {
+                Ok(_) => 0,
+                Err(CloseError.Locked) => 3,
+                Err(CloseError.Busy) => 6,
+            }
+        },
+    }
+}
+
+fn shutdown<A>(db: Database<A>, alloc: &mut Allocator<A>) -> Int needs Free<A> {
+    let size = db.size();
+    let mut outcome = forward(Database.close(move db));
+    let intact = match &outcome {
+        Ok(_) => false,
+        Err((ticket, _)) => ticket.data.len() == size,
+    };
+    discard match &mut outcome {
+        Err((ticket, _)) => ticket.data.clear(),
+        Ok(_) => (),
+    };
+    let cleared = match &outcome {
+        Err((ticket, _)) => ticket.data.len() == 0,
+        Ok(_) => false,
+    };
+    let code: Int = match move outcome {
+        Ok(_) => 4,
+        Err((pending, _)) => retry(move pending, alloc),
+    };
+    if intact && cleared && size == 4 { code } else { 5 }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    let allocated = appendGrowing(&mut buffer, b"data", alloc);
+    let ok = match move allocated { Ok(_) => true, Err(_) => false };
+    if !ok {
+        Buffer.free(move buffer, alloc);
+        return 1;
+    }
+    let db = Database { data: move buffer };
+    let busy = argv.len() < 2;
+    let outcome = Database.tryClose(move db, alloc, busy);
+    match move outcome {
+        Ok(_) => 0,
+        Err((returned, _)) => shutdown(move returned, alloc),
+    }
+}

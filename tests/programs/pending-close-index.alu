@@ -1,0 +1,10 @@
+enum CloseError { Busy }
+struct File<A> { data: Buffer<A> }
+fn probe<A>(file: File<A>, input: Bytes) -> Result<Unit, (File<A>, CloseError)> {
+    let bad: Result<Unit, (File<A>, CloseError)> = Err((move file, CloseError.Busy));
+    discard match &bad {
+        Err((held, _)) => input[held.data.len()],
+        Ok(_) => b'x',
+    };
+    move bad
+}

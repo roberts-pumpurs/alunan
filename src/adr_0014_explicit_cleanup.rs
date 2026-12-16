@@ -137,13 +137,14 @@ pub fn check(
                         live.remove(src);
                     }
                 }
-                Op::Copy(src) | Op::Payload(src)
+                Op::Copy(src) | Op::Payload(src) | Op::UnwrapError(src, 0)
                     if matches!(body.locals[inst.dest].0, Ty::Receiver(..) | Ty::SelfRef(..)) =>
                 {
                     check_use(*src)?
                 }
                 Op::UnwrapError(src, 1) => check_use(*src)?,
-                Op::PairError([src, _], _)
+                Op::Recovery([src, _])
+                | Op::PairError([src, _], _)
                 | Op::Take(src)
                 | Op::Copy(src)
                 | Op::Payload(src)
@@ -283,10 +284,10 @@ pub fn check(
                 // Keep the failed Result until the return or attempt consumes
                 // it. Only the success edge transfers ownership to the payload.
                 edge(failure, &live)?;
+                if body.locals[result].0.holds_buffer() && !live.remove(&result) {
+                    return Err(Error::new(block.span.clone(), "missing owned Result"));
+                }
                 if body.locals[dest].0.holds_buffer() {
-                    if !live.remove(&result) {
-                        return Err(Error::new(block.span.clone(), "missing owned Result"));
-                    }
                     live.insert(dest);
                 }
                 edge(success, &live)?;

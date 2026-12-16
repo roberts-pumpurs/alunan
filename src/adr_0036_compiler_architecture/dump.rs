@@ -151,6 +151,7 @@ impl Program {
             Op::Take(x) | Op::MoveBuffer(x) => format!("move {}", local(*x)),
             Op::IsCase(x, c) => format!("{} is {}", local(*x), c.name(&self.aliases)),
             Op::WrapError(x, c) => format!("{}.mapErr({})", local(*x), c.name(&self.aliases)),
+            Op::Recovery([a, b]) => format!("Err(({}, {}))", local(*a), local(*b)),
             Op::PairError([a, b], c) => {
                 format!("{}({}, {})", c.name(&self.aliases), local(*a), local(*b))
             }

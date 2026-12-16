@@ -1551,3 +1551,14 @@ fn acquisition_rechecks_a_new_exit_before_close() {
         "releasing or transferring field `scratch`",
     );
 }
+
+#[test]
+fn pending_close_rechecks_the_retry_owner_after_an_edit() {
+    let src = include_str!("programs/pending-close.alu");
+    compare_erased_names(
+        src,
+        &src.replace("again", "returnedPending"),
+        &src.replace("release(move again, alloc)", "release(move pending, alloc)"),
+        "use of a moved struct",
+    );
+}

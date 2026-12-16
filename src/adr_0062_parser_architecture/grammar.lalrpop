@@ -84,8 +84,6 @@ ViewResult: TypeName = {
 };
 ReturnType: TypeName = {
     ViewResult,
-    <l:@L> "(" <a:Type> "," <b:Type> ")" <r:@R> =>
-        TypeName { name: "(,)".into(), args: vec![a,b], bound: None, span: l..r },
     <l:@L> "(" <a:SliceResult> "," <b:SliceResult> ")" <r:@R> =>
         TypeName { name: "(,)".into(), args: vec![a,b], bound: None, span: l..r },
 };
@@ -154,6 +152,8 @@ FieldSet: Bound = {
     "only" <fields:BorrowedFields> => Bound::BorrowFields(fields),
 };
 Type: TypeName = {
+    <l:@L> "(" <a:Type> "," <b:Type> ")" <r:@R> =>
+        TypeName { name: "(,)".into(), args: vec![a,b], bound: None, span: l..r },
     <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <selection:FieldSet> <r:@R> =>
         TypeName { name, args:args.unwrap_or_default(), bound:Some(selection), span:l..r },
     <l:@L> "&" <name:Name> <r:@R> =>
@@ -288,6 +288,7 @@ BoolPattern: Pattern = {
     "false" => Pattern::Bool(false),
 };
 Pattern: Pattern = {
+    "(" <a:Name> "," <b:Name> ")" => Pattern::Pair([a,b]),
     BoolPattern,
     <family:Name> "." <variant:Name> <binding:("(" <List<Name>> ")")?> => Pattern::Variant(family, variant, binding.unwrap_or_default()),
     <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),

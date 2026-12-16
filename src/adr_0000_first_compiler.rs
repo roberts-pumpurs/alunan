@@ -1,7 +1,7 @@
 use crate::{
     adr_0025_bytes_and_text::read_line,
     compiler::Program,
-    data::{Success, Ty},
+    data::{ResultShape, Ty},
     effects::Effect,
 };
 use std::{
@@ -19,7 +19,7 @@ impl Program {
                     .iter()
                     .all(|(_, t)| matches!(t, Ty::Allocator(_)))
                 && f.params.len() - 1 <= allocators
-                && matches!(f.result, Ty::Result(Success::BOOL, _))
+                && matches!(f.result, Ty::Result(ResultShape::BOOL, _))
         })
     }
 

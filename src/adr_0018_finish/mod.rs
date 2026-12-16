@@ -2,7 +2,7 @@
 //! The library body is ordinary Alunan and goes through the caller's checks.
 use crate::{
     aliases::Aliases,
-    data::{Errors, Scalar, Span, Storage, Success, Ty, View},
+    data::{Errors, ResultShape, Scalar, Span, Storage, Ty, View},
     diagnostic::{Error, Result},
     recover::{Field, Payload},
     syntax::{self, Declaration, Function, Parameter, TypeName},
@@ -56,7 +56,7 @@ impl Arguments {
                 ));
             }
             Work::Owner(storage.view)
-        } else if let Some(Success::Scalar(s)) = Success::from_value(aliases.ty(value)?) {
+        } else if let Some(ResultShape::Scalar(s)) = ResultShape::from_value(aliases.ty(value)?) {
             Work::Scalar(s)
         } else {
             return Err(Error::new(
@@ -72,15 +72,16 @@ impl Arguments {
     }
 
     pub fn from_results(work: Ty, cleanup: Ty, span: &Span) -> Result<Self> {
-        let (Ty::Result(value, work), Ty::Result(Success::UNIT, cleanup)) = (work, cleanup) else {
+        let (Ty::Result(value, work), Ty::Result(ResultShape::UNIT, cleanup)) = (work, cleanup)
+        else {
             return Err(Error::new(
                 span.clone(),
                 "finish expects Result<T, W> and Result<Unit, C>",
             ));
         };
         let value = match value {
-            Success::Buffer(s) => Work::Owner(s.view),
-            Success::Scalar(s) => Work::Scalar(s),
+            ResultShape::Buffer(s) => Work::Owner(s.view),
+            ResultShape::Scalar(s) => Work::Scalar(s),
             _ => {
                 return Err(Error::new(
                     span.clone(),

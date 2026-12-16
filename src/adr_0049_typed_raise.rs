@@ -1,6 +1,6 @@
 use crate::{
     aliases::Aliases,
-    data::{Errors, Signature, Success, Ty},
+    data::{Errors, ResultShape, Signature, Ty},
     diagnostic::{Error, Result},
     effects::Effect,
     syntax::TypeName,
@@ -37,7 +37,7 @@ impl Signature {
     // The effect set at a call stays distinct from a returned Result.
     pub fn outcome(&self) -> Result<Ty> {
         let Some(success) =
-            Success::from_value(self.result).filter(|_| !self.result.holds_buffer())
+            ResultShape::from_value(self.result).filter(|_| !self.result.holds_buffer())
         else {
             return Err(Error::new(
                 self.span.clone(),

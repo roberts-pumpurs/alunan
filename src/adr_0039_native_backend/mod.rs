@@ -41,12 +41,13 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         },
         Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
-        Ty::Result(Success::Record(r), _) => return format!("RecordResult{}", r.id).into(),
-        Ty::Result(Success::Text, _) => "TextResult",
-        Ty::Result(Success::Nested(_, e), _) if e.paired() => "WideNestedResult",
-        Ty::Result(Success::Nested(..), _) => "NestedResult",
-        Ty::Result(Success::Buffer(_), e) if e.owns() => "WideBufferResult",
-        Ty::Result(Success::Buffer(_), _) => "BufferResult",
+        Ty::Result(ResultShape::Recovery(r), _) => return format!("Recovery{}", r.id).into(),
+        Ty::Result(ResultShape::Record(r), _) => return format!("RecordResult{}", r.id).into(),
+        Ty::Result(ResultShape::Text, _) => "TextResult",
+        Ty::Result(ResultShape::Nested(_, e), _) if e.paired() => "WideNestedResult",
+        Ty::Result(ResultShape::Nested(..), _) => "NestedResult",
+        Ty::Result(ResultShape::Buffer(_), e) if e.owns() => "WideBufferResult",
+        Ty::Result(ResultShape::Buffer(_), _) => "BufferResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) if paired(t) => "WideResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
         Ty::Buffer(_) => "Buffer *",
@@ -150,6 +151,24 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             } else {
                 format!("{dst} = {source}; if ({dst}.error != OK) {{ {wrap} }}")
             };
+        }
+        Op::Recovery([owner, reason]) => {
+            let reason = local(*reason);
+            format!(
+                "({}){{.error={reason}.error, .value={reason}.value, .record={}}}",
+                ty(body.locals[inst.dest].0),
+                local(*owner)
+            )
+        }
+        Op::UnwrapError(x, 0) if matches!(body.locals[inst.dest].0, Ty::SelfRef(..)) => {
+            format!("&{}.record", local(*x))
+        }
+        Op::UnwrapError(x, 0) if body.locals[*x].0.recovery().is_some() => {
+            format!("{}.record", local(*x))
+        }
+        Op::UnwrapError(x, 1) if body.locals[*x].0.recovery().is_some() => {
+            let x = local(*x);
+            format!("(Result){{.error={x}.error, .value={x}.value}}")
         }
         Op::PairError([a, b], c) => {
             let (a, b) = (local(*a), local(*b));
@@ -402,7 +421,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Ok(x) if body.locals[inst.dest].0.text_result() => {
             format!("(TextResult){{.error=OK,.text={}}}", local(*x))
         }
-        Op::Ok(x) if let Ty::Result(inner @ Success::Nested(..), _) = body.locals[inst.dest].0 => {
+        Op::Ok(x)
+            if let Ty::Result(inner @ ResultShape::Nested(..), _) = body.locals[inst.dest].0 =>
+        {
             // A catch removes the outer error member from the inner result.
             // That member may have been the only two-field variant.
             let value = forward(local(*x), body.locals[*x].0, inner.ty());
@@ -683,12 +704,16 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         .flat_map(|&i| program.bodies[i].locals.values().map(|l| l.0));
     let mut values = BTreeSet::new();
     let mut results = BTreeSet::new();
+    let mut recoveries = BTreeSet::new();
     let mut projections = BTreeSet::new();
     let mut arena = false;
     for layout in locals.chain(parameters) {
         arena |= layout == Ty::Arena;
-        if let Ty::Result(Success::Record(record), _) = layout {
+        if let Ty::Result(ResultShape::Record(record), _) = layout {
             results.insert(record.id);
+            values.insert(record.id);
+        } else if let Some(record) = layout.recovery() {
+            recoveries.insert(record.id);
             values.insert(record.id);
         } else if let Ty::Fields(record, writes) = layout {
             projections.insert((record.id, writes));
@@ -741,6 +766,13 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 }
             }
             writeln!(c, "}} {};", ty(layout)).unwrap();
+            if matches!(layout, Ty::Record(_)) && recoveries.contains(&i) {
+                writeln!(
+                    c,
+                    "typedef struct {{ uint32_t error; size_t value; R{i} record; }} Recovery{i};"
+                )
+                .unwrap();
+            }
             if matches!(layout, Ty::Record(_)) && results.contains(&i) {
                 writeln!(c, "typedef struct {{ uint32_t error; uint16_t variant; uint8_t cause, next_cause; union {{ struct {{ size_t value, second; }}; R{i} record; }}; }} RecordResult{i};").unwrap();
             }

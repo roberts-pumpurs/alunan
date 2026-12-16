@@ -999,7 +999,10 @@ impl Builder<'_> {
                 // Generic code transfers T explicitly even when a scalar
                 // instantiation has no ownership obligation.
                 if self.instance.library
-                    && matches!(Success::from_value(self.ty(id)), Some(Success::Scalar(_)))
+                    && matches!(
+                        ResultShape::from_value(self.ty(id)),
+                        Some(ResultShape::Scalar(_))
+                    )
                 {
                     return Ok(self.emit(self.ty(id), Op::Take(id), span));
                 }
@@ -1417,6 +1420,17 @@ impl Builder<'_> {
                         "Err requires an expected Result type",
                     ));
                 };
+                if let ResultShape::Recovery(record) = success {
+                    let Kind::Pair(owner, reason) = &arg.kind else {
+                        return Err(Error::new(
+                            arg.span.clone(),
+                            "return the cleanup owner with Err((move owner, error))",
+                        ));
+                    };
+                    let owner = self.expect(owner, Ty::Record(record))?;
+                    let reason = self.error_field(reason, Ty::Error(errors))?;
+                    return Ok(self.emit(ty, Op::Recovery([owner, reason]), span));
+                }
                 if let Kind::Name(name) = &arg.kind
                     && let Some(&(id, _)) = self.names.get(name)
                 {
@@ -1521,10 +1535,11 @@ impl Builder<'_> {
                 let value = self.expr_with_type(arg, expected)?;
                 let actual = self.ty(value);
                 let matches = match (want, actual) {
-                    (Success::Buffer(want), Ty::Result(Success::Buffer(got), e)) => {
+                    (ResultShape::Buffer(want), Ty::Result(ResultShape::Buffer(got), e)) => {
                         got.view == want.view && errors == e
                     }
-                    (Success::Record(want), Ty::Result(Success::Record(got), e)) => {
+                    (ResultShape::Recovery(want), Ty::Result(ResultShape::Recovery(got), e))
+                    | (ResultShape::Record(want), Ty::Result(ResultShape::Record(got), e)) => {
                         got.id == want.id && errors == e
                     }
                     _ => false,
@@ -1846,7 +1861,7 @@ impl Builder<'_> {
                 return Err(Error::new(span.clone(), "utf8 expects one byte view"));
             };
             return Ok((
-                Ty::Result(Success::Text, Errors::UTF8),
+                Ty::Result(ResultShape::Text, Errors::UTF8),
                 Op::Utf8(self.expect(source, Ty::Bytes)?),
             ));
         }
@@ -1893,12 +1908,12 @@ impl Builder<'_> {
             let second = self.expect(b, Ty::Usize)?;
             return Ok(match name {
                 "checkedAdd" => (
-                    Ty::Result(Success::USIZE, Errors::OVERFLOW),
+                    Ty::Result(ResultShape::USIZE, Errors::OVERFLOW),
                     Op::CheckedAdd(first, second),
                 ),
                 "wrappingAdd" => (Ty::Usize, Op::WrappingAdd(first, second)),
                 "getByte" => (
-                    Ty::Result(Success::U8, Errors::BOUNDS),
+                    Ty::Result(ResultShape::U8, Errors::BOUNDS),
                     Op::GetByte(first, second),
                 ),
                 _ => unreachable!(),
@@ -1916,19 +1931,27 @@ impl Builder<'_> {
                 _ => None,
             };
             let value = self.expr_with_type(arg, expected_value)?;
-            let success = Success::from_value(self.ty(value)).ok_or_else(|| {
+            if let Some(ty @ Ty::Result(ResultShape::Recovery(_), _)) = expected
+                && self.ty(value) == Ty::Unit
+            {
+                return Ok((ty, Op::Ok(value)));
+            }
+            let success = ResultShape::from_value(self.ty(value)).ok_or_else(|| {
                 Error::new(
                     span.clone(),
-                    "Ok expects a scalar, a scalar Result or an owned Buffer",
+                    format!(
+                        "unsupported Ok payload of type {}",
+                        self.ty(value).name(&self.defs.aliases)
+                    ),
                 )
             })?;
             let default = match success {
-                Success::UNIT | Success::BOOL => Errors::WRITE,
-                Success::INT | Success::USIZE => Errors::READ,
-                Success::U8 => Errors::BOUNDS,
-                Success::Text => Errors::UTF8,
-                Success::Buffer(_) | Success::Record(_) => Errors::MEMORY,
-                Success::Nested(_, errors) => errors,
+                ResultShape::Recovery(_) | ResultShape::UNIT | ResultShape::BOOL => Errors::WRITE,
+                ResultShape::INT | ResultShape::USIZE => Errors::READ,
+                ResultShape::U8 => Errors::BOUNDS,
+                ResultShape::Text => Errors::UTF8,
+                ResultShape::Buffer(_) | ResultShape::Record(_) => Errors::MEMORY,
+                ResultShape::Nested(_, errors) => errors,
             };
             let errors = match expected {
                 Some(Ty::Result(_, errors)) => errors,

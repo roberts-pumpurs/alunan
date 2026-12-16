@@ -11,10 +11,10 @@ pub struct ResultPair {
 
 impl ResultPair {
     pub fn new(parts: [Ty; 2], site: &Span) -> Result<Self> {
-        use crate::data::Success;
+        use crate::data::ResultShape;
         let [
-            Ty::Result(Success::Scalar(a), left),
-            Ty::Result(Success::Scalar(b), right),
+            Ty::Result(ResultShape::Scalar(a), left),
+            Ty::Result(ResultShape::Scalar(b), right),
         ] = parts
         else {
             return Err(Error::new(
@@ -31,7 +31,7 @@ impl ResultPair {
     pub fn types(self) -> [Ty; 2] {
         std::array::from_fn(|i| {
             Ty::Result(
-                crate::data::Success::Scalar(self.successes[i]),
+                crate::data::ResultShape::Scalar(self.successes[i]),
                 self.errors[i],
             )
         })
@@ -147,6 +147,16 @@ pub fn success_type(
     let Ty::Result(success, errors) = result else {
         return Err(Error::new(site, "`?` requires a Result value"));
     };
+    if result.recovery() != boundary.recovery() {
+        return Err(Error::new(
+            site,
+            "propagation must preserve the cleanup owner and its allocator identity",
+        )
+        .related(
+            declaration.clone(),
+            format!("this boundary returns {}", boundary.name(aliases)),
+        ));
+    }
     if !matches!(boundary, Ty::Result(_, allowed) if allowed.contains(errors)) {
         let errors = match boundary {
             Ty::Result(_, allowed) => errors.except(allowed),

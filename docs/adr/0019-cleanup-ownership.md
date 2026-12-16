@@ -92,8 +92,7 @@ Run `cargo test --locked failed_close`. The interpreter and native
 tests also fail each scratch allocation in turn. Both verify one
 release per successful request. This models descriptor reuse in
 Alunan. It does not open a host file or make a scalar descriptor
-an opaque resource. Returning a database or a retry handle in the
-error still needs support.
+an opaque resource.
 
 ## Fallible acquisition
 
@@ -115,3 +114,32 @@ Run `cargo test --locked acquisition`. The tests inject each allocation
 failure and a failed write. They also move the write error exit ahead
 of close and compare clean and cached diagnostics. This implementation
 covers structs that own storage and contain no borrowed views.
+
+## Returning an owner on failure
+
+In [pending-close.alu](../../tests/programs/pending-close.alu), search
+for `Database.tryClose(move db`. When the database is busy, the caller
+gets a new binding in `Err((returned, _))`. It can query the size through
+`returned`. The old `db` stays moved. The second method, `Database.close`,
+returns a `PendingClose` on failure. Only that type's methods are available.
+The program borrows the handle, clears its buffer, retries twice and
+releases the buffer even if the last retry fails.
+
+The compiler accepts `Result<Unit, (Owner<A>, E)>` for structs that own
+storage and contain no borrowed views. Here `E` is a built-in error or
+an enum without payloads. A consuming match must bind the owner.
+[Ignoring it](../../tests/programs/pending-close-lost.alu) fails at
+the pattern. A borrowed match leaves the owner in the result. The
+`?` in `forward` requires the destination to preserve the owner's
+type and allocator identity. Neither engine allocates a second buffer.
+
+A borrowed error field needs its own projection in the compiler graph.
+The arithmetic checker represents a known failure as minus one. Reading
+the handle as a success payload would tell the solver that minus one
+fits in a `usize`. That contradiction hid an [unsafe index](../../tests/programs/pending-close-index.alu).
+Run `cargo test --locked pending_close` for the index and its guarded
+version, both close outcomes, allocation failure and repeated retries.
+
+The library still cannot pass an owning cleanup error to `finish`.
+The compiler also lacks private fields. The example can restrict
+method calls, but it cannot hide the underlying buffer from a caller.

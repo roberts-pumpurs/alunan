@@ -122,6 +122,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::GetByte(x, y)
                 | Op::Binary(_, x, y)
                 | Op::Pair([x, y])
+                | Op::Recovery([x, y])
                 | Op::PairError([x, y], _)
                 | Op::ByteRef(x, ByteIndex::At(y))
                 | Op::StoreField(x, _, y)

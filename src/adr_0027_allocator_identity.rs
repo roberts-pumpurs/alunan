@@ -1,5 +1,5 @@
 use crate::{
-    data::{Signature, Span, Success, Ty},
+    data::{ResultShape, Signature, Span, Ty},
     diagnostic::{Error, Result},
     effects::Effect,
     syntax::TypeName,
@@ -21,10 +21,10 @@ pub fn brand(t: &TypeName, names: &[String]) -> Result<usize> {
 
 pub fn parameter(ty: Ty) -> Option<usize> {
     match ty {
-        Ty::Buffer(storage) | Ty::Result(Success::Buffer(storage), _) => Some(storage.brand),
+        Ty::Buffer(storage) | Ty::Result(ResultShape::Buffer(storage), _) => Some(storage.brand),
         Ty::Allocator(i) => Some(i),
         Ty::Record(r)
-        | Ty::Result(Success::Record(r), _)
+        | Ty::Result(ResultShape::Record(r) | ResultShape::Recovery(r), _)
         | Ty::SelfRef(r, _)
         | Ty::Fields(r, _) => r.brand,
         _ => None,
@@ -97,13 +97,17 @@ pub fn instantiate(
             record.brand = record.brand.map(|i| bindings[i].as_ref().unwrap().0);
             Ty::Record(record)
         }
-        Ty::Result(Success::Record(mut record), errors) => {
+        Ty::Result(ResultShape::Recovery(mut record), errors) => {
             record.brand = record.brand.map(|i| bindings[i].as_ref().unwrap().0);
-            Ty::Result(Success::Record(record), errors)
+            Ty::Result(ResultShape::Recovery(record), errors)
+        }
+        Ty::Result(ResultShape::Record(mut record), errors) => {
+            record.brand = record.brand.map(|i| bindings[i].as_ref().unwrap().0);
+            Ty::Result(ResultShape::Record(record), errors)
         }
         Ty::Buffer(i) => Ty::Buffer(substitute(i)),
-        Ty::Result(Success::Buffer(i), errors) => {
-            Ty::Result(Success::Buffer(substitute(i)), errors)
+        Ty::Result(ResultShape::Buffer(i), errors) => {
+            Ty::Result(ResultShape::Buffer(substitute(i)), errors)
         }
         ty => ty,
     };

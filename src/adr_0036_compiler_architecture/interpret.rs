@@ -45,6 +45,7 @@ enum Value<'a> {
     Buffer(Buffer),
     OwnedSuccess(Buffer),
     OwnedFailure(Buffer, Fault),
+    RecordFailure(Box<[Value<'a>]>, Fault),
     Arena(Fixed),
     LocalAllocator(usize),
     Allocator(usize),
@@ -127,6 +128,7 @@ impl Value<'_> {
             | Self::Allocator(_)
             | Self::Buffer(_)
             | Self::OwnedSuccess(_)
+            | Self::RecordFailure(..)
             | Self::OwnedFailure(..) => {
                 unreachable!("checked noncopyable resource")
             }
@@ -180,7 +182,8 @@ impl Value<'_> {
                 start,
                 end,
             } => {
-                let Value::Record(fields) = &stack[*slot] else {
+                let (Value::Record(fields) | Value::RecordFailure(fields, _)) = &stack[*slot]
+                else {
                     unreachable!("checked storage field")
                 };
                 &fields[*field].bytes(stack)[*start..*end]
@@ -210,7 +213,7 @@ impl Value<'_> {
         ) {
             return Ok(0);
         }
-        if let Self::OwnedFailure(_, error) = self {
+        if let Self::OwnedFailure(_, error) | Self::RecordFailure(_, error) = self {
             return Err(*error);
         }
         let Self::Result(r) = self else {
@@ -276,7 +279,7 @@ fn field_slot(stack: &[Value<'_>], mut slot: usize, mut field: usize) -> (usize,
                 field = indices[field];
                 slot = *parent;
             }
-            Value::Record(_) => return (slot, field),
+            Value::Record(_) | Value::RecordFailure(..) => return (slot, field),
             _ => unreachable!("checked struct"),
         }
     }
@@ -287,7 +290,7 @@ fn storage_at<'a>(stack: &'a mut [Value<'_>], slot: usize, field: Option<usize>)
         return stack[slot].buffer();
     };
     let (slot, field) = field_slot(stack, slot, i);
-    let Value::Record(fields) = &mut stack[slot] else {
+    let (Value::Record(fields) | Value::RecordFailure(fields, _)) = &mut stack[slot] else {
         unreachable!("checked storage field")
     };
     fields[field].buffer()
@@ -613,7 +616,9 @@ impl Program {
                     Op::LendFields(src, indices) => Value::Fields(scope.slot(*src), indices),
                     Op::FieldView(src, index) => {
                         let (slot, field) = field_slot(stack, scope.slot(*src), *index);
-                        let Value::Record(fields) = &stack[slot] else {
+                        let (Value::Record(fields) | Value::RecordFailure(fields, _)) =
+                            &stack[slot]
+                        else {
                             unreachable!()
                         };
                         Value::FieldView {
@@ -625,7 +630,9 @@ impl Program {
                     }
                     Op::Field(src, index) => {
                         let (slot, field) = field_slot(stack, scope.slot(*src), *index);
-                        let Value::Record(fields) = &stack[slot] else {
+                        let (Value::Record(fields) | Value::RecordFailure(fields, _)) =
+                            &stack[slot]
+                        else {
                             unreachable!()
                         };
                         fields[field].copy()
@@ -633,7 +640,9 @@ impl Program {
                     Op::StoreField(src, index, rhs) => {
                         let value = get(*rhs).copy();
                         let (slot, field) = field_slot(stack, scope.slot(*src), *index);
-                        let Value::Record(fields) = &mut stack[slot] else {
+                        let (Value::Record(fields) | Value::RecordFailure(fields, _)) =
+                            &mut stack[slot]
+                        else {
                             unreachable!()
                         };
                         fields[field] = value;
@@ -655,8 +664,8 @@ impl Program {
                         stack[scope.slot(*x)].take_owned()
                     }
                     Op::Copy(x) | Op::Take(x)
-                        if (body.locals[*x].0.buffer_result()
-                            || body.locals[*x].0.record_result())
+                        if matches!(body.locals[*x].0, Ty::Result(..))
+                            && body.locals[*x].0.holds_buffer()
                             && !matches!(body.locals[instr.dest].0, Ty::BorrowedError(_)) =>
                     {
                         stack[scope.slot(*x)].take_owned()
@@ -671,7 +680,9 @@ impl Program {
                         };
                         Value::Result(*inner)
                     }
-                    Op::Payload(id) if matches!(body.locals[instr.dest].0, Ty::SelfRef(..)) => {
+                    Op::Payload(id) | Op::UnwrapError(id, 0)
+                        if matches!(body.locals[instr.dest].0, Ty::SelfRef(..)) =>
+                    {
                         Value::Receiver(scope.slot(*id))
                     }
                     Op::Payload(id) if body.locals[*id].0.record_result() => {
@@ -985,6 +996,23 @@ impl Program {
                             }
                             success => success,
                         }
+                    }
+                    Op::Recovery([owner, reason]) => {
+                        let error = get(*reason).result().unwrap_err();
+                        let Value::Record(fields) = stack[scope.slot(*owner)].take_owned() else {
+                            unreachable!("checked recovery handle")
+                        };
+                        Value::RecordFailure(fields, error)
+                    }
+                    Op::UnwrapError(src, 1) if body.locals[*src].0.recovery().is_some() => {
+                        Value::Result(get(*src).result())
+                    }
+                    Op::UnwrapError(src, 0) if body.locals[*src].0.recovery().is_some() => {
+                        let Value::RecordFailure(fields, _) = stack[scope.slot(*src)].take_owned()
+                        else {
+                            unreachable!("checked recovery handle")
+                        };
+                        Value::Record(fields)
                     }
                     Op::PairError([a, b], c) => {
                         use crate::recover::Field;

@@ -49,6 +49,12 @@ impl Builder<'_> {
                 "mapErr requires a Result value",
             ));
         };
+        if matches!(ok, ResultShape::Recovery(_)) {
+            return Err(Error::new(
+                receiver.span.clone(),
+                "match Err((owner, error)) to preserve the cleanup owner before mapping the error",
+            ));
+        }
         if c.payload.second.is_some() || c.payload.first != recover::Field::Error(errors) {
             return Err(Error::new(
                 constructor.span.clone(),
@@ -65,7 +71,7 @@ impl Builder<'_> {
     pub(super) fn error_constructor(
         &mut self,
         arg: &Expr,
-        expected: Option<(Success, Errors)>,
+        expected: Option<(ResultShape, Errors)>,
     ) -> Result<Option<(Errors, Op)>> {
         let Kind::Method(receiver, variant, values) = &arg.kind else {
             return Ok(None);
@@ -92,7 +98,7 @@ impl Builder<'_> {
         let mut field = |i: usize| {
             let field = c.payload.field(i);
             let brand = match expected {
-                Some((Success::Buffer(owner), _)) => owner.brand,
+                Some((ResultShape::Buffer(owner), _)) => owner.brand,
                 _ => 0,
             };
             let ty = field.ty(brand);
@@ -117,7 +123,7 @@ impl Builder<'_> {
         Ok(Some((c.member, op)))
     }
 
-    fn error_field(&mut self, value: &Expr, ty: Ty) -> Result<LocalId> {
+    pub(super) fn error_field(&mut self, value: &Expr, ty: Ty) -> Result<LocalId> {
         if let Ty::Error(error) = ty
             && !matches!(&value.kind, Kind::Name(name) if self.names.contains_key(name))
         {

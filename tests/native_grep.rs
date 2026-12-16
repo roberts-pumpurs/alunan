@@ -2461,3 +2461,40 @@ fn acquisition_keeps_the_header_alive_and_closes_every_successful_file() {
         }
     }
 }
+
+#[test]
+fn pending_close_preserves_the_reason_and_releases_the_returned_owner_once() {
+    let source = include_str!("programs/pending-close.alu");
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("retry");
+    let file = dir.path().join("retry.alu");
+    for (locked, expected) in [(false, 0), (true, 3)] {
+        fs::write(
+            &file,
+            source.replace("alloc, false", &format!("alloc, {locked}")),
+        )
+        .unwrap();
+        sanitized_command(file.to_str().unwrap(), &exe);
+        for (args, status) in [
+            ("8 0 0 0 1 0", 0),
+            ("8 0 0 0 1 0 none", expected),
+            ("8 1 0 0 1 0 none", 1),
+        ] {
+            let native = Command::new(&exe)
+                .env("ALUNAN_TEST_FIRST_SIZE", "4")
+                .args(args.split_whitespace())
+                .output()
+                .unwrap();
+            assert_eq!(native.status.code(), Some(status), "{native:?}");
+            assert!(native.stdout.is_empty() && native.stderr.is_empty());
+            if status != 1 {
+                let mut reference = Command::new(ALUNAN);
+                reference.arg("run").arg(&file);
+                if !args.ends_with("none") {
+                    reference.arg("close");
+                }
+                assert_eq!(native, reference.output().unwrap());
+            }
+        }
+    }
+}

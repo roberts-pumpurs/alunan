@@ -1362,3 +1362,31 @@ fn acquisition_transfers_the_struct_only_on_success_and_cleans_up_on_write_failu
         );
     }
 }
+
+#[test]
+fn pending_close_keeps_one_allocation_across_retries() {
+    let source = include_str!("../../tests/programs/pending-close.alu");
+    for (locked, argc, fail_at, status) in [
+        (false, 2, None, 0),
+        (false, 1, None, 0),
+        (true, 1, None, 3),
+        (false, 1, Some(1), 1),
+    ] {
+        let program =
+            compile(&source.replace("alloc, false", &format!("alloc, {locked}"))).unwrap();
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let code = program.command(
+            &[&b"test"[..], b"close"][..argc],
+            &mut io::empty(),
+            &mut vec![],
+            &mut vec![],
+            &mut alloc,
+        );
+        assert_eq!(code, Some(status));
+        assert_eq!(alloc.requests, [4]);
+        assert_eq!(alloc.released.len(), usize::from(fail_at.is_none()));
+    }
+}

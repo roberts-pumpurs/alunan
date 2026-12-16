@@ -31,7 +31,7 @@ pub enum Ty {
     Usize,
     Unit,
     Optional(View),
-    Result(Success, Errors),
+    Result(ResultShape, Errors),
     Arena,
     Allocator(usize),
     Buffer(Storage),
@@ -56,7 +56,9 @@ impl View {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Success {
+pub enum ResultShape {
+    // Unit on success, an owned record and a leaf error on failure.
+    Recovery(crate::adr_0035_library_policies::Record),
     Text,
     Record(crate::adr_0035_library_policies::Record),
     Buffer(Storage),
@@ -73,7 +75,7 @@ pub enum Scalar {
     Usize,
 }
 
-impl Success {
+impl ResultShape {
     pub const INT: Self = Self::Scalar(Scalar::Int);
     pub const UNIT: Self = Self::Scalar(Scalar::Unit);
     pub const BOOL: Self = Self::Scalar(Scalar::Bool);
@@ -97,6 +99,7 @@ impl Success {
 
     pub fn ty(self) -> Ty {
         match self {
+            Self::Recovery(_) => Ty::Unit,
             Self::Text => Ty::Text,
             Self::Buffer(brand) => Ty::Buffer(brand),
             Self::Record(r) => Ty::Record(r),
@@ -130,7 +133,7 @@ impl Ty {
     }
 
     pub fn text_result(self) -> bool {
-        matches!(self, Self::Result(Success::Text, _))
+        matches!(self, Self::Result(ResultShape::Text, _))
     }
     pub fn borrowed_view(self) -> bool {
         matches!(
@@ -151,28 +154,39 @@ impl Ty {
     }
     pub fn owned_record(self) -> Option<crate::adr_0035_library_policies::Record> {
         match self {
-            Self::Record(r) | Self::Result(Success::Record(r), _) if r.brand.is_some() => Some(r),
+            Self::Record(r)
+            | Self::Result(ResultShape::Record(r) | ResultShape::Recovery(r), _)
+                if r.brand.is_some() =>
+            {
+                Some(r)
+            }
+            _ => None,
+        }
+    }
+    pub fn recovery(self) -> Option<crate::adr_0035_library_policies::Record> {
+        match self {
+            Self::Result(ResultShape::Recovery(r), _) => Some(r),
             _ => None,
         }
     }
     pub fn record_result(self) -> bool {
-        matches!(self, Self::Result(Success::Record(_), _))
+        matches!(self, Self::Result(ResultShape::Record(_), _))
     }
     pub fn storage(self) -> Option<Storage> {
         match self {
-            Self::Buffer(storage) | Self::Result(Success::Buffer(storage), _) => Some(storage),
+            Self::Buffer(storage) | Self::Result(ResultShape::Buffer(storage), _) => Some(storage),
             _ => None,
         }
     }
     pub fn nested_result(self) -> bool {
-        matches!(self, Self::Result(Success::Nested(..), _))
+        matches!(self, Self::Result(ResultShape::Nested(..), _))
     }
     pub fn buffer_result(self) -> bool {
-        matches!(self, Self::Result(Success::Buffer(_), _))
+        matches!(self, Self::Result(ResultShape::Buffer(_), _))
     }
-    pub const READ: Self = Self::Result(Success::USIZE, Errors::READ);
-    pub const WRITE: Self = Self::Result(Success::UNIT, Errors::WRITE);
-    pub const REPORT: Self = Self::Result(Success::BOOL, Errors::WRITE);
+    pub const READ: Self = Self::Result(ResultShape::USIZE, Errors::READ);
+    pub const WRITE: Self = Self::Result(ResultShape::UNIT, Errors::WRITE);
+    pub const REPORT: Self = Self::Result(ResultShape::BOOL, Errors::WRITE);
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
         match self {
             Self::Fields(r, writes) | Self::SelfRef(r, writes @ Some(_)) => {
@@ -227,6 +241,13 @@ impl Ty {
             Self::Arena => "Arena",
             Self::Allocator(_) => "Allocator",
             Self::Buffer(storage) => storage.name(),
+            Self::Result(ResultShape::Recovery(r), errors) => {
+                return format!(
+                    "Result<Unit, ({}, {})>",
+                    Self::Record(r).name(aliases),
+                    errors.name(aliases)
+                );
+            }
             Self::Result(ok, errors) => {
                 return format!(
                     "Result<{}, {}>",
@@ -466,6 +487,7 @@ pub enum Op {
     CheckDecrease(Vec<(LocalId, LocalId)>),
     CheckPredicate(LocalId, usize, PredicateSite),
     WrapError(LocalId, crate::recover::Constructor),
+    Recovery([LocalId; 2]),
     PairError([LocalId; 2], crate::recover::Constructor),
     UnwrapError(LocalId, usize),
     Failure(crate::stream::Failure),

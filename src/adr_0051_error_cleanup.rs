@@ -31,7 +31,7 @@ pub fn failure(body: &Body, result: LocalId) -> Option<bool> {
         for op in defs.get(&id)? {
             let failed = match **op {
                 Op::Ok(_) => false,
-                Op::Failure(_) | Op::PairError(..) => true,
+                Op::Failure(_) | Op::PairError(..) | Op::Recovery(_) => true,
                 Op::WrapError(src, _) | Op::Copy(src)
                     if matches!(body.locals[src].0, Ty::Error(_)) =>
                 {

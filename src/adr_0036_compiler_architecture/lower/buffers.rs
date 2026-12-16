@@ -1,6 +1,6 @@
 use super::{
-    Access, Builder, Effect, Error, Errors, Expr, Kind, Loan, LocalId, Op, Result, Span, Success,
-    Ty,
+    Access, Builder, Effect, Error, Errors, Expr, Kind, Loan, LocalId, Op, Result, ResultShape,
+    Span, Ty,
 };
 use crate::{
     data::{Exit, Place, Storage, View},
@@ -144,7 +144,7 @@ impl Builder<'_> {
             view: View::Text,
         };
         Ok((
-            Ty::Result(Success::Buffer(owner), Errors::MEMORY),
+            Ty::Result(ResultShape::Buffer(owner), Errors::MEMORY),
             Op::Concat(parts, allocator),
         ))
     }
@@ -255,7 +255,7 @@ impl Builder<'_> {
         };
         self.loans.truncate(start);
         Ok((
-            Ty::Result(Success::UNIT, errors),
+            Ty::Result(ResultShape::UNIT, errors),
             Op::Append {
                 buffer,
                 bytes,

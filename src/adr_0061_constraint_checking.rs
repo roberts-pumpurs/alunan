@@ -277,7 +277,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
             }
         }
         // Independent unknowns overapproximate bytes and call results.
-        Op::NoView | Op::PairError(..) => Int::from_i64(-1),
+        Op::NoView | Op::PairError(..) | Op::Recovery(_) => Int::from_i64(-1),
         Op::UnwrapError(..)
         | Op::Concat(..)
         | Op::IsSome(_)

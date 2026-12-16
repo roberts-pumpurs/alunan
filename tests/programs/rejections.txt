@@ -71,6 +71,8 @@ panic-forward.alu validate can panic, add `?` to forward it or handle the call w
 panic-leak.alu owner may leave scope without Buffer.free
 panic-mut-byte.alu catch requires a read-only validator
 partial-bound.alu cannot prove the required count bound
+pending-close-index.alu cannot prove the byte index is below the slice length
+pending-close-lost.alu cannot discard the cleanup owner, bind and release or transfer it
 permission-wrong-source.alu borrowed bytes could escape their owner, `row.pattern` is outside the declared return sources
 policy-effect-wrong.alu log<Logs> requires Publish<Logs>
 policy-generic-wrong.alu Logs does not implement TopicPolicy

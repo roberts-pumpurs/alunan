@@ -195,6 +195,7 @@ pub struct Variant {
 }
 
 pub enum Pattern {
+    Pair([String; 2]),
     Empty,
     Variant(String, String, Vec<String>),
     Bool(bool),
