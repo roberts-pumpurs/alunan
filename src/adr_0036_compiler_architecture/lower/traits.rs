@@ -35,9 +35,20 @@ impl<'a> Builder<'a> {
                 unreachable!()
             };
             let contract = &self.defs.traits[bound];
+            let implementation = record.map(|r| contract.selected(r));
             for (slot, &variable) in variables.iter().enumerate() {
-                let (arg, origin) = if let Some(record) = record {
-                    let implementation = contract.selected(record);
+                let (arg, origin) = if let Some(implementation) = implementation {
+                    if scheme.required.contains(&variable) {
+                        crate::restrictions::needs(
+                            callee,
+                            self.defs,
+                            &implementation.effects[slot],
+                        )
+                        .map_err(|e| {
+                            e.related(site.clone(), "receiver passed here")
+                                .related(implementation.span.clone(), "effect argument fixed here")
+                        })?;
+                    }
                     (
                         Argument::Known(implementation.effects[slot].as_slice()),
                         &implementation.span,
@@ -56,12 +67,12 @@ impl<'a> Builder<'a> {
                     .related(first.clone(), "first argument fixed here")
                     .related(origin.clone(), "incompatible argument here"));
                 }
-                if record.is_none() && scheme.required.contains(&variable) {
+                if implementation.is_none() && scheme.required.contains(&variable) {
                     self.propagate(value, slot, site)?;
                 }
             }
-            if let Some(record) = record {
-                scheme.extend(variables, contract.selected(record), needs);
+            if let Some(implementation) = implementation {
+                scheme.extend(variables, implementation, needs);
             }
         }
         Ok(())

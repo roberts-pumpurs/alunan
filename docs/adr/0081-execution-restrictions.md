@@ -203,6 +203,23 @@ the earlier rules. The following cases require the proposed extension.
    affected restricted call on a warm build as on a clean build.
    Keep the same grant and accept an unrestricted caller.
 
+## Checking effect arguments
+
+Can a helper declare `needs E forbids Stdout` and accept a callback
+that needs Stdout if the helper never calls it? Search for
+`callback_substitutions` in the [package tests](../../tests/packages.rs).
+The helper still declares the callback's effects in its own signature.
+Substituting Stdout would contradict that signature. The checker
+rejects the call and identifies the argument that supplies Stdout.
+
+When forwarding an unknown callback, either the forwarding function
+or the callback must exclude the conflicting effect. An effect-free
+callback supplies no effects. `NoRaise` excludes escaping Panic and
+Raise. Wait cannot appear in an effect argument. These facts apply
+only to substitution. Invoking a callback under a restriction still
+requires the callback's execution promise. For example, `NoRaise`
+alone permits a locally caught panic.
+
 ## Event loops and generic file opens
 
 Can a callback run forever even when each request finishes? Search for

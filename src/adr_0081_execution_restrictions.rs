@@ -71,9 +71,49 @@ pub fn require(actual: &Signature, expected: &Signature, site: &Span) -> Result<
     }
     Ok(())
 }
-pub fn declaration(sig: &Signature, defs: &crate::effects::Definitions) -> Result<()> {
+// A forwarded effect parameter is still unknown. Either the enclosing
+// signature or this callback must exclude a conflicting substitution.
+pub fn forward(
+    callee: &Signature,
+    enclosing: &Signature,
+    callback: &Callback,
+    operation: &Signature,
+    site: &Span,
+) -> Result<()> {
     use Behavior::*;
-    for effect in &sig.needs {
+    if matches!(callback.effects, CallbackEffects::Pure) {
+        return Ok(());
+    }
+    for rule in callee.forbids.difference(&enclosing.forbids) {
+        if *rule == Wait || operation.forbids.contains(rule) {
+            continue;
+        }
+        if matches!(rule, Panic | Raise) && matches!(callback.effects, CallbackEffects::NoRaise(_))
+        {
+            continue;
+        }
+        return Err(Error::new(
+            site.clone(),
+            format!("forwarding `{}` may require {rule:?}", callback.name),
+        )
+        .related(callback.span.clone(), "callback effects declared here")
+        .related(
+            callee.span.clone(),
+            format!("{} forbids {rule:?}", callee.name),
+        ));
+    }
+    Ok(())
+}
+pub fn needs(
+    sig: &Signature,
+    defs: &crate::effects::Definitions,
+    effects: &[Effect],
+) -> Result<()> {
+    use Behavior::*;
+    if sig.forbids.is_empty() {
+        return Ok(());
+    }
+    for effect in effects {
         let rule = match effect {
             Effect::Panic => Panic,
             Effect::Abort => Abort,

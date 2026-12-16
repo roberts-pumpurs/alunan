@@ -93,6 +93,7 @@ impl<'a> Builder<'a> {
 
     pub(super) fn callback_argument(
         &mut self,
+        callee: &Signature,
         formal: &Callback,
         arg: &Expr,
         values: &[LocalId],
@@ -172,6 +173,7 @@ impl<'a> Builder<'a> {
             }
             let forwarded = &self.defs.services[actual.service].operations[0];
             crate::restrictions::require(forwarded, expected, &arg.span)?;
+            crate::restrictions::forward(callee, self.function, actual, forwarded, &arg.span)?;
             if (!forwarded.matches_operation(expected) || forwarded.needs != expected.needs)
                 || matches!(formal.effects, CallbackEffects::Pure)
                     && !matches!(actual.effects, CallbackEffects::Pure)
@@ -302,6 +304,8 @@ impl<'a> Builder<'a> {
         if !actual.escaping().eq(expected.escaping()) {
             return Err(mismatch().related(actual.span.clone(), "callback control effects differ"));
         }
+        crate::restrictions::needs(callee, self.defs, &actual.needs)
+            .map_err(|e| e.related(arg.span.clone(), "callback supplies these effects"))?;
         // The helper signature already includes the callback's escaping
         // effects. All ordinary permissions remain bound at this site.
         let remap = |i| {

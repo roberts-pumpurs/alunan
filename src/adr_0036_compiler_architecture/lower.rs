@@ -2674,6 +2674,7 @@ impl Builder<'_> {
             })?;
         for callback in &callee.callbacks {
             providers.push(self.callback_argument(
+                callee,
                 callback,
                 &args[callback.position],
                 &values,

@@ -32,6 +32,16 @@ the parameter. The result is the caller's obligation, including at a
 direct call on a concrete receiver. A method body can require fewer
 services. Reject an additional service outside the substituted contract.
 
+Can a method promise `forbids Stdout` if its effect argument includes
+Stdout? Search for `fixed_effects_cannot` in the
+[package tests](../../tests/packages.rs). Check the method's
+`needs` clause. A method that requests the argument would contradict
+its own promise, even with an empty body. Reject that implementation.
+A second method that omits the argument can keep the promise. Apply
+the same check when a helper requests the receiver's effect argument.
+The [checker](../../src/adr_0081_execution_restrictions.rs) uses
+the expanded effects, so an alias cannot hide the conflict.
+
 In the [test](../../tests/trait-sets.alu), Quiet implements Writer with
 the empty set. Changing its argument to Output also changes the caller's
 obligation, even if the body still writes nothing. In the

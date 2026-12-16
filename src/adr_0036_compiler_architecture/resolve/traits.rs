@@ -286,6 +286,18 @@ impl Resolved {
                 "trait effect arguments require NoRaise, declare exits on the method",
             ));
         }
+        // The trait's bound applies even when the implementation uses less.
+        let contract = &self.defs.traits[id];
+        for method in &contract.methods {
+            for &slot in &method.receiver_effects.required {
+                crate::restrictions::needs(method, &self.defs, &effects[slot]).map_err(|e| {
+                    e.related(
+                        span.clone(),
+                        format!("{} fixed here", contract.parameters[slot]),
+                    )
+                })?;
+            }
+        }
         let mut slots = vec![None; self.defs.traits[id].methods.len()];
         for f in functions {
             let mut sig = method(&self.defs, f.header)?;

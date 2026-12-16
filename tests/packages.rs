@@ -1203,6 +1203,90 @@ fn hints_recheck_the_whole_graph_and_preserve_both_aliases_and_grants() {
 }
 
 #[test]
+fn callback_substitutions_preserve_the_helpers_effect_restrictions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = r#"
+use std::io::Stdout;
+fn ignore<E: NoRaise>(cb: fn() needs E) -> Unit needs E forbids Stdout {}
+fn report() -> Unit needs Stdout { discard Stdout.line(b"called"); }
+fn silent() -> Unit {}
+fn main() -> Unit needs Stdout { ignore(silent); }
+"#;
+    write(dir, "calls.alu", src);
+    ok(dir, &["check", "calls.alu"]);
+    let forward = "fn pass<F: NoRaise>(visit: fn() needs F) -> Unit needs F { ignore(visit); }";
+    for (bad, reason) in [
+        (
+            src.replace("ignore(silent)", "ignore(report)"),
+            "ignore both needs and forbids Stdout",
+        ),
+        (
+            format!("{src}{forward}"),
+            "forwarding `visit` may require Stdout",
+        ),
+    ] {
+        write(dir, "calls.alu", &bad);
+        for cmd in ["check", "build", "run"] {
+            err(dir, &[cmd, "calls.alu"], reason);
+        }
+    }
+    for allowed in [
+        forward.replace("needs F)", "needs F forbids Stdout)"),
+        forward.replace("needs F {", "needs F forbids Stdout {"),
+    ] {
+        write(dir, "calls.alu", &format!("{src}{allowed}"));
+        ok(dir, &["check", "calls.alu"]);
+    }
+}
+
+#[test]
+fn fixed_effects_cannot_contradict_method_or_helper_restrictions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"
+use std::io::Stdout;
+effects Printing = Stdout;
+trait Poll<E> {
+    fn tick(&self) -> Unit needs E;
+    fn ready(&self) -> Bool forbids Stdout;
+}
+struct Clock { value: u8 }
+impl Poll<{Printing}> for Clock {
+    fn tick(&self) -> Unit forbids Stdout {}
+    fn ready(&self) -> Bool forbids Stdout { true }
+}
+fn ready<E, C: Poll<E>>(c: &C) -> Bool forbids Stdout { c.ready() }
+fn main() -> Unit needs Stdout {
+    let c = Clock { value: 0u8 };
+    discard ready(&c);
+}
+"#;
+    write(dir, "clock.alu", source);
+    ok(dir, &["check", "clock.alu"]);
+    for (from, to, reason) in [
+        (
+            "needs E;",
+            "needs E forbids Stdout;",
+            "tick both needs and forbids Stdout",
+        ),
+        (
+            "-> Bool forbids Stdout { c.",
+            "-> Bool needs E forbids Stdout { c.",
+            "ready both needs and forbids Stdout",
+        ),
+    ] {
+        let conflict = source.replace(from, to);
+        write(dir, "clock.alu", &conflict);
+        for cmd in ["check", "build", "run"] {
+            err(dir, &[cmd, "clock.alu"], reason);
+        }
+        write(dir, "clock.alu", &conflict.replace("{Printing}", "{}"));
+        ok(dir, &["check", "clock.alu"]);
+    }
+}
+
+#[test]
 fn trait_effects_follow_the_receiver_through_forwarding_and_mutation() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

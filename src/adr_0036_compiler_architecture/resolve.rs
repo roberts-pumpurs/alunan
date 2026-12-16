@@ -434,7 +434,7 @@ pub(super) fn scoped_signature(
         needs,
         span,
     };
-    crate::restrictions::declaration(&sig, defs)?;
+    crate::restrictions::needs(&sig, defs, &sig.needs)?;
     sig.from = contract.resolve(&sig, &defs.aliases)?;
     Ok(sig)
 }
