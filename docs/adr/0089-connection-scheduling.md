@@ -47,6 +47,15 @@ A successful short transfer advances the caller by the confirmed
 count. The echo loop finishes one reply before reading another message.
 The kernel buffers and bounded input window apply backpressure.
 
+The [provider](../../src/adr_0071_host_environments/network.c) samples
+the monotonic clock before each receive attempt. It installs the new
+deadline only when the receive succeeds. Bytes already buffered need
+no clock read. If the clock fails while preparing a wait, read or
+write, the operation returns the corresponding I/O error. The caller
+keeps the [confirmed prefix](0116-tcp-transfer-errors.md). Search
+for `can_retry` to follow readiness and interruptions. Either can
+arrive after the deadline, so the provider checks time before retrying.
+
 SIGINT and SIGTERM set an atomic flag. Poll checks it at least once
 per 100 ms timeout, subject to scheduling. Stop admission and resume
 all blocked callbacks. The server attempts close code 1001 after a

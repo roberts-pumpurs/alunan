@@ -19,7 +19,7 @@ for cpu in aarch64 x86_64; do
     "$alu" build --target "$target" tests/library/signed-int.alu -o "$dir/signed"
     "$alu" build --target "$target" tests/library/nested-streams.alu -o "$dir/nested"
     cp tests/library/nested-streams.py tests/library/worker-launch.sh "$dir/"
-    for fixture in connection-errors io-errors provider-errors launch-order worker-launch; do
+    for fixture in connection-errors tcp-deadlines io-errors provider-errors launch-order worker-launch; do
         "$alu" dump-c --target "$target" "tests/library/$fixture.alu" > "$dir/$fixture.c"
         compile -include "$PWD/tests/library/$fixture.c" "$dir/$fixture.c" -o "$dir/$fixture"
     done
@@ -31,6 +31,7 @@ for cpu in aarch64 x86_64; do
             ./transfers oversized
             visits=$(ALUNAN_CONNECT=127.0.0.1:1 ./connection-errors)
             test "$visits" = "$(printf "visit\nvisit\nvisit")"
+            ALUNAN_CONNECT=127.0.0.1:1 ./tcp-deadlines
             ./io-errors
             ./provider-errors
             export ALUNAN_DIR_READ_Config=managed:/checks ALUNAN_DIR_APPEND_Logs=managed:/checks

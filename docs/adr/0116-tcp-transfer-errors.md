@@ -42,3 +42,11 @@ supplies three bytes and EOF. It accepts two bytes of a five-byte
 write and checks that the next request contains the last three bytes.
 The [Alunan caller](../../tests/library/transfer-errors.alu) checks
 the counts, the broken pipe and a separate zero-byte write.
+
+Can the next deadline fail after a short transfer? Run
+`cargo test --locked tcp_clock_failure`. The [clock fixture](../../tests/library/tcp-deadlines.c)
+denies the next clock read after readiness, a three-byte read and a
+two-byte write. The [caller](../../tests/library/tcp-deadlines.alu)
+checks each cause and both counts. The fixture also advances time
+by three seconds during a poll and an interrupted send. A second
+send on either path fails the test.

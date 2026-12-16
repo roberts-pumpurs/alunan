@@ -674,6 +674,20 @@ fn tcp_setup_and_close_keep_both_causes_and_the_callback_status() {
 }
 
 #[test]
+fn tcp_clock_failure_preserves_confirmed_bytes_and_stops_before_the_next_transfer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let status = with_faults(
+        tmp.path(),
+        include_str!("library/tcp-deadlines.alu"),
+        include_str!("library/tcp-deadlines.c"),
+    )
+    .env("ALUNAN_CONNECT", "127.0.0.1:1")
+    .status()
+    .unwrap();
+    assert!(status.success(), "{status}");
+}
+
+#[test]
 fn tcp_failures_preserve_the_prefix_and_the_cause() {
     let tmp = tempfile::tempdir().unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
