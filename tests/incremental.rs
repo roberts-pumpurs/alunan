@@ -1511,3 +1511,14 @@ fn policy_operation_rechecks_the_handlers_return_contract() {
         "Log does not match Publish<Metrics>.send",
     );
 }
+
+#[test]
+fn scoped_paths_recheck_the_literal_after_changing_its_glob() {
+    let source = include_str!("programs/scoped-paths.alu");
+    compare_erased_names(
+        source,
+        &source.replace("ScopedPath", "CheckedName"),
+        &source.replace("*/*.log", "security/*.log"),
+        "pathMatches<Logs> rejects this byte literal",
+    );
+}

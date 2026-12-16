@@ -190,3 +190,24 @@ Run `cargo test --locked effect_sets`. Adding `Reset` to `LogWriter`
 makes the call to `report` fail. Writing the expanded permissions by
 hand produces identical C. The example uses an in-memory string and
 standard output. It does not exercise filesystem grants.
+
+## Executable name checks
+
+Search [the Alunan matcher](../../tests/programs/scoped-paths.alu) for
+`implements PathPolicy`. `Logs` accepts `*/*.log`. `Audit` requires
+`security/*.log`. The library compares two components. Each component
+can have one wildcard. Every wildcard consumes at least one byte.
+A second wildcard in the same component fails the match.
+
+Run `cargo test --locked scoped_paths`. The [Rust comparison](../../src/adr_0033_checked_paths/unix.rs)
+uses the directory and stem rules in [the Dafny model](../research/log-path.dfy).
+It substitutes all 256 byte values at 23 positions in two paths and
+checks 484 combinations of directory, stem and suffix. All 6,372
+cases agreed. The interpreter would fail the test on any guest
+allocation. The native test checks the number of matcher calls and
+compares output bytes and status on 12 inputs, including invalid UTF-8.
+
+The literal `b"api/hits.log"` needs no runtime match. A write that
+[invalidates a checked view](../../tests/programs/scoped-path-stale.alu)
+fails at the write. This program reports names on standard output.
+It has no directory grant and opens no files.

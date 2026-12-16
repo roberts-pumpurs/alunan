@@ -167,3 +167,6 @@ mod tests {
         assert_eq!(out, b"abc\nabc\n");
     }
 }
+
+#[cfg(test)]
+mod unix;

@@ -1,0 +1,23 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"x" }
+
+fn pathMatches<S: PathPolicy>(raw: Bytes) -> Bool {
+    S.pattern.len() == 1 && raw.len() == 1 && raw[0] == S.pattern[0]
+}
+type ScopedPath<P: PathPolicy> = { path: Bytes | pathMatches<P>(path) };
+
+fn report(name: ScopedPath<Logs>) -> Unit needs Stdout {
+    discard Stdout.line(name);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut data = [0u8; 1];
+    data[0] = b'x';
+    let raw = &data[0..1];
+    if pathMatches<Logs>(raw) {
+        let saved: ScopedPath<Logs> = raw;
+        data[0] = b'y';
+        report(saved);
+    }
+    0
+}

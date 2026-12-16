@@ -2371,3 +2371,45 @@ fn policy_operation_checks_the_input_once_for_two_requests() {
         assert_eq!(native.stderr, vec![b'M'; args.len()]);
     }
 }
+
+#[test]
+fn scoped_paths_match_unix_bytes_with_no_runtime_literal_check() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let src = "tests/programs/scoped-paths.alu";
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("paths");
+    count_matcher_calls(src.as_ref(), &exe, "matchGlob");
+    let literal = Command::new(&exe).output().unwrap();
+    assert!(literal.status.success());
+    assert_eq!(literal.stdout, b"api/hits.log\n");
+    assert!(literal.stderr.is_empty());
+    let cases: &[(&[u8], usize)] = &[
+        (b"api/today.log", 1),
+        (b"today.log", 0),
+        (b"api/old/today.log", 0),
+        (b"api/config.toml", 0),
+        (b"../today.log", 0),
+        (b"/api/today.log", 0),
+        (b"api/.hidden.log", 0),
+        (b"api/.log", 0),
+        (b"api/log.LOG", 0),
+        (b"security/x.log", 2),
+        (b"security/\xff.log", 2),
+        (b"\xff/x.log", 1),
+    ];
+    for &(raw, n) in cases {
+        let arg = OsStr::from_bytes(raw);
+        let reference = Command::new(ALUNAN)
+            .args(["run", src])
+            .arg(arg)
+            .output()
+            .unwrap();
+        let native = Command::new(&exe).arg(arg).output().unwrap();
+        assert_eq!(reference.status.code(), Some(i32::from(n == 0)), "{raw:?}");
+        assert!(reference.stderr.is_empty());
+        assert_eq!(reference.stdout, [raw, b"\n"].concat().repeat(n));
+        assert_eq!(native.stdout, reference.stdout);
+        assert_eq!(native.status, reference.status);
+        assert_eq!(native.stderr, vec![b'M'; 1 + usize::from(n > 0)]);
+    }
+}

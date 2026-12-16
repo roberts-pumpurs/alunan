@@ -1,0 +1,69 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Audit implements PathPolicy { const pattern: Bytes = b"security/*.log" }
+
+type AtMost(limit: usize) = { n: usize | n <= limit };
+type ScopedPath<P: PathPolicy> = { path: Bytes | pathMatches<P>(path) };
+
+fn slash(path: Bytes) -> AtMost(path.len()) {
+    let mut i = 0;
+    while i < path.len() {
+        if path[i] == b'/' { return i; }
+        i += 1;
+    }
+    path.len()
+}
+
+fn component(rule: Bytes, name: Bytes) -> Bool {
+    if name.len() == 0 || name[0] == b'.' { return false; }
+    let mut i = 0;
+    while i < name.len() {
+        if name[i] == 0u8 || name[i] == b'/' { return false; }
+        i += 1;
+    }
+    let mut j = 0;
+    while j < rule.len() {
+        if rule[j] == b'*' {
+            if name.len() < rule.len() { return false; }
+            let mut k = j + 1;
+            while k < rule.len() {
+                if rule[k] == b'*' || rule[k] != name[name.len() - rule.len() + k] {
+                    return false;
+                }
+                k += 1;
+            }
+            return true;
+        }
+        if j >= name.len() || rule[j] != name[j] { return false; }
+        j += 1;
+    }
+    name.len() == rule.len()
+}
+
+fn matchGlob(pattern: Bytes, path: Bytes) -> Bool {
+    let p = slash(pattern);
+    let s = slash(path);
+    if p == pattern.len() || s == path.len() { return false; }
+    component(&pattern[0..p], &path[0..s]) &&
+        component(&pattern[p+1..pattern.len()], &path[s+1..path.len()])
+}
+
+fn pathMatches<S: PathPolicy>(raw: Bytes) -> Bool {
+    matchGlob(S.pattern, raw)
+}
+
+fn report<S: PathPolicy>(name: ScopedPath<S>) -> Unit needs Stdout {
+    discard Stdout.line(name);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    if argv.len() < 2 {
+        report<Logs>(b"api/hits.log");
+        return 0;
+    }
+    let raw = argv[1];
+    if !pathMatches<Logs>(raw) { return 1; }
+    report<Logs>(raw);
+    if pathMatches<Audit>(raw) { report<Audit>(raw); }
+    0
+}
