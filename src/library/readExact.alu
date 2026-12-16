@@ -1,15 +1,18 @@
 use std::net::TcpStream;
 use std::net::NetReceive;
+use std::io::ReadError;
 
-pub fn readExact(stream: &TcpStream, data: &mut [u8]) -> Bool needs NetReceive, Stall, Suspend {
+pub enum ReceiveFailure { Read(usize, ReadError), UnexpectedEof(usize) }
+
+pub fn readExact(stream: &TcpStream, data: &mut [u8]) -> Result<Unit, ReceiveFailure> needs NetReceive, Stall, Suspend {
     let mut at = 0;
     while at < data.len() {
         let n = match NetReceive.read(stream, &mut data[at..data.len()]) {
             Ok(n) => n,
-            Err(_) => { return false; },
+            Err(e) => { return Err(ReceiveFailure.Read(at, move e)); },
         };
-        if n == 0 { return false; }
+        if n == 0 { return Err(ReceiveFailure.UnexpectedEof(at)); }
         at += n;
     }
-    true
+    Ok(())
 }

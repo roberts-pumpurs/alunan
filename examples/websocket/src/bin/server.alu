@@ -5,16 +5,20 @@ use websocket::{Peer, acceptUpgrade, receive, sendServer};
 
 handler Echo implements Peer {
     fn send(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
-        sendServer(stream, code, data)
+        match sendServer(stream, code, data) { Ok(_) => true, Err(_) => false, }
     }
     fn deliver(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
-        sendServer(stream, code, data)
+        match sendServer(stream, code, data) { Ok(_) => true, Err(_) => false, }
     }
 }
 
 fn connection(stream: &TcpStream) -> Unit
     needs NetReceive, NetSend, Threads, Stall, Suspend {
-    if !acceptUpgrade(stream) { return (); }
+    match acceptUpgrade(stream) {
+        Ok(true) => {},
+        Ok(false) => {return ();},
+        Err(_) => {return ();},
+    };
     discard handle receive(stream, false) with Echo;
     if Threads.stopping() { discard sendServer(stream, 8u8, b"\x03\xe9"); }
 }

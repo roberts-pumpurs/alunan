@@ -1,0 +1,26 @@
+use std::net::{TcpStream, NetSend, NetReceive, NetConnect, NetClose, withConnection};
+use std::net::{readExact, ReceiveFailure, sendAll, SendFailure};
+use std::io::WriteError;
+
+fn exchange(stream: &TcpStream) -> Int needs NetReceive, NetSend, Stall, Suspend {
+    let mut buffer = [0u8; 8];
+    match readExact(stream, &mut buffer) {
+        Err(ReceiveFailure.UnexpectedEof(n)) => { if n != 3 || buffer[2] != b'c' { return 1; } },
+        Err(_) => {return 2;}, Ok(_) => {return 3;},
+    };
+    match sendAll(stream, b"abcde") {
+        Err(SendFailure.Write(n, e)) => {
+            if n != 2 { return 4; }
+            match move e { WriteError.BrokenPipe => {}, _: WriteError => {return 5;}, };
+        },
+        Err(_) => {return 6;}, Ok(_) => {return 7;},
+    };
+    match sendAll(stream, b"abcde") {
+        Err(SendFailure.WriteZero(n)) => { if n == 0 {return 0;} 8 },
+        Err(_) => 9, Ok(_) => 10,
+    }
+}
+
+fn main() -> Int needs NetReceive, NetSend, NetConnect, NetClose, Stall, Suspend {
+    withConnection(exchange)
+}

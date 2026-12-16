@@ -65,7 +65,8 @@ nanoseconds. The wall clock rejects times before the Unix epoch.
 The [provider tests](../tests/library/provider-errors.alu) distinguish
 clock failures from entropy failures and check the cause after a partial
 fill. The [standard stream helpers](host/library.md#bounded-standard-input-and-output)
-and file copy report confirmed progress. TCP helpers still return Bool.
+and file copy report confirmed progress. [TCP helpers](adr/0116-tcp-transfer-errors.md)
+also preserve the read or write error.
 The adapters do not expose all portable causes. The [directory launch decision](adr/0085-directory-launch.md)
 defines the platform-specific confinement checks. The wider
 [registry](host/registry.md) includes proposed and internal operations.

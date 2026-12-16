@@ -1,15 +1,18 @@
 use std::net::TcpStream;
 use std::net::NetSend;
+use std::io::WriteError;
 
-pub fn sendAll(stream: &TcpStream, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
+pub enum SendFailure { Write(usize, WriteError), WriteZero(usize) }
+
+pub fn sendAll(stream: &TcpStream, data: Bytes) -> Result<Unit, SendFailure> needs NetSend, Stall, Suspend {
     let mut at = 0;
     while at < data.len() {
         let n = match NetSend.write(stream, &data[at..data.len()]) {
             Ok(n) => n,
-            Err(_) => { return false; },
+            Err(e) => { return Err(SendFailure.Write(at, move e)); },
         };
-        if n == 0 { return false; }
+        if n == 0 { return Err(SendFailure.WriteZero(at)); }
         at += n;
     }
-    true
+    Ok(())
 }

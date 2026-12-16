@@ -124,6 +124,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0064. Streaming input](0064-streaming-input.md)
 * [0083. Scoped streams](0083-scoped-streams.md)
 * [0089. Connection scheduling](0089-connection-scheduling.md)
+* [0116. TCP transfer errors](0116-tcp-transfer-errors.md)
 * [0085. Directory launch](0085-directory-launch.md)
 
 ### Program composition

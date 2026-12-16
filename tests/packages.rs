@@ -296,16 +296,9 @@ fn main() -> Int needs WallNow, MonoNow, Entropy, Stdout {
     assert_eq!(ok(dir, &["run", "app.alu"]).stdout, b"ok");
 }
 
-#[test]
-fn provider_failures_reach_the_caller_through_the_library() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    write(
-        dir,
-        "caller.alu",
-        include_str!("library/provider-errors.alu"),
-    );
-    write(dir, "faults.c", include_str!("library/provider-errors.c"));
+fn with_faults(dir: &Path, caller: &str, faults: &str) -> Command {
+    write(dir, "caller.alu", caller);
+    write(dir, "faults.c", faults);
     let c = ok(dir, &["dump-c", "caller.alu"]);
     fs::write(dir.join("caller.c"), c.stdout).unwrap();
     let built = Command::new("cc")
@@ -316,7 +309,34 @@ fn provider_failures_reach_the_caller_through_the_library() {
         .status()
         .unwrap();
     assert!(built.success());
-    let status = Command::new(dir.join("caller")).status().unwrap();
+    Command::new(dir.join("caller"))
+}
+
+#[test]
+fn provider_failures_reach_the_caller_through_the_library() {
+    let tmp = tempfile::tempdir().unwrap();
+    let status = with_faults(
+        tmp.path(),
+        include_str!("library/provider-errors.alu"),
+        include_str!("library/provider-errors.c"),
+    )
+    .status()
+    .unwrap();
+    assert!(status.success(), "{status}");
+}
+
+#[test]
+fn tcp_failures_preserve_the_prefix_and_the_cause() {
+    let tmp = tempfile::tempdir().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let status = with_faults(
+        tmp.path(),
+        include_str!("library/transfer-errors.alu"),
+        include_str!("library/transfer-errors.c"),
+    )
+    .env("ALUNAN_CONNECT", listener.local_addr().unwrap().to_string())
+    .status()
+    .unwrap();
     assert!(status.success(), "{status}");
 }
 

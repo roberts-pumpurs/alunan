@@ -2,7 +2,8 @@ use std::net::TcpStream;
 use core::bytes::{find, equal, equalAscii, copyBytes};
 use core::encoding::{base64, sha1};
 use std::net::{NetReceive, NetSend, readExact, sendAll};
-use std::random::Entropy;
+use std::random::{Entropy, RandomError};
+use std::net::{SendFailure, ReceiveFailure};
 
 fn encode(data: Bytes, dest: &mut [u8]) -> Bool {
     match base64(data, &mut dest) { Ok(n) => n == dest.len(), Err(_) => false, }
@@ -32,17 +33,20 @@ fn validKey(key: { b: Bytes | b.len() == 24 }) -> Bool {
     last == b'A' || last == b'Q' || last == b'g' || last == b'w'
 }
 
-fn line(stream: &TcpStream, into: &mut [u8]) -> usize needs NetReceive, Stall, Suspend {
+enum LineError { Invalid, TooLong }
+
+fn line(stream: &TcpStream, into: &mut [u8])
+    -> Result<{ n: usize | n <= into.len() }, LineError | ReceiveFailure> needs NetReceive, Stall, Suspend {
     let mut i = 0;
     while i < into.len() {
-        if !readExact(stream, &mut into[i..i + 1]) { return 0; }
+        readExact(stream, &mut into[i..i + 1])?;
         if into[i] == 10u8 {
-            if i == 0 || into[i - 1] != 13u8 { return 0; }
-            return i + 1;
+            if i == 0 || into[i - 1] != 13u8 { return Err(LineError.Invalid); }
+            return Ok(i + 1);
         }
         i += 1;
     }
-    0
+    Err(LineError.TooLong)
 }
 
 fn token(data: Bytes, expected: Bytes) -> Bool needs Stall {
@@ -124,8 +128,8 @@ fn opening(first: Bytes, client: Bool) -> Bool {
 
 fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8]) -> Bool needs NetReceive, Stall, Suspend {
     let mut buf = [0u8; 8192];
-    let first = line(stream, &mut buf);
-    if first < 2 || first > 8192 || !opening(&buf[0..first - 2], client) { return false; }
+    let first = match line(stream, &mut buf) { Ok(n) => n, Err(_) => {return false;}, };
+    if first < 2 || !opening(&buf[0..first - 2], client) { return false; }
     let mut left = 16384;
     let mut connection = false;
     let mut upgrade = false;
@@ -133,8 +137,8 @@ fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8]) -> Bool needs Net
     let mut host = client;
     let mut found = false;
     while left > 0 {
-        let len = line(stream, &mut buf);
-        if len < 2 || len > 8192 || len > left { return false; }
+        let len = match line(stream, &mut buf) { Ok(n) => n, Err(_) => {return false;}, };
+        if len < 2 || len > left { return false; }
         if len == 2 { return host && version && connection && upgrade && found; }
         left -= len;
         let end = len - 2;
@@ -173,25 +177,31 @@ fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8]) -> Bool needs Net
     false
 }
 
-pub fn acceptUpgrade(stream: &TcpStream) -> Bool needs NetReceive, NetSend, Stall, Suspend {
+pub fn acceptUpgrade(stream: &TcpStream) -> Result<Bool, SendFailure> needs NetReceive, NetSend, Stall, Suspend {
     let mut proof = [0u8; 28];
     if !headers(stream, false, &mut proof) {
         discard sendAll(stream, b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-        return false;
+        return Ok(false);
     }
-    sendAll(stream, b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: ")
-        && sendAll(stream, &proof[0..28]) && sendAll(stream, b"\r\n\r\n")
+    sendAll(stream, b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: ")?;
+    sendAll(stream, &proof[0..28])?;
+    sendAll(stream, b"\r\n\r\n")?;
+    Ok(true)
 }
 
-pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes) -> Bool needs Entropy, NetReceive, NetSend, Stall, Suspend {
-    if !validHost(host) || !validTarget(path) { return false; }
+pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes) -> Result<Bool, RandomError | SendFailure> needs Entropy, NetReceive, NetSend, Stall, Suspend {
+    if !validHost(host) || !validTarget(path) { return Ok(false); }
     let mut salt = [0u8; 16];
     let mut key = [0u8; 24];
     let mut proof = [0u8; 28];
-    match Entropy.fill(&mut salt) { Ok(_) => {}, Err(_) => {return false;}, };
-    encode(&salt[0..16], &mut key)
-        && digest(&key[0..24], &mut proof)
-        && sendAll(stream, b"GET ") && sendAll(stream, path) && sendAll(stream, b" HTTP/1.1\r\nHost: ") && sendAll(stream, host)
-        && sendAll(stream, b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")
-        && sendAll(stream, &key[0..24]) && sendAll(stream, b"\r\n\r\n") && headers(stream, true, &mut proof)
+    Entropy.fill(&mut salt)?;
+    if !encode(&salt[0..16], &mut key) || !digest(&key[0..24], &mut proof) { return Ok(false); }
+    sendAll(stream, b"GET ")?;
+    sendAll(stream, path)?;
+    sendAll(stream, b" HTTP/1.1\r\nHost: ")?;
+    sendAll(stream, host)?;
+    sendAll(stream, b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")?;
+    sendAll(stream, &key[0..24])?;
+    sendAll(stream, b"\r\n\r\n")?;
+    Ok(headers(stream, true, &mut proof))
 }

@@ -7,7 +7,7 @@ use websocket::{Peer, requestUpgrade, receive, sendClient};
 
 handler Client implements Peer {
     fn send(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Entropy, Stall, Suspend {
-        sendClient(stream, code, data)
+        match sendClient(stream, code, data) { Ok(_) => true, Err(_) => false, }
     }
     fn deliver(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs Stdout, Stall {
         match writeAll(data) { Ok(_) => true, Err(_) => false, }
@@ -16,12 +16,14 @@ handler Client implements Peer {
 
 fn exchange(stream: &TcpStream, host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Bool
     needs Entropy, NetSend, NetReceive, Stdout, Stall, Suspend {
-    if !requestUpgrade(stream, host, path) { return false; }
-    if binary {
-        if !sendClient(stream, 2u8, message) { return false; }
-    } else {
-        if !validUtf8(message) || !sendClient(stream, 1u8, message) { return false; }
-    }
+    match requestUpgrade(stream, host, path) {
+        Ok(true) => {},
+        Ok(false) => {return false;},
+        Err(_) => {return false;},
+    };
+    if !binary && !validUtf8(message) { return false; }
+    let code = if binary { 2u8 } else { 1u8 };
+    match sendClient(stream, code, message) { Ok(_) => {}, Err(_) => {return false;}, };
     let result = handle receive(stream, true) with Client;
     match move result {
         Ok(done) => done,

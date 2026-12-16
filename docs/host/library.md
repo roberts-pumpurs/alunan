@@ -19,6 +19,8 @@ All names are proposed library names. Use explicit declarations on
 | io.writeAll on stdout | Unit | Stdout |
 | Stdout.line | Unit | Stdout |
 | io.readExact on stdin | filled destination | Stdin |
+| net.readExact on a TcpStream | Unit | NetReceive, Stall, Suspend |
+| net.sendAll on a TcpStream | Unit | NetSend, Stall, Suspend |
 | fs.append on an AppendFile<S> | Unit | FsAppend<S> |
 | fs.record on an AppendDir<S> | Unit | FsOpenAppend<S>, FsAppend<S>, FsClose<S> |
 | fs.recordSynced | Unit | fs.record set plus FsSync<S> |
@@ -27,7 +29,7 @@ All names are proposed library names. Use explicit declarations on
 | fs.copy on borrowed read and append handles | bytes appended | FsRead<Source>, FsAppend<Dest>, Stall |
 | time.elapsed between two supplied marks | duration | None |
 | time.elapsedSince reading the current mark | duration | MonoNow |
-| random.fillAll | Unit | Entropy |
+| random.fillAll | Unit | Entropy, Stall |
 
 The bounded loops above assume the checker can prove progress from a
 positive count. Where the prototype cannot establish that fact, require
@@ -52,6 +54,15 @@ can have written more. A successful zero count on nonempty input gives
 `WriteZero(n)`. The host adapter still hides the underlying cause.
 The [transfer test](../../tests/packages.rs) covers early EOF, the
 boundary between consecutive reads, overflow and a closed pipe.
+
+## TCP transfers
+
+[readExact](../../src/library/readExact.alu) and
+[sendAll](../../src/library/sendAll.alu) return the confirmed count
+and the cause on failure. The [count](../adr/0116-tcp-transfer-errors.md)
+starts at zero for each call. The WebSocket client writes a header,
+a mask and a sequence of chunks. A failure in the third chunk reports
+only the prefix of that chunk.
 
 ## Random bytes and elapsed time
 

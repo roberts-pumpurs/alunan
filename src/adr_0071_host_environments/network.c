@@ -394,13 +394,13 @@ static Result NetSend_write(void *ctx, const TcpStream *stream, Bytes bytes) {
   for (;;) {
     fair_turn(s);
     ssize_t n = send(s->fd, bytes.data, bytes.len, 0);
-    if (n > 0)
+    if (n >= 0)
       return (Result){.value = (size_t)n};
-    if (n < 0 && errno == EINTR)
+    if (errno == EINTR)
       continue;
-    if (n < 0 && errno == EAGAIN && stream_ready(s, POLLOUT, until))
+    if (errno == EAGAIN && stream_ready(s, POLLOUT, until))
       continue;
-    return (Result){.error = WRITE_ERROR, .value = n == 0 ? EIO : errno};
+    return (Result){.error = WRITE_ERROR, .value = errno};
   }
 }
 

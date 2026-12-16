@@ -10,6 +10,11 @@ The upgrade calls [SHA-1](../../src/library/sha1.alu) and
 host for random mask bytes. The [masking loop](../../src/library/bytes.alu)
 uses caller storage and requires no host access.
 
+For a failed transfer, follow `readExact` or `sendAll` to the
+[TCP helpers](../../docs/host/library.md#tcp-transfers). A partial
+length ends the exchange. A complete length in the wrong format
+triggers a protocol close.
+
 Use an arm64 Mac with the Command Line Tools installed. From the repository root run
 
 ```sh

@@ -271,6 +271,18 @@ async def framing(port):
     writer.close()
     _, writer = await raw(port, b"invalid")
     writer.close()
+    # EOF midway through a header, length, mask or payload is a lost
+    # connection. A complete but malformed length gets a close frame below.
+    for partial in [
+        b"\x82", b"\x82\xfe\x00", b"\x82\xff" + bytes(7),
+        frame(130, b"")[:-1], frame(130, b"abc")[:-1],
+    ]:
+        reader, writer = await raw(port)
+        writer.write(partial)
+        writer.write_eof()
+        assert await asyncio.wait_for(reader.read(1), 2) == b"", partial
+        writer.close()
+        await writer.wait_closed()
     for data, code in [
         (b"\x81\x00", 1002), (frame(193, b""), 1002), (frame(128, b""), 1002),
         (frame(137, b"a" * 126), 1002), (frame(9, b""), 1002),

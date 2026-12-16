@@ -159,6 +159,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0113. Rust dependencies in formal proofs](adr/0100_formal_verification/0113-rust.md) | Proposed | Connect verified Rust definitions through reviewed bridges. |
 | [0114. Unsigned bits](adr/0114-unsigned-bits.md) | Accepted for the prototype | Check shift counts against the operand width and make narrowing explicit. |
 | [0115. Mutable slice lengths](adr/0115-mutable-slice-lengths.md) | Accepted for the prototype | Prove the destination length at a call while retaining the exclusive loan. |
+| [0116. TCP transfer errors](adr/0116-tcp-transfer-errors.md) | Accepted for the prototype | Report the confirmed prefix and cause of a failed TCP transfer. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
