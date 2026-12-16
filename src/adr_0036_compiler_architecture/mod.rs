@@ -90,7 +90,7 @@ pub fn compile_saved(
             && matches!(f.params.as_slice(),
                 [(_, Ty::Arguments), (_, Ty::Allocator(_)), files @ ..]
                 | [(_, Ty::Arguments), files @ ..]
-                if files.iter().all(|(_, t)| matches!(t, Ty::AppendFile(_) | Ty::AppendDir(_))))
+                if files.iter().all(|(_, t)| matches!(t, Ty::AppendFile(_) | Ty::AppendDir(_) | Ty::Capability(..))))
     });
     let mut services = Vec::new();
     if let Some(main) = main {
@@ -98,7 +98,7 @@ pub fn compile_saved(
             if let Effect::User(index) = effect {
                 let service = &defs.services[index];
                 let host = command
-                    .and_then(|_| HostService::bind(service))
+                    .and_then(|_| HostService::bind(&defs, index))
                     .ok_or_else(|| {
                         Error::new(
                             main.span.clone(),

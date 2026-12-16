@@ -33,12 +33,6 @@ pub trait File {
     fn close(&self) -> std::io::Result<()>;
 }
 
-#[derive(Default)]
-pub struct Grants<'a> {
-    pub writers: &'a [&'a Append<'a>],
-    pub directories: &'a [&'a dyn Directory],
-}
-
 pub fn matches(pattern: &[u8], path: &[u8]) -> bool {
     fn split(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
         let at = bytes.iter().position(|&b| b == b'/')?;
@@ -227,13 +221,13 @@ mod tests {
                 }
                 (&file).write_all(bytes)
             };
-            let result = program.command_with_files(
+            let result = program.command_with_grants(
                 &[b"test", b"\xffhit"],
                 &mut io::empty(),
                 &mut io::sink(),
                 &mut io::sink(),
                 &mut System,
-                crate::adr_0029_scoped_io::append::Grants {
+                crate::effects::Grants {
                     writers: &[&append],
                     ..Default::default()
                 },

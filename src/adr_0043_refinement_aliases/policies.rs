@@ -34,6 +34,11 @@ impl Predicate {
 
 impl Signature {
     pub fn specialize_checks(&mut self, record: Record) {
+        for (_, ty) in &mut self.params {
+            if let Ty::Capability(_, policy @ None) = ty {
+                *policy = Some(record.id);
+            }
+        }
         for (_, predicate) in &mut self.predicates {
             predicate.specialize(record);
         }

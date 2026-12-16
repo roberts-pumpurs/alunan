@@ -83,6 +83,7 @@ held-whole.alu conflicting borrow of field `buffer`
 hidden-abort.alu stop requires Abort
 hidden-callback.alu print requires Stdout
 hidden-suspension.alu Writer.record requires Suspend
+host-capability-wrong.alu expected &Destination<Logs>, found &Destination<Audit>
 incomplete-bool.alu missing match arm for false
 incomplete.alu missing match arm for Err(error: WriteError)
 info-exits-missing.alu inspect requires Catch<PanicInfo> here

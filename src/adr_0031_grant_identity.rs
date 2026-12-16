@@ -163,9 +163,10 @@ mod grants;
 mod tests {
     use super::grants;
     use crate::{
-        adr_0029_scoped_io::append::{Directory, File, Grants},
+        adr_0029_scoped_io::append::{Directory, File},
         allocation::System,
         compiler::compile,
+        effects::Grants,
     };
     use std::{cell::RefCell, io};
 
@@ -225,7 +226,7 @@ mod tests {
                     close,
                 };
                 let logs = Logs(file('A', 'a'), file('B', 'b'));
-                let got = program.command_with_files(
+                let got = program.command_with_grants(
                     &[b"test", b"event"],
                     &mut io::empty(),
                     &mut io::sink(),

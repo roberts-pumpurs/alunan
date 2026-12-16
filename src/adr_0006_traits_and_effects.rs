@@ -53,6 +53,15 @@ impl Families {
         );
     }
 
+    pub fn instance(&self, name: &str, ty: Ty) -> Option<usize> {
+        self.0
+            .get(name)?
+            .entries
+            .iter()
+            .find(|(t, _)| *t == ty)
+            .map(|p| p.1)
+    }
+
     pub fn contains(&self, name: &str) -> bool {
         self.0.contains_key(name)
     }
@@ -201,18 +210,16 @@ impl Families {
     }
 
     pub fn applied(defs: &Definitions, t: &TypeName, policy: Option<&Parameter>) -> Result<Effect> {
-        let Some(entries) = defs.families.0.get(&t.name) else {
+        if !defs.families.contains(&t.name) {
             return Err(Error::new(
                 t.span.clone(),
                 format!("expected a parameterized effect, found {}", t.name),
             ));
         };
         let ty = Self::argument(defs, t, policy)?;
-        entries
-            .entries
-            .iter()
-            .find(|(kind, _)| *kind == ty)
-            .map(|&(_, id)| Effect::User(id))
+        defs.families
+            .instance(&t.name, ty)
+            .map(Effect::User)
             .ok_or_else(|| {
                 Error::new(
                     t.span.clone(),

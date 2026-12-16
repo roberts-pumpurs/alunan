@@ -23,6 +23,7 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
             "cannot copy a String, use move to transfer ownership"
         }
         Ty::Arena => "cannot copy an arena, pass it with `&mut`",
+        Ty::Capability(..) => "pass the borrowed capability directly",
         Ty::AppendDir(_) => "cannot copy a directory grant",
         Ty::OwnedFile(_) | Ty::AppendFile(_) => {
             "cannot copy an append handle, pass it by mutable borrow"
@@ -62,6 +63,7 @@ pub fn check_copy(ty: Ty, name: &str, span: &Span) -> Result<()> {
             "cannot copy a String, use move to transfer ownership"
         }
         Ty::Arena => "cannot copy an arena, pass it with `&mut`",
+        Ty::Capability(..) => "pass the borrowed capability directly",
         Ty::AppendDir(_) => "cannot copy a directory grant",
         Ty::OwnedFile(_) | Ty::AppendFile(_) => {
             "cannot copy an append handle, pass it by mutable borrow"

@@ -104,24 +104,32 @@ pub struct Installation {
     pub span: Span,
 }
 
+#[derive(Default)]
+pub struct Grants<'a> {
+    pub requests: &'a [&'a crate::adr_0035_library_policies::capabilities::Request<'a>],
+    pub writers: &'a [&'a crate::adr_0029_scoped_io::append::Append<'a>],
+    pub directories: &'a [&'a dyn crate::adr_0029_scoped_io::append::Directory],
+}
+
 #[derive(Clone, Copy)]
 pub enum HostService {
+    Request(crate::data::Errors),
     Input,
     Output,
     Diagnostics,
 }
 
 impl HostService {
-    pub fn bind(service: &Service) -> Option<Self> {
+    pub fn bind(defs: &Definitions, index: usize) -> Option<Self> {
+        let service = &defs.services[index];
         let [op] = service.operations.as_slice() else {
             return None;
         };
-        if !op.needs.is_empty()
-            || !op.predicates.is_empty()
-            || op.result_predicate.is_some()
-            || !op.limits.is_empty()
-        {
+        if !op.needs.is_empty() || op.result_predicate.is_some() || !op.limits.is_empty() {
             return None;
+        }
+        if !op.predicates.is_empty() {
+            return defs.request_error(index).map(Self::Request);
         }
         match (
             service.name.as_str(),

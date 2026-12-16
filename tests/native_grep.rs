@@ -2259,7 +2259,7 @@ fn check_effect_allocations(name: &str, success: &str) {
     fs::remove_file(exe).unwrap();
 }
 
-fn count_matcher_calls(src: &std::path::Path, exe: &std::path::Path, name: &str) {
+fn counted_matcher(src: &std::path::Path, name: &str) -> String {
     let dump = Command::new(ALUNAN)
         .arg("dump-c")
         .arg(src)
@@ -2268,11 +2268,14 @@ fn count_matcher_calls(src: &std::path::Path, exe: &std::path::Path, name: &str)
     assert!(dump.status.success(), "{dump:?}");
     let c = String::from_utf8(dump.stdout).unwrap();
     let (before, matcher) = c.split_once(&format!("// {name} at line")).unwrap();
-    let counted = format!(
+    format!(
         "#include <stdio.h>\n{before}// {name} at line{}",
         matcher.replacen('{', "{ fputc('M', stderr);", 1)
-    );
-    sanitize(counted.as_bytes(), exe);
+    )
+}
+
+fn count_matcher_calls(src: &std::path::Path, exe: &std::path::Path, name: &str) {
+    sanitize(counted_matcher(src, name).as_bytes(), exe);
 }
 
 #[test]
@@ -3502,4 +3505,103 @@ fn finish_file_preserves_the_cleanup_cause_and_file_through_propagation() {
         check_directory(source, true);
         check_directory(&source.replace("argv[2], true)", "argv[2], false)"), true);
     }
+}
+
+#[test]
+fn host_capability_checks_only_dynamic_keys_and_routes_unmodified_bytes() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let src = "tests/programs/host-capability.alu";
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("host");
+    let c = counted_matcher(src.as_ref(), "topicMatches<Metrics>");
+    let harness = format!(
+        "#define ALUNAN_EMBEDDED\n{c}\n{}",
+        include_str!("capability_host.c")
+    );
+    sanitize(harness.as_bytes(), &exe);
+    let data = OsStr::from_bytes(b"x\xff");
+    for (key, fail, status, calls) in [
+        (
+            "app/hits",
+            "0",
+            0,
+            &b"1app/hits:x\xff\n2app/count:one\n"[..],
+        ),
+        ("app/", "0", 0, b"1app/:x\xff\n2app/count:one\n"),
+        ("app", "0", 1, b""),
+        ("", "0", 1, b""),
+        ("audit/hits", "0", 1, b""),
+        ("app/hits", "1", 2, b"1app/hits:x\xff\n"),
+        ("app/hits", "2", 2, b"1app/hits:x\xff\n2app/count:one\n"),
+    ] {
+        let out = Command::new(&exe)
+            .args([fail, key])
+            .arg(data)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert_eq!(out.stdout, calls);
+        assert_eq!(out.stderr, b"M");
+    }
+    let status = Command::new(ALUNAN)
+        .args(["build", src, "-o"])
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(status.status.success(), "{status:?}");
+    for (key, code) in [("app/hits", 2), ("audit/hits", 1)] {
+        let expected = Command::new(ALUNAN)
+            .args(["run", src, key])
+            .arg(data)
+            .output()
+            .unwrap();
+        assert_eq!(expected.status.code(), Some(code));
+        assert_eq!(
+            Command::new(&exe).arg(key).arg(data).output().unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn host_capability_local_handler_needs_only_its_declared_output() {
+    let source = include_str!("programs/host-capability.alu")
+        .replace(
+            "fn main(",
+            "handler Local implements Publish<Metrics> {
+            fn send(out: &Publisher<Metrics>, topic: Topic<App>, data: Bytes)
+                -> Result<Unit, SendError> needs Stdout {
+                discard Stdout.line(data);
+                Ok(())
+            }
+        }
+        fn main(",
+        )
+        .replace("-> Int needs Publish<Metrics>", "-> Int needs Stdout")
+        .replace(
+            "match report(first, second, argv[1], argv[2]) {",
+            "match handle report(first, second, argv[1], argv[2]) with Local {",
+        );
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("local.alu");
+    fs::write(&file, source).unwrap();
+    let exe = temp.path().join("local");
+    let built = Command::new(ALUNAN)
+        .arg("build")
+        .arg(&file)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{built:?}");
+    let args = ["app/hits", "message"];
+    let result = Command::new(ALUNAN)
+        .arg("run")
+        .arg(&file)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"message\none\n");
+    assert_eq!(Command::new(&exe).args(args).output().unwrap(), result);
 }

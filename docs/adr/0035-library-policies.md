@@ -290,7 +290,7 @@ native test counts one call to `startsWith` per input. After changing
 only the audit prefix to `b"audit/"`, the test counts a second call
 when the first check passes. The two handlers retain their own labels
 in both builds. These local handlers demonstrate effect identity.
-The host still needs to issue capabilities for external publishers.
+See [host-issued capabilities](#host-issued-capabilities) for external publishers.
 
 ## Generic matchers
 
@@ -329,5 +329,50 @@ zero runtime checks for the literal `b"metrics"`. With an argument,
 `relay` checks the prefix once. Passing the returned view to the
 second request reuses the result. The tests also reject an invalid
 policy on an unused effect alias. This program writes to standard
-output. A publisher that reaches an external destination still needs
-an issuer and a capability.
+output. The following program sends the request to a host callback.
+
+## Host-issued capabilities
+
+Which destination receives `app/count`? In
+[host-capability.alu](../../tests/programs/host-capability.alu),
+search for `Publish<App>.send`. Follow `b` to `second` in `main`
+and then to the second callback in the [host](../../tests/capability_host.c).
+Both destinations implement the same policy. The host chooses each
+destination independently.
+
+```text
+type Publisher<S: TopicPolicy> = Capability<Publish<S>>;
+
+effect Publish<S: TopicPolicy> {
+    fn send(out: &Publisher<S>, topic: Topic<S>, data: Bytes)
+        -> Result<Unit, SendError>;
+}
+```
+
+The alias names the effect that can use the capability. The library
+chooses the effect name, operation, predicate and refusal error. The
+host interface supports one operation with three inputs, a shared
+capability, a byte key refined under the same policy, and a byte
+payload. The operation returns `Unit` or a single fieldless error
+variant. An ordinary Alunan handler can implement other signatures.
+
+A helper can infer the policy from its capability argument. An
+explicit argument must agree. The checker rejects a [different
+policy](../../tests/programs/host-capability-wrong.alu) even when
+both prefixes match. A valid key still requires the capability
+and the declared effect or a local handler. An Alunan constructor
+cannot issue a capability.
+
+The interpreter takes callbacks in `Grants.requests` in parameter
+order. Embedded C takes a context and callback per capability.
+The host must review the library contract before supplying a
+destination, consume the borrowed bytes during the call and report
+failure with a nonzero return. Standalone commands supply no
+destination. The example returns 1 for an invalid key and 2 for
+a refused call. The interface has no network transport or way
+to store a borrowed capability after the command returns.
+
+Run `cargo test --locked host_capability`. The tests cover separate
+destinations, refusal at either request, a replacement handler,
+a changed prefix and an attempted construction. The native test
+counts one predicate call for the dynamic key. The literal needs none.

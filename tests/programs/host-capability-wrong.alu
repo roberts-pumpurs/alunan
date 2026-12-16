@@ -1,0 +1,11 @@
+trait Policy { const prefix: Bytes }
+struct Logs implements Policy { const prefix: Bytes = b"x" }
+struct Audit implements Policy { const prefix: Bytes = b"x" }
+type Destination<S: Policy> = Capability<Post<S>>;
+effect Post<S: Policy> {
+    fn write(out: &Destination<S>, data: Bytes) -> Unit;
+}
+
+fn publish(out: &Destination<Audit>) -> Unit needs Post<Logs> {
+    Post<Logs>.write(out, b"event");
+}

@@ -1,10 +1,10 @@
 use super::Program;
-use crate::adr_0029_scoped_io::append::{self, Append, Directory, File, Grants, denied};
+use crate::adr_0029_scoped_io::append::{self, Append, Directory, File, denied};
 use crate::adr_0047_abort::Aborted;
 use crate::{
     allocation::{Allocator, Buffer, Fixed},
     data::*,
-    effects::{Call, HostOutput, HostService, Provider},
+    effects::{Call, Grants, HostOutput, HostService, Provider},
     stream::Failure,
 };
 use std::io;
@@ -102,6 +102,7 @@ enum Value<'a> {
     LocalAllocator(usize),
     Allocator(usize),
     AppendFile(&'a Append<'a>),
+    Capability(Option<&'a crate::adr_0035_library_policies::capabilities::Request<'a>>),
     Directory(Option<&'a dyn Directory>),
     File(&'a dyn File),
     FieldView {
@@ -183,6 +184,7 @@ impl Value<'_> {
             | Self::Arena(_)
             | Self::LocalAllocator(_)
             | Self::AppendFile(_)
+            | Self::Capability(_)
             | Self::Directory(_)
             | Self::File(_)
             | Self::Allocator(_)
@@ -394,10 +396,23 @@ impl Io<'_> {
     fn request(
         &mut self,
         service: HostService,
-        arg: usize,
+        args: &[LocalId],
+        scope: &Scope,
         stack: &mut [Value<'_>],
     ) -> Result<usize, Failure> {
+        let arg = scope.slot(args[0]);
         match service {
+            HostService::Request(error) => {
+                let Value::Capability(send) = stack[arg] else {
+                    unreachable!("checked capability")
+                };
+                let bytes = |i| stack[scope.slot(args[i])].bytes(stack);
+                if send.is_some_and(|call| call(bytes(1), bytes(2)).is_ok()) {
+                    Ok(0)
+                } else {
+                    Err(Failure::Variant(error, 0))
+                }
+            }
             HostService::Input => crate::stream::read(self.input, writable(stack, arg)),
             HostService::Output | HostService::Diagnostics => {
                 let writer = if matches!(service, HostService::Output) {
@@ -504,7 +519,7 @@ impl Program {
         diagnostics: &mut dyn HostOutput,
         allocator: &mut dyn Allocator,
     ) -> Option<Result<u8, Aborted>> {
-        self.command_with_files(
+        self.command_with_grants(
             argv,
             input,
             output,
@@ -514,22 +529,24 @@ impl Program {
         )
     }
 
-    pub fn command_with_files(
+    pub fn command_with_grants(
         &self,
         argv: &[&[u8]],
         input: &mut dyn io::Read,
         output: &mut dyn HostOutput,
         diagnostics: &mut dyn HostOutput,
         allocator: &mut dyn Allocator,
-        files: Grants<'_>,
+        grants: Grants<'_>,
     ) -> Option<Result<u8, Aborted>> {
         let entry = self.command?;
         let mut stack = vec![Value::Arguments(argv)];
-        let mut writers = files.writers.iter().copied();
-        let mut directories = files.directories.iter().copied();
+        let mut requests = grants.requests.iter().copied();
+        let mut writers = grants.writers.iter().copied();
+        let mut directories = grants.directories.iter().copied();
         for (_, ty) in &self.signatures[entry].params[1..] {
             stack.push(match ty {
                 Ty::Allocator(_) => Value::Allocator(0),
+                Ty::Capability(..) => Value::Capability(requests.next()),
                 Ty::AppendDir(_) => Value::Directory(directories.next()),
                 Ty::AppendFile(_) => Value::AppendFile(writers.next().unwrap_or(&denied)),
                 _ => unreachable!("checked command parameter"),
@@ -1002,7 +1019,7 @@ impl Program {
                     | Op::CheckLimit(..)
                     | Op::CheckRead(..) => unreachable!("proof instructions erased"),
                     Op::Read(into) => {
-                        Value::plain(io.request(HostService::Input, scope.slot(*into), stack))
+                        Value::plain(io.request(HostService::Input, &[*into], &scope, stack))
                     }
                     Op::FieldAddress(src, index) => {
                         let (slot, field) = field_slot(stack, scope.slot(*src), *index);
@@ -1188,11 +1205,8 @@ impl Program {
                                 match scope.method(*provider, *slot) {
                                     Ok(method) => method,
                                     Err(index) => {
-                                        let result = io.request(
-                                            self.services[index],
-                                            scope.slot(args[0]),
-                                            stack,
-                                        );
+                                        let result =
+                                            io.request(self.services[index], args, &scope, stack);
                                         stack[scope.slot(instr.dest)] = Value::plain(result);
                                         continue;
                                     }
@@ -1386,7 +1400,7 @@ impl Program {
                         Value::plain(result.map(|()| 0).map_err(|e| Failure::Write(e.kind())))
                     }
                     Op::Write(line) => {
-                        Value::plain(io.request(HostService::Output, scope.slot(*line), stack))
+                        Value::plain(io.request(HostService::Output, &[*line], &scope, stack))
                     }
                 };
                 stack[scope.slot(instr.dest)] = value;

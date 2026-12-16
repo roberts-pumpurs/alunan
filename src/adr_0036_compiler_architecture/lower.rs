@@ -1091,6 +1091,12 @@ impl Builder<'_> {
             }
             Kind::Move(name) => {
                 let (id, _) = self.access(name, span, Access::Exclusive)?;
+                if matches!(self.ty(id), Ty::Capability(..)) {
+                    return Err(Error::new(
+                        span.clone(),
+                        "cannot move a borrowed capability, pass it directly",
+                    ));
+                }
                 if matches!(self.ty(id), Ty::AppendFile(_)) {
                     return Err(Error::new(
                         span.clone(),
@@ -1852,6 +1858,13 @@ impl Builder<'_> {
             (_, Ty::Fields(..) | Ty::SelfRef(..)) => self.lend_fields(arg, ty),
             (_, Ty::Receiver(bound, _)) => self.trait_argument(bound, arg),
             (_, Ty::ByteRef(mode)) => self.element_argument(arg, mode),
+            (Kind::Name(name), Ty::Capability(..)) => {
+                let (id, _) = self.lookup(name, span)?;
+                if self.ty(id) != ty {
+                    return Err(self.mismatch(span, ty, self.ty(id)));
+                }
+                Ok(id)
+            }
             (_, Ty::AppendDir(_)) => self.directory_argument(arg, ty),
             (_, Ty::AppendFile(_)) => self.append_argument(arg, ty),
             (_, Ty::Arena) => self.arena_argument(arg),

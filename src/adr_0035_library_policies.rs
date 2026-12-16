@@ -1,3 +1,4 @@
+pub mod capabilities;
 pub mod constants;
 
 use crate::{

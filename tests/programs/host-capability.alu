@@ -1,0 +1,49 @@
+trait TopicPolicy { const prefix: Bytes }
+struct Metrics implements TopicPolicy { const prefix: Bytes = b"app/" }
+struct Audit implements TopicPolicy { const prefix: Bytes = b"audit/" }
+type App = Metrics;
+
+fn startsWith(raw: Bytes, prefix: Bytes) -> Bool {
+    let mut i = 0;
+    while i < prefix.len() {
+        if i >= raw.len() || raw[i] != prefix[i] { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn topicMatches<S: TopicPolicy>(raw: Bytes) -> Bool {
+    startsWith(raw, S.prefix)
+}
+
+type Topic<S: TopicPolicy> = { t: Bytes | topicMatches<S>(t) };
+type Publisher<S: TopicPolicy> = Capability<Publish<S>>;
+enum TopicError { Invalid }
+enum SendError { Refused }
+
+effect Publish<S: TopicPolicy> {
+    fn send(out: &Publisher<S>, topic: Topic<S>, data: Bytes) -> Result<Unit, SendError>;
+}
+
+fn sendHit<S: TopicPolicy>(out: &Publisher<S>, raw: Bytes, line: Bytes)
+    -> Result<Unit, TopicError | SendError> needs Publish<S> {
+    if !topicMatches<S>(raw) { return Err(TopicError.Invalid); }
+    Ok(Publish<S>.send(out, raw, line)?)
+}
+
+fn report(a: &Publisher<Metrics>, b: &Publisher<App>, topic: Bytes, data: Bytes)
+    -> Result<Unit, TopicError | SendError> needs Publish<Metrics> {
+    sendHit(a, topic, data)?;
+    Publish<App>.send(b, b"app/count", b"one")?;
+    Ok(())
+}
+
+fn main(argv: &[Bytes], first: &Publisher<App>, second: &Publisher<Metrics>)
+    -> Int needs Publish<Metrics> {
+    if argv.len() < 3 { return 4; }
+    match report(first, second, argv[1], argv[2]) {
+        Ok(_) => 0,
+        Err(TopicError.Invalid) => 1,
+        Err(SendError.Refused) => 2,
+    }
+}

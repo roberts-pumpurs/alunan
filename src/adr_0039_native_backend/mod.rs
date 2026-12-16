@@ -81,6 +81,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Buffer(_) => "Buffer *",
         Ty::AppendFile(_) => "Writer",
         Ty::OwnedFile(_) => "OwnedFile",
+        Ty::Capability(..) => "Capability",
         Ty::AppendDir(_) => "Directory",
         Ty::Arena => "Arena *",
         Ty::Allocator(_) => "Allocator *",
@@ -958,11 +959,13 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     let mut results = BTreeSet::new();
     let mut recoveries = BTreeSet::new();
     let mut projections = BTreeSet::new();
+    let mut capability = false;
     let mut directory = false;
     let mut arena = false;
     let mut union = false;
     let mut float = false;
     for layout in locals.chain(parameters) {
+        capability |= matches!(layout, Ty::Capability(..));
         directory |= matches!(layout, Ty::AppendDir(_)) || layout.owns_file();
         arena |= layout == Ty::Arena;
         union |= matches!(layout, Ty::Union(_));
@@ -1008,6 +1011,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     }
     if float {
         c.push_str(include_str!("float.c"));
+    }
+    if capability {
+        c.push_str(
+            "typedef struct { void *context; int (*call)(void *, Bytes, Bytes); } Capability;\n",
+        );
     }
     if directory {
         c.push_str(include_str!("directory.c"));
@@ -1266,6 +1274,12 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 denied.push_str(", (Writer){NULL, denied}");
                 args.push(name);
             }
+            Ty::Capability(..) => {
+                let name = format!("cap{}", files.len());
+                files.push(format!("Capability {name}"));
+                denied.push_str(", (Capability){0}");
+                args.push(name);
+            }
             Ty::AppendDir(_) => {
                 let name = format!("dir{}", files.len());
                 files.push(format!("Directory {name}"));
@@ -1277,6 +1291,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     }
     for (id, service) in services(&program.signatures[entry]).zip(&program.services) {
         let host = match service {
+            HostService::Request(error) => {
+                writeln!(c, "static Result request{id}(void *ctx, Capability cap, Bytes key, Bytes data) {{\n    if (!cap.call || cap.call(cap.context, key, data)) return (Result){{.error={}}};\n    return (Result){{0}};\n}}", tag(*error)).unwrap();
+                args.push(format!("(S{id}){{NULL, request{id}}}"));
+                continue;
+            }
             HostService::Input => "input",
             HostService::Output => "output",
             HostService::Diagnostics => "diagnostics",

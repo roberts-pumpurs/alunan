@@ -164,13 +164,13 @@ mod tests {
                 }
             };
             let status = program
-                .command_with_files(
+                .command_with_grants(
                     &[b"test", b"data"],
                     &mut io::empty(),
                     &mut io::sink(),
                     &mut io::sink(),
                     &mut System,
-                    crate::adr_0029_scoped_io::append::Grants {
+                    crate::effects::Grants {
                         writers: &[&|b| record(1, b), &|b| record(2, b)],
                         ..Default::default()
                     },
@@ -350,13 +350,13 @@ mod callbacks {
                             Ok(())
                         };
                         let status = program
-                            .command_with_files(
+                            .command_with_grants(
                                 &[b"test"],
                                 &mut io::empty(),
                                 &mut io::sink(),
                                 &mut io::sink(),
                                 &mut System,
-                                crate::adr_0029_scoped_io::append::Grants {
+                                crate::effects::Grants {
                                     writers: &[&|b| record("Logs", b), &|b| record("Audit", b)],
                                     ..Default::default()
                                 },

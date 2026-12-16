@@ -34,6 +34,7 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "FsAppend"
             | "FsOpenAppend"
             | "FsClose"
+            | "Capability"
             | "AppendDir"
             | "Allocator"
             | "appendGrowing"
@@ -271,6 +272,7 @@ pub(super) fn scoped_signature(
             "&mut [u8]" => Ty::ByteArray,
             "&mut u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Exclusive),
             "&u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Shared),
+            _ if let Some(cap) = defs.capability(&t, policy.as_ref())? => cap,
             "&AppendDir" => Ty::AppendDir(append::policy(defs, &t, &file_parameters)?),
             "&mut AppendFile" => Ty::AppendFile(crate::adr_0029_scoped_io::append::policy(
                 defs,
@@ -680,6 +682,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     let mut functions = Vec::new();
     let mut handlers = Vec::new();
     let mut constants = vec![];
+    let mut capabilities = vec![];
     let mut traits = Vec::new();
     let mut sets = crate::adr_0029_scoped_io::Sets::default();
     let mut implementations = Vec::new();
@@ -752,6 +755,13 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 parameter,
                 contract,
                 ty,
+                ..
+            } if ty.name == "Capability" => capabilities.push((name, parameter, contract, ty)),
+            Declaration::PolicyAlias {
+                name,
+                parameter,
+                contract,
+                ty,
                 span,
             } => aliases.push((name, Pending::Policy(parameter, contract, ty, span))),
             Declaration::Alias {
@@ -798,6 +808,12 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
             } => {
                 let id = if let Some(generic) = &parameter {
                     out.defs.families.declare(&name, generic);
+                    if let Some(parameter) = generic.policy() {
+                        out.defs
+                            .aliases
+                            .capabilities
+                            .register(name.clone(), parameter);
+                    }
                     None
                 } else {
                     let id = out.defs.services.len();
@@ -811,6 +827,12 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 services.push((span, name, parameter, id, operations));
             }
         }
+    }
+    for (name, parameter, contract, ty) in capabilities {
+        out.defs
+            .aliases
+            .capabilities
+            .declare(name, parameter, contract, ty)?;
     }
     crate::aliases::resolve(&mut out.defs.aliases, aliases, &functions)?;
     out.defs.aliases.resolve_payloads(payloads)?;

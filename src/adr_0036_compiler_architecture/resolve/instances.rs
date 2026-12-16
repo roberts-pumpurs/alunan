@@ -176,16 +176,23 @@ fn interface(defs: &mut Definitions, base: usize, needs: Vec<Effect>) -> usize {
     id
 }
 
-// Directory arguments are names. A grant changes the identity of
-// the handle while retaining the policy of the original input.
-fn infer_directory(
+// Capabilities and directories are passed by name. A directory grant
+// changes the handle identity while retaining the original policy.
+fn infer_policy(
     defs: &Definitions,
     caller: &Signature,
     callee: &Signature,
     site: &Site<'_>,
 ) -> Result<Option<Record>> {
     use crate::adr_0030_generic_scopes::Policy;
-    let input = callee.path_input().map(|i| callee.argument_position(i));
+    let input = callee.path_input().or_else(|| {
+        callee
+            .params
+            .iter()
+            .position(|(_, t)| matches!(t, Ty::Capability(_, None)))
+    });
+    let formal = input.map(|i| callee.params[i].1);
+    let input = input.map(|i| callee.argument_position(i));
     let Some(Expr {
         kind: Kind::Name(name),
         span,
@@ -200,6 +207,27 @@ fn infer_directory(
             ),
         ));
     };
+    if let Some(Ty::Capability(want, _)) = formal {
+        let Some((_, Ty::Capability(actual, policy))) =
+            caller.params.iter().find(|(n, _)| n == name)
+        else {
+            return Err(Error::new(
+                span.clone(),
+                "expected a borrowed capability to infer the policy",
+            ));
+        };
+        if *actual != want {
+            return Err(Error::new(
+                span.clone(),
+                format!(
+                    "expected a {} capability, found {}",
+                    defs.aliases.capabilities.name(want),
+                    defs.aliases.capabilities.name(*actual)
+                ),
+            ));
+        }
+        return Ok(policy.map(|id| defs.aliases.records.by_id(id)));
+    }
     let mut source = name.as_str();
     for &(handle, original) in site.grants.iter().rev() {
         if source == handle {
@@ -317,13 +345,13 @@ pub fn resolve(
                     ));
                 }
                 (Some(_), None) => {
-                    infer_directory(defs, &signatures[caller], &signatures[base], &site)?
+                    infer_policy(defs, &signatures[caller], &signatures[base], &site)?
                 }
                 (None, None) => None,
             };
             if let Some((_, span)) = site.policy
                 && signatures[base].path_input().is_some()
-                && infer_directory(defs, &signatures[caller], &signatures[base], &site)? != policy
+                && infer_policy(defs, &signatures[caller], &signatures[base], &site)? != policy
             {
                 return Err(Error::new(
                     span.clone(),

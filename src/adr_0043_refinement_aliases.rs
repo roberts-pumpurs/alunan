@@ -19,6 +19,7 @@ enum Alias {
 
 #[derive(Default)]
 pub struct Aliases {
+    pub capabilities: crate::adr_0035_library_policies::capabilities::Capabilities,
     pub policies: policies::Policies,
     pub writes: crate::adr_0023_mixed_field_borrows::WriteSets,
     pub finish: crate::adr_0018_finish::Instances,

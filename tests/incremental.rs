@@ -3485,3 +3485,59 @@ fn finish_file_rechecks_the_cleanup_arms_and_grant() {
     assert_eq!(invoke(home, &file, "dump-c", &[]), good);
     assert_eq!(invoke(&home.join("fresh"), &file, "dump-c", &[]), good);
 }
+
+#[test]
+fn host_capability_rechecks_the_policy_effect_and_authority_independently() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/host-capability.alu");
+    fs::write(&file, source).unwrap();
+    let good = invoke(home, &file, "dump-c", &[]);
+    assert!(good.status.success(), "{good:?}");
+    for (from, to, reason) in [
+        (
+            "if !topicMatches<S>(raw) { return Err(TopicError.Invalid); }",
+            "",
+            "cannot prove topicMatches",
+        ),
+        ("b\"app/\"", "b\"new/\"", "rejects this byte literal"),
+        ("needs Publish<Metrics>", "", "requires Publish<Metrics>"),
+        (
+            "first: &Publisher<App>",
+            "first: &Publisher<Audit>",
+            "expected &Publisher<Metrics>, found &Publisher<Audit>",
+        ),
+        (
+            "sendHit(a, topic, data)?;",
+            "let forged = Publisher { number: 7 };",
+            "only the host can issue Publisher",
+        ),
+        (
+            "topic: Topic<S>",
+            "topic: Bytes",
+            "main requires a handler for Publish<Metrics>",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &source.replace(from, to));
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+    let diagnostic = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/host-capability-wrong.alu"),
+    );
+    assert!(diagnostic.contains("expected &Destination<Logs>, found &Destination<Audit>"));
+    let changed = source.replace("app/", "new/");
+    fs::write(&file, changed).unwrap();
+    for (key, code) in [("app/hits", 1), ("new/hits", 2)] {
+        let run = invoke(home, &file, "run", &[key, "data"]);
+        assert_eq!(run.status.code(), Some(code));
+        assert_eq!(
+            run,
+            invoke(&home.join("fresh"), &file, "run", &[key, "data"])
+        );
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(home, &file, "dump-c", &[]), good);
+}

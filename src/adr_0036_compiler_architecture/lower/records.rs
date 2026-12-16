@@ -21,6 +21,12 @@ impl Builder<'_> {
         fields: &[(String, Expr)],
         span: &Span,
     ) -> Result<(Ty, Op)> {
+        if self.defs.aliases.capabilities.lookup(name).is_some() {
+            return Err(Error::new(
+                span.clone(),
+                format!("only the host can issue {name}, take a borrowed capability parameter"),
+            ));
+        }
         let Some(mut record) = self.defs.aliases.record(name) else {
             return Err(Error::new(span.clone(), format!("unknown struct `{name}`")));
         };

@@ -79,6 +79,7 @@ pub enum Ty {
     Arena,
     AppendFile(FileScope),
     OwnedFile(FileScope),
+    Capability(usize, Option<usize>),
     AppendDir(FileScope),
     Allocator(usize),
     Buffer(Storage),
@@ -348,6 +349,9 @@ impl Ty {
             Self::Float => "Float",
             Self::Unit => "Unit",
             Self::Arena => "Arena",
+            Self::Capability(id, policy) => {
+                return crate::adr_0035_library_policies::capabilities::name(aliases, id, policy);
+            }
             Self::AppendDir(r) => {
                 return format!("&AppendDir<{}>", r.name(aliases, file_parameters));
             }

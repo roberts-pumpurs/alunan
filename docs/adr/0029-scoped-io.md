@@ -235,7 +235,7 @@ either execution path runs.
 The host chooses an already open file and retains the close obligation.
 It must supply the correct append operation for each parameter in
 declaration order. The interpreter accepts byte writers through
-`command_with_files`. In generated C, define `ALUNAN_EMBEDDED` and
+`command_with_grants`. In generated C, define `ALUNAN_EMBEDDED` and
 call `alunan_command` with a `Writer` for each handle. A writer must
 consume the bytes during the call. It may fail after a partial write.
 The [test host](../../tests/append_host.c) opens an existing test file

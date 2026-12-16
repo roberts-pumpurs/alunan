@@ -1,4 +1,5 @@
-use super::append::{Directory, File, Grants};
+use super::append::{Directory, File};
+use crate::effects::Grants;
 use crate::{allocation::Allocator, compiler::compile, stream::Failure};
 use std::{cell::RefCell, io};
 
@@ -83,7 +84,7 @@ fn outcomes(src: &str) {
             calls: RefCell::default(),
             bytes: RefCell::new(b"prefix".to_vec()),
         };
-        let actual = program.command_with_files(
+        let actual = program.command_with_grants(
             &[b"test", b"api/today.log", b"\x00\xff"],
             &mut io::empty(),
             &mut io::sink(),
@@ -136,7 +137,7 @@ fn scoped_io_open_checks_names_before_asking_the_host() {
             calls: RefCell::default(),
             bytes: RefCell::default(),
         };
-        let result = program.command_with_files(
+        let result = program.command_with_grants(
             &[b"test", name.as_bytes(), b"hi"],
             &mut io::empty(),
             &mut io::sink(),
@@ -363,7 +364,7 @@ fn generic_directory_selects_the_caller_pattern_at_each_instantiation() {
                 bytes: RefCell::default(),
                 calls: RefCell::default(),
             });
-            let status = p.command_with_files(
+            let status = p.command_with_grants(
                 &[b"test", path.as_bytes(), b"hi"],
                 &mut io::empty(),
                 &mut io::sink(),
@@ -396,7 +397,7 @@ fn handoff_closes_local_and_transferred_files_once_unless_aborted_directly() {
             bytes: RefCell::default(),
         };
         let outcome = program
-            .command_with_files(
+            .command_with_grants(
                 &vec![b"arg".as_slice(); count],
                 &mut io::empty(),
                 &mut io::sink(),

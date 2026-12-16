@@ -126,7 +126,8 @@ mod paths;
 
 #[test]
 fn checked_open_keeps_each_host_decision_and_releases_the_name_after_use() {
-    use crate::adr_0029_scoped_io::append::{Directory, File, Grants};
+    use crate::adr_0029_scoped_io::append::{Directory, File};
+    use crate::effects::Grants;
     use std::cell::RefCell;
     struct Log<'a> {
         id: char,
@@ -177,7 +178,7 @@ fn checked_open_keeps_each_host_decision_and_releases_the_name_after_use() {
         let (first, next) = (file('A'), file('B'));
         let directories: &[&dyn Directory] = &[&first, &next];
         let count = program.signatures[program.command.unwrap()].params.len() - 1;
-        let got = program.command_with_files(
+        let got = program.command_with_grants(
             &[b"test", case.path.as_bytes()],
             &mut io::empty(),
             &mut io::sink(),
