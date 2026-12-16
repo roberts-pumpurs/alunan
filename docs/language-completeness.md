@@ -1,0 +1,338 @@
+# Language completeness audit
+
+**Verdict.** Alunan has a working single-threaded language for the grep
+pilot and related programs on arm64 macOS. Its strongest evidence covers
+explicit effects, ownership, cleanup and checked byte access. I would
+ship a narrowly documented preview after the [release checks](#release-checks).
+I would keep the general package, host and concurrency contracts provisional.
+
+This audit covers commit `f0d94d7` plus the working tree's documentation
+through ADR 0081. The [index](README.md#architecture-decision-records)
+contains 60 accepted decisions, two accepted for the prototype and 20
+proposals. Those counts describe decisions. The [coverage table](#coverage-by-decision)
+tracks implementation separately. No ADR changes status in this review.
+
+| Coverage of the named behavior | Records |
+| --- | ---: |
+| Verified in this run | 22 |
+| Partial implementation | 46 |
+| Design only | 12 |
+| Conflicting rules | 1 |
+| Reader review | 1 |
+
+The rows have different scope. A passing index check and a complete
+memory model would each occupy one row. These counts cannot measure
+a percentage of language completion.
+
+## Decisions to make first
+
+### 1. Preserve smaller trait implementations
+
+[ADR 0006](adr/0006-traits-and-effects.md#effects-on-trait-methods)
+checks the full trait contract at every call and permits an implementation
+to declare fewer effects. [ADR 0079](adr/0079-trait-method-effects.md#checking-declarations)
+requires equality after substitution. That would reject the existing
+[Silent implementation](../tests/programs/trait-effect.alu), which needs
+neither Audit nor Emit despite implementing Reporter.
+
+**Recommendation.** Keep the trait signature as the caller's upper
+bound. Select an implementation by type, substitute its declared effect
+arguments, then allow its ordinary service requirements to be a subset.
+Keep the [control effects](adr/0001-typed-effects.md#which-requests-can-skip-the-next-statement)
+that determine exits explicit. Test a silent implementation, a reordered
+implementation and an extra request. A concrete call must preserve the
+trait promise even when its body does less.
+
+There is a second distinction. In the [callback example](../tests/programs/callback-bound.alu),
+`write` needs Stdout and `ignore` needs nothing. Both satisfy the same
+callback parameter `E`. ADR 0079 requires equal sets for two trait
+bounds sharing `E`. This can be consistent if callback requirements
+accumulate into an upper bound while an implementation supplies a fixed
+trait argument. Specify the mixed case before allowing one variable to
+serve both roles. Test a callback requiring Stdout beside a writer fixed
+to the empty set. Reject widening that writer's fixed argument.
+
+### 2. Separate escaping effects from execution restrictions
+
+| Question | Existing evidence | Decision still needed |
+| --- | --- | --- |
+| What must the caller supply? | [Explicit effects](adr/0007-explicit-effects.md) and [named callbacks](../tests/programs/callback.alu) | Carry method effect parameters through trait selection. |
+| Can this callback raise past cleanup? | [NoRaise](adr/0050-explicit-propagation.md) checks declared escaping effects. | State the equivalent condition on open methods returning Result or owners. |
+| Can it wait inside a handler or cleanup? | [Suspend](adr/0005-suspension.md) and [Stall](adr/0045-termination.md) permit a blocking host call. | Validate [execution restrictions](adr/0081-execution-restrictions.md) through a locally handled request and a deferred release. |
+
+Keep these questions separate. A locally caught panic satisfies NoRaise
+but violates a promise never to panic. Reuse effect identities and
+diagnostic paths. Before adopting `forbids`, compare a restricted helper
+chain against a callback bound alone. Reject a wait hidden by a handler
+and accept the same call with an immediate implementation. Measure how
+many helper signatures need edits. A change to the selected provider
+must invalidate the proof.
+
+### 3. Finish the ownership model before extending execution
+
+[ADR 0024](adr/0024-permission-aliases.md#callback-lifetimes) already
+binds a fresh lifetime at each callback invocation. The
+[working example](../tests/programs/callback-lifetimes.alu) keeps the
+first shared result while the second call reads different storage.
+[ADR 0080](adr/0080-callback-lifetimes.md) adds a harder case. The same
+mutable storage must be available again while an independent result
+survives. Accept a count and an unrelated outer reference. Reject a view
+saved in state, a closure or an error. The Rust comparison in that
+proposal does not verify those cases in Alunan.
+
+The [ownership roadmap](ownership-correctness.md) separately checks
+field choices, loop views, cleanup, split recovery and nested ranges.
+Its next case is failed growth or replacement with different allocators.
+Run that case before broadening the owner shapes. Check the original
+owner, replacement owner, allocator identity and release count after
+each failure. A passing byte-view test cannot establish this property.
+
+### 4. Decide what constitutes an executable
+
+I checked a standalone file containing `fn main() -> Unit {}`, the
+minimum program in [ADR 0072](adr/0072-program-entry-points.md).
+`check` exited 0. `build` exited 2 with the supported signatures.
+`run` exited 2 asking for a pattern. The [current launcher](../src/adr_0000_first_compiler.rs)
+still selects command, stream and line modes by signature.
+
+Keep source checking available for libraries. Give a selected binary
+one entry validation rule and one diagnostic across commands. Decide
+which legacy signatures require adapters. Test absent main, report
+alone, duplicate roots, unit and integer results, and grant refusal
+before startup. The current difference is observable even without a
+manifest or hardware provider.
+
+## Library and platform coverage
+
+The [host specification](host/README.md) describes proposed bindings.
+Its 421 [registry entries](host/registry.md#host-names) include dispatch
+and private actions. Counting these as callable implementations would
+overstate coverage. The [compiler effect enum](../src/adr_0001_typed_effects/mod.rs)
+and [file operations](../src/adr_0029_scoped_io/append.rs) establish
+a much smaller vocabulary. The following comparison covers all eleven
+[first milestone requests](host/contracts.md#operation-list).
+
+| Requests | Evidence in this checkout | Required acceptance test |
+| --- | --- | --- |
+| Stdin.read, Stdout.write | Stream reads and line output run. A line operation is a different contract from a counted short write. | Exercise zero length, partial progress, EOF and error after progress on the exact byte API. |
+| FsOpenAppend, FsAppend, FsClose | AppendDir, file ownership, grants and a host table work. | Open under a real scoped directory, handle partial append and prove consuming close on failure. |
+| FsOpenRead, FsRead, FsSync | No matching operations in the file operation enum. | Reject a foreign grant and a path outside the allowed tree. Test read and sync failures independently. |
+| WallNow, MonoNow, Entropy | No corresponding built-in services in the effect enum. | Test clock identity, monotonic ordering and bounded random fill with refusal cases. |
+
+The scope-only spelling in [host contracts](host/contracts.md) has a
+specific meaning under [ADR 0031](adr/0031-grant-identity.md). It allows
+any available grant for that policy. Add grant-specific signatures to
+tests that claim only one directory can be used. Likewise, keep a
+consuming close distinct from a cleanup operation returning a retry owner.
+Reusing one name for both would obscure who owns the handle on failure.
+
+The [target plan](adr/0069-compilation-targets.md) lists six targets.
+Only the arm64 macOS native pilot was exercised here. Require independent
+[provider verification](host/verification.md) for each enabled profile.
+A Linux inventory, a WASI declaration and a chip description each give
+a reviewer a contract to check. None supplies executable coverage.
+For the [core default](adr/0070-core-by-default.md), build an empty
+program and a byte-only matcher, inspect their imports and then add one
+allocator and one output provider separately. Record the added symbols
+and bytes. The current built-in library cannot establish that guarantee.
+
+## Missing or underspecified contracts
+
+Missing means this review found no general decision for the question.
+Underspecified means a decision or prototype covers only part of it.
+
+| Area | Finding | Smallest useful test or decision | When it matters |
+| --- | --- | --- | --- |
+| Type and expression semantics | Underspecified. The [compiler types](../src/adr_0059_compiler_data.rs) enumerate special cases for views, pairs, errors and owners. | Publish the supported type combinations, evaluation order, integer conversions, float behavior and overflow rules. Check interpreter and C agreement at boundaries. | Preview |
+| Generic data and dispatch | Underspecified. Trait, policy, lifetime and allocator parameters have working subsets. | Put two independent policies and owned values in one generic record. Specify inference, coherence, bounds and which layouts require specialization. Defer erased dispatch and associated types until a caller needs them. | Reusable libraries |
+| Closures | Missing general capture and invocation rules. Named functions and handler captures work. | Compare borrowing, moving and consuming a captured buffer. Reject a second call after consumption and escape of a borrowed capture. | Before accepting closure syntax |
+| Modules and packaging | Proposed. Direct file imports lack the full crate and dependency model. | Build a two-package application and reject private construction through a re-export, dependency cycles and stale resolution. | Package release |
+| Aliasing across threads | Missing general transfer, sharing and memory ordering rules. | Define which owners can move between threads, which references can be shared and which operations publish writes. Reject a data race before exposing shared mutation. | Before threads or multicore |
+| Suspension and cancellation | Underspecified. The marker is checked. Continuations and a scheduler remain open. | Suspend a borrowed write. Cancel before and after submission. Prove exactly one cleanup and no reuse before terminal completion. | Before asynchronous providers |
+| Layout and foreign calls | Missing public representation and foreign-call contracts. [Interop ideas](../IDEAS.md) are exploratory. | Specify layout, alignment, symbol identity, ownership, unwind boundaries and failure translation for one borrowed byte call. | Before public FFI |
+| Compile-time execution and reflection | Proposed evaluation, no general reflection contract found. | Define deterministic inputs, resource limits and cache invalidation for one pure call. Defer general code generation. | Optional extension |
+| Interrupts and DMA | Interrupt API proposed. General asynchronous transfer ownership remains open. | Attempt cancellation during a transfer. Forbid reuse until the device stops touching memory. Check stack bounds and teardown independently. | Hardware release |
+
+## Release checks
+
+I recommend a first preview scoped to the existing single-threaded
+arm64 macOS command workflow. This is a proposed release boundary.
+It does not change the language's long-term goals.
+
+1. **Freeze the supported subset.** Publish a small conformance matrix
+   for source imports, entry signatures, supported types, exits and
+   built-in services. Give every unsupported combination a diagnostic.
+   Resolve the entry mismatch or distinguish a source check from an
+   executable check in the command contract.
+2. **Protect existing programs.** Keep smaller trait implementations
+   working and record how shared effect parameters bind. Run the
+   callback and owner cases above in both engines where supported.
+   Require independent expected verdicts for accepted and rejected
+   programs. Keep unverified extensions unavailable.
+3. **Verify the shipped artifact.** Repeat the [distribution trial](implementation.md#after-the-pilot)
+   on a second clean arm64 Mac. Run the same command corpus under
+   interpretation and both native optimization levels. Check diagnostic
+   parity after an incremental edit and a clean rebuild.
+4. **Gate subsequent claims separately.** Require the core-only import
+   check before claiming a default without std. Require provider tests
+   before advertising host coverage. Keep packages, public FFI, threads,
+   suspension at runtime and hardware APIs outside the preview until
+   their respective evidence exists.
+
+## Verification record
+
+I ran `uv run --no-project --with cmake cargo test --locked` on arm64
+macOS. Of 837 tests, 834 passed and none failed. The three ignored
+tests measure move query, source site and Polonius costs in release
+mode. I did not run those benchmarks, the separate corpus scripts,
+a second-machine installation or physical device tests.
+
+| Suite | Passed |
+| --- | ---: |
+| Compiler unit tests | 406 |
+| [Command line](../tests/cli.rs) | 75 |
+| [Distribution](../tests/distribution.rs) | 1 |
+| [Incremental checks](../tests/incremental.rs) | 160 |
+| [Native execution](../tests/native_grep.rs) | 192 |
+
+I also used the resulting debug compiler on temporary source files.
+To repeat a source probe, save the indicated fragment as the complete
+file and run `target/debug/alunan check FILE`. For the entry probe,
+also run `target/debug/alunan build FILE -o OUTPUT` and
+`target/debug/alunan run FILE` with no program arguments.
+
+| Input | Observation |
+| --- | --- |
+| [Fixed trait effects](../tests/programs/trait-effect.alu), [shared callback parameter](../tests/programs/callback-bound.alu), [fresh callback inputs](../tests/programs/callback-lifetimes.alu) | All three pass checking. |
+| `fn main() -> Unit {}` | Checks successfully. Neither build nor run accepts this command. |
+| `trait Writer<E> { fn write(&self) -> Unit needs E; }` | The parser expects the body after the trait name. |
+| `fn tryNow() -> Unit forbids Wait {}` | The parser rejects the proposed clause. |
+| `mod log;` and `use std::io::Stdout;` in separate files | Both forms fail to parse. |
+| `fn read() -> Unit needs FsRead<Logs> {}` and `fn now() -> Unit needs MonoNow {}` | The compiler reports unsupported effects. |
+| `target/debug/alunan targets` | Prints usage with file commands. |
+
+A failed syntax probe establishes that the spelling is unavailable.
+The [type representation](../src/adr_0059_compiler_data.rs),
+[callback resolver](../src/adr_0036_compiler_architecture/resolve/callbacks.rs),
+[callback lowering](../src/adr_0036_compiler_architecture/lower/callbacks.rs)
+and [effect definitions](../src/adr_0001_typed_effects/mod.rs) identify
+which related mechanisms already exist.
+
+## Coverage by decision
+
+The decision column follows each numbered file. Prototype means
+accepted for the prototype. **Verified** means the named behavior
+has passing executable evidence. **Partial** means
+related behavior runs with a material gap. **Review** identifies a
+principle evaluated by readers. **Design** means the proposed contract
+lacks an end-to-end implementation here. **Conflict** marks incompatible
+rules requiring a decision. A test filter is one reproducible starting
+point per row. The [implementation checklist](implementation.md#verification-rules)
+records additional criteria and module names.
+
+Run `cargo test --locked FILTER` with the last column's value. Each
+listed filter matched at least one passing test in this run. Filters
+on partial and conflicting rows exercise the existing behavior only.
+`None` means no filter was selected for the proposed contract.
+
+### 0000 to 0020
+
+| ADR | Decision | Coverage | Evidence and remaining work | Test filter |
+| --- | --- | --- | --- | --- |
+| [0000. First compiler](adr/0000-first-compiler.md) | Accepted | Verified | Both engines run grep. Keep command, stream and per-line fixtures until entry migration. | `grep_pilot` |
+| [0001. Typed effects](adr/0001-typed-effects.md) | Accepted | Partial | Named callbacks and handlers propagate effects. Capturing closures and generic function values lack a general contract. | `adr_0001` |
+| [0002. Definition identity](adr/0002-definition-identity.md) | Proposed | Design | Decide recursive definition identity and address format before promising stable content addresses. | None |
+| [0003. Compile-time evaluation](adr/0003-compile-time-evaluation.md) | Proposed | Design | Define which inputs a build may evaluate and how failures surface. Numeric proof evaluation covers a narrower case. | None |
+| [0004. Allocation](adr/0004-allocation.md) | Accepted | Partial | Growth, failure and arena reset work. Check replacement failure with distinct allocator identities. | `adr_0004` |
+| [0005. Suspension](adr/0005-suspension.md) | Accepted | Partial | Signatures and handlers track Suspend. No scheduler, continuation storage or cancellation model. | `suspension_effects` |
+| [0006. Traits and effects](adr/0006-traits-and-effects.md) | Accepted | Verified | Fixed trait contracts permit smaller implementations. Preserve this behavior in 0079. | `trait_effect` |
+| [0007. Explicit effects](adr/0007-explicit-effects.md) | Accepted | Verified | Public and private helpers declare effects. Direct imports check the same rule. | `require_effect_at_the_request` |
+| [0008. Source readability](adr/0008-source-readability.md) | Accepted | Review | Source tracing has reader trials. Repeat them when replacing direct imports with re-exports. | See review |
+| [0009. Recoverable errors](adr/0009-recoverable-errors.md) | Accepted | Partial | Scalar and owned failures propagate. Specify the supported nesting and mapErr conversions. | `propagation_skips` |
+| [0010. Unused return values](adr/0010-discard.md) | Accepted | Verified | Explicit discard checks ordinary results and owners. Keep rejection of abandoned obligations. | `explicit_discard` |
+| [0011. Memory safety](adr/0011-memory-safety.md) | Accepted | Partial | Bounds and live loans cover the pilot. Establish escape and race rules before adding concurrent execution. | `reject_unsafe_edits` |
+| [0012. Ownership](adr/0012-ownership.md) | Accepted | Partial | Last use and returned dependencies work for views. Test every new reference-carrying aggregate. | `shared_arguments` |
+| [0013. Moves and copies](adr/0013-moves-and-copies.md) | Accepted | Verified | Explicit moves and copies distinguish owning fields. Keep nested owner rejection. | `a_release_consumes` |
+| [0014. Explicit cleanup](adr/0014-explicit-cleanup.md) | Accepted | Partial | Cleanup works across multiple exits. Extend the independent model to failed replacement and transfers. | `adr_0014` |
+| [0015. Chained cleanup](adr/0015-chained-cleanup.md) | Proposed | Design | Choose whether chained release adds enough over defer. Recheck callback syntax and NoRaise against 0050. | None |
+| [0016. Typed blocks](adr/0016-typed-blocks.md) | Accepted | Partial | Typed attempts select the nearest boundary. Specify combinations of nested results and escaping exits. | `nested_attempts` |
+| [0017. Union types](adr/0017-union-types.md) | Accepted | Partial | Scalar and error unions work. Ownership and lifetime rules for arbitrary union members remain open. | `adr_0017` |
+| [0018. Work and cleanup results](adr/0018-finish.md) | Accepted | Partial | Combined failures preserve supported payloads. Define the allowed owner and retry combinations. | `work_count` |
+| [0019. Ownership after cleanup](adr/0019-cleanup-ownership.md) | Accepted | Partial | A failed close can leave a retry owner under some contracts. Distinguish those from consuming file close. | `failed_close` |
+| [0020. Pattern matching](adr/0020-pattern-matching.md) | Accepted | Partial | Exhaustive arms handle selected scalar unions and errors. Define coverage for richer payloads before admitting them. | `adr_0020` |
+
+### 0021 to 0040
+
+| ADR | Decision | Coverage | Evidence and remaining work | Test filter |
+| --- | --- | --- | --- | --- |
+| [0021. Typed remainders](adr/0021-typed-remainders.md) | Accepted | Partial | Remainders preserve named fields. Test splits containing independently scoped owners. | `typed_remainders` |
+| [0022. Receiver fields](adr/0022-receiver-fields.md) | Accepted | Partial | Receiver permissions constrain field access. Verify returned field dependencies through generic methods. | `receiver_fields` |
+| [0023. Mixed field borrows](adr/0023-mixed-field-borrows.md) | Accepted | Partial | Mixed field loans support writes and growth. Extend checks to combinations of independent resources. | `mixed_field_borrows` |
+| [0024. Permission aliases and lifetimes](adr/0024-permission-aliases.md) | Accepted | Partial | Named callback lifetimes and stored views work. Compare repeated mutable lending with 0080. | `callback_lifetimes` |
+| [0025. Bytes and text](adr/0025-bytes-and-text.md) | Accepted | Verified | Borrowed UTF-8 views, byte boundaries and search have executable checks. | `adr_0025` |
+| [0026. Owned strings](adr/0026-owned-strings.md) | Accepted | Verified | Owned string growth, views and release have executable checks. | `owned_strings` |
+| [0027. Allocator identity](adr/0027-allocator-identity.md) | Accepted | Partial | Identity survives fields and callbacks. Test failed growth and replacement with two allocators. | `adr_0027` |
+| [0028. Resource effects](adr/0028-resource-effects.md) | Accepted | Verified | Allocation, release and arena reset remain distinct permissions. | `growth_requires_an_explicit` |
+| [0029. Scoped file I/O](adr/0029-scoped-io.md) | Accepted | Partial | Append operations use a host table. Real directory traversal and the wider filesystem contract need provider evidence. | `adr_0029` |
+| [0030. Generic scopes](adr/0030-generic-scopes.md) | Accepted | Partial | Policy identity survives forwarding. Specify records with multiple independent file policies. | `adr_0030` |
+| [0031. Grant identity](adr/0031-grant-identity.md) | Accepted | Verified | Files and handlers retain distinct grants. Keep the explicit difference between scoped and grant-specific effects. | `grant_identity` |
+| [0032. Compile-time enforcement](adr/0032-compile-time-enforcement.md) | Accepted | Verified | Count proofs and grant identity erase in tested output. Inspect new features separately. | `static_erasure` |
+| [0033. Checked paths](adr/0033-checked-paths.md) | Accepted | Verified | Direct byte predicates guard opens. Other algorithms can require a checked raw operation. | `checked_paths` |
+| [0034. General refinements](adr/0034-general-refinements.md) | Accepted | Partial | Numeric and byte predicates work. Define a supported decidable fragment and failure behavior for extensions. | `adr_0034` |
+| [0035. Library policies](adr/0035-library-policies.md) | Accepted | Partial | Nominal policies and byte constants work. General trait constraints and cross-crate privacy need decisions. | `nominal_structs` |
+| [0036. Compiler architecture](adr/0036-compiler-architecture.md) | Accepted | Partial | Both engines share a graph. Verify each new operation before relying on equivalent behavior. | `adr_0036` |
+| [0037. Incremental compilation](adr/0037-incremental-compilation.md) | Accepted | Partial | Proof reuse works. Parsing and resolution still rerun. Broader reuse is an optimization. | `incremental_edits` |
+| [0038. Cache lifetime](adr/0038-cache-lifetime.md) | Accepted | Verified | Disk entries separate versions and budgets. Revisit inputs for packages and providers. | `disk_cache` |
+| [0039. Native backend](adr/0039-native-backend.md) | Accepted | Verified | Native C11 output runs on arm64 macOS. Other target rows require independent backends or validation. | `native_grep_matches` |
+| [0040. Compiler distribution](adr/0040-compiler-distribution.md) | Accepted | Partial | A copied compiler works locally. Repeat distribution checks on a second clean machine. | `copied_compiler` |
+
+### 0041 to 0064
+
+| ADR | Decision | Coverage | Evidence and remaining work | Test filter |
+| --- | --- | --- | --- | --- |
+| [0041. Indexing and arithmetic](adr/0041-indexing-and-arithmetic.md) | Accepted | Verified | Index, slice and intermediate unsigned arithmetic checks run on the pilot. | `adr_0041` |
+| [0042. Reusable indices](adr/0042-reusable-indices.md) | Accepted | Verified | Successful lookup can return a reusable checked index. | `reusable_indices` |
+| [0043. Refinement aliases](adr/0043-refinement-aliases.md) | Accepted | Verified | Numeric aliases and byte policies preserve arguments and reject conflicting substitutions. | `refinement_aliases` |
+| [0044. Pure functions in types](adr/0044-pure-functions.md) | Accepted | Verified | Numeric helper contracts support bounds. This does not imply a general compile-time evaluator. | `pure_bounds` |
+| [0045. Termination](adr/0045-termination.md) | Accepted | Partial | Loop and tail-call evidence covers specific forms. Preserve conservative failure for unproved progress. | `adr_0045` |
+| [0046. No normal return](adr/0046-never.md) | Accepted | Verified | Permanent calls and event loops account for live owners at the handoff. | `adr_0046_never` |
+| [0047. Process termination](adr/0047-abort.md) | Accepted | Verified | Abort bypasses cleanup and remains visible through callbacks. | `abort` |
+| [0048. Panic recovery](adr/0048-panic-recovery.md) | Accepted | Partial | Selected catches work. Preserve restrictions on mutable state across recovery. | `panic` |
+| [0049. Typed raises](adr/0049-typed-raise.md) | Accepted | Partial | Exact typed catches work. Specify deeper result nesting and payload ownership before expanding them. | `typed_raise` |
+| [0050. Explicit propagation](adr/0050-explicit-propagation.md) | Accepted | Verified | Named callbacks forward control effects and enforce NoRaise. Align fallible generic methods with this rule. | `callback_bound` |
+| [0051. Cleanup on failure](adr/0051-error-cleanup.md) | Accepted | Partial | Error cleanup covers selected owned resources. Verify every new combination of exit and release. | `errdefer` |
+| [0052. Cleanup on scope exit](adr/0052-defer.md) | Accepted | Partial | Deferred actions reserve owners. Define support for more general release signatures before accepting them. | `deferred_releases_run_in_reverse_order` |
+| [0053. Conditional borrows](adr/0053-conditional-borrows.md) | Accepted | Partial | Guards preserve conditional loans. Extend the model across mutations and loop-carried views. | `adr_0053_conditional_borrows` |
+| [0054. Borrow conditions](adr/0054-borrow-conditions.md) | Accepted | Partial | Numeric conditions narrow conflicts. Reject overlap when a fact expires on a loop edge. | `adr_0054_borrow_conditions` |
+| [0055. Disjoint byte borrows](adr/0055-disjoint-borrows.md) | Accepted | Partial | Disjoint ranges and byte references work. Check return lifetimes for individual references. | `adr_0055` |
+| [0056. Mutable slice results](adr/0056-slice-results.md) | Accepted | Partial | Slice pairs retain disjointness and length facts. Separate object compilation is open. | `slice_results` |
+| [0057. Contract diagnostics](adr/0057-contract-diagnostics.md) | Accepted | Partial | Diagnostics identify conflicting uses. Test ambiguity and error paths through package boundaries. | `both_commands_show_the_conflict` |
+| [0058. Tooling defaults](adr/0058-tooling-defaults.md) | Accepted | Verified | Required checks run for supported commands. See the executable selection gap in 0072. | `tooling_defaults` |
+| [0059. Compiler data](adr/0059-compiler-data.md) | Accepted | Partial | Typed arenas and source sites work. Track any missing locations after specialization. | `adr_0059` |
+| [0060. Loan analysis](adr/0060-loan-analysis.md) | Accepted | Partial | Loan checks have independent comparisons on subsets. Expand the model before claiming general soundness. | `adr_0060_loan_analysis` |
+| [0061. Constraint checking](adr/0061-constraint-checking.md) | Accepted | Partial | Target bounds and solver checks handle arithmetic. Test timeout and unknown outcomes on every new proof kind. | `adr_0061` |
+| [0062. Parser architecture](adr/0062-parser-architecture.md) | Accepted | Partial | The generated parser accepts pilot forms. Verify recovery and rejection when adding module and restriction syntax. | `adr_0062_parser_architecture` |
+| [0063. Stateful handlers](adr/0063-stateful-handlers.md) | Prototype | Partial | Handlers borrow disjoint sibling slices under constraints. General captures and suspension remain separate work. | `adr_0063_stateful_handlers` |
+| [0064. Streaming input](adr/0064-streaming-input.md) | Prototype | Verified | Both engines preserve split lines and check read counts for supported entries. | `adr_0064_streaming_input` |
+
+### 0065 to 0081
+
+| ADR | Decision | Coverage | Evidence and remaining work | Test filter |
+| --- | --- | --- | --- | --- |
+| [0065. Contract narrowing](adr/0065-contract-narrowing.md) | Proposed | Design | No general contract edit checks every caller. Test caller rechecking and grant preservation before offering fixes. | None |
+| [0066. Resource restrictions](adr/0066-resource-restrictions.md) | Proposed | Partial | Scoped append is a precedent. The proposed read capability and narrowing contracts need executable tests. | `grant_identity` |
+| [0067. Modules](adr/0067-modules.md) | Proposed | Partial | Direct file imports work. Module declarations, privacy and re-export coherence need crate-level checks. | `source_import` |
+| [0068. Packages](adr/0068-packages.md) | Proposed | Design | Specify and implement manifest discovery, graph resolution and reproducible dependency selection together. | None |
+| [0069. Compilation targets](adr/0069-compilation-targets.md) | Proposed | Partial | Native pilot only. Target discovery and explicit target selection remain proposals. | `native_grep_matches` |
+| [0070. Core by default](adr/0070-core-by-default.md) | Proposed | Design | Demonstrate a core-only image with no implicit service imports and explicit additive libraries. | See review |
+| [0071. Host environments](adr/0071-host-environments.md) | Proposed | Partial | Existing built-ins and host tables supply selected operations. General provider resolution and launch reporting remain open. | `scoped_io` |
+| [0072. Program entry points](adr/0072-program-entry-points.md) | Proposed | Partial | Current entry selection uses signatures. Migrate to one explicit root and test launch errors consistently. | `source_import_keeps_entry` |
+| [0073. Application composition](adr/0073-application-composition.md) | Proposed | Partial | Handler composition works in the pilot. Firmware and simulation still need distinct package and provider graphs. | `stateful_handlers` |
+| [0074. Trusted declarations](adr/0074-trusted-declarations.md) | Proposed | Design | Define the provider record format and check content identity, applicability and stale inputs. | None |
+| [0075. Hardware packages](adr/0075-hardware-packages.md) | Proposed | Design | Test physical aliases and startup layout with one admitted chip and board. | None |
+| [0076. Portable hardware interfaces](adr/0076-portable-hardware-interfaces.md) | Proposed | Design | Prove one driver works with a script and a hardware endpoint before stabilizing the HAL. | None |
+| [0077. Register access](adr/0077-register-access.md) | Proposed | Design | Check volatile access sequences, barriers and completion against a real provider. | None |
+| [0078. Interrupts and concurrency](adr/0078-interrupts-and-concurrency.md) | Proposed | Design | Require callback checks, exclusion, teardown and nesting evidence before lending interrupt state. | None |
+| [0079. Trait method effects](adr/0079-trait-method-effects.md) | Proposed | Conflict | Reconcile exact method effects with the accepted subset rule and distinguish repeated effect parameters. | `trait_effect` |
+| [0080. Callback lifetimes](adr/0080-callback-lifetimes.md) | Proposed | Partial | Fresh binders already work for byte results. Persistent mutable state and closure escapes need Alunan cases. | `callback_lifetimes` |
+| [0081. Execution restrictions](adr/0081-execution-restrictions.md) | Proposed | Design | Specify execution promises across abstract service calls and handlers. The grammar rejects forbids today. | See review |

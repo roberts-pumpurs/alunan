@@ -1,0 +1,699 @@
+# Darwin dispatch inventory
+
+See [Darwin](darwin.md) for sources, conditions and the disposition of every entry.
+
+## BSD
+
+| Slot | Source names in declaration order |
+| --- | --- |
+| 0 | `nosys` |
+| 1 | `exit` |
+| 2 | `fork` |
+| 3 | `read` |
+| 4 | `write` |
+| 5 | `open` |
+| 6 | `sys_close` |
+| 7 | `wait4` |
+| 8 | `enosys` |
+| 9 | `link` |
+| 10 | `unlink` |
+| 11 | `enosys` |
+| 12 | `sys_chdir` |
+| 13 | `sys_fchdir` |
+| 14 | `mknod` |
+| 15 | `chmod` |
+| 16 | `chown` |
+| 17 | `enosys` |
+| 18 | `getfsstat` |
+| 19 | `enosys` |
+| 20 | `getpid` |
+| 21 | `enosys` |
+| 22 | `enosys` |
+| 23 | `setuid` |
+| 24 | `getuid` |
+| 25 | `geteuid` |
+| 26 | `ptrace` |
+| 27 | `recvmsg`, `nosys` |
+| 28 | `sendmsg`, `nosys` |
+| 29 | `recvfrom`, `nosys` |
+| 30 | `accept`, `nosys` |
+| 31 | `getpeername`, `nosys` |
+| 32 | `getsockname`, `nosys` |
+| 33 | `access` |
+| 34 | `chflags` |
+| 35 | `fchflags` |
+| 36 | `sync` |
+| 37 | `kill` |
+| 38 | `sys_crossarch_trap` |
+| 39 | `getppid` |
+| 40 | `nosys` |
+| 41 | `sys_dup` |
+| 42 | `pipe` |
+| 43 | `getegid` |
+| 44 | `nosys` |
+| 45 | `nosys` |
+| 46 | `sigaction` |
+| 47 | `getgid` |
+| 48 | `sigprocmask` |
+| 49 | `getlogin` |
+| 50 | `setlogin` |
+| 51 | `acct` |
+| 52 | `sigpending` |
+| 53 | `sigaltstack` |
+| 54 | `ioctl` |
+| 55 | `reboot` |
+| 56 | `revoke` |
+| 57 | `symlink` |
+| 58 | `readlink` |
+| 59 | `execve` |
+| 60 | `umask` |
+| 61 | `chroot` |
+| 62 | `nosys` |
+| 63 | `nosys` |
+| 64 | `nosys` |
+| 65 | `msync` |
+| 66 | `vfork`, `nosys` |
+| 67 | `oslog_coproc_reg` |
+| 68 | `oslog_coproc` |
+| 69 | `nosys` |
+| 70 | `nosys` |
+| 71 | `nosys` |
+| 72 | `nosys` |
+| 73 | `munmap` |
+| 74 | `mprotect` |
+| 75 | `madvise` |
+| 76 | `nosys` |
+| 77 | `nosys` |
+| 78 | `mincore` |
+| 79 | `getgroups` |
+| 80 | `setgroups` |
+| 81 | `getpgrp` |
+| 82 | `setpgid` |
+| 83 | `setitimer` |
+| 84 | `nosys` |
+| 85 | `swapon` |
+| 86 | `getitimer` |
+| 87 | `nosys` |
+| 88 | `nosys` |
+| 89 | `sys_getdtablesize` |
+| 90 | `sys_dup2` |
+| 91 | `nosys` |
+| 92 | `sys_fcntl` |
+| 93 | `select` |
+| 94 | `nosys` |
+| 95 | `fsync` |
+| 96 | `setpriority` |
+| 97 | `socket`, `nosys` |
+| 98 | `connect`, `nosys` |
+| 99 | `nosys` |
+| 100 | `getpriority` |
+| 101 | `nosys` |
+| 102 | `nosys` |
+| 103 | `nosys` |
+| 104 | `bind`, `nosys` |
+| 105 | `setsockopt`, `nosys` |
+| 106 | `listen`, `nosys` |
+| 107 | `nosys` |
+| 108 | `nosys` |
+| 109 | `nosys` |
+| 110 | `nosys` |
+| 111 | `sigsuspend` |
+| 112 | `nosys` |
+| 113 | `nosys`, `nosys` |
+| 114 | `nosys`, `nosys` |
+| 115 | `nosys` |
+| 116 | `gettimeofday` |
+| 117 | `getrusage` |
+| 118 | `getsockopt`, `nosys` |
+| 119 | `nosys` |
+| 120 | `readv` |
+| 121 | `writev` |
+| 122 | `settimeofday` |
+| 123 | `fchown` |
+| 124 | `fchmod` |
+| 125 | `nosys` |
+| 126 | `setreuid` |
+| 127 | `setregid` |
+| 128 | `rename` |
+| 129 | `nosys` |
+| 130 | `nosys` |
+| 131 | `sys_flock` |
+| 132 | `mkfifo` |
+| 133 | `sendto`, `nosys` |
+| 134 | `shutdown`, `nosys` |
+| 135 | `socketpair`, `nosys` |
+| 136 | `mkdir` |
+| 137 | `rmdir` |
+| 138 | `utimes` |
+| 139 | `futimes` |
+| 140 | `adjtime` |
+| 141 | `nosys` |
+| 142 | `gethostuuid` |
+| 143 | `nosys` |
+| 144 | `nosys` |
+| 145 | `nosys` |
+| 146 | `nosys` |
+| 147 | `setsid` |
+| 148 | `nosys` |
+| 149 | `nosys` |
+| 150 | `nosys` |
+| 151 | `getpgid` |
+| 152 | `setprivexec` |
+| 153 | `pread` |
+| 154 | `pwrite` |
+| 155 | `nfssvc`, `nosys` |
+| 156 | `nosys` |
+| 157 | `statfs` |
+| 158 | `fstatfs` |
+| 159 | `unmount` |
+| 160 | `nosys` |
+| 161 | `getfh`, `nosys` |
+| 162 | `nosys` |
+| 163 | `nosys` |
+| 164 | `funmount` |
+| 165 | `quotactl` |
+| 166 | `nosys` |
+| 167 | `mount` |
+| 168 | `nosys` |
+| 169 | `csops` |
+| 170 | `csops_audittoken` |
+| 171 | `nosys` |
+| 172 | `nosys` |
+| 173 | `waitid` |
+| 174 | `nosys` |
+| 175 | `nosys` |
+| 176 | `nosys` |
+| 177 | `kdebug_typefilter` |
+| 178 | `kdebug_trace_string` |
+| 179 | `kdebug_trace64` |
+| 180 | `kdebug_trace` |
+| 181 | `setgid` |
+| 182 | `setegid` |
+| 183 | `seteuid` |
+| 184 | `sigreturn` |
+| 185 | `sys_panic_with_data` |
+| 186 | `thread_selfcounts` |
+| 187 | `fdatasync` |
+| 188 | `stat` |
+| 189 | `sys_fstat` |
+| 190 | `lstat` |
+| 191 | `pathconf` |
+| 192 | `sys_fpathconf` |
+| 193 | `nosys` |
+| 194 | `getrlimit` |
+| 195 | `setrlimit` |
+| 196 | `getdirentries` |
+| 197 | `mmap` |
+| 198 | `nosys` |
+| 199 | `lseek` |
+| 200 | `truncate` |
+| 201 | `ftruncate` |
+| 202 | `sysctl` |
+| 203 | `mlock` |
+| 204 | `munlock` |
+| 205 | `undelete` |
+| 206 | `nosys` |
+| 207 | `nosys` |
+| 208 | `nosys` |
+| 209 | `nosys` |
+| 210 | `nosys` |
+| 211 | `nosys` |
+| 212 | `nosys` |
+| 213 | `nosys` |
+| 214 | `nosys` |
+| 215 | `nosys` |
+| 216 | `open_dprotected_np` |
+| 217 | `fsgetpath_ext` |
+| 218 | `openat_dprotected_np` |
+| 219 | `nosys` |
+| 220 | `getattrlist` |
+| 221 | `setattrlist` |
+| 222 | `getdirentriesattr` |
+| 223 | `exchangedata` |
+| 224 | `nosys` |
+| 225 | `searchfs` |
+| 226 | `delete` |
+| 227 | `copyfile` |
+| 228 | `fgetattrlist` |
+| 229 | `fsetattrlist` |
+| 230 | `poll` |
+| 231 | `nosys` |
+| 232 | `nosys` |
+| 233 | `nosys` |
+| 234 | `getxattr` |
+| 235 | `fgetxattr` |
+| 236 | `setxattr` |
+| 237 | `fsetxattr` |
+| 238 | `removexattr` |
+| 239 | `fremovexattr` |
+| 240 | `listxattr` |
+| 241 | `flistxattr` |
+| 242 | `fsctl` |
+| 243 | `initgroups` |
+| 244 | `posix_spawn` |
+| 245 | `ffsctl` |
+| 246 | `nosys` |
+| 247 | `nosys` |
+| 248 | `fhopen`, `nosys` |
+| 249 | `nosys` |
+| 250 | `minherit` |
+| 251 | `semsys`, `nosys` |
+| 252 | `msgsys`, `nosys` |
+| 253 | `shmsys`, `nosys` |
+| 254 | `semctl`, `nosys` |
+| 255 | `semget`, `nosys` |
+| 256 | `semop`, `nosys` |
+| 257 | `nosys`, `nosys` |
+| 258 | `msgctl`, `nosys` |
+| 259 | `msgget`, `nosys` |
+| 260 | `msgsnd`, `nosys` |
+| 261 | `msgrcv`, `nosys` |
+| 262 | `shmat`, `nosys` |
+| 263 | `shmctl`, `nosys` |
+| 264 | `shmdt`, `nosys` |
+| 265 | `shmget`, `nosys` |
+| 266 | `shm_open` |
+| 267 | `shm_unlink` |
+| 268 | `sem_open` |
+| 269 | `sem_close` |
+| 270 | `sem_unlink` |
+| 271 | `sem_wait` |
+| 272 | `sem_trywait` |
+| 273 | `sem_post` |
+| 274 | `sys_sysctlbyname` |
+| 275 | `enosys` |
+| 276 | `enosys` |
+| 277 | `open_extended` |
+| 278 | `umask_extended` |
+| 279 | `stat_extended` |
+| 280 | `lstat_extended` |
+| 281 | `sys_fstat_extended` |
+| 282 | `chmod_extended` |
+| 283 | `fchmod_extended` |
+| 284 | `access_extended` |
+| 285 | `sys_settid` |
+| 286 | `gettid` |
+| 287 | `setsgroups` |
+| 288 | `getsgroups` |
+| 289 | `setwgroups` |
+| 290 | `getwgroups` |
+| 291 | `mkfifo_extended` |
+| 292 | `mkdir_extended` |
+| 293 | `identitysvc`, `nosys` |
+| 294 | `shared_region_check_np` |
+| 295 | `nosys` |
+| 296 | `vm_pressure_monitor` |
+| 297 | `psynch_rw_longrdlock`, `nosys` |
+| 298 | `psynch_rw_yieldwrlock`, `nosys` |
+| 299 | `psynch_rw_downgrade`, `enosys` |
+| 300 | `psynch_rw_upgrade`, `enosys` |
+| 301 | `psynch_mutexwait`, `nosys` |
+| 302 | `psynch_mutexdrop`, `nosys` |
+| 303 | `psynch_cvbroad`, `nosys` |
+| 304 | `psynch_cvsignal`, `nosys` |
+| 305 | `psynch_cvwait`, `nosys` |
+| 306 | `psynch_rw_rdlock`, `nosys` |
+| 307 | `psynch_rw_wrlock`, `nosys` |
+| 308 | `psynch_rw_unlock`, `nosys` |
+| 309 | `psynch_rw_unlock2`, `nosys` |
+| 310 | `getsid` |
+| 311 | `sys_settid_with_pid` |
+| 312 | `psynch_cvclrprepost`, `nosys` |
+| 313 | `aio_fsync` |
+| 314 | `aio_return` |
+| 315 | `aio_suspend` |
+| 316 | `aio_cancel` |
+| 317 | `aio_error` |
+| 318 | `aio_read` |
+| 319 | `aio_write` |
+| 320 | `lio_listio` |
+| 321 | `nosys` |
+| 322 | `iopolicysys` |
+| 323 | `process_policy` |
+| 324 | `mlockall` |
+| 325 | `munlockall` |
+| 326 | `nosys` |
+| 327 | `issetugid` |
+| 328 | `__pthread_kill` |
+| 329 | `__pthread_sigmask` |
+| 330 | `__sigwait` |
+| 331 | `__disable_threadsignal` |
+| 332 | `__pthread_markcancel` |
+| 333 | `__pthread_canceled` |
+| 334 | `__semwait_signal` |
+| 335 | `nosys` |
+| 336 | `proc_info` |
+| 337 | `sendfile`, `nosys` |
+| 338 | `stat64` |
+| 339 | `sys_fstat64` |
+| 340 | `lstat64` |
+| 341 | `stat64_extended` |
+| 342 | `lstat64_extended` |
+| 343 | `sys_fstat64_extended` |
+| 344 | `getdirentries64` |
+| 345 | `statfs64` |
+| 346 | `fstatfs64` |
+| 347 | `getfsstat64` |
+| 348 | `__pthread_chdir` |
+| 349 | `__pthread_fchdir` |
+| 350 | `audit` |
+| 351 | `auditon` |
+| 352 | `nosys` |
+| 353 | `getauid` |
+| 354 | `setauid` |
+| 355 | `nosys` |
+| 356 | `nosys` |
+| 357 | `getaudit_addr` |
+| 358 | `setaudit_addr` |
+| 359 | `auditctl` |
+| 360 | `bsdthread_create` |
+| 361 | `bsdthread_terminate` |
+| 362 | `kqueue` |
+| 363 | `kevent` |
+| 364 | `lchown` |
+| 365 | `nosys` |
+| 366 | `bsdthread_register` |
+| 367 | `workq_open` |
+| 368 | `workq_kernreturn` |
+| 369 | `kevent64` |
+| 370 | `nosys` |
+| 371 | `nosys` |
+| 372 | `thread_selfid` |
+| 373 | `ledger` |
+| 374 | `kevent_qos` |
+| 375 | `kevent_id` |
+| 376 | `nosys` |
+| 377 | `nosys` |
+| 378 | `nosys` |
+| 379 | `nosys` |
+| 380 | `__mac_execve` |
+| 381 | `__mac_syscall`, `enosys` |
+| 382 | `__mac_get_file`, `nosys` |
+| 383 | `__mac_set_file`, `nosys` |
+| 384 | `__mac_get_link`, `nosys` |
+| 385 | `__mac_set_link`, `nosys` |
+| 386 | `__mac_get_proc`, `nosys` |
+| 387 | `__mac_set_proc`, `nosys` |
+| 388 | `__mac_get_fd`, `nosys` |
+| 389 | `__mac_set_fd`, `nosys` |
+| 390 | `__mac_get_pid`, `nosys` |
+| 391 | `enosys` |
+| 392 | `enosys` |
+| 393 | `enosys` |
+| 394 | `pselect` |
+| 395 | `pselect_nocancel` |
+| 396 | `read_nocancel` |
+| 397 | `write_nocancel` |
+| 398 | `open_nocancel` |
+| 399 | `sys_close_nocancel` |
+| 400 | `wait4_nocancel` |
+| 401 | `recvmsg_nocancel`, `nosys` |
+| 402 | `sendmsg_nocancel`, `nosys` |
+| 403 | `recvfrom_nocancel`, `nosys` |
+| 404 | `accept_nocancel`, `nosys` |
+| 405 | `msync_nocancel` |
+| 406 | `sys_fcntl_nocancel` |
+| 407 | `select_nocancel` |
+| 408 | `fsync_nocancel` |
+| 409 | `connect_nocancel`, `nosys` |
+| 410 | `sigsuspend_nocancel` |
+| 411 | `readv_nocancel` |
+| 412 | `writev_nocancel` |
+| 413 | `sendto_nocancel`, `nosys` |
+| 414 | `pread_nocancel` |
+| 415 | `pwrite_nocancel` |
+| 416 | `waitid_nocancel` |
+| 417 | `poll_nocancel` |
+| 418 | `msgsnd_nocancel`, `nosys` |
+| 419 | `msgrcv_nocancel`, `nosys` |
+| 420 | `sem_wait_nocancel` |
+| 421 | `aio_suspend_nocancel` |
+| 422 | `__sigwait_nocancel` |
+| 423 | `__semwait_signal_nocancel` |
+| 424 | `__mac_mount` |
+| 425 | `__mac_get_mount`, `nosys` |
+| 426 | `__mac_getfsstat` |
+| 427 | `fsgetpath` |
+| 428 | `audit_session_self` |
+| 429 | `audit_session_join` |
+| 430 | `sys_fileport_makeport` |
+| 431 | `sys_fileport_makefd` |
+| 432 | `audit_session_port` |
+| 433 | `pid_suspend` |
+| 434 | `pid_resume` |
+| 435 | `pid_hibernate`, `nosys` |
+| 436 | `pid_shutdown_sockets`, `nosys` |
+| 437 | `nosys` |
+| 438 | `nosys` |
+| 439 | `kas_info` |
+| 440 | `memorystatus_control`, `nosys` |
+| 441 | `guarded_open_np` |
+| 442 | `guarded_close_np` |
+| 443 | `guarded_kqueue_np` |
+| 444 | `change_fdguard_np` |
+| 445 | `usrctl` |
+| 446 | `proc_rlimit_control` |
+| 447 | `connectx`, `nosys` |
+| 448 | `disconnectx`, `nosys` |
+| 449 | `peeloff`, `nosys` |
+| 450 | `socket_delegate`, `nosys` |
+| 451 | `telemetry` |
+| 452 | `proc_uuid_policy`, `nosys` |
+| 453 | `memorystatus_get_level`, `nosys` |
+| 454 | `system_override` |
+| 455 | `vfs_purge` |
+| 456 | `sfi_ctl` |
+| 457 | `sfi_pidctl` |
+| 458 | `coalition`, `enosys` |
+| 459 | `coalition_info`, `enosys` |
+| 460 | `necp_match_policy`, `nosys` |
+| 461 | `getattrlistbulk` |
+| 462 | `clonefileat` |
+| 463 | `openat` |
+| 464 | `openat_nocancel` |
+| 465 | `renameat` |
+| 466 | `faccessat` |
+| 467 | `fchmodat` |
+| 468 | `fchownat` |
+| 469 | `fstatat` |
+| 470 | `fstatat64` |
+| 471 | `linkat` |
+| 472 | `unlinkat` |
+| 473 | `readlinkat` |
+| 474 | `symlinkat` |
+| 475 | `mkdirat` |
+| 476 | `getattrlistat` |
+| 477 | `proc_trace_log` |
+| 478 | `bsdthread_ctl` |
+| 479 | `openbyid_np` |
+| 480 | `recvmsg_x`, `nosys` |
+| 481 | `sendmsg_x`, `nosys` |
+| 482 | `thread_selfusage` |
+| 483 | `csrctl`, `enosys` |
+| 484 | `guarded_open_dprotected_np` |
+| 485 | `guarded_write_np` |
+| 486 | `guarded_pwrite_np` |
+| 487 | `guarded_writev_np` |
+| 488 | `renameatx_np` |
+| 489 | `mremap_encrypted`, `enosys` |
+| 490 | `netagent_trigger`, `nosys` |
+| 491 | `stack_snapshot_with_config` |
+| 492 | `microstackshot`, `enosys` |
+| 493 | `grab_pgo_data`, `enosys` |
+| 494 | `persona`, `enosys` |
+| 495 | `enosys` |
+| 496 | `mach_eventlink_signal` |
+| 497 | `mach_eventlink_wait_until` |
+| 498 | `mach_eventlink_signal_wait_until` |
+| 499 | `work_interval_ctl` |
+| 500 | `getentropy` |
+| 501 | `necp_open`, `enosys` |
+| 502 | `necp_client_action`, `enosys` |
+| 503 | `__nexus_open`, `enosys` |
+| 504 | `__nexus_register`, `enosys` |
+| 505 | `__nexus_deregister`, `enosys` |
+| 506 | `__nexus_create`, `enosys` |
+| 507 | `__nexus_destroy`, `enosys` |
+| 508 | `__nexus_get_opt`, `enosys` |
+| 509 | `__nexus_set_opt`, `enosys` |
+| 510 | `__channel_open`, `enosys` |
+| 511 | `__channel_get_info`, `enosys` |
+| 512 | `__channel_sync`, `enosys` |
+| 513 | `__channel_get_opt`, `enosys` |
+| 514 | `__channel_set_opt`, `enosys` |
+| 515 | `sys_ulock_wait` |
+| 516 | `sys_ulock_wake` |
+| 517 | `fclonefileat` |
+| 518 | `fs_snapshot` |
+| 519 | `enosys` |
+| 520 | `terminate_with_payload` |
+| 521 | `abort_with_payload` |
+| 522 | `necp_session_open`, `enosys` |
+| 523 | `necp_session_action`, `enosys` |
+| 524 | `setattrlistat` |
+| 525 | `net_qos_guideline` |
+| 526 | `fmount` |
+| 527 | `ntp_adjtime` |
+| 528 | `ntp_gettime` |
+| 529 | `os_fault_with_payload` |
+| 530 | `kqueue_workloop_ctl` |
+| 531 | `__mach_bridge_remote_time` |
+| 532 | `coalition_ledger`, `enosys` |
+| 533 | `log_data` |
+| 534 | `memorystatus_available_memory` |
+| 535 | `objc_bp_assist_cfg_np` |
+| 536 | `shared_region_map_and_slide_2_np` |
+| 537 | `pivot_root` |
+| 538 | `task_inspect_for_pid` |
+| 539 | `task_read_for_pid` |
+| 540 | `sys_preadv` |
+| 541 | `sys_pwritev` |
+| 542 | `sys_preadv_nocancel` |
+| 543 | `sys_pwritev_nocancel` |
+| 544 | `sys_ulock_wait2` |
+| 545 | `proc_info_extended_id` |
+| 546 | `tracker_action`, `nosys` |
+| 547 | `debug_syscall_reject` |
+| 548 | `sys_debug_syscall_reject_config` |
+| 549 | `graftdmg` |
+| 550 | `map_with_linking_np` |
+| 551 | `freadlink` |
+| 552 | `sys_record_system_event` |
+| 553 | `mkfifoat` |
+| 554 | `mknodat` |
+| 555 | `ungraftdmg` |
+| 556 | `sys_coalition_policy_set`, `enosys` |
+| 557 | `sys_coalition_policy_get`, `enosys` |
+
+## Mach
+
+| Slot | Source names in declaration order |
+| --- | --- |
+| 0 | `kern_invalid` |
+| 1 | `kern_invalid` |
+| 2 | `kern_invalid` |
+| 3 | `kern_invalid` |
+| 4 | `kern_invalid` |
+| 5 | `kern_invalid` |
+| 6 | `kern_invalid` |
+| 7 | `kern_invalid` |
+| 8 | `kern_invalid` |
+| 9 | `kern_invalid` |
+| 10 | `_kernelrpc_mach_vm_allocate_trap` |
+| 11 | `_kernelrpc_mach_vm_purgable_control_trap` |
+| 12 | `_kernelrpc_mach_vm_deallocate_trap` |
+| 13 | `task_dyld_process_info_notify_get_trap` |
+| 14 | `_kernelrpc_mach_vm_protect_trap` |
+| 15 | `_kernelrpc_mach_vm_map_trap` |
+| 16 | `_kernelrpc_mach_port_allocate_trap` |
+| 17 | `kern_invalid` |
+| 18 | `_kernelrpc_mach_port_deallocate_trap` |
+| 19 | `_kernelrpc_mach_port_mod_refs_trap` |
+| 20 | `_kernelrpc_mach_port_move_member_trap` |
+| 21 | `_kernelrpc_mach_port_insert_right_trap` |
+| 22 | `_kernelrpc_mach_port_insert_member_trap` |
+| 23 | `_kernelrpc_mach_port_extract_member_trap` |
+| 24 | `_kernelrpc_mach_port_construct_trap` |
+| 25 | `_kernelrpc_mach_port_destruct_trap` |
+| 26 | `mach_reply_port` |
+| 27 | `thread_self_trap` |
+| 28 | `task_self_trap` |
+| 29 | `host_self_trap` |
+| 30 | `kern_invalid` |
+| 31 | `mach_msg_trap` |
+| 32 | `mach_msg_overwrite_trap` |
+| 33 | `semaphore_signal_trap` |
+| 34 | `semaphore_signal_all_trap` |
+| 35 | `semaphore_signal_thread_trap` |
+| 36 | `semaphore_wait_trap` |
+| 37 | `semaphore_wait_signal_trap` |
+| 38 | `semaphore_timedwait_trap` |
+| 39 | `semaphore_timedwait_signal_trap` |
+| 40 | `_kernelrpc_mach_port_get_attributes_trap` |
+| 41 | `_kernelrpc_mach_port_guard_trap` |
+| 42 | `_kernelrpc_mach_port_unguard_trap` |
+| 43 | `mach_generate_activity_id` |
+| 44 | `task_name_for_pid` |
+| 45 | `task_for_pid` |
+| 46 | `pid_for_task` |
+| 47 | `mach_msg2_trap`, `kern_invalid` |
+| 48 | `macx_swapon` |
+| 49 | `macx_swapoff` |
+| 50 | `thread_get_special_reply_port` |
+| 51 | `macx_triggers` |
+| 52 | `macx_backing_store_suspend` |
+| 53 | `macx_backing_store_recovery` |
+| 54 | `kern_invalid` |
+| 55 | `kern_invalid` |
+| 56 | `kern_invalid` |
+| 57 | `kern_invalid` |
+| 58 | `pfz_exit` |
+| 59 | `swtch_pri` |
+| 60 | `swtch` |
+| 61 | `thread_switch` |
+| 62 | `clock_sleep_trap` |
+| 63 | `mach_vm_reclaim_update_kernel_accounting_trap` |
+| 64 | `kern_invalid` |
+| 65 | `kern_invalid` |
+| 66 | `kern_invalid` |
+| 67 | `kern_invalid` |
+| 68 | `kern_invalid` |
+| 69 | `kern_invalid` |
+| 70 | `host_create_mach_voucher_trap` |
+| 71 | `kern_invalid` |
+| 72 | `mach_voucher_extract_attr_recipe_trap` |
+| 73 | `kern_invalid` |
+| 74 | `kern_invalid` |
+| 75 | `kern_invalid` |
+| 76 | `_kernelrpc_mach_port_type_trap` |
+| 77 | `_kernelrpc_mach_port_request_notification_trap` |
+| 78 | `kern_invalid` |
+| 79 | `kern_invalid` |
+| 80 | `kern_invalid` |
+| 81 | `kern_invalid` |
+| 82 | `kern_invalid` |
+| 83 | `kern_invalid` |
+| 84 | `kern_invalid` |
+| 85 | `kern_invalid` |
+| 86 | `kern_invalid` |
+| 87 | `kern_invalid` |
+| 88 | `_exclaves_ctl_trap` |
+| 89 | `mach_timebase_info_trap` |
+| 90 | `mach_wait_until_trap` |
+| 91 | `mk_timer_create_trap` |
+| 92 | `mk_timer_destroy_trap` |
+| 93 | `mk_timer_arm_trap` |
+| 94 | `mk_timer_cancel_trap` |
+| 95 | `mk_timer_arm_leeway_trap` |
+| 96 | `debug_control_port_for_pid` |
+| 97 | `kern_invalid` |
+| 98 | `kern_invalid` |
+| 99 | `kern_invalid` |
+| 100 | `iokit_user_client_trap` |
+| 101 | `kern_invalid` |
+| 102 | `kern_invalid` |
+| 103 | `kern_invalid` |
+| 104 | `kern_invalid` |
+| 105 | `kern_invalid` |
+| 106 | `kern_invalid` |
+| 107 | `kern_invalid` |
+| 108 | `kern_invalid` |
+| 109 | `kern_invalid` |
+| 110 | `kern_invalid` |
+| 111 | `kern_invalid` |
+| 112 | `kern_invalid` |
+| 113 | `kern_invalid` |
+| 114 | `kern_invalid` |
+| 115 | `kern_invalid` |
+| 116 | `kern_invalid` |
+| 117 | `kern_invalid` |
+| 118 | `kern_invalid` |
+| 119 | `kern_invalid` |
+| 120 | `kern_invalid` |
+| 121 | `kern_invalid` |
+| 122 | `kern_invalid` |
+| 123 | `kern_invalid` |
+| 124 | `kern_invalid` |
+| 125 | `kern_invalid` |
+| 126 | `kern_invalid` |
+| 127 | `kern_invalid` |

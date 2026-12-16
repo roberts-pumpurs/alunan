@@ -45,10 +45,12 @@ fn using<T, R, E, F>(
 }
 ```
 
-The caller supplies the result type `R`. It must be valid after the temporary
-borrow ends. Reject a callback that returns a slice into the buffer or
-stores its borrow for later. The callback can return a count or an owned
-error. The [effect parameters](0001-typed-effects.md) include everything
+The caller supplies the result type `R`. Under the proposed
+[callback lifetime rules](0080-callback-lifetimes.md), `R` must be
+valid after the temporary borrow ends. Reject a callback that
+returns a slice into the buffer or stores its borrow for later. The
+callback can return a count or an owned error.
+The [effect parameters](0001-typed-effects.md) include everything
 the work and release functions require.
 
 The compiler checks the body of `using` like any other function. Removing
