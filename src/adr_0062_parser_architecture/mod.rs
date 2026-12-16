@@ -20,7 +20,7 @@ pub enum Declaration {
         span: Span,
     },
     Impl {
-        bound: String,
+        bound: Option<String>,
         record: String,
         methods: Vec<Function>,
         span: Span,
@@ -99,6 +99,7 @@ pub struct Header {
 pub type LimitClause = Vec<(LimitExpr, Binary, LimitExpr)>;
 
 pub enum Bound {
+    BorrowFields(Vec<(String, crate::data::Span)>),
     Fields(
         crate::adr_0021_typed_remainders::Selection,
         Vec<(String, crate::data::Span)>,

@@ -123,7 +123,9 @@ pub fn check(
                         live.remove(src);
                     }
                 }
-                Op::Copy(src) if matches!(body.locals[inst.dest].0, Ty::Receiver(..)) => {
+                Op::Copy(src)
+                    if matches!(body.locals[inst.dest].0, Ty::Receiver(..) | Ty::SelfRef(_)) =>
+                {
                     check_use(*src)?
                 }
                 Op::UnwrapError(src, 1) => check_use(*src)?,

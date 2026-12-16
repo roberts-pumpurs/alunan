@@ -9,6 +9,7 @@ pub type Span = Range<usize>;
 pub enum Ty {
     Receiver(usize, Option<crate::adr_0035_library_policies::Record>),
     SelfRef(crate::adr_0035_library_policies::Record),
+    Fields(crate::adr_0035_library_policies::Record),
     Record(crate::adr_0035_library_policies::Record),
     Variable,
     Never,
@@ -114,7 +115,9 @@ impl Scalar {
 impl Ty {
     pub fn record(self) -> Option<crate::adr_0035_library_policies::Record> {
         match self {
-            Self::Record(r) | Self::SelfRef(r) | Self::Receiver(_, Some(r)) => Some(r),
+            Self::Record(r) | Self::Fields(r) | Self::SelfRef(r) | Self::Receiver(_, Some(r)) => {
+                Some(r)
+            }
             _ => None,
         }
     }
@@ -126,6 +129,7 @@ impl Ty {
         matches!(
             self,
             Self::Receiver(..)
+                | Self::Fields(_)
                 | Self::SelfRef(_)
                 | Self::Text
                 | Self::Bytes
@@ -155,6 +159,16 @@ impl Ty {
     pub const REPORT: Self = Self::Result(Success::BOOL, Errors::WRITE);
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
         match self {
+            Self::Fields(r) => {
+                let decl = aliases.records.get(r);
+                let fields = decl
+                    .fields
+                    .iter()
+                    .map(|f| format!("&{}", f.name))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return format!("{} only {{ {fields} }}", aliases.records.root_name(r));
+            }
             Self::Receiver(_, None) => "&M",
             Self::Receiver(_, Some(r)) | Self::SelfRef(r) => {
                 return format!("&{}", aliases.records.get(r).name);
@@ -362,6 +376,7 @@ pub enum Op {
     Bytes(std::sync::Arc<[u8]>),
     Copy(LocalId),
     Take(LocalId),
+    LendFields(LocalId, Vec<usize>),
     IsCase(LocalId, crate::patterns::Case),
     Payload(LocalId),
     PanicCode(LocalId),

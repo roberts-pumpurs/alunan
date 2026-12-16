@@ -55,6 +55,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
 pub(super) enum Scope<'a> {
     Source,
     Effect(&'a str),
+    Method(crate::adr_0035_library_policies::Record),
     Library,
 }
 
@@ -137,6 +138,35 @@ pub(super) fn scoped_signature(
                 Ty::Receiver(*id, None)
             }
             _ if is_variable(&t) => Ty::Variable,
+            "&Self"
+                if let Scope::Method(record) = scope
+                    && params.is_empty() =>
+            {
+                match &t.bound {
+                    Some(crate::syntax::Bound::BorrowFields(fields)) => {
+                        crate::adr_0022_receiver_fields::parameter(&defs.aliases, record, fields)?
+                    }
+                    None => Ty::SelfRef(record),
+                    _ => return Err(Error::new(t.span, "expected a receiver field list")),
+                }
+            }
+            "&str" => Ty::Text,
+            _ if let Some(crate::syntax::Bound::BorrowFields(fields)) = &t.bound => {
+                let Some(source) = defs.aliases.record(&t.name).filter(|_| t.args.is_empty())
+                else {
+                    return Err(Error::new(t.span, "expected a struct before `only`"));
+                };
+                crate::adr_0022_receiver_fields::parameter(&defs.aliases, source, fields)?
+            }
+            _ if let Some(record) = t
+                .name
+                .strip_prefix('&')
+                .and_then(|n| defs.aliases.record(n))
+                && t.args.is_empty()
+                && t.bound.is_none() =>
+            {
+                Ty::SelfRef(record)
+            }
             _ if let Some(constraint) = defs.aliases.parameter_bound(&t, &param, &params)? => {
                 limits.push(constraint);
                 crate::aliases::limits::base(&t)
@@ -640,6 +670,18 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
     for need in functions.iter().flat_map(|f| &f.header.needs) {
         Families::register(&mut out.defs, need, &templates)?;
     }
+    for declaration in &implementations {
+        if let Declaration::Impl {
+            bound: None,
+            methods,
+            ..
+        } = declaration
+        {
+            for need in methods.iter().flat_map(|f| &f.header.needs) {
+                Families::register(&mut out.defs, need, &templates)?;
+            }
+        }
+    }
     for (name, methods, span) in traits {
         out.declare_trait(name, methods, span)?;
     }
@@ -660,7 +702,11 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
         else {
             unreachable!()
         };
-        out.implement(bound, record, methods, span)?;
+        if let Some(bound) = bound {
+            out.implement(bound, record, methods, span)?;
+        } else {
+            out.inherent(record, methods, span)?;
+        }
     }
     out.defs.aliases.validate(&out.signatures)?;
     Ok(out)

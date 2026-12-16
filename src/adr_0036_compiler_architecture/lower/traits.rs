@@ -8,7 +8,7 @@ impl Builder<'_> {
         match &arg.kind {
             Kind::Shared(name) => {
                 let (id, _) = self.lookup(name, &arg.span)?;
-                let Ty::Record(record) = self.ty(id) else {
+                let (Ty::Record(record) | Ty::SelfRef(record)) = self.ty(id) else {
                     return Err(Error::new(
                         arg.span.clone(),
                         format!("expected a struct implementing {}", contract.name),
@@ -56,6 +56,12 @@ impl Builder<'_> {
         let start = self.loans.len();
         let receiver = match self.ty(receiver) {
             Ty::Receiver(..) => receiver,
+            Ty::Fields(_) => {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("cannot call {name} through a partial receiver"),
+                ));
+            }
             Ty::Record(record) | Ty::SelfRef(record) => {
                 let mut candidates = self.defs.traits.iter().enumerate().filter(|(_, t)| {
                     t.methods.iter().any(|m| m.name == name)

@@ -102,6 +102,9 @@ impl Program {
             Op::Constant(n) => n.to_string(),
             Op::Bytes(bytes) => format!("b\"{}\"", bytes.escape_ascii()),
             Op::Copy(x) if matches!(ty, Ty::Receiver(..)) => format!("&{}", local(*x)),
+            Op::LendFields(src, _) => {
+                format!("borrow {} as {}", local(*src), ty.name(&self.aliases))
+            }
             Op::Record(values) => {
                 let t = &self.aliases.records.get(ty.record().unwrap());
                 let fields = t

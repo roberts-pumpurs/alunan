@@ -1,0 +1,8 @@
+struct SearchState { file: &str, count: usize }
+impl SearchState {
+    fn hits(self only { &count }) -> usize { self.count }
+}
+fn wrong(state: SearchState) -> usize {
+    let { count, ..rest } = move state;
+    rest.hits()
+}

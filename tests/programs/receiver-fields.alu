@@ -1,0 +1,30 @@
+type Positive = { i: usize | i > 0 };
+struct SearchState { file: &str, count: Positive, pattern: Bytes }
+type Progress = SearchState without { file };
+
+impl SearchState {
+    fn hits(self only { &count }) -> usize { self.count - 1 }
+    fn name(&self) -> &str from self { self.file }
+    fn print(self only { &pattern, &count }, threshold: usize) -> Unit needs Stdout {
+        if self.hits() >= threshold { discard Stdout.line(self.pattern); }
+    }
+    fn bytes(self only { &pattern }) -> Bytes from self { self.pattern }
+}
+
+fn length(b: Bytes) -> usize { b.len() }
+fn total(row: SearchState only { &count }) -> usize { row.hits() }
+fn nameOf(row: &SearchState) -> &str from row { row.name() }
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut line = [b'x'; 2];
+    let state = SearchState { pattern: &line[0..2], file: "log", count: 8 };
+    discard Stdout.line(bytes(nameOf(&state)));
+    if state.hits() != 7 { return 1; }
+    let { file, ..progress } = move state;
+    progress.print(7);
+    if length(progress.bytes()) != 2 { return 3; }
+    let view = progress.bytes();
+    discard Stdout.line(view);
+    line[0] = b'y';
+    if total(&progress) == 7 { 0 } else { 2 }
+}

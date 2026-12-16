@@ -31,7 +31,9 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
 
 pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
     let message = match ty {
-        Ty::Receiver(..) | Ty::SelfRef(_) => "use the receiver through its declared methods",
+        Ty::Receiver(..) | Ty::SelfRef(_) | Ty::Fields(_) => {
+            "use the receiver through its declared methods"
+        }
         Ty::Record(_) => "use move to transfer a struct or copy to duplicate a Copy value",
         Ty::BorrowedError(_) => "cannot take ownership of a borrowed error",
         Ty::Optional(_) => "use move to transfer an Option",
@@ -73,6 +75,7 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
             if let Op::Take(src)
             | Op::IsSome(src)
             | Op::IsCase(src, _)
+            | Op::LendFields(src, _)
             | Op::Field(src, _)
             | Op::Copy(src) = inst.op
             {

@@ -877,7 +877,10 @@ impl Builder<'_> {
                 {
                     return Ok(self.emit(self.ty(id), Op::Take(id), span));
                 }
-                if matches!(self.ty(id), Ty::SelfRef(_) | Ty::Receiver(..)) {
+                if matches!(
+                    self.ty(id),
+                    Ty::SelfRef(_) | Ty::Fields(_) | Ty::Receiver(..)
+                ) {
                     return Err(Error::new(span.clone(), "cannot move a shared receiver"));
                 }
                 if !matches!(
@@ -1058,11 +1061,15 @@ impl Builder<'_> {
                     && let Some(&(id, _)) = self.names.get(local)
                     && matches!(
                         self.ty(id),
-                        Ty::Receiver(..) | Ty::Record(_) | Ty::SelfRef(_)
+                        Ty::Receiver(..) | Ty::Record(_) | Ty::SelfRef(_) | Ty::Fields(_)
                     )
                 {
                     self.lookup(local, &receiver.span)?;
-                    self.trait_method(id, name, args, span)?
+                    if let Some(method) = self.inherent_method(id, local, name, args, span)? {
+                        method
+                    } else {
+                        self.trait_method(id, name, args, span)?
+                    }
                 } else if name == "mapErr" {
                     self.map_error(receiver, args, span)?
                 } else if matches!(name.as_str(), "appendGrowing" | "appendWithinCapacity") {
@@ -1327,7 +1334,27 @@ impl Builder<'_> {
         args: &[Expr],
         span: &Span,
     ) -> Result<Vec<LocalId>> {
-        let count = callee.params.len() + callee.callbacks.len();
+        self.call_arguments(name, callee, None, args, span)
+    }
+
+    fn call_arguments(
+        &mut self,
+        name: &str,
+        callee: &Signature,
+        receiver: Option<&Expr>,
+        args: &[Expr],
+        span: &Span,
+    ) -> Result<Vec<LocalId>> {
+        let offset = usize::from(receiver.is_some());
+        let argument = |index| {
+            let position = callee.argument_position(index);
+            if position < offset {
+                receiver.unwrap()
+            } else {
+                &args[position - offset]
+            }
+        };
+        let count = callee.params.len() + callee.callbacks.len() - offset;
         if args.len() != count {
             let noun = if count == 1 { "argument" } else { "arguments" };
             return Err(Error::new(
@@ -1338,7 +1365,7 @@ impl Builder<'_> {
         let start = self.loans.len();
         let mut values = Vec::new();
         for (index, (_, ty)) in callee.params.iter().enumerate() {
-            let arg = &args[callee.argument_position(index)];
+            let arg = argument(index);
             if let Ty::Result(Success::Buffer(want), errors) = *ty {
                 // A move produces a fresh Result slot. Match the shape here,
                 // then infer its allocator alongside the other arguments.
@@ -1391,7 +1418,7 @@ impl Builder<'_> {
             let proof = self.emit(
                 Ty::Unit,
                 Op::CheckLimit(values[contract.index], contract.bound.bind(&values)),
-                &args[callee.argument_position(contract.index)].span,
+                &argument(contract.index).span,
             );
             self.body.limit_sites.insert(proof, contract.site.clone());
         }
@@ -1399,7 +1426,7 @@ impl Builder<'_> {
             self.emit(
                 Ty::Unit,
                 Op::CheckPredicate(values[param], predicate, PredicateSite::Value),
-                &args[callee.argument_position(param)].span,
+                &argument(param).span,
             );
         }
         self.loans.truncate(start);
@@ -1409,6 +1436,7 @@ impl Builder<'_> {
     fn argument(&mut self, arg: &Expr, ty: Ty) -> Result<LocalId> {
         let span = &arg.span;
         match (&arg.kind, ty) {
+            (_, Ty::Fields(_) | Ty::SelfRef(_)) => self.lend_fields(arg, ty),
             (_, Ty::Receiver(bound, _)) => self.trait_argument(bound, arg),
             (_, Ty::ByteRef(mode)) => self.element_argument(arg, mode),
             (_, Ty::Allocator(_)) => Ok(self.resource(arg, buffers::Resource::Allocator)?.0),
@@ -1417,6 +1445,10 @@ impl Builder<'_> {
                 if name == "bytes"
                     && args.is_empty()
                     && let Kind::Name(n) = &receiver.kind
+                    && self
+                        .names
+                        .get(n)
+                        .is_some_and(|&(id, _)| matches!(self.ty(id), Ty::Buffer(_)))
                     && self.request_effect(receiver)?.is_none() =>
             {
                 self.view(n, span)

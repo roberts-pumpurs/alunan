@@ -21,6 +21,11 @@ impl Records {
         self.0.borrow()[record.id].clone()
     }
 
+    pub fn root_name(&self, record: Record) -> String {
+        let records = self.0.borrow();
+        records[records[record.id].root].name.clone()
+    }
+
     pub fn all(&self) -> impl Iterator<Item = Rc<Declaration>> {
         self.0.borrow().clone().into_iter()
     }

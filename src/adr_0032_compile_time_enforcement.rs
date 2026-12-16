@@ -98,6 +98,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::Read(x)
                 | Op::Write(x)
                 | Op::Ok(x)
+                | Op::LendFields(x, _)
                 | Op::Field(x, _)
                 | Op::Part(x, _)
                 | Op::ByteRef(x, ByteIndex::First)

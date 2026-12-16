@@ -51,6 +51,10 @@ impl State {
     fn assign(&mut self, inst: &Instruction, result: Int, vars: &mut Vec<Int>) {
         if let Some(fields) = self.fields.get(inst.dest) {
             let next = match &inst.op {
+                Op::LendFields(src, indices) => indices
+                    .iter()
+                    .map(|&i| self.fields[*src][i].clone())
+                    .collect(),
                 Op::Record(ids) => ids.iter().map(|&id| self[id].clone()).collect(),
                 Op::Copy(src) | Op::Take(src) => self.fields[*src].clone(),
                 // A new call on a loop iteration can return different fields.
@@ -203,6 +207,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::Slice(_, start, end) => &state[*end] - &state[*start],
         Op::Field(src, index) => state.fields[*src][*index].clone(),
         Op::Record(_)
+        | Op::LendFields(..)
         | Op::Pair(_)
         | Op::Abort
         | Op::CheckEscape(..)

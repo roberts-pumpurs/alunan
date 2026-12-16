@@ -8,7 +8,7 @@ use crate::{
 fn read_only(ty: Ty) -> bool {
     use crate::ownership::Access;
     match ty {
-        Ty::Receiver(..) | Ty::SelfRef(_) => true,
+        Ty::Receiver(..) | Ty::SelfRef(_) | Ty::Fields(_) => true,
         Ty::Record(r) => r.brand.is_none(),
         Ty::Variable
         | Ty::ByteArray

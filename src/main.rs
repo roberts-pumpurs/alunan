@@ -34,7 +34,7 @@ mod adr_0020_pattern_matching;
 #[doc = include_str!("../docs/adr/0021-typed-remainders.md")]
 mod adr_0021_typed_remainders;
 #[doc = include_str!("../docs/adr/0022-receiver-fields.md")]
-mod adr_0022_receiver_fields {}
+mod adr_0022_receiver_fields;
 #[doc = include_str!("../docs/adr/0023-mixed-field-borrows.md")]
 mod adr_0023_mixed_field_borrows {}
 mod adr_0024_permission_aliases;

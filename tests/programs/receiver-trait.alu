@@ -1,0 +1,12 @@
+struct Row { n: usize, active: Bool }
+trait Reader { fn read(&self) -> usize; }
+impl Reader for Row { fn read(&self) -> usize { self.n } }
+fn generic<T: Reader>(x: &T) -> usize { x.read() }
+impl Row {
+    fn another(&self) -> usize { generic(&self) }
+    fn complete(self only { &active, &n }) -> usize { self.another() }
+}
+fn main(argv: &[Bytes]) -> Int {
+    let row = Row { n: 7, active: true };
+    if row.complete() == 7 { 0 } else { 1 }
+}

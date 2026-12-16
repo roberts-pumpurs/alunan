@@ -7,7 +7,9 @@ pub Declaration: Declaration = {
     <l:@L> "trait" <name:Name> <r:@R> "{" <methods:(<Header> ";")*> "}" =>
         Declaration::Trait {name,methods,span:l..r},
     <l:@L> "impl" <bound:Name> "for" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
-        Declaration::Impl {bound,record,methods,span:l..r},
+        Declaration::Impl {bound:Some(bound),record,methods,span:l..r},
+    <l:@L> "impl" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
+        Declaration::Impl {bound:None,record,methods,span:l..r},
     <l:@L> "struct" <name:Name> <brand:("<" <Name> ">")?> <marker:("implements" <Name>)?> "{" <fields:Fields<Type>> "}" <r:@R> =>
         Declaration::Struct {name,brand,marker,fields,span:l..r},
     <l:@L> "enum" <name:Name> "{" <variants:(<Variant> ",")*> <last:Variant?> "}" <r:@R> =>
@@ -54,7 +56,12 @@ CaptureType: TypeName = {
 };
 Borrow: StateArg =
     <l:@L> "&" "mut" <name:Name> <r:@R> => StateArg { name, span: l..r };
+SharedFields: Vec<(String,crate::data::Span)> = "{" <first:SharedField> <rest:("," <SharedField>)*> ","? "}" =>
+    std::iter::once(first).chain(rest).collect();
+SharedField: (String,crate::data::Span) = "&" <BoundName>;
 Param: Parameter = {
+    <l:@L> <name:Name> "only" <fields:SharedFields> <r:@R> =>
+        Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:Some(Bound::BorrowFields(fields)),span:l..r}},
     <l:@L> "&" <name:Name> <r:@R> =>
         Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:None,span:l..r}},
     <m:"mut"?> <name:Name> ":" <ty:ParameterType> => Parameter::Value { mutable:m.is_some(), name, ty },
@@ -70,13 +77,16 @@ ParameterType: TypeName = {
     <l:@L> "&" "mut" "[" <item:Name> "]" <r:@R> =>
         TypeName { bound: None, name: format!("&mut [{item}]"), args: vec![], span: l..r },
 };
-Selection: crate::adr_0021_typed_remainders::Selection = {
-    "only" => crate::adr_0021_typed_remainders::Selection::Only,
-    "without" => crate::adr_0021_typed_remainders::Selection::Without,
+OwnedFields: Vec<(String,crate::data::Span)> = "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" =>
+    fields.into_iter().chain(last).collect();
+FieldSet: Bound = {
+    "only" <fields:OwnedFields> => Bound::Fields(crate::adr_0021_typed_remainders::Selection::Only, fields),
+    "without" <fields:OwnedFields> => Bound::Fields(crate::adr_0021_typed_remainders::Selection::Without,fields),
+    "only" <fields:SharedFields> => Bound::BorrowFields(fields),
 };
 Type: TypeName = {
-    <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <selection:Selection> "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" <r:@R> =>
-        TypeName { name, args:args.unwrap_or_default(), bound:Some(Bound::Fields(selection,fields.into_iter().chain(last).collect())), span:l..r },
+    <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <selection:FieldSet> <r:@R> =>
+        TypeName { name, args:args.unwrap_or_default(), bound:Some(selection), span:l..r },
     <l:@L> "&" <name:Name> <r:@R> =>
         TypeName { bound: None, name: format!("&{name}"), args: vec![], span: l..r },
     <l:@L> "&" "[" <item:Type> "]" <r:@R> =>

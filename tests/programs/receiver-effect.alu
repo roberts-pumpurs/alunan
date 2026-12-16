@@ -1,0 +1,18 @@
+struct Row { n: usize, active: Bool, text: Bytes }
+effect Visit { fn visit(row: Row only { &n }) -> usize; }
+effect Label { fn show(row: Row only { &text }) -> Unit; }
+handler Inspect implements Visit {
+    fn visit(row: Row only { &n }) -> usize { row.n }
+}
+impl Row {
+    fn value(self only { &n, &active }) -> usize needs Visit {
+        if self.active { return Visit.visit(&self); }
+        0
+    }
+}
+fn main(args: &[Bytes]) -> Int {
+    let v = Row { n: 8, text: b"word", active: true };
+    let { text, ..rest } = move v;
+    let n = handle rest.value() with Inspect;
+    if n == 8 { 0 } else { 1 }
+}

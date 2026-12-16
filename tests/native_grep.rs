@@ -1883,3 +1883,17 @@ fn owned_remainder_keeps_headers_alive_across_returns_and_balances_each_failure(
 fn callback_bound_allows_ordinary_effects_through_result_helpers() {
     compare_sanitized_program("callback-result-forward", "done\n");
 }
+
+#[test]
+fn receiver_fields_survive_layout_changes_and_forwarding_through_helpers() {
+    compare_sanitized_program("receiver-trait", "");
+    compare_sanitized_program("receiver-effect", "");
+    compare_sanitized_program("receiver-fields", "log\nxx\nxx\n");
+    let ir = Command::new(ALUNAN)
+        .args(["dump-ir", "tests/programs/receiver-fields.alu"])
+        .output()
+        .unwrap();
+    let dump = String::from_utf8(ir.stdout).unwrap();
+    assert!(dump.contains("SearchState only { &count }"), "{dump}");
+    assert!(dump.contains("SearchState.hits"), "{dump}");
+}

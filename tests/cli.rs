@@ -1329,3 +1329,87 @@ fn handoff_rejects_provably_dead_breaks_before_cleanup() {
         );
     }
 }
+
+#[test]
+fn receiver_fields_require_available_fields_at_calls_and_check_the_method_body() {
+    let source = include_str!("programs/receiver-fields.alu");
+    let missing = include_str!("programs/receiver-missing.alu");
+    for (i, (edit, reason)) in [
+        (missing.to_owned(), "lacks required field `count`"),
+        (
+            source.replace("self.count - 1", "self.pattern.len()"),
+            "has no field `pattern`",
+        ),
+        (
+            source.replace("self.count - 1", "bytes(nameOf(&self)).len()"),
+            "lacks required field `file`",
+        ),
+        (
+            source.replace("self.count - 1", "self.bytes().len()"),
+            "lacks required field `pattern`",
+        ),
+        (
+            source.replace("fn hits(self only { &count })", "fn hits(&self)"),
+            "lacks required field `file`",
+        ),
+        (
+            source.replace(
+                "fn hits(self only { &count })",
+                "fn hits(self only { &count, &count })",
+            ),
+            "duplicate field `count`",
+        ),
+        (
+            source.replace(
+                "fn hits(self only { &count })",
+                "fn hits(self only { &coutn })",
+            ),
+            "has no field `coutn`",
+        ),
+        (
+            source.replace("total(&progress)", "total(progress)"),
+            "borrow the struct with `&`",
+        ),
+        (
+            source.replace("progress.print(7);", "discard state.hits();"),
+            "use of a moved struct",
+        ),
+        (
+            source.replace("progress.print(7);", "discard progress.name();"),
+            "lacks required field `file`",
+        ),
+        (
+            source.replace(
+                "let view = progress.bytes();",
+                "let view = progress.bytes(); line[0] = b'y';",
+            ),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source
+                .replace("total(&progress)", "total(&other)")
+                .replace(
+                    "type Positive",
+                    "struct Other { count: usize } type Positive",
+                )
+                .replace(
+                    "let mut line",
+                    "let other = Other { count: 8 }; let mut line",
+                ),
+            "expected a receiver from",
+        ),
+        (
+            source.replace(
+                "threshold: usize) -> Unit needs Stdout",
+                "threshold: usize) -> Unit",
+            ),
+            "Stdout",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let error = rejection(&format!("receiver-fields-{i}"), &edit);
+        assert!(error.contains(reason), "{i} expected {reason}: {error}");
+    }
+}

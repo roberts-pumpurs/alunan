@@ -40,6 +40,7 @@ enum Value<'a> {
     SlicePair([(usize, usize, usize); 2]),
     Record(Box<[Value<'a>]>),
     Receiver(usize),
+    Fields(usize, &'a [usize]),
     ResultPair([Result<usize, Fault>; 2]),
     Buffer(Buffer),
     OwnedSuccess(Buffer),
@@ -81,6 +82,7 @@ impl Value<'_> {
             Self::Scalar(n) => Self::Scalar(n),
             Self::SlicePair(parts) => Self::SlicePair(parts),
             Self::Receiver(slot) => Self::Receiver(slot),
+            Self::Fields(slot, indices) => Self::Fields(slot, indices),
             Self::Record(ref fields) => Self::Record(fields.iter().map(Self::copy).collect()),
             Self::ResultPair(parts) => Self::ResultPair(parts),
             Self::Bytes(b) => Self::Bytes(b),
@@ -524,6 +526,7 @@ impl Program {
                             | Op::Copy(_)
                             | Op::Record(_)
                             | Op::Field(..)
+                            | Op::LendFields(..)
                             | Op::Not(_)
                             | Op::Binary(..)
                             | Op::WrappingAdd(..)
@@ -555,20 +558,28 @@ impl Program {
                         };
                         fields[*index].take_owned()
                     }
+                    Op::LendFields(src, indices) => Value::Fields(scope.slot(*src), indices),
                     Op::Field(src, index) => {
-                        let record = match get(*src) {
-                            Value::Receiver(slot) => &stack[*slot],
-                            value => value,
-                        };
-                        let Value::Record(fields) = record else {
-                            unreachable!("checked struct")
-                        };
-                        fields[*index].copy()
+                        let mut record = get(*src);
+                        let mut field = *index;
+                        loop {
+                            match record {
+                                Value::Receiver(slot) => record = &stack[*slot],
+                                Value::Fields(slot, indices) => {
+                                    field = indices[field];
+                                    record = &stack[*slot];
+                                }
+                                Value::Record(fields) => break fields[field].copy(),
+                                _ => unreachable!("checked struct"),
+                            }
+                        }
                     }
                     Op::Constant(n) => Value::Scalar(*n),
                     Op::Copy(x)
-                        if matches!(body.locals[instr.dest].0, Ty::Receiver(..))
-                            && matches!(body.locals[*x].0, Ty::Record(_)) =>
+                        if matches!(
+                            body.locals[instr.dest].0,
+                            Ty::Receiver(..) | Ty::SelfRef(_)
+                        ) && matches!(body.locals[*x].0, Ty::Record(_)) =>
                     {
                         Value::Receiver(scope.slot(*x))
                     }

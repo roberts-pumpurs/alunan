@@ -15,6 +15,7 @@ fn paired(t: Ty) -> bool {
 
 fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
     match t {
+        Ty::Fields(r) => return format!("P{}", r.id).into(),
         Ty::Record(r) => return format!("R{}", r.id).into(),
         Ty::Receiver(_, Some(r)) | Ty::SelfRef(r) => return format!("const R{} *", r.id).into(),
         Ty::Receiver(_, None) | Ty::Variable => unreachable!("uninstantiated effect"),
@@ -182,6 +183,22 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 .join(", ");
             format!("({}){{{init}}}", ty(body.locals[inst.dest].0))
         }
+        Op::LendFields(src, indices) => {
+            let base = local(*src);
+            let fields = indices
+                .iter()
+                .map(|i| match body.locals[*src].0 {
+                    Ty::Fields(_) => format!("{base}.f{i}"),
+                    Ty::SelfRef(_) => format!("&{base}->f{i}"),
+                    _ => format!("&{base}.f{i}"),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("({}){{{fields}}}", ty(body.locals[inst.dest].0))
+        }
+        Op::Field(x, i) if matches!(body.locals[*x].0, Ty::Fields(_)) => {
+            format!("*{}.f{i}", local(*x))
+        }
         Op::Field(x, i) if matches!(body.locals[*x].0, Ty::SelfRef(_)) => {
             format!("{}->f{i}", local(*x))
         }
@@ -190,7 +207,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::Field(x, i) => format!("{}.f{i}", local(*x)),
         Op::Copy(x)
-            if matches!(body.locals[inst.dest].0, Ty::Receiver(..))
+            if matches!(body.locals[inst.dest].0, Ty::Receiver(..) | Ty::SelfRef(_))
                 && matches!(body.locals[*x].0, Ty::Record(_)) =>
         {
             format!("&{}", local(*x))
@@ -589,22 +606,49 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         }
     }
     let mut c = String::from(include_str!("runtime.c"));
+    // Service interfaces are emitted even when no body calls them.
+    let parameters = program
+        .interfaces
+        .iter()
+        .flat_map(|s| &s.operations)
+        .flat_map(|op| &op.params)
+        .map(|(_, ty)| *ty);
+    let projections = program
+        .bodies
+        .iter()
+        .flat_map(|b| b.locals.values().map(|l| l.0))
+        .chain(parameters)
+        .filter_map(|ty| match ty {
+            Ty::Fields(r) => Some(r.id),
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>();
     for (i, record) in program.aliases.records.all().enumerate() {
-        writeln!(c, "// {}\ntypedef struct {{", record.name).unwrap();
-        if record.fields.is_empty() {
-            c.push_str("    uint8_t unit;\n");
+        writeln!(c, "// {}", record.name).unwrap();
+        for borrowed in [false, true] {
+            if borrowed && !projections.contains(&i) {
+                continue;
+            }
+            c.push_str("typedef struct {\n");
+            if record.fields.is_empty() {
+                c.push_str("    uint8_t unit;\n");
+            }
+            for (index, field) in record.fields.iter().enumerate() {
+                // A returned owner must carry its own Buffer header.
+                let field_ty = if matches!(field.ty, Ty::Buffer(_)) {
+                    "Buffer".into()
+                } else {
+                    ty(field.ty)
+                };
+                if borrowed {
+                    writeln!(c, "    const {field_ty} *f{index}; // {}", field.name).unwrap();
+                } else {
+                    writeln!(c, "    {field_ty} f{index}; // {}", field.name).unwrap();
+                }
+            }
+            let prefix = if borrowed { "P" } else { "R" };
+            writeln!(c, "}} {prefix}{i};").unwrap();
         }
-        for (index, field) in record.fields.iter().enumerate() {
-            // The header travels by value. A pointer to a callee's local
-            // Buffer would dangle as soon as the struct returned.
-            let field_ty = if matches!(field.ty, Ty::Buffer(_)) {
-                "Buffer".into()
-            } else {
-                ty(field.ty)
-            };
-            writeln!(c, "    {} f{index}; // {}", field_ty, field.name).unwrap();
-        }
-        writeln!(c, "}} R{i};").unwrap();
     }
     let operations = || {
         used.iter()

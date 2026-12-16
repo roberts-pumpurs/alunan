@@ -202,6 +202,10 @@ fn transfer(
         };
         let mutable = loan.reserved || writable(body.locals[view].0);
         let (reads, writes) = match &inst.op {
+            Op::LendFields(src, indices) => (
+                *src == view && place.field.is_none_or(|i| indices.contains(&i)),
+                false,
+            ),
             Op::Record(parts) | Op::TextParts(parts) => (parts.contains(&view), false),
             Op::Concat(parts, _) => (*parts == view, false),
             Op::Pair(parts) => (parts.contains(&view), false),
@@ -294,7 +298,10 @@ fn transfer(
                         }
                     }
                 } else {
-                    let field = match inst.op {
+                    let field = match &inst.op {
+                        Op::LendFields(_, indices) => place
+                            .field
+                            .and_then(|i| indices.iter().position(|&n| n == i)),
                         Op::Copy(_) | Op::Take(_) => place.field,
                         _ => None,
                     };

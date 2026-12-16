@@ -84,7 +84,7 @@ impl Builder<'_> {
         } else {
             self.expr(base)?
         };
-        let (Ty::Record(record) | Ty::SelfRef(record)) = self.ty(id) else {
+        let (Ty::Record(record) | Ty::SelfRef(record) | Ty::Fields(record)) = self.ty(id) else {
             return Err(Error::new(
                 span.clone(),
                 "expected a struct field or an operation call",
@@ -191,5 +191,105 @@ impl Builder<'_> {
             self.names.insert(name.clone(), (value, false));
         }
         Ok(())
+    }
+}
+
+impl Builder<'_> {
+    pub(super) fn lend_fields(&mut self, arg: &Expr, target: Ty) -> Result<LocalId> {
+        let site = &arg.span;
+        let (Kind::Shared(name) | Kind::Name(name)) = &arg.kind else {
+            return Err(Error::new(site.clone(), "borrow the struct with `&`"));
+        };
+        let (id, _) = self.lookup(name, site)?;
+        let ty = self.ty(id);
+        let (Ty::Record(source) | Ty::SelfRef(source) | Ty::Fields(source)) = ty else {
+            return Err(Error::new(site.clone(), "expected a struct receiver"));
+        };
+        if matches!(ty, Ty::Record(_)) && !matches!(arg.kind, Kind::Shared(_)) {
+            return Err(Error::new(site.clone(), "borrow the struct with `&`"));
+        }
+        let indices =
+            crate::adr_0022_receiver_fields::indices(&self.defs.aliases, source, target, site)
+                .map_err(|error| {
+                    if let Some(origin) = self
+                        .body
+                        .blocks
+                        .values()
+                        .flat_map(|b| &b.instructions)
+                        .find(|i| i.dest == id && matches!(i.op, Op::Record(_)))
+                    {
+                        error.related(origin.span.clone(), "receiver constructed here")
+                    } else {
+                        error
+                    }
+                })?;
+        let op = match target {
+            Ty::SelfRef(r) => {
+                if r.id != source.id || matches!(ty, Ty::Fields(_)) {
+                    return Err(Error::new(
+                        site.clone(),
+                        format!(
+                            "expected the whole receiver {}",
+                            target.name(&self.defs.aliases)
+                        ),
+                    ));
+                }
+                Op::Copy(id)
+            }
+            Ty::Fields(_) => Op::LendFields(id, indices),
+            _ => unreachable!(),
+        };
+        self.loans.push(Loan {
+            local: id,
+            access: Access::Shared,
+            span: site.clone(),
+        });
+        Ok(self.emit(target, op, site))
+    }
+
+    pub(super) fn inherent_method(
+        &mut self,
+        id: LocalId,
+        local: &str,
+        name: &str,
+        args: &[Expr],
+        span: &Span,
+    ) -> Result<Option<(Ty, Op)>> {
+        let (Ty::Record(record) | Ty::Fields(record) | Ty::SelfRef(record)) = self.ty(id) else {
+            return Ok(None);
+        };
+        let root = self.defs.aliases.records.get(record).root;
+        let Some(method) = self
+            .defs
+            .methods
+            .iter()
+            .find(|m| m.root == root && m.name == name)
+        else {
+            return Ok(None);
+        };
+        let callee = &self.signatures[method.function];
+        let receiver = Expr {
+            kind: Kind::Shared(local.to_owned()),
+            span: span.clone(),
+        };
+        let values = self
+            .call_arguments(name, callee, Some(&receiver), args, span)
+            .map_err(|e| e.related(callee.span.clone(), "method declared here"))?;
+        let providers = self.require(&callee.needs, span, name)?;
+        let bound = callee
+            .result_bound
+            .as_ref()
+            .map(|(bound, _)| bound.bind(&values));
+        Ok(Some((
+            callee.result,
+            Op::Call(
+                Target::Function(Call {
+                    function: method.function,
+                    providers,
+                }),
+                values,
+                bound,
+            ),
+        )))
     }
 }

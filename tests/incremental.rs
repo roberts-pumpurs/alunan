@@ -995,3 +995,41 @@ fn handoff_checks_the_actual_break_edge_even_after_a_successful_check() {
         }
     }
 }
+
+#[test]
+fn receiver_fields_recheck_callers_after_a_signature_edit() {
+    let source = include_str!("programs/receiver-fields.alu");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    for (edit, ok) in [
+        (source.to_owned(), true),
+        (
+            source.replace("self only { &pattern }", "self only { &pattern, &file }"),
+            false,
+        ),
+        (
+            source.replace("self only { &pattern }", "self only { &count, &pattern }"),
+            true,
+        ),
+        (
+            source.replace(
+                "file: &str, count: Positive, pattern: Bytes",
+                "pattern: Bytes, count: Positive, file: &str",
+            ),
+            true,
+        ),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        for verb in ["run", "dump-ir", "dump-c"] {
+            let cached = invoke(dir.path(), &file, verb, &[]);
+            assert_eq!(cached, invoke(clean.path(), &file, verb, &[]));
+            assert_eq!(cached.status.success(), ok, "{cached:?}");
+            if !ok {
+                assert!(
+                    String::from_utf8_lossy(&cached.stderr).contains("lacks required field `file`")
+                );
+            }
+        }
+    }
+}
