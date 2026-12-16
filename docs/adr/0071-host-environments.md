@@ -198,6 +198,25 @@ build. Do not report a required grant as an observed live resource.
    it cannot satisfy a trusted request or mint a grant. Change a binding
    revision and require a fresh resolution before the next build.
 
+## Prototype evidence
+
+Does a private helper that writes to stdout affect a program that never
+calls it? Search `rg -n 'selected_dependencies_need_compatible_bindings'
+tests/packages.rs`. The [module loader](../../src/adr_0067_modules.rs)
+records which modules belong to the selected packages. The
+[binding check](../../src/adr_0071_host_environments/mod.rs) starts at
+every body in those modules and follows calls into bundled code. Thumb
+rejects both `trace -> Stdout.line` and `trace -> writeAll -> Stdout.write`.
+Importing `WriteFailure` alone leaves the other helpers in its module
+outside the check.
+
+On a target with stdout, the same helper passes. `explain --host` starts
+at `main`, so it reports no stdout grant for the unused helper. Search
+`local_arena_operations` in the same tests for a different case. The
+entry resets a local arena, calls `String.concat` and frees the result.
+The report shows the storage operations. The arena supplies the bytes
+without a host allocator.
+
 ## Follow-up decisions
 
 [Program entry points](0072-program-entry-points.md) specify the entry

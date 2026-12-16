@@ -35,6 +35,7 @@ struct Module {
 #[derive(Default, Clone)]
 pub struct Visibility {
     pub modular: bool,
+    package_modules: usize,
     restricted: BTreeMap<usize, usize>,
     modules: Vec<Module>,
     trusted: Vec<Span>,
@@ -42,6 +43,10 @@ pub struct Visibility {
 }
 
 impl Visibility {
+    pub fn package_source(&self, span: &Span) -> bool {
+        !self.modular || self.module(span) < self.package_modules
+    }
+
     pub fn toolchain(&self, span: &Span) -> bool {
         self.trusted.iter().any(|s| s.contains(&span.start))
     }
@@ -129,6 +134,7 @@ impl Sources {
         let mut declarations = vec![];
         let mut preceding_lines = 0;
         visibility.modular = true;
+        visibility.package_modules = krate.package_modules;
         for (i, file) in krate.files.into_iter().enumerate() {
             let crate::adr_0067_modules::ResolvedFile {
                 visible_traits,

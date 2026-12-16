@@ -456,7 +456,13 @@ pub fn emit(
 }
 
 fn reachable(program: &Program, main: usize) -> impl Iterator<Item = (usize, String)> {
-    let mut pending = vec![(main, "main".to_owned())];
+    walk(program, vec![(main, "main".to_owned())])
+}
+
+fn walk(
+    program: &Program,
+    mut pending: Vec<(usize, String)>,
+) -> impl Iterator<Item = (usize, String)> {
     let mut seen = BTreeSet::new();
     std::iter::from_fn(move || {
         while let Some((i, chain)) = pending.pop() {
@@ -473,10 +479,59 @@ fn reachable(program: &Program, main: usize) -> impl Iterator<Item = (usize, Str
     })
 }
 
+// Check every source body, including dependencies and private helpers.
+// Follow calls into bundled code. An import can bring in a file just for
+// one type, so unrelated adapters in that file are not roots.
+pub fn validate_bindings(
+    program: &Program,
+    target: crate::adr_0069_compilation_targets::Target,
+) -> crate::diagnostic::Result<bool> {
+    let roots = program
+        .signatures
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, sig)| program.aliases.visibility.package_source(&sig.span))
+        .map(|(i, sig)| (i, crate::adr_0067_modules::readable(&sig.name)))
+        .collect();
+    let mut needs_provider = false;
+    for (i, chain) in walk(program, roots) {
+        for request in requests(program, i) {
+            if !request.host {
+                continue;
+            }
+            needs_provider = true;
+            if !target.supports(request.service) {
+                return Err(crate::diagnostic::Error::new(
+                    request.site.clone(),
+                    format!(
+                        "{} has no binding for {}\nrequest {chain} -> {}",
+                        target.name,
+                        request.service,
+                        request.operation()
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(needs_provider)
+}
+
 struct Request<'a> {
-    operation: String,
+    service: &'a str,
+    method: Option<&'a str>,
     site: &'a Span,
     host: bool,
+}
+
+impl Request<'_> {
+    fn operation(&self) -> String {
+        let service = crate::adr_0067_modules::readable(self.service);
+        match self.method {
+            Some(method) => format!("{service}.{method}"),
+            None => service,
+        }
+    }
 }
 
 fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
@@ -485,36 +540,32 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
     let mut result = Vec::new();
     for inst in body.blocks.values().flat_map(|b| &b.instructions) {
         let site = &body.sites[inst.site];
-        let mut host = true;
-
-        let operation;
-        let op = match &inst.op {
-            Op::Read(_) => "Stdin.read",
-            Op::Write(_) => "Stdout.line",
-            Op::FileRead(..) => "FsRead",
-            Op::FileAppend(..) | Op::FileAppendSome(..) => "FsAppend",
-            Op::SyncFile(..) => "FsSync",
+        let (service, method, host) = match &inst.op {
+            Op::Read(_) => ("Stdin", Some("read"), true),
+            Op::Write(_) => ("Stdout", Some("line"), true),
+            Op::FileRead(..) => ("FsRead", None, true),
+            Op::FileAppend(..) | Op::FileAppendSome(..) => ("FsAppend", None, true),
+            Op::SyncFile(..) => ("FsSync", None, true),
             Op::OpenFile { dir, .. } if body.locals[*dir].0.file_policy().unwrap().read_only => {
-                "FsOpenRead"
+                ("FsOpenRead", None, true)
             }
-            Op::OpenFile { .. } => "FsOpenAppend",
-            Op::CloseFile(..) => "FsClose",
-            Op::Free { .. } => "Free",
-            Op::Append {
+            Op::OpenFile { .. } => ("FsOpenAppend", None, true),
+            Op::CloseFile(..) => ("FsClose", None, true),
+            // The caller supplies storage. An arena needs no host grant.
+            Op::Free { .. } => ("Free", None, false),
+            Op::Reset(_) => ("Reset", None, false),
+            Op::Concat(..)
+            | Op::Append {
                 allocator: Some(_), ..
-            } => "Alloc",
+            } => ("Alloc", None, false),
             Op::Call(Target::Operation { service, slot, .. }, ..) => {
                 let s = &program.interfaces[*service];
                 if s.callback {
                     continue;
                 }
-                host = visibility.toolchain(&s.operations[0].span);
-                operation = format!(
-                    "{}.{}",
-                    crate::adr_0067_modules::readable(&s.name),
-                    s.operations[*slot].name
-                );
-                &operation
+                let host = visibility.toolchain(&s.operations[0].span);
+                let service = if host { name(&s.name) } else { &s.name };
+                (service, Some(s.operations[*slot].name.as_str()), host)
             }
             Op::Call(Target::Function(call), ..) => {
                 let sig = &program.signatures[call.function];
@@ -524,24 +575,26 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                 match sig.name.as_str() {
                     SERVE | CONNECT => {
                         result.push(Request {
-                            operation: "NetClose.close".into(),
+                            service: "NetClose",
+                            method: Some("close"),
                             site,
-                            host,
+                            host: true,
                         });
                         if sig.name == SERVE {
-                            "NetAccept.next"
+                            ("NetAccept", Some("next"), true)
                         } else {
-                            "NetConnect.open"
+                            ("NetConnect", Some("open"), true)
                         }
                     }
-                    PARALLEL => "Threads.parallel",
+                    PARALLEL => ("Threads", Some("parallel"), true),
                     _ => continue,
                 }
             }
             _ => continue,
         };
         result.push(Request {
-            operation: op.to_owned(),
+            service,
+            method,
             site,
             host,
         });
@@ -557,8 +610,8 @@ pub fn missing_binding(
 ) -> crate::diagnostic::Error {
     for (i, chain) in reachable(program, main) {
         for request in requests(program, i) {
-            let op = request.operation;
-            if op.split('.').next() == Some(service) {
+            if request.host && request.service == service {
+                let op = request.operation();
                 return crate::diagnostic::Error::new(
                     request.site.clone(),
                     format!("{message}\nrequest {chain} -> {op}"),
@@ -628,6 +681,7 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
     }
     .unwrap();
     let mut operations = BTreeSet::new();
+    let mut local_sites = BTreeSet::new();
     let locate = |span: &Span| {
         program
             .aliases
@@ -638,8 +692,13 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
         let sig = &program.signatures[i];
         writeln!(out, "reachable {chain} at {}", locate(&sig.span)).unwrap();
         for request in requests(program, i) {
-            let op = request.operation;
-            if !request.host || operations.insert(op.clone()) {
+            let op = request.operation();
+            let first = if request.host {
+                operations.insert(op.clone())
+            } else {
+                local_sites.insert((i, request.site.start, op.clone()))
+            };
+            if first {
                 writeln!(out, "request {chain} -> {op} at {}", locate(request.site)).unwrap();
             }
         }

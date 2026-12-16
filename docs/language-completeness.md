@@ -77,6 +77,11 @@ Search [the export list](../src/adr_0070_core_by_default.rs) for its
 path and [the service declarations](../src/adr_0071_host_environments/services.alu)
 for its host boundary.
 
+The [binding check](adr/0071-host-environments.md#prototype-evidence)
+checks concrete host calls in private helpers and selected dependencies
+even when the entry never calls them. `explain --host` follows calls from
+the entry to report the grants needed at launch.
+
 The POSIX provider implements the operations behind the eleven
 [first milestone requests](host/contracts.md#operation-list). Wall
 readings retain signed Unix seconds and a nanosecond fraction.

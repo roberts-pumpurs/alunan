@@ -145,6 +145,7 @@ struct Tree {
 pub struct Crate {
     pub exports: Set<String>,
     pub trusted: Set<usize>,
+    pub package_modules: usize,
     pub files: Vec<ResolvedFile>,
 }
 
@@ -715,6 +716,8 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
         }
         tree.dependencies(g, &root.package, 0)?;
     }
+    // All application and dependency modules precede bundled library files.
+    let package_modules = tree.modules.len();
     let mut files = vec![];
     let mut trusted = Set::new();
     let mut available = prelude::SOURCES.iter().collect::<Vec<_>>();
@@ -770,6 +773,7 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
     Ok(Crate {
         files,
         trusted,
+        package_modules,
         exports,
     })
 }

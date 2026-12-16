@@ -17,6 +17,18 @@ pub struct Target {
     pub bits: u32,
     pub backend: Backend,
 }
+impl Target {
+    pub fn supports(self, service: &str) -> bool {
+        match self.backend {
+            Backend::Darwin | Backend::Linux(_) => !crate::host::chip_service(service),
+            Backend::Thumb => crate::host::chip_service(service),
+            Backend::Wasi(_) => matches!(
+                service,
+                "Stdin" | "Stdout" | "WallNow" | "MonoNow" | "Entropy"
+            ),
+        }
+    }
+}
 const TARGETS: &[Target] = &[
     Target {
         name: "aarch64-apple-darwin",
@@ -125,12 +137,25 @@ pub fn validate(
     sources: &crate::explicit::sources::Sources,
 ) -> Result<(), String> {
     let target = current();
-    let Some(entry) = program.command else {
-        return Ok(());
-    };
+    if let Some(entry) = program.command {
+        validate_entry(program, sources, target, entry)?;
+    }
+    let concrete =
+        crate::host::validate_bindings(program, target).map_err(|e| e.render_files(sources))?;
+    if concrete || crate::host::native(program) || matches!(target.backend, Backend::Wasi(_)) {
+        crate::adr_0074_trusted_declarations::admit()?;
+    }
+    Ok(())
+}
+
+fn validate_entry(
+    program: &Program,
+    sources: &crate::explicit::sources::Sources,
+    target: Target,
+    entry: usize,
+) -> Result<(), String> {
     let root = &program.signatures[entry];
     let posix = matches!(target.backend, Backend::Darwin | Backend::Linux(_));
-    let wasi = matches!(target.backend, Backend::Wasi(_));
     let missing_launcher = root.params.iter().any(|(_, ty)| {
         if crate::host::device(&program.aliases, *ty).is_some() {
             target.backend != Backend::Thumb
@@ -143,26 +168,17 @@ pub fn validate(
         let (op, supported) = match effect {
             Effect::User(i) => {
                 let s = &program.interfaces[*i];
-                let chip = program.aliases.visibility.toolchain(&s.operations[0].span)
-                    && crate::host::chip_service(&s.name);
-                (
-                    crate::host::name(&s.name),
-                    if chip {
-                        target.backend == Backend::Thumb
-                    } else {
-                        posix
-                            || wasi
-                                && program.aliases.visibility.toolchain(&s.operations[0].span)
-                                && matches!(
-                                    crate::host::name(&s.name),
-                                    "WallNow" | "MonoNow" | "Entropy" | "Stdout"
-                                )
-                    },
-                )
+                let name = crate::host::name(&s.name);
+                let supported = if program.aliases.visibility.toolchain(&s.operations[0].span) {
+                    target.supports(name)
+                } else {
+                    posix
+                };
+                (name, supported)
             }
-            Effect::File(operation, _) => (operation.name(), posix),
-            Effect::Stdin => ("Stdin", posix || wasi),
-            Effect::Stdout => ("Stdout", posix || wasi),
+            Effect::File(operation, _) => (operation.name(), target.supports(operation.name())),
+            Effect::Stdin => ("Stdin", target.supports("Stdin")),
+            Effect::Stdout => ("Stdout", target.supports("Stdout")),
             _ => continue,
         };
         if !supported {
@@ -178,17 +194,15 @@ pub fn validate(
     if missing_launcher {
         return Err(format!("{} has {launcher}", target.name));
     }
-    if wasi || crate::host::native(program) {
-        if root
+    if crate::host::native(program)
+        && root
             .params
             .iter()
             .any(|(_, ty)| matches!(ty, Ty::AppendFile(_) | Ty::Capability(..)))
-        {
-            return Err(
-                "native provider needs an explicit launch adapter for file capabilities".into(),
-            );
-        }
-        crate::adr_0074_trusted_declarations::admit()?;
+    {
+        return Err(
+            "native provider needs an explicit launch adapter for file capabilities".into(),
+        );
     }
     Ok(())
 }

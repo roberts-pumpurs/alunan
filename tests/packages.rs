@@ -1820,6 +1820,115 @@ fn targets_report_missing_executables_without_running_tools() {
 }
 
 #[test]
+fn selected_dependencies_need_compatible_bindings_even_outside_the_entry_graph() {
+    let tmp = setup();
+    let dir = tmp.path();
+    let target = "thumbv6m-none-eabi";
+    let lib = "shared/src/inner.alu";
+    let portable = r#"
+use std::io::WriteFailure;
+pub struct Boxed { n: usize }
+pub fn value() -> Bool { true }
+effect Display { fn show() -> Unit; }
+fn report() -> Unit needs Display { Display.show(); }
+"#;
+    write(dir, lib, portable);
+    ok(dir, &["check", "-p", "app", "--target", target]);
+    for (imports, call, chain) in [
+        (
+            "use std::io::Stdout;",
+            "Stdout.line(b\"ready\")",
+            "trace -> Stdout.line",
+        ),
+        (
+            "use std::io::{Stdout, writeAll};",
+            "writeAll(b\"ready\")",
+            "trace -> writeAll -> Stdout.write",
+        ),
+    ] {
+        write(
+            dir,
+            lib,
+            &format!(
+                "{imports}\n{portable}\nfn trace() -> Unit needs Stdout, Stall {{ discard {call}; }}"
+            ),
+        );
+        let report = ok(dir, &["explain", "--host", "--locked", "-p", "app"]);
+        let report = String::from_utf8(report.stdout).unwrap();
+        assert!(
+            !report.contains("Stdout") && !report.contains("provider "),
+            "{report}"
+        );
+        for cmd in ["check", "build", "run"] {
+            err(
+                dir,
+                &[cmd, "--locked", "-p", "app", "--target", target],
+                chain,
+            );
+        }
+        err(
+            dir,
+            &["check", "--locked", "-p", "shared", "--target", target],
+            chain,
+        );
+        ok(
+            dir,
+            &[
+                "check",
+                "--locked",
+                "-p",
+                "app",
+                "--target",
+                "wasm32-wasip2",
+            ],
+        );
+    }
+}
+
+#[test]
+fn local_arena_operations_are_visible_without_a_host_grant() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = r#"
+use alloc::*;
+fn main() -> Int needs Alloc, Free, Reset {
+    let mut pool = Arena.fixed(8);
+    pool.reset();
+    with allocator(pool) as scratch<S> {
+        match String.concat(&["ok"], scratch) {
+            Ok(text) => -> Int {
+                defer String.free(move text, scratch);
+                0
+            },
+            Err(_) => 1,
+        }
+    }
+}
+"#;
+    write(dir.path(), "local.alu", src);
+    for target in [
+        "aarch64-apple-darwin",
+        "wasm32-wasip2",
+        "thumbv6m-none-eabi",
+    ] {
+        let result = ok(
+            dir.path(),
+            &["explain", "--host", "local.alu", "--target", target],
+        );
+        let report = String::from_utf8(result.stdout).unwrap();
+        for op in ["Alloc", "Free", "Reset"] {
+            assert!(
+                report.contains(&format!("request main -> {op} at")),
+                "{report}"
+            );
+        }
+        assert!(
+            !report.contains("provider ") && !report.contains("binding "),
+            "{report}"
+        );
+    }
+}
+
+#[test]
 fn unavailable_bindings_point_at_the_same_operation_for_every_command() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
