@@ -33,6 +33,7 @@ struct Module {
     text: String,
     tokens: Vec<(usize, usize)>,
     skip: Map<usize, usize>,
+    restricted: Map<usize, usize>,
     root: usize,
     parent: Option<usize>,
     end: usize,
@@ -131,6 +132,7 @@ pub struct Crate {
 }
 
 pub struct ResolvedFile {
+    pub restricted: Map<usize, usize>,
     pub root: usize,
     pub path: PathBuf,
     pub text: String,
@@ -286,6 +288,13 @@ impl Tree {
                 continue;
             }
             if depth != 0 {
+                if depth == 1 && name == "pub" && m.at(i + 1) == "(" {
+                    let scope = self.scope(id, &m, &mut i)?.unwrap();
+                    // Keep pub for the grammar. The next token starts the field or method.
+                    m.skip.insert(start + 1, i);
+                    m.restricted.insert(i, scope);
+                    continue;
+                }
                 i += 1;
                 continue;
             }
@@ -493,6 +502,7 @@ impl Tree {
     }
     fn resolve(&mut self, id: usize) -> Result<ResolvedFile> {
         let mut edits = Vec::new();
+        let mut restricted = Map::new();
         let m = &self.modules[id];
         let mut aliases = Set::new();
         for u in &m.imports {
@@ -516,6 +526,9 @@ impl Tree {
         let mut i = 0;
         while i < m.tokens.len() {
             let (a, b) = m.tokens[i];
+            if let Some(&scope) = m.restricted.get(&i) {
+                restricted.insert(text.len() + (a - start), scope);
+            }
             if let Some(&next) = m.skip.get(&i) {
                 text.push_str(&m.text[start..a]);
                 start = m.tokens[next - 1].1;
@@ -591,6 +604,7 @@ impl Tree {
         text.push_str(&m.text[start..]);
         let m = &mut self.modules[id];
         Ok(ResolvedFile {
+            restricted,
             root: m.root,
             path: m.path.clone(),
             text,
@@ -644,6 +658,7 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
     let trusted = (!tree.facilities.is_empty()).then_some(files.len());
     if trusted.is_some() {
         files.push(ResolvedFile {
+            restricted: Map::new(),
             root: files.len(),
             path: "std".into(),
             text: prelude::declarations(&tree.facilities)?,

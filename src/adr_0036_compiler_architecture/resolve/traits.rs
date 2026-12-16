@@ -160,10 +160,14 @@ impl Resolved {
                     "methods cannot take trait parameters or return slice pairs",
                 ));
             }
+            let visibility = &self.defs.aliases.visibility;
+            let scope =
+                visibility.member_scope(method.public || !visibility.modular, sig.span.start);
             let function = self.add(sig, method.body);
             self.defs
                 .methods
                 .push(crate::adr_0022_receiver_fields::Method {
+                    scope,
                     root: record.id,
                     name: short,
                     function,

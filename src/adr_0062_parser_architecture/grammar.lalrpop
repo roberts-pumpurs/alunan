@@ -18,13 +18,13 @@ pub Declaration: Declaration = {
         Declaration::Impl {effects,brand:None,lifetimes:vec![], arguments:vec![], bound:Some(bound),record,methods,span:l..r},
     <l:@L> "impl" <bound:Name> "for" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Impl {effects:vec![],brand:None,lifetimes:vec![], arguments:vec![], bound:Some(bound),record,methods,span:l..r},
-    <l:@L> "impl" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
+    <l:@L> "impl" <record:Name> <r:@R> "{" <methods:InherentMethod*> "}" =>
         Declaration::Impl {effects:vec![],brand:None,lifetimes:vec![], arguments:vec![], bound:None,record,methods,span:l..r},
-    <l:@L> "impl" "<" <brand:Name> ">" <record:Name> "<" <argument:BoundName> ">" <r:@R> "{" <methods:Function*> "}" =>
+    <l:@L> "impl" "<" <brand:Name> ">" <record:Name> "<" <argument:BoundName> ">" <r:@R> "{" <methods:InherentMethod*> "}" =>
         Declaration::Impl {effects:vec![],brand:Some((brand,argument)),lifetimes:vec![],arguments:vec![],bound:None,record,methods,span:l..r},
-    <l:@L> "impl" "<" <lifetimes:(<Lifetime> ",")+> <brand:Name> ">" <record:Name> "<" <arguments:(<Lifetime> ",")+> <argument:BoundName> ">" <r:@R> "{" <methods:Function*> "}" =>
+    <l:@L> "impl" "<" <lifetimes:(<Lifetime> ",")+> <brand:Name> ">" <record:Name> "<" <arguments:(<Lifetime> ",")+> <argument:BoundName> ">" <r:@R> "{" <methods:InherentMethod*> "}" =>
         Declaration::Impl {effects:vec![],brand:Some((brand,argument)),lifetimes,arguments,bound:None,record,methods,span:l..r},
-    <l:@L> "impl" "<" <lifetimes:StoredLifetimes> ">" <record:Name> "<" <arguments:StoredLifetimes> ">" <r:@R> "{" <methods:Function*> "}" =>
+    <l:@L> "impl" "<" <lifetimes:StoredLifetimes> ">" <record:Name> "<" <arguments:StoredLifetimes> ">" <r:@R> "{" <methods:InherentMethod*> "}" =>
         Declaration::Impl {effects:vec![],brand:None,lifetimes,arguments,bound:None,record,methods,span:l..r},
     <l:@L> "struct" <name:Name> <params:StructParameters?> <marker:("implements" <Name>)?> "{" <fields:TrailingList<StructField>> "}" <r:@R> => {
         let (parameters, lifetimes) = params.unwrap_or_default();
@@ -57,9 +57,10 @@ StructParameters: crate::syntax::StructParameters = {
 };
 StoredLifetimes: Vec<(String, crate::data::Span)> =
     <previous:(<Lifetime> ",")*> <last:Lifetime> => previous.into_iter().chain([last]).collect();
-StructField: StructField = <public:"pub"?> <name:Name> ":" <ty:FieldType> =>
-    StructField { public: public.is_some(), name, ty };
+StructField: StructField = <public:"pub"?> <position:@L> <name:Name> ":" <ty:FieldType> =>
+    StructField { position, public: public.is_some(), name, ty };
 FieldType: TypeName = { Type, NamedReference };
+InherentMethod: Function = <public:"pub"?> <f:Function> => Function { public: public.is_some(), ..f };
 Function: Function = <header:Header> <body:Block> => Function { public:false, header, body };
 Lifetime: (String, crate::data::Span) = <l:@L> <name:"lifetime"> <r:@R> => (name.to_owned(), l..r);
 EffectSet: Vec<Need> = "{" <needs:List<Type>?> "}" =>

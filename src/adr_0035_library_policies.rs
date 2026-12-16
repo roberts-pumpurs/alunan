@@ -33,7 +33,7 @@ pub enum Requirement {
 
 pub struct Field {
     pub name: String,
-    pub public: bool,
+    pub scope: Span,
     pub ty: Ty,
     pub requirement: Option<Requirement>,
 }
@@ -42,7 +42,6 @@ pub struct Declaration {
     pub name: String,
     pub positional: bool,
     pub root: usize,
-    pub file: Span,
     pub fields: Vec<std::rc::Rc<Field>>,
     pub copy: bool,
     pub span: Span,
@@ -84,7 +83,7 @@ impl Declaration {
 
     pub fn index(&self, name: &str, site: &Span) -> Result<usize> {
         let index = self.source_index(name, site)?;
-        if !self.fields[index].public && !self.file.contains(&site.start) {
+        if !self.fields[index].scope.contains(&site.start) {
             return Err(Error::new(
                 site.clone(),
                 format!(

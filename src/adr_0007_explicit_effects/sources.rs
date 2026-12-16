@@ -34,6 +34,7 @@ struct Module {
 #[derive(Default, Clone)]
 pub struct Visibility {
     pub modular: bool,
+    restricted: BTreeMap<usize, usize>,
     modules: Vec<Module>,
     pub trusted: Option<Span>,
     functions: BTreeMap<String, (Span, bool)>,
@@ -54,11 +55,14 @@ impl Visibility {
         !self.modular || self.modules[self.module(a)].root == self.modules[self.module(b)].root
     }
 
-    pub fn file_scope(&self, site: &Span) -> Span {
-        if self.modules.len() < 2 {
+    pub fn member_scope(&self, public: bool, position: usize) -> Span {
+        let id = if let Some(&scope) = self.restricted.get(&position) {
+            scope
+        } else if public || self.modules.len() < 2 {
             return 0..usize::MAX;
-        }
-        let id = self.module(site);
+        } else {
+            self.module(&(position..position))
+        };
         self.modules[id].start
             ..self
                 .modules
@@ -117,6 +121,7 @@ impl Sources {
         visibility.modular = true;
         for (i, file) in krate.files.into_iter().enumerate() {
             let crate::adr_0067_modules::ResolvedFile {
+                restricted,
                 root,
                 path,
                 text,
@@ -124,6 +129,11 @@ impl Sources {
                 original,
             } = file;
             let start = sources.text.len();
+            visibility.restricted.extend(
+                restricted
+                    .into_iter()
+                    .map(|(pos, scope)| (start + pos, scope)),
+            );
             if Some(i) == krate.trusted {
                 visibility.trusted = Some(start..start + text.len());
             }

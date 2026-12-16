@@ -9,6 +9,7 @@ use crate::{
 // The original declaration owns its methods. The declared field set
 // determines which remainders can supply the receiver at a call.
 pub struct Method {
+    pub scope: Span,
     pub root: usize,
     pub name: String,
     pub function: usize,

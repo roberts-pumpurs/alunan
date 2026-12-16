@@ -1502,3 +1502,65 @@ fn main() -> Unit {}
     );
     err(dir, &["check"], "already implements Show");
 }
+
+#[test]
+fn methods_and_fields_obey_their_own_module_scopes() {
+    let tmp = setup();
+    let dir = tmp.path();
+    let api = r#"
+mod issuing {
+    pub struct Boxed { n: Int }
+    impl Boxed {
+        fn hidden(&self) -> Int { self.n }
+    }
+    pub fn issue() -> Boxed { Boxed { n: 0 } }
+}
+pub use issuing::{Boxed, issue};
+"#;
+    write(dir, "shared/src/lib.alu", api);
+    let main = "use api::{Boxed as Token, issue}; type Pass = Token;
+        fn main() -> Int { let x = issue(); x.hidden() }";
+    write(dir, "app/src/main.alu", main);
+    for cmd in ["check", "build", "run"] {
+        err(dir, &[cmd, "-p", "app"], "method `hidden` is private");
+    }
+    let scoped = r#"
+mod issuing {
+    pub struct Boxed { pub(super) n: Int, pub(crate) m: Int }
+    impl Boxed {
+        fn hidden(&self) -> Int { self.n }
+        pub fn read(&self) -> Int { self.hidden() }
+        pub(crate) fn sibling(&self) -> Int { self.m }
+    }
+    mod nested {
+        use super::Boxed;
+        impl Boxed {
+            pub(in crate::issuing) fn child(&self) -> Int { self.hidden() }
+        }
+        pub fn check(x: &Boxed) -> Int { x.child() }
+    }
+}
+pub use issuing::Boxed;
+pub fn issue() -> Boxed { Boxed { n: 0, m: 0 } }
+fn local() -> Int { let x = issue(); x.sibling() }
+"#;
+    write(dir, "shared/src/lib.alu", scoped);
+    write(dir, "app/src/main.alu", &main.replace("hidden", "read"));
+    ok(dir, &["run", "-p", "app"]);
+    for (expr, reason) in [
+        ("x.n", "field `n` is private"),
+        ("x.m", "field `m` is private"),
+        ("x.sibling()", "method `sibling` is private"),
+        ("x.child()", "method `child` is private"),
+        ("Pass.hidden(&x)", "method `hidden` is private"),
+    ] {
+        write(dir, "app/src/main.alu", &main.replace("x.hidden()", expr));
+        err(dir, &["check", "-p", "app"], reason);
+    }
+    write(
+        dir,
+        "shared/src/lib.alu",
+        &scoped.replace("x.sibling()", "x.child()"),
+    );
+    err(dir, &["check", "-p", "shared"], "method `child` is private");
+}

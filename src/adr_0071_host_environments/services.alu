@@ -31,14 +31,14 @@ struct zzAluHostWallInstant implements Copy {
     seconds: i64, nanoseconds: u32
 }
 impl zzAluHostWallInstant {
-    fn seconds(&self) -> i64 { self.seconds }
-    fn nanoseconds(&self) -> u32 { self.nanoseconds }
+    pub fn seconds(&self) -> i64 { self.seconds }
+    pub fn nanoseconds(&self) -> u32 { self.nanoseconds }
 }
 struct zzAluHostMark implements Copy {
     ticks: u64
 }
 impl zzAluHostMark {
-    fn ticks(&self) -> u64 { self.ticks }
+    pub fn ticks(&self) -> u64 { self.ticks }
 }
 effect zzAluHostWallNow {
     fn now() -> Result<zzAluHostWallInstant, zzAluHostClockError>;

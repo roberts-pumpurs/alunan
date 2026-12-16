@@ -650,6 +650,7 @@ fn resolve_field(
     StructField {
         name,
         public,
+        position,
         ty: t,
     }: StructField,
     parameters: &[String],
@@ -715,7 +716,7 @@ fn resolve_field(
         };
     Ok(crate::adr_0035_library_policies::Field {
         name,
-        public,
+        scope: aliases.visibility.member_scope(public, position),
         ty,
         requirement,
     })
@@ -774,7 +775,6 @@ pub fn resolve(
                         positional: false,
                         fields: vec![],
                         root: 0,
-                        file: aliases.visibility.file_scope(&span),
                         copy,
                         span: span.clone(),
                     };

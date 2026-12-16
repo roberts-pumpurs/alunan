@@ -519,6 +519,14 @@ impl Builder<'_> {
         else {
             return Ok(None);
         };
+        if !method.scope.contains(&receiver.span.start) {
+            return Err(
+                Error::new(receiver.span.clone(), format!("method `{name}` is private")).related(
+                    self.signatures[method.function].span.clone(),
+                    "method declared here",
+                ),
+            );
+        }
         let argument = crate::adr_0019_cleanup_ownership::receiver(
             &self.signatures[method.function],
             local,

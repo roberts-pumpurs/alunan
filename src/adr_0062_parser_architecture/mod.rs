@@ -23,6 +23,7 @@ pub struct Constant {
 }
 
 pub struct StructField {
+    pub position: usize,
     pub public: bool,
     pub name: String,
     pub ty: TypeName,
@@ -381,7 +382,11 @@ fn recover_at(source: &str, offset: usize) -> (Vec<Declaration>, Vec<Error>) {
             match token {
                 Token::Fixed("pub")
                     if depth != 0
-                        && !matches!(remaining.get(i + 1), Some((_, Token::Fixed("fn"), _))) => {}
+                        && (group
+                            || !matches!(
+                                remaining.get(i + 1),
+                                Some((_, Token::Fixed("fn"), _))
+                            )) => {}
                 Token::Fixed(
                     "import" | "pub" | "trait" | "impl" | "struct" | "enum" | "type" | "effects"
                     | "effect" | "handler",

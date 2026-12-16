@@ -85,14 +85,13 @@ impl Records {
                 .map(|(i, ty)| {
                     Rc::new(Field {
                         name: i.to_string(),
-                        public: true,
+                        scope: 0..usize::MAX,
                         ty,
                         requirement: None,
                     })
                 })
                 .collect(),
             copy: false,
-            file: span.clone(),
             span: span.clone(),
         };
         let record = declaration.record(id, brand);
@@ -156,7 +155,6 @@ impl Records {
         let declaration = Declaration {
             root: input.root,
             positional: false,
-            file: input.file.clone(),
             name: format!("{} without {{ {missing} }}", root.name),
             fields,
             copy: input.copy,
