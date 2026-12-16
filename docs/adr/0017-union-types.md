@@ -86,8 +86,10 @@ distinct member reduces to that member.
 Run `cargo test --locked scalar_union`. The tests check all 961 ordered
 pairs of nonempty subsets of the original five types. They also exercise the
 largest `Int` and `usize`, an [omitted member](../../tests/programs/scalar-union-missing.alu)
-and a changed alias in a cached build. Unions of floats, views, owned
-values and mixed scalar and error members remain open.
+and a changed alias in a cached build. A separate check compares
+set inclusion with match coverage for all 65,025 ordered pairs over
+eight scalar types. Unions with views, owners or a mix of scalars and
+errors remain open.
 
 ### Representation experiment
 
@@ -104,6 +106,41 @@ the sum of the tags and payloads.
 
 Use a byte for each tag and a byte for the payload when every member
 fits. That saves 14 MiB in this array for 20 extra bytes of machine
-code in the model. Widening into a union with `u32`, `u64`, `usize` or `Int` copies
+code in the model. Widening into a union with `u32`, `u64`, `usize`, `Int` or `Float` copies
 the tag and extends the payload to a full word. This experiment measures
 a C model. The native compiler test checks both emitted sizes.
+
+### Keeping a Float through a match
+
+Does `choose(1.0)` select the integer case? Search for `choose` and
+`inspect` in [float-union.alu](../../tests/programs/float-union.alu).
+The literal has type `Float`. Widening preserves its tag and all 64
+bits. A match with [only the integer case](../../tests/programs/float-union-missing.alu)
+reports the missing `Float` arm.
+
+The prototype uses binary64. Write a finite decimal with digits on
+both sides of the point or use an exponent such as `1e-3`. Addition,
+subtraction and comparisons require two operands of the same type.
+Arithmetic can produce infinities and NaNs. The proof checker treats
+each floating comparison as unknown. Comparing the bits as integers
+would make `-0.0 == 0.0` appear false and could hide an unsafe read.
+
+Run `cargo test --locked float_union` for widening, `?`, cleanup,
+signed zero, NaN and edits to types and exponents. The native backend
+uses `double` for arithmetic and copies the bits into tagged payloads.
+
+Run `python3 docs/research/pilot/float_union.py` to compare C layouts
+with Apple Clang 21 at `-O2` on arm64 macOS. The precision check starts
+at 16,777,216. Each timed run writes and reads 1,048,576 values four
+times. The script alternates run order over 12 samples per layout.
+
+| Float payload | Bytes per Number | Exact integers of 8,192 | Machine code bytes | Median CPU time |
+| --- | ---: | ---: | ---: | ---: |
+| binary32 | 16 | 4,096 | 680 | 6.367 ms |
+| binary64 | 16 | 8,192 | 672 | 6.242 ms |
+
+The `Int` member already needs a full word. Choose binary64 for the
+extra precision at the same size. In the first C model a conditional
+expression converted the integer arm to binary32 before returning
+a double. The integer assertion caught the rounding. Separate returns
+preserve the chosen member.

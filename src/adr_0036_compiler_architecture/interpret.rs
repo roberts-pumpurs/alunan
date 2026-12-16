@@ -623,6 +623,7 @@ impl Program {
                             | Op::LendFields(..)
                             | Op::Not(_)
                             | Op::Binary(..)
+                            | Op::FloatBinary(..)
                             | Op::WrappingAdd(..)
                             | Op::Call(Target::Function(_), ..)
                     )
@@ -1018,6 +1019,20 @@ impl Program {
                         other => Value::Scalar(other.bytes(stack)[get(*i).scalar()] as usize),
                     },
                     Op::Not(x) => Value::Scalar((get(*x).scalar() == 0) as usize),
+                    Op::FloatBinary(op, a, b) => {
+                        let float = |id| f64::from_bits(get(id).scalar() as u64);
+                        let (x, y) = (float(*a), float(*b));
+                        Value::Scalar(match op {
+                            Binary::Add => (x + y).to_bits() as usize,
+                            Binary::Sub => (x - y).to_bits() as usize,
+                            Binary::Lt => (x < y) as usize,
+                            Binary::Le => (x <= y) as usize,
+                            Binary::Gt => (x > y) as usize,
+                            Binary::Ge => (x >= y) as usize,
+                            Binary::Eq => (x == y) as usize,
+                            Binary::Ne => (x != y) as usize,
+                        })
+                    }
                     Op::Binary(op, a, b) => {
                         let (x, y) = (get(*a).scalar(), get(*b).scalar());
                         Value::Scalar(match op {

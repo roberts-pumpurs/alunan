@@ -147,6 +147,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::FindText(x, y)
                 | Op::GetByte(x, y)
                 | Op::Binary(_, x, y)
+                | Op::FloatBinary(_, x, y)
                 | Op::Pair([x, y])
                 | Op::Recovery([x, y])
                 | Op::PairError([x, y], _)

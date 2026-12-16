@@ -2504,3 +2504,36 @@ fn fixed_add_rechecks_wrapping_proofs_and_propagation() {
     fs::write(&file, original).unwrap();
     assert!(invoke(dir.path(), &file, "check", &[]).status.success());
 }
+
+#[test]
+fn float_union_rechecks_members_operands_and_literal_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/float-union.alu");
+    fs::write(&file, source).unwrap();
+    let result = invoke(dir.path(), &file, "run", &[]);
+    assert!(result.status.success(), "{result:?}");
+    for (bad, expected) in [
+        (
+            include_str!("programs/float-union-missing.alu").to_owned(),
+            "missing match arm for union member Float",
+        ),
+        (
+            source.replace("n - 16777216.0", "n - 16777216"),
+            "expected Float, found usize",
+        ),
+        (
+            source.replace("1.0e-307", "1.0e400"),
+            "expected a finite Float literal",
+        ),
+        (
+            source.replace("1.0e-307", "1e-"),
+            "expected a finite Float literal",
+        ),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
+}

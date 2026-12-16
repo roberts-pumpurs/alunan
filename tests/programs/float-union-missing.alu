@@ -1,0 +1,6 @@
+type Number = Int | Float;
+fn integer(n: Number) -> Int {
+    match move n {
+        i: Int => i,
+    }
+}

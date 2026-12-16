@@ -10,7 +10,7 @@ use crate::{
 pub struct Scalars(u8);
 
 impl Scalars {
-    const MEMBERS: [Scalar; 7] = [
+    const MEMBERS: [Scalar; 8] = [
         Scalar::Int,
         Scalar::Unit,
         Scalar::Bool,
@@ -18,6 +18,7 @@ impl Scalars {
         Scalar::U32,
         Scalar::U64,
         Scalar::Usize,
+        Scalar::Float,
     ];
 
     pub fn parse(parts: &[TypeName], aliases: &crate::aliases::Aliases) -> Result<Ty> {
@@ -203,6 +204,28 @@ mod tests {
                 .contains("cyclic type alias")
         );
     }
+    #[test]
+    fn float_union_does_not_prove_bounds_from_unequal_bits() {
+        let bad = "fn read(data: Bytes) -> u8 {
+            if -0.0 == 0.0 { return data[0]; }
+            b'x'
+        }";
+        let e = compile(bad).err().unwrap();
+        assert!(e.message.contains("cannot prove the byte index"), "{e:?}");
+    }
+
+    #[test]
+    fn scalar_union_inclusion_agrees_with_all_eight_member_patterns() {
+        for src in (1..=u8::MAX).map(super::Scalars) {
+            for dst in (1..=u8::MAX).map(super::Scalars) {
+                let covered = src
+                    .members()
+                    .all(|member| dst.members().any(|m| m == member));
+                assert_eq!(dst.includes(src), covered, "{src:?} into {dst:?}");
+            }
+        }
+    }
+
     #[test]
     fn scalar_union_widening_accepts_exactly_the_subsets() {
         let names = ["Int", "usize", "Unit", "u8", "Bool"];

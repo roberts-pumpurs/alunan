@@ -9,6 +9,7 @@ pub enum Token<'a> {
     Name(&'a str),
     Lifetime(&'a str),
     Number(usize),
+    Float(f64),
     U32(u32),
     U64(usize),
     Byte(u8),
@@ -23,6 +24,25 @@ fn is_name(t: &Token<'_>) -> bool {
         t,
         Token::Name(_) | Token::Fixed("only" | "without" | "as" | "allocator" | "grant")
     )
+}
+
+// Only a digit after the dot starts a fraction. Leave ranges and
+// member access to their own tokens.
+fn float_length(bytes: &[u8]) -> Option<usize> {
+    let digits = |s: &[u8]| s.iter().take_while(|c| c.is_ascii_digit()).count();
+    let mut i = digits(bytes);
+    let fraction = bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit);
+    if fraction {
+        i += 1 + digits(&bytes[i + 1..]);
+    }
+    if matches!(bytes.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if matches!(bytes.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        return Some(i + digits(&bytes[i..]));
+    }
+    fraction.then_some(i)
 }
 
 pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
@@ -46,6 +66,22 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
                     errors.push(Error::new(start..start + size, message));
                     // Recover as an expression so the next delimiter still belongs to this statement.
                     tokens.push((start, Token::Byte(0), start + size));
+                }
+            }
+            rest = &rest[size..];
+            continue;
+        }
+        if first.is_ascii_digit()
+            && let Some(size) = float_length(rest.as_bytes())
+        {
+            match rest[..size].parse::<f64>() {
+                Ok(n) if n.is_finite() => tokens.push((start, Token::Float(n), start + size)),
+                _ => {
+                    errors.push(Error::new(
+                        start..start + size,
+                        "expected a finite Float literal",
+                    ));
+                    tokens.push((start, Token::Float(0.0), start + size));
                 }
             }
             rest = &rest[size..];

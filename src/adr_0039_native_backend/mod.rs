@@ -38,6 +38,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::U64 => "uint64_t",
         Ty::Usize => "size_t",
         Ty::Int => "intptr_t",
+        Ty::Float => "double",
         Ty::Optional(_) | Ty::Text | Ty::Bytes => "Bytes",
         Ty::TextParts => "TextParts",
         Ty::Arguments => "Arguments",
@@ -146,6 +147,13 @@ fn file_failure(failure: &Failure, layout: &str) -> String {
 
 fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let local = |id| binding(id, captures);
+    let scalar_bits = |id: LocalId| {
+        if body.locals[id].0 == Ty::Float {
+            format!("float_bits({})", local(id))
+        } else {
+            local(id)
+        }
+    };
     let storage = |p: Place| {
         let base = local(p.local);
         let Some(i) = p.field else { return base };
@@ -164,6 +172,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             local(*id)
         ),
         Op::Reset(id) => return format!("arena_reset({}); {dst} = 0;", local(*id)),
+        Op::Constant(n) if body.locals[inst.dest].0 == Ty::Float => {
+            format!("float_value(UINT64_C({n}))")
+        }
         Op::Constant(n) => format!("UINT64_C({n})"),
         Op::Bytes(bytes) => literal(bytes),
         Op::WrapError(x, c) => {
@@ -208,6 +219,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 crate::recover::Field::Owner(crate::recover::CleanupOwner::Buffer(_)) => {
                     format!(".buffer=*{a}")
                 }
+                crate::recover::Field::Scalar(Scalar::Float) => format!(".value=float_bits({a})"),
                 crate::recover::Field::Scalar(_) => format!(".value={a}"),
                 crate::recover::Field::Error(_) => format!(".cause={a}.error, .value={a}.value"),
             };
@@ -237,6 +249,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 local(*x),
                 local(*x)
             )
+        }
+        Op::UnwrapError(x, _) | Op::Payload(x) if body.locals[inst.dest].0 == Ty::Float => {
+            format!("float_value({}.value)", local(*x))
         }
         Op::UnwrapError(x, _) => format!("{}.value", local(*x)),
         Op::Record(fields) if fields.is_empty() => {
@@ -329,7 +344,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             "({}){{.tag={}, .value={}}}",
             ty(body.locals[inst.dest].0),
             *member as u8,
-            local(*id)
+            scalar_bits(*id)
         ),
         Op::IsMember(id, member) => format!("{}.tag == {}", local(*id), *member as u8),
         Op::SetInfoExit(x, kind) => {
@@ -460,7 +475,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             local(*bytes),
             allocator.map(local).unwrap_or_else(|| "NULL".into())
         ),
-        Op::Binary(op, x, y) => format!("{} {} {}", local(*x), op.symbol(), local(*y)),
+        Op::FloatBinary(op, x, y) | Op::Binary(op, x, y) => {
+            format!("{} {} {}", local(*x), op.symbol(), local(*y))
+        }
         Op::Not(x) => format!("!{}", local(*x)),
         Op::Call(Target::Abstract(_), ..) => unreachable!("abstract method in reachable code"),
         Op::Call(Target::Function(call), args, _) => {
@@ -543,7 +560,11 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 local(*x)
             )
         }
-        Op::Ok(x) => format!("({}){{.value={}}}", ty(body.locals[inst.dest].0), local(*x)),
+        Op::Ok(x) => format!(
+            "({}){{.value={}}}",
+            ty(body.locals[inst.dest].0),
+            scalar_bits(*x)
+        ),
         Op::Failure(failure) => {
             let variant_tag;
             let payload;
@@ -636,7 +657,9 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
             failure,
         } => {
             let x = local(result);
-            let payload = if body.locals[result].0.text_result() {
+            let payload = if body.locals[dest].0 == Ty::Float {
+                format!("float_value({x}.value)")
+            } else if body.locals[result].0.text_result() {
                 format!("{x}.text")
             } else if body.locals[result].0.file_result() {
                 format!("{x}.file")
@@ -826,10 +849,12 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     let mut directory = false;
     let mut arena = false;
     let mut union = false;
+    let mut float = false;
     for layout in locals.chain(parameters) {
         directory |= matches!(layout, Ty::AppendDir(_)) || layout.owns_file();
         arena |= layout == Ty::Arena;
         union |= matches!(layout, Ty::Union(_));
+        float |= layout == Ty::Float;
         if let Ty::Result(ResultShape::Record(record), errors) = layout {
             results.insert((record.id, errors.owns()));
             values.insert(record.id);
@@ -867,6 +892,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     {
         c.push_str("typedef struct { uint8_t value, tag; } ByteUnion;\n");
         c.push_str("typedef struct { size_t value; uint8_t tag; } ScalarUnion;\n");
+    }
+    if float {
+        c.push_str(include_str!("float.c"));
     }
     if directory {
         c.push_str(include_str!("directory.c"));

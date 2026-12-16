@@ -25,7 +25,7 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
         || !sig.predicates.is_empty()
         || !matches!(
             sig.result,
-            Ty::Usize | Ty::U32 | Ty::U64 | Ty::Bool | Ty::U8 | Ty::Unit
+            Ty::Usize | Ty::U32 | Ty::U64 | Ty::Float | Ty::Bool | Ty::U8 | Ty::Unit
         )
         || sig.result_bound.is_some()
     {

@@ -33,6 +33,7 @@ pub enum Ty {
     U32,
     U64,
     Usize,
+    Float,
     Unit,
     Optional(View),
     Result(ResultShape, Errors),
@@ -84,6 +85,7 @@ pub enum Scalar {
     U32,
     U64,
     Usize,
+    Float,
 }
 
 impl ResultShape {
@@ -103,6 +105,7 @@ impl ResultShape {
             Ty::U32 => Self::Scalar(Scalar::U32),
             Ty::U64 => Self::Scalar(Scalar::U64),
             Ty::Usize => Self::USIZE,
+            Ty::Float => Self::Scalar(Scalar::Float),
             Ty::OwnedFile(policy) => Self::File(policy),
             Ty::Buffer(brand) => Self::Buffer(brand),
             Ty::Record(r) if r.brand.is_some() && !r.borrowed => Self::Record(r),
@@ -134,6 +137,7 @@ impl Scalar {
             Self::U32 => Ty::U32,
             Self::U64 => Ty::U64,
             Self::Usize => Ty::Usize,
+            Self::Float => Ty::Float,
         }
     }
 }
@@ -283,6 +287,7 @@ impl Ty {
             Self::U32 => "u32",
             Self::U64 => "u64",
             Self::Usize => "usize",
+            Self::Float => "Float",
             Self::Unit => "Unit",
             Self::Arena => "Arena",
             Self::AppendDir(r) => {
@@ -555,6 +560,7 @@ pub enum Op {
     ForgetCounter,
     Not(LocalId),
     Binary(Binary, LocalId, LocalId),
+    FloatBinary(Binary, LocalId, LocalId),
     Call(Target, Vec<LocalId>, Option<Conditions<LocalId>>),
     Slice(LocalId, LocalId, LocalId),
     Record(Vec<LocalId>),

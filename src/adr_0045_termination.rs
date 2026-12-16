@@ -152,10 +152,9 @@ fn requests_input(op: &Op, bodies: &[Body], services: &[Service]) -> bool {
 pub fn tail_calls(index: usize, signature: &Signature, body: &mut Body) {
     if !signature.captures.is_empty()
         || !signature.callbacks.is_empty()
-        || !signature
-            .params
-            .iter()
-            .all(|(_, t)| t.is_counter() || matches!(t, Ty::U8 | Ty::Bool | Ty::Int | Ty::Unit))
+        || !signature.params.iter().all(|(_, t)| {
+            t.is_counter() || matches!(t, Ty::U8 | Ty::Bool | Ty::Int | Ty::Float | Ty::Unit)
+        })
         || !signature.params.iter().any(|(_, t)| t.is_counter())
     {
         return;

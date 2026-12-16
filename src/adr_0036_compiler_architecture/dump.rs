@@ -108,6 +108,7 @@ impl Program {
                 };
                 format!("{callee}({})", locals(args))
             }
+            Op::Constant(n) if ty == Ty::Float => format!("{:?}", f64::from_bits(*n as u64)),
             Op::Constant(n) => n.to_string(),
             Op::Bytes(bytes) => format!("b\"{}\"", bytes.escape_ascii()),
             Op::Copy(x) if matches!(ty, Ty::Receiver(..)) => format!("&{}", local(*x)),
@@ -189,7 +190,9 @@ impl Program {
             Op::Slice(x, a, b) => format!("slice {}[{}..{}]", local(*x), local(*a), local(*b)),
             Op::Pair(parts) => format!("({})", locals(parts)),
             Op::Part(x, i) => format!("{}.{i}", local(*x)),
-            Op::Binary(op, x, y) => format!("{} {} {}", local(*x), op.symbol(), local(*y)),
+            Op::FloatBinary(op, x, y) | Op::Binary(op, x, y) => {
+                format!("{} {} {}", local(*x), op.symbol(), local(*y))
+            }
             Op::Not(x) => format!("!{}", local(*x)),
             Op::CheckedAdd(x, y) => format!("checkedAdd({}, {})", local(*x), local(*y)),
             Op::WrappingAdd(x, y) => format!("wrappingAdd({}, {})", local(*x), local(*y)),

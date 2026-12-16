@@ -283,7 +283,9 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         }
         // Independent unknowns overapproximate bytes and call results.
         Op::NoView | Op::PairError(..) | Op::Recovery(_) => Int::from_i64(-1),
-        Op::UnwrapError(..)
+        // Floating-point comparisons cannot supply integer order facts.
+        Op::FloatBinary(..)
+        | Op::UnwrapError(..)
         | Op::Concat(..)
         | Op::IsSome(_)
         | Op::MatchesPath(..)

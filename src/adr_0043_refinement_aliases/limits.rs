@@ -183,7 +183,7 @@ impl Aliases {
     ) -> Result<()> {
         if matches!(
             name.as_str(),
-            "Unit" | "Bool" | "u8" | "u32" | "u64" | "usize" | "Int" | "Result" | "Bytes"
+            "Unit" | "Bool" | "u8" | "u32" | "u64" | "Float" | "usize" | "Int" | "Result" | "Bytes"
         ) {
             return Err(Error::new(span, format!("cannot redefine {name}")));
         }

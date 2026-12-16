@@ -56,6 +56,7 @@ finish-record-wrong.alu cannot propagate a cleanup owner to a different allocato
 fixed-add-unchecked.alu cannot prove the sum fits u32
 fixed-width-mixed.alu expected u64, found usize
 fixed-width-overflow.alu cannot prove the sum fits u32
+float-union-missing.alu missing match arm for union member Float
 grant-escape.alu grant `G` cannot leave this scope
 grant-handler-extra.alu Mirror.write requires FsAppend<S, H>
 grant-mixed.alu grant mismatch in closeIn: expected B, found A

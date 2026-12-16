@@ -147,6 +147,7 @@ impl Translation {
                     | Op::IsCase(..)
                     | Op::Not(_)
                     | Op::Binary(..)
+                    | Op::FloatBinary(..)
                     | Op::ReserveRelease(_)
                     | Op::CheckLive(_)
                     | Op::CheckEscape(..)

@@ -1442,6 +1442,8 @@ impl Builder<'_> {
                 let left = self.expr_with_type(a, width)?;
                 let input = self.ty(left);
                 let output = match (op, input) {
+                    (Binary::Add | Binary::Sub, Ty::Float) => Ty::Float,
+                    (_, Ty::Float) => Ty::Bool,
                     (Binary::Add | Binary::Sub, t) if t.is_counter() => input,
                     (Binary::Eq | Binary::Ne, Ty::Bool | Ty::U8 | Ty::Int) => Ty::Bool,
                     (_, t) if t.is_counter() => Ty::Bool,
@@ -1456,7 +1458,12 @@ impl Builder<'_> {
                     }
                 };
                 let right = self.expect(b, input)?;
-                (output, Op::Binary(*op, left, right))
+                let operation = if input == Ty::Float {
+                    Op::FloatBinary(*op, left, right)
+                } else {
+                    Op::Binary(*op, left, right)
+                };
+                (output, operation)
             }
             Kind::And(a, b) | Kind::Or(a, b) => {
                 let short = matches!(expr.kind, Kind::Or(..));
@@ -2207,7 +2214,7 @@ impl Builder<'_> {
                 ResultShape::Recovery(_) | ResultShape::UNIT | ResultShape::BOOL => Errors::WRITE,
                 ResultShape::INT
                 | ResultShape::USIZE
-                | ResultShape::Scalar(Scalar::U32 | Scalar::U64) => Errors::READ,
+                | ResultShape::Scalar(Scalar::U32 | Scalar::U64 | Scalar::Float) => Errors::READ,
                 ResultShape::U8 => Errors::BOUNDS,
                 ResultShape::Text => Errors::UTF8,
                 ResultShape::Buffer(_) | ResultShape::Record(_) => Errors::MEMORY,

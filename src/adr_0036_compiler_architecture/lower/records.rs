@@ -356,7 +356,7 @@ impl Builder<'_> {
         let field = &decl.fields[i];
         if !matches!(
             field.ty,
-            Ty::Usize | Ty::U32 | Ty::U64 | Ty::Int | Ty::U8 | Ty::Bool
+            Ty::Usize | Ty::U32 | Ty::U64 | Ty::Float | Ty::Int | Ty::U8 | Ty::Bool
         ) {
             return Err(Error::new(
                 site.clone(),

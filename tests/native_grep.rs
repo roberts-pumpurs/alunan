@@ -3229,3 +3229,8 @@ fn fixed_add_matches_rust_for_every_pair_of_boundary_values() {
     sanitize(&dump.stdout, &native);
     assert_eq!(Command::new(native).output().unwrap(), reference);
 }
+
+#[test]
+fn float_union_preserves_precision_and_recovered_results() {
+    compare_sanitized_program("float-union", "");
+}
