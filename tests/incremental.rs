@@ -1606,3 +1606,17 @@ fn effect_transfer_rechecks_reordered_parameters_and_erases_the_alias() {
         "String.concat requires Alloc<Y>",
     );
 }
+
+#[test]
+fn window_value_rechecks_callback_sources_and_erases_field_lifetimes() {
+    let source = include_str!("programs/window-value.alu");
+    compare_erased_names(
+        source,
+        &source.replace(
+            "Window<'line, 'k>) -> &'line [u8]",
+            "Window) -> Bytes from view.bytes",
+        ),
+        &source.replace("Window<'x, 'y>", "Window<'y, 'x>"),
+        "callback `select` does not match",
+    );
+}

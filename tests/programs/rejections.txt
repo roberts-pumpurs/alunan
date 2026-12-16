@@ -108,6 +108,7 @@ utf8-refill.alu exclusive access would invalidate borrowed bytes, cannot prove t
 weak-bound.alu cannot prove the required count bound
 window-escape.alu borrowed bytes could escape their owner
 window-parameter-wrong.alu borrowed bytes could escape their owner, `view.bytes` is outside the declared return sources
+window-value-wrong.alu borrowed bytes could escape their owner, `view.key` is outside the declared return sources
 work-wrong-count.alu expected Result<Int, ReadError>, found Result<usize, ReadError>
 wrong-guard.alu cannot prove present for this argument on every path
 wrong-line.alu expected LineNumber, found Offset

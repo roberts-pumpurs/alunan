@@ -92,6 +92,14 @@ pub fn name_sources(header: &mut Header) -> Result<()> {
         if let Some(life) = take_lifetime(ty) {
             input(life, name.clone())?;
         }
+        // Consume the lifetime annotations before resolving the value
+        // type. A move still transfers all of the record's owned fields.
+        if let Some(Bound::ValueFields(fields)) = &mut ty.bound {
+            for (field, life) in fields.drain(..) {
+                input(life, format!("{name}.{field}"))?;
+            }
+            ty.bound = None;
+        }
         if let Some(Bound::BorrowFields(fields)) = &mut ty.bound {
             for field in fields {
                 if let Some(life) = field.lifetime.take() {
@@ -186,6 +194,37 @@ impl Contract {
                             ),
                         ));
                     }
+                }
+            } else if let Ty::Record(record) = *ty {
+                let record = aliases.records.get(record);
+                if let Some(field) = field {
+                    let index = record.index(field, span)?;
+                    if !record.fields[index].ty.borrowed_view() {
+                        return Err(Error::new(
+                            span.clone(),
+                            format!("{name}.{field} is not a stored borrow"),
+                        ));
+                    }
+                    Some(index)
+                } else if self.names.is_empty() && !matches!(sig.result, Ty::Record(_)) {
+                    let mut inputs = record
+                        .fields
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, field)| field.ty.borrowed_view());
+                    let first = inputs.next().expect("record carries borrowed fields");
+                    if inputs.next().is_some() {
+                        return Err(Error::new(
+                            span.clone(),
+                            format!(
+                                "ambiguous borrow from {name}, name a field with from {name}.{}",
+                                first.1.name
+                            ),
+                        ));
+                    }
+                    Some(first.0)
+                } else {
+                    None
                 }
             } else if field.is_some() {
                 return Err(Error::new(

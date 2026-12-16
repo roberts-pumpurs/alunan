@@ -120,17 +120,21 @@ Param: Parameter = {
     <l:@L> <name:Name> ":" "fn" <lifetimes:("<" <List<Lifetime>> ">")?> "(" <params:List<CallbackType>?> ")" <result:("->" <ViewResult>)?> <variable:("needs" <Name>)?> <r:@R> =>
         Parameter::Callback { name, lifetimes:lifetimes.unwrap_or_default(), params: params.unwrap_or_default(), result, variable, span: l..r },
 };
-StoredReference: TypeName = {
+StoredParameter: TypeName = {
+    <l:@L> <name:Name> "<" <args:(<Lifetime> ",")+> <brand:NamedType> ">" <r:@R> =>
+        TypeName { name, args:vec![brand], span:l..r, bound:Some(Bound::Stored(None, args)) },
+    <l:@L> <name:Name> "<" <args:StoredLifetimes> ">" <r:@R> =>
+        TypeName { name, args:vec![], span:l..r, bound:Some(Bound::Stored(None, args)) },
     <l:@L> "&" <m:"mut"?> <name:Name> "<" <args:(<Lifetime> ",")+> <brand:NamedType> ">" <r:@R> =>
         TypeName { name, args:vec![brand], span:l..r, bound:Some(Bound::Stored(
-            if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}, args)) },
+            Some(if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}), args)) },
     <l:@L> "&" <m:"mut"?> <name:Name> "<" <args:StoredLifetimes> ">" <r:@R> =>
         TypeName { name, args:vec![], span:l..r, bound:Some(Bound::Stored(
-            if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}, args)) },
+            Some(if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}), args)) },
 };
-CallbackType: TypeName = { FieldType, StoredReference };
+CallbackType: TypeName = { FieldType, StoredParameter };
 ParameterType: TypeName = {
-    StoredReference,
+    StoredParameter,
     NamedReference,
     <l:@L> "&" <life:Lifetime> "mut" "[" <item:Name> "]" <r:@R> =>
         TypeName { bound: Some(Bound::Lifetime(life.0,life.1)), name: format!("&mut [{item}]"), args: vec![], span: l..r },

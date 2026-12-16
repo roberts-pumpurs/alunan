@@ -263,7 +263,28 @@ the field as well.
 Run `cargo test --locked stored_allocator` for 24 combinations of
 source, destination and operation. The tests also fail each request,
 check both releases and compare the C after renaming both parameters.
-Explicit stored lifetime arguments on by-value parameters remain open.
+
+## Taking the struct by value
+
+Search [the callback example](../../tests/programs/window-value.alu)
+for `move window`. Each call transfers the whole struct. Its two views
+still point into the caller's arrays. The type `Window<'line, 'k>`
+and the result `&'line [u8]` make the caller protect just the first
+array. The same contract can use `Bytes from view.bytes`. A bare
+`Bytes` would leave two possible sources. Repeating the same lifetime
+for both fields keeps both arrays borrowed.
+
+In [the consuming helper](../../tests/programs/window-consume.alu),
+`Line<'a, P>` also owns a buffer. The helper frees that buffer and
+returns the original input. Returning the buffer's bytes would leave a
+dangling view. The compiler rejects that return even when the caller
+and callee use the same allocator.
+
+Run `cargo test --locked window_value`. The tests check callback
+signatures, reject [the wrong field](../../tests/programs/window-value-wrong.alu)
+and compare clean and cached output. Failing the nine-byte allocation
+leaves the returned view intact and requires no release. When it
+succeeds the helper releases the nine bytes once.
 
 ## Callback lifetimes
 

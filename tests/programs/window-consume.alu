@@ -1,0 +1,21 @@
+struct Line<'data, A> {
+    text: &'data [u8],
+    scratch: Buffer<A>
+}
+
+fn finishLine<'a, P>(line: Line<'a, P>, pool: &mut Allocator<P>) -> &'a [u8] needs Free<P> {
+    let { text, scratch } = move line;
+    Buffer.free(move scratch, pool);
+    text
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut data = [b'a'; 3];
+    let mut scratch: Buffer<A> = Buffer.empty();
+    discard appendGrowing(&mut scratch, b"temporary", alloc);
+    let line = Line { text: &data[0..3], scratch: move scratch };
+    let original = finishLine(move line, alloc);
+    discard Stdout.line(original);
+    data[0] = b'b';
+    0
+}

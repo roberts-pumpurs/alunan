@@ -178,7 +178,16 @@ pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
                 ));
             }
         }
-        ty.bound = Some(stored.permissions(*access, args, &ty.span));
+        ty.bound = Some(match access {
+            Some(mode) => stored.permissions(*mode, args, &ty.span),
+            None => Bound::ValueFields(
+                stored
+                    .fields
+                    .iter()
+                    .filter_map(|(name, slot)| slot.map(|i| (name.clone(), args[i].clone())))
+                    .collect(),
+            ),
+        });
         Ok(())
     };
     let resolve = |header: &mut Header| -> Result<()> {
@@ -340,6 +349,90 @@ mod stored_allocator {
                     }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod window_value {
+    use crate::compiler::compile;
+    const SOURCE: &str = include_str!("../../tests/programs/window-value.alu");
+    const OWNER: &str = include_str!("../../tests/programs/window-consume.alu");
+
+    #[test]
+    fn by_value_and_callback_contracts_track_fields_and_moves() {
+        let wrong = include_str!("../../tests/programs/window-value-wrong.alu");
+        let err = compile(wrong).err().unwrap();
+        assert_eq!(&wrong[err.span], "view.key");
+        assert!(err.message.contains("outside the declared return sources"));
+        compile(SOURCE).unwrap();
+        for (old, new, reason) in [
+            ("prefix[0] =", "line[0] =", "invalidate borrowed bytes"),
+            (
+                "prefix[0] =",
+                "discard Stdout.line(window.key); prefix[0] =",
+                "moved struct",
+            ),
+            (
+                "Window<'x, 'y>",
+                "Window<'y, 'x>",
+                "callback `select` does not match",
+            ),
+            (
+                "Window<'a, 'b>",
+                "Window<'a, 'a>",
+                "invalidate borrowed bytes",
+            ),
+            ("Window<'a, 'b>", "Window<'b, 'a>", "window.bytes"),
+            (
+                "Window<'line, 'k>",
+                "Window<'line>",
+                "expected 2 lifetime arguments",
+            ),
+            ("select<'k, 'line>", "select<'line>", "undeclared lifetime"),
+            ("-> &'line [u8]", "-> Bytes", "ambiguous borrow from view"),
+            (
+                "-> &'line [u8]",
+                "-> Bytes from view.count",
+                "not a stored borrow",
+            ),
+        ] {
+            let err = compile(&SOURCE.replace(old, new))
+                .err()
+                .unwrap_or_else(|| panic!("accepted {new}"));
+            assert!(err.message.contains(reason), "{err:?} expected {reason}");
+        }
+    }
+
+    #[test]
+    fn consuming_an_owner_cannot_lend_its_storage_or_skip_release() {
+        compile(OWNER).unwrap();
+        for (old, new, reason) in [
+            (
+                "-> &'a [u8]",
+                "-> Bytes from line.scratch",
+                "not a stored borrow",
+            ),
+            (
+                "Buffer.free(move scratch, pool);",
+                "",
+                "without Buffer.free",
+            ),
+            (
+                "discard Stdout.line",
+                "data[0] = b'b'; discard Stdout.line",
+                "invalidate borrowed bytes",
+            ),
+            (
+                "let { text, scratch } = move line;\n    Buffer.free(move scratch, pool);\n    text",
+                "let old = line.scratch.bytes(); let { text, scratch } = move line; Buffer.free(move scratch, pool); old",
+                "line.scratch",
+            ),
+        ] {
+            let err = compile(&OWNER.replace(old, new))
+                .err()
+                .unwrap_or_else(|| panic!("accepted {new}"));
+            assert!(err.message.contains(reason), "{err:?} expected {reason}");
         }
     }
 }

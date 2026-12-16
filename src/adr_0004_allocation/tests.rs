@@ -1465,3 +1465,33 @@ fn effect_transfer_charges_the_saved_allocator_only_after_local_success() {
         }
     }
 }
+
+#[test]
+fn window_value_releases_only_the_scratch_buffer_before_returning_the_view() {
+    let source = include_str!("../../tests/programs/window-consume.alu");
+    let p = compile(source).unwrap();
+    for fail_at in [None, Some(1)] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            p.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(0)
+        );
+        assert_eq!(out, b"aaa\n");
+        assert_eq!(alloc.requests, [9]);
+        if fail_at.is_some() {
+            assert!(alloc.released.is_empty());
+        } else {
+            assert_eq!(alloc.released, [b"temporary"]);
+        }
+    }
+}

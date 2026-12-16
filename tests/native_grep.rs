@@ -2609,3 +2609,22 @@ fn loop_progress_preserves_escapes_and_trailing_spaces_without_runtime_measureme
         assert_eq!(reference, actual);
     }
 }
+
+#[test]
+fn window_value_retains_the_original_storage_with_or_without_scratch() {
+    compare_sanitized_program("window-value", "xx\n");
+    let source = "tests/programs/window-consume.alu";
+    let exe = executable("window-consume");
+    sanitized_command(source, &exe);
+    let reference = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert_eq!(reference.stdout, b"aaa\n");
+    assert!(reference.status.success() && reference.stderr.is_empty());
+    for args in ["8 0 0 0 1 1", "8 1 0 0 1 1"] {
+        let native = Command::new(&exe)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(native, reference);
+    }
+    fs::remove_file(exe).unwrap();
+}
