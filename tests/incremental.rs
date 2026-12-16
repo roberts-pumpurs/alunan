@@ -1659,3 +1659,59 @@ fn callback_owner_rechecks_transfer_and_release_on_edited_calls() {
         "without String.free",
     );
 }
+
+#[test]
+fn resolution_diagnostics_preserve_first_declarations_and_recheck_all_signatures() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let good = include_str!("programs/resolution.alu");
+    let duplicates = include_str!("programs/resolution-duplicates.alu");
+    let invalid = include_str!("programs/resolution-errors.alu");
+    fs::write(&file, good).unwrap();
+    trace(home, &file);
+    let rejected = |source: &str| {
+        fs::write(&file, source).unwrap();
+        let check = invoke(home, &file, "check", &[]);
+        assert_eq!(check.status.code(), Some(2), "{check:?}");
+        assert!(check.stdout.is_empty());
+        assert_eq!(check, invoke(&home.join("clean"), &file, "check", &[]));
+        for verb in ["run", "dump-ir", "dump-c"] {
+            assert_eq!(check, invoke(home, &file, verb, &[]));
+        }
+        let exe = home.join("program");
+        assert_eq!(
+            check,
+            invoke(home, &file, "build", &["-o", exe.to_str().unwrap()])
+        );
+        assert!(!exe.exists());
+        String::from_utf8(check.stderr).unwrap()
+    };
+    let names = rejected(duplicates);
+    assert_eq!(names.matches("first declaration").count(), 2);
+    assert_eq!(names.matches("fn read(input: Bytes)").count(), 2);
+    assert_eq!(names.matches("error: ").count(), 4);
+    for line in 2..=5 {
+        assert!(names.contains(&format!("source.alu:{line}:1")), "{names}");
+    }
+    let signatures = rejected(&format!("// shifted\n{invalid}"));
+    let messages: Vec<_> = signatures
+        .lines()
+        .filter_map(|s| s.strip_prefix("error: "))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "unsupported type `Missing`",
+            "unsupported type `Gone`",
+            "unsupported effect `Mistake`",
+            "Writer does not match Logger.print",
+        ]
+    );
+    assert!(signatures.contains("source.alu:2:17"));
+    assert!(signatures.contains("operation declared here"));
+    fs::write(&file, good).unwrap();
+    let result = invoke(home, &file, "run", &[]);
+    assert_eq!(result, invoke(&home.join("clean"), &file, "run", &[]));
+    assert!(result.status.success(), "{result:?}");
+}

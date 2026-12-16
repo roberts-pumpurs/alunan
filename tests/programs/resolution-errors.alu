@@ -1,0 +1,9 @@
+fn first(input: Missing) -> Bool { input.len() > 0 }
+fn other(n: usize) -> Gone { n }
+fn changed() -> Unit needs Mistake {}
+effect Logger { fn print(value: Bytes) -> Unit; }
+handler Writer implements Logger { fn print(value: usize) -> Unit {} }
+
+fn main(argv: &[Bytes]) -> Int {
+    match first(b"ok") && other(1) == 1 { true => 0, false => 1 }
+}

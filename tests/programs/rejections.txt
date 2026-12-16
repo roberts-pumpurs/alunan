@@ -92,6 +92,8 @@ refill-index.alu cannot prove the byte index is below the slice length
 remainder-removed.alu State without { file } has no field `file`
 repeated-state.alu cannot prove recursive calls decrease the usize arguments in declaration order
 reset.alu cannot prove loop progress on every back edge
+resolution-duplicates.alu duplicate declaration `read`
+resolution-errors.alu unsupported type `Missing`
 result-transfer-wrong.alu allocator identity mismatch in release: expected X, found Y
 return-unchecked.alu cannot prove valid for this return value on every path
 scalar-union-missing.alu missing match arm for union member u8

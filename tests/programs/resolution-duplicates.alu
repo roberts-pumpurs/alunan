@@ -1,0 +1,5 @@
+fn read(input: Bytes) -> Bytes { input }
+fn read() -> Unit {}
+fn utf8() -> Unit {}
+type read = usize;
+fn abort() -> Unit {}

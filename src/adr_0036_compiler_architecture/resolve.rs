@@ -556,28 +556,12 @@ impl Resolved {
     }
 }
 
-pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
-    crate::adr_0024_permission_aliases::stored::expand(&mut declarations)?;
-    let mut out = Resolved::default();
+fn check_names(defs: &Definitions, declarations: &[Declaration]) -> Result<()> {
     let mut names = std::collections::HashMap::new();
-    let mut aliases = Vec::new();
-    use crate::aliases::Pending;
-    let mut payloads = vec![];
-    let mut services = Vec::new();
-    let mut functions = Vec::new();
-    let mut handlers = Vec::new();
-    let mut constants = vec![];
-    let mut policy_aliases = vec![];
-    let mut traits = Vec::new();
-    let mut sets = crate::adr_0029_scoped_io::Sets::default();
-    let mut implementations = Vec::new();
     // Name lookup must not depend on the order of declarations in the file.
-    for declaration in declarations {
-        let (name, span) = match &declaration {
-            Declaration::Impl { .. } => {
-                implementations.push(declaration);
-                continue;
-            }
+    Error::collect(declarations.iter().map(|declaration| {
+        let (name, span) = match declaration {
+            Declaration::Impl { .. } => return Ok(()),
             Declaration::Constants { name, span, .. } | Declaration::Trait { name, span, .. } => {
                 (name, span)
             }
@@ -590,13 +574,18 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
             | Declaration::Effect { name, span, .. }
             | Declaration::Handler { name, span, .. } => (name, span),
         };
-        if let Some(first) = names.insert(name.clone(), span.clone()) {
-            return Err(
-                Error::new(span.clone(), format!("duplicate declaration `{name}`"))
-                    .related(first, "first declaration"),
-            );
+        match names.entry(name) {
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(span);
+            }
+            std::collections::hash_map::Entry::Occupied(first) => {
+                return Err(
+                    Error::new(span.clone(), format!("duplicate declaration `{name}`"))
+                        .related((*first.get()).clone(), "first declaration"),
+                );
+            }
         }
-        binding(&out.defs, name, span)?;
+        binding(defs, name, span)?;
         if matches!(name.as_str(), "bytes" | "utf8")
             && matches!(declaration, Declaration::Function(_))
         {
@@ -605,8 +594,29 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 format!("reserved text conversion `{name}`"),
             ));
         }
+        Ok(())
+    }))?;
+    Ok(())
+}
+
+pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
+    let mut out = Resolved::default();
+    check_names(&out.defs, &declarations)?;
+    crate::adr_0024_permission_aliases::stored::expand(&mut declarations)?;
+    let mut aliases = Vec::new();
+    use crate::aliases::Pending;
+    let mut payloads = vec![];
+    let mut services = Vec::new();
+    let mut functions = Vec::new();
+    let mut handlers = Vec::new();
+    let mut constants = vec![];
+    let mut policy_aliases = vec![];
+    let mut traits = Vec::new();
+    let mut sets = crate::adr_0029_scoped_io::Sets::default();
+    let mut implementations = Vec::new();
+    for declaration in declarations {
         match declaration {
-            Declaration::Impl { .. } => unreachable!(),
+            Declaration::Impl { .. } => implementations.push(declaration),
             Declaration::Constants {
                 name,
                 contract,
@@ -846,12 +856,24 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     for (name, methods, span) in traits {
         out.declare_trait(name, methods, span)?;
     }
+    // These signatures depend on types and effects but never on each other's
+    // bodies. Do not validate aliases or lower calls against a partial table.
+    let mut errors = Vec::new();
     for f in functions {
-        let sig = callbacks::resolve(&mut out.defs, f.header)?;
-        out.add(sig, f.body);
+        match callbacks::resolve(&mut out.defs, f.header) {
+            Ok(sig) => {
+                out.add(sig, f.body);
+            }
+            Err(error) => errors.push(error),
+        }
     }
     for (name, brands, captures, effect, methods, span) in handlers {
-        out.handler(name, brands, captures, effect, methods, span)?;
+        if let Err(error) = out.handler(name, brands, captures, effect, methods, span) {
+            errors.push(error);
+        }
+    }
+    if let Some(error) = Error::combine(errors) {
+        return Err(error);
     }
     for declaration in implementations {
         let Declaration::Impl {

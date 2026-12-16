@@ -119,3 +119,18 @@ commands after `cargo build --locked`.
 sed 's/i < pattern.len()/i <= pattern.len()/' examples/grep.alu > target/bad-index.alu
 target/debug/alunan check target/bad-index.alu --trace
 ```
+
+### Resolution errors
+
+Run `cargo test --locked resolution_diagnostics`. In
+[resolution-duplicates.alu](../../tests/programs/resolution-duplicates.alu),
+both duplicates point to the first `read`. The same check flags two
+reserved names. It stops before resolving types against ambiguous names.
+
+Once names, types and effect declarations resolve, the compiler checks
+each function signature and handler independently. The
+[broken signatures](../../tests/programs/resolution-errors.alu) produce
+four errors in source order. The handler error points to the operation
+it must implement. The compiler waits for a complete signature table
+before checking calls in the bodies. Compare the
+[corrected program](../../tests/programs/resolution.alu).
