@@ -4,8 +4,10 @@ The [checked export](../0135-checked-lean-export.md) implements the first
 step below. It runs the [line matcher](../../../examples/line.alu) and
 [proves a length check](../../../verification/Version.lean) in the WebSocket
 handshake. The [report proof](../0136-lean-requests.md) checks every
-supplied output reply. The installed handler tests execute the real
-matcher. Proving both loops for arbitrary inputs remains open.
+supplied output reply. The [matcher proof](../0137-matcher-totality.md)
+establishes termination and occurrence for every representable input.
+The installed proof checks the request trace and result for both
+handlers. The next step is the independent protocol check.
 
 The later payment example is a protocol fixture. There is no payment application in the repository.
 
@@ -24,8 +26,8 @@ The later payment example is a protocol fixture. There is no payment application
 Run `cargo build --locked` and `python3 tests/lean.py` with Lean 4.36.0.
 The [exporter](../../../src/adr_0102_lean.rs) takes the successful program
 after erasure. The [Lean library](../../../verification/Alunan.lean)
-defines execution. Open work includes stateful handlers, the full
-matcher proof, verification packages and protocol models.
+defines execution. Open work includes stateful handlers, verification
+packages and protocol models.
 
 ## Decisions
 

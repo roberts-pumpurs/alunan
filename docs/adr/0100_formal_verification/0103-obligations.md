@@ -4,8 +4,9 @@ Status: Proposed
 
 The [line reporter prototype](../0136-lean-requests.md) checks the
 conditional theorem against a separate specification and audits the
-named proofs for transitive axiom dependencies. The general matcher
-proof remains open.
+named proofs for transitive axiom dependencies. The
+[matcher proof](../0137-matcher-totality.md) covers both loops.
+The transition lemmas still require manual proofs.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

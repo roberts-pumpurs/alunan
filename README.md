@@ -106,6 +106,8 @@ prints the checked graph for Lean. See [the supported operations and
 WebSocket proof](docs/adr/0135-checked-lean-export.md).
 The [report proof](docs/adr/0136-lean-requests.md) traces the output
 request and checks that a broken pipe reaches the caller.
+The [matcher proof](docs/adr/0137-matcher-totality.md) covers every
+representable line and pattern, including empty inputs.
 
 ## Build a native command
 

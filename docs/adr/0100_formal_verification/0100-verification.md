@@ -2,6 +2,10 @@
 
 Status: Proposed
 
+The [matcher proof](../0137-matcher-totality.md) connects a reference
+model to checked IR. The tests reject a weaker theorem about a
+constant-false matcher.
+
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
 ## Context

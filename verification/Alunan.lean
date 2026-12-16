@@ -215,6 +215,8 @@ def Binary.eval (bits : Nat) (ty : Ty) (x y : Nat) : Binary → Option Value
   | .checkedAdd =>
     some (if x + y < ty.limit bits then .ok (.scalar ty (x + y)) else .error .overflow)
 
+def byteAt? (xs : List Nat) (i : Nat) : Option Nat := xs[i]?
+
 private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
   | .constant n => some (.scalar ty n)
   | .bytes xs => some (.bytes xs)
@@ -228,11 +230,11 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
   | .index x k => do
     let .bytes xs ← f.read x | none
     let .scalar .usize i ← f.read k | none
-    return .scalar .u8 (← xs[i]?)
+    return .scalar .u8 (← byteAt? xs i)
   | .getByte x k => do
     let .bytes xs ← f.read x | none
     let .scalar .usize i ← f.read k | none
-    return match xs[i]? with
+    return match byteAt? xs i with
       | some b => .ok (.scalar .u8 b)
       | none => .error .bounds
   | .binary op a b => do
@@ -330,5 +332,58 @@ def Program.run (p : Program) (fuel : Nat) (args : List Value)
     (answers : List Value := []) : Option State := do
   guard p.wellFormed
   return explore p fuel (.running (← p.entry args answers))
+
+variable {p : Program} {s t u : State}
+
+theorem Steps.trans (a : Steps p s t) (b : Steps p t u) : Steps p s u := by
+  induction a with
+  | refl => exact b
+  | next m _ _ ih => exact .next m _ (ih b)
+
+theorem Steps.of_explore {n : Nat} (h : explore p n s = t) : Steps p s t :=
+  h ▸ explore_steps p n s
+
+theorem Steps.finite (h : Steps p s t) : ∃ n, explore p n s = t := by
+  induction h with
+  | refl => exact ⟨0, rfl⟩
+  | next _ _ _ ih =>
+    obtain ⟨n, e⟩ := ih
+    exact ⟨n + 1, e⟩
+
+theorem Steps.remaining {v trace} (h : Steps p s (.returned v trace)) (prefixRun : Steps p s u) :
+    Steps p u (.returned v trace) := by
+  induction prefixRun with
+  | refl => exact h
+  | next _ _ _ ih =>
+    cases h with
+    | next _ _ rest => exact ih rest
+
+theorem Steps.noDivergence {m v trace} (h : Steps p (.running m) (.returned v trace)) :
+    ¬ Diverges p m := by
+  obtain ⟨n, finish⟩ := h.finite
+  rintro ⟨path, rfl, next⟩
+  suffices ∀ i, explore p n (.running (path i)) ≠ .returned v trace from this 0 finish
+  clear finish h
+  induction n with
+  | zero => intro i; simp [explore]
+  | succ n ih =>
+    intro i
+    rw [explore, next]
+    exact ih _
+
+theorem explore.stable {v trace n} (h : explore p n s = .returned v trace)
+    (fuel : Nat) (enough : n ≤ fuel) : explore p fuel s = .returned v trace := by
+  induction n generalizing s fuel with
+  | zero =>
+    change s = _ at h
+    subst s
+    cases fuel <;> rfl
+  | succ n ih =>
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      cases s with
+      | running m => exact ih h fuel (by omega)
+      | returned _ _ | stuck _ => exact h
 
 end Alunan.V2

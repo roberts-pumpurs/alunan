@@ -103,6 +103,38 @@ def results(work):
     ], work)
 
 
+def matcher_target(work, data, index):
+    # The matcher is the root in one export and the shared helper in the other.
+    target = data + f"""
+namespace Matcher
+abbrev index := {index}
+abbrev body := (Subject.program.lookup index).get (by decide +kernel)
+end Matcher
+"""
+    compile_graph(target, "MatcherTarget", work)
+
+
+def prove_matcher(work, data, index):
+    matcher_target(work, data, index)
+    audit(work, "Matcher", "Matcher.correct", "Matcher.modelAgreement", requirement=f"""
+example : Occurrence.matcher Subject.program {index} := Matcher.correct
+example : MatchModel.agreesWith Subject.program {index} := Matcher.modelAgreement
+""")
+
+
+def reject_weak_claim(work):
+    file = work / "false.alu"
+    file.write_text("fn matches(line: Bytes, pattern: Bytes) -> Bool { false }")
+    compile_graph(export("matches", file), "FalseRoot", work)
+    audit(work, "ForwardOnly", "forwardOnly", "disagrees")
+    checker = work / "RequireBoth.lean"
+    checker.write_text("import ForwardOnly\n"
+                       "example : Occurrence.matcher Subject.program 0 := forwardOnly\n")
+    error = execute("lean", checker.name, cwd=work, status=1)
+    if "Type mismatch" not in error or "Occurrence.matcher Subject.program 0" not in error:
+        raise AssertionError(error)
+
+
 def report(work):
     file = ROOT / "examples/line.alu"
     assumptions = ("--assume", "matches", "--assume", "Output.line")
@@ -117,8 +149,16 @@ def report(work):
     source = definitions + (LIB / "handlers.alu.in").read_text()
     driver.write_text(source)
     compare_driver(driver, work)
-    compile_graph(export("installed", driver), "InstalledRoot", work)
-    audit(work, "Installed", "emptyPattern", "matchingHead", "suffixSuccess", "suffixFailure", "miss")
+    print("Standalone matcher")
+    prove_matcher(work, export("matches", file), 0)
+    for target in [(), ("--target", "wasm32-wasip2")]:
+        print("Installed handlers", target[-1] if target else "native")
+        prove_matcher(work, export("installed", driver, *target), 3)
+        audit(work, "Installed", "Installation.installedCorrect", "Installation.runCorrect", requirement="""
+example : Occurrence.installed Subject.program := Installation.installedCorrect
+example : Occurrence.runs Subject.program := Installation.runCorrect
+""")
+    reject_weak_claim(work)
 
     # Strict inequality loses the final candidate even for a one-byte exact match.
     exact = ("example : Subject.program.run 128 [.bytes [97], .bytes [97]] = "
@@ -127,7 +167,12 @@ def report(work):
     execute("lean", "Exact.lean", cwd=work)
     driver.write_text(source.replace("while start <=", "while start <"))
     compare_driver(driver, work, status=6)
-    must_fail(export("matches", driver) + exact, work)
+    strict = export("matches", driver)
+    must_fail(strict + exact, work)
+    matcher_target(work, strict, 0)
+    error = execute("lean", "Matcher.lean", cwd=LIB, status=1)
+    if "error:" not in error or "rewrite" not in error:
+        raise AssertionError(error[:500])
 
     # The mutant type-checks and still requests the write, but loses BrokenPipe.
     driver.write_text(source.replace("Output.line(line)?;", "discard Output.line(line);"))
@@ -142,8 +187,9 @@ def main(work):
     os.environ["LEAN_PATH"] = str(work)
     if "version 4.36.0," not in execute("lean", "--version"):
         raise RuntimeError("select leanprover/lean4:v4.36.0")
-    for module in ("Alunan", "Audit", "ReportSpec"):
+    for module in ("Alunan", "Audit", "ReportSpec", "Occurrence"):
         execute("lean", "-o", work / f"{module}.olean", f"{module}.lean", cwd=LIB)
+    audit(work, "MatchModel", "MatchModel.correct")
     reject_untrusted_helpers(work)
     execute("lean", "Checks.lean", cwd=LIB)
     exercise("fn done() -> Unit {} fn callDone() -> Bool { done(); true }", "callDone",

@@ -101,7 +101,6 @@ and accepts only `propext`, `Classical.choice` and `Quot.sound`. The test
 rejects a helper with `sorry` and one with a custom axiom. This check
 runs on the named fixture proofs. Package builds do not run it.
 
-The general [occurrence theorem](0100_formal_verification/0103-obligations.md)
-still needs invariants for both loops. The conditional proof assumes
-the match result. The concrete proofs cover the stated input classes.
-Neither establishes that the compiler preserves the graph in native code.
+The [occurrence proof](0137-matcher-totality.md) removes both assumptions
+for the installed handler driver. Neither proof establishes that the
+compiler preserves the graph in native code.
