@@ -151,12 +151,20 @@ impl Builder<'_> {
         span: &Span,
     ) -> Result<()> {
         use crate::adr_0021_typed_remainders::Selection;
-        let input = self.expr(expr)?;
-        let Ty::Record(record) = self.ty(input) else {
-            return Err(Error::new(
-                expr.span.clone(),
-                "expected an owned struct to split",
-            ));
+        let borrow = match &expr.kind {
+            Kind::Shared(name) => Some((name, Access::Shared)),
+            Kind::Borrow(name) => Some((name, Access::Exclusive)),
+            _ => None,
+        };
+        let (input, mutable) = if let Some((name, _)) = borrow {
+            self.binding_info(name, &expr.span)?
+        } else {
+            (self.expr(expr)?, false)
+        };
+        let record = match self.ty(input) {
+            Ty::Record(record) => record,
+            Ty::SelfRef(record, _) | Ty::Fields(record, _) if borrow.is_some() => record,
+            _ => return Err(Error::new(expr.span.clone(), "expected a struct to split")),
         };
         let records = &self.defs.aliases.records;
         let decl = records.get(record);
@@ -173,6 +181,7 @@ impl Builder<'_> {
         }
         if let Some((name, site)) = rest
             && name == "_"
+            && borrow.is_none()
             && remainder.brand.is_some()
         {
             return Err(Error::new(
@@ -180,6 +189,7 @@ impl Builder<'_> {
                 "a wildcard cannot abandon an owned remainder",
             ));
         }
+        let rest = rest.filter(|(name, _)| name != "_");
         for (name, site) in fields.iter().chain(rest) {
             self.binding(name, site)?;
             if self.names.contains_key(name)
@@ -192,12 +202,32 @@ impl Builder<'_> {
                 ));
             }
         }
+        if let Some((_, access)) = borrow {
+            if let Some((_, site)) = rest {
+                return Err(Error::new(
+                    site.clone(),
+                    "name each borrowed field or use `.._` to leave the remaining fields with the owner",
+                ));
+            }
+            if fields.is_empty() {
+                return Err(Error::new(
+                    span.clone(),
+                    "name at least one field to borrow",
+                ));
+            }
+            for (name, site) in fields {
+                let i = decl.index(name, site)?;
+                let alias = self.borrow_field(input, mutable, i, access, site)?;
+                self.names.insert(name.clone(), (alias, false));
+            }
+            return Ok(());
+        }
         let mut remaining = Vec::new();
         for (i, field) in decl.fields.iter().enumerate() {
             if let Some((name, site)) = fields.iter().find(|(name, _)| name == &field.name) {
                 let value = self.field_value(input, i, field, site);
                 self.names.insert(name.clone(), (value, false));
-            } else {
+            } else if rest.is_some() {
                 remaining.push(self.field_value(input, i, field, span));
             }
         }
@@ -416,34 +446,58 @@ impl Builder<'_> {
             return Ok(None);
         };
         let decl = self.defs.aliases.records.get(record);
-        let root = self.held.root(id);
-        let (ty, place) = if let Some(field) = field {
+        if let Some(field) = field {
             let i = decl.index(field, site)?;
+            return self.borrow_field(id, mutable, i, access, site).map(Some);
+        }
+        let root = self.held.root(id);
+        if matches!(self.ty(id), Ty::Fields(..)) {
+            return Err(Error::new(
+                site.clone(),
+                "cannot borrow the whole struct through a partial receiver",
+            ));
+        }
+        for i in 0..record.width {
             self.check_field(id, mutable, i, access, site)?;
-            if decl.fields[i].ty.holds_buffer() {
-                return Err(Error::new(
-                    site.clone(),
-                    "split the struct before borrowing owned storage",
-                ));
-            }
-            (Ty::FieldRef, Place::field(root, i))
+        }
+        let writes = if access == Access::Exclusive {
+            self.defs.aliases.writes.intern((0..record.width).collect())
         } else {
-            if matches!(self.ty(id), Ty::Fields(..)) {
-                return Err(Error::new(
-                    site.clone(),
-                    "cannot borrow the whole struct through a partial receiver",
-                ));
-            }
-            for i in 0..record.width {
-                self.check_field(id, mutable, i, access, site)?;
-            }
-            let writes = if access == Access::Exclusive {
-                self.defs.aliases.writes.intern((0..record.width).collect())
-            } else {
-                None
-            };
-            (Ty::SelfRef(record, writes), Place::whole(root))
+            None
         };
+        Ok(Some(self.hold(
+            id,
+            Ty::SelfRef(record, writes),
+            Place::whole(root),
+            access,
+            site,
+        )))
+    }
+
+    fn borrow_field(
+        &mut self,
+        id: LocalId,
+        mutable: bool,
+        i: usize,
+        access: Access,
+        site: &Span,
+    ) -> Result<LocalId> {
+        self.check_field(id, mutable, i, access, site)?;
+        let record = self.ty(id).record().unwrap();
+        if self.defs.aliases.records.get(record).fields[i]
+            .ty
+            .holds_buffer()
+        {
+            return Err(Error::new(
+                site.clone(),
+                "split the struct before borrowing owned storage",
+            ));
+        }
+        let place = Place::field(self.held.root(id), i);
+        Ok(self.hold(id, Ty::FieldRef, place, access, site))
+    }
+
+    fn hold(&mut self, id: LocalId, ty: Ty, place: Place, access: Access, site: &Span) -> LocalId {
         let alias = self.emit(ty, Op::BorrowPlace(id), site);
         self.held.insert(
             alias,
@@ -454,7 +508,7 @@ impl Builder<'_> {
                 span: site.clone(),
             },
         );
-        Ok(Some(alias))
+        alias
     }
 
     pub(super) fn field_reference(

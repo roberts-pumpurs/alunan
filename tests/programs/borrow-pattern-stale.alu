@@ -1,0 +1,7 @@
+struct Row { count: usize, active: Bool }
+fn test() -> usize {
+    let mut row = Row { count: 1, active: true };
+    let { count, .._ } = &row;
+    row.count = 2;
+    count.*
+}

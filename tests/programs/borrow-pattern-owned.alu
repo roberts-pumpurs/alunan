@@ -1,0 +1,30 @@
+struct Pending<A> { data: Buffer<A>, ready: Bool }
+
+fn build<A>(alloc: &mut Allocator<A>) -> Result<Buffer<A>, OutOfMemory> needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    Ok(move buffer)
+}
+
+fn send<A>(alloc: &mut Allocator<A>, reject: Bool)
+    -> Result<Int, OutOfMemory | WriteError> needs Alloc<A>, Free<A>, Stdout {
+    let buffer = build(alloc)?;
+    let mut pending = Pending { data: move buffer, ready: false };
+    let { ready, .._ } = &mut pending;
+    ready.* = !reject;
+    let print = ready.*;
+    let { data, .._ } = move pending;
+    defer Buffer.free(move data, alloc);
+    if !print { return Ok(3); }
+    Stdout.line(data.bytes())?;
+    Ok(0)
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match send(alloc, args.len() == 1) {
+        Ok(status) => status,
+        Err(_: WriteError) => 2,
+        Err(_: OutOfMemory) => 1,
+    }
+}

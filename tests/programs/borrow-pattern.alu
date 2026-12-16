@@ -1,0 +1,21 @@
+struct Row { count: usize, active: Bool, text: Bytes }
+
+impl Row {
+    fn reset(self only { &mut count, &mut active }) -> Unit {
+        let { active, count } = &mut self;
+        count.* = 1;
+        active.* = true;
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut row = Row { count: 0, active: false, text: b"line" };
+    let { text, .._ } = &row;
+    row.reset();
+    let { count, .._ } = &mut row;
+    if count.* != 1 { return 1; }
+    count.* = 2;
+    discard Stdout.line(text.*);
+    let { active, .._ } = move row;
+    if active { 0 } else { 2 }
+}

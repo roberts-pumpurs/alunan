@@ -522,6 +522,7 @@ fn owned_results_transfer_one_release_obligation_only_on_success() {
         include_str!("../../tests/programs/panic.alu"),
         include_str!("../../tests/programs/raise-owned.alu"),
         include_str!("../../tests/programs/method-owned.alu"),
+        include_str!("../../tests/programs/borrow-pattern-owned.alu"),
         include_str!("../../tests/programs/callback-owned.alu"),
         include_str!("../../tests/programs/handler-owned.alu"),
     ] {

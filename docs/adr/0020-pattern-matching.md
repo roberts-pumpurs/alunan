@@ -83,3 +83,24 @@ The same rule applies to resources nested inside an error.
 When the input identifies the struct, the pattern can omit its name
 as in `let { file, ..rest } = move state`. The move consumes the original
 binding. [ADR 0021](0021-typed-remainders.md) defines the type of `rest`.
+
+## Borrowing individual fields
+
+In [the borrowed pattern](../../tests/programs/borrow-pattern.alu),
+`let { text, .._ } = &row` borrows only `text`. The call to
+`row.reset()` can write the two other fields. The method borrows
+both through `let { active, count } = &mut self`. Each binding
+uses the same [explicit access](0023-mixed-field-borrows.md) and
+last-use checks as a separate field reference.
+
+A wildcard creates no binding. In [the owning example](../../tests/programs/borrow-pattern-owned.alu),
+`let { ready, .._ } = &mut pending` leaves the buffer in `pending`.
+After the last use of `ready.*`, a move extracts `data`. The
+wildcard in the move can drop the Boolean. Swapping the field names
+would abandon the buffer.
+
+Run `cargo test --locked borrowed_patterns` for permissions and
+[an overlapping write](../../tests/programs/borrow-pattern-stale.alu).
+Run `cargo test --locked owned_results` for allocation and output
+failures. A borrowed pattern can name scalar and view fields.
+Borrowing an owned field or naming the borrowed remainder stays open.

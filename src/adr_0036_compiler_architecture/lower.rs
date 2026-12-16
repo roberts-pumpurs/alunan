@@ -357,7 +357,12 @@ impl Builder<'_> {
             match &s.kind {
                 Statement::Split(fields, rest, expr) => {
                     self.split_record(fields, rest.as_ref(), expr, &s.span)?;
-                    bindings.extend(fields.iter().chain(rest).map(|(name, _)| name));
+                    bindings.extend(
+                        fields
+                            .iter()
+                            .chain(rest.iter().filter(|(name, _)| name != "_"))
+                            .map(|(name, _)| name),
+                    );
                 }
                 Statement::Unpack(names, expr) => {
                     self.unpack_pair(names, expr, &s.span)?;

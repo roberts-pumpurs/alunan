@@ -1614,3 +1614,50 @@ fn method_exits_check_the_receiver_and_marker_in_all_commands() {
         );
     }
 }
+
+#[test]
+fn borrowed_patterns_preserve_permissions_and_report_conflicts() {
+    let stale = include_str!("programs/borrow-pattern-stale.alu");
+    let err = rejection("borrow-pattern", stale);
+    for text in [
+        "conflicting borrow of field `count`",
+        "borrow starts here",
+        "row.count = 2",
+        "count.*",
+    ] {
+        assert!(err.contains(text), "{err}");
+    }
+    let source = include_str!("programs/borrow-pattern.alu");
+    for (edit, reason) in [
+        (
+            source.replace("&mut row;", "&row;"),
+            "cannot write through a shared",
+        ),
+        (
+            source.replace("&mut active", "&active"),
+            "`&mut active` permission",
+        ),
+        (
+            source.replace("count, .._", "count, count, .._"),
+            "duplicate field",
+        ),
+        (
+            source.replace("active, count", "active, missing"),
+            "missing",
+        ),
+        (
+            source.replace("if active", "discard text.*; if active"),
+            "moved struct",
+        ),
+        (
+            source.replace("if active", "discard _; if active"),
+            "unknown variable",
+        ),
+    ] {
+        let diagnostic = rejection("borrow-pattern-edit", &edit);
+        assert!(
+            diagnostic.contains(reason),
+            "{diagnostic} expected {reason}"
+        );
+    }
+}
