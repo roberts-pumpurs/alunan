@@ -31,8 +31,9 @@ subset leaves the rest of a proposal open.
 | 0124 | [Device loans](adr/0124-device-loans.md) preserve controller state across handlers. Startup lends each requested sensor, lamp, event register or interrupt line once. | One virtual route. A binding ends before the foreground reads its flag. General masking windows and physical alias analysis remain open. |
 | 0125 | [Standard error](adr/0125-standard-error.md) has its own effect, counted write and line operation on native and WASI targets. Grep installs both user handlers in source. | A launcher can redirect the two streams to the same destination. |
 | 0126 | [Outbound TCP](adr/0126-tcp-scope-results.md) preserves setup and close failures separately. The client diagnoses both after the socket scope ends. | The callback returns Int. Native I/O codes depend on the target. |
-| 0127 | [Fieldless enums](adr/0127-fieldless-enums.md) distinguish roles, opcodes and fragment states. The frame parser returns a typed opcode and the sender chooses its wire byte. | Payload variants still use the error representation. Inherent methods require a struct receiver. |
+| 0127 | [Fieldless enums](adr/0127-fieldless-enums.md) distinguish roles, opcodes and fragment states. The frame parser returns a typed opcode and the sender chooses its wire byte. | Payload variants still use the error representation. |
 | 0128 | The [hex decoder](../examples/rust-hex/README.md) writes into an exclusive loan and returns [typed error codes](adr/0128-rust-error-codes.md) through `?`. | Rust imports accept one shared or mutable byte slice and return u32 or `Result<u32, u32>`. The error code has no operation-specific type. |
+| 0129 | [Enum methods](adr/0129-enum-methods.md) copy a fieldless value into `self`. WebSocket opcodes classify control frames and close codes encode their own payloads. | Receivers can be named values, variants or fields of named records. Bind other expressions first. |
 
 ### What changed after writing the WebSocket pair
 

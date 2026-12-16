@@ -6,11 +6,17 @@ use crate::{
     diagnostic::{Error, Result},
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MethodRoot {
+    Record(usize),
+    Enum(crate::aliases::EnumId),
+}
+
 // The original declaration owns its methods. The declared field set
 // determines which remainders can supply the receiver at a call.
 pub struct Method {
     pub scope: Span,
-    pub root: usize,
+    pub root: MethodRoot,
     pub name: String,
     pub function: usize,
 }

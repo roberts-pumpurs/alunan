@@ -3140,11 +3140,11 @@ fn fieldless_values_preserve_identity_across_calls_records_callbacks_and_results
             "expected a fieldless Opcode variant",
         ),
         (
-            source.replace("role == Role.Server", "role == Opcode.Text"),
+            source.replace("self == Role.Server", "self == Opcode.Text"),
             "expected Role",
         ),
         (
-            source.replace("role == Role.Server", "role < Role.Server"),
+            source.replace("self == Role.Server", "self < Role.Server"),
             "operator does not accept Role",
         ),
         (
@@ -3155,10 +3155,84 @@ fn fieldless_values_preserve_identity_across_calls_records_callbacks_and_results
             source.replace("accepts, role", "accepts, code"),
             "expected Role",
         ),
+        (
+            source.replace("wire(self) -> u8", "wire(self) -> u8 needs Stall"),
+            "Opcode.wire requires Stall",
+        ),
+        (
+            source.replace("wire(self)", "wire(&self)"),
+            "start methods on Opcode with self",
+        ),
+        (
+            source.replace("wire(self)", "wire(&mut self)"),
+            "start methods on Opcode with self",
+        ),
+        (
+            source.replace("fn accepts(role: Role", "fn accepts(self, role: Role"),
+            "only a fieldless enum method",
+        ),
+        (
+            format!(
+                "{source} enum Cause {{ Code(u8) }} impl Cause {{ fn code(self) -> Int {{ 0 }} }}"
+            ),
+            "expected a struct or fieldless enum",
+        ),
+        (
+            format!("{source} type Alias = Opcode; impl Alias {{ fn wire(self) -> u8 {{ 0u8 }} }}"),
+            "duplicate method Alias.wire",
+        ),
     ] {
         write(path, "main.alu", &invalid);
         err(path, &["check", "main.alu"], diagnostic);
     }
+}
+
+#[test]
+fn fieldless_methods_preserve_visibility_and_defining_crate_across_aliases() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    write(path, "alunan.toml", &manifest("protocol"));
+    write(
+        path,
+        "src/lib.alu",
+        r#"
+mod frame {
+    pub enum Opcode { Ping, Close }
+    pub struct Frame { opcode: Opcode }
+    impl Opcode {
+        fn privateCode(self) -> Int { if self == Opcode.Close { 8 } else { 9 } }
+        pub fn code(self) -> Int { self.privateCode() }
+    }
+}
+pub use frame::{Opcode, Frame};
+"#,
+    );
+    let prefix = "use protocol::Opcode as Wire; type Kind = Wire;";
+    let main = "fn main() -> Int { let k = Kind.Close; if k.code() == 8 && Wire.Ping.code() == 9 { 0 } else { 1 } }";
+    write(path, "src/main.alu", &format!("{prefix} {main}"));
+    ok(path, &["run"]);
+    write(
+        path,
+        "src/main.alu",
+        &format!("{prefix} {}", main.replace("k.code()", "k.privateCode()")),
+    );
+    err(path, &["check"], "method `privateCode` is private");
+    write(
+        path,
+        "src/main.alu",
+        "use protocol::Frame; fn code(f: &Frame) -> Int { f.opcode.code() } fn main() -> Int { 0 }",
+    );
+    err(path, &["check"], "field `opcode` is private");
+    write(
+        path,
+        "src/main.alu",
+        &format!("{prefix} impl Kind {{ fn other(self) -> Int {{ 0 }} }} {main}"),
+    );
+    err(
+        path,
+        &["check"],
+        "inherent methods belong to the crate defining",
+    );
 }
 
 #[path = "packages/rust.rs"]

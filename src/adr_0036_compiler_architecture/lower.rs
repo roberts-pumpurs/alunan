@@ -1496,7 +1496,7 @@ impl Builder<'_> {
                 if let Some(effect) = self.request_effect(receiver)? {
                     self.request(effect, name, args, span)?
                 } else if let Some((function, receiver)) = self.inherent_method(receiver, name)? {
-                    self.function_call(function, receiver.as_ref(), args, span, Route::Bare)?
+                    self.function_call(function, receiver, args, span, Route::Bare)?
                 } else if let Some((_, ty, op)) =
                     self.trait_method(receiver, name, args, span, Route::Bare)?
                 {
@@ -1858,7 +1858,16 @@ impl Builder<'_> {
         let mut pending_results = Vec::new();
         for (index, (_, ty)) in callee.params.iter().enumerate() {
             let arg = argument(index);
-            if let Ty::OwnedFile(want) = *ty {
+            // Dot syntax borrows a record according to its method signature.
+            // A copied enum takes the ordinary value path below.
+            if index == 0
+                && receiver.is_some()
+                && matches!(ty, Ty::SelfRef(..) | Ty::Fields(..))
+                && let Kind::Name(local) = &arg.kind
+            {
+                let (id, mutable) = self.binding_info(local, &arg.span)?;
+                values.push(self.lend_receiver(id, mutable, *ty, &arg.span)?);
+            } else if let Ty::OwnedFile(want) = *ty {
                 let value = self.expr(arg)?;
                 if !matches!(self.ty(value), Ty::OwnedFile(got) if want.accepts_policy(got)) {
                     return Err(self.mismatch(&arg.span, *ty, self.ty(value)));

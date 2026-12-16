@@ -8,13 +8,13 @@ Can a WebSocket caller pass a close opcode where the receiver expects
 the server role? Which byte does the server send for a close frame?
 
 ```sh
-rg -n 'enum Role|enum Opcode|fn wireOpcode|fn parseOpcode|fn receive' examples/websocket/src
+rg -n 'enum Role|enum Opcode|fn wire|fn parseOpcode|fn receive' examples/websocket/src
 rg -n 'Opcode.Close|Role.Server' examples/websocket/src/bin/server.alu
 ```
 
 The [server](../../examples/websocket/src/bin/server.alu) names both
 values. The signature of [receive](../../examples/websocket/src/frames.alu)
-answers the first question. Follow `wireOpcode` to see why
+answers the first question. Follow `Opcode.wire` to see why
 `Opcode.Close` produces byte 8. This adds one lookup when reading the
 send site. It puts the wire mapping in one place and lets the compiler
 catch a missing case when a declaration changes.
@@ -43,7 +43,7 @@ Keep the existing [error rules](0009-recoverable-errors.md) for
 `Err` and error bindings. Matching a result can still transfer an
 owned failure. A declaration with even one payload variant stays
 outside this value subset. Methods on records can use enum fields.
-The prototype still requires a struct for an inherent method receiver.
+An [enum method](0129-enum-methods.md) takes its receiver by value.
 
 ## Representation and checks
 

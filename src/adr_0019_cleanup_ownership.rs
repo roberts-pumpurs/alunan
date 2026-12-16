@@ -1,7 +1,7 @@
 use crate::{
-    data::{Signature, Span, Ty},
+    data::{Signature, Ty},
     diagnostic::{Error, Result},
-    syntax::{Expr, Kind, TypeName},
+    syntax::{Expr, TypeName},
 };
 
 // The ticket's allocator can appear only in the error. Both signature
@@ -30,8 +30,14 @@ pub fn recovery(error: &TypeName) -> Option<Recovery<'_>> {
 }
 
 // A consuming call spells out the transfer in its ordinary arguments.
-// Only a borrowed method supplies a receiver from the left of the dot.
-pub fn receiver(callee: &Signature, name: &str, span: &Span, local: bool) -> Result<Option<Expr>> {
+// Only a borrowed struct method takes the value to the left of the dot.
+pub fn receiver<'a>(
+    callee: &Signature,
+    name: &str,
+    receiver: &'a Expr,
+    local: bool,
+) -> Result<Option<&'a Expr>> {
+    let span = &receiver.span;
     let first = callee.params[0].1;
     if matches!(first, Ty::Record(_)) {
         if local {
@@ -53,15 +59,7 @@ pub fn receiver(callee: &Signature, name: &str, span: &Span, local: bool) -> Res
             format!("call {} on a borrowed value", callee.name),
         ));
     }
-    let kind = if first.writes().is_some() {
-        Kind::Borrow(name.into())
-    } else {
-        Kind::Shared(name.into())
-    };
-    Ok(Some(Expr {
-        kind,
-        span: span.clone(),
-    }))
+    Ok(Some(receiver))
 }
 
 #[cfg(test)]

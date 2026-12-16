@@ -2,7 +2,7 @@ use std::net::{TcpStream, ReceiveFailure};
 use std::io::ReadError;
 use std::net::{serve, NetAccept, NetReceive, NetSend, NetClose};
 use std::thread::{Threads, parallel};
-use websocket::{Peer, Role, Opcode, CloseCode, closePayload, acceptUpgrade, receive, sendServer};
+use websocket::{Peer, Role, Opcode, CloseCode, acceptUpgrade, receive, sendServer};
 
 handler Echo implements Peer {
     fn send(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
@@ -23,7 +23,7 @@ fn connection(stream: &TcpStream) -> Unit
     match move result {
         Err(ReceiveFailure.Read(_, cause)) => match move cause {
             ReadError.Cancelled => {
-                discard sendServer(stream, Opcode.Close, closePayload(CloseCode.GoingAway));
+                discard sendServer(stream, Opcode.Close, CloseCode.GoingAway.payload());
             },
             _: ReadError => {},
         },

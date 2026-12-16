@@ -13,12 +13,14 @@ provider to see when the stream loan starts and ends. The
 `explain --host` command below prints those paths for the selected target.
 
 In the frame loop, `Session.run` reads each header. `Role` determines
-whether the peer must mask its bytes. `parseOpcode` and `wireOpcode`
+whether the peer must mask its bytes. `parseOpcode` and `Opcode.wire`
 convert between bytes and [enum values](../../docs/adr/0127-fieldless-enums.md).
-Follow `MessageState.next` to see which fragments may follow a text
-frame. Even an empty first fragment starts a message. The session
-uses a separate buffer for control frames and tracks whether it has
-sent a close. The client succeeds only on `Outcome.CloseConfirmed`.
+The [enum methods](../../docs/adr/0129-enum-methods.md) also classify
+control frames and encode close codes. Follow `MessageState.next` to
+see which fragments may follow a text frame. Even an empty first
+fragment starts a message. The session uses a separate buffer for
+control frames and tracks whether it has sent a close.
+The client succeeds only on `Outcome.CloseConfirmed`.
 
 In the upgrade, `UpgradeHeaders.record` handles headers shared by
 both roles. Follow `requestField` to see how the server validates a

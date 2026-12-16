@@ -126,6 +126,12 @@ BorrowedFields: Vec<crate::adr_0023_mixed_field_borrows::Field> = "{" <first:Bor
 BorrowedField: crate::adr_0023_mixed_field_borrows::Field = "&" <lifetime:Lifetime?> <m:"mut"?> <name:BoundName> =>
     crate::adr_0023_mixed_field_borrows::Field { name, lifetime, access: if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared} };
 Param: Parameter = {
+    <l:@L> <name:"identifier"> <r:@R> =>? {
+        if name != "self" {
+            return Err(Issue::UnrecognizedToken { token:(l, Token::Name(name), r), expected:vec![":".into()] });
+        }
+        Ok(Parameter::Value {mutable:false,name:name.into(),ty:TypeName{name:"(self)".into(),args:vec![],bound:None,span:l..r}})
+    },
     <l:@L> <name:Name> "only" <fields:BorrowedFields> <r:@R> =>
         Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:Some(Bound::BorrowFields(fields)),span:l..r}},
     <l:@L> "&" "mut" <name:Name> <r:@R> =>

@@ -39,7 +39,7 @@ impl<'a> Builder<'a> {
         {
             return Ok(None);
         }
-        let (ty, op) = self.function_call(function, receiver.as_ref(), args, &expr.span, route)?;
+        let (ty, op) = self.function_call(function, receiver, args, &expr.span, route)?;
         Ok(Some((callee, ty, op)))
     }
 

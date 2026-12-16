@@ -50,6 +50,56 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
     Ok(sig)
 }
 
+// A consuming method must still own the declared type after signature resolution.
+fn method_receiver(
+    defs: &Definitions,
+    name: &str,
+    scope: &Scope<'_>,
+    header: &Header,
+) -> Result<Option<Ty>> {
+    let Some(Parameter::Value {
+        name: receiver, ty, ..
+    }) = header.params.first()
+    else {
+        return Err(Error::new(header.span.clone(), "a method needs a receiver"));
+    };
+    let Scope::Method(record) = scope else {
+        if receiver != "self" || ty.name != "(self)" {
+            return Err(Error::new(
+                ty.span.clone(),
+                format!("start methods on {name} with self to copy the enum value"),
+            ));
+        }
+        return Ok(None);
+    };
+    if ty.bound.is_none()
+        && defs
+            .aliases
+            .record(&ty.name)
+            .is_some_and(|r| r.id == record.id)
+    {
+        return Ok(Some(Ty::Record(*record)));
+    }
+    let permission = defs.aliases.permission(ty).and_then(Ty::record);
+    if receiver != "self"
+        || (!matches!(ty.name.as_str(), "&Self" | "&mut Self") && permission.is_none())
+    {
+        return Err(Error::new(
+            ty.span.clone(),
+            format!("start a method with &self, self only {{ &field }} or an owned {name}"),
+        ));
+    }
+    if let Some(selected) = permission
+        && defs.aliases.records.get(selected).root != record.id
+    {
+        return Err(Error::new(
+            ty.span.clone(),
+            format!("expected a permission for {name}"),
+        ));
+    }
+    Ok(None)
+}
+
 impl Resolved {
     pub(super) fn inherent(
         &mut self,
@@ -58,34 +108,50 @@ impl Resolved {
         methods: Vec<Function>,
         span: Span,
     ) -> Result<()> {
-        let record =
-            self.defs.aliases.record(&name).ok_or_else(|| {
-                Error::new(span.clone(), format!("expected a struct, found {name}"))
-            })?;
-        let declaration = self.defs.aliases.records.get(record);
-        if !self
-            .defs
-            .aliases
-            .visibility
-            .same_crate(&span, &declaration.span)
-        {
+        use crate::adr_0022_receiver_fields::MethodRoot;
+        let aliases = &self.defs.aliases;
+        let (root, declaration, receiver) = if let Some(mut record) = aliases.record(&name) {
+            let declaration = aliases.records.get(record);
+            if declaration.root != record.id {
+                return Err(Error::new(span, "declare methods on the original struct"));
+            }
+            if brand.is_some() && record.brand.is_none() {
+                return Err(Error::new(
+                    span,
+                    format!("{name} has no allocator identity"),
+                ));
+            }
+            record.brand = brand.as_ref().map(|_| 0);
+            (
+                MethodRoot::Record(record.id),
+                declaration.span.clone(),
+                Scope::Method(record),
+            )
+        } else if let Some(id) = aliases.value_enum(&name) {
+            if brand.is_some() {
+                return Err(Error::new(
+                    span,
+                    format!("{name} has no allocator identity"),
+                ));
+            }
+            (
+                MethodRoot::Enum(id),
+                aliases.enum_span(id).clone(),
+                Scope::EnumMethod(id),
+            )
+        } else {
+            return Err(Error::new(
+                span,
+                format!("expected a struct or fieldless enum, found {name}"),
+            ));
+        };
+        if !aliases.visibility.same_crate(&span, &declaration) {
             return Err(Error::new(
                 span,
                 format!("inherent methods belong to the crate defining {name}"),
             )
-            .related(declaration.span.clone(), "struct declared here"));
+            .related(declaration, "type declared here"));
         }
-        if declaration.root != record.id {
-            return Err(Error::new(span, "declare methods on the original struct"));
-        }
-        if brand.is_some() && record.brand.is_none() {
-            return Err(Error::new(
-                span,
-                format!("{name} has no allocator identity"),
-            ));
-        }
-        let mut receiver_type = record;
-        receiver_type.brand = brand.as_ref().map(|_| 0);
         for mut method in methods {
             let header = &mut method.header;
             if let Some(name) = &brand {
@@ -98,42 +164,13 @@ impl Resolved {
                     },
                 );
             }
-            let Some(Parameter::Value {
-                name: receiver, ty, ..
-            }) = header.params.first_mut()
-            else {
-                return Err(Error::new(header.span.clone(), "a method needs a receiver"));
-            };
-            let permission = self.defs.aliases.permission(ty).and_then(Ty::record);
-            let consuming = ty.bound.is_none()
-                && self
-                    .defs
-                    .aliases
-                    .record(&ty.name)
-                    .is_some_and(|r| r.id == record.id);
-            if !consuming
-                && (receiver != "self"
-                    || (!matches!(ty.name.as_str(), "&Self" | "&mut Self") && permission.is_none()))
-            {
-                return Err(Error::new(
-                    ty.span.clone(),
-                    format!("start a method with &self, self only {{ &field }} or an owned {name}"),
-                ));
-            }
-            if let Some(selected) = permission
-                && self.defs.aliases.records.get(selected).root != record.id
-            {
-                return Err(Error::new(
-                    ty.span.clone(),
-                    format!("expected a permission for {name}"),
-                ));
-            }
+            let owner = method_receiver(&self.defs, &name, &receiver, header)?;
             let short = header.name.clone();
             if self
                 .defs
                 .methods
                 .iter()
-                .any(|m| m.root == record.id && m.name == short)
+                .any(|m| m.root == root && m.name == short)
             {
                 return Err(Error::new(
                     header.span.clone(),
@@ -141,9 +178,10 @@ impl Resolved {
                 ));
             }
             header.name = format!("{name}.{short}");
-            let sig =
-                scoped_signature(&self.defs, method.header, &[], Scope::Method(receiver_type))?;
-            if consuming && sig.params[0].1 != Ty::Record(receiver_type) {
+            let sig = scoped_signature(&self.defs, method.header, &[], receiver)?;
+            if let Some(owner) = owner
+                && sig.params[0].1 != owner
+            {
                 return Err(Error::new(
                     sig.span,
                     format!("the first parameter must own the {name} declared by this impl"),
@@ -168,7 +206,7 @@ impl Resolved {
                 .methods
                 .push(crate::adr_0022_receiver_fields::Method {
                     scope,
-                    root: record.id,
+                    root,
                     name: short,
                     function,
                 });

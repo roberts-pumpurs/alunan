@@ -9,13 +9,15 @@ pub enum Outcome { CloseConfirmed, PeerClosed, Disconnected, Failed }
 pub enum Opcode { Continuation, Text, Binary, Close, Ping, Pong }
 pub enum CloseCode { Normal, GoingAway, ProtocolError, InvalidText, TooLarge }
 
-pub fn closePayload(code: CloseCode) -> Bytes {
-    match code {
-        CloseCode.Normal => b"\x03\xe8",
-        CloseCode.GoingAway => b"\x03\xe9",
-        CloseCode.ProtocolError => b"\x03\xea",
-        CloseCode.InvalidText => b"\x03\xef",
-        CloseCode.TooLarge => b"\x03\xf1",
+impl CloseCode {
+    pub fn payload(self) -> Bytes {
+        match self {
+            CloseCode.Normal => b"\x03\xe8",
+            CloseCode.GoingAway => b"\x03\xe9",
+            CloseCode.ProtocolError => b"\x03\xea",
+            CloseCode.InvalidText => b"\x03\xef",
+            CloseCode.TooLarge => b"\x03\xf1",
+        }
     }
 }
 
@@ -27,14 +29,20 @@ pub effect Peer {
 pub enum FrameError { Length }
 enum IncomingError { Protocol, InvalidText, TooLarge }
 
-fn wireOpcode(opcode: Opcode) -> u8 {
-    match opcode {
-        Opcode.Continuation => 0u8,
-        Opcode.Text => 1u8,
-        Opcode.Binary => 2u8,
-        Opcode.Close => 8u8,
-        Opcode.Ping => 9u8,
-        Opcode.Pong => 10u8,
+impl Opcode {
+    fn wire(self) -> u8 {
+        match self {
+            Opcode.Continuation => 0u8,
+            Opcode.Text => 1u8,
+            Opcode.Binary => 2u8,
+            Opcode.Close => 8u8,
+            Opcode.Ping => 9u8,
+            Opcode.Pong => 10u8,
+        }
+    }
+
+    fn isControl(self) -> Bool {
+        self == Opcode.Close || self == Opcode.Ping || self == Opcode.Pong
     }
 }
 
@@ -53,7 +61,7 @@ fn parseOpcode(first: u8) -> Result<Opcode, IncomingError> {
 fn prefix(stream: &TcpStream, opcode: Opcode, n: usize, role: Role)
     -> Result<Unit, FrameError | SendFailure> needs NetSend, Stall, Suspend {
     let mut head = [0u8; 10];
-    head[0] = bitOr(0x80u8, wireOpcode(opcode));
+    head[0] = bitOr(0x80u8, opcode.wire());
     let flag = if role == Role.Client { 0x80u8 } else { 0u8 };
     let len = if n < 126 {
         head[1] = bitOr(flag, lowByte(n));
@@ -133,12 +141,6 @@ fn readLength(stream: &TcpStream, second: u8)
 
 struct Header { opcode: Opcode, fin: Bool, length: usize }
 
-impl Header {
-    fn isControl(&self) -> Bool {
-        self.opcode == Opcode.Close || self.opcode == Opcode.Ping || self.opcode == Opcode.Pong
-    }
-}
-
 fn decodeHeader(stream: &TcpStream, role: Role, first: u8, second: u8)
     -> Result<Header, IncomingError | ReceiveFailure> needs NetReceive, Stall, Suspend {
     let masked = second >= 128u8;
@@ -208,7 +210,7 @@ struct Session { role: Role, close: CloseState }
 impl Session {
     fn fail(&self, stream: &TcpStream, code: CloseCode) -> Outcome needs Peer, Suspend {
         if self.close == CloseState.Open {
-            discard Peer.send(stream, Opcode.Close, closePayload(code));
+            discard Peer.send(stream, Opcode.Close, code.payload());
         }
         Outcome.Failed
     }
@@ -226,7 +228,7 @@ impl Session {
         if self.close == CloseState.Sent { return true; }
         if !Peer.deliver(stream, opcode, data) { return false; }
         if self.role == Role.Client {
-            if !Peer.send(stream, Opcode.Close, closePayload(CloseCode.Normal)) { return false; }
+            if !Peer.send(stream, Opcode.Close, CloseCode.Normal.payload()) { return false; }
             self.close = CloseState.Sent;
         }
         true
@@ -254,7 +256,7 @@ impl Session {
             if got == 1 { readExact(stream, &mut head[1..2])?; }
 
             let frame = decodeHeader(stream, self.role, head[0], head[1])?;
-            if frame.isControl() {
+            if frame.opcode.isControl() {
                 let n = frame.length;
                 if !frame.fin || n > control.len() { return Err(IncomingError.Protocol); }
                 readPayload(stream, &mut control[0..n], self.role)?;

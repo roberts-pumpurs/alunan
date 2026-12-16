@@ -42,6 +42,13 @@ pub struct EnumId {
     pub variants: usize,
 }
 
+struct EnumDecl {
+    member: Errors,
+    name: String,
+    variants: Vec<String>,
+    span: crate::data::Span,
+}
+
 #[derive(Default)]
 pub struct Aliases {
     pub visibility: crate::explicit::sources::Visibility,
@@ -54,7 +61,7 @@ pub struct Aliases {
     functions: BTreeMap<String, usize>,
     names: BTreeMap<String, Alias>,
     limits: BTreeMap<String, limits::Definition>,
-    enums: Vec<(Errors, String, Vec<String>)>,
+    enums: Vec<EnumDecl>,
     payloads: std::collections::HashMap<(Errors, usize), Payload>,
 }
 
@@ -124,7 +131,12 @@ impl Aliases {
             names.push(variant.name);
         }
         self.names.insert(name.clone(), Alias::Errors(member));
-        self.enums.push((member, name, names));
+        self.enums.push(EnumDecl {
+            member,
+            name,
+            variants: names,
+            span,
+        });
         Ok(())
     }
 
@@ -217,7 +229,7 @@ impl Aliases {
     pub fn enums(&self) -> impl Iterator<Item = (Errors, &str, &[String])> {
         self.enums
             .iter()
-            .map(|(member, name, variants)| (*member, name.as_str(), variants.as_slice()))
+            .map(|decl| (decl.member, decl.name.as_str(), decl.variants.as_slice()))
             .chain(self.finish.enums())
     }
 
@@ -245,20 +257,24 @@ impl Aliases {
         if !self.leaf(member) {
             return None;
         }
-        let (index, (_, _, variants)) = self
+        let (index, decl) = self
             .enums
             .iter()
             .enumerate()
-            .find(|(_, (e, _, _))| *e == member)?;
+            .find(|(_, decl)| decl.member == member)?;
         Some(EnumId {
             index,
-            variants: variants.len(),
+            variants: decl.variants.len(),
         })
     }
 
     pub fn enum_decl(&self, id: EnumId) -> (&str, &[String]) {
-        let (_, name, variants) = &self.enums[id.index];
-        (name, variants)
+        let decl = &self.enums[id.index];
+        (&decl.name, &decl.variants)
+    }
+
+    pub fn enum_span(&self, id: EnumId) -> &crate::data::Span {
+        &self.enums[id.index].span
     }
 
     pub fn errors(&self, name: &str) -> Option<Errors> {

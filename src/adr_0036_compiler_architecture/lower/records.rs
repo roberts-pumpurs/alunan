@@ -502,25 +502,50 @@ impl Builder<'_> {
         Ok(self.emit(target, op, site))
     }
 
-    pub(super) fn inherent_method(
+    pub(super) fn inherent_method<'a>(
         &self,
-        receiver: &Expr,
+        receiver: &'a Expr,
         name: &str,
-    ) -> Result<Option<(usize, Option<Expr>)>> {
-        let Kind::Name(local) = &receiver.kind else {
-            return Ok(None);
-        };
-        let binding = self.names.get(local);
-        let root = if let Some(&(id, _)) = binding {
-            let (Ty::Record(record) | Ty::Fields(record, _) | Ty::SelfRef(record, _)) = self.ty(id)
-            else {
-                return Ok(None);
-            };
-            self.defs.aliases.records.get(record).root
-        } else if let Some(record) = self.defs.aliases.record(local) {
-            record.id
-        } else {
-            return Ok(None);
+    ) -> Result<Option<(usize, Option<&'a Expr>)>> {
+        use crate::adr_0022_receiver_fields::MethodRoot;
+        let aliases = &self.defs.aliases;
+        let root = match &receiver.kind {
+            Kind::Name(local) => match self.names.get(local) {
+                Some(&(id, _)) => match self.ty(id) {
+                    Ty::Record(r) | Ty::Fields(r, _) | Ty::SelfRef(r, _) => {
+                        MethodRoot::Record(aliases.records.get(r).root)
+                    }
+                    Ty::Enum(id) => MethodRoot::Enum(id),
+                    _ => return Ok(None),
+                },
+                None => match aliases.record(local) {
+                    Some(r) => MethodRoot::Record(r.id),
+                    None => return Ok(None),
+                },
+            },
+            Kind::Member(base, member) => {
+                let Kind::Name(local) = &base.kind else {
+                    return Ok(None);
+                };
+                if let Some(&(id, _)) = self.names.get(local) {
+                    let (Ty::Record(r) | Ty::Fields(r, _) | Ty::SelfRef(r, _)) = self.ty(id) else {
+                        return Ok(None);
+                    };
+                    let decl = aliases.records.get(r);
+                    let Some(field) = decl.fields.iter().find(|f| f.name == *member) else {
+                        return Ok(None);
+                    };
+                    let Ty::Enum(id) = field.ty else {
+                        return Ok(None);
+                    };
+                    MethodRoot::Enum(id)
+                } else if let Some(id) = aliases.value_enum(local) {
+                    MethodRoot::Enum(id)
+                } else {
+                    return Ok(None);
+                }
+            }
+            _ => return Ok(None),
         };
         let Some(method) = self
             .defs
@@ -538,12 +563,20 @@ impl Builder<'_> {
                 ),
             );
         }
-        let argument = crate::adr_0019_cleanup_ownership::receiver(
-            &self.signatures[method.function],
-            local,
-            &receiver.span,
-            binding.is_some(),
-        )?;
+        let argument = match root {
+            MethodRoot::Enum(_) => Some(receiver),
+            MethodRoot::Record(_) => {
+                let Kind::Name(local) = &receiver.kind else {
+                    unreachable!()
+                };
+                crate::adr_0019_cleanup_ownership::receiver(
+                    &self.signatures[method.function],
+                    local,
+                    receiver,
+                    self.names.contains_key(local),
+                )?
+            }
+        };
         Ok(Some((method.function, argument)))
     }
 }

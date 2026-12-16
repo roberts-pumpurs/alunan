@@ -68,11 +68,13 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
     scoped_signature(defs, header, captures, Scope::Source)
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Scope<'a> {
     Source,
     Handler(&'a [crate::adr_0031_grant_identity::Parameter]),
     Effect(&'a crate::syntax::Generic),
     Method(crate::adr_0035_library_policies::Record),
+    EnumMethod(crate::aliases::EnumId),
     Library,
 }
 
@@ -211,6 +213,19 @@ pub(super) fn scoped_signature(
             return Err(Error::new(span, "duplicate parameter"));
         }
         let mut parameter = match t.name.as_str() {
+            "(self)"
+                if let Scope::EnumMethod(id) = scope
+                    && params.is_empty()
+                    && param == "self" =>
+            {
+                Ty::Enum(id)
+            }
+            "(self)" => {
+                return Err(Error::new(
+                    t.span,
+                    "only a fieldless enum method can start with bare self",
+                ));
+            }
             _ if let Some(param) = t
                 .name
                 .strip_prefix("&mut ")
