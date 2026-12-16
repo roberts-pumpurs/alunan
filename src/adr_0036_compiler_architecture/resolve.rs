@@ -29,6 +29,8 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "Buffer"
             | "String"
             | "Arena"
+            | "AppendFile"
+            | "FsAppend"
             | "Allocator"
             | "appendGrowing"
             | "appendWithinCapacity"
@@ -224,6 +226,9 @@ pub(super) fn scoped_signature(
             "&mut [u8]" => Ty::ByteArray,
             "&mut u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Exclusive),
             "&u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Shared),
+            "&mut AppendFile" => {
+                Ty::AppendFile(crate::adr_0029_scoped_io::append::policy(defs, &t)?)
+            }
             "&mut Arena" if t.args.is_empty() && t.bound.is_none() => Ty::Arena,
             "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
             "&mut Buffer" | "&mut String" => {
@@ -316,7 +321,9 @@ pub(super) fn scoped_signature(
     let mut needs = Vec::new();
     let mut explicit = Vec::new();
     for crate::syntax::Need { ty: t, alias } in raw_needs {
-        let effect = if t.name == "Raise" {
+        let effect = if t.name == "FsAppend" {
+            Effect::FsAppend(crate::adr_0029_scoped_io::append::policy(defs, &t)?)
+        } else if t.name == "Raise" {
             let [arg] = t.args.as_slice() else {
                 return Err(Error::new(t.span, "Raise requires one error type"));
             };
@@ -333,7 +340,7 @@ pub(super) fn scoped_signature(
         };
         let effect = match effect {
             Effect::User(_) if defs.families.contains(&t.name) => effect,
-            Effect::Raise(_) => effect,
+            Effect::Raise(_) | Effect::FsAppend(_) => effect,
             _ if t.args.is_empty() => effect,
             Effect::Alloc(_) => Effect::Alloc(Some(identity::brand(&t, &brands)?)),
             Effect::Free(_) => Effect::Free(Some(identity::brand(&t, &brands)?)),
@@ -473,6 +480,9 @@ impl Resolved {
                 ("usize", []) => Ty::Usize,
                 ("Buffer" | "String", _) => Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?),
                 ("Arena", []) => Ty::Arena,
+                ("AppendFile", _) => {
+                    Ty::AppendFile(crate::adr_0029_scoped_io::append::policy(&self.defs, &t)?)
+                }
                 ("Allocator", _) => Ty::Allocator(identity::brand(&t, &brands)?),
                 _ => return Err(Error::new(t.span, "unsupported handler capture type")),
             };

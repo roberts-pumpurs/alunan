@@ -21,6 +21,7 @@ pub fn describe(defs: &Definitions, caller: &Signature, effect: Effect) -> Strin
         {
             format!("{family}<{}>", policy.name)
         }
+        Effect::FsAppend(r) => format!("FsAppend<{}>", defs.aliases.records.get(r).name),
         Effect::Raise(member) => format!("Raise<{}>", member.name(&defs.aliases)),
         Effect::Alloc(Some(i)) | Effect::Free(Some(i)) => caller
             .brands

@@ -1735,3 +1735,32 @@ fn guarded_snapshot_is_rechecked_after_a_counter_reset() {
         }
     }
 }
+
+#[test]
+fn scoped_io_rechecks_the_installed_handler_after_a_permission_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let good = include_str!("programs/append-handle.alu");
+    let bad = include_str!("programs/append-handle-policy.alu");
+    for (source, status) in [(good, 0), (bad, 2), (good, 0)] {
+        fs::write(&file, source).unwrap();
+        let check = invoke(home, &file, "check", &[]);
+        assert_eq!(check, invoke(&home.join("clean"), &file, "check", &[]));
+        assert_eq!(check.status.code(), Some(status), "{check:?}");
+        if status != 0 {
+            assert!(
+                String::from_utf8_lossy(&check.stderr)
+                    .contains("LogOutput.write requires FsAppend<Logs>")
+            );
+            assert_eq!(check, invoke(home, &file, "run", &[]));
+            assert_eq!(check, invoke(home, &file, "dump-c", &[]));
+            let exe = home.join("out");
+            assert_eq!(
+                check,
+                invoke(home, &file, "build", &["-o", exe.to_str().unwrap()])
+            );
+            assert!(!exe.exists());
+        }
+    }
+}

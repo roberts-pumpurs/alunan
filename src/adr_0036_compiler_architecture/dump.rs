@@ -241,6 +241,7 @@ impl Program {
                 local(*allocator)
             ),
             Op::Read(x) => format!("Stdin.read({})", local(*x)),
+            Op::FileAppend(f, x) => format!("{}.append({})", local(*f), local(*x)),
             Op::Write(x) => format!("Stdout.line({})", local(*x)),
             Op::Ok(x) => format!("Ok({})", local(*x)),
             Op::Failure(crate::stream::Failure::Variant(e, n)) => {

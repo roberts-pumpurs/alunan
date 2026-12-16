@@ -303,6 +303,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::Failure(_)
         | Op::Read(_)
         | Op::ForgetCounter
+        | Op::FileAppend(..)
         | Op::Write(_) => {
             let var = Int::fresh_const("unknown");
             vars.push(var.clone());
@@ -501,6 +502,7 @@ fn check_with_budget(
                     | Op::BufferView(_)
                     | Op::Index(..)
                     | Op::LoadByte(_)
+                    | Op::FileAppend(..)
                     | Op::Write(_)
                     | Op::ForgetCounter
             ) || matches!(inst.op, Op::Payload(_) | Op::UnwrapError(..))

@@ -1,4 +1,5 @@
 use super::Program;
+use crate::adr_0029_scoped_io::append::{Append, denied};
 use crate::adr_0047_abort::Aborted;
 use crate::{
     allocation::{Allocator, Buffer, Fixed},
@@ -50,6 +51,7 @@ enum Value<'a> {
     Arena(Fixed),
     LocalAllocator(usize),
     Allocator(usize),
+    AppendFile(&'a Append<'a>),
     FieldView {
         slot: usize,
         field: usize,
@@ -127,6 +129,7 @@ impl Value<'_> {
             Self::Array(_)
             | Self::Arena(_)
             | Self::LocalAllocator(_)
+            | Self::AppendFile(_)
             | Self::Allocator(_)
             | Self::Buffer(_)
             | Self::OwnedSuccess(_)
@@ -425,10 +428,27 @@ impl Program {
         diagnostics: &mut dyn HostOutput,
         allocator: &mut dyn Allocator,
     ) -> Option<Result<u8, Aborted>> {
+        self.command_with_files(argv, input, output, diagnostics, allocator, &[])
+    }
+
+    pub fn command_with_files(
+        &self,
+        argv: &[&[u8]],
+        input: &mut dyn io::Read,
+        output: &mut dyn HostOutput,
+        diagnostics: &mut dyn HostOutput,
+        allocator: &mut dyn Allocator,
+        files: &[&Append<'_>],
+    ) -> Option<Result<u8, Aborted>> {
         let entry = self.command?;
         let mut stack = vec![Value::Arguments(argv)];
-        if self.signatures[entry].params.len() == 2 {
-            stack.push(Value::Allocator(0));
+        let mut writers = files.iter().copied();
+        for (_, ty) in &self.signatures[entry].params[1..] {
+            stack.push(match ty {
+                Ty::Allocator(_) => Value::Allocator(0),
+                Ty::AppendFile(_) => Value::AppendFile(writers.next().unwrap_or(&denied)),
+                _ => unreachable!("checked command parameter"),
+            });
         }
         let scope = Scope {
             parent: None,
@@ -1073,6 +1093,16 @@ impl Program {
                         Value::OwnedSuccess(std::mem::take(stack[scope.slot(*value)].buffer()))
                     }
                     Op::Ok(value) => Value::Result(Ok(get(*value).scalar())),
+                    Op::FileAppend(file, data) => {
+                        let Value::AppendFile(append) = get(*file) else {
+                            unreachable!("checked append handle")
+                        };
+                        Value::plain(
+                            append(get(*data).bytes(stack))
+                                .map(|()| 0)
+                                .map_err(|e| Failure::Write(e.kind())),
+                        )
+                    }
                     Op::Write(line) => {
                         Value::plain(io.request(HostService::Output, scope.slot(*line), stack))
                     }

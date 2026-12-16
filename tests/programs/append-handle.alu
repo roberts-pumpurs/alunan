@@ -1,0 +1,30 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Audit implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+type App = Logs;
+effects LogWriter = FsAppend<App>;
+
+effect Output { fn write(data: Bytes) -> Result<Unit, WriteError>; }
+
+fn appendHit(file: &mut AppendFile<Logs>, data: Bytes) -> Result<Unit, WriteError> needs LogWriter {
+    file.append(data)
+}
+
+handler LogOutput(file: &mut AppendFile<App>) implements Output {
+    fn write(data: Bytes) -> Result<Unit, WriteError> needs FsAppend<Logs> {
+        appendHit(file, data)
+    }
+}
+
+fn report(data: Bytes) -> Result<Unit, WriteError> needs Output {
+    Output.write(data)?;
+    Output.write(b"\x00\xff")
+}
+
+fn main(argv: &[Bytes], log: &mut AppendFile<Logs>) -> Int needs LogWriter {
+    if argv.len() < 2 { return 1; }
+    match handle report(argv[1]) with LogOutput(&mut log) {
+        Ok(_) => 0,
+        Err(_) => 2,
+    }
+}

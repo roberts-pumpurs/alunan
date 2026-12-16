@@ -87,10 +87,10 @@ pub fn compile_saved(
     let command = signatures.iter().position(|f| {
         f.name == "main"
             && matches!(f.result, Ty::Int | Ty::Never)
-            && matches!(
-                f.params.as_slice(),
-                [(_, Ty::Arguments)] | [(_, Ty::Arguments), (_, Ty::Allocator(_))]
-            )
+            && matches!(f.params.as_slice(),
+                [(_, Ty::Arguments), (_, Ty::Allocator(_)), files @ ..]
+                | [(_, Ty::Arguments), files @ ..]
+                if files.iter().all(|(_, t)| matches!(t, Ty::AppendFile(_))))
     });
     let mut services = Vec::new();
     if let Some(main) = main {

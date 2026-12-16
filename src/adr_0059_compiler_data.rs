@@ -34,6 +34,7 @@ pub enum Ty {
     Optional(View),
     Result(ResultShape, Errors),
     Arena,
+    AppendFile(crate::adr_0035_library_policies::Record),
     Allocator(usize),
     Buffer(Storage),
 }
@@ -247,6 +248,7 @@ impl Ty {
             Self::Usize => "usize",
             Self::Unit => "Unit",
             Self::Arena => "Arena",
+            Self::AppendFile(r) => return format!("AppendFile<{}>", aliases.records.get(r).name),
             Self::Allocator(_) => "Allocator",
             Self::Buffer(storage) => storage.name(),
             Self::Result(ResultShape::Recovery(r), errors) => {
@@ -507,6 +509,7 @@ pub enum Op {
     UnwrapError(LocalId, usize),
     Failure(crate::stream::Failure),
     Write(LocalId),
+    FileAppend(LocalId, LocalId),
     Ok(LocalId),
 }
 

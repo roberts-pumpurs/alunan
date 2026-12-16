@@ -1,0 +1,102 @@
+use super::*;
+use crate::adr_0035_library_policies::Record;
+
+// The host chooses the file and keeps the close obligation. The guest
+// receives only the operation that appends the requested bytes.
+pub type Append<'a> = dyn Fn(&[u8]) -> std::io::Result<()> + 'a;
+
+pub fn denied(_: &[u8]) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::PermissionDenied.into())
+}
+
+pub fn policy(defs: &Definitions, ty: &TypeName) -> Result<Record> {
+    let [arg] = ty.args.as_slice() else {
+        return Err(Error::new(
+            ty.span.clone(),
+            "expected one PathPolicy argument",
+        ));
+    };
+    if ty.bound.is_some() || !arg.args.is_empty() || arg.bound.is_some() {
+        return Err(Error::new(ty.span.clone(), "expected a named PathPolicy"));
+    }
+    let record = defs
+        .constants
+        .concrete(&defs.aliases, "PathPolicy", &arg.name, &arg.span)?;
+    defs.constants.get(record, "pattern", &arg.span)?;
+    Ok(record)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{allocation::System, compiler::compile};
+    use std::{
+        cell::Cell,
+        fs,
+        io::{self, Write},
+    };
+
+    const SOURCE: &str = include_str!("../../tests/programs/append-handle.alu");
+
+    #[test]
+    fn scoped_io_appends_raw_bytes_and_returns_the_file_to_the_host_on_each_exit() {
+        let program = compile(SOURCE).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("today.log");
+        for (fail, status, calls, expected) in [
+            (0, 0, 2, b"old\xffhit\x00\xff!".as_slice()),
+            (1, 2, 1, b"old!"),
+            (2, 2, 2, b"old\xffhit!"),
+        ] {
+            fs::write(&path, b"old").unwrap();
+            let file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+            let count = Cell::new(0);
+            let append = |bytes: &[u8]| {
+                count.set(count.get() + 1);
+                if fail == count.get() {
+                    return Err(io::ErrorKind::StorageFull.into());
+                }
+                (&file).write_all(bytes)
+            };
+            let result = program.command_with_files(
+                &[b"test", b"\xffhit"],
+                &mut io::empty(),
+                &mut io::sink(),
+                &mut io::sink(),
+                &mut System,
+                &[&append],
+            );
+            assert_eq!(result.unwrap().unwrap(), status);
+            assert_eq!(count.get(), calls);
+            (&file).write_all(b"!").unwrap();
+            assert_eq!(fs::read(&path).unwrap(), expected);
+        }
+        let status = program.command(
+            &[b"test", b"no host"],
+            &mut io::empty(),
+            &mut io::sink(),
+            &mut io::sink(),
+            &mut System,
+        );
+        assert_eq!(status, Some(2));
+    }
+
+    #[test]
+    fn scoped_io_requires_both_the_policy_and_an_exclusive_handle() {
+        for (source, reason) in [
+            (include_str!("../../tests/programs/append-handle-policy.alu").to_owned(), "LogOutput.write requires FsAppend<Logs>"),
+            (SOURCE.replace("log: &mut AppendFile<Logs>", "log: &mut AppendFile<Audit>"), "expected &mut AppendFile<Logs>, found &mut AppendFile<Audit>"),
+            (SOURCE.replace("needs FsAppend<Logs>", "needs FsAppend<Audit>"),"appendHit requires FsAppend<Logs>"),
+            (SOURCE.replace("needs LogWriter {","{"),"AppendFile.append requires FsAppend<Logs>"),
+            (SOURCE.replace("file.append(data)", "file.truncate()"),"permits only append"),
+            (SOURCE.replace("file.append(data)", "file.openAppend(data)"),"permits only append"),
+            (SOURCE.replace("file.append(data)", "let x = file; file.append(data)"), "cannot copy an append handle"),
+            (SOURCE.replace("handle report(argv[1])","handle appendHit(log, argv[1])"), "already mutably borrowed"),
+            (SOURCE.replace("type App = Logs;", "struct Other { value: usize } type App = Other;"), "does not implement PathPolicy"),
+            (SOURCE.replace("effect Output", "effect FsAppend { fn fake() -> Unit; } effect Output"), "reserved name"),
+            (SOURCE.replace("file.append(data)", "file.append(stale)").replace("    file.append(stale)", "    let mut buf = [0u8; 1]; let stale = &buf[0..1]; buf[0] = b'x'; file.append(stale)"), "invalidate borrowed bytes"),
+        ] {
+            let error = compile(&source).err().unwrap_or_else(|| panic!("accepted {source}"));
+            assert!(error.message.contains(reason), "expected {reason}: {error:?}");
+        }
+    }
+}

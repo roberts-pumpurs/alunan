@@ -53,6 +53,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) if paired(t) => "WideResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
         Ty::Buffer(_) => "Buffer *",
+        Ty::AppendFile(_) => "Writer",
         Ty::Arena => "Arena *",
         Ty::Allocator(_) => "Allocator *",
     }
@@ -433,6 +434,10 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             format!("{service}.op{slot}({})", values.join(", "))
         }
         Op::Read(x) => format!("input.call(input.context, {})", local(*x)),
+        Op::FileAppend(file, data) => {
+            let f = local(*file);
+            format!("{f}.call({f}.context, {})", local(*data))
+        }
         Op::Write(x) => format!("output.call(output.context, {})", local(*x)),
         Op::Ok(x) if body.locals[inst.dest].0.text_result() => {
             format!("(TextResult){{.error=OK,.text={}}}", local(*x))
@@ -974,8 +979,17 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         return Ok(c);
     }
     let mut args = vec!["(Arguments){argv, (size_t)argc}".to_owned()];
-    if program.signatures[entry].params.len() == 2 {
-        args.push("&system_allocator".into());
+    let mut files = vec![];
+    for (_, ty) in &program.signatures[entry].params[1..] {
+        match ty {
+            Ty::Allocator(_) => args.push("&system_allocator".into()),
+            Ty::AppendFile(_) => {
+                let name = format!("file{}", files.len());
+                files.push(format!("Writer {name}"));
+                args.push(name);
+            }
+            _ => unreachable!("checked command parameter"),
+        }
     }
     for (id, service) in services(&program.signatures[entry]).zip(&program.services) {
         let host = match service {
@@ -990,6 +1004,19 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     } else {
         "return (uint8_t)"
     };
-    writeln!(c,"int main(int argc, char **argv) {{\n    signal(SIGPIPE, SIG_IGN);\n    {ret}f{entry}({});\n}}",args.join(", ")).unwrap();
+    if files.is_empty() {
+        writeln!(c,"int main(int argc, char **argv) {{\n    signal(SIGPIPE, SIG_IGN);\n    {ret}f{entry}({});\n}}",args.join(", ")).unwrap();
+    } else {
+        writeln!(
+            c,
+            "int alunan_command(int argc, char **argv, {}) {{\n    {ret}f{entry}({});\n}}",
+            files.join(", "),
+            args.join(", ")
+        )
+        .unwrap();
+        c.push_str("#ifndef ALUNAN_EMBEDDED\nstatic Result denied(void *ctx, Bytes data) { return (Result){.error=WRITE_ERROR, .value=EACCES}; }\n");
+        let denied = ", (Writer){NULL, denied}".repeat(files.len());
+        writeln!(c, "int main(int argc, char **argv) {{\n    signal(SIGPIPE, SIG_IGN);\n    return alunan_command(argc, argv{denied});\n}}\n#endif").unwrap();
+    }
     Ok(c)
 }

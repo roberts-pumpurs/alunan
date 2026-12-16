@@ -129,6 +129,7 @@ impl Translation {
                         }
                     }
                     Op::Len(src)
+                    | Op::FileAppend(_, src)
                     | Op::Write(src)
                     | Op::Index(src, _)
                     | Op::CheckPredicate(src, ..) => read(*src),

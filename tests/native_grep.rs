@@ -2719,3 +2719,51 @@ fn byte_choice_uses_source_guards_and_updates_the_selected_byte() {
 fn guarded_snapshot_emits_only_the_three_source_conditions() {
     check_guarded_output("guarded-snapshot", 3, &["L", "R", "R"]);
 }
+
+#[test]
+fn scoped_io_keeps_the_host_file_open_and_denies_an_unbound_append() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let source = "tests/programs/append-handle.alu";
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("append");
+    let path = tmp.path().join("today.log");
+    let raw = OsStr::from_bytes(b"\xffhit");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let c = std::str::from_utf8(&dump.stdout).unwrap();
+    assert!(!c.contains("*/*.log"));
+    assert!(!c.contains("open("));
+    sanitize(&dump.stdout, &exe);
+    let denied = Command::new(ALUNAN)
+        .args(["run", source])
+        .arg(raw)
+        .output()
+        .unwrap();
+    assert_eq!(denied.status.code(), Some(2));
+    assert!(denied.stdout.is_empty() && denied.stderr.is_empty());
+    assert_eq!(Command::new(&exe).arg(raw).output().unwrap(), denied);
+    let host = format!(
+        "#define ALUNAN_EMBEDDED\n{c}\n{}",
+        include_str!("append_host.c")
+    );
+    sanitize(host.as_bytes(), &exe);
+    for (fail, status, expected) in [
+        ("0", 0, b"old\xffhit\x00\xff!".as_slice()),
+        ("1", 2, b"old!"),
+        ("2", 2, b"old\xffhit!"),
+    ] {
+        fs::write(&path, b"old").unwrap();
+        let out = Command::new(&exe)
+            .arg(&path)
+            .arg(fail)
+            .arg(raw)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert!(out.stdout.is_empty() && out.stderr.is_empty());
+        assert_eq!(fs::read(&path).unwrap(), expected);
+    }
+}

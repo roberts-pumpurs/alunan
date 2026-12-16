@@ -117,7 +117,8 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::Part(x, _)
                 | Op::ByteRef(x, ByteIndex::First)
                 | Op::LoadByte(x) => rename(x),
-                Op::Concat(x, y)
+                Op::FileAppend(x, y)
+                | Op::Concat(x, y)
                 | Op::Index(x, y)
                 | Op::CheckedAdd(x, y)
                 | Op::WrappingAdd(x, y)

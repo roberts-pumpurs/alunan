@@ -21,7 +21,7 @@ pub fn value(ty: Ty, span: &Span) -> Result<()> {
 // inner loops still pass the ordinary progress and arithmetic checks.
 pub fn event_loop(body: &Body, head: BlockId, services: &[Service], span: &Span) -> Result<()> {
     if body.blocks[head].instructions.iter().any(|i| match i.op {
-        Op::Read(_) | Op::Write(_) => true,
+        Op::Read(_) | Op::Write(_) | Op::FileAppend(..) => true,
         Op::Call(Target::Operation { service, .. }, ..) => !services[service].callback,
         _ => false,
     }) {

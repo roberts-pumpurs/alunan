@@ -221,3 +221,32 @@ The literal `b"api/hits.log"` needs no runtime match. A write that
 [invalidates a checked view](../../tests/programs/scoped-path-stale.alu)
 fails at the write. This program reports names on standard output.
 It has no directory grant and opens no files.
+
+## Borrowing a file from a trusted host
+
+In [append-handle.alu](../../tests/programs/append-handle.alu), search
+for `LogOutput`, `appendHit` and `LogWriter`. The caller lends a file
+to the handler. Installing the handler requires `FsAppend<Logs>`.
+[Changing only the permission](../../tests/programs/append-handle-policy.alu)
+to `FsAppend<Audit>` fails even though both policies use `*/*.log`.
+The compiler checks the nominal policy and the exclusive borrow before
+either execution path runs.
+
+The host chooses an already open file and retains the close obligation.
+It must supply the correct append operation for each parameter in
+declaration order. The interpreter accepts byte writers through
+`command_with_files`. In generated C, define `ALUNAN_EMBEDDED` and
+call `alunan_command` with a `Writer` for each handle. A writer must
+consume the bytes during the call. It may fail after a partial write.
+The [test host](../../tests/append_host.c) opens an existing test file
+for append. The guest sees neither the path nor the descriptor.
+
+The standalone commands supply a writer that returns `WriteError` on
+every request. An effect declaration alone grants no filesystem access.
+The program chooses how to handle that error. Directory grants, path
+resolution and guest-owned files remain open.
+
+Run `cargo test --locked scoped_io_`. Both engines preserve the original
+prefix, append raw bytes without adding a newline and stop at the first
+failure. The host can still write after every return. Native tests run
+under the address and undefined behavior sanitizers.

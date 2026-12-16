@@ -1,5 +1,6 @@
 //! Expand named effect sets before provider selection and callback specialization.
 //! An alias introduces no operation and cannot supply a handler or a capability.
+pub mod append;
 use crate::{
     data::Span,
     diagnostic::{Error, Result},
@@ -99,7 +100,7 @@ impl Member {
                     "declare allocator identity `{identity}` on the effect alias"
                 )));
             }
-        } else if name == "Raise" || defs.families.contains(name) {
+        } else if matches!(name.as_str(), "Raise" | "FsAppend") || defs.families.contains(name) {
             match &self.argument {
                 Argument::None => return Err(error(format!("{name} requires one argument"))),
                 Argument::Parameter(_) => {}
@@ -110,9 +111,13 @@ impl Member {
                     } else {
                         let mut applied = named(name.clone(), span.clone());
                         applied.args.push(ty);
-                        crate::adr_0006_traits_and_effects::Families::argument(
-                            defs, &applied, None,
-                        )?;
+                        if name == "FsAppend" {
+                            append::policy(defs, &applied)?;
+                        } else {
+                            crate::adr_0006_traits_and_effects::Families::argument(
+                                defs, &applied, None,
+                            )?;
+                        }
                     }
                 }
             }

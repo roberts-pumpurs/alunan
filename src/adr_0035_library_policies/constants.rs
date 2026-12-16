@@ -63,24 +63,35 @@ impl Constants {
             }
             return Ok(actual.record);
         }
+        self.concrete(aliases, &parameter.contract, name, site)
+            .map(Some)
+    }
+
+    pub fn concrete(
+        &self,
+        aliases: &Aliases,
+        contract: &str,
+        name: &str,
+        site: &Span,
+    ) -> Result<Record> {
         let record = aliases
             .record(name)
             .ok_or_else(|| Error::new(site.clone(), format!("unknown policy type `{name}`")))?;
         if self
             .values
             .get(&record.id)
-            .is_none_or(|v| v.contract != parameter.contract)
+            .is_none_or(|v| v.contract != contract)
         {
             return Err(Error::new(
                 site.clone(),
-                format!("{name} does not implement {}", parameter.contract),
+                format!("{name} does not implement {contract}"),
             )
             .related(
                 aliases.records.get(record).span.clone(),
                 "type declared here",
             ));
         }
-        Ok(Some(record))
+        Ok(record)
     }
 
     pub fn projection(

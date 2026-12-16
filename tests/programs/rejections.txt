@@ -1,4 +1,5 @@
 acquire-abandoned.alu cannot discard an owned struct in Ok(_), bind and release or transfer it
+append-handle-policy.alu LogOutput.write requires FsAppend<Logs>
 arena-escape.alu allocator identity `S` cannot leave this scope
 arena-reset.alu `pool` is already borrowed
 attempt-handler.alu cannot prove the byte index is below the slice length

@@ -7,6 +7,7 @@ pub enum Effect {
     Free(Option<usize>),
     Reset,
     Stdout,
+    FsAppend(crate::adr_0035_library_policies::Record),
     Stdin,
     Stall,
     Suspend,
@@ -73,6 +74,7 @@ impl Definitions {
             Effect::Panic => "Panic",
             Effect::Abort => "Abort",
             Effect::Stdout => "Stdout",
+            Effect::FsAppend(_) => "FsAppend",
             Effect::User(index) => &self.services[index].name,
         }
     }

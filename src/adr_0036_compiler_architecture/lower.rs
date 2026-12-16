@@ -1,3 +1,4 @@
+mod append;
 mod arenas;
 mod buffers;
 mod bytes;
@@ -136,7 +137,11 @@ pub fn lower(
                 local,
                 function.owners.get(&i).copied().unwrap_or(matches!(
                     ty,
-                    Ty::ByteArray | Ty::Buffer(_) | Ty::Allocator(_) | Ty::Arena
+                    Ty::ByteArray
+                        | Ty::Buffer(_)
+                        | Ty::Allocator(_)
+                        | Ty::Arena
+                        | Ty::AppendFile(_)
                 )),
             ),
         );
@@ -1229,6 +1234,13 @@ impl Builder<'_> {
                 ));
             }
             Kind::Method(receiver, name, args)
+                if let Kind::Name(local) = &receiver.kind
+                    && let Some(&(id, _)) = self.names.get(local)
+                    && let Ty::AppendFile(policy) = self.ty(id) =>
+            {
+                self.file_append(receiver, name, args, policy, span)?
+            }
+            Kind::Method(receiver, name, args)
                 if name == "reset"
                     && let Kind::Name(pool) = &receiver.kind
                     && self
@@ -1667,6 +1679,7 @@ impl Builder<'_> {
             (_, Ty::Fields(..) | Ty::SelfRef(..)) => self.lend_fields(arg, ty),
             (_, Ty::Receiver(bound, _)) => self.trait_argument(bound, arg),
             (_, Ty::ByteRef(mode)) => self.element_argument(arg, mode),
+            (_, Ty::AppendFile(_)) => self.append_argument(arg, ty),
             (_, Ty::Arena) => self.arena_argument(arg),
             (_, Ty::Allocator(_)) => Ok(self.resource(arg, buffers::Resource::Allocator)?.0),
             (_, Ty::Buffer(_)) => Ok(self.resource(arg, buffers::Resource::Buffer)?.0),
