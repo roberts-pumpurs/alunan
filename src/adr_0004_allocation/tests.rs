@@ -1072,3 +1072,8 @@ fn method_growth_releases_allocations_made_before_and_after_a_split() {
 fn borrowed_remainders_leave_the_release_obligation_with_the_original_record() {
     check_record_storage(include_str!("../../tests/programs/borrow-rest-owned.alu"));
 }
+
+#[test]
+fn stored_allocator_keeps_the_input_alive_across_both_releases() {
+    check_record_storage(include_str!("../../tests/programs/stored-allocator.alu"));
+}

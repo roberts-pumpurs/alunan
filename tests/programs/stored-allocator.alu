@@ -1,0 +1,37 @@
+struct State<'input, A> {
+    source: &'input [u8],
+    data: Buffer<A>,
+    label: String<A>
+}
+
+impl<'line, S> State<'line, S> {
+    fn save(&mut self, pool: &mut Allocator<S>) -> &'line [u8] needs Alloc<S>, Free<S> {
+        discard appendGrowing(&mut self.data, self.source, pool);
+        self.source
+    }
+}
+
+fn prepare<'a, P>(state: &mut State<'a, P>, pool: &mut Allocator<P>) -> &'a [u8] needs Alloc<P>, Free<P> {
+    let source = state.save(pool);
+    discard state.label.appendGrowing("label", pool);
+    source
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut line = [b'd'; 4];
+    line[1] = b'a';
+    line[2] = b't';
+    line[3] = b'a';
+    let buffer: Buffer<A> = Buffer.empty();
+    let text: String<A> = String.empty();
+    let mut state = State { data: move buffer, label: move text, source: &line[0..4] };
+    let original = prepare(&mut state, alloc);
+    discard Stdout.line(state.data.bytes());
+    discard Stdout.line(bytes(state.label.asStr()));
+    let { data, label, .._ } = move state;
+    Buffer.free(move data, alloc);
+    String.free(move label, alloc);
+    if original.len() < 2 || original[1] != b'a' { return 1; }
+    line[0] = b'x';
+    0
+}

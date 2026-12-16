@@ -12,7 +12,9 @@ pub Declaration: Declaration = {
         Declaration::Impl {brand:None,lifetimes:vec![], arguments:vec![], bound:None,record,methods,span:l..r},
     <l:@L> "impl" "<" <brand:Name> ">" <record:Name> "<" <argument:BoundName> ">" <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Impl {brand:Some((brand,argument)),lifetimes:vec![],arguments:vec![],bound:None,record,methods,span:l..r},
-    <l:@L> "impl" "<" <lifetimes:List<Lifetime>> ">" <record:Name> "<" <arguments:List<Lifetime>> ">" <r:@R> "{" <methods:Function*> "}" =>
+    <l:@L> "impl" "<" <lifetimes:(<Lifetime> ",")+> <brand:Name> ">" <record:Name> "<" <arguments:(<Lifetime> ",")+> <argument:BoundName> ">" <r:@R> "{" <methods:Function*> "}" =>
+        Declaration::Impl {brand:Some((brand,argument)),lifetimes,arguments,bound:None,record,methods,span:l..r},
+    <l:@L> "impl" "<" <lifetimes:StoredLifetimes> ">" <record:Name> "<" <arguments:StoredLifetimes> ">" <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Impl {brand:None,lifetimes,arguments,bound:None,record,methods,span:l..r},
     <l:@L> "struct" <name:Name> <params:StructParameters?> <marker:("implements" <Name>)?> "{" <fields:Fields<FieldType>> "}" <r:@R> => {
         let (brand, lifetimes) = params.unwrap_or_default();
@@ -32,8 +34,11 @@ pub Declaration: Declaration = {
 };
 StructParameters: crate::syntax::StructParameters = {
     "<" <brand:Name> ">" => (Some(brand), vec![]),
-    "<" <lifetimes:List<Lifetime>> ">" => (None, lifetimes),
+    "<" <lifetimes:StoredLifetimes> ">" => (None, lifetimes),
+    "<" <lifetimes:(<Lifetime> ",")+> <brand:Name> ">" => (Some(brand), lifetimes),
 };
+StoredLifetimes: Vec<(String, crate::data::Span)> =
+    <previous:(<Lifetime> ",")*> <last:Lifetime> => previous.into_iter().chain([last]).collect();
 FieldType: TypeName = { Type, NamedReference };
 Function: Function = <header:Header> <body:Block> => Function { header, body };
 Lifetime: (String, crate::data::Span) = <l:@L> <name:"lifetime"> <r:@R> => (name.to_owned(), l..r);
@@ -105,7 +110,10 @@ Param: Parameter = {
         Parameter::Callback { name, lifetimes:lifetimes.unwrap_or_default(), params: params.unwrap_or_default(), result, variable, span: l..r },
 };
 StoredReference: TypeName = {
-    <l:@L> "&" <m:"mut"?> <name:Name> "<" <args:List<Lifetime>> ">" <r:@R> =>
+    <l:@L> "&" <m:"mut"?> <name:Name> "<" <args:(<Lifetime> ",")+> <brand:NamedType> ">" <r:@R> =>
+        TypeName { name, args:vec![brand], span:l..r, bound:Some(Bound::Stored(
+            if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}, args)) },
+    <l:@L> "&" <m:"mut"?> <name:Name> "<" <args:StoredLifetimes> ">" <r:@R> =>
         TypeName { name, args:vec![], span:l..r, bound:Some(Bound::Stored(
             if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}, args)) },
 };

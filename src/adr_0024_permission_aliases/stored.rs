@@ -98,12 +98,12 @@ pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
     for declaration in &mut *declarations {
         let Declaration::Impl {
             bound: None,
-            brand: None,
             record,
             lifetimes,
             arguments,
             methods,
             span,
+            ..
         } = declaration
         else {
             continue;
@@ -297,6 +297,49 @@ mod tests {
             );
             let e = compile(&hit).err().unwrap();
             assert!(e.message.contains("invalidate borrowed bytes"), "{e:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod stored_allocator {
+    use crate::compiler::compile;
+
+    #[test]
+    fn growth_or_clear_invalidates_only_views_into_the_changed_storage() {
+        let template = "
+          struct Query<'a, 'b, A> {
+              text: &'a [u8], left: Buffer<A>, key: &'b [u8], right: Buffer<A>
+          }
+          impl<'key, 'input, S> Query<'input, 'key, S> {
+              fn update(&mut self, pool: &mut Allocator<S>) -> Unit needs Alloc<S>, Free<S>, Stdout {
+                  let view = self.SOURCE;
+                  CHANGE;
+                  discard Stdout.line(view);
+              }
+          }";
+        for source in ["text", "left.bytes()", "key", "right.bytes()"] {
+            for target in ["left", "right"] {
+                for update in [
+                    format!("self.{target}.clear()"),
+                    format!("discard appendGrowing(&mut self.{target}, self.key, pool)"),
+                    format!("discard appendWithinCapacity(&mut self.{target}, self.text)"),
+                ] {
+                    let src = template
+                        .replace("SOURCE", source)
+                        .replace("CHANGE", &update);
+                    let result = compile(&src);
+                    if source.starts_with(target) {
+                        let error = result.err().unwrap();
+                        assert!(
+                            error.message.contains("invalidate borrowed bytes"),
+                            "{src} {error:?}"
+                        );
+                    } else {
+                        result.unwrap_or_else(|e| panic!("{src} {e:?}"));
+                    }
+                }
+            }
         }
     }
 }

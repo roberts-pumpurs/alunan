@@ -434,13 +434,22 @@ fn transfer(
                 | Op::Array(crate::moves::ArrayInit::Copy(id), _) => *id == owner && mutable,
                 Op::Read(id) => *id == owner,
                 Op::Take(id) if body.locals[*id].0.borrowed_view() => false,
+                // Field writes only invalidate views of owned storage,
+                // handled above. A sibling can hold an external input.
                 Op::Append {
-                    buffer: Place { local: id, .. },
+                    buffer:
+                        Place {
+                            local: id,
+                            field: None,
+                        },
                     ..
                 }
                 | Op::Take(id)
                 | Op::MoveBuffer(id)
-                | Op::Clear(Place { local: id, .. })
+                | Op::Clear(Place {
+                    local: id,
+                    field: None,
+                })
                 | Op::Free { buffer: id, .. }
                 | Op::Store(id, ..)
                 | Op::CheckLive(id) => body.storage(*id) == owner,

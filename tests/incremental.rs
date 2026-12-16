@@ -1367,3 +1367,17 @@ fn window_parameters_recheck_changed_lifetimes_and_erase_renamings() {
     let wrong = src.replace("&Window<'line, 'k>", "&Window<'k, 'line>");
     compare_erased_names(src, &renamed, &wrong, "argument 1.key");
 }
+
+#[test]
+fn stored_allocator_rechecks_the_source_and_erases_both_names() {
+    let src = include_str!("programs/stored-allocator.alu");
+    let renamed = src
+        .replace("'line", "'bytes")
+        .replace(", S>", ", Storage>")
+        .replace("<S>", "<Storage>");
+    let wrong = src.replace(
+        "let source = state.save(pool);",
+        "let source = state.data.bytes();",
+    );
+    compare_erased_names(src, &renamed, &wrong, "`state.data` is outside");
+}

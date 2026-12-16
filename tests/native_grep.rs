@@ -1990,3 +1990,8 @@ fn window_parameters_keep_the_result_source_through_callbacks_and_handlers() {
     compare_sanitized_program("window-parameter", "xx\n");
     compare_sanitized_program("window-operation", "aa\n");
 }
+
+#[test]
+fn stored_allocator_keeps_the_caller_input_after_freeing_both_owners() {
+    check_record_storage("stored-allocator");
+}

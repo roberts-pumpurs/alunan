@@ -242,8 +242,28 @@ changes which field can supply the result. Swapping the callback's
 return lifetime makes the diagnostic name both fields. The
 [operation example](../../tests/programs/window-operation.alu)
 checks the same contract across an effect and its handler.
-Combining an allocator identity and stored lifetimes on one struct
-remains open.
+
+## Stored input beside owned storage
+
+In [the allocation example](../../tests/programs/stored-allocator.alu),
+`State<'input, A>` borrows the input and owns a buffer and a string.
+Search for `'input` to find the stored view. Search for `A` in the
+field declarations to find both owners. As on a function, write
+the lifetimes before the allocator identity. A reader can follow
+`'line` in `save` to see why the caller can still read the original
+bytes after releasing both allocations.
+
+[Returning the buffer's bytes](../../tests/programs/stored-allocator-wrong.alu)
+under that lifetime would allow a read after release. The checker
+rejects the return. An earlier check also rejected appending the
+external input to the buffer. It compared the struct alone and missed
+that the borrow came from a different field. The checker now compares
+the field as well.
+
+Run `cargo test --locked stored_allocator` for 24 combinations of
+source, destination and operation. The tests also fail each request,
+check both releases and compare the C after renaming both parameters.
+Explicit stored lifetime arguments on by-value parameters remain open.
 
 ## Callback lifetimes
 

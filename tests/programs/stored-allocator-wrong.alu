@@ -1,0 +1,7 @@
+struct State<'input, A> { source: &'input [u8], data: Buffer<A> }
+
+impl<'line, S> State<'line, S> {
+    fn original(&self) -> &'line [u8] {
+        self.data.bytes()
+    }
+}

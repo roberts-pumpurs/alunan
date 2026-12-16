@@ -2052,3 +2052,54 @@ fn window_parameters_check_field_positions_and_separate_binders() {
         );
     }
 }
+
+#[test]
+fn stored_allocator_separates_the_borrowed_input_from_owned_storage() {
+    let bad = include_str!("programs/stored-allocator-wrong.alu");
+    let source = include_str!("programs/stored-allocator.alu");
+    for (edit, reason) in [
+        (
+            bad.to_owned(),
+            "`self.data` is outside the declared return sources",
+        ),
+        (
+            source.replace("state: &mut State<'a, P>", "state: &mut State<'a>"),
+            "name the allocator identity",
+        ),
+        (
+            source.replace(
+                "let source = state.save(pool);",
+                "let source = state.data.bytes();",
+            ),
+            "`state.data` is outside",
+        ),
+        (
+            source.replace("let { data, label", "line[0] = b'q'; let { data, label"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace(
+                "fn prepare<'a, P>(state: &mut State<'a, P>",
+                "fn prepare<'a, P, Q>(state: &mut State<'a, Q>",
+            ),
+            "expected Q, found P",
+        ),
+        (
+            source.replace(
+                "let original = prepare(&mut state, alloc);",
+                "let original = state.data.bytes(); discard prepare(&mut state, alloc);",
+            ),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace("State<'line, S>", "State<'line, T>"),
+            "expected allocator identity `S`",
+        ),
+    ] {
+        let diagnostic = rejection("stored-allocator", &edit);
+        assert!(
+            diagnostic.contains(reason),
+            "{diagnostic} expected {reason}"
+        );
+    }
+}
