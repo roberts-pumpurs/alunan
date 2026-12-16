@@ -1,0 +1,7 @@
+fn startsWithA(line: Bytes) -> Bool {
+    line.len() > 0 && line[0] == b'a'
+}
+
+pub fn selected(line: Bytes) -> Bool {
+    startsWithA(line)
+}

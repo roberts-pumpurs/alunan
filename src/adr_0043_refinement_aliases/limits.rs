@@ -124,6 +124,7 @@ impl Aliases {
                 format!("expected a {} limit, found usize", width.name(self)),
             )),
             LimitExpr::Call(name, args) => {
+                self.visibility.check(name, span)?;
                 let Some(&function) = self.functions.get(name) else {
                     return Err(Error::new(
                         span.clone(),

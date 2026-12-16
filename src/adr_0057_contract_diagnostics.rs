@@ -1,7 +1,7 @@
 use crate::data::Span;
 use codespan_reporting::{
     diagnostic::{Diagnostic, Label},
-    files::SimpleFile,
+    files::SimpleFiles,
     term,
 };
 
@@ -65,18 +65,45 @@ impl Error {
         Some(first)
     }
 
+    #[cfg(test)]
     pub fn render(self, path: &str, source: &str) -> String {
-        let file = SimpleFile::new(path, source);
+        self.render_sources([(path.into(), source, 0)])
+    }
+
+    pub fn render_files(self, files: &crate::explicit::sources::Sources) -> String {
+        self.render_sources(
+            files
+                .files()
+                .map(|(path, text, base)| (path.to_string_lossy(), text, base)),
+        )
+    }
+
+    fn render_sources<'a>(
+        self,
+        sources: impl IntoIterator<Item = (std::borrow::Cow<'a, str>, &'a str, usize)>,
+    ) -> String {
+        let mut files = SimpleFiles::new();
+        let mut offsets = Vec::new();
+        for (path, text, base) in sources {
+            files.add(path, text);
+            offsets.push(base);
+        }
+        let location = |span: &Span| {
+            let id = offsets.partition_point(|&offset| offset <= span.start) - 1;
+            (id, span.start - offsets[id]..span.end - offsets[id])
+        };
         let mut text = String::new();
         let config = term::Config::default();
         for error in std::iter::once(&self).chain(&self.additional) {
+            let (id, primary) = location(&error.span);
             let mut diag = Diagnostic::error()
                 .with_message(&error.message)
-                .with_label(Label::primary((), error.span.clone()));
+                .with_label(Label::primary(id, primary));
             for (span, note) in &error.related {
-                diag = diag.with_label(Label::secondary((), span.clone()).with_message(note));
+                let (id, site) = location(span);
+                diag = diag.with_label(Label::secondary(id, site).with_message(note));
             }
-            match term::emit_into_string(&config, &file, &diag) {
+            match term::emit_into_string(&config, &files, &diag) {
                 Ok(rendered) => text.push_str(&rendered),
                 Err(_) => {
                     text.push_str(&error.message);

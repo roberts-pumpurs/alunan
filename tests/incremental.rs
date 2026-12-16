@@ -3620,3 +3620,199 @@ fn trait_exit_edits_recheck_markers_catches_and_both_declared_exit_sets() {
     fs::write(&file, good).unwrap();
     assert_eq!(invoke(home, &file, "run", &[]), original);
 }
+
+const IMPORT_MAIN: &str = include_str!("programs/source-import.alu");
+const IMPORT_RULES: &str = include_str!("programs/support/rules.alu");
+const IMPORT_OUTPUT: &str = include_str!("programs/support/output.alu");
+
+fn import_files(home: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let file = home.join("source.alu");
+    let rules = home.join("support/rules.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    fs::write(&file, IMPORT_MAIN).unwrap();
+    fs::write(&rules, IMPORT_RULES).unwrap();
+    fs::write(home.join("support/output.alu"), IMPORT_OUTPUT).unwrap();
+    (file, rules)
+}
+
+#[test]
+fn source_import_edits_recheck_saved_bytes_and_report_the_current_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let (file, rules) = import_files(home);
+    let modified = rules.metadata().unwrap().modified().unwrap();
+    let run = |arg: &str, expected: &[u8]| {
+        let run = |root: &Path| invoke(root, &file, "run", &[arg]);
+        let cached = run(home);
+        assert_eq!(cached, run(&home.join("fresh")));
+        assert!(cached.status.success(), "{cached:?}");
+        assert_eq!(cached.stdout, expected);
+        let exe = home.join("native");
+        let build = invoke(home, &file, "build", &["-o", exe.to_str().unwrap()]);
+        assert!(build.status.success(), "{build:?}");
+        assert_eq!(cached, Command::new(&exe).arg(arg).output().unwrap());
+        fs::remove_file(exe).unwrap();
+    };
+    run("ark", b"ark\n");
+    let change = |before: &str, after: &str| {
+        let edit = IMPORT_RULES.replace(before, after);
+        assert_eq!(edit.len(), IMPORT_RULES.len());
+        fs::write(&rules, edit).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&rules)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+    };
+    change("b'a'", "b'b'");
+    run("bark", b"bark\n");
+    change("> 0", ">=0");
+    let err = rejected_edits(home, &file, IMPORT_MAIN);
+    assert!(
+        err.contains("cannot prove the byte index") && err.contains("support/rules.alu:2:"),
+        "{err}"
+    );
+    change("pub fn", "    fn");
+    let err = rejected_edits(home, &file, IMPORT_MAIN);
+    for marker in [
+        "is private",
+        "support/output.alu:4:",
+        "support/rules.alu:5:",
+    ] {
+        assert!(err.contains(marker), "{err}");
+    }
+    fs::remove_file(&rules).unwrap();
+    let err = rejected_edits(home, &file, IMPORT_MAIN);
+    assert!(
+        err.contains("cannot import") && err.contains("support/output.alu:1:"),
+        "{err}"
+    );
+    fs::write(&rules, format!("// café\n{IMPORT_RULES}")).unwrap();
+    let trace = trace(home, &file);
+    assert!(trace.contains("reuse arithmetic(startsWithA)"), "{trace}");
+    run("ark", b"ark\n");
+}
+
+#[test]
+fn source_import_requires_permissions_in_each_public_and_private_body() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let (file, rules) = import_files(home);
+    trace(home, &file);
+    for function in ["selected", "startsWithA"] {
+        let header = format!("fn {function}(line: Bytes) -> Bool {{");
+        let edit = IMPORT_RULES.replace(
+            &header,
+            &format!("{header} if false {{ discard Stdout.line(line); }}"),
+        );
+        fs::write(&rules, edit).unwrap();
+        let err = rejected_edits(home, &file, IMPORT_MAIN);
+        assert!(
+            err.contains(&format!("{function} does not declare Stdout")),
+            "{err}"
+        );
+    }
+    fs::write(&rules, IMPORT_RULES).unwrap();
+    let err = rejected_edits(home, &file, &IMPORT_MAIN.replace(" needs Stdout", ""));
+    for marker in [
+        "reportLine requires Stdout",
+        "source.alu:5:",
+        "support/output.alu:3:",
+    ] {
+        assert!(err.contains(marker), "{err}");
+    }
+    fs::write(&rules, "// 空\nfn broken() -> Bool { true ☃ }").unwrap();
+    let err = rejected_edits(home, &file, IMPORT_MAIN);
+    assert!(
+        err.contains("support/rules.alu:2:") && err.contains("unsupported character"),
+        "{err}"
+    );
+}
+
+#[test]
+fn source_import_checks_callbacks_predicates_bounds_and_transitive_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let (file, rules) = import_files(home);
+    let call = "fn unused(line: Bytes) -> Bool { selected(line) }";
+    let err = rejected_edits(home, &file, &format!("{IMPORT_MAIN}\n{call}"));
+    assert!(err.contains("import support/rules.alu directly"), "{err}");
+    let direct = format!("import \"support/rules.alu\";\n{IMPORT_MAIN}\n{call}");
+    fs::write(&file, &direct).unwrap();
+    trace(home, &file);
+    let ir = String::from_utf8(invoke(home, &file, "dump-ir", &[]).stdout).unwrap();
+    assert_eq!(ir.matches("fn selected#").count(), 1);
+    assert!(ir.contains("@support/rules.alu:5:5"), "{ir}");
+    let build = invoke(home, &file, "build", &["-o", rules.to_str().unwrap()]);
+    assert_eq!(build.status.code(), Some(2), "{build:?}");
+    assert_eq!(fs::read_to_string(&rules).unwrap(), IMPORT_RULES);
+    fs::write(
+        &rules,
+        format!("{IMPORT_RULES}\nfn cap(n: usize) -> usize {{ n }}"),
+    )
+    .unwrap();
+    for (usage, name) in [
+        ("type Valid = { x: Bytes | startsWithA(x) };", "startsWithA"),
+        (
+            "fn test(cb: fn(Bytes) -> Bool) -> Bool { cb(b\"a\") } fn unused() -> Bool { test(startsWithA) }",
+            "startsWithA",
+        ),
+        (
+            "type AtMost(limit: usize) = { n: usize | n <= limit }; fn unused(n: AtMost(cap(2))) -> Unit {}",
+            "cap",
+        ),
+    ] {
+        let src = format!("import \"support/rules.alu\";\n{IMPORT_MAIN}\n{usage}");
+        let err = rejected_edits(home, &file, &src);
+        assert!(
+            err.contains(&format!("function `{name}` is private")),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn source_import_keeps_entry_selection_in_the_root_and_handles_cycles_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let other = home.join("other.alu");
+    fs::write(&file, "import \"other.alu\";").unwrap();
+    fs::write(
+        &other,
+        "fn report(a: Bytes, b: Bytes) -> Result<Bool, WriteError> { Ok(true) }",
+    )
+    .unwrap();
+    trace(home, &file);
+    for (cmd, args) in [("run", &["ark"][..]), ("dump-c", &[])] {
+        let out = invoke(home, &file, cmd, args);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("expected a main or report function"),
+            "{out:?}"
+        );
+    }
+    fs::write(&other, "fn main(argv: &[Bytes]) -> Int { 0 }").unwrap();
+    let err = rejected_edits(home, &file, "import \"other.alu\";");
+    assert!(err.contains("only the root file can declare main"), "{err}");
+    fs::write(
+        &other,
+        "import \"source.alu\"; pub fn run() -> Int { status() }",
+    )
+    .unwrap();
+    let root =
+        "fn status() -> Int { 0 } import \"other.alu\"; fn main(argv: &[Bytes]) -> Int { run() }";
+    let err = rejected_edits(home, &file, root);
+    assert!(
+        err.contains("function `status` is private to source.alu"),
+        "{err}"
+    );
+    fs::write(&file, format!("pub {root}")).unwrap();
+    let run = invoke(home, &file, "run", &[]);
+    assert!(run.status.success(), "{run:?}");
+    for path in ["../other.alu", "/other.alu", "other.txt", "a//b.alu"] {
+        let err = rejected_edits(home, &file, &format!("import \"{path}\";"));
+        assert!(err.contains("expected a relative .alu path"), "{err}");
+    }
+}

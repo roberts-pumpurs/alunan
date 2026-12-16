@@ -322,7 +322,8 @@ impl Program {
         let location = |span: &Span| {
             let line = starts.partition_point(|&start| start <= span.start);
             let col = source[starts[line - 1]..span.start].chars().count() + 1;
-            format!("@{line}:{col}")
+            let location = self.aliases.visibility.location(span, line);
+            format!("@{location}:{col}")
         };
         let mut out = String::new();
         for (index, (sig, body)) in self.signatures.iter().zip(&self.bodies).enumerate() {

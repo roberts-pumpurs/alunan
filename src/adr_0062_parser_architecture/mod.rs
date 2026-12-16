@@ -23,6 +23,10 @@ pub struct Constant {
 }
 
 pub enum Declaration {
+    Import {
+        path: String,
+        span: Span,
+    },
     Constants {
         name: String,
         contract: Option<String>,
@@ -94,6 +98,7 @@ pub enum Declaration {
 }
 
 pub struct Function {
+    pub public: bool,
     pub header: Header,
     pub body: Vec<Stmt>,
 }
@@ -320,9 +325,24 @@ fn diagnostic(issue: Issue<'_>, tokens: &[Spanned<'_>]) -> Error {
     Error::new(span, message)
 }
 
+#[cfg(test)]
 fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
+    recover_at(source, 0)
+}
+
+fn recover_at(source: &str, offset: usize) -> (Vec<Declaration>, Vec<Error>) {
     let mut errors = Vec::new();
-    let tokens = lex(source, &mut errors);
+    let mut tokens = lex(source, &mut errors);
+    if offset != 0 {
+        for (start, _, end) in &mut tokens {
+            *start += offset;
+            *end += offset;
+        }
+        for error in &mut errors {
+            error.span.start += offset;
+            error.span.end += offset;
+        }
+    }
     let parser = grammar::DeclarationParser::new();
     let mut declarations = Vec::new();
     // A declaration boundary lets us continue even after a missing brace.
@@ -335,11 +355,16 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
         );
         let mut depth = 0usize;
         let mut end = remaining.len();
-        for (i, (_, token, _)) in remaining.iter().enumerate().skip(1) {
+        let prefix = if matches!(remaining[0].1, Token::Fixed("pub")) {
+            2
+        } else {
+            1
+        };
+        for (i, (_, token, _)) in remaining.iter().enumerate().skip(prefix) {
             match token {
                 Token::Fixed(
-                    "trait" | "impl" | "struct" | "enum" | "type" | "effects" | "effect"
-                    | "handler",
+                    "import" | "pub" | "trait" | "impl" | "struct" | "enum" | "type" | "effects"
+                    | "effect" | "handler",
                 ) => {
                     end = i;
                     break;
@@ -370,7 +395,7 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
     }
     if declarations.is_empty() && errors.is_empty() {
         errors.push(Error::new(
-            source.len()..source.len(),
+            offset + source.len()..offset + source.len(),
             "expected a declaration",
         ));
     }
@@ -378,7 +403,11 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
 }
 
 pub fn parse(source: &str) -> Result<Vec<Declaration>> {
-    let (declarations, errors) = recover(source);
+    parse_at(source, 0)
+}
+
+pub fn parse_at(source: &str, offset: usize) -> Result<Vec<Declaration>> {
+    let (declarations, errors) = recover_at(source, offset);
     if let Some(error) = Error::combine(errors) {
         return Err(error);
     }

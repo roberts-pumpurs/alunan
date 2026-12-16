@@ -46,3 +46,41 @@ the value of `E` because the signature explicitly says where it comes from.
    even if every caller already declares `Output`. Repeat with a public matcher.
 2. Pass a printer to `scan` inside a function declaring only `Input, Stall`.
    Report the missing `Output` at the call. Accept a counter in its place.
+
+## Public functions across files
+
+To find the writer in the [three-file example](../../tests/programs/source-import.alu),
+start with the call to `reportLine`. Follow the import to
+[output.alu](../../tests/programs/support/output.alu). Its `pub fn`
+declares `needs Stdout`. Both matchers in
+[rules.alu](../../tests/programs/support/rules.alu) promise an empty
+effect set. Search for the declarations with this command.
+
+```sh
+rg -n 'import |fn (reportLine|selected|startsWithA)|needs Stdout' tests/programs/source-import.alu tests/programs/support
+```
+
+A file can call its own functions and the public functions of files
+it imports directly. The rule also covers passing a named callback
+and using a helper in a refinement. A private implementation can
+change without giving its callers permission to name the helper.
+[Calling the private matcher](../../tests/programs/source-import-private.alu)
+reports the call and its declaration in their respective files.
+
+The prototype uses `import "rules.alu";` and `pub fn`. Resolve the
+path relative to the importing file. Use file and directory names
+made of ASCII letters, digits, dots, underscores or hyphens. The
+path must end in `.alu`. Absolute paths and parent components fail.
+Files have no top-level execution. Two imports of the same file,
+including a cycle, contribute one set of declarations. Recursive
+calls still need a [termination check](0045-termination.md).
+
+All top-level names must be distinct across the program. Only free
+functions have visibility rules so far. Types, methods, handlers
+and effects share a single namespace. Only the root file can define
+`main` or supply the pilot's fallback `report` entry point.
+
+Run `cargo test --locked source_import`. The tests add a dead write
+to each matcher, change the public contract and remove a file.
+They compare clean and cached results after edits that preserve
+both file size and modification time.

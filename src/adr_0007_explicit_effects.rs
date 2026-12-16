@@ -1,3 +1,5 @@
+pub mod sources;
+
 use crate::{
     data::{Signature, Span},
     diagnostic::{Error, Result},

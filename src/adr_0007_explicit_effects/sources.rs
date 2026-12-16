@@ -1,0 +1,200 @@
+use crate::{
+    data::Span,
+    diagnostic::{Error, Result},
+    syntax::{Declaration, parse_at},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+struct File {
+    path: PathBuf,
+    range: Span,
+}
+
+pub struct Sources {
+    pub text: String,
+    files: Vec<File>,
+}
+
+struct Module {
+    start: usize,
+    preceding_lines: usize,
+    name: String,
+    imports: BTreeSet<usize>,
+}
+
+#[derive(Default)]
+pub struct Visibility {
+    modules: Vec<Module>,
+    functions: BTreeMap<String, (Span, bool)>,
+}
+
+impl Visibility {
+    fn module(&self, site: &Span) -> usize {
+        self.modules.partition_point(|m| m.start <= site.start) - 1
+    }
+
+    pub fn root_report(&self, sig: &crate::data::Signature) -> bool {
+        sig.name == "report" && (self.modules.is_empty() || self.module(&sig.span) == 0)
+    }
+
+    pub fn check(&self, name: &str, site: &Span) -> Result<()> {
+        let Some((decl, public)) = self.functions.get(name) else {
+            return Ok(());
+        };
+        let caller = self.module(site);
+        let target = self.module(decl);
+        if caller == target || *public && self.modules[caller].imports.contains(&target) {
+            return Ok(());
+        }
+        let message = if *public {
+            format!(
+                "import {} directly to use `{name}`",
+                self.modules[target].name
+            )
+        } else {
+            format!(
+                "function `{name}` is private to {}",
+                self.modules[target].name
+            )
+        };
+        Err(Error::new(site.clone(), message).related(decl.clone(), "function declared here"))
+    }
+
+    pub fn location(&self, span: &Span, line: usize) -> String {
+        if self.modules.len() < 2 {
+            return line.to_string();
+        }
+        let module = &self.modules[self.module(span)];
+        format!("{}:{}", module.name, line - module.preceding_lines)
+    }
+}
+
+impl Sources {
+    pub fn load(root: &Path) -> std::result::Result<(Self, Vec<Declaration>, Visibility), String> {
+        let text = fs::read_to_string(root).map_err(|e| format!("{}: {e}", root.display()))?;
+        let mut sources = Self {
+            files: vec![File {
+                path: root.to_owned(),
+                range: 0..text.len(),
+            }],
+            text,
+        };
+        let (declarations, visibility) = sources.resolve().map_err(|e| e.render_files(&sources))?;
+        Ok((sources, declarations, visibility))
+    }
+
+    pub fn files(&self) -> impl Iterator<Item = (&Path, &str, usize)> {
+        self.files
+            .iter()
+            .map(|f| (f.path.as_path(), &self.text[f.range.clone()], f.range.start))
+    }
+
+    pub fn contains(&self, output: &Path) -> bool {
+        fs::canonicalize(output).is_ok_and(|out| {
+            self.files
+                .iter()
+                .any(|f| fs::canonicalize(&f.path).is_ok_and(|path| path == out))
+        })
+    }
+
+    fn import(&mut self, from: usize, path: &str, site: Span) -> Result<usize> {
+        if !path.ends_with(".alu")
+            || path.split('/').any(|part| {
+                matches!(part, "" | "." | "..")
+                    || !part
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            })
+        {
+            return Err(Error::new(
+                site,
+                "expected a relative .alu path with no parent components",
+            ));
+        }
+        let path = self.files[from].path.with_file_name(path);
+        let failure = |e| {
+            Error::new(
+                site.clone(),
+                format!("cannot import {}: {e}", path.display()),
+            )
+        };
+        let resolved = fs::canonicalize(&path).map_err(failure)?;
+        if let Some(id) = self
+            .files
+            .iter()
+            .position(|f| fs::canonicalize(&f.path).as_ref().ok() == Some(&resolved))
+        {
+            return Ok(id);
+        }
+        let text = fs::read_to_string(&path).map_err(failure)?;
+        // One unused byte makes the end of one file distinct from the
+        // beginning of the next even when both spans are empty.
+        self.text.push('\n');
+        let start = self.text.len();
+        self.text.push_str(&text);
+        self.files.push(File {
+            path,
+            range: start..self.text.len(),
+        });
+        Ok(self.files.len() - 1)
+    }
+
+    fn resolve(&mut self) -> Result<(Vec<Declaration>, Visibility)> {
+        let mut visibility = Visibility::default();
+        let mut declarations = Vec::new();
+        let mut preceding_lines = 0;
+        // Discover the closure iteratively. Each file supplies exactly one
+        // set of declarations even when two import paths reach it.
+        while visibility.modules.len() < self.files.len() {
+            let id = visibility.modules.len();
+            let file = &self.files[id];
+            let source = &self.text[file.range.clone()];
+            let mut module = Module {
+                start: file.range.start,
+                preceding_lines,
+                name: file
+                    .path
+                    .strip_prefix(self.files[0].path.parent().unwrap())
+                    .unwrap()
+                    .to_string_lossy()
+                    .escape_default()
+                    .to_string(),
+                imports: BTreeSet::new(),
+            };
+            let items = parse_at(source, module.start)?;
+            preceding_lines += source.matches('\n').count() + 1;
+            for item in items {
+                match item {
+                    Declaration::Import { path, span } => {
+                        module.imports.insert(self.import(id, &path, span)?);
+                    }
+                    Declaration::Function(ref f) => {
+                        if id != 0 && f.header.name == "main" {
+                            return Err(Error::new(
+                                f.header.span.clone(),
+                                "only the root file can declare main",
+                            ));
+                        }
+                        declarations.push(item);
+                    }
+                    _ => declarations.push(item),
+                }
+            }
+            visibility.modules.push(module);
+        }
+        if self.files.len() > 1 {
+            for item in &declarations {
+                if let Declaration::Function(f) = item {
+                    visibility
+                        .functions
+                        .insert(f.header.name.clone(), (f.header.span.clone(), f.public));
+                }
+            }
+        }
+        Ok((declarations, visibility))
+    }
+}

@@ -20,7 +20,12 @@ pub struct Program {
 
 #[cfg(test)]
 pub fn compile(source: &str) -> Result<Program> {
-    compile_saved(source, false, None)
+    compile_saved(
+        crate::syntax::parse(source)?,
+        Default::default(),
+        false,
+        None,
+    )
 }
 
 pub(crate) struct Graphs {
@@ -29,17 +34,26 @@ pub(crate) struct Graphs {
     pub functions: Vec<lower::Lowered>,
 }
 
+#[cfg(test)]
 pub(crate) fn lower_source(source: &str) -> Result<Graphs> {
+    lower_declarations(crate::syntax::parse(source)?, Default::default())
+}
+
+fn lower_declarations(
+    declarations: Vec<crate::syntax::Declaration>,
+    visibility: crate::explicit::sources::Visibility,
+) -> Result<Graphs> {
     let resolve::Resolved {
         mut signatures,
         mut trees,
         mut defs,
-    } = resolve::resolve(crate::syntax::parse(source)?)?;
+    } = resolve::resolve(declarations, visibility)?;
     let instances = resolve::instances::resolve(&mut defs, &mut signatures, &trees)?;
     for sig in &signatures {
         if sig.can_raise() {
             if sig.name == "main"
-                || (sig.name == "report" && !signatures.iter().any(|s| s.name == "main"))
+                || (defs.aliases.visibility.root_report(sig)
+                    && !signatures.iter().any(|s| s.name == "main"))
             {
                 return Err(Error::new(
                     sig.span.clone(),
@@ -61,7 +75,8 @@ pub(crate) fn lower_source(source: &str) -> Result<Graphs> {
 }
 
 pub fn compile_saved(
-    source: &str,
+    declarations: Vec<crate::syntax::Declaration>,
+    visibility: crate::explicit::sources::Visibility,
     trace: bool,
     cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
 ) -> Result<Program> {
@@ -70,14 +85,17 @@ pub fn compile_saved(
         defs,
         signatures,
         functions,
-    } = lower_source(source)?;
+    } = lower_declarations(declarations, visibility)?;
     let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = functions
         .into_iter()
         .map(|l| (l.body, l.stream_loops))
         .unzip();
     let main = signatures.iter().find(|f| f.name == "main");
-    if let Some(main) = main.or_else(|| signatures.iter().find(|f| f.name == "report"))
-        && (!main.predicates.is_empty() || !main.limits.is_empty())
+    if let Some(main) = main.or_else(|| {
+        signatures
+            .iter()
+            .find(|f| defs.aliases.visibility.root_report(f))
+    }) && (!main.predicates.is_empty() || !main.limits.is_empty())
     {
         return Err(Error::new(
             main.span.clone(),

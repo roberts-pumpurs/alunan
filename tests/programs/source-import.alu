@@ -1,0 +1,10 @@
+import "support/output.alu";
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    if argv.len() < 2 { return 1; }
+    match reportLine(argv[1]) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    }
+}

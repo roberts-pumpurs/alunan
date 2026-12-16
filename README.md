@@ -99,6 +99,26 @@ with the same command and pass one nonempty pattern without a newline.
 See [the forwarding handler](tests/programs/native-handler.alu) for a
 local handler that counts calls and forwards them to an outer handler.
 
+## Import a function
+
+The [command](tests/programs/source-import.alu) imports
+[output.alu](tests/programs/support/output.alu), which imports
+[rules.alu](tests/programs/support/rules.alu). Each file can call
+its own functions and the `pub fn` declarations of its direct imports.
+The [visibility rules](docs/adr/0007-explicit-effects.md#public-functions-across-files)
+apply to callbacks and refinements too.
+
+```sh
+target/debug/alunan check tests/programs/source-import.alu
+target/debug/alunan run tests/programs/source-import.alu ark
+target/debug/alunan build tests/programs/source-import.alu -o target/select
+target/select ark
+```
+
+Both runs print `ark` and exit with status 0. Pass `bark` to get
+status 1 and no output. Use `dump-ir` to see the file and line for
+each call.
+
 ## Read at an offset
 
 The [checked offsets program](tests/programs/checked-offsets.alu)

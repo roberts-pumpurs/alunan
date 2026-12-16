@@ -28,7 +28,11 @@ impl Program {
             .signatures
             .iter()
             .position(|f| f.name == "main")
-            .or_else(|| self.signatures.iter().position(|f| f.name == "report"))
+            .or_else(|| {
+                self.signatures
+                    .iter()
+                    .position(|f| self.aliases.visibility.root_report(f))
+            })
             .ok_or("expected a main or report function")?;
         let sig = &self.signatures[entry];
         if sig.policy.is_some()

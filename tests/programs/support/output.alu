@@ -1,0 +1,9 @@
+import "rules.alu";
+
+pub fn reportLine(line: Bytes) -> Result<Bool, WriteError> needs Stdout {
+    if selected(line) {
+        Stdout.line(line)?;
+        return Ok(true);
+    }
+    Ok(false)
+}

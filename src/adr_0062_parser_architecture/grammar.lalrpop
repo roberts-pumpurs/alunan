@@ -4,6 +4,8 @@ use crate::data::{Binary, Ty};
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
 
 pub Declaration: Declaration = {
+    <l:@L> "import" <path:"text"> ";" <r:@R> => Declaration::Import { path, span:l..r },
+    "pub" <f:Function> => Declaration::Function(Function { public:true, ..f }),
     <l:@L> "trait" <name:Name> "{" <members:ConstantSpec+> "}" <r:@R> =>
         Declaration::Constants { name, contract:None, members, span:l..r },
     <l:@L> "struct" <name:Name> "implements" <contract:Name> "{" <members:ConstantValue+> "}" <r:@R> =>
@@ -52,7 +54,7 @@ StructParameters: crate::syntax::StructParameters = {
 StoredLifetimes: Vec<(String, crate::data::Span)> =
     <previous:(<Lifetime> ",")*> <last:Lifetime> => previous.into_iter().chain([last]).collect();
 FieldType: TypeName = { Type, NamedReference };
-Function: Function = <header:Header> <body:Block> => Function { header, body };
+Function: Function = <header:Header> <body:Block> => Function { public:false, header, body };
 Lifetime: (String, crate::data::Span) = <l:@L> <name:"lifetime"> <r:@R> => (name.to_owned(), l..r);
 TypeParameter: Generic = <name:Name> <bound:(":" <BoundName>)?> => Generic { name, bound };
 Generic: Generic = {
@@ -406,6 +408,8 @@ extern {
         "for" => Token::Fixed("for"),
         "struct" => Token::Fixed("struct"),
         "enum" => Token::Fixed("enum"),
+        "import" => Token::Fixed("import"),
+        "pub" => Token::Fixed("pub"),
         "fn" => Token::Fixed("fn"),
         "effects" => Token::Fixed("effects"),
         "const" => Token::Fixed("const"),

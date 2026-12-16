@@ -127,6 +127,7 @@ impl Aliases {
         if self.ty(&ty)? != Ty::Bytes {
             return Err(Error::new(ty.span, "expected a Bytes refinement"));
         }
+        self.visibility.check(&function, &ty.span)?;
         let index = *self
             .functions
             .get(&function)

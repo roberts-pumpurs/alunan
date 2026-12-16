@@ -631,6 +631,9 @@ fn check_names(defs: &Definitions, declarations: &[Declaration]) -> Result<()> {
     // Name lookup must not depend on the order of declarations in the file.
     Error::collect(declarations.iter().map(|declaration| {
         let (name, span) = match declaration {
+            Declaration::Import { span, .. } => {
+                return Err(Error::new(span.clone(), "imports require a source file"));
+            }
             Declaration::Impl { .. } => return Ok(()),
             Declaration::Constants { name, span, .. } | Declaration::Trait { name, span, .. } => {
                 (name, span)
@@ -669,8 +672,12 @@ fn check_names(defs: &Definitions, declarations: &[Declaration]) -> Result<()> {
     Ok(())
 }
 
-pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
+pub fn resolve(
+    mut declarations: Vec<Declaration>,
+    visibility: crate::explicit::sources::Visibility,
+) -> Result<Resolved> {
     let mut out = Resolved::default();
+    out.defs.aliases.visibility = visibility;
     check_names(&out.defs, &declarations)?;
     crate::adr_0024_permission_aliases::stored::expand(&mut declarations)?;
     let mut aliases = Vec::new();
@@ -686,6 +693,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     let mut implementations = Vec::new();
     for declaration in declarations {
         match declaration {
+            Declaration::Import { .. } => unreachable!(),
             Declaration::Impl { .. } => implementations.push(declaration),
             Declaration::Constants {
                 name,

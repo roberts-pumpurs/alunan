@@ -331,6 +331,7 @@ pub fn resolve(
                 }
                 continue;
             }
+            defs.aliases.visibility.check(site.name, site.span)?;
             let policy = match (&signatures[base].policy, site.policy) {
                 (Some(p), Some(arg)) => defs.constants.instantiate(
                     &defs.aliases,

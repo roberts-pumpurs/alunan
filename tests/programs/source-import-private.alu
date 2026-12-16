@@ -1,0 +1,5 @@
+import "support/rules.alu";
+
+fn main(argv: &[Bytes]) -> Int {
+    if startsWithA(b"ark") { 0 } else { 1 }
+}

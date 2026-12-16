@@ -163,6 +163,7 @@ impl Builder<'_> {
             }
             return Ok(provider);
         }
+        self.defs.aliases.visibility.check(name, &arg.span)?;
         let (function, actual) = self
             .signatures
             .iter()

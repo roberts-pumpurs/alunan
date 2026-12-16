@@ -19,6 +19,7 @@ enum Alias {
 
 #[derive(Default)]
 pub struct Aliases {
+    pub visibility: crate::explicit::sources::Visibility,
     pub capabilities: crate::adr_0035_library_policies::capabilities::Capabilities,
     pub policies: policies::Policies,
     pub writes: crate::adr_0023_mixed_field_borrows::WriteSets,
@@ -543,6 +544,7 @@ fn resolve_type(aliases: &Aliases, mut t: TypeName) -> Result<Alias> {
                 "predicate must refer to the refinement binder",
             ));
         }
+        aliases.visibility.check(function, &t.span)?;
         let index = *aliases
             .functions
             .get(function)

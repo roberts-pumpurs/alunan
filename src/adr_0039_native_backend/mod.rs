@@ -1127,7 +1127,12 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         .match_indices('\n')
         .map(|(i, _)| i)
         .collect::<Vec<_>>();
-    let line = |span: &Span| 1 + lines.partition_point(|i| *i < span.start);
+    let line = |span: &Span| {
+        program
+            .aliases
+            .visibility
+            .location(span, 1 + lines.partition_point(|i| *i < span.start))
+    };
     for &i in &used {
         writeln!(
             c,
