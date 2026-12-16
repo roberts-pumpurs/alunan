@@ -101,7 +101,17 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
     // A closing angle followed by a member selects a type receiver.
     // Mark its opening angle so ordinary comparisons stay unambiguous.
     let mut angles = Vec::new();
+    let mut scopes = Vec::new();
     for i in 0..tokens.len() {
+        if let [
+            (_, Token::Name(_), _),
+            (_, Token::Name(word @ ("only" | "without")), _),
+            (_, Token::Fixed("{"), _),
+            ..,
+        ] = &tokens[i..]
+        {
+            tokens[i + 1].1 = Token::Fixed(word);
+        }
         // The field colon distinguishes a constructor from the block
         // after a condition, even when the condition is a single name.
         if let [
@@ -127,7 +137,11 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
                     tokens[open].1 = Token::TypeOpen;
                 }
             }
-            Token::Fixed(";" | "{" | "}") => angles.clear(),
+            // A type argument can include a braced refinement or field set.
+            // Comparisons inside the braces belong to a separate scope.
+            Token::Fixed("{") => scopes.push(std::mem::take(&mut angles)),
+            Token::Fixed("}") => angles = scopes.pop().unwrap_or_default(),
+            Token::Fixed(";") => angles.clear(),
             _ => {}
         }
     }

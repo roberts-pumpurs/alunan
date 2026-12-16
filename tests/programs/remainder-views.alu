@@ -1,0 +1,17 @@
+struct Pair implements Copy { first: Bytes, second: Bytes }
+type Empty = Pair without { second, first, };
+fn consume(empty: Empty) -> Unit { let {} = move empty; }
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut a = [b'a'; 1];
+    let mut b = [b'b'; 1];
+    let pair = Pair { first: &a[0..1], second: &b[0..1] };
+    let { first, ..rest, } = move pair;
+    let saved = copy rest;
+    a[0] = b'z';
+    let { second, ..empty } = move saved;
+    discard Stdout.line(second);
+    consume(move empty);
+    b[0] = b'c';
+    0
+}

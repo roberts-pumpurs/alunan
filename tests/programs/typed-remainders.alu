@@ -1,0 +1,45 @@
+type Progress = SearchState without { file };
+type Statistics = SearchState only { count };
+type Positive = { n: usize | n > 0 };
+type Pattern = { b: Bytes | present(b) };
+struct SearchState implements Copy { file: &str, count: Positive, pattern: Pattern }
+
+fn present(b: Bytes) -> Bool { b.len() > 0 }
+fn show(b: Pattern) -> Unit needs Stdout { discard Stdout.line(b); }
+
+fn close(state: SearchState) -> Progress from state needs Stdout {
+    let { file, ..rest } = move state;
+    discard Stdout.line(bytes(file));
+    move rest
+}
+
+fn report(progress: Progress) -> Statistics needs Stdout {
+    let { pattern, ..stats } = move progress;
+    show(pattern);
+    move stats
+}
+
+fn hits(stats: Progress only { count }) -> usize {
+    let { count } = move stats;
+    count - 1
+}
+
+effect Visit<T> { fn visit(row: T) -> usize; }
+handler Inspect implements Visit<Statistics> {
+    fn visit(row: Statistics) -> usize { hits(move row) }
+}
+
+fn read(row: Statistics) -> usize needs Visit<SearchState only { count }> {
+    Visit<Progress only { count }>.visit(move row)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let state = SearchState { count: 8, pattern: b"needle", file: "log" };
+    let saved = copy state;
+    let progress = close(move state);
+    let stats: SearchState without { pattern, file } = report(move progress);
+    let { pattern, file, ..last } = move saved;
+    show(pattern);
+    let n = handle read(move last) with Inspect;
+    if hits(move stats) == 7 && n == 7 { 0 } else { 1 }
+}

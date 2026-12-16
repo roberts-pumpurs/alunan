@@ -23,7 +23,8 @@ pub struct Field {
 
 pub struct Declaration {
     pub name: String,
-    pub fields: Vec<Field>,
+    pub root: usize,
+    pub fields: Vec<std::rc::Rc<Field>>,
     pub copy: bool,
     pub span: Span,
 }

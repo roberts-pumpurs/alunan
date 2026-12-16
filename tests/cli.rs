@@ -1104,3 +1104,90 @@ fn record_fields_identify_missing_mistyped_or_invalidated_values() {
         );
     }
 }
+
+#[test]
+fn typed_remainders_reject_incomplete_moves_and_unrelated_field_sets() {
+    let source = include_str!("programs/typed-remainders.alu");
+    let views = include_str!("programs/remainder-views.alu");
+    for (i, (edit, reason)) in [
+        (
+            include_str!("programs/remainder-removed.alu").to_owned(),
+            "has no field `file`",
+        ),
+        (
+            source.replace("only { count }", "only { coutn }"),
+            "no field `coutn`",
+        ),
+        (
+            source.replace("without { file }", "without { flie }"),
+            "no field `flie`",
+        ),
+        (
+            source.replace("without { file }", "without { file, file }"),
+            "duplicate field `file`",
+        ),
+        (
+            source.replace("let { file, ..rest }", "let { file, file, ..rest }"),
+            "duplicate field `file`",
+        ),
+        (
+            source.replace("let { file, ..rest }", "let { file, ..file }"),
+            "duplicate binding `file`",
+        ),
+        (
+            source.replace("let { file, ..rest }", "let { file }"),
+            "bind all remaining fields",
+        ),
+        (
+            source.replace("bytes(file)", "bytes(state.file)"),
+            "use of a moved struct",
+        ),
+        (
+            source.replace("bytes(file)", "bytes(rest.file)"),
+            "has no field `file`",
+        ),
+        (
+            source.replace(
+                "let { file, ..rest } = move state;",
+                "let file = move state.file;",
+            ),
+            "cannot move a single field",
+        ),
+        (
+            source.replace("= move state;", "= state;"),
+            "use move to transfer a struct",
+        ),
+        (
+            source.replace("-> Progress from state", "-> SearchState from state"),
+            "expected SearchState, found SearchState without { file }",
+        ),
+        (
+            source.replace("report(move progress)", "move progress"),
+            "expected SearchState without { file, pattern }",
+        ),
+        (
+            source.replace(
+                "type Statistics = SearchState only { count };",
+                "struct Statistics { count: Positive }",
+            ),
+            "expected Statistics",
+        ),
+        (
+            views.replace("a[0] = b'z'", "b[0] = b'z'"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            views.replace(" implements Copy", ""),
+            "does not implement Copy",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let diagnostic = rejection(&format!("typed-remainders-{i}"), &edit);
+        assert!(
+            diagnostic.contains(reason),
+            "{i} expected {reason}: {diagnostic}"
+        );
+    }
+}

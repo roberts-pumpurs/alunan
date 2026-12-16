@@ -1,0 +1,7 @@
+struct State { file: &str, count: usize }
+
+fn bad(state: State) -> usize {
+    let { file, ..rest } = move state;
+    let { file, ..remaining } = move rest;
+    remaining.count
+}

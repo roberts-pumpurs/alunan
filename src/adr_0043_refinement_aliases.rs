@@ -19,7 +19,7 @@ enum Alias {
 pub struct Aliases {
     pub finish: crate::adr_0018_finish::Instances,
     wrappers: std::collections::HashSet<Errors>,
-    pub records: Vec<crate::adr_0035_library_policies::Declaration>,
+    pub records: crate::adr_0021_typed_remainders::Records,
     functions: BTreeMap<String, usize>,
     names: BTreeMap<String, Alias>,
     limits: BTreeMap<String, limits::Definition>,
@@ -181,14 +181,13 @@ impl Aliases {
             Alias::Predicate(i) => Some(*i),
             _ => None,
         });
-        let fields =
-            self.records
-                .iter()
-                .flat_map(|r| &r.fields)
-                .filter_map(|f| match f.requirement {
-                    Some(Requirement::Predicate(i)) => Some(i),
-                    _ => None,
-                });
+        let fields = self
+            .records
+            .original_fields()
+            .filter_map(|f| match f.requirement {
+                Some(Requirement::Predicate(i)) => Some(i),
+                _ => None,
+            });
         aliases.chain(fields)
     }
 
@@ -234,6 +233,21 @@ impl Aliases {
     }
 
     pub fn ty(&self, t: &TypeName) -> Result<Ty> {
+        if let Some(Bound::Fields(selection, names)) = &t.bound {
+            let source = self.record(&t.name).ok_or_else(|| {
+                Error::new(
+                    t.span.clone(),
+                    format!(
+                        "expected a struct before the field selection, found {}",
+                        t.name
+                    ),
+                )
+            })?;
+            return self
+                .records
+                .select(source, *selection, names)
+                .map(Ty::Record);
+        }
         if t.bound.is_some() {
             return Err(Error::new(
                 t.span.clone(),
@@ -407,6 +421,7 @@ pub fn resolve(
                 let mut declaration = crate::adr_0035_library_policies::Declaration {
                     name: name.clone(),
                     fields: vec![],
+                    root: 0,
                     copy,
                     span: span.clone(),
                 };
@@ -421,10 +436,11 @@ pub fn resolve(
                             format!("duplicate field `{field}` in {name}"),
                         ));
                     }
-                    declaration.fields.push(resolve_field(aliases, field, ty)?);
+                    declaration
+                        .fields
+                        .push(std::rc::Rc::new(resolve_field(aliases, field, ty)?));
                 }
-                let record = declaration.record(aliases.records.len());
-                aliases.records.push(declaration);
+                let record = aliases.records.declare(declaration);
                 (Alias::Value(Ty::Record(record)), span)
             }
         };

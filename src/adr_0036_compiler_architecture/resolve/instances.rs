@@ -30,6 +30,7 @@ fn calls<'a>(tree: &'a [Stmt], sites: &mut Vec<Site<'a>>) {
                 calls(no, sites);
             }
             Statement::Let(_, _, Initializer::Value(e))
+            | Statement::Split(_, _, e)
             | Statement::Unpack(_, e)
             | Statement::Annotated(_, _, _, e)
             | Statement::Defer(_, e)
@@ -312,7 +313,7 @@ pub fn lower_all(
                 call.function = *variants.entry((base, record.id)).or_insert_with(|| {
                     let mut sig = signatures[base].clone();
                     sig.params[position].1 = Ty::Receiver(bound, Some(record));
-                    sig.name = format!("{}<{}>", sig.name, defs.aliases.records[record.id].name);
+                    sig.name = format!("{}<{}>", sig.name, defs.aliases.records.get(record).name);
                     let id = signatures.len();
                     signatures.push(sig);
                     instances.push(instances[base].clone());

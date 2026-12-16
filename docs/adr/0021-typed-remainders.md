@@ -81,3 +81,27 @@ the input binding back to its parameter or producer.
 The [research](../research/partial-moves.md) compares alternatives.
 [ADR 0022](0022-receiver-fields.md) defines which methods a remainder
 can call and which fields those methods borrow.
+
+## Compiler checks
+
+Run `cargo test --locked typed_remainders`. In the [search example](../../tests/programs/typed-remainders.alu),
+follow `move state` through `close` and `move progress` through `report`.
+The last field still has type `Positive`, so `hits` can subtract one.
+The compiler also accepts extracting both fields in the opposite order.
+A [second extraction of file](../../tests/programs/remainder-removed.alu)
+fails at the field name.
+
+The compiler identifies a remainder by its original struct and the
+surviving fields in declaration order. A type alias, a function parameter
+and a generic effect can spell that set differently. Another struct with
+the same fields still has a different identity. A remainder keeps the
+original struct's explicit `Copy` permission. A split must bind every
+field, either by name or through `..rest`.
+
+The [view example](../../tests/programs/remainder-views.alu) splits off
+one view and writes to its source while the other view stays live.
+Switching the write to the second source fails. Extracting the last field
+can leave an empty remainder. It can pass to a function and split as
+`let {} = move empty`. Direct empty constructors are unsupported.
+The examples cover scalar and view fields. Cleanup for owning fields
+still needs its own checks.

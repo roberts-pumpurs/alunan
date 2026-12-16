@@ -13,7 +13,7 @@ impl Builder<'_> {
                     ));
                 };
                 if !contract.implementations.iter().any(|i| i.record == record) {
-                    let decl = &self.defs.aliases.records[record.id];
+                    let decl = self.defs.aliases.records.get(record);
                     return Err(Error::new(
                         arg.span.clone(),
                         format!("{} does not implement {}", decl.name, contract.name),
@@ -60,7 +60,7 @@ impl Builder<'_> {
                         span.clone(),
                         format!(
                             "{} has no method {name}",
-                            self.defs.aliases.records[record.id].name
+                            self.defs.aliases.records.get(record).name
                         ),
                     ));
                 };

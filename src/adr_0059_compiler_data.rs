@@ -157,9 +157,9 @@ impl Ty {
         match self {
             Self::Receiver(_, None) => "&M",
             Self::Receiver(_, Some(r)) | Self::SelfRef(r) => {
-                return format!("&{}", aliases.records[r.id].name);
+                return format!("&{}", aliases.records.get(r).name);
             }
-            Self::Record(record) => &aliases.records[record.id].name,
+            Self::Record(record) => return aliases.records.get(record).name.clone(),
             Self::Variable => "type parameter",
             Self::Never => "Never",
             Self::Bool => "Bool",

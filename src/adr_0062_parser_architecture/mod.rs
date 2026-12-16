@@ -97,6 +97,10 @@ pub struct Header {
 pub type LimitClause = Vec<(LimitExpr, Binary, LimitExpr)>;
 
 pub enum Bound {
+    Fields(
+        crate::adr_0021_typed_remainders::Selection,
+        Vec<(String, crate::data::Span)>,
+    ),
     Predicate {
         binder: String,
         function: String,
@@ -200,6 +204,11 @@ pub enum Initializer {
 }
 
 pub enum Statement {
+    Split(
+        Vec<(String, crate::data::Span)>,
+        Option<(String, crate::data::Span)>,
+        Expr,
+    ),
     Unpack([String; 2], Expr),
     Let(String, bool, Initializer),
     Annotated(String, bool, TypeName, Expr),

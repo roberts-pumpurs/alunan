@@ -162,7 +162,7 @@ pub fn validate(
         active: vec![false; bodies.len()],
         checked: vec![false; bodies.len()],
     };
-    for field in aliases.records.iter().flat_map(|r| &r.fields) {
+    for field in aliases.records.original_fields() {
         if let Some(crate::adr_0035_library_policies::Requirement::Bound(contract)) =
             &field.requirement
         {

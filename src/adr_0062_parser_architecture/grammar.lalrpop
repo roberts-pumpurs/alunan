@@ -68,7 +68,13 @@ ParameterType: TypeName = {
     <l:@L> "&" "mut" "[" <item:Name> "]" <r:@R> =>
         TypeName { bound: None, name: format!("&mut [{item}]"), args: vec![], span: l..r },
 };
+Selection: crate::adr_0021_typed_remainders::Selection = {
+    "only" => crate::adr_0021_typed_remainders::Selection::Only,
+    "without" => crate::adr_0021_typed_remainders::Selection::Without,
+};
 Type: TypeName = {
+    <l:@L> <name:Name> <selection:Selection> "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" <r:@R> =>
+        TypeName { name, args:vec![], bound:Some(Bound::Fields(selection,fields.into_iter().chain(last).collect())), span:l..r },
     <l:@L> "&" <name:Name> <r:@R> =>
         TypeName { bound: None, name: format!("&{name}"), args: vec![], span: l..r },
     <l:@L> "&" "[" <item:Type> "]" <r:@R> =>
@@ -134,6 +140,8 @@ Initializer: Initializer = {
     "[" <byte:"byte"> ";" <size:"number"> "]" => Initializer::Array(byte, size),
 };
 Simple: Statement = {
+    "let" "{" <fields:(<BoundName> ",")*> ".." <rest:BoundName> ","? "}" "=" <e:Expr> => Statement::Split(fields, Some(rest), e),
+    "let" "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" "=" <e:Expr> => Statement::Split(fields.into_iter().chain(last).collect(), None, e),
     "let" "(" <a:Name> "," <b:Name> ")" "=" <e:Expr> => Statement::Unpack([a,b], e),
     "break" => Statement::Break,
     "let" <m:"mut"?> <name:Name> ":" <ty:Type> "=" <rhs:Expr> => Statement::Annotated(name, m.is_some(), ty, rhs),
@@ -248,6 +256,8 @@ extern {
         "byte" => Token::Byte(<u8>),
         "&" => Token::Fixed("&"),
         "number" => Token::Number(<usize>),
+        "only" => Token::Fixed("only"),
+        "without" => Token::Fixed("without"),
         "move" => Token::Fixed("move"),
         "copy" => Token::Fixed("copy"),
         "defer" => Token::Fixed("defer"),

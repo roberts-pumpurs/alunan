@@ -885,3 +885,37 @@ fn record_fields_invalidate_checks_after_reordering_or_weakening_a_field() {
         }
     }
 }
+
+#[test]
+fn typed_remainders_follow_added_fields_while_only_keeps_its_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/typed-remainders.alu");
+    let extended = source
+        .replace("file: &str", "extra: Bool, file: &str")
+        .replace("file: \"log\"", "extra: true, file: \"log\"");
+    let fixed = extended
+        .replace("pattern, ..stats", "pattern, extra, ..stats")
+        .replace("pattern, file, ..last", "pattern, file, extra, ..last")
+        .replace(
+            "without { pattern, file }",
+            "without { pattern, file, extra }",
+        );
+    for (edit, ok) in [
+        (source, true),
+        (&extended, false),
+        (&fixed, true),
+        (source, true),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        for verb in ["run", "dump-ir", "dump-c"] {
+            let cached = invoke(dir.path(), &file, verb, &[]);
+            assert_eq!(cached, invoke(clean.path(), &file, verb, &[]));
+            assert_eq!(cached.status.success(), ok, "{cached:?}");
+            if !ok {
+                assert!(String::from_utf8_lossy(&cached.stderr).contains("extra"));
+            }
+        }
+    }
+}

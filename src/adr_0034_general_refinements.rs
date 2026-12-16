@@ -121,7 +121,7 @@ pub fn check(
             projections.insert(inst.dest, Place::field(src, index));
         }
     }
-    let guards = HashMap::<LocalId, (Place, usize, bool)>::new();
+    let guards = HashMap::<LocalId, (LocalId, usize, bool)>::new();
     let mut incoming = HashMap::from([(body.entry, (facts, guards))]);
     let mut errors = vec![];
     let mut work = vec![body.entry];
@@ -136,7 +136,13 @@ pub fn check(
                     facts.remove(&Place::field(inst.dest, i));
                 }
             }
-            guards.retain(|test, (arg, _, _)| *test != inst.dest && arg.local != inst.dest);
+            guards.retain(|test, (arg, _, _)| {
+                *test != inst.dest
+                    && *arg != inst.dest
+                    && projections
+                        .get(*arg)
+                        .is_none_or(|place| place.local != inst.dest)
+            });
             match &inst.op {
                 Op::Bytes(bytes) => {
                     literals.insert(inst.dest, (bytes, &inst.span));
@@ -203,11 +209,7 @@ pub fn check(
                     } else {
                         redundant.remove(&inst.dest);
                     }
-                    let tested = projections
-                        .get(args[0])
-                        .copied()
-                        .unwrap_or(Place::whole(args[0]));
-                    guards.insert(inst.dest, (tested, call.function, true));
+                    guards.insert(inst.dest, (args[0], call.function, true));
                 }
                 Op::Not(src) => {
                     if let Some(&(arg, pred, positive)) = guards.get(src) {
@@ -227,7 +229,7 @@ pub fn check(
                     }
                     let r = body.locals[*src].0.record().unwrap();
                     if let Some(crate::adr_0035_library_policies::Requirement::Predicate(p)) =
-                        aliases.records[r.id].fields[*index].requirement
+                        aliases.records.get(r).fields[*index].requirement
                     {
                         facts.entry(dest).or_default().establish(p);
                     }
@@ -249,10 +251,15 @@ pub fn check(
                 _ => {}
             }
         }
-        let mut visit = |next, extra: Option<(Place, usize)>| {
+        let mut visit = |next, extra: Option<(LocalId, usize)>| {
             let mut out = facts.clone();
             if let Some((arg, predicate)) = extra {
-                out.entry(arg).or_default().establish(predicate);
+                out.entry(Place::whole(arg))
+                    .or_default()
+                    .establish(predicate);
+                if let Some(&field) = projections.get(arg) {
+                    out.entry(field).or_default().establish(predicate);
+                }
             }
             if let Some((old, previous)) = incoming.get_mut(&next) {
                 out.retain(|arg, evidence| {

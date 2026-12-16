@@ -164,6 +164,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             )
         }
         Op::UnwrapError(x, _) => format!("{}.value", local(*x)),
+        Op::Record(fields) if fields.is_empty() => {
+            format!("({}){{0}}", ty(body.locals[inst.dest].0))
+        }
         Op::Record(fields) => {
             let init = fields
                 .iter()
@@ -577,8 +580,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         }
     }
     let mut c = String::from(include_str!("runtime.c"));
-    for (i, record) in program.aliases.records.iter().enumerate() {
+    for (i, record) in program.aliases.records.all().enumerate() {
         writeln!(c, "// {}\ntypedef struct {{", record.name).unwrap();
+        if record.fields.is_empty() {
+            c.push_str("    uint8_t unit;\n");
+        }
         for (index, field) in record.fields.iter().enumerate() {
             writeln!(c, "    {} f{index}; // {}", ty(field.ty), field.name).unwrap();
         }

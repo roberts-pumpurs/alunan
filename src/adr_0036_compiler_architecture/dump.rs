@@ -103,7 +103,7 @@ impl Program {
             Op::Bytes(bytes) => format!("b\"{}\"", bytes.escape_ascii()),
             Op::Copy(x) if matches!(ty, Ty::Receiver(..)) => format!("&{}", local(*x)),
             Op::Record(values) => {
-                let t = &self.aliases.records[ty.record().unwrap().id];
+                let t = &self.aliases.records.get(ty.record().unwrap());
                 let fields = t
                     .fields
                     .iter()
@@ -118,7 +118,7 @@ impl Program {
                 format!(
                     "{}.{}",
                     local(*x),
-                    self.aliases.records[record.id].fields[*index].name
+                    self.aliases.records.get(record).fields[*index].name
                 )
             }
             Op::Copy(x) => format!("copy {}", local(*x)),

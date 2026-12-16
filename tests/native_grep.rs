@@ -1842,3 +1842,9 @@ fn record_fields_preserve_constructor_order_proofs_and_shared_views() {
     compare_sanitized_program("record-guard", "");
     compare_sanitized_program("record-proofs", "checked\nchecked\nword\nword\na\n");
 }
+
+#[test]
+fn typed_remainders_preserve_selected_proofs_layout_and_loans() {
+    compare_sanitized_program("typed-remainders", "log\nneedle\nneedle\n");
+    compare_sanitized_program("remainder-views", "b\n");
+}

@@ -32,7 +32,7 @@ mod adr_0018_finish;
 mod adr_0019_cleanup_ownership {}
 mod adr_0020_pattern_matching;
 #[doc = include_str!("../docs/adr/0021-typed-remainders.md")]
-mod adr_0021_typed_remainders {}
+mod adr_0021_typed_remainders;
 #[doc = include_str!("../docs/adr/0022-receiver-fields.md")]
 mod adr_0022_receiver_fields {}
 #[doc = include_str!("../docs/adr/0023-mixed-field-borrows.md")]

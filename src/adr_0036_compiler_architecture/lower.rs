@@ -335,6 +335,10 @@ impl Builder<'_> {
                 ));
             }
             match &s.kind {
+                Statement::Split(fields, rest, expr) => {
+                    self.split_record(fields, rest.as_ref(), expr, &s.span)?;
+                    bindings.extend(fields.iter().chain(rest).map(|(name, _)| name));
+                }
                 Statement::Unpack(names, expr) => {
                     self.unpack_pair(names, expr, &s.span)?;
                     bindings.extend(names);
@@ -458,7 +462,7 @@ impl Builder<'_> {
                         Initializer::Copy(name) => {
                             let (source, _) = self.lookup(name, &s.span)?;
                             if let Ty::Record(record) = self.ty(source) {
-                                let decl = &self.defs.aliases.records[record.id];
+                                let decl = self.defs.aliases.records.get(record);
                                 if !decl.copy {
                                     return Err(Error::new(
                                         s.span.clone(),
