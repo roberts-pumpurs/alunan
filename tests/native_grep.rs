@@ -3892,3 +3892,33 @@ fn explicit_discard_propagates_only_the_marked_failure_and_sends_once() {
     assert!(output.stdout.is_empty() && output.stderr.is_empty());
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn io_variant_distinguishes_named_and_other_host_failures() {
+    let exe = executable("io-variant");
+    let source = "tests/programs/io-variant.alu";
+    sanitized_command(source, &exe);
+    for (args, reason, status) in [
+        ("8 0 0 0 1 1", "", 0),
+        ("8 0 0 1 1 1", "pipe", 6),
+        ("8 0 0 1 1 1", "full", 7),
+        ("8 0 0 1 1 1", "denied", 8),
+        ("8 1 0 0 1 0", "", 9),
+        ("8 0 1 0 0 0", "", 11),
+    ] {
+        let output = Command::new(&exe)
+            .args(args.split_whitespace())
+            .env("ALUNAN_TEST_WRITE_ERROR", reason)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+        assert!(output.stderr.is_empty());
+        if status == 0 {
+            assert_eq!(output.stdout, b"done\n");
+            assert_eq!(output, run(Command::new(ALUNAN).args(["run", source]), b""));
+        } else {
+            assert!(output.stdout.is_empty());
+        }
+    }
+    fs::remove_file(exe).unwrap();
+}

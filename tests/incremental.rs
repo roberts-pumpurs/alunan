@@ -4590,3 +4590,41 @@ fn predicate_alias_reuses_one_view_without_merging_unrelated_branches() {
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }
+
+#[test]
+fn io_variant_rechecks_coverage_after_changing_a_pattern() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let src = include_str!("programs/io-variant.alu");
+    fs::write(&file, src).unwrap();
+    trace(home, &file);
+    for (edit, reason) in [
+        (
+            include_str!("programs/io-variant-missing.alu").to_owned(),
+            "missing match arm for Err(error: WriteError)",
+        ),
+        (
+            src.replace("ReadError.LineTooLong => 4,", ""),
+            "missing match arm for ReadError.LineTooLong",
+        ),
+        (
+            src.replace(
+                "Err(WriteError.Full) => 2",
+                "Err(WriteError.BrokenPipe) => 2",
+            ),
+            "unreachable or invalid Result pattern",
+        ),
+        (
+            src.replace("Err(WriteError.BrokenPipe) => 1", "Err(_: WriteError) => 1"),
+            "unreachable or invalid Result pattern",
+        ),
+        (
+            src.replace("Err(WriteError.Full) => 2", "Err(WriteError.Full(n)) => 2"),
+            "WriteError.Full does not take a payload",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

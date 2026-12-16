@@ -203,13 +203,69 @@ pub fn success_type(
     Ok(success.ty())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IoVariant {
+    Failed,
+    LineTooLong,
+    BrokenPipe,
+    Full,
+}
+
+impl IoVariant {
+    pub const ALL: [Self; 4] = [
+        Self::Failed,
+        Self::LineTooLong,
+        Self::BrokenPipe,
+        Self::Full,
+    ];
+
+    pub fn member(self) -> Errors {
+        match self {
+            Self::Failed | Self::LineTooLong => Errors::READ,
+            Self::BrokenPipe | Self::Full => Errors::WRITE,
+        }
+    }
+
+    pub fn name(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Failed => ("ReadError", "Failed"),
+            Self::LineTooLong => ("ReadError", "LineTooLong"),
+            Self::BrokenPipe => ("WriteError", "BrokenPipe"),
+            Self::Full => ("WriteError", "Full"),
+        }
+    }
+
+    pub fn named(family: &str, variant: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|v| v.name() == (family, variant))
+    }
+
+    fn failure(self) -> crate::stream::Failure {
+        use crate::stream::Failure;
+        use std::io::ErrorKind;
+        match self {
+            Self::Failed => Failure::Read(ErrorKind::Other),
+            Self::LineTooLong => Failure::LineTooLong,
+            Self::BrokenPipe => Failure::Write(ErrorKind::BrokenPipe),
+            Self::Full => Failure::Write(ErrorKind::StorageFull),
+        }
+    }
+
+    pub fn matches(self, error: crate::stream::Failure) -> bool {
+        match self {
+            Self::Failed => matches!(error, crate::stream::Failure::Read(_)),
+            _ => self.failure() == error,
+        }
+    }
+}
+
 pub fn failure(
     aliases: &crate::aliases::Aliases,
     arg: &crate::syntax::Expr,
     errors: crate::data::Errors,
 ) -> Result<crate::stream::Failure> {
     use crate::{data::Errors, stream::Failure, syntax::Kind};
-    use std::io::ErrorKind;
     if errors.contains(Errors::PANIC) && matches!(&arg.kind, Kind::Call(n, _) if n == "PanicInfo") {
         return crate::adr_0048_panic_recovery::code(arg).map(Failure::Panic);
     }
@@ -240,17 +296,12 @@ pub fn failure(
             return Ok(Failure::Variant(member, index));
         }
     }
+    if let Some(io) = IoVariant::named(family, variant)
+        && errors.contains(io.member())
+    {
+        return Ok(io.failure());
+    }
     match (family, variant) {
-        ("WriteError", "BrokenPipe") if errors.contains(Errors::WRITE) => {
-            Ok(Failure::Write(ErrorKind::BrokenPipe))
-        }
-        ("WriteError", "Full") if errors.contains(Errors::WRITE) => {
-            Ok(Failure::Write(ErrorKind::StorageFull))
-        }
-        ("ReadError", "Failed") if errors.contains(Errors::READ) => {
-            Ok(Failure::Read(ErrorKind::Other))
-        }
-        ("ReadError", "LineTooLong") if errors.contains(Errors::READ) => Ok(Failure::LineTooLong),
         ("OutOfMemory", "") if errors.contains(Errors::MEMORY) => Ok(Failure::OutOfMemory),
         ("Full", "") if errors.contains(Errors::FULL) => Ok(Failure::Full),
         ("Overflow", "") if errors.contains(Errors::OVERFLOW) => Ok(Failure::Overflow),

@@ -1,0 +1,7 @@
+fn classify(result: Result<Unit, WriteError>) -> Int {
+    match move result {
+        Err(WriteError.BrokenPipe) => 1,
+        Err(WriteError.Full) => 2,
+        Ok(_) => 0,
+    }
+}

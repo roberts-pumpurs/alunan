@@ -25,7 +25,8 @@ fn main(argv: &[Bytes]) -> Int needs Stdout {
     let mut stopped = 0;
     let first = handle sendPair(true) with FailFirst(&mut stopped);
     let broken = match move first {
-        Err(_: WriteError) => true,
+        Err(WriteError.BrokenPipe) => true,
+        Err(_) => false,
         Ok(_) => false,
     };
     if !broken || stopped != 1 { return 1; }

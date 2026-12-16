@@ -1,0 +1,62 @@
+type Io = ReadError | WriteError;
+
+fn request(n: usize) -> Result<Unit, Io> {
+    if n == 1 { return Err(WriteError.BrokenPipe); }
+    if n == 2 { return Err(WriteError.Full); }
+    if n == 3 { return Err(ReadError.Failed); }
+    if n == 4 { return Err(ReadError.LineTooLong); }
+    Ok(())
+}
+
+fn inspect(result: Result<Unit, Io>) -> Int {
+    match move result {
+        Err(WriteError.BrokenPipe) => 1,
+        Err(WriteError.Full) => 2,
+        Err(error: ReadError) => match move error {
+            ReadError.Failed => 3,
+            ReadError.LineTooLong => 4,
+        },
+        Err(_: WriteError) => 5,
+        Ok(_) => 0,
+    }
+}
+
+fn write<A>(alloc: &mut Allocator<A>) -> Result<Buffer<A>, WriteError | OutOfMemory>
+    needs Stdout, Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"done", alloc)?;
+    Stdout.line(buffer.bytes())?;
+    Ok(move buffer)
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Stdin, Stdout, Alloc<A>, Free<A> {
+    let mut bytes = [0u8; 1];
+    let input: Int = match Stdin.read(&mut bytes) {
+        Err(ReadError.Failed) => 11,
+        Err(ReadError.LineTooLong) => 12,
+        Ok(_) => 0,
+    };
+    if input != 0 { return input; }
+    if inspect(request(0)) != 0 { return 1; }
+    if inspect(request(1)) != 1 { return 2; }
+    if inspect(request(2)) != 2 { return 3; }
+    if inspect(request(3)) != 3 { return 4; }
+    if inspect(request(4)) != 4 { return 5; }
+    let sent = write(alloc);
+    let broken = match &sent {
+        Err(WriteError.BrokenPipe) => true,
+        Err(_) => false,
+        Ok(_) => false,
+    };
+    match move sent {
+        Err(WriteError.BrokenPipe) => { if broken { 6 } else { 10 } },
+        Err(WriteError.Full) => 7,
+        Err(_: WriteError) => 8,
+        Err(_: OutOfMemory) => 9,
+        Ok(buffer) => {
+            Buffer.free(move buffer, alloc);
+            0
+        },
+    }
+}

@@ -471,6 +471,16 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                     tag(c.member),
                     c.index + 1
                 ),
+                Case::Io(io) => {
+                    use crate::recover::IoVariant;
+                    let test = match io {
+                        IoVariant::Failed => "!= SIZE_MAX",
+                        IoVariant::LineTooLong => "== SIZE_MAX",
+                        IoVariant::BrokenPipe => "== EPIPE",
+                        IoVariant::Full => "== ENOSPC",
+                    };
+                    format!("{x}.error == {} && {x}.value {test}", tag(io.member()))
+                }
                 Case::Variant(e, index) => {
                     format!(
                         "{x}.error == {} && {x}.variant == 0 && {x}.value == {index}",

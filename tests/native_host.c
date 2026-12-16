@@ -37,7 +37,13 @@ static Result short_read(void *context, Array dest) {
 }
 
 static Result checked_write(void *context, Bytes bytes) {
-    if (++writes == fail_write) return (Result){.error=WRITE_ERROR, .value=EPIPE};
+    if (++writes == fail_write) {
+        const char *reason = getenv("ALUNAN_TEST_WRITE_ERROR");
+        int code = EPIPE;
+        if (reason && !strcmp(reason, "full")) code = ENOSPC;
+        if (reason && !strcmp(reason, "denied")) code = EACCES;
+        return (Result){.error=WRITE_ERROR, .value=code};
+    }
     return write_line(context, bytes);
 }
 

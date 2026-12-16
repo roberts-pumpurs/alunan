@@ -279,3 +279,29 @@ stays in the original result.
 Run `cargo test --locked file_borrow`. The interpreter and native
 hosts count one close after each successful open, including a failed
 write. A failed open reaches neither the writer nor the close function.
+
+## Named I/O failures
+
+Which failures can skip the second write in
+[explicit-discard.alu](../../tests/programs/explicit-discard.alu)?
+Search for `WriteError.BrokenPipe`. The handler constructs the same
+case that the caller matches. Follow `sendPair` to see which call
+propagates it.
+
+In [io-variant.alu](../../tests/programs/io-variant.alu), `inspect`
+checks the write variants inside `Err` and the read variants on
+a bound error. `ReadError.Failed` covers host read failures.
+`ReadError.LineTooLong` identifies an explicit line limit failure.
+Together they cover `ReadError`.
+
+`WriteError.BrokenPipe` and `WriteError.Full` cover broken pipes and
+full storage. A host can also deny permission. The [incomplete
+writer](../../tests/programs/io-variant-missing.alu) needs an arm
+such as `Err(_: WriteError)` for the other failures. Put specific
+cases first. An earlier arm for the whole type would make them
+unreachable.
+
+Run `cargo test --locked io_variant`. Both engines use the existing
+error tag and value. Tests inject read and write failures, check
+the status and count the releases after a failed write. A borrowed
+match observes the error before the next match consumes the result.

@@ -217,6 +217,9 @@ impl Builder<'_> {
                     Case::Wrapped(c) => {
                         input = self.emit(error_type(c.member), Op::Copy(value), &arm.span);
                     }
+                    Case::Io(io) if borrow.is_none() => {
+                        self.emit(Ty::Error(io.member()), Op::Copy(value), &arm.span);
+                    }
                     Case::Err(e) | Case::Variant(e, _) if ignored && borrow.is_none() => {
                         self.emit(Ty::Error(e), Op::Copy(value), &arm.span);
                     }
@@ -324,7 +327,9 @@ impl Builder<'_> {
                         self.emit(s.shape().ty(), Op::Payload(value), &arm.span)
                     }
                     Test::Some(ty) => self.emit(ty, Op::Payload(value), &arm.span),
-                    Test::None | Test::Bool(_) | Test::Result(Case::Variant(..), _) => {
+                    Test::None
+                    | Test::Bool(_)
+                    | Test::Result(Case::Variant(..) | Case::Io(_), _) => {
                         unreachable!("literal pattern has no binding")
                     }
                     Test::Result(Case::Wrapped(_), _)

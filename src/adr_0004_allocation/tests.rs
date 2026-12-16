@@ -1846,3 +1846,51 @@ fn named_release_frees_the_original_or_replacement_allocation_once() {
 fn inline_retry_transfers_the_same_allocation_through_both_calls() {
     check_database_close("inline-retry");
 }
+
+#[test]
+fn io_variant_matches_host_failures_after_releasing_the_buffer() {
+    struct Fault(ErrorKind);
+    impl crate::effects::HostOutput for Fault {
+        fn line(&mut self, data: &[u8]) -> io::Result<()> {
+            assert_eq!(data, b"done");
+            Err(self.0.into())
+        }
+    }
+    impl Read for Fault {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(self.0.into())
+        }
+    }
+    let program = compile(include_str!("../../tests/programs/io-variant.alu")).unwrap();
+    let mut allocator = Counting::default();
+    assert_eq!(
+        program.command(
+            &[],
+            &mut Fault(ErrorKind::ConnectionReset),
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &mut allocator
+        ),
+        Some(11)
+    );
+    assert!(allocator.requests.is_empty());
+    for (failure, code) in [
+        (ErrorKind::BrokenPipe, 6),
+        (ErrorKind::StorageFull, 7),
+        (ErrorKind::PermissionDenied, 8),
+    ] {
+        let mut allocator = Counting::default();
+        assert_eq!(
+            program.command(
+                &[],
+                &mut io::empty(),
+                &mut Fault(failure),
+                &mut Vec::new(),
+                &mut allocator
+            ),
+            Some(code)
+        );
+        assert_eq!(allocator.requests.len(), 1);
+        assert_eq!(allocator.released, [b"done"]);
+    }
+}

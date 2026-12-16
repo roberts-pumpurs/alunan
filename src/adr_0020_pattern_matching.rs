@@ -2,6 +2,7 @@ use crate::{
     aliases::Aliases,
     data::{Errors, ResultShape, Span, Ty},
     diagnostic::{Error, Result},
+    recover::IoVariant,
     stream::Failure,
     syntax::{Arm, Pattern},
     unions::Scalars,
@@ -13,6 +14,7 @@ pub enum Case {
     OkMember(Scalars),
     Err(Errors),
     Variant(Errors, usize),
+    Io(IoVariant),
     Wrapped(crate::recover::Constructor),
 }
 
@@ -42,6 +44,7 @@ impl Case {
         match (self, result) {
             (Self::OkMember(group), Ok(_)) => tag.is_some_and(|s| group.contains(s)),
             (Self::Ok(value), Ok(n)) => value.is_none_or(|b| b == (n != 0)),
+            (Self::Io(variant), Err(error)) => variant.matches(error),
             (Self::Variant(member, index), Err(Failure::Variant(actual, i))) => {
                 member == actual && index == i
             }
@@ -68,6 +71,10 @@ impl Case {
             Self::Ok(Some(b)) => return format!("Ok({b})"),
             Self::OkMember(group) => return format!("Ok(_: {})", group.shape().ty().name(aliases)),
             Self::Ok(None) => return "Ok(_)".into(),
+            Self::Io(io) => {
+                let (family, variant) = io.name();
+                format!("{family}.{variant}")
+            }
             Self::Err(e) => format!("error: {}", e.name(aliases)),
             Self::Wrapped(c) => {
                 let pattern = if c.payload.second.is_some() {
@@ -230,12 +237,22 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         Some(_) => vec![Case::Ok(None)],
         None => vec![],
     };
-    remaining.extend(
-        Errors::MEMBERS
-            .iter()
-            .filter(|(_, e)| errors.contains(*e))
-            .map(|(_, e)| Case::Err(*e)),
-    );
+    for (_, member) in Errors::MEMBERS {
+        if !errors.contains(member) {
+            continue;
+        }
+        // Every failed host read is ReadError.Failed. Writers can also
+        // report permissions and other errors without a named constructor.
+        if member != Errors::READ {
+            remaining.push(Case::Err(member));
+        }
+        remaining.extend(
+            IoVariant::ALL
+                .into_iter()
+                .filter(|v| v.member() == member)
+                .map(Case::Io),
+        );
+    }
     for (member, _, variants) in aliases.enums() {
         if errors.contains(member) {
             remaining.extend((0..variants.len()).map(
@@ -317,6 +334,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             (Case::Ok(None), Case::Ok(_) | Case::OkMember(_)) => false,
             (Case::OkMember(group), Case::OkMember(member)) => !group.includes(member),
             (Case::Err(group), Case::Err(e) | Case::Variant(e, _)) => !group.contains(e),
+            (Case::Err(group), Case::Io(io)) => !group.contains(io.member()),
             (Case::Err(group), Case::Wrapped(c)) => !group.contains(c.member),
             _ => *c != case,
         });
@@ -345,6 +363,17 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
 }
 
 fn error_pattern(arm: &Arm, aliases: &Aliases, errors: Errors) -> Result<Case> {
+    if let Pattern::Variant(family, variant, names) = &arm.pattern
+        && let Some(io) = IoVariant::named(family, variant)
+    {
+        if !names.is_empty() {
+            return Err(Error::new(
+                arm.span.clone(),
+                format!("{family}.{variant} does not take a payload"),
+            ));
+        }
+        return Ok(Case::Io(io));
+    }
     Ok(match &arm.pattern {
         Pattern::Variant(family, variant, names) if !names.is_empty() => {
             let c = crate::recover::Constructor::resolve(
