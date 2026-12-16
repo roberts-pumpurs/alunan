@@ -33,6 +33,29 @@ impl Fault {
     }
 }
 
+// Pairs and nested successes keep the member when Ok holds a union.
+#[derive(Clone, Copy)]
+enum SavedResult {
+    Scalar(Result<usize, Fault>),
+    Union(Scalar, usize),
+}
+
+impl SavedResult {
+    fn save(value: &Value<'_>) -> Self {
+        match value {
+            Value::Union(member, n) => Self::Union(*member, *n),
+            _ => Self::Scalar(value.result()),
+        }
+    }
+
+    fn load<'a>(self) -> Value<'a> {
+        match self {
+            Self::Union(member, n) => Value::Union(member, n),
+            Self::Scalar(result) => Value::Result(result),
+        }
+    }
+}
+
 // Booleans and bytes use the same scalar slots as offsets. The checker
 // establishes their types before the interpreter sees a program.
 enum Value<'a> {
@@ -47,7 +70,7 @@ enum Value<'a> {
     Record(Box<[Value<'a>]>),
     Receiver(usize),
     Fields(usize, &'a [usize]),
-    ResultPair([Result<usize, Fault>; 2]),
+    ResultPair([SavedResult; 2]),
     Buffer(Buffer),
     OwnedSuccess(Buffer),
     OwnedFailure(Buffer, Fault),
@@ -70,7 +93,7 @@ enum Value<'a> {
         end: usize,
     },
     Result(Result<usize, Fault>),
-    NestedSuccess(Result<usize, Fault>),
+    NestedSuccess(SavedResult),
 }
 impl Value<'_> {
     fn subview(&self, slot: usize, start: usize, end: usize) -> Self {
@@ -732,7 +755,7 @@ impl Program {
                         let Value::NestedSuccess(inner) = get(*id) else {
                             unreachable!("checked nested success")
                         };
-                        Value::Result(*inner)
+                        inner.load()
                     }
                     Op::Payload(id) | Op::UnwrapError(id, 0)
                         if matches!(body.locals[instr.dest].0, Ty::SelfRef(..)) =>
@@ -931,7 +954,7 @@ impl Program {
                         Value::Scalar(0)
                     }
                     Op::Pair(parts) if matches!(body.locals[instr.dest].0, Ty::ResultPair(_)) => {
-                        Value::ResultPair(parts.map(|id| get(id).result()))
+                        Value::ResultPair(parts.map(|id| SavedResult::save(get(id))))
                     }
                     Op::Pair(parts) => Value::SlicePair(parts.map(|id| {
                         let Value::Slice { array, start, end } = *get(id) else {
@@ -944,7 +967,7 @@ impl Program {
                             let (array, start, end) = parts[*index];
                             Value::Slice { array, start, end }
                         }
-                        Value::ResultPair(parts) => Value::Result(parts[*index]),
+                        Value::ResultPair(parts) => parts[*index].load(),
                         _ => unreachable!("checked pair"),
                     },
                     Op::Slice(source, a, b) if BOUNDED => {
@@ -1183,7 +1206,7 @@ impl Program {
                         get(*value).copy()
                     }
                     Op::Ok(value) if body.locals[instr.dest].0.nested_result() => {
-                        Value::NestedSuccess(get(*value).result())
+                        Value::NestedSuccess(SavedResult::save(get(*value)))
                     }
                     Op::Ok(value)
                         if body.locals[instr.dest].0.record_result()
@@ -1282,7 +1305,7 @@ impl Program {
                             };
                             Value::Buffer(owner)
                         } else if let Value::NestedSuccess(inner) = get(result) {
-                            Value::Result(*inner)
+                            inner.load()
                         } else {
                             Value::Scalar(n)
                         };

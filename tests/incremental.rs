@@ -2674,3 +2674,35 @@ fn union_result_rechecks_the_success_union_and_the_moved_result() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
 }
+
+#[test]
+fn union_result_nested_rechecks_pair_members_and_catch_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/union-result-nested.alu");
+    fs::write(&file, source).unwrap();
+    let result = invoke(dir.path(), &file, "run", &[]);
+    assert!(result.status.success(), "{result:?}");
+    for (bad, expected) in [
+        (
+            include_str!("programs/union-result-nested-wrong.alu").to_owned(),
+            "expected Result<u8, BoundsError>, found Result<Bool | u8, BoundsError>",
+        ),
+        (
+            source.replace("Float | u64", "Float | u64 | u32"),
+            "missing match arm for union member u32",
+        ),
+        (
+            source.replace(
+                "Result<Result<Token, PanicInfo>",
+                "Result<Result<u8, PanicInfo>",
+            ),
+            "expected Result<Result<u8, PanicInfo>",
+        ),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
+}

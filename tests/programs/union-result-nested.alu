@@ -1,0 +1,79 @@
+type Token = Bool | u8;
+type Number = Float | u64;
+enum Issue { Invalid(usize), Both(ReadError, WriteError) }
+
+fn read(fail: Bool) -> (Result<Token, BoundsError>, Result<Number, Issue>) {
+    if fail { return (Err(BoundsError), Err(Issue.Invalid(17))); }
+    (Ok(1u8), Ok(-0.75))
+}
+
+fn inspect(fail: Bool) -> Bool {
+    let pair = read(fail);
+    let (a, b) = &pair;
+    let first = match &a {
+        Ok(value) => match &value {
+            flag: Bool => false,
+            byte: u8 => !fail && byte == 1u8,
+        },
+        Err(_) => fail,
+    };
+    let second = match &b {
+        Ok(value) => match &value {
+            fraction: Float => !fail && fraction == -0.75,
+            n: u64 => false,
+        },
+        Err(Issue.Invalid(i)) => fail && i == 17,
+        Err(Issue.Both(_, _)) => false,
+    };
+    let (_, last) = move pair;
+    let moved = match move last {
+        Ok(value) => match move value {
+            x: Float => !fail && x == -0.75,
+            n: u64 => false,
+        },
+        Err(_) => fail,
+    };
+    first && second && moved
+}
+
+fn signal(mode: usize) -> Token needs Panic, Raise<PanicInfo> {
+    if mode == 0 { panic(PanicInfo(5)); }
+    if mode == 1 { Raise.raise(PanicInfo(7)); }
+    if mode == 2 { return true; }
+    1u8
+}
+
+fn catchBoth(mode: usize) -> Result<Result<Token, PanicInfo>, PanicInfo> {
+    handle (handle signal(mode) with Catch<PanicInfo>) with CatchPanic
+}
+
+fn flatten(mode: usize) -> Result<Token, PanicInfo> {
+    let inner = catchBoth(mode)?;
+    move inner
+}
+
+fn check(mode: usize) -> Bool {
+    match catchBoth(mode) {
+        Err(p) => mode == 0 && p.code() == 5,
+        Ok(inner) => match move inner {
+            Err(e) => mode == 1 && e.code() == 7,
+            Ok(value) => match move value {
+                b: Bool => mode == 2 && b,
+                n: u8 => mode == 3 && n == 1u8,
+            },
+        },
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !inspect(false) || !inspect(true) { return 1; }
+    if !check(0) || !check(1) { return 2; }
+    if !check(2) || !check(3) { return 3; }
+    match flatten(3) {
+        Ok(value) => match move value {
+            byte: u8 => match byte == 1u8 { true => 0, false => 4 },
+            flag: Bool => 5,
+        },
+        Err(_) => 6,
+    }
+}

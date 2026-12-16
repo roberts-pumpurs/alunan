@@ -5,21 +5,21 @@ use crate::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResultPair {
-    successes: [crate::data::Scalar; 2],
+    successes: [crate::unions::Scalars; 2],
     errors: [crate::data::Errors; 2],
 }
 
 impl ResultPair {
     pub fn new(parts: [Ty; 2], site: &Span) -> Result<Self> {
-        use crate::data::ResultShape;
-        let [
-            Ty::Result(ResultShape::Scalar(a), left),
-            Ty::Result(ResultShape::Scalar(b), right),
-        ] = parts
-        else {
+        let [Some((a, left)), Some((b, right))] = parts.map(|part| {
+            let Ty::Result(shape, errors) = part else {
+                return None;
+            };
+            Some((crate::unions::Scalars::from_shape(shape)?, errors))
+        }) else {
             return Err(Error::new(
                 site.clone(),
-                "expected two Results with scalar success values",
+                "expected two Results with scalar or scalar union success values",
             ));
         };
         Ok(Self {
@@ -29,12 +29,7 @@ impl ResultPair {
     }
 
     pub fn types(self) -> [Ty; 2] {
-        std::array::from_fn(|i| {
-            Ty::Result(
-                crate::data::ResultShape::Scalar(self.successes[i]),
-                self.errors[i],
-            )
-        })
+        std::array::from_fn(|i| Ty::Result(self.successes[i].shape(), self.errors[i]))
     }
 }
 

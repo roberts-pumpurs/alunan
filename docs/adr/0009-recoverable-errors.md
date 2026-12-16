@@ -122,9 +122,10 @@ for `tryBoth`. Only the line `two` reaches standard output.
 
 A [second program](../../tests/programs/pair-values.alu) checks different
 payloads in the two positions and exercises both failures. The compiler
-accepts pairs of results with scalar success values. It rejects a
+accepts pairs of results containing scalars or scalar unions. It rejects a
 [second move](../../tests/programs/pair-reuse.alu) of the same pair.
-Borrowing a pair and returning owners in a pair still need implementation.
+A caller can borrow each side before moving the pair. Pairs of owners
+remain open.
 
 ## Checked error constructors
 
@@ -152,3 +153,17 @@ Run `cargo test --locked owned_results` for the
 [allocation case](../../tests/programs/map-err-owner.alu).
 The [native layout experiment](../research/error-layout.md) compares
 two ways to preserve error payloads.
+
+## Keeping union members in pairs and catches
+
+Which failure reaches the outer catch? Search for `signal` and
+`catchBoth` in [union-result-nested.alu](../../tests/programs/union-result-nested.alu).
+A panic reaches the outer `Err`. A typed raise produces an inner
+`Err`. On ordinary return, `true` and `1u8` still select different
+match arms inside two successes.
+
+Run `cargo test --locked union_result_nested`. The program borrows
+both halves of a result pair, then moves the pair. Its two sides use
+different union types and error layouts. The tests reject [putting a
+union in a byte slot](../../tests/programs/union-result-nested-wrong.alu)
+even when the current payload is a byte.

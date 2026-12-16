@@ -1,0 +1,6 @@
+type Token = Bool | u8;
+
+fn mixed() -> (Result<Token, BoundsError>, Result<u8, BoundsError>) {
+    let token: Result<Token, BoundsError> = Ok(1u8);
+    (Ok(true), move token)
+}

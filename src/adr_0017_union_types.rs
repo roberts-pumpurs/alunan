@@ -36,10 +36,23 @@ impl Scalars {
                 ));
             }
         }
-        if set.0.is_power_of_two() {
-            return Ok(set.members().next().unwrap().ty());
+        Ok(set.shape().ty())
+    }
+
+    pub fn from_shape(shape: ResultShape) -> Option<Self> {
+        match shape {
+            ResultShape::Scalar(s) => Some(Self(1 << s as u8)),
+            ResultShape::Union(set) => Some(set),
+            _ => None,
         }
-        Ok(Ty::Union(set))
+    }
+
+    pub fn shape(self) -> ResultShape {
+        if self.0.is_power_of_two() {
+            ResultShape::Scalar(self.members().next().unwrap())
+        } else {
+            ResultShape::Union(self)
+        }
     }
 
     pub fn contains(self, scalar: Scalar) -> bool {

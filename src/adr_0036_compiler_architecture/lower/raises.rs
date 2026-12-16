@@ -196,9 +196,10 @@ impl Builder<'_> {
         if catches.len() == 1 {
             return Ok(raw);
         }
-        let ([outer, nearest], Some(ResultShape::Scalar(scalar))) =
-            (catches.as_slice(), ResultShape::from_value(callee.result))
-        else {
+        let ([outer, nearest], Some(members)) = (
+            catches.as_slice(),
+            ResultShape::from_value(callee.result).and_then(crate::unions::Scalars::from_shape),
+        ) else {
             return Err(Error::new(
                 expr.span.clone(),
                 "at most two Result layers are supported",
@@ -206,7 +207,7 @@ impl Builder<'_> {
         };
         let outside = outer.raised().unwrap();
         let inside = nearest.raised().unwrap();
-        let wrapped = Ty::Result(ResultShape::Nested(scalar, inside), outside);
+        let wrapped = Ty::Result(ResultShape::Nested(members, inside), outside);
         // No branch when the outer catch cannot receive any error.
         if outer == nearest || !callee.needs.contains(outer) {
             return Ok(self.emit(wrapped, Op::Ok(raw), &expr.span));

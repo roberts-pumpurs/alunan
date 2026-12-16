@@ -49,7 +49,7 @@ impl Signature {
         else {
             return Err(Error::new(
                 self.span.clone(),
-                "Panic and Raise currently require a scalar or scalar Result return type",
+                "Panic and Raise require a supported return type without resource owners",
             ));
         };
         let errors = self

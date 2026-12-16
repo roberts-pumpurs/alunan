@@ -3272,3 +3272,8 @@ fn scalar_error_preserves_offset_and_skips_failed_lines() {
 fn union_result_preserves_members_through_map_err_and_question_mark() {
     compare_sanitized_program("union-result", "");
 }
+
+#[test]
+fn union_result_nested_preserves_borrowed_pairs_and_each_catch() {
+    compare_sanitized_program("union-result-nested", "");
+}

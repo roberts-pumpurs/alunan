@@ -74,7 +74,7 @@ pub enum ResultShape {
     Buffer(Storage),
     Scalar(Scalar),
     Union(crate::unions::Scalars),
-    Nested(Scalar, Errors),
+    Nested(crate::unions::Scalars, Errors),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -111,7 +111,7 @@ impl ResultShape {
             Ty::OwnedFile(policy) => Self::File(policy),
             Ty::Buffer(brand) => Self::Buffer(brand),
             Ty::Record(r) if r.brand.is_some() && !r.borrowed => Self::Record(r),
-            Ty::Result(Self::Scalar(s), e) => Self::Nested(s, e),
+            Ty::Result(shape, e) => Self::Nested(crate::unions::Scalars::from_shape(shape)?, e),
             _ => return None,
         })
     }
@@ -123,7 +123,7 @@ impl ResultShape {
             Self::Text => Ty::Text,
             Self::Buffer(brand) => Ty::Buffer(brand),
             Self::Record(r) => Ty::Record(r),
-            Self::Nested(s, e) => Ty::Result(Self::Scalar(s), e),
+            Self::Nested(s, e) => Ty::Result(s.shape(), e),
             Self::Union(set) => Ty::Union(set),
             Self::Scalar(s) => s.ty(),
         }

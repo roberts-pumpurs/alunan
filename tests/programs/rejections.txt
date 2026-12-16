@@ -146,6 +146,7 @@ text-index.alu cannot index &str, use bytes(text)[i] for a byte
 text-search-refill.alu exclusive access would invalidate borrowed bytes
 unchecked-offset.alu cannot prove the byte index is below the slice length
 union-result-narrow.alu expected Bool | u8, found Bool | u8 | u32
+union-result-nested-wrong.alu expected Result<u8, BoundsError>, found Result<Bool | u8, BoundsError>
 union-width-narrow.alu expected Bool | u8, found Bool | u8 | u32
 utf8-refill.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint
 weak-bound.alu cannot prove the required count bound
