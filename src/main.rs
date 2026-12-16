@@ -4,8 +4,7 @@
 // their first implementation lands. See docs/implementation.md for coverage.
 mod adr_0000_first_compiler;
 mod adr_0001_typed_effects;
-#[doc = include_str!("../docs/adr/0002-definition-identity.md")]
-mod adr_0002_definition_identity {}
+mod adr_0002_definition_identity;
 #[doc = include_str!("../docs/adr/0003-compile-time-evaluation.md")]
 mod adr_0003_compile_time_evaluation {}
 mod adr_0004_allocation;

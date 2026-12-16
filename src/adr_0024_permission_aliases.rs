@@ -6,7 +6,7 @@ use crate::{
     syntax::{Bound, Header, Parameter, TypeName},
 };
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct Source {
     pub param: usize,
     pub field: Option<usize>,

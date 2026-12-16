@@ -5783,3 +5783,31 @@ fn ownership_model_restores_legal_reads_and_transfers_after_rejected_edits() {
         assert_eq!(before, legal());
     }
 }
+
+#[test]
+fn definition_addresses_follow_the_pilot_across_edits_and_clean_builds() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("grep.alu");
+    let addresses = |home: &Path, source: &str| {
+        fs::write(&file, source).unwrap();
+        trace(home, &file)
+            .lines()
+            .filter_map(|line| {
+                let (name, hash) = line.strip_prefix("definition ")?.split_once(" v1:")?;
+                Some((name.to_owned(), blake3::Hash::from_hex(hash).unwrap()))
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let original = addresses(dir.path(), PILOT);
+    assert_eq!(original.len(), 6);
+    let prefix = PILOT.replace("start <=", "start == 0 && start <=");
+    let changed = addresses(dir.path(), &prefix);
+    for (name, key) in &original {
+        assert_eq!(*key == changed[name], name == "fail", "{name}");
+    }
+    assert_eq!(
+        changed,
+        addresses(tempfile::tempdir().unwrap().path(), &prefix)
+    );
+    assert_eq!(original, addresses(dir.path(), PILOT));
+}

@@ -218,6 +218,9 @@ fn compile_observed(
             .into_iter()
             .map(|checks| program.check_literals(checks, trace)),
     )?;
+    if trace {
+        program.definition_addresses().trace(&program);
+    }
     // After source checks, both engines consume the same tagged returns.
     for sig in program.signatures.iter_mut().chain(
         program

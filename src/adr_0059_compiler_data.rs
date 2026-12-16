@@ -44,7 +44,7 @@ impl std::ops::Index<SiteId> for Sites {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ty {
     Union(crate::unions::Scalars),
     Receiver(usize, Option<crate::adr_0035_library_policies::Record>),
@@ -107,13 +107,13 @@ impl View {
 }
 
 // The retry record supplies the allocator identity for both owners.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RecoveryValue {
     Scalar(Scalar),
     Storage(View),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResultShape {
     File(FileScope),
     Recovery(crate::adr_0035_library_policies::Record, RecoveryValue),

@@ -54,7 +54,7 @@ impl Cache {
 }
 
 #[derive(Default)]
-struct Digest(blake3::Hasher);
+pub(crate) struct Digest(pub(crate) blake3::Hasher);
 impl Hasher for Digest {
     fn write(&mut self, bytes: &[u8]) {
         self.0.update(bytes);

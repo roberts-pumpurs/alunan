@@ -2,7 +2,7 @@ use crate::{data::View, diagnostic::Result, identity, syntax::TypeName};
 
 /// Both owners use the same runtime block. Only the checker needs the
 /// allocator identity and the invariant on the initialized prefix.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Storage {
     pub brand: usize,
     pub view: View,

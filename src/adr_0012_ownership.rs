@@ -3,7 +3,7 @@ use crate::{
     diagnostic::{Error, Result},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Access {
     Shared,
     Exclusive,
