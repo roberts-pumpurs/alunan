@@ -105,10 +105,10 @@ impl Builder<'_> {
             let field = c.payload.field(i);
             let brand = match expected {
                 Some((ResultShape::Buffer(owner), _)) => owner.brand,
-                Some((ResultShape::Record(record), _)) => record.brand.unwrap(),
+                Some((ResultShape::Record(record), _)) => record.brand.unwrap_or_default(),
                 _ => 0,
             };
-            let ty = field.ty(brand);
+            let ty = field.ty(&self.defs.aliases, brand);
             self.error_field(&values[i], ty).map_err(|error| {
                 error.related(
                     arg.span.clone(),

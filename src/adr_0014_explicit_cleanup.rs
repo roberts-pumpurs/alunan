@@ -160,7 +160,7 @@ pub fn check(
                             .get(record)
                             .fields
                             .iter()
-                            .filter(|f| f.ty.holds_buffer())
+                            .filter(|f| f.ty.owns_resource())
                             .count()
                     {
                         live.remove(src);

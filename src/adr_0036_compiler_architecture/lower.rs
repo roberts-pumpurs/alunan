@@ -1751,7 +1751,7 @@ impl Builder<'_> {
                     }
                     (ResultShape::Recovery(want), Ty::Result(ResultShape::Recovery(got), e))
                     | (ResultShape::Record(want), Ty::Result(ResultShape::Record(got), e)) => {
-                        got.id == want.id && errors == e
+                        got.accepted_by(want) && errors == e
                     }
                     _ => false,
                 };
@@ -1767,11 +1767,11 @@ impl Builder<'_> {
                 }
                 values.push(value);
             } else if let Ty::Record(want) = *ty
-                && want.brand.is_some()
+                && ty.owns_resource()
             {
                 let value = self.expr(arg)?;
                 let actual = self.ty(value);
-                if !matches!(actual, Ty::Record(got) if got.id == want.id) {
+                if !matches!(actual, Ty::Record(got) if got.accepted_by(want)) {
                     return Err(self.mismatch(&arg.span, *ty, actual));
                 }
                 values.push(value);
@@ -2267,9 +2267,10 @@ impl Builder<'_> {
                 | ResultShape::Scalar(Scalar::U32 | Scalar::U64 | Scalar::Float) => Errors::READ,
                 ResultShape::U8 => Errors::BOUNDS,
                 ResultShape::Text => Errors::UTF8,
-                ResultShape::Buffer(_) | ResultShape::Record(_) => Errors::MEMORY,
+                ResultShape::Buffer(_) => Errors::MEMORY,
+                ResultShape::Record(r) if r.files.is_none() => Errors::MEMORY,
                 ResultShape::Nested(_, errors) => errors,
-                ResultShape::File(_) => match expected {
+                ResultShape::File(_) | ResultShape::Record(_) => match expected {
                     Some(Ty::Result(_, errors)) => errors,
                     _ => {
                         return Err(Error::new(

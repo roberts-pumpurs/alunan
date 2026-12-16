@@ -89,7 +89,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         let mut brands = Vec::new();
         let mut files = Vec::new();
         for ty in &params {
-            for arg in crate::adr_0031_grant_identity::arguments(ty) {
+            for arg in crate::adr_0031_grant_identity::arguments(&defs.aliases, ty) {
                 if header
                     .generics
                     .iter()

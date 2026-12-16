@@ -153,6 +153,7 @@ pub(super) fn scoped_signature(
     let (file_parameters, brands): (Vec<_>, Vec<_>) = match scope {
         Scope::Handler(parameters) => (parameters.to_vec(), brands),
         _ => crate::adr_0031_grant_identity::partition(
+            &defs.aliases,
             brands,
             raw_params.iter().filter_map(|p| match p {
                 crate::syntax::Parameter::Value { ty, .. } => Some(ty),
@@ -293,8 +294,8 @@ pub(super) fn scoped_signature(
                 ty
             }
             _ if defs.aliases.record(&t.name).is_some() => {
-                let ty = defs.aliases.result_type(&t, &brands)?;
-                if ty.holds_buffer() {
+                let ty = append::value_type(defs, &t, &brands, &file_parameters)?;
+                if ty.owns_resource() {
                     owners.insert(params.len(), mutable);
                 }
                 ty
@@ -511,6 +512,7 @@ impl Resolved {
         };
         let effect = self.defs.services[id].name.clone();
         let (file_parameters, brands) = crate::adr_0031_grant_identity::partition(
+            &self.defs.aliases,
             brands,
             raw_captures.iter().map(|(_, ty)| ty),
         );
@@ -694,7 +696,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                     aliases.push((
                         name.clone(),
                         Pending::Struct {
-                            brand: None,
+                            parameters: vec![],
                             copy: false,
                             fields: vec![],
                             span: span.clone(),
@@ -716,7 +718,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
             Declaration::Struct {
                 lifetimes: _,
                 name,
-                brand,
+                parameters,
                 marker,
                 fields,
                 span,
@@ -730,7 +732,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 aliases.push((
                     name,
                     Pending::Struct {
-                        brand,
+                        parameters,
                         fields,
                         copy: marker.is_some(),
                         span,

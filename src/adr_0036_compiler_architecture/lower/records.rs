@@ -29,6 +29,7 @@ impl Builder<'_> {
         // declaration order so every caller agrees on the layout.
         let mut values = vec![None; record.width];
         let mut brand = None;
+        let mut files = None;
         for (name, value) in fields {
             let index = decl.index(name, &value.span)?;
             if values[index].is_some() {
@@ -38,7 +39,18 @@ impl Builder<'_> {
                 ));
             }
             let field = &decl.fields[index];
-            let input = if field.ty.holds_buffer() {
+            let input = if field.ty.owns_file() {
+                let id = self.expr(value)?;
+                let actual = self.ty(id);
+                let Some(scope) = actual.file_policy() else {
+                    return Err(self.mismatch(&value.span, field.ty, actual));
+                };
+                let expected = field.ty.map_file(|_| *files.get_or_insert(scope));
+                if actual != expected {
+                    return Err(self.mismatch(&value.span, expected, actual));
+                }
+                id
+            } else if field.ty.holds_buffer() {
                 let id = self.expr(value)?;
                 let actual = self.ty(id);
                 let Some(got) = crate::identity::parameter(actual) else {
@@ -63,6 +75,7 @@ impl Builder<'_> {
             .related(decl.span.clone(), "struct declared here"));
         }
         record.brand = brand;
+        record.files = files;
         Ok((
             Ty::Record(record),
             Op::Record(values.into_iter().flatten().collect()),
@@ -147,11 +160,16 @@ impl Builder<'_> {
             span,
         )?;
         require_projection(&decl.fields[index], &base.span)?;
-        if decl.fields[index].ty.holds_buffer() {
+        if decl.fields[index].ty.owns_resource() {
+            let owned = if decl.fields[index].ty.owns_file() {
+                "a file"
+            } else {
+                "storage"
+            };
             return Err(Error::new(
                 span.clone(),
                 format!(
-                    "field `{field}` owns storage, split the struct with `let {{ {field}, ..rest }} = move ...`"
+                    "field `{field}` owns {owned}, split the struct with `let {{ {field}, ..rest }} = move ...`"
                 ),
             ));
         }
@@ -162,6 +180,7 @@ impl Builder<'_> {
     fn field_value(&mut self, id: LocalId, index: usize, field: &Field, span: &Span) -> LocalId {
         let ty =
             crate::identity::substitute(field.ty, |_| self.ty(id).record().unwrap().brand.unwrap());
+        let ty = ty.map_file(|_| self.ty(id).record().unwrap().files.unwrap());
         let value = self.emit(ty, Op::Field(id, index), span);
         if let Some(Requirement::Bound(contract)) = &field.requirement {
             self.emit(
@@ -212,7 +231,7 @@ impl Builder<'_> {
         if let Some((name, site)) = rest
             && name == "_"
             && borrow.is_none()
-            && remainder.brand.is_some()
+            && Ty::Record(remainder).owns_resource()
         {
             return Err(Error::new(
                 site.clone(),
@@ -604,6 +623,12 @@ impl Builder<'_> {
         let r = self.ty(self.held.root(id)).record().unwrap();
         let decl = self.defs.aliases.records.get(r);
         require_projection(&decl.fields[index], site)?;
+        if decl.fields[index].ty.owns_file() {
+            return Err(Error::new(
+                site.clone(),
+                "cannot copy a file through a reference, split the owning struct with move",
+            ));
+        }
         if decl.fields[index].ty.holds_buffer() {
             return Err(Error::new(
                 site.clone(),

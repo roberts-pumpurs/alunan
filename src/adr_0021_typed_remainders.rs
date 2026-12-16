@@ -17,6 +17,14 @@ pub enum Selection {
 pub struct Records(RefCell<Vec<Rc<Declaration>>>);
 
 impl Records {
+    pub fn name(&self, id: usize) -> String {
+        self.0.borrow()[id].name.clone()
+    }
+
+    pub fn by_id(&self, id: usize) -> Record {
+        self.0.borrow()[id].record(id, 0)
+    }
+
     pub fn get(&self, record: Record) -> Rc<Declaration> {
         self.0.borrow()[record.id].clone()
     }
@@ -72,6 +80,11 @@ impl Records {
             .filter(|(_, chosen)| *chosen == matches!(selection, Selection::Only))
             .map(|(field, _)| field.clone())
             .collect();
+        let selected = |decl: &Declaration, id| {
+            let mut r = decl.record(id, source.brand.unwrap_or_default());
+            r.files = r.files.and(source.files);
+            r
+        };
         let mut records = self.0.borrow_mut();
         // Field references come from the original declaration, in its
         // order. Removing a then b gives the same type as removing both.
@@ -84,7 +97,7 @@ impl Records {
                     .zip(&fields)
                     .all(|(a, b)| Rc::ptr_eq(a, b))
             {
-                return Ok(other.record(id, source.brand.unwrap_or_default()));
+                return Ok(selected(other, id));
             }
         }
         let root = &records[input.root];
@@ -102,7 +115,7 @@ impl Records {
             copy: input.copy,
             span: root.span.clone(),
         };
-        let record = declaration.record(records.len(), source.brand.unwrap_or_default());
+        let record = selected(&declaration, records.len());
         records.push(Rc::new(declaration));
         Ok(record)
     }

@@ -11,6 +11,18 @@ pub struct Record {
     pub width: usize,
     pub borrowed: bool,
     pub brand: Option<usize>,
+    pub files: Option<crate::adr_0031_grant_identity::FileScope>,
+}
+
+impl Record {
+    pub fn accepted_by(self, expected: Self) -> bool {
+        self.id == expected.id
+            && match (expected.files, self.files) {
+                (Some(want), Some(got)) => want.accepts_policy(got),
+                (None, None) => true,
+                _ => false,
+            }
+    }
 }
 
 pub enum Requirement {
@@ -42,6 +54,7 @@ impl Declaration {
                 .iter()
                 .any(|f| f.ty.holds_buffer())
                 .then_some(brand),
+            files: self.fields.iter().find_map(|f| f.ty.file_policy()),
             borrowed: self.fields.iter().any(|f| f.ty.borrowed_view()),
         }
     }

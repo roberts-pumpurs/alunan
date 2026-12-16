@@ -1,0 +1,57 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Audit implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects LogWriter<S> = FsOpenAppend<S>, FsAppend<S>, FsClose<S>;
+type Combined = FinishError<Unit, WriteError, CloseError>;
+type LogError = OpenError | Combined;
+
+struct Session<S, G> { file: AppendFile<S, G>, ready: Bool }
+struct Job<S, G> { pending: Session<S, G>, count: usize }
+
+fn pack<P, G>(file: AppendFile<P, G>) -> Session<P, G> {
+    Session { file: move file, ready: true }
+}
+
+fn acquire<S, G>(dir: &AppendDir<S, G>, name: Bytes)
+    -> Result<Job<S, G>, OpenError> needs FsOpenAppend<S, G> {
+    let owner = dir.openAppend(name)?;
+    Ok(Job { pending: pack(move owner), count: 1 })
+}
+
+fn finishJob<G, T>(job: Job<T, G>, data: Bytes) -> Result<Unit, Combined>
+    needs FsAppend<T, G>, FsClose<T, G> {
+    let { count, ..rest } = move job;
+    let { pending } = move rest;
+    let { file, ready } = move pending;
+    let mut writer = move file;
+    let written: Result<Unit, WriteError> = match ready && count == 1 {
+        true => writer.append(data),
+        false => Ok(()),
+    };
+    let closed = AppendFile.close(move writer);
+    finish(move written, move closed)
+}
+
+fn record<S, G, E: NoRaise>(dir: &AppendDir<S, G>, name: Bytes, data: Bytes,
+    save: fn(Job<S, G>, Bytes) -> Result<Unit, Combined> needs E)
+    -> Result<Unit, LogError> needs FsOpenAppend<S, G>, E {
+    let outcome = acquire(dir, name);
+    discard match &outcome { Ok(j) => j.count == 1, Err(_) => true };
+    let job = (move outcome)?;
+    Ok(save(move job, data)?)
+}
+
+fn main(argv: &[Bytes], dir: &AppendDir<Logs>) -> Int needs LogWriter<Logs> {
+    if argv.len() < 3 { return 5; }
+    with grant(dir) as logs<A> {
+        match record(logs, argv[1], argv[2], finishJob) {
+            Ok(_) => 0,
+            Err(OpenError.Denied) => 1,
+            Err(Combined.Work(_)) => 2,
+            Err(Combined.Cleanup(_, _)) => 3,
+            Err(Combined.Both(_, _)) => 4,
+        }
+    }
+}

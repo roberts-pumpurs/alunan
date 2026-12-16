@@ -115,13 +115,14 @@ impl Builder<'_> {
         let path = self.argument(&args[0], Ty::Bytes)?;
         let (errors, denied) = self.file_error("OpenError", "Denied", site)?;
         let ty = Ty::Result(ResultShape::File(policy), errors);
-        let rule = if let Some(record) = self.instance.directory(policy.policy) {
+        let rule = if let Some(id) = self.instance.directory(policy.policy) {
+            let record = self.defs.aliases.records.by_id(id);
             let pattern = self
                 .defs
                 .constants
                 .get(record, "pattern", site)?
                 .expect("PathPolicy declaration");
-            Some((record, pattern))
+            Some((id, pattern))
         } else {
             None
         };

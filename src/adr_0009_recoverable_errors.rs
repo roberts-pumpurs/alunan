@@ -36,7 +36,7 @@ impl ResultPair {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CleanupOwner {
     Buffer(crate::data::View),
-    Record(crate::adr_0035_library_policies::Record),
+    Record(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -47,13 +47,14 @@ pub enum Field {
 }
 
 impl Field {
-    pub fn ty(self, brand: usize) -> Ty {
+    pub fn ty(self, aliases: &crate::aliases::Aliases, brand: usize) -> Ty {
         match self {
             Self::Value(set) => set.shape().ty(),
             Self::Owner(CleanupOwner::Buffer(view)) => {
                 Ty::Buffer(crate::data::Storage { view, brand })
             }
-            Self::Owner(CleanupOwner::Record(mut record)) => {
+            Self::Owner(CleanupOwner::Record(id)) => {
+                let mut record = aliases.records.by_id(id);
                 record.brand = Some(brand);
                 Ty::Record(record)
             }
@@ -82,7 +83,7 @@ impl Payload {
     }
 
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
-        let first = self.first.ty(0).name(aliases);
+        let first = self.first.ty(aliases, 0).name(aliases);
         match self.second {
             None => first,
             Some(second) => format!("({first}, {})", second.name(aliases)),

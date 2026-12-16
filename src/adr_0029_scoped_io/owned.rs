@@ -477,3 +477,174 @@ fn file_borrow_keeps_shared_handles_read_only_and_blocks_transfers() {
         );
     }
 }
+
+const JOB: &str = include_str!("../../tests/programs/file-record.alu");
+const GRANTED_JOB: &str = include_str!("../../tests/programs/file-record-grant.alu");
+
+#[test]
+fn file_record_preserves_the_close_obligation_in_each_frame() {
+    outcomes(JOB);
+    outcomes(GRANTED_JOB);
+    let joined = JOB.replace(
+        "let job = acquire(dir, name)?;",
+        "let outcome = acquire(dir, name); discard match &outcome { Ok(j) => j.count == 1, Err(_) => true }; let job = (move outcome)?;",
+    );
+    outcomes(&joined);
+}
+
+#[test]
+fn file_record_rejects_relabeling_copies_and_lost_closes() {
+    for (code, reason) in [
+        (
+            include_str!("../../tests/programs/file-record-leak.alu").to_owned(),
+            "wildcard cannot abandon",
+        ),
+        (
+            include_str!("../../tests/programs/file-record-mixed.alu").to_owned(),
+            "expected Session<Audit>, found Session<Logs>",
+        ),
+        (
+            JOB.replace("struct Session<S> {", "struct Session<S> implements Copy {"),
+            "cannot implement Copy",
+        ),
+        (
+            JOB.replace("move job;", "copy job;"),
+            "does not implement Copy",
+        ),
+        (
+            JOB.replace(
+                "let { file, ready } = move pending;",
+                "let f = &pending.file; let stolen = f.*; let { file, ready } = move pending;",
+            ),
+            "cannot copy a file through a reference",
+        ),
+        (
+            JOB.replace(
+                "let { file, ready } = move pending;",
+                "let stolen = pending.file; let { file, ready } = move pending;",
+            ),
+            "split the struct",
+        ),
+        (
+            JOB.replace(
+                "let mut writer = move file;",
+                "let mut writer = move file; discard AppendFile.close(move file);",
+            ),
+            "closed or moved file",
+        ),
+        (
+            JOB.replace(
+                "let closed = AppendFile.close(move writer);",
+                "let closed: Result<Unit, CloseError> = Ok(());",
+            ),
+            "AppendFile.close",
+        ),
+        (
+            JOB.replace(
+                "let { count, ..rest }",
+                "if data.len() == 0 { return Ok(()); } let { count, ..rest }",
+            ),
+            "AppendFile.close",
+        ),
+        (
+            JOB.replace("needs FsAppend<T>, FsClose<T>", "needs FsClose<T>"),
+            "requires FsAppend",
+        ),
+        (
+            JOB.replace("file: AppendFile<S>", "file: AppendFile<Audit>"),
+            "must use the struct's policy",
+        ),
+        (
+            JOB.replace(
+                "file: AppendFile<S>",
+                "file: AppendFile<S>, data: Buffer<S>",
+            ),
+            "cannot also name an allocator",
+        ),
+        (
+            GRANTED_JOB.replace(
+                "pack<P, G>(file: AppendFile<P, G>) -> Session<P, G>",
+                "pack<P>(file: AppendFile<P>) -> Session<P>",
+            ),
+            "Session expects a policy and a grant",
+        ),
+    ] {
+        let error = compile(&code)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {code}"));
+        assert!(
+            error.message.contains(reason),
+            "{error:?} expected {reason}"
+        );
+    }
+}
+
+#[test]
+fn file_record_checks_every_field_and_keeps_each_grant_during_a_split() {
+    let src = "
+    struct Pair<S, G> { first: AppendFile<S, G>, second: AppendFile<S, G> }
+    fn pair<G, S>(a: AppendFile<S, G>, b: AppendFile<S, G>) -> Pair<S, G> {
+        Pair { first: move a, second: move b }
+    }
+    fn select<T, H>(files: Pair<T, H>) -> Pair<T, H> without { first } needs FsClose<T, H> {
+        let { first, ..rest } = move files;
+        discard AppendFile.close(move first);
+        move rest
+    }
+    enum CloseError { Failed }
+    ";
+    compile(src).unwrap();
+    compile(
+        "struct Session<S> { file: AppendFile<S>, ready: Bool }
+enum CloseError { Failed }
+fn stop<T>(input: Session<T>) -> Session without { file } needs FsClose<T> {
+    let { file, ..rest } = move input;
+    discard AppendFile.close(move file);
+    move rest
+}
+",
+    )
+    .unwrap();
+    for (from, to, reason) in [
+        (
+            "second: AppendFile<S, G>",
+            "second: AppendFile<G, S>",
+            "must use the struct's policy and grant",
+        ),
+        (
+            "struct Pair<S, G>",
+            "struct Pair<S, S>",
+            "distinct optional grant",
+        ),
+        (
+            "Pair<S, G> { first:",
+            "Pair<S> { first:",
+            "must use the struct's policy and grant",
+        ),
+        ("move b", "move a", "closed or moved file"),
+        (
+            "discard AppendFile.close(move first);",
+            "",
+            "AppendFile.close",
+        ),
+        (
+            "pair<G, S>(a: AppendFile<S, G>, b: AppendFile<S, G>",
+            "pair<G, S, H>(a: AppendFile<S, G>, b: AppendFile<S, H>",
+            "found AppendFile<S, H>",
+        ),
+        (
+            "pair<G, S>(a: AppendFile<S, G>, b: AppendFile<S, G>",
+            "pair<G, S, T>(a: AppendFile<S, G>, b: AppendFile<T, G>",
+            "found AppendFile<T, G>",
+        ),
+    ] {
+        let code = src.replace(from, to);
+        let error = compile(&code)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {code}"));
+        assert!(
+            error.message.contains(reason),
+            "{error:?} expected {reason}"
+        );
+    }
+}

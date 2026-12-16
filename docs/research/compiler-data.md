@@ -259,3 +259,28 @@ directories. All 1,125 commands across 375 programs matched in exit
 status, stdout and stderr. The edit tests also move the read in
 `byteOrZero` while keeping the guard on its old line. The proof stays
 valid. Both dumps show the new line for the read.
+
+## File policies and instruction size
+
+Adding a file scope to a struct changed the size of every instruction
+in the Rust compiler. Two operations carried a whole `Record` when
+they only needed its declaration. A path check looks up a policy
+pattern. A cleanup error looks up the fields of the recovered value.
+Both now store the declaration index and use `Records::by_id`.
+
+```sh
+cargo test --locked --release --bin alunan source_site_cost -- --ignored --nocapture
+```
+
+On arm64 macOS the same 1,100 bodies had 18,476 sites and 15,117
+stored ranges. Each block occupied 48 bytes in all three builds.
+
+| Rust representation | Bytes per instruction |
+| --- | ---: |
+| Before file fields at `d1bf255` | 112 |
+| File scopes with full records in both operations, local prototype | 144 |
+| File scopes with declaration indices | 96 |
+
+The command measures the current checkout. Adding programs changes the
+number of sites. The sizes describe Rust values in the compiler process.
+They do not measure machine code or peak memory.

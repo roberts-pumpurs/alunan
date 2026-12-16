@@ -1,0 +1,6 @@
+struct Session<S> { file: AppendFile<S>, ready: Bool }
+
+fn take<S>(input: Session<S>) -> Bool {
+    let { ready, .._ } = move input;
+    ready
+}

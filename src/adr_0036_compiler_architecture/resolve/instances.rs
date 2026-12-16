@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 #[derive(Default, Clone)]
 pub struct Instance {
-    pub directories: Vec<(usize, Record)>,
+    pub directories: Vec<(usize, usize)>,
     pub library: bool,
     pub source: usize,
     pub targets: HashMap<Span, usize>,
@@ -172,6 +172,7 @@ fn interface(defs: &mut Definitions, base: usize, needs: Vec<Effect>) -> usize {
 // Directory arguments are names. A grant changes the identity of
 // the handle while retaining the policy of the original input.
 fn infer_directory(
+    defs: &Definitions,
     caller: &Signature,
     callee: &Signature,
     site: &Site<'_>,
@@ -205,7 +206,7 @@ fn infer_directory(
         ));
     };
     match scope.policy {
-        Policy::Named(record) => Ok(Some(record)),
+        Policy::Named(id) => Ok(Some(defs.aliases.records.by_id(id))),
         p if caller.binds_path_policy(p) => Ok(caller.policy.as_ref().unwrap().record),
         _ => Err(Error::new(
             span.clone(),
@@ -308,12 +309,14 @@ pub fn resolve(
                         "this function takes no policy argument",
                     ));
                 }
-                (Some(_), None) => infer_directory(&signatures[caller], &signatures[base], &site)?,
+                (Some(_), None) => {
+                    infer_directory(defs, &signatures[caller], &signatures[base], &site)?
+                }
                 (None, None) => None,
             };
             if let Some((_, span)) = site.policy
                 && signatures[base].path_input().is_some()
-                && infer_directory(&signatures[caller], &signatures[base], &site)? != policy
+                && infer_directory(defs, &signatures[caller], &signatures[base], &site)? != policy
             {
                 return Err(Error::new(
                     span.clone(),
@@ -391,18 +394,18 @@ pub fn resolve(
     Ok(instances)
 }
 
-fn sig_directories(sig: &Signature) -> Vec<(usize, Record)> {
+fn sig_directories(sig: &Signature) -> Vec<(usize, usize)> {
     let Some(record) = sig.policy.as_ref().and_then(|p| p.record) else {
         return vec![];
     };
     (0..sig.file_parameters.len())
         .filter(|&i| sig.binds_path_policy(crate::adr_0030_generic_scopes::Policy::Parameter(i)))
-        .map(|i| (i, record))
+        .map(|i| (i, record.id))
         .collect()
 }
 
 impl Instance {
-    pub fn directory(&self, policy: crate::adr_0030_generic_scopes::Policy) -> Option<Record> {
+    pub fn directory(&self, policy: crate::adr_0030_generic_scopes::Policy) -> Option<usize> {
         use crate::adr_0030_generic_scopes::Policy;
         match policy {
             Policy::Named(r) => Some(r),
@@ -457,7 +460,7 @@ impl Directories {
         if bindings.is_empty() {
             return;
         }
-        let key = (base, bindings.iter().map(|(_, r)| r.id).collect());
+        let key = (base, bindings.iter().map(|&(_, id)| id).collect());
         *target = *self.0.entry(key).or_insert_with(|| {
             let id = signatures.len();
             let mut instance = instances[base].clone();

@@ -149,7 +149,7 @@ impl ResultShape {
             Ty::Float => Self::Scalar(Scalar::Float),
             Ty::OwnedFile(policy) => Self::File(policy),
             Ty::Buffer(brand) => Self::Buffer(brand),
-            Ty::Record(r) if r.brand.is_some() && !r.borrowed => Self::Record(r),
+            Ty::Record(r) if value.owns_resource() && !r.borrowed => Self::Record(r),
             Ty::Result(shape, e) => Self::Nested(crate::unions::Scalars::from_shape(shape)?, e),
             _ => return None,
         })
@@ -220,7 +220,9 @@ impl Ty {
         matches!(self, Self::Result(ResultShape::File(_), _))
     }
     pub fn owns_file(self) -> bool {
-        matches!(self, Self::OwnedFile(_)) || self.file_result()
+        matches!(self, Self::OwnedFile(_))
+            || self.file_result()
+            || matches!(self, Self::Record(r) | Self::Result(ResultShape::Record(r), _) if r.files.is_some())
     }
     pub fn owns_resource(self) -> bool {
         self.holds_buffer() || self.owns_file()
@@ -296,7 +298,13 @@ impl Ty {
             Self::Receiver(_, Some(r)) | Self::SelfRef(r, None) => {
                 return format!("&{}", aliases.records.get(r).name);
             }
-            Self::Record(record) => return aliases.records.get(record).name.clone(),
+            Self::Record(record) => {
+                let name = aliases.records.name(record.id);
+                return match record.files {
+                    Some(scope) => format!("{name}<{}>", scope.name(aliases, file_parameters)),
+                    None => name,
+                };
+            }
             Self::SelectedField(scalar, access) => {
                 let mode = if access == crate::ownership::Access::Exclusive {
                     "mut "
@@ -535,16 +543,8 @@ pub enum PredicateSite {
 
 #[derive(PartialEq, Eq, Hash)]
 pub enum PathCheck {
-    Raw(
-        crate::adr_0035_library_policies::Record,
-        std::sync::Arc<[u8]>,
-    ),
-    Checked(
-        Option<(
-            crate::adr_0035_library_policies::Record,
-            std::sync::Arc<[u8]>,
-        )>,
-    ),
+    Raw(usize, std::sync::Arc<[u8]>),
+    Checked(Option<(usize, std::sync::Arc<[u8]>)>),
     Proven,
 }
 

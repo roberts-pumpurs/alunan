@@ -24,9 +24,8 @@ impl Work {
         }
         match shape {
             Some(ResultShape::Buffer(s)) => Ok(Self::Owner(CleanupOwner::Buffer(s.view))),
-            Some(ResultShape::Record(mut record)) => {
-                record.brand = Some(0);
-                Ok(Self::Owner(CleanupOwner::Record(record)))
+            Some(ResultShape::Record(record)) if record.brand.is_some() => {
+                Ok(Self::Owner(CleanupOwner::Record(record.id)))
             }
             _ => Err(Error::new(
                 site.clone(),
@@ -107,7 +106,7 @@ impl Arguments {
 
     fn names(self, aliases: &Aliases) -> [String; 3] {
         [
-            self.value.field().ty(0).name(aliases),
+            self.value.field().ty(aliases, 0).name(aliases),
             self.work.name(aliases),
             self.cleanup.name(aliases),
         ]
@@ -161,7 +160,8 @@ impl Arguments {
                         continue;
                     }
                     if i == 0 && matches!(self.value, Work::Owner(_)) {
-                        if let Work::Owner(CleanupOwner::Record(record)) = self.value {
+                        if let Work::Owner(CleanupOwner::Record(id)) = self.value {
+                            let record = aliases.records.by_id(id);
                             let decl = aliases.records.get(record);
                             if decl.root != record.id {
                                 t.name = aliases.records.root_name(record);

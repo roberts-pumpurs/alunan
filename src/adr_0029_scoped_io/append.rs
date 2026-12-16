@@ -82,11 +82,73 @@ pub fn value_type(
             let errors = Errors::parse(error, &defs.aliases)?;
             Ok(Ty::Result(ResultShape::File(p), errors))
         }
+        ("Result", [value, error])
+            if ty.bound.is_none()
+                && defs
+                    .aliases
+                    .record(&value.name)
+                    .is_some_and(|r| r.files.is_some()) =>
+        {
+            let payload = value_type(defs, value, brands, parameters)?;
+            let Some(shape @ ResultShape::Record(_)) = ResultShape::from_value(payload) else {
+                return Err(Error::new(
+                    value.span.clone(),
+                    "expected a file owner without borrowed views",
+                ));
+            };
+            Ok(Ty::Result(shape, Errors::parse(error, &defs.aliases)?))
+        }
+        (name, [_, ..])
+            if let Some(mut r) = defs.aliases.record(name)
+                && let Some(declared) = r.files =>
+        {
+            let scope = policy_arguments(defs, ty, parameters)?;
+            if declared.grant.is_some() != scope.grant.is_some() {
+                let args = if declared.grant.is_some() {
+                    "a policy and a grant"
+                } else {
+                    "one policy"
+                };
+                return Err(Error::new(
+                    ty.span.clone(),
+                    format!("{name} expects {args}"),
+                ));
+            }
+            r.files = Some(scope);
+            match &ty.bound {
+                Some(crate::syntax::Bound::Fields(selection, names)) => {
+                    let selected = defs.aliases.records.select(r, *selection, names)?;
+                    if selected.files.is_none() {
+                        return Err(Error::new(
+                            ty.span.clone(),
+                            "this selection has no file, omit the policy argument",
+                        ));
+                    }
+                    Ok(Ty::Record(selected))
+                }
+                None => Ok(Ty::Record(r)),
+                _ => Err(Error::new(
+                    ty.span.clone(),
+                    "unexpected refinement on a file owner",
+                )),
+            }
+        }
         _ => defs.aliases.result_type(ty, brands),
     }
 }
 
 pub fn policy(defs: &Definitions, ty: &TypeName, parameters: &[Parameter]) -> Result<FileScope> {
+    if ty.bound.is_some() {
+        return Err(Error::new(ty.span.clone(), "expected a named PathPolicy"));
+    }
+    policy_arguments(defs, ty, parameters)
+}
+
+fn policy_arguments(
+    defs: &Definitions,
+    ty: &TypeName,
+    parameters: &[Parameter],
+) -> Result<FileScope> {
     let (arg, grant) = match ty.args.as_slice() {
         [arg] => (arg, None),
         [arg, g] => {
@@ -107,7 +169,7 @@ pub fn policy(defs: &Definitions, ty: &TypeName, parameters: &[Parameter]) -> Re
             ));
         }
     };
-    if ty.bound.is_some() || !arg.args.is_empty() || arg.bound.is_some() {
+    if !arg.args.is_empty() || arg.bound.is_some() {
         return Err(Error::new(ty.span.clone(), "expected a named PathPolicy"));
     }
     let policy = if let Some(i) = parameters.iter().position(|p| p.name == arg.name) {
@@ -123,7 +185,7 @@ pub fn policy(defs: &Definitions, ty: &TypeName, parameters: &[Parameter]) -> Re
             .constants
             .concrete(&defs.aliases, "PathPolicy", &arg.name, &arg.span)?;
         defs.constants.get(record, "pattern", &arg.span)?;
-        Policy::Named(record)
+        Policy::Named(record.id)
     };
     Ok(FileScope { policy, grant })
 }

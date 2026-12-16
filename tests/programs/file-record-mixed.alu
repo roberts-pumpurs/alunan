@@ -1,0 +1,8 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Audit implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Session<S> { file: AppendFile<S> }
+
+fn relabel(input: Session<Logs>) -> Session<Audit> {
+    move input
+}

@@ -236,3 +236,29 @@ exercise the five outcomes from [ADR 0029](0029-scoped-io.md).
 The native tests count one match on a dynamic name and zero on a
 literal. A policy edit behind a forwarded callback produces the
 same diagnostic with and without saved proofs.
+
+## Files in generic structs
+
+Who closes the file in [file-record.alu](../../tests/programs/file-record.alu)?
+Search for `move owner`, `move job` and `AppendFile.close`. The open
+succeeds before `pack` builds a `Session<S>`. Moving that session into
+a `Job<S>` transfers the obligation. Removing `count` leaves the file
+in `rest`. Only the last split gives `finishJob` the file to close.
+A failed append still reaches that close.
+
+In [the callback version](../../tests/programs/file-record-grant.alu),
+`Job<S, G>`, `Session<S, G>` and `AppendFile<S, G>` carry the same
+two parameters. Borrowing the open result to inspect the count leaves
+the obligation with the result. Follow `save` back to `finishJob` at
+the call site to find the append and close permissions.
+
+The compiler supports one policy and one optional grant per struct.
+Declare them in that order on each file field. A remainder with no
+file drops both parameters. Structs that combine file ownership with
+an allocator or multiple independent policies still need work.
+
+Run `cargo test --locked file_record`. The host records opens, bytes
+and close attempts on success and each failure path. The checker
+rejects a [lost file](../../tests/programs/file-record-leak.alu)
+and [a policy change](../../tests/programs/file-record-mixed.alu)
+even when the two policies accept the same names.

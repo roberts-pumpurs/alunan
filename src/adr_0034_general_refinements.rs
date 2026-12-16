@@ -155,7 +155,9 @@ pub fn check(
                 } => {
                     let rule = match pattern {
                         PathCheck::Proven => unreachable!("checked before erasure"),
-                        PathCheck::Raw(r, p) | PathCheck::Checked(Some((r, p))) => Some((*r, p)),
+                        PathCheck::Raw(r, p) | PathCheck::Checked(Some((r, p))) => {
+                            Some((aliases.records.by_id(*r), p))
+                        }
                         PathCheck::Checked(None) => None,
                     };
                     let policy = rule.map(|(r, _)| r);

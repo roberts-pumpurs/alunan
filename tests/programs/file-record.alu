@@ -1,0 +1,52 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Audit implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects LogWriter<S> = FsOpenAppend<S>, FsAppend<S>, FsClose<S>;
+type Combined = FinishError<Unit, WriteError, CloseError>;
+type LogError = OpenError | Combined;
+
+struct Session<S> { file: AppendFile<S>, ready: Bool }
+struct Job<S> { pending: Session<S>, count: usize }
+
+fn pack<P>(file: AppendFile<P>) -> Session<P> {
+    Session { file: move file, ready: true }
+}
+
+fn acquire<S>(dir: &AppendDir<S>, name: Bytes)
+    -> Result<Job<S>, OpenError> needs FsOpenAppend<S> {
+    let owner = dir.openAppend(name)?;
+    Ok(Job { pending: pack(move owner), count: 1 })
+}
+
+fn finishJob<T>(job: Job<T>, data: Bytes) -> Result<Unit, Combined>
+    needs FsAppend<T>, FsClose<T> {
+    let { count, ..rest } = move job;
+    let { pending } = move rest;
+    let { file, ready } = move pending;
+    let mut writer = move file;
+    let written: Result<Unit, WriteError> = match ready && count == 1 {
+        true => writer.append(data),
+        false => Ok(()),
+    };
+    let closed = AppendFile.close(move writer);
+    finish(move written, move closed)
+}
+
+fn record<S>(dir: &AppendDir<S>, name: Bytes, data: Bytes)
+    -> Result<Unit, LogError> needs LogWriter<S> {
+    let job = acquire(dir, name)?;
+    Ok(finishJob(move job, data)?)
+}
+
+fn main(argv: &[Bytes], dir: &AppendDir<Logs>) -> Int needs LogWriter<Logs> {
+    if argv.len() < 3 { return 5; }
+    match record(dir, argv[1], argv[2]) {
+        Ok(_) => 0,
+        Err(OpenError.Denied) => 1,
+        Err(Combined.Work(_)) => 2,
+        Err(Combined.Cleanup(_, _)) => 3,
+        Err(Combined.Both(_, _)) => 4,
+    }
+}

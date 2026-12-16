@@ -1,6 +1,5 @@
 use crate::adr_0031_grant_identity::{self as grants, FileScope, Parameter, Role};
 use crate::{
-    adr_0035_library_policies::Record,
     aliases::Aliases,
     data::{ResultShape, Signature, Span, Ty},
     diagnostic::{Error, Result},
@@ -9,16 +8,16 @@ use crate::{
 
 // Generic scopes are local to a signature. A concrete scope is the
 // declaration identity, even when two patterns have identical bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Policy {
-    Named(Record),
+    Named(usize),
     Parameter(usize),
 }
 
 impl Policy {
     pub fn name(self, aliases: &Aliases, parameters: &[Parameter]) -> String {
         match self {
-            Self::Named(r) => aliases.records.get(r).name.clone(),
+            Self::Named(r) => aliases.records.name(r),
             Self::Parameter(i) => parameters
                 .get(i)
                 .map(|p| p.name.clone())
@@ -34,6 +33,7 @@ impl Policy {
 impl Ty {
     pub fn file_policy(self) -> Option<FileScope> {
         match self {
+            Self::Record(r) | Self::Result(ResultShape::Record(r), _) => r.files,
             Self::AppendDir(p)
             | Self::OwnedFile(p)
             | Self::AppendFile(p)
@@ -42,13 +42,21 @@ impl Ty {
         }
     }
 
-    pub fn substitute_file(mut self, lookup: impl Fn(usize) -> FileScope) -> Self {
+    pub fn substitute_file(self, lookup: impl Fn(usize) -> FileScope) -> Self {
+        self.map_file(|scope| scope.substitute(lookup))
+    }
+
+    pub fn map_file(mut self, update: impl FnOnce(FileScope) -> FileScope) -> Self {
         if let Self::AppendDir(p)
         | Self::OwnedFile(p)
         | Self::AppendFile(p)
         | Self::Result(ResultShape::File(p), _) = &mut self
         {
-            *p = p.substitute(lookup);
+            *p = update(*p);
+        } else if let Self::Record(r) | Self::Result(ResultShape::Record(r), _) = &mut self
+            && let Some(p) = &mut r.files
+        {
+            *p = update(*p);
         }
         self
     }

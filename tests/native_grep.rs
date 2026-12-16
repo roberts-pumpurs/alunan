@@ -3462,3 +3462,13 @@ fn file_borrow_appends_before_consuming_the_open_result() {
         true,
     );
 }
+
+#[test]
+fn file_record_closes_once_through_nested_records_and_a_grant_callback() {
+    for src in [
+        include_str!("programs/file-record.alu"),
+        include_str!("programs/file-record-grant.alu"),
+    ] {
+        check_directory(src, true);
+    }
+}

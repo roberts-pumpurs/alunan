@@ -21,8 +21,8 @@ pub Declaration: Declaration = {
     <l:@L> "impl" "<" <lifetimes:StoredLifetimes> ">" <record:Name> "<" <arguments:StoredLifetimes> ">" <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Impl {brand:None,lifetimes,arguments,bound:None,record,methods,span:l..r},
     <l:@L> "struct" <name:Name> <params:StructParameters?> <marker:("implements" <Name>)?> "{" <fields:Fields<FieldType>> "}" <r:@R> => {
-        let (brand, lifetimes) = params.unwrap_or_default();
-        Declaration::Struct {name,brand,lifetimes,marker,fields,span:l..r}
+        let (parameters, lifetimes) = params.unwrap_or_default();
+        Declaration::Struct {name,parameters,lifetimes,marker,fields,span:l..r}
     },
     <l:@L> "enum" <name:Name> "{" <variants:(<Variant> ",")*> <last:Variant?> "}" <r:@R> =>
         Declaration::Enum { name, variants: variants.into_iter().chain(last).collect(), span: l..r },
@@ -45,9 +45,9 @@ ConstantSpec: Constant = <l:@L> "const" <name:Name> ":" <ty:Type> <r:@R> ";"? =>
 ConstantValue: Constant = <l:@L> "const" <name:Name> ":" <ty:Type> "=" <value:"bytes"> <r:@R> ";"? =>
     Constant { name, ty, value: Some(value), span:l..r };
 StructParameters: crate::syntax::StructParameters = {
-    "<" <brand:Name> ">" => (Some(brand), vec![]),
-    "<" <lifetimes:StoredLifetimes> ">" => (None, lifetimes),
-    "<" <lifetimes:(<Lifetime> ",")+> <brand:Name> ">" => (Some(brand), lifetimes),
+    "<" <names:List<Name>> ">" => (names, vec![]),
+    "<" <lifetimes:StoredLifetimes> ">" => (vec![], lifetimes),
+    "<" <lifetimes:(<Lifetime> ",")+> <brand:Name> ">" => (vec![brand], lifetimes),
 };
 StoredLifetimes: Vec<(String, crate::data::Span)> =
     <previous:(<Lifetime> ",")*> <last:Lifetime> => previous.into_iter().chain([last]).collect();

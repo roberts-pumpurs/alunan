@@ -3348,3 +3348,43 @@ fn file_borrow_rechecks_permission_and_close_on_an_edited_arm() {
     assert_eq!(invoke(home, &file, "dump-c", &[]), good);
     assert_eq!(invoke(&home.join("fresh"), &file, "dump-c", &[]), good);
 }
+
+#[test]
+fn file_record_rechecks_scope_and_ownership_after_field_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/file-record-grant.alu");
+    fs::write(&file, source).unwrap();
+    let good = invoke(home, &file, "dump-c", &[]);
+    assert!(good.status.success(), "{good:?}");
+    for (code, reason) in [
+        (
+            include_str!("programs/file-record-leak.alu").to_owned(),
+            "wildcard cannot abandon",
+        ),
+        (
+            include_str!("programs/file-record-mixed.alu").to_owned(),
+            "expected Session<Audit>, found Session<Logs>",
+        ),
+        (
+            source.replace(
+                "pack<P, G>(file: AppendFile<P, G>) -> Session<P, G>",
+                "pack<P>(file: AppendFile<P>) -> Session<P>",
+            ),
+            "Session expects a policy and a grant",
+        ),
+        (source.replace("FsAppend<T, G>, ", ""), "requires FsAppend"),
+        (
+            source.replace("let { count, ..rest }", "let { count, .._ }"),
+            "wildcard cannot abandon",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &code);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+    let renamed = source.replace("logs<A>", "logs<B>");
+    fs::write(&file, renamed).unwrap();
+    assert_eq!(invoke(home, &file, "dump-c", &[]), good);
+    assert_eq!(invoke(&home.join("fresh"), &file, "dump-c", &[]), good);
+}

@@ -19,27 +19,31 @@ pub struct Parameter {
     pub binding: Option<Span>,
 }
 
-pub fn arguments(ty: &TypeName) -> &[TypeName] {
+pub fn arguments<'a>(aliases: &Aliases, ty: &'a TypeName) -> &'a [TypeName] {
     let source = match (ty.name.as_str(), ty.args.as_slice()) {
-        ("Result", [value, _]) if value.name == "AppendFile" => value,
+        ("Result", [value, _]) => value,
         _ => ty,
     };
     match source.name.as_str() {
         "AppendFile" | "&mut AppendFile" | "&AppendDir" => &source.args,
+        name if aliases.record(name).is_some_and(|r| r.files.is_some()) => &source.args,
         _ => &[],
     }
 }
 
 pub fn partition<'a>(
+    aliases: &Aliases,
     generics: Vec<String>,
     inputs: impl Iterator<Item = &'a TypeName> + Clone,
 ) -> (Vec<Parameter>, Vec<String>) {
     let mut files = vec![];
     let mut allocators = vec![];
     for name in generics {
-        let role = inputs
-            .clone()
-            .find_map(|ty| arguments(ty).iter().position(|arg| arg.name == name));
+        let role = inputs.clone().find_map(|ty| {
+            arguments(aliases, ty)
+                .iter()
+                .position(|arg| arg.name == name)
+        });
         if let Some(position) = role {
             files.push(Parameter {
                 name,
@@ -57,7 +61,7 @@ pub fn partition<'a>(
     (files, allocators)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FileScope {
     pub policy: Policy,
     pub grant: Option<usize>,
