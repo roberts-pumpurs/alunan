@@ -106,6 +106,14 @@ impl Builder<'_> {
                         next,
                         current,
                     ),
+                    Test::Enum(tag) => {
+                        let literal = self.emit(self.ty(value), Op::Constant(tag), &arm.span);
+                        (
+                            self.emit(Ty::Bool, Op::Binary(Binary::Eq, value, literal), &arm.span),
+                            current,
+                            next,
+                        )
+                    }
                     Test::Bool(true) => (value, current, next),
                     Test::Bool(false) => (value, next, current),
                     Test::Result(case, _) => (
@@ -346,6 +354,7 @@ impl Builder<'_> {
                     }
                     Test::Some(ty) => self.emit(ty, Op::Payload(value), &arm.span),
                     Test::None
+                    | Test::Enum(_)
                     | Test::Bool(_)
                     | Test::Result(Case::Variant(..) | Case::Io(_), _) => {
                         unreachable!("literal pattern has no binding")

@@ -42,6 +42,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0067. Modules](0067-modules.md)
 * [0117. Signed record results](0117-signed-record-results.md)
 * [0122. Signed command results](0122-signed-status.md)
+* [0127. Fieldless enums](0127-fieldless-enums.md)
 
 ### Ownership and cleanup
 

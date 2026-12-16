@@ -105,6 +105,7 @@ impl Case {
 
 #[derive(Clone, Copy)]
 pub enum Test {
+    Enum(usize),
     Member(Scalars),
     Some(Ty),
     None,
@@ -193,6 +194,42 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             }
         }
         return Ok(cases);
+    }
+    if let Ty::Enum(id) = ty {
+        let (name, variants) = aliases.enum_decl(id);
+        let mut seen = vec![false; variants.len()];
+        let mut tests = Vec::new();
+        for arm in arms {
+            let (None, Pattern::Variant(family, variant, fields)) = (&arm.variant, &arm.pattern)
+            else {
+                return Err(Error::new(
+                    arm.span.clone(),
+                    format!("expected a {name} variant"),
+                ));
+            };
+            if aliases.value_enum(family) != Some(id) || !fields.is_empty() {
+                return Err(Error::new(
+                    arm.span.clone(),
+                    format!("expected a fieldless {name} variant"),
+                ));
+            }
+            let (_, index) = aliases.variant(family, variant, &arm.span)?;
+            if seen[index] {
+                return Err(Error::new(
+                    arm.span.clone(),
+                    format!("unreachable duplicate {name}.{variant} arm"),
+                ));
+            }
+            seen[index] = true;
+            tests.push(Test::Enum(index));
+        }
+        if let Some(index) = seen.iter().position(|v| !v) {
+            return Err(Error::new(
+                span.clone(),
+                format!("missing match arm for {name}.{}", variants[index]),
+            ));
+        }
+        return Ok(tests);
     }
     if ty == Ty::Bool {
         let mut seen = [false; 2];

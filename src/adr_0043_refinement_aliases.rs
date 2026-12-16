@@ -34,6 +34,14 @@ enum Alias {
     Predicate(usize),
 }
 
+/// Index into the declared enums. Only a declaration with no payloads can
+/// supply an ordinary value. Error unions and built-in failures have no ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EnumId {
+    index: usize,
+    pub variants: usize,
+}
+
 #[derive(Default)]
 pub struct Aliases {
     pub visibility: crate::explicit::sources::Visibility,
@@ -230,6 +238,27 @@ impl Aliases {
                     .map(|id| (member, id))
             });
         found.ok_or_else(|| Error::new(site.clone(), format!("unknown variant {family}.{variant}")))
+    }
+
+    pub fn value_enum(&self, name: &str) -> Option<EnumId> {
+        let member = self.errors(name)?;
+        if !self.leaf(member) {
+            return None;
+        }
+        let (index, (_, _, variants)) = self
+            .enums
+            .iter()
+            .enumerate()
+            .find(|(_, (e, _, _))| *e == member)?;
+        Some(EnumId {
+            index,
+            variants: variants.len(),
+        })
+    }
+
+    pub fn enum_decl(&self, id: EnumId) -> (&str, &[String]) {
+        let (_, name, variants) = &self.enums[id.index];
+        (name, variants)
     }
 
     pub fn errors(&self, name: &str) -> Option<Errors> {
@@ -486,6 +515,11 @@ impl Aliases {
             ));
         }
         if t.args.is_empty()
+            && let Some(id) = self.value_enum(&t.name)
+        {
+            return Ok(Ty::Enum(id));
+        }
+        if t.args.is_empty()
             && let Some(Alias::Value(ty)) = self.names.get(&t.name)
         {
             if matches!(ty, Ty::Record(r) if r.files.is_some()) {
@@ -686,6 +720,11 @@ fn resolve_field(
                 || aliases.record(&t.name).is_some_and(|r| r.brand.is_some()) && !t.args.is_empty())
         {
             (aliases.result_type(&t, std::slice::from_ref(brand))?, None)
+        } else if t.args.is_empty()
+            && t.bound.is_none()
+            && let Some(id) = aliases.value_enum(&t.name)
+        {
+            (Ty::Enum(id), None)
         } else if let Some(bound) = aliases.parameter_bound(&t, &name, &[])? {
             (aliases.limit_base(&t)?, Some(Requirement::Bound(bound)))
         } else {

@@ -1,0 +1,42 @@
+enum Role { Client, Server }
+enum Opcode { Text, Binary, Close }
+enum FrameError { Bad }
+
+struct MessageState { kind: Opcode }
+
+impl MessageState {
+    fn set(&mut self, kind: Opcode) -> Unit { self.kind = kind; }
+    fn closed(&self) -> Bool { self.kind == Opcode.Close }
+}
+
+fn parse(code: u8) -> Result<Opcode, FrameError> {
+    if code == 8u8 { return Ok(Opcode.Close); }
+    Err(FrameError.Bad)
+}
+
+fn wire(kind: Opcode) -> u8 {
+    match kind {
+        Opcode.Close => 8u8,
+        Opcode.Binary => 2u8,
+        Opcode.Text => 1u8,
+    }
+}
+
+fn accepts(role: Role, masked: Bool) -> Bool {
+    masked == (role == Role.Server)
+}
+
+fn visit<E: NoRaise>(accept: fn(Bool) -> Bool needs E) -> Bool needs E {
+    accept(true) && !accept(false)
+}
+
+fn main() -> Int {
+    let mut state = MessageState { kind: Opcode.Text };
+    if state.closed() { return 1; }
+    let code = match parse(8u8) { Ok(c) => c, Err(_) => { return 2; }, };
+    state.set(code);
+    if wire(code) != 8u8 || !state.closed() { return 3; }
+    let role = Role.Server;
+    if !visit(bind(accepts, role)) { return 4; }
+    match parse(0u8) { Ok(_) => 5, Err(FrameError.Bad) => 0, }
+}

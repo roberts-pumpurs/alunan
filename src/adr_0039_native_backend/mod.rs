@@ -73,6 +73,9 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         }
         Ty::Never => "void",
         Ty::Bool => "_Bool",
+        Ty::Enum(id) if id.variants <= 256 => "uint8_t",
+        Ty::Enum(id) if id.variants <= 65536 => "uint16_t",
+        Ty::Enum(_) => "size_t",
         Ty::Unit | Ty::U8 => "uint8_t",
         Ty::U32 => "uint32_t",
         Ty::U64 => "uint64_t",

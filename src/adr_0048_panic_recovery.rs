@@ -38,6 +38,7 @@ fn read_only(ty: Ty) -> bool {
         | Ty::Arguments
         | Ty::TextParts
         | Ty::Never
+        | Ty::Enum(_)
         | Ty::Bool
         | Ty::Error(_)
         | Ty::BorrowedError(_)

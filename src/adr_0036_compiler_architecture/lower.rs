@@ -211,6 +211,7 @@ fn check_mutable_binding(ty: Ty, span: &Span) -> Result<()> {
         || matches!(
             ty,
             Ty::Bool
+                | Ty::Enum(_)
                 | Ty::Buffer(_)
                 | Ty::OwnedFile(_)
                 | Ty::Record(_)
@@ -737,7 +738,13 @@ impl Builder<'_> {
                         if !mutable
                             || !matches!(
                                 self.ty(id),
-                                Ty::Bool | Ty::U8 | Ty::Usize | Ty::U32 | Ty::U64 | Ty::I64
+                                Ty::Bool
+                                    | Ty::Enum(_)
+                                    | Ty::U8
+                                    | Ty::Usize
+                                    | Ty::U32
+                                    | Ty::U64
+                                    | Ty::I64
                             )
                             || self.function.captures.iter().any(|(n, _)| name == n)
                         {
@@ -1558,6 +1565,14 @@ impl Builder<'_> {
                 let id = self.byte_reference(reference, Access::Shared)?;
                 (Ty::U8, Op::LoadRef(id))
             }
+            Kind::Member(base, variant)
+                if let Kind::Name(name) = &base.kind
+                    && !self.names.contains_key(name)
+                    && let Some(id) = self.defs.aliases.value_enum(name) =>
+            {
+                let (_, tag) = self.defs.aliases.variant(name, variant, span)?;
+                (Ty::Enum(id), Op::Constant(tag))
+            }
             Kind::Member(_, field) if field == "ptr" => {
                 return Err(Error::new(
                     span.clone(),
@@ -1591,7 +1606,10 @@ impl Builder<'_> {
                     (Binary::Add | Binary::Sub, Ty::Float) => Ty::Float,
                     (_, Ty::Float) => Ty::Bool,
                     (Binary::Add | Binary::Sub, t) if t.is_counter() => input,
-                    (Binary::Eq | Binary::Ne, Ty::Bool | Ty::U8 | Ty::Int | Ty::I64) => Ty::Bool,
+                    (
+                        Binary::Eq | Binary::Ne,
+                        Ty::Bool | Ty::Enum(_) | Ty::U8 | Ty::Int | Ty::I64,
+                    ) => Ty::Bool,
                     (
                         Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge,
                         Ty::U8 | Ty::Int | Ty::I64,
@@ -2543,7 +2561,8 @@ impl Builder<'_> {
             })?;
             let default = match success {
                 ResultShape::Recovery(..) | ResultShape::UNIT | ResultShape::BOOL => Errors::WRITE,
-                ResultShape::Union(_)
+                ResultShape::Enum(_)
+                | ResultShape::Union(_)
                 | ResultShape::INT
                 | ResultShape::USIZE
                 | ResultShape::Scalar(Scalar::U32 | Scalar::U64 | Scalar::I64 | Scalar::Float) => {

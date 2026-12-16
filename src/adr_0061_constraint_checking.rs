@@ -550,6 +550,7 @@ fn check_with_budget(
     // The reachability query must not invent an out-of-range parameter.
     let max32 = Int::from_u64(u32::MAX.into());
     let scalar_range = |ty, n: &Int| match ty {
+        Ty::Enum(id) => Some(Bool::and(&[n.ge(0), n.lt(id.variants as u64)])),
         Ty::Bool => Some(Bool::and(&[n.ge(0), n.le(1)])),
         Ty::U8 => Some(Bool::and(&[n.ge(0), n.le(255)])),
         Ty::U32 => Some(fits(n, &max32)),

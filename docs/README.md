@@ -170,6 +170,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0124. Device loans](adr/0124-device-loans.md) | Accepted for the prototype | Lend the sensor, lamp, event register and IRQ0 once each at Chip A startup. |
 | [0125. Standard error](adr/0125-standard-error.md) | Accepted for the prototype | Grant stderr separately and keep diagnostics available after a stdout failure. |
 | [0126. TCP scope results](adr/0126-tcp-scope-results.md) | Accepted for the prototype | Keep setup and close failures together and preserve the callback result. |
+| [0127. Fieldless enums](adr/0127-fieldless-enums.md) | Accepted for the prototype | Use distinct enum values in records, callbacks and results. Match every variant. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

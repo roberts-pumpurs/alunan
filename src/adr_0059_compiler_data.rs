@@ -46,6 +46,7 @@ impl std::ops::Index<SiteId> for Sites {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ty {
+    Enum(crate::aliases::EnumId),
     Union(crate::unions::Scalars),
     Receiver(
         usize,
@@ -120,6 +121,7 @@ pub enum RecoveryValue {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResultShape {
+    Enum(crate::aliases::EnumId),
     File(FileScope),
     Recovery(crate::adr_0035_library_policies::Record, RecoveryValue),
     Text,
@@ -152,6 +154,7 @@ impl ResultShape {
 
     pub fn from_value(value: Ty) -> Option<Self> {
         Some(match value {
+            Ty::Enum(id) => Self::Enum(id),
             Ty::Union(set) => Self::Union(set),
             Ty::Text => Self::Text,
             Ty::Int => Self::INT,
@@ -183,6 +186,7 @@ impl ResultShape {
             Self::Buffer(brand) => Ty::Buffer(brand),
             Self::Record(r) => Ty::Record(r),
             Self::Nested(s, e) => Ty::Result(s.shape(), e),
+            Self::Enum(id) => Ty::Enum(id),
             Self::Union(set) => Ty::Union(set),
             Self::Scalar(s) => s.ty(),
         }
@@ -384,6 +388,7 @@ impl Ty {
             Self::Variable => "type parameter",
             Self::Never => "Never",
             Self::Bool => "Bool",
+            Self::Enum(id) => aliases.enum_decl(id).0,
             Self::Union(set) => {
                 return set
                     .members()

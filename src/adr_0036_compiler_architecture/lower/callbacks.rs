@@ -62,7 +62,10 @@ impl<'a> Builder<'a> {
 
     fn bound_input(&mut self, expr: &Expr, ty: Ty) -> Result<LocalId> {
         let span = &expr.span;
-        let scalar = matches!(ResultShape::from_value(ty), Some(ResultShape::Scalar(_)));
+        let scalar = matches!(
+            ResultShape::from_value(ty),
+            Some(ResultShape::Scalar(_) | ResultShape::Enum(_))
+        );
         if !scalar && !matches!(ty, Ty::Bytes | Ty::Arguments) {
             return Err(Error::new(
                 span.clone(),

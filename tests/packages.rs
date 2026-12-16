@@ -3112,3 +3112,51 @@ fn standalone_entry_contract_is_checked_before_launch() {
         }
     }
 }
+
+#[test]
+fn fieldless_values_preserve_identity_across_calls_records_callbacks_and_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let source = include_str!("fieldless.alu");
+    write(path, "main.alu", source);
+    ok(path, &["run", "main.alu"]);
+    ok(path, &["build", "main.alu", "-o", "peer"]);
+    assert!(Command::new(path.join("peer")).status().unwrap().success());
+    for (invalid, diagnostic) in [
+        (
+            source.replace("state.set(code)", "state.set(Role.Client)"),
+            "expected Opcode",
+        ),
+        (
+            source.replace("Opcode.Binary => 2u8,", ""),
+            "missing match arm for Opcode.Binary",
+        ),
+        (
+            source.replace("Opcode.Binary =>", "Opcode.Text =>"),
+            "unreachable duplicate Opcode.Text",
+        ),
+        (
+            source.replace("Opcode.Close =>", "Role.Client =>"),
+            "expected a fieldless Opcode variant",
+        ),
+        (
+            source.replace("role == Role.Server", "role == Opcode.Text"),
+            "expected Role",
+        ),
+        (
+            source.replace("role == Role.Server", "role < Role.Server"),
+            "operator does not accept Role",
+        ),
+        (
+            source.replace("kind: Opcode.Text", "kind: 0u8"),
+            "expected Opcode",
+        ),
+        (
+            source.replace("accepts, role", "accepts, code"),
+            "expected Role",
+        ),
+    ] {
+        write(path, "main.alu", &invalid);
+        err(path, &["check", "main.alu"], diagnostic);
+    }
+}

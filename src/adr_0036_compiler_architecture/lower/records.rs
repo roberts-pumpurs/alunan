@@ -840,7 +840,15 @@ impl Builder<'_> {
     ) -> Result<LocalId> {
         if !matches!(
             ty,
-            Ty::Usize | Ty::U32 | Ty::U64 | Ty::I64 | Ty::Float | Ty::Int | Ty::U8 | Ty::Bool
+            Ty::Usize
+                | Ty::U32
+                | Ty::U64
+                | Ty::I64
+                | Ty::Float
+                | Ty::Int
+                | Ty::U8
+                | Ty::Bool
+                | Ty::Enum(_)
         ) {
             return Err(Error::new(
                 site.clone(),
