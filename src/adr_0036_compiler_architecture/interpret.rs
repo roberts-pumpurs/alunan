@@ -3,7 +3,7 @@ use crate::adr_0047_abort::Aborted;
 use crate::{
     allocation::{Allocator, Buffer},
     data::*,
-    effects::{Call, Effect, HostOutput, HostService, Provider},
+    effects::{Call, HostOutput, HostService, Provider},
     stream::Failure,
 };
 use std::io;
@@ -462,15 +462,7 @@ impl Program {
         output: &mut dyn HostOutput,
         allocators: &mut [&mut dyn Allocator],
     ) -> Option<Result<Result<bool, Failure>, Aborted>> {
-        let entry = self.signatures.iter().position(|f| {
-            f.name == "main"
-                && matches!(f.params.first(), Some((_, Ty::Bytes)))
-                && f.params[1..]
-                    .iter()
-                    .all(|(_, t)| matches!(t, Ty::Allocator(_)))
-                && f.params.len() - 1 <= allocators.len()
-                && matches!(f.result, Ty::Result(Success::BOOL, _))
-        })?;
+        let entry = self.stream_entry(allocators.len())?;
         let mut stack = vec![Value::Bytes(pattern)];
         stack.extend((0..self.signatures[entry].params.len() - 1).map(Value::Allocator));
         let scope = Scope {
@@ -497,33 +489,7 @@ impl Program {
     }
 
     pub fn reporter(&self) -> Result<Reporter<'_>, &'static str> {
-        let entry = self
-            .signatures
-            .iter()
-            .position(|f| f.name == "main")
-            .or_else(|| self.signatures.iter().position(|f| f.name == "report"))
-            .ok_or("run requires a main or report function")?;
-        let sig = &self.signatures[entry];
-        if !sig.callbacks.is_empty()
-            || !sig
-                .params
-                .iter()
-                .map(|(_, ty)| *ty)
-                .eq([Ty::Bytes, Ty::Bytes])
-            || sig.result != Ty::REPORT
-        {
-            return Err(
-                "run expects a streaming main with a pattern and at most one allocator, or (Bytes, Bytes) -> Result<Bool, WriteError>",
-            );
-        }
-        if sig.needs.contains(&Effect::Stdin) {
-            return Err(
-                "stdin requires a streaming main(Bytes) -> Result<Bool, ReadError | WriteError>",
-            );
-        }
-        if sig.needs.iter().any(|e| matches!(e, Effect::User(_))) {
-            return Err("run requires a handler for each user-defined effect at the entry point");
-        }
+        let entry = self.reporter_entry()?;
         Ok(Reporter {
             program: self,
             entry,

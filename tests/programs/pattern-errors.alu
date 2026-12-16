@@ -1,0 +1,16 @@
+enum Issue { Both(PanicInfo, PanicInfo) }
+
+fn main(pattern: Bytes) -> Result<Bool, ReadError | WriteError | Overflow | Full | BoundsError | Utf8Error | Issue | OutOfMemory> {
+    discard utf8(pattern)?;
+    let n = pattern.len();
+    if n == 1 { return Err(ReadError.Failed); }
+    if n == 2 { return Err(ReadError.LineTooLong); }
+    if n == 3 { return Err(WriteError.BrokenPipe); }
+    if n == 4 { return Err(WriteError.Full); }
+    if n == 5 { return Err(Full); }
+    if n == 6 { return Err(Overflow); }
+    if n == 7 { return Err(BoundsError); }
+    if n == 8 { return Err(OutOfMemory); }
+    if n == 9 { return Err(Issue.Both(PanicInfo(3), PanicInfo(7))); }
+    Ok(n == 10)
+}

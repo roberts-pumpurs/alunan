@@ -1995,3 +1995,137 @@ fn window_parameters_keep_the_result_source_through_callbacks_and_handlers() {
 fn stored_allocator_keeps_the_caller_input_after_freeing_both_owners() {
     check_record_storage("stored-allocator");
 }
+
+#[test]
+fn pattern_entries_match_interpreted_bytes_diagnostics_and_status() {
+    for name in ["line", "stream", "capture"] {
+        let path = format!("examples/{name}.alu");
+        let exe = executable(name);
+        let build = Command::new(ALUNAN)
+            .args(["build", &path, "-o"])
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert!(
+            build.status.success(),
+            "{}",
+            String::from_utf8_lossy(&build.stderr)
+        );
+        let compare = |args: &[&str], data: &[u8]| {
+            let reference = run(Command::new(ALUNAN).args(["run", &path]).args(args), data);
+            let native = run(Command::new(&exe).args(args), data);
+            assert_eq!(native, reference, "{name} {args:?} length {}", data.len());
+        };
+        for args in [&[][..], &["x", "y"], &[""], &["a\nb"]] {
+            compare(args, b"");
+        }
+        for data in [
+            &b""[..],
+            b"quiet\n",
+            b"\n\nark\0\xff\r\nark\nno",
+            b"bark",
+            b"ark\nark\n",
+        ] {
+            compare(&["ark"], data);
+        }
+        for size in [8191usize, 8192, 8193, 16391] {
+            let mut data = vec![b'x'; size - 3];
+            data.extend_from_slice(b"ark\n");
+            compare(&["ark"], &data);
+        }
+        let directory = || fs::File::open(".").unwrap();
+        let reference = Command::new(ALUNAN)
+            .args(["run", &path, "ark"])
+            .stdin(directory())
+            .output()
+            .unwrap();
+        assert_eq!(reference.status.code(), Some(2));
+        let native = Command::new(&exe)
+            .arg("ark")
+            .stdin(directory())
+            .output()
+            .unwrap();
+        assert_eq!(native, reference);
+        fs::remove_file(exe).unwrap();
+    }
+}
+
+#[test]
+fn pattern_entries_preserve_typed_errors_and_non_utf8_arguments() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let path = "tests/programs/pattern-errors.alu";
+    let exe = executable("pattern-errors");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", path])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    for bytes in (1..=11)
+        .map(|size| vec![b'x'; size])
+        .chain([b"abc\xff".to_vec(), b"x\xe0".to_vec()])
+    {
+        let pattern = OsStr::from_bytes(&bytes);
+        let reference = Command::new(ALUNAN)
+            .args(["run", path])
+            .arg(pattern)
+            .output()
+            .unwrap();
+        let native = Command::new(&exe).arg(pattern).output().unwrap();
+        assert_eq!(native, reference, "{bytes:?}");
+    }
+    fs::remove_file(exe).unwrap();
+}
+
+#[test]
+fn pattern_entries_release_split_lines_on_failed_read_write_or_growth() {
+    for name in ["stream", "line"] {
+        let path = format!("examples/{name}.alu");
+        let exe = executable(&format!("pattern-fail-{name}"));
+        sanitized_command(&path, &exe);
+        let read_error = if name == "line" {
+            format!("read failed: {}\n", std::io::Error::from_raw_os_error(5))
+        } else {
+            format!(
+                "read failed: {}\n",
+                std::io::Error::from_raw_os_error(5).kind()
+            )
+        };
+        for (args, status, out, err) in [
+            ("8 0 0 0 0 1", 0, "bark\n", ""),
+            ("4 0 0 0 1 1", 0, "bark\n", ""),
+            ("4 1 0 0 1 0", 2, "", "out of memory\n"),
+            ("2 2 0 0 2 0", 2, "", "out of memory\n"),
+            ("4 0 2 0 1 0", 2, "", read_error.as_str()),
+            ("4 0 0 1 1 1", 2, "", "write failed: broken pipe\n"),
+        ] {
+            let result = run(Command::new(&exe).args(args.split_whitespace()), b"bark\n");
+            assert_eq!(
+                result.status.code(),
+                Some(status),
+                "{name} {args} {result:?}"
+            );
+            assert_eq!(result.stdout, out.as_bytes());
+            assert_eq!(result.stderr, err.as_bytes());
+        }
+        fs::remove_file(exe).unwrap();
+    }
+}
+
+#[test]
+fn pattern_entries_call_report_once_for_each_line_including_empty_lines() {
+    let path = "tests/programs/bytes.alu";
+    let exe = executable("pattern-report");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", path])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    for input in [&b""[..], b"\n", b"\n\n", b"a\r\n\n\xff"] {
+        let reference = run(Command::new(ALUNAN).args(["run", path, "x"]), input);
+        let native = run(Command::new(&exe).arg("x"), input);
+        assert_eq!(native, reference);
+    }
+    fs::remove_file(exe).unwrap();
+}

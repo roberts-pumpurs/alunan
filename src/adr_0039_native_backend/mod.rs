@@ -1,4 +1,5 @@
 mod arrays;
+mod entry;
 
 use crate::{
     compiler::Program,
@@ -430,8 +431,8 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                     payload = index.to_string();
                     (variant_tag.as_str(), payload.as_str())
                 }
-                Failure::Read(_) => ("READ_ERROR", "EIO"),
-                Failure::LineTooLong => ("READ_ERROR", "EOVERFLOW"),
+                Failure::Read(_) => ("READ_ERROR", "0"),
+                Failure::LineTooLong => ("READ_ERROR", "SIZE_MAX"),
                 Failure::Write(std::io::ErrorKind::BrokenPipe) => ("WRITE_ERROR", "EPIPE"),
                 Failure::Write(_) => ("WRITE_ERROR", "ENOSPC"),
                 Failure::OutOfMemory => ("OUT_OF_MEMORY", "0"),
@@ -615,9 +616,7 @@ fn installations(c: &mut String, body: &Body, captures: usize) {
 }
 
 pub fn emit(program: &Program, source: &str) -> Result<String, String> {
-    let entry = program
-        .command
-        .ok_or("build requires main(argv: &[Bytes], ...) -> Int")?;
+    let (entry, protocol) = entry::select(program)?;
     let mut used = BTreeSet::new();
     let mut methods = BTreeSet::new();
     let mut callbacks = BTreeSet::new();
@@ -855,6 +854,10 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             .unwrap();
         }
         c.push_str("}\n");
+    }
+    if protocol != entry::Protocol::Command {
+        entry::pattern(&mut c, protocol, entry, &program.signatures[entry]);
+        return Ok(c);
     }
     let mut args = vec!["(Arguments){argv, (size_t)argc}".to_owned()];
     if program.signatures[entry].params.len() == 2 {

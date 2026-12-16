@@ -52,8 +52,9 @@ The [runner](../src/adr_0000_first_compiler.rs) selects the input protocol
 by signature. For the pilot it passes raw arguments and an allocator.
 Alunan validates the pattern and sets the status. It calls the streaming entry once with a pattern and
 an optional system allocator. For the two-argument `main` or a standalone
-`report(Bytes, Bytes) -> Result<Bool, WriteError>`, Rust supplies one line
-at a time.
+`report(Bytes, Bytes) -> Result<Bool, WriteError>`, both hosts supply one
+line at a time. The [native host](../src/adr_0039_native_backend/lines.c)
+borrows complete lines and buffers partial lines across reads.
 Rust allocates the interpreter frames and their arrays outside Alunan's
 effect checks. Exit status is 0 for a match, 1 for no match and 2 for an error.
 
@@ -491,8 +492,11 @@ for the packaged compiler.
 - [x] [Store an input beside two owners](../tests/programs/stored-allocator.alu).
   Run `cargo test --locked stored_allocator` for field writes, early
   releases and attempts to return a view of the wrong storage.
-- [ ] Run the stream and per-line entry signatures on the native backend.
-  Compare output bytes, diagnostics and status with the interpreter.
+- [x] Run the stream and per-line entry signatures on the native backend.
+  Run `cargo test --locked pattern_entries` for byte and diagnostic
+  comparisons, cleanup under injected failures and edits that change
+  entry signatures.
+- [ ] Compare both engines across the checked-in program corpus.
 
 ### Verification rules
 
@@ -535,7 +539,7 @@ nothing. Update the row when a test lands.
 | [0060](adr/0060-loan-analysis.md) | Partial. Verified for byte views and whole writes on the common subset. Alunan handles path conditions and byte ranges. | 0012, 0059 | [`adr_0060_loan_analysis`](../src/adr_0060_loan_analysis.rs) | Track origins across derived views, joins, back edges and error exits. Mark borrow, conflict and last use. Compare loan and access with Polonius. Measure both engines on clean and edited functions. | `cargo test --locked adr_0060_loan_analysis` and [release timings](research/polonius.md) |
 | [0053](adr/0053-conditional-borrows.md) | Partial. Boolean guards narrow views, subslices and named field loans. Conditional reference bindings remain open. | 0060 | [`adr_0053_conditional_borrows`](../src/adr_0053_conditional_borrows.rs) | Accept grep's joined view. Reject an early clear through a derived view. Distinguish the same immutable Boolean from another binding or iteration in both `if` and `match`. | `cargo test --locked adr_0053_conditional_borrows` |
 | [0000](adr/0000-first-compiler.md) | Partial. Both engines pass the pilot in a fresh clone. | 0020, 0025, 0034, 0053, 0064 | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Run unchanged grep from a clean checkout in both engines. Compare bytes, diagnostics, status and failure cleanup with docs/grep.md. | `cargo test --locked --test cli` and `cargo test --locked grep_pilot` |
-| [0039](adr/0039-native-backend.md) | Partial. C11 supports command entries, host services and borrowed handler state. Legacy entry protocols remain interpreted. | 0000, 0036 | [`adr_0039_native_backend`](../src/adr_0039_native_backend/mod.rs) | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | `cargo test --locked --test native_grep` |
+| [0039](adr/0039-native-backend.md) | Prototype verified on arm64 macOS. C11 handles commands, streams, per-line entries and borrowed handler state. | 0000, 0036 | [`adr_0039_native_backend`](../src/adr_0039_native_backend/mod.rs) | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | `cargo test --locked --test native_grep` |
 | [0058](adr/0058-tooling-defaults.md) | Partial. Check, run and build share the compiler. Proof reuse works across commands. Optimization comparisons remain open. | 0036, 0039 | [`adr_0058_tooling_defaults`](../src/adr_0058_tooling_defaults.rs) | Reject a hidden write before check, run or build can succeed. Compare diagnostics after cache deletion, optimization changes and a line shift. | `cargo test --locked --test cli` |
 | [0040](adr/0040-compiler-distribution.md) | Partial. [Local archive](../scripts/build-macos.sh) verified on one Mac. | 0039 | [`adr_0040_compiler_distribution`](../src/adr_0040_compiler_distribution.rs) | Package compiler and library for arm64 macOS. Check and interpret without developer tools. Trace Clang and SDK versions via xcrun. Diagnose missing tools. Run the standalone executable on a clean Mac. | `cargo test --locked --test distribution`, `scripts/build-macos.sh` and clean Mac run |
 

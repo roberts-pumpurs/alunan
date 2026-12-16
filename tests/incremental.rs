@@ -1381,3 +1381,28 @@ fn stored_allocator_rechecks_the_source_and_erases_both_names() {
     );
     compare_erased_names(src, &renamed, &wrong, "`state.data` is outside");
 }
+
+#[test]
+fn pattern_entries_recheck_edits_that_switch_the_host_protocol() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let line = include_str!("../examples/line.alu");
+    let stream = include_str!("../examples/stream.alu");
+    let broken = line.replace("with Terminal", "with BrokenPipe");
+    for (source, status, expected) in [
+        (line, 0, "bark\nark\n"),
+        (stream, 0, "bark\nark\n"),
+        (&broken, 2, ""),
+        (line, 0, "bark\nark\n"),
+    ] {
+        fs::write(&file, source).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        let cached = invoke(dir.path(), &file, "dump-c", &[]);
+        assert!(cached.status.success(), "{cached:?}");
+        assert_eq!(cached, invoke(clean.path(), &file, "dump-c", &[]));
+        let result = invoke(dir.path(), &file, "run", &["ark"]);
+        assert_eq!(result.status.code(), Some(status));
+        assert_eq!(result.stdout, expected.as_bytes());
+        assert_eq!(result, invoke(clean.path(), &file, "run", &["ark"]));
+    }
+}

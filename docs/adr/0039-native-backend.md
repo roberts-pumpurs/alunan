@@ -40,6 +40,21 @@ assuming that exclusive access permits every C aliasing optimization.
 Reject any operation the backend cannot translate safely. Include
 the target, compiler versions and flags in [native cache inputs](0038-cache-lifetime.md).
 
+## Entry points
+
+Both engines [select the entry point](../../src/adr_0000_first_compiler.rs)
+by its checked signature. A command owns argument validation and exit
+status. For a stream or a line reporter, the host checks the pattern
+and maps a match, a miss and an error to status 0, 1 and 2.
+
+Search for `run_lines` in the C dump of [line](../../examples/line.alu).
+A complete line can borrow the read buffer until the call returns.
+The host releases its partial line at end of input or on a failed read,
+write or allocation. In [stream](../../examples/stream.alu) the caller
+passes the pattern once and Alunan owns the read loop. Run
+`cargo test --locked pattern_entries` to compare both protocols and
+count requests and releases with short reads.
+
 ## Why start here?
 
 The [matcher experiment](../research/native-backends.md) found similar

@@ -87,9 +87,16 @@ target/debug/alunan dump-c examples/grep.alu > target/alu-grep.c
 The executable prints `bark` and exits with status 0. The trace reports proof times,
 Clang and the SDK. Use `target/debug/alunan check examples/grep.alu --trace`
 to see just the checker timings. Search the C dump for `// search at line` and
-`release(` to follow the checked cleanup paths. The first native
-backend accepts an argument slice, an optional allocator and
-an `Int` or `Never` result. See [the forwarding handler](tests/programs/native-handler.alu) for a
+`release(` to follow the checked cleanup paths.
+
+Both engines choose the entry point by its signature. A command receives
+an argument slice and an optional allocator and returns `Int` or `Never`.
+For [stream](examples/stream.alu), the host passes the pattern once.
+For [line](examples/line.alu) and [capture](examples/capture.alu), it
+passes one line and the pattern on each call. Build any of these examples
+with the same command and pass one nonempty pattern without a newline.
+
+See [the forwarding handler](tests/programs/native-handler.alu) for a
 local handler that counts calls and forwards them to an outer handler.
 
 ## Read at an offset
