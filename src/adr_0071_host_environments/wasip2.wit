@@ -1,0 +1,44 @@
+package wasi:cli@0.2.12;
+
+interface stdin {
+    use wasi:io/streams@0.2.12.{input-stream};
+    get-stdin: func() -> input-stream;
+}
+interface stdout {
+    use wasi:io/streams@0.2.12.{output-stream};
+    get-stdout: func() -> output-stream;
+}
+interface run { run: func() -> result; }
+
+world command {
+    import stdin;
+    import stdout;
+    import wasi:random/random@0.2.12;
+    import wasi:clocks/monotonic-clock@0.2.12;
+    import wasi:clocks/wall-clock@0.2.12;
+    export run;
+}
+
+package wasi:io@0.2.12 {
+    interface error { resource error; }
+    interface streams {
+        use error.{error};
+        variant stream-error { last-operation-failed(error), closed }
+        resource input-stream {
+            blocking-read: func(len: u64) -> result<list<u8>, stream-error>;
+        }
+        resource output-stream {
+            blocking-write-and-flush: func(contents: list<u8>) -> result<_, stream-error>;
+        }
+    }
+}
+package wasi:clocks@0.2.12 {
+    interface wall-clock {
+        record datetime { seconds: u64, nanoseconds: u32 }
+        now: func() -> datetime;
+    }
+    interface monotonic-clock { now: func() -> u64; }
+}
+package wasi:random@0.2.12 {
+    interface random { get-random-bytes: func(len: u64) -> list<u8>; }
+}

@@ -132,6 +132,7 @@ a hardware-independent example before adopting it as a general rule.
 
 * [0069. Compilation targets](0069-compilation-targets.md)
 * [0071. Host environments](0071-host-environments.md)
+* [0087. WASI commands](0087-wasi-commands.md)
 * [0072. Program entry points](0072-program-entry-points.md)
 
 ### Trusted operations

@@ -131,6 +131,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0084. Trait effect bounds](adr/0084-trait-effect-bounds.md) | Accepted for the prototype | Keep each method's declared upper bound when a selected body needs fewer services. |
 | [0085. Directory launch](adr/0085-directory-launch.md) | Accepted for the prototype | Open the granted root before entry and separate append, sync and consuming close. |
 | [0086. Virtual board](adr/0086-virtual-board.md) | Accepted for the prototype | Check a linked Thumb image against a scripted register interface. |
+| [0087. WASI commands](adr/0087-wasi-commands.md) | Accepted for the prototype | Link only the required services and settle pending stream operations on return. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

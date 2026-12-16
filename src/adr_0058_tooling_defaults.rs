@@ -253,10 +253,12 @@ pub fn command() -> Result<u8, String> {
                     }
                     let name = root.binary.as_deref().ok_or("run requires a binary")?;
                     let exe = unit.build(name, graph.as_ref(), &opts)?;
-                    let error = std::process::Command::new("wasmtime")
-                        .arg("run")
-                        .arg(exe)
-                        .exec();
+                    let mut runner = std::process::Command::new("wasmtime");
+                    runner.arg("run");
+                    if matches!(targets::current().backend, targets::Backend::Wasi("0.3.3")) {
+                        runner.args(["-S", "p3", "-W", "component-model-more-async-builtins"]);
+                    }
+                    let error = runner.arg(exe).exec();
                     return Err(format!("cannot run {name} via wasmtime: {error}"));
                 }
                 if target != targets::NATIVE {

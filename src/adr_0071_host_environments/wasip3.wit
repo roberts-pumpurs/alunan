@@ -1,0 +1,32 @@
+package wasi:cli@0.3.3;
+
+interface types { enum error-code { io, illegal-byte-sequence, pipe } }
+interface stdin {
+    use types.{error-code};
+    read-via-stream: func() -> tuple<stream<u8>, future<result<_, error-code>>>;
+}
+interface stdout {
+    use types.{error-code};
+    write-via-stream: func(data: stream<u8>) -> future<result<_, error-code>>;
+}
+interface run { run: async func() -> result; }
+
+world command {
+    import stdin;
+    import stdout;
+    import wasi:random/random@0.3.3;
+    import wasi:clocks/monotonic-clock@0.3.3;
+    import wasi:clocks/system-clock@0.3.3;
+    export run;
+}
+
+package wasi:clocks@0.3.3 {
+    interface system-clock {
+        record instant { seconds: s64, nanoseconds: u32 }
+        now: func() -> instant;
+    }
+    interface monotonic-clock { now: func() -> u64; }
+}
+package wasi:random@0.3.3 {
+    interface random { get-random-bytes: func(max-len: u64) -> list<u8>; }
+}

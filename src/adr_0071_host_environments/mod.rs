@@ -147,6 +147,22 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
         c.push_str(include_str!("chip_a.c"));
         return bindings;
     }
+    if let crate::adr_0069_compilation_targets::Backend::Wasi(version) =
+        crate::adr_0069_compilation_targets::current().backend
+    {
+        c.push_str(&format!("\n#define VERSION \"{version}\"\n"));
+        if version == "0.3.3" {
+            c.push_str("#define P3\n");
+        }
+        let stdin = program
+            .command
+            .is_some_and(|i| program.signatures[i].needs.contains(&Effect::Stdin));
+        if names.contains("Entropy") || stdin && version == "0.2.12" {
+            c.push_str("#define USE_LIST\n");
+        }
+        c.push_str(include_str!("wasi.c"));
+        return bindings;
+    }
     if names.iter().any(|s| s.starts_with("Net")) {
         c.push_str("\n#define ALU_NETWORK\n");
     }

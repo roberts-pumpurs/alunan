@@ -1218,14 +1218,18 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     if operations().any(|op| matches!(op, Op::SliceText(..) | Op::FindText(..))) {
         c.push_str(include_str!("text.c"));
     }
-    let bindings = if crate::host::native(program) {
+    let bindings = if crate::host::native(program) || matches!(current().backend, Backend::Wasi(_))
+    {
         crate::host::emit(program, &used, &mut c)
     } else {
         BTreeSet::new()
     };
     let peak = arrays::peak(program, entry);
     let reserve = peak > 1024 * 1024 || peak > 0 && current().bits == 32;
-    if reserve && crate::host::native(program) && current().backend != Backend::Thumb {
+    if reserve
+        && crate::host::native(program)
+        && matches!(current().backend, Backend::Darwin | Backend::Linux(_))
+    {
         writeln!(c,"static _Thread_local uint8_t arrays[{peak}];\nstatic _Thread_local uint8_t *next_frame;").unwrap();
     } else if reserve {
         writeln!(
@@ -1485,7 +1489,12 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         .unwrap();
         c.push_str(include_str!("../adr_0071_host_environments/startup.c"));
     } else if let Backend::Wasi(version) = current().backend {
-        writeln!(c, "static int command(void) {{ {ret}f{entry}();{end} }}").unwrap();
+        writeln!(
+            c,
+            "static int command(void) {{ {ret}f{entry}({}); finish_wasi();{end} }}",
+            args.join(", ")
+        )
+        .unwrap();
         writeln!(c, "__attribute__((export_name(\"wasi:cli/run@{version}#run\"))) int run(void) {{ return command() != 0; }}").unwrap();
     } else if crate::host::native(program) {
         if !files.is_empty() {

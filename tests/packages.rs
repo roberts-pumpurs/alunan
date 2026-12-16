@@ -763,3 +763,31 @@ fn main(logs: &AppendDir<Log>) -> Int
     );
     assert_eq!(fs::read(dir.join("data.log")).unwrap(), b"saved");
 }
+
+#[test]
+fn wasi_profiles_reject_sockets_and_directory_grants_before_linking() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    write(path, "io.alu", include_str!("library/streams.alu"));
+    write(path, "directory.alu", include_str!("library/basic.alu"));
+    write(
+        path,
+        "socket.alu",
+        "use std::net::NetConnect; fn main() -> Unit needs NetConnect {discard NetConnect.open();}",
+    );
+    for target in ["wasm32-wasip2", "wasm32-wasip3"] {
+        ok(path, &["check", "io.alu", "--target", target]);
+        for cmd in ["check", "build", "run"] {
+            err(
+                path,
+                &[cmd, "socket.alu", "--target", target],
+                "no binding for NetConnect",
+            );
+            err(
+                path,
+                &[cmd, "directory.alu", "--target", target],
+                "no launcher",
+            );
+        }
+    }
+}

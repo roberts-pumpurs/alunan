@@ -75,7 +75,7 @@ pub fn list() -> String {
         let tools = match target.backend {
             Backend::Darwin => "check/build/run (xcrun)",
             Backend::Linux(_) => "check/build (zig cc)",
-            Backend::Wasi(_) => "core check/build (zig cc, wasm-tools), run (wasmtime)",
+            Backend::Wasi(_) => "check/build (zig cc, wasm-tools), run (wasmtime)",
             Backend::Thumb => "core check, virtual Chip A build (zig cc)",
         };
         writeln!(
@@ -101,6 +101,7 @@ pub fn validate(program: &Program) -> Result<(), String> {
     };
     let root = &program.signatures[entry];
     let posix = matches!(target.backend, Backend::Darwin | Backend::Linux(_));
+    let wasi = matches!(target.backend, Backend::Wasi(_));
     if !posix && !root.params.is_empty() {
         return Err(format!(
             "{} has no launcher for the requested entry arguments",
@@ -119,11 +120,17 @@ pub fn validate(program: &Program) -> Result<(), String> {
                         target.backend == Backend::Thumb
                     } else {
                         posix
+                            || wasi
+                                && program.aliases.visibility.toolchain(&s.operations[0].span)
+                                && matches!(
+                                    crate::host::name(&s.name),
+                                    "WallNow" | "MonoNow" | "Entropy" | "Stdout"
+                                )
                     },
                 )
             }
-            Effect::Stdin => ("Stdin", posix),
-            Effect::Stdout => ("Stdout", posix),
+            Effect::Stdin => ("Stdin", posix || wasi),
+            Effect::Stdout => ("Stdout", posix || wasi),
             _ => continue,
         };
         if !supported {
@@ -133,7 +140,7 @@ pub fn validate(program: &Program) -> Result<(), String> {
             ));
         }
     }
-    if crate::host::native(program) {
+    if wasi || crate::host::native(program) {
         if root
             .params
             .iter()

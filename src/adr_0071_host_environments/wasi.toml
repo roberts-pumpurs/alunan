@@ -1,0 +1,4 @@
+schema = 2
+targets = ["wasm32-wasip2", "wasm32-wasip3"]
+revision = 1
+digest = "133c3814149f0aafa7beb5a9e7947c8b595cfddb3a408e4d1b612dbdab9b70a4"

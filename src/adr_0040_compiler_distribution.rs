@@ -127,8 +127,12 @@ fn component(c: &str, output: &Path, version: &str, trace: bool) -> Result<(), S
     let core = path.join("core.wasm");
     let wit = path.join("command.wit");
     let module = path.join("module.wasm");
-    let qualifier = if version == "0.3.3" { "async " } else { "" };
-    std::fs::write(&wit, format!("package wasi:cli@{version}; interface run {{ run: {qualifier}func() -> result; }} world command {{ export run; }}")).map_err(|e| e.to_string())?;
+    let world = match version {
+        "0.2.12" => include_str!("adr_0071_host_environments/wasip2.wit"),
+        "0.3.3" => include_str!("adr_0071_host_environments/wasip3.wit"),
+        _ => return Err(format!("unsupported WASI world {version}")),
+    };
+    std::fs::write(&wit, world).map_err(|e| e.to_string())?;
     std::fs::write(&src, c).map_err(|e| e.to_string())?;
     tool(
         Command::new("zig")
@@ -166,8 +170,10 @@ fn component(c: &str, output: &Path, version: &str, trace: bool) -> Result<(), S
             .arg(output),
         trace,
     )?;
-    tool(
-        Command::new("wasm-tools").arg("validate").arg(output),
-        trace,
-    )
+    let mut validator = Command::new("wasm-tools");
+    validator.arg("validate");
+    if version == "0.3.3" {
+        validator.args(["-f", "cm-more-async-builtins"]);
+    }
+    tool(validator.arg(output), trace)
 }

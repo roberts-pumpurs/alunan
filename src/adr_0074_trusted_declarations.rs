@@ -12,6 +12,14 @@ struct Record {
     digest: String,
 }
 const RECORD: &str = include_str!("adr_0071_host_environments/provider.toml");
+const WASI: &str = include_str!("adr_0071_host_environments/wasi.toml");
+const COMPONENT: &[&str] = &[
+    include_str!("adr_0071_host_environments/services.alu"),
+    include_str!("adr_0071_host_environments/wasi.c"),
+    include_str!("adr_0071_host_environments/wasip2.wit"),
+    include_str!("adr_0071_host_environments/wasip3.wit"),
+    include_str!("adr_0039_native_backend/runtime.c"),
+];
 const CHIP: &str = include_str!("adr_0071_host_environments/chip_a.toml");
 const BOARD: &[&str] = &[
     include_str!("adr_0071_host_environments/chip_a.alu"),
@@ -36,7 +44,7 @@ fn profile(backend: Backend) -> (&'static str, &'static [&'static str]) {
     match backend {
         Backend::Thumb => (CHIP, BOARD),
         Backend::Darwin | Backend::Linux(_) => (RECORD, INPUTS),
-        Backend::Wasi(_) => unreachable!("WASI commands have no imported services"),
+        Backend::Wasi(_) => (WASI, COMPONENT),
     }
 }
 
@@ -70,6 +78,8 @@ pub fn admit() -> Result<(), String> {
 
 #[test]
 fn provider_identity_covers_target_declarations_and_support_code() {
+    verify(WASI, "wasm32-wasip2", digest(COMPONENT)).unwrap();
+    verify(WASI, "wasm32-wasip3", digest(COMPONENT)).unwrap();
     verify(CHIP, "thumbv6m-none-eabi", digest(BOARD)).unwrap();
     let target = "aarch64-apple-darwin";
     verify(RECORD, target, identity()).unwrap();

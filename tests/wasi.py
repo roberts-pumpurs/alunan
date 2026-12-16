@@ -1,0 +1,60 @@
+"""Run from the repo root with zig, wasm-tools and wasmtime on PATH."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+alu = Path(sys.argv[1] if len(sys.argv) > 1 else "target/debug/alunan").resolve()
+sources = {
+    "core": "fn main() -> Unit {}",
+    "early": """use std::io::Stdin;
+fn main() -> Int needs Stdin {
+    let mut buffer = [0u8; 1];
+    match Stdin.read(&mut buffer) { Ok(n) => {if n == 1 {return 0;} 1}, Err(_) => 2, }
+}""",
+    "line": """use std::io::*;
+fn main() -> Unit needs Stdout { discard Stdout.line(b"hi"); }""",
+    "streams": Path("tests/library/streams.alu").read_text(),
+}
+
+
+def run(*cmd, data=b""):
+    return subprocess.run(cmd, input=data, capture_output=True, timeout=30, check=True).stdout
+
+
+def verify(tmp, profile, version):
+    target = f"wasm32-wasi{profile}"
+    io = {"io/error", "io/streams"} if profile == "p2" else {"cli/types"}
+    clocks = {"clocks/monotonic-clock", "clocks/wall-clock" if profile == "p2" else "clocks/system-clock"}
+    uses = {
+        "core": set(),
+        "early": io | {"cli/stdin"},
+        "line": io | {"cli/stdout"},
+        "streams": io | clocks | {"cli/stdin", "cli/stdout", "random/random"},
+    }
+    for name, source in sources.items():
+        src = tmp / f"{name}.alu"
+        src.write_text(source)
+        component = tmp / name
+        run(alu, "build", "--target", target, src, "-o", component)
+        wit = run("wasm-tools", "component", "wit", component).decode()
+        assert f"export wasi:cli/run@{version};" in wit
+        imports = set(re.findall(r"^\s*import ([^;]+);", wit, re.MULTILINE))
+        assert imports == {f"wasi:{item}@{version}" for item in uses[name]}, wit
+        cmd = [alu, "run", "--target", target, src]
+        if name == "early":
+            assert run(*cmd, data=b"skip" * 8192) == b""
+        elif name == "line":
+            assert run(*cmd) == b"hi\n"
+        elif name == "streams":
+            for data in [b"", b"\x00", bytes(range(256)) * 4096 + b"\xff"]:
+                assert run(*cmd, data=data) == data
+        else:
+            assert run(*cmd) == b""
+    print(target, "imports, early exit, binary streams, clocks and entropy passed")
+
+
+with tempfile.TemporaryDirectory() as work:
+    verify(Path(work), "p2", "0.2.12")
+    verify(Path(work), "p3", "0.3.3")
