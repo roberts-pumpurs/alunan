@@ -562,25 +562,43 @@ pub fn lower_all(
                     continue;
                 };
                 let base = call.function;
-                let Some(position) = signatures[base]
-                    .params
+                let bindings = &signatures[base].receiver_effects.bindings;
+                if bindings.is_empty() {
+                    continue;
+                }
+                let receivers = bindings
+                    .keys()
+                    .filter_map(|&position| {
+                        let Ty::Receiver(bound, Some(record), access) =
+                            body.locals[args[position]].0
+                        else {
+                            return None;
+                        };
+                        Some((position, bound, record, access))
+                    })
+                    .collect::<Vec<_>>();
+                if receivers.len() != bindings.len() {
+                    // Forwarding between still-abstract helpers.
+                    continue;
+                }
+                let key = receivers
                     .iter()
-                    .position(|(_, ty)| matches!(ty, Ty::Receiver(_, None, _)))
-                else {
-                    continue;
-                };
-                let Ty::Receiver(bound, Some(record), access) = body.locals[args[position]].0
-                else {
-                    // A call between two still-abstract helpers.
-                    continue;
-                };
-                call.function = *variants.entry((base, record.id)).or_insert_with(|| {
+                    .map(|(_, _, record, _)| record.id)
+                    .collect::<Vec<_>>();
+                call.function = *variants.entry((base, key)).or_insert_with(|| {
                     let mut sig = signatures[base].clone();
-                    sig.params[position].1 = Ty::Receiver(bound, Some(record), access);
-                    if sig.receiver_effects {
-                        defs.traits[bound].substitute(record, &mut sig.needs);
+                    let mut names = vec![];
+                    for (position, bound, record, access) in receivers {
+                        sig.params[position].1 = Ty::Receiver(bound, Some(record), access);
+                        let scheme = &sig.receiver_effects;
+                        scheme.extend(
+                            &scheme.bindings[&position],
+                            defs.traits[bound].selected(record),
+                            &mut sig.needs,
+                        );
+                        names.push(defs.aliases.records.get(record).name.clone());
                     }
-                    sig.name = format!("{}<{}>", sig.name, defs.aliases.records.get(record).name);
+                    sig.name = format!("{}<{}>", sig.name, names.join(", "));
                     let id = signatures.len();
                     signatures.push(sig);
                     instances.push(instances[base].clone());

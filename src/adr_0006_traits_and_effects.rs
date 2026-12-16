@@ -262,30 +262,49 @@ impl Families {
     }
 }
 
-pub struct Trait {
-    pub parameter: Option<String>,
-    pub name: String,
-    pub methods: Vec<Signature>,
-    pub implementations: Vec<Implementation>,
+/// Method requirements use positions in the trait declaration. Generic
+/// helpers map each receiver argument to their own effect variables.
+#[derive(Clone, Default, Hash)]
+pub struct ReceiverEffects {
+    pub bindings: BTreeMap<usize, Vec<usize>>,
+    pub required: std::collections::BTreeSet<usize>,
 }
-
-impl Trait {
-    pub fn substitute(&self, record: Record, needs: &mut Vec<Effect>) {
-        let selected = self
-            .implementations
-            .iter()
-            .find(|i| i.record.id == record.id)
-            .expect("checked receiver");
-        for &effect in &selected.effects {
-            if !needs.contains(&effect) {
-                needs.push(effect);
+impl ReceiverEffects {
+    pub fn extend(
+        &self,
+        arguments: &[usize],
+        implementation: &Implementation,
+        needs: &mut Vec<Effect>,
+    ) {
+        for (slot, set) in implementation.effects.iter().enumerate() {
+            if self.required.contains(&arguments[slot]) {
+                for &e in set {
+                    if !needs.contains(&e) {
+                        needs.push(e);
+                    }
+                }
             }
         }
     }
 }
 
+pub struct Trait {
+    pub parameters: Vec<String>,
+    pub name: String,
+    pub methods: Vec<Signature>,
+    pub implementations: Vec<Implementation>,
+}
+impl Trait {
+    pub fn selected(&self, record: Record) -> &Implementation {
+        self.implementations
+            .iter()
+            .find(|i| i.record.id == record.id)
+            .expect("checked receiver")
+    }
+}
+
 pub struct Implementation {
-    pub effects: Vec<Effect>,
+    pub effects: Vec<Vec<Effect>>,
     pub record: crate::adr_0035_library_policies::Record,
     pub methods: Vec<usize>,
     pub span: Span,

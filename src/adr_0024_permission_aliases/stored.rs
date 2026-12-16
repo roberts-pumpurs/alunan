@@ -140,7 +140,7 @@ pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
             header
                 .generics
                 .extend(lifetimes.iter().map(|(name, _)| Generic {
-                    argument: None,
+                    arguments: vec![],
                     name: name.clone(),
                     bound: None,
                 }));

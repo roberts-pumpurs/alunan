@@ -98,7 +98,7 @@ pub(super) fn scoped_signature(
         from: _,
     } = header;
     let mut brands = Vec::new();
-    let mut receiver = None;
+    let mut receivers = std::collections::BTreeMap::new();
     let mut policy = match scope {
         Scope::Effect(g) => g.policy(),
         _ => None,
@@ -132,17 +132,17 @@ pub(super) fn scoped_signature(
                 continue;
             }
             if let Some(id) = defs.traits.iter().position(|t| t.name == bound) {
-                if receiver.is_some()
+                if receivers.contains_key(&generic.name)
                     || !captures.is_empty()
                     || variable.is_some()
                     || name == "main"
                 {
                     return Err(Error::new(
                         span,
-                        "expected one trait bound on an ordinary helper",
+                        "expected a distinct trait bound on an ordinary helper",
                     ));
                 }
-                receiver = Some((format!("&{}", generic.name), id));
+                receivers.insert(generic.name, (id, 0usize));
                 continue;
             }
             return Err(Error::new(
@@ -209,12 +209,15 @@ pub(super) fn scoped_signature(
             return Err(Error::new(span, "duplicate parameter"));
         }
         let mut parameter = match t.name.as_str() {
-            _ if let Some((param, id)) = &receiver
-                && (param == &t.name
-                    || t.name.strip_prefix("&mut ") == param.strip_prefix('&'))
+            _ if let Some(param) = t
+                .name
+                .strip_prefix("&mut ")
+                .or_else(|| t.name.strip_prefix('&'))
+                && let Some((id, count)) = receivers.get_mut(param)
                 && t.args.is_empty()
                 && t.bound.is_none() =>
             {
+                *count += 1;
                 Ty::Receiver(
                     *id,
                     None,
@@ -349,16 +352,10 @@ pub(super) fn scoped_signature(
         }
         params.push((param, parameter));
     }
-    if let Some((parameter, _)) = &receiver
-        && params
-            .iter()
-            .filter(|(_, ty)| matches!(ty, Ty::Receiver(..)))
-            .count()
-            != 1
-    {
+    if let Some((parameter, _)) = receivers.iter().find(|(_, (_, count))| *count != 1) {
         return Err(Error::new(
             span,
-            format!("expected exactly one receiver of type {parameter}"),
+            format!("expected exactly one receiver of type &{parameter}"),
         ));
     }
     for (i, brand) in brands.iter().enumerate() {
@@ -410,7 +407,7 @@ pub(super) fn scoped_signature(
         ));
     }
     let mut sig = Signature {
-        receiver_effects: false,
+        receiver_effects: Default::default(),
         receiver_access: crate::ownership::Access::Shared,
         forbids: crate::restrictions::parse(forbids, &span)?,
         policy,
@@ -518,7 +515,7 @@ impl Resolved {
             method.header.generics = brands
                 .iter()
                 .map(|name| crate::syntax::Generic {
-                    argument: None,
+                    arguments: vec![],
                     name: name.clone(),
                     bound: None,
                 })
@@ -903,7 +900,7 @@ pub fn resolve(
             methods, effects, ..
         } = declaration
         {
-            if let Some(needs) = effects {
+            for needs in effects {
                 sets.expand_set(needs)?;
                 for need in needs {
                     need.register(&mut out.defs, &[], &templates)?;

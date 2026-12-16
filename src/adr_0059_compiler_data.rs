@@ -472,7 +472,7 @@ impl Callback {
 
 #[derive(Clone)]
 pub struct Signature {
-    pub receiver_effects: bool,
+    pub receiver_effects: crate::adr_0006_traits_and_effects::ReceiverEffects,
     pub receiver_access: crate::ownership::Access,
     pub forbids: crate::restrictions::Promises,
     pub policy: Option<crate::adr_0035_library_policies::constants::Parameter>,

@@ -1,0 +1,50 @@
+use std::io::*;
+
+effect Audit { fn mark() -> Unit; }
+trait Duplex<R, W> {
+    fn capacity(&self) -> usize;
+    fn read(&self) -> u8 needs R;
+    fn write(&mut self, data: Bytes) -> Unit needs W;
+}
+struct Port { code: u8 }
+struct Silent { code: u8 }
+
+impl Duplex<{Audit}, {Stdout}> for Port {
+    fn capacity(&self) -> usize { 8 }
+    fn read(&self) -> u8 needs Audit { Audit.mark(); self.code }
+    fn write(&mut self, data: Bytes) -> Unit needs Stdout { discard Stdout.line(data); }
+}
+
+impl Duplex<{}, {}> for Silent {
+    fn capacity(&self) -> usize { 1 }
+    fn read(&self) -> u8 { self.code }
+    fn write(&mut self, data: Bytes) -> Unit { self.code = 9u8; }
+}
+
+fn capacityOf<R, W, D: Duplex<R, W>>(device: &D) -> usize {
+    device.capacity()
+}
+fn sample<R, W, D: Duplex<R, W>>(device: &D) -> u8 needs R {
+    device.read()
+}
+fn relay<R, W, D: Duplex<R, W>>(device: &D) -> u8 needs R {
+    sample(device)
+}
+fn both<R, W, S, T, A: Duplex<R, W>, B: Duplex<S, T>>(a: &mut A, b: &mut B) -> Unit needs W, T {
+    a.write(b"one");
+    b.write(b"two");
+}
+handler Local implements Audit {
+    fn mark() -> Unit {}
+}
+fn main() -> Int needs Stdout {
+    let mut p = Port { code: 4u8 };
+    let mut q = Silent { code: 0u8 };
+    if capacityOf(&p) != 8 { return 1; }
+    let code = handle relay(&p) with Local;
+    if code != 4u8 { return 2; }
+    both(&mut p, &mut q);
+    both(&mut q, &mut p);
+    if q.code == 9u8 { return 0; }
+    3
+}

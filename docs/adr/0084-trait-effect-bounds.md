@@ -39,7 +39,12 @@ obligation, even if the body still writes nothing. In the
 the empty set. The ARM port supplies ProbeRead. The same readCode helper
 works in both programs.
 
-Keep one effect parameter and one generic receiver in this prototype.
+Each receiver binds one argument per trait effect parameter.
+[Duplex](../../tests/duplex.alu) has independent read and write sets.
+Calling capacity requires neither. Two receivers can bind separate
+sets. If they share a parameter, compare their complete sets after
+alias expansion, regardless of which methods the helper calls.
+Reject disagreement at the call and identify both binding sites.
 Check generic forwarding before specialization. A fixed argument cannot
 contain an escaping raise or panic. Declare those exits on the method.
 An inferred callback parameter can collect requirements from several
@@ -48,5 +53,6 @@ Use separate parameters when those requirements differ.
 
 This rule can leave a caller with a service that a particular body
 never requests. It lets a reviewer establish the upper bound without
-inspecting every branch of an implementation. Independent read and
-write sets on a single trait remain outside this subset.
+inspecting every branch of an implementation. Each receiver type variable still names one
+borrowed parameter. The compiler specializes the ordered tuple of
+receiver types and supplies only the selected methods' services.

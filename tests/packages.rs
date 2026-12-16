@@ -688,3 +688,50 @@ fn inline_diagnostics_point_to_the_original_qualified_call() {
         "{text}"
     );
 }
+
+#[test]
+fn duplex_bounds_propagate_only_called_methods_and_compare_repeated_sets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = include_str!("duplex.alu");
+    write(dir, "duplex.alu", src);
+    let expected = b"one\ntwo\n";
+    assert_eq!(ok(dir, &["run", "duplex.alu"]).stdout, expected);
+    ok(dir, &["build", "duplex.alu", "-o", "duplex"]);
+    let run = Command::new(dir.join("duplex")).output().unwrap();
+    assert!(run.status.success());
+    assert_eq!(run.stdout, expected);
+    let shared = src
+        .replace("R, W, S, T, A", "R, W, S, A")
+        .replace("B: Duplex<S, T>", "B: Duplex<S, W>")
+        .replace("needs W, T", "needs W");
+    for (bad, reason) in [
+        (shared.clone(), "different fixed effect arguments"),
+        (
+            src.replace("needs R {\n    sample", "needs W {\n    sample"),
+            "propagate the Duplex effect parameter R",
+        ),
+        (
+            src.replace("both(&mut p, &mut q)", "both(&mut p, &mut p)"),
+            "already borrowed",
+        ),
+        (
+            src.replace("impl Duplex<{}, {}>", "impl Duplex<{}>"),
+            "wrong number of effect arguments",
+        ),
+    ] {
+        write(dir, "duplex.alu", &bad);
+        for cmd in ["check", "build", "run"] {
+            err(dir, &[cmd, "duplex.alu"], reason);
+        }
+    }
+    write(
+        dir,
+        "duplex.alu",
+        &shared.replace(
+            "impl Duplex<{}, {}>",
+            "effects Terminal = Stdout; impl Duplex<{}, {Terminal}>",
+        ),
+    );
+    assert_eq!(ok(dir, &["run", "duplex.alu"]).stdout, expected);
+}

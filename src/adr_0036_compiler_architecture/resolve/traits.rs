@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    adr_0006_traits_and_effects::{Implementation, Trait},
+    adr_0006_traits_and_effects::{Implementation, ReceiverEffects, Trait},
     syntax::Parameter,
 };
 
@@ -79,7 +79,7 @@ impl Resolved {
                 header.generics.insert(
                     0,
                     crate::syntax::Generic {
-                        argument: None,
+                        arguments: vec![],
                         name: name.clone(),
                         bound: None,
                     },
@@ -162,7 +162,7 @@ impl Resolved {
     pub(super) fn declare_trait(
         &mut self,
         name: String,
-        parameter: Option<String>,
+        parameters: Vec<String>,
         headers: Vec<Header>,
         span: Span,
     ) -> Result<()> {
@@ -170,10 +170,13 @@ impl Resolved {
             return Err(Error::new(span, "a trait needs at least one method"));
         }
         let mut methods = Vec::<Signature>::new();
-        if let Some(var) = &parameter
-            && (self.defs.effect(var).is_some() || self.defs.families.contains(var))
-        {
-            return Err(Error::new(span, "trait effect parameter must be fresh"));
+        for (i, var) in parameters.iter().enumerate() {
+            if parameters[..i].contains(var)
+                || self.defs.effect(var).is_some()
+                || self.defs.families.contains(var)
+            {
+                return Err(Error::new(span, "trait effect parameter must be fresh"));
+            }
         }
         for mut header in headers {
             if methods.iter().any(|sig| sig.name == header.name) {
@@ -182,16 +185,25 @@ impl Resolved {
                     format!("duplicate trait method {}", header.name),
                 ));
             }
-            let uses = take_parameter(&mut header, parameter.as_deref())?;
+            let mut uses = ReceiverEffects::default();
+            for (slot, var) in parameters.iter().enumerate() {
+                if take_parameter(&mut header, var)? {
+                    uses.required.insert(slot);
+                }
+            }
             let mut sig = method(&self.defs, header)?;
             sig.receiver_effects = uses;
             methods.push(sig);
         }
-        if parameter.is_some() && !methods.iter().any(|m| m.receiver_effects) {
+        if (0..parameters.len()).any(|i| {
+            !methods
+                .iter()
+                .any(|m| m.receiver_effects.required.contains(&i))
+        }) {
             return Err(Error::new(span, "unused trait effect parameter"));
         }
         self.defs.traits.push(Trait {
-            parameter,
+            parameters,
             name,
             methods,
             implementations: vec![],
@@ -202,7 +214,7 @@ impl Resolved {
     pub(super) fn implement(
         &mut self,
         bound: String,
-        effects: Option<Vec<crate::syntax::Need>>,
+        effects: Vec<Vec<crate::syntax::Need>>,
         name: String,
         functions: Vec<Function>,
         span: Span,
@@ -227,14 +239,17 @@ impl Resolved {
                     .related(first.span.clone(), "first implementation"),
             );
         }
-        if effects.is_some() != self.defs.traits[id].parameter.is_some() {
+        if effects.len() != self.defs.traits[id].parameters.len() {
             return Err(Error::new(
                 span,
                 format!("wrong number of effect arguments for {bound}"),
             ));
         }
-        let effects = resolve_needs(&self.defs, effects.unwrap_or_default(), None, &[], &[])?;
-        if effects.iter().any(|e| e.raised().is_some()) {
+        let effects = effects
+            .into_iter()
+            .map(|set| resolve_needs(&self.defs, set, None, &[], &[]))
+            .collect::<Result<Vec<_>>>()?;
+        if effects.iter().flatten().any(|e| e.raised().is_some()) {
             return Err(Error::new(
                 span,
                 "trait effect arguments require NoRaise, declare exits on the method",
@@ -272,7 +287,11 @@ impl Resolved {
             }
             for &effect in &sig.needs {
                 if !crate::resources::allowed(&decl.needs, effect)
-                    && !(decl.receiver_effects && crate::resources::allowed(&effects, effect))
+                    && !decl
+                        .receiver_effects
+                        .required
+                        .iter()
+                        .any(|&slot| crate::resources::allowed(&effects[slot], effect))
                 {
                     let effect = crate::resources::describe(&self.defs, &sig, effect);
                     return Err(Error::new(
@@ -337,10 +356,7 @@ impl Resolved {
     }
 }
 
-fn take_parameter(header: &mut Header, variable: Option<&str>) -> Result<bool> {
-    let Some(variable) = variable else {
-        return Ok(false);
-    };
+fn take_parameter(header: &mut Header, variable: &str) -> Result<bool> {
     let count = header.needs.len();
     header
         .needs
@@ -354,14 +370,15 @@ fn take_parameter(header: &mut Header, variable: Option<&str>) -> Result<bool> {
         )),
     }
 }
-pub(super) fn parameter(defs: &Definitions, header: &mut Header) -> Result<bool> {
-    let mut variable = None;
+pub(super) fn parameter(defs: &Definitions, header: &mut Header) -> Result<ReceiverEffects> {
+    let mut effects = ReceiverEffects::default();
+    let mut variables = Vec::new();
     for g in &header.generics {
         let Some((bound, site)) = &g.bound else {
             continue;
         };
         let Some(t) = defs.traits.iter().find(|t| t.name == *bound) else {
-            if g.argument.is_some() {
+            if !g.arguments.is_empty() {
                 return Err(Error::new(
                     site.clone(),
                     "expected an effect-parameterized trait",
@@ -369,15 +386,15 @@ pub(super) fn parameter(defs: &Definitions, header: &mut Header) -> Result<bool>
             }
             continue;
         };
-        if t.parameter.is_some() != g.argument.is_some() {
+        if t.parameters.len() != g.arguments.len() {
             return Err(Error::new(
                 site.clone(),
                 format!("wrong number of effect arguments for {bound}"),
             ));
         }
-        if let Some(v) = &g.argument {
-            if variable.is_some()
-                || defs.effect(v).is_some()
+        let mut arguments = vec![];
+        for v in &g.arguments {
+            if defs.effect(v).is_some()
                 || defs.families.contains(v)
                 || header
                     .generics
@@ -390,24 +407,47 @@ pub(super) fn parameter(defs: &Definitions, header: &mut Header) -> Result<bool>
             {
                 return Err(Error::new(
                     site.clone(),
-                    "declare one fresh trait effect parameter",
+                    "declare a fresh trait effect parameter",
                 ));
             }
             if header
                 .params
                 .iter()
-                .any(|p| matches!(p,Parameter::Callback{variable:Some(s),..} if s==v))
+                .any(|p| matches!(p, Parameter::Callback{variable:Some(s),..} if s==v))
             {
                 return Err(Error::new(
                     site.clone(),
                     "a fixed trait argument cannot be widened by callback inference, use a separate effect parameter",
                 ));
             }
-            variable = Some(v.clone());
+            let slot = variables
+                .iter()
+                .position(|name| name == v)
+                .unwrap_or_else(|| {
+                    variables.push(v.clone());
+                    variables.len() - 1
+                });
+            arguments.push(slot);
+        }
+        let position = header
+            .params
+            .iter()
+            .filter_map(|p| match p {
+                Parameter::Value { ty, .. } => Some(&ty.name),
+                _ => None,
+            })
+            .position(|ty| {
+                ty.strip_prefix("&mut ").or_else(|| ty.strip_prefix('&')) == Some(&g.name)
+            });
+        if let Some(position) = position {
+            effects.bindings.insert(position, arguments);
         }
     }
-    header
-        .generics
-        .retain(|g| Some(&g.name) != variable.as_ref());
-    take_parameter(header, variable.as_deref())
+    header.generics.retain(|g| !variables.contains(&g.name));
+    for (slot, var) in variables.iter().enumerate() {
+        if take_parameter(header, var)? {
+            effects.required.insert(slot);
+        }
+    }
+    Ok(effects)
 }

@@ -5,20 +5,97 @@ use super::*;
 impl<'a> Builder<'a> {
     pub(super) fn trait_effects(
         &self,
-        receiver: Ty,
+        callee: &Signature,
+        values: &[LocalId],
         needs: &mut Vec<Effect>,
         site: &Span,
     ) -> Result<()> {
-        let Ty::Receiver(bound, record, _) = receiver else {
-            unreachable!("checked receiver")
-        };
-        let contract = &self.defs.traits[bound];
-        if let Some(record) = record {
-            contract.substitute(record, needs);
-        } else if !self.function.receiver_effects {
+        // Repeated variables constrain the declared sets, even if the
+        // helper calls no method that uses that particular variable.
+        enum Argument<'a> {
+            Known(&'a [Effect]),
+            Parameter(usize),
+        }
+        impl Argument<'_> {
+            fn agrees(&self, other: &Self) -> bool {
+                match (self, other) {
+                    (Self::Parameter(a), Self::Parameter(b)) => a == b,
+                    (Self::Known(a), Self::Known(b)) => {
+                        a.len() == b.len() && a.iter().all(|e| b.contains(e))
+                    }
+                    _ => false,
+                }
+            }
+        }
+        let mut assigned = std::collections::BTreeMap::new();
+        let scheme = &callee.receiver_effects;
+        for (&position, variables) in &scheme.bindings {
+            let value = values[position];
+            let Ty::Receiver(bound, record, _) = self.ty(value) else {
+                unreachable!()
+            };
+            let contract = &self.defs.traits[bound];
+            for (slot, &variable) in variables.iter().enumerate() {
+                let (arg, origin) = if let Some(record) = record {
+                    let implementation = contract.selected(record);
+                    (
+                        Argument::Known(implementation.effects[slot].as_slice()),
+                        &implementation.span,
+                    )
+                } else {
+                    let index = self.receiver_variable(value, slot, site)?;
+                    (Argument::Parameter(index), &self.function.span)
+                };
+                if let Some((previous, first)) = assigned.insert(variable, (arg, origin))
+                    && !previous.agrees(&assigned[&variable].0)
+                {
+                    return Err(Error::new(
+                        site.clone(),
+                        "different fixed effect arguments for the same trait parameter",
+                    )
+                    .related(first.clone(), "first argument fixed here")
+                    .related(origin.clone(), "incompatible argument here"));
+                }
+                if record.is_none() && scheme.required.contains(&variable) {
+                    self.propagate(value, slot, site)?;
+                }
+            }
+            if let Some(record) = record {
+                scheme.extend(variables, contract.selected(record), needs);
+            }
+        }
+        Ok(())
+    }
+
+    fn receiver_variable(&self, value: LocalId, slot: usize, site: &Span) -> Result<usize> {
+        let index = value.into_raw().into_u32() as usize;
+        self.function
+            .receiver_effects
+            .bindings
+            .get(&index)
+            .and_then(|variables| variables.get(slot))
+            .copied()
+            .ok_or_else(|| {
+                Error::new(
+                    site.clone(),
+                    "expected an explicit trait receiver parameter",
+                )
+            })
+    }
+
+    fn propagate(&self, value: LocalId, slot: usize, site: &Span) -> Result<()> {
+        let variable = self.receiver_variable(value, slot, site)?;
+        if !self.function.receiver_effects.required.contains(&variable) {
+            let Ty::Receiver(bound, ..) = self.ty(value) else {
+                unreachable!()
+            };
+            let contract = &self.defs.traits[bound];
             return Err(Error::new(
                 site.clone(),
-                format!("propagate the {} effect parameter in needs", contract.name),
+                format!(
+                    "propagate the {} effect parameter {} in needs",
+                    contract.name, contract.parameters[slot]
+                ),
             )
             .related(self.function.span.clone(), "generic caller declared here"));
         }
@@ -73,6 +150,12 @@ impl<'a> Builder<'a> {
                 if let (id, _) = self.lookup(name, &arg.span)?
                     && matches!(self.ty(id),Ty::Receiver(t,_,a) if t==bound && a==access) =>
             {
+                self.access(name, &arg.span, access)?;
+                self.loans.push(Loan {
+                    place: Place::whole(self.held.root(id)),
+                    access,
+                    span: arg.span.clone(),
+                });
                 Ok(id)
             }
             _ => Err(Error::new(
@@ -187,8 +270,16 @@ impl<'a> Builder<'a> {
         values.insert(0, receiver);
         let operation = format!("{}.{name}", contract.name);
         let mut promised = std::borrow::Cow::Borrowed(method.needs.as_slice());
-        if method.receiver_effects {
-            self.trait_effects(self.ty(receiver), promised.to_mut(), span)?;
+        for &slot in &method.receiver_effects.required {
+            if let Some(record) = concrete {
+                for &e in &contract.selected(record).effects[slot] {
+                    if !promised.contains(&e) {
+                        promised.to_mut().push(e);
+                    }
+                }
+            } else {
+                self.propagate(receiver, slot, span)?;
+            }
         }
         // The call graph only contains concrete implementations. A trait
         // can promise fewer restrictions on suspension than its impl.

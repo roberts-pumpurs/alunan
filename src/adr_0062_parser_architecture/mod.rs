@@ -40,7 +40,7 @@ pub enum Declaration {
         span: Span,
     },
     Trait {
-        parameter: Option<String>,
+        parameter: Vec<String>,
         name: String,
         methods: Vec<Header>,
         span: Span,
@@ -50,7 +50,7 @@ pub enum Declaration {
         lifetimes: Vec<(String, Span)>,
         arguments: Vec<(String, Span)>,
         bound: Option<String>,
-        effects: Option<Vec<Need>>,
+        effects: Vec<Vec<Need>>,
         record: String,
         methods: Vec<Function>,
         span: Span,
@@ -129,7 +129,7 @@ pub enum Parameter {
 }
 
 pub struct Generic {
-    pub argument: Option<String>,
+    pub arguments: Vec<String>,
     pub name: String,
     pub bound: Option<(String, Span)>,
 }

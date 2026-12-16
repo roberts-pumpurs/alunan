@@ -195,7 +195,7 @@ impl Arguments {
         };
         for &name in parameters {
             f.header.generics.push(syntax::Generic {
-                argument: None,
+                arguments: vec![],
                 name: name.into(),
                 bound: None,
             });

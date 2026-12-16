@@ -117,7 +117,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             generics: lifetimes
                 .into_iter()
                 .map(|(name, _)| crate::syntax::Generic {
-                    argument: None,
+                    arguments: vec![],
                     name,
                     bound: None,
                 })
@@ -147,7 +147,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
                 .iter()
                 .chain(&files)
                 .map(|name| crate::syntax::Generic {
-                    argument: None,
+                    arguments: vec![],
                     name: name.clone(),
                     bound: None,
                 }),

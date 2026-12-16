@@ -2589,13 +2589,8 @@ impl Builder<'_> {
             )?;
             (result, std::borrow::Cow::Owned(effects))
         };
-        if callee.receiver_effects {
-            let index = callee
-                .params
-                .iter()
-                .position(|(_, ty)| matches!(ty, Ty::Receiver(..)))
-                .expect("trait parameter");
-            self.trait_effects(self.ty(values[index]), effects.to_mut(), span)?;
+        if !callee.receiver_effects.bindings.is_empty() {
+            self.trait_effects(callee, &values, effects.to_mut(), span)?;
         }
         let mut providers = self
             .call_providers(effects, span, name, &route)
