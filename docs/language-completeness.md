@@ -1,5 +1,57 @@
 # Language completeness audit
 
+## Current implementation
+
+The [original audit](#original-audit) below records the starting point
+at `f0d94d7`. Keep its counts and verdict tied to that revision. This
+section records the subsequent compiler and library work. A supported
+subset leaves the rest of a proposal open.
+
+| Decisions | Implemented and exercised | Boundary |
+| --- | --- | --- |
+| 0065, 0066 | [Narrowing](../src/adr_0065_contract_narrowing.rs) checks candidate effect edits in memory. [Directory tests](../tests/packages.rs) cover read and append grants, exact names, wrong modes, symlinks and launch refusal. | Candidates cover the selected program. The checker leaves parameter types alone. |
+| 0067, 0068 | [Modules](../src/adr_0067_modules.rs) resolve explicit files, inline modules, visibility, aliases, globs and re-exports. [Packages](../src/adr_0068_packages.rs) resolve workspace members and local dependencies with a versioned lock. | The lock selects paths. Edits to those paths are live. There is no registry fetch. |
+| 0069, 0070 | [Target selection](../src/adr_0069_compilation_targets.rs) determines word size, arithmetic proofs and build output. Both standalone and packaged sources start with core. | The CLI builds one target per invocation. Cross builds need external tools. |
+| 0071, 0072, 0074 | Packaged binaries use one root main. Check, build and run validate its signature and target. [Provider admission](../src/adr_0074_trusted_declarations.rs) checks a revision, target and content digest. Use `explain --host` to trace requests. | The compiler ships the admitted providers. A package cannot add a foreign binding. Legacy standalone grep adapters remain available. |
+| 0073, 0075, 0076 | [Weather](../examples/weather/README.md) composes station, script, board and chip packages. A generic probe driver runs with both an empty effect argument and ProbeRead. | Chip A has one fixed instance per service. General peripheral ownership and physical alias analysis remain open. |
+| 0077, 0078 | [Virtual board](adr/0086-virtual-board.md) checks linked ARM startup, register accesses, acknowledgement mask and a scoped callback at a sampling point. | No physical interrupt, preemptive borrow, DMA or nested interrupt guarantee. |
+| 0079, 0080, 0081 | [Trait effect bounds](adr/0084-trait-effect-bounds.md), [fresh reborrows](../tests/fresh.alu) and [execution restrictions](../src/adr_0081_execution_restrictions.rs) run in the checker. | One fixed trait effect parameter and a named callback subset. No general closure storage. |
+| 0082, 0083 | [WebSocket peers](../examples/websocket/README.md) use joined workers, scoped TCP, counted transfers, random masks, control frames and bounded message storage. | Plain IPv4 TCP. Each worker services one active stream at a time. No general shared-memory task API. |
+
+### Host and library evidence
+
+The [library sources](../src/library) use ordinary module resolution.
+The compiler includes a helper only when a program references it.
+Search [the export list](../src/adr_0070_core_by_default.rs) for its
+path and [the service declarations](../src/adr_0071_host_environments/services.alu)
+for its host boundary.
+
+The POSIX provider implements the operations behind the eleven
+[first milestone requests](host/contracts.md#operation-list). Some
+interfaces still differ from the proposal. Both clocks return unsigned
+nanoseconds. The wall clock rejects times before the Unix epoch.
+Entropy.fill returns Bool. Several transfer helpers report failure
+without the portable cause or exact progress. The file copy helper
+reports confirmed progress. The [directory launch decision](adr/0085-directory-launch.md)
+defines the platform-specific confinement checks. The wider
+[registry](host/registry.md) includes proposed and internal operations.
+
+### Reproduce the checks
+
+Run `cargo test --locked` and `cargo test --release --locked`.
+Build the release compiler before running
+`python3 docs/research/pilot/corpus.py`. The corpus compares
+standalone fixtures. The two workspaces have their own live checks.
+
+| Target | Evidence |
+| --- | --- |
+| aarch64-apple-darwin | [WebSocket test](../examples/websocket/verify.py) in a normal build and with AddressSanitizer and UndefinedBehaviorSanitizer. All 18 workers reached the partial upgrade barrier, 72 peers exchanged messages, a 32 MiB transfer resumed and 36 live peers received close code 1001. Only the listener remained after abrupt disconnects. The process exited and the port rebound. |
+| aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu | The same client and server suite ran in isolated Linux containers with eight online CPUs, 32 concurrent peers and 16 live peers at shutdown. Docker Desktop translated the x86-64 run on Apple silicon. |
+| wasm32-wasip2, wasm32-wasip3 | Wasmtime executed both [station commands](../examples/weather/verify.py). The components export the corresponding versioned run interface and import no services. WASI I/O bindings remain unavailable. |
+| thumbv6m-none-eabi | The same script loaded the linked firmware into Unicorn and checked 40 register traces. No hardware was flashed. |
+
+## Original audit
+
 **Verdict.** Alunan has a working single-threaded language for the grep
 pilot and related programs on arm64 macOS. Its strongest evidence covers
 explicit effects, ownership, cleanup and checked byte access. I would

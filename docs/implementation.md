@@ -7,6 +7,15 @@ and you have uv, prefix the Cargo command with `uv run --no-project --with cmake
 Follow the [ownership correctness roadmap](ownership-correctness.md) for
 checks that span multiple language decisions.
 
+## Package and host checks
+
+Use the [current coverage table](language-completeness.md#current-implementation)
+to find the supported subset of ADRs 0065 through 0086. The
+[WebSocket applications](../examples/websocket/README.md) cover
+native concurrency, grants, protocol handling and cleanup. The
+[weather workspace](../examples/weather/README.md) covers core-only
+drivers, components and virtual firmware.
+
 ## Check and run grep
 
 - [x] Parse the [runnable matcher](../examples/line.alu) directly from source.

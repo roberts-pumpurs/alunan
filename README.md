@@ -17,6 +17,14 @@ Alunan library, a client and a server. Run `alunan check --workspace`
 at a workspace root, `alunan build --locked` in a package, or
 `alunan explain --host --bin server` to trace the required services.
 Use `alunan targets` to see which targets the compiler can run.
+Programs start with core. Import allocation and host operations
+explicitly. A host operation also requires a declared effect and the
+corresponding binding or launch grant.
+
+The [weather workspace](examples/weather/README.md) shares a driver
+between a core-only simulator and ARM firmware for a virtual device.
+See [implementation status](docs/language-completeness.md#current-implementation)
+for the supported library and target subsets.
 
 ## Package the compiler for arm64 macOS
 

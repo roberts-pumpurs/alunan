@@ -9,7 +9,7 @@ static int run_lines(Result (*report)(Bytes, Bytes), Bytes pattern) {
         result = input.call(input.context, (Array){chunk, sizeof chunk});
         if (result.error) {
             release(&pending, &system_allocator);
-            fprintf(stderr, "read failed: %s (os error %zu)\n", strerror((int)result.value), result.value);
+            fprintf(stderr, "read failed: %s (os error %zu)\n", strerror((int)result.value), (size_t)result.value);
             return 2;
         }
         size_t count = result.value;

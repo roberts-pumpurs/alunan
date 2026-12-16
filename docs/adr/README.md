@@ -76,6 +76,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0044. Pure functions in types](0044-pure-functions.md)
 * [0063. Stateful handlers](0063-stateful-handlers.md)
 * [0079. Trait method effects](0079-trait-method-effects.md)
+* [0084. Trait effect bounds](0084-trait-effect-bounds.md)
 * [0081. Execution restrictions](0081-execution-restrictions.md)
 * [0082. Scoped parallelism](0082-scoped-parallelism.md)
 
@@ -111,6 +112,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0035. Library policies](0035-library-policies.md)
 * [0064. Streaming input](0064-streaming-input.md)
 * [0083. Scoped streams](0083-scoped-streams.md)
+* [0085. Directory launch](0085-directory-launch.md)
 
 ### Program composition
 
@@ -122,6 +124,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0075. Hardware packages](0075-hardware-packages.md)
 * [0076. Portable hardware interfaces](0076-portable-hardware-interfaces.md)
 * [0078. Interrupts and concurrency](0078-interrupts-and-concurrency.md)
+* [0086. Virtual board](0086-virtual-board.md)
 
 ## Platform requirements
 

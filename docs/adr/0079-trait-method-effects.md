@@ -4,6 +4,9 @@ Status: Proposed
 
 Scope: [Language guarantees](README.md#language-guarantees)
 
+The prototype follows [ADR 0084](0084-trait-effect-bounds.md) where
+this proposal conflicts with the subset rule in ADR 0006.
+
 ## Context
 
 Can a formatter write into a caller's buffer without permission to

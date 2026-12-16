@@ -1,0 +1,52 @@
+# 0084. Keep a trait method's declared effects at every call
+
+Status: Accepted for the prototype
+
+Scope: [Language guarantees](README.md#language-guarantees)
+
+## Question
+
+Does a quiet writer need output permission if its implementation
+declares the same set as a terminal writer?
+
+```sh
+rg -n 'Writer<|fn flag|fn forward' tests/trait-sets.alu
+rg -n 'fn readCode|impl Probe' examples/weather
+rg -n 'receiver_effects|substitute' src/adr_0036_compiler_architecture/{resolve,lower}/traits.rs
+```
+
+Follow the bound to the receiver type, then find its implementation.
+A method body alone cannot answer the question. Changing a body to
+skip output must leave the public calling contract intact.
+
+## Decision
+
+Keep the subset rule from [ADR 0006](0006-traits-and-effects.md).
+This replaces the equality requirement in the
+[ADR 0079 proposal](0079-trait-method-effects.md#checking-declarations).
+
+Select an implementation by trait and receiver type. Reject overlapping
+implementations even when their effect arguments differ. Expand aliases
+in the fixed argument. Substitute that set in each method that names
+the parameter. The result is the caller's obligation, including at a
+direct call on a concrete receiver. A method body can require fewer
+services. Reject an additional service outside the substituted contract.
+
+In the [test](../../tests/trait-sets.alu), Quiet implements Writer with
+the empty set. Changing its argument to Output also changes the caller's
+obligation, even if the body still writes nothing. In the
+[station](../../examples/weather/station/src/lib.alu), a script supplies
+the empty set. The ARM port supplies ProbeRead. The same readCode helper
+works in both programs.
+
+Keep one effect parameter and one generic receiver in this prototype.
+Check generic forwarding before specialization. A fixed argument cannot
+contain an escaping raise or panic. Declare those exits on the method.
+An inferred callback parameter can collect requirements from several
+callbacks. Reject reuse of that parameter as a fixed trait argument.
+Use separate parameters when those requirements differ.
+
+This rule can leave a caller with a service that a particular body
+never requests. It lets a reviewer establish the upper bound without
+inspecting every branch of an implementation. Independent read and
+write sets on a single trait remain outside this subset.

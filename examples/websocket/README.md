@@ -22,7 +22,9 @@ ALUNAN_CONNECT=127.0.0.1:8080 "$bin/client" 127.0.0.1:8080 /echo 'hello'
 
 The client sends one text message, prints the first response without
 adding a newline and closes. Add `--binary` after the message to send
-argument bytes as binary. Unix arguments cannot contain NUL. The first
+argument bytes as binary. Replace the message with `--binary-stdin`
+to read up to 1 MiB from stdin, including NUL bytes. An oversized
+input fails before connecting. The first
 two arguments supply the HTTP Host field and request path. The launch
 grant selects the actual network destination. Use Ctrl-C to stop the server.
 
@@ -34,13 +36,33 @@ codes and UTF-8. It accepts up to 16 KiB of headers with an 8 KiB line
 limit. Neither endpoint negotiates extensions, subprotocols or TLS.
 Use this example on a trusted local network. It has no authentication.
 
+## Build for Linux
+
+Put Zig 0.14.1 on PATH. The compiler uses zig cc with glibc 2.28 as
+the baseline. From this package run
+
+```sh
+"$alu" build --locked --target aarch64-unknown-linux-gnu
+"$alu" build --locked --target x86_64-unknown-linux-gnu
+```
+
+On the matching Linux system, pass the directory containing both
+executables to the test, for example
+`uv run verify.py target/aarch64-unknown-linux-gnu/websocket`.
+
 ## Repeat the checks
 
 Run `uv run verify.py` in this directory. The script starts temporary
 loopback endpoints and uses an independent Python implementation for
 each direction. It checks bad upgrades, control frames, fragments,
 length boundaries, grant refusal, concurrent peers, slow-reader
-backpressure, descriptor counts and shutdown. It requires `ps` and `lsof`.
+backpressure, descriptor counts and shutdown. It holds a partial
+upgrade open per worker, then completes every upgrade. It checks
+threads and sockets through `ps` and `lsof` on macOS and procfs on Linux.
+On an 18-CPU system the test opens 72 concurrent peers, delays a
+reader through a 32 MiB transfer and checks 36 shutdown close codes.
+Each worker can park 32 streams. A partial message or blocked write
+can delay other streams on the same worker.
 
 To test the generated C with AddressSanitizer and UndefinedBehaviorSanitizer run
 

@@ -20,7 +20,7 @@ in Alunan cannot show that storage.
 ## Decision
 
 Require explicit imports, declared operations and launch grants. The
-Darwin launcher accepts one numeric IPv4 endpoint for each requested
+POSIX launcher accepts one numeric IPv4 endpoint for each requested
 role. `ALUNAN_LISTEN` authorizes binding a single listener.
 `ALUNAN_CONNECT` fixes the sole destination. Reject malformed or missing
 endpoints at startup. A command argument or HTTP Host field cannot
@@ -48,8 +48,8 @@ The launcher closes remaining slots on return, including error exits.
 Limit each worker to 32 slots. Keep 16 KiB of input per slot, including
 bytes read ahead across a protocol boundary. Poll in rotation and stop
 accepting when full. Deliver a positive short transfer immediately.
-The [Alunan loops](../../examples/websocket/src/wire.alu) advance by that
-count. Writes wait for readiness for up to three seconds after a blocked
+The [reader](../../src/library/readExact.alu) and
+[writer](../../src/library/sendAll.alu) advance by that count. Writes wait for readiness for up to three seconds after a blocked
 send. The server reads another message only after writing the current
 reply. A slow peer can delay other slots on its worker. Other workers
 continue. An incomplete message has a read timeout. Idle parked peers

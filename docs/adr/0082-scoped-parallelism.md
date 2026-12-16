@@ -30,7 +30,8 @@ The [checker](../../src/adr_0071_host_environments/mod.rs) accepts a
 named function with two usize inputs, an Int result and no escaping
 raise. It permits Stall, Stdout and the admitted thread-safe services.
 Reject forwarded callbacks of unknown origin and user effects crossing
-this boundary. A worker can install a local handler. No application
+this boundary. Reject nested parallel groups, including calls through
+helpers. A worker can install a local handler. No application
 loan, owner or allocator crosses threads. This rule excludes even a
 read-only handler that might be safe to share. Relax it only when the
 type of a handler records its sharing guarantees.

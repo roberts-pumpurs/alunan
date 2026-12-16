@@ -128,6 +128,9 @@ driver and interrupt APIs to the rules they depend on.
 | [0081. Execution restrictions](adr/0081-execution-restrictions.md) | Proposed | Exclude waiting, suspension and unbounded work through calls, handlers and cleanup. |
 | [0082. Scoped parallelism](adr/0082-scoped-parallelism.md) | Accepted for the prototype | Join a named worker per online CPU and reject shared handler state. |
 | [0083. Scoped streams](adr/0083-scoped-streams.md) | Accepted for the prototype | Limit TCP operations to a granted endpoint and the current worker's stream. |
+| [0084. Trait effect bounds](adr/0084-trait-effect-bounds.md) | Accepted for the prototype | Keep each method's declared upper bound when a selected body needs fewer services. |
+| [0085. Directory launch](adr/0085-directory-launch.md) | Accepted for the prototype | Open the granted root before entry and separate append, sync and consuming close. |
+| [0086. Virtual board](adr/0086-virtual-board.md) | Accepted for the prototype | Check a linked Thumb image against a scripted register interface. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
