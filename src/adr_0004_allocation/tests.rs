@@ -1067,3 +1067,8 @@ fn field_growth_charges_the_caller_and_preserves_partial_success() {
 fn method_growth_releases_allocations_made_before_and_after_a_split() {
     check_record_storage(include_str!("../../tests/programs/method-growth.alu"));
 }
+
+#[test]
+fn borrowed_remainders_leave_the_release_obligation_with_the_original_record() {
+    check_record_storage(include_str!("../../tests/programs/borrow-rest-owned.alu"));
+}

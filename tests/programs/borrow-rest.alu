@@ -1,0 +1,26 @@
+struct Row { n: usize, code: u8, active: Bool, text: Bytes }
+
+impl Row {
+    fn reset(self only { &mut n, &mut active }) -> Unit {
+        self.n = 2;
+        self.active = true;
+    }
+}
+
+fn display(row: Row only { &text }) -> Bytes from row { row.text }
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut row = Row { n: 0, code: b'x', active: false, text: b"line" };
+    let { code, ..rest } = &mut row;
+    code.* = b'z';
+    rest.reset();
+    if !rest.active || rest.n != 2 { return 1; }
+    let { active, ..remaining } = &mut rest;
+    active.* = false;
+    remaining.n = 3;
+    row.active = true;
+    let n = &mut remaining.n;
+    n.* = 4;
+    discard Stdout.line(display(&remaining));
+    if row.active && row.code == b'z' && row.n == 4 { 0 } else { 2 }
+}

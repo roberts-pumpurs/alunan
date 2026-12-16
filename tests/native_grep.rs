@@ -1978,3 +1978,9 @@ fn borrowed_pairs_inspect_disjoint_results_before_moving_the_pair() {
     compare_sanitized_program("borrow-pair", "abc\n");
     compare_sanitized_program("borrow-pair-wide", "");
 }
+
+#[test]
+fn borrowed_remainders_keep_the_original_layout_and_release_each_owner() {
+    compare_sanitized_program("borrow-rest", "line\n");
+    check_record_storage("borrow-rest-owned");
+}

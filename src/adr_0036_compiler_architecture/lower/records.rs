@@ -102,7 +102,7 @@ impl Builder<'_> {
         let index = decl.index(field, span)?;
         crate::ownership::check(
             &self.loans,
-            Place::field(self.held.root(id), index),
+            self.held.field(id, index),
             Access::Shared,
             field,
             span,
@@ -115,7 +115,8 @@ impl Builder<'_> {
                 ),
             ));
         }
-        Ok(self.field_value(id, index, &decl.fields[index], span))
+        let (alias, original) = self.held.project(id, index);
+        Ok(self.field_value(alias, original, &decl.fields[index], span))
     }
 
     fn field_value(
@@ -203,22 +204,43 @@ impl Builder<'_> {
             }
         }
         if let Some((_, access)) = borrow {
-            if let Some((_, site)) = rest {
-                return Err(Error::new(
-                    site.clone(),
-                    "name each borrowed field or use `.._` to leave the remaining fields with the owner",
-                ));
-            }
             if fields.is_empty() {
-                return Err(Error::new(
-                    span.clone(),
-                    "name at least one field to borrow",
-                ));
+                let Some((name, _)) = rest else {
+                    return Err(Error::new(
+                        span.clone(),
+                        "name at least one field to borrow",
+                    ));
+                };
+                if !matches!(self.ty(input), Ty::Fields(..)) {
+                    let whole = self.borrow_record(expr)?.unwrap();
+                    self.names.insert(name.clone(), (whole, false));
+                    return Ok(());
+                }
             }
             for (name, site) in fields {
                 let i = decl.index(name, site)?;
                 let alias = self.borrow_field(input, mutable, i, access, site)?;
                 self.names.insert(name.clone(), (alias, false));
+            }
+            if let Some((name, site)) = rest {
+                let mut references = Vec::with_capacity(remainder.width);
+                for field in &records.get(remainder).fields {
+                    let i = decl.index(&field.name, site)?;
+                    references.push(self.borrow_field(input, mutable, i, access, site)?);
+                }
+                let writes = if access == Access::Exclusive {
+                    self.defs
+                        .aliases
+                        .writes
+                        .intern((0..remainder.width).collect())
+                } else {
+                    None
+                };
+                let mut selected = remainder;
+                selected.brand = selected.brand.and(record.brand);
+                let group = self.local(Ty::Fields(selected, writes));
+                self.held.group(group, input, references);
+                self.names.insert(name.clone(), (group, false));
             }
             return Ok(());
         }
@@ -263,13 +285,7 @@ impl Builder<'_> {
                 ),
             ));
         }
-        crate::ownership::check(
-            &self.loans,
-            Place::field(self.held.root(id), i),
-            access,
-            field,
-            site,
-        )
+        crate::ownership::check(&self.loans, self.held.field(id, i), access, field, site)
     }
 
     pub(super) fn store_field(
@@ -305,6 +321,7 @@ impl Builder<'_> {
         increment: bool,
         site: &Span,
     ) -> Result<()> {
+        let (id, i) = self.held.project(id, i);
         let record = self.ty(self.held.root(id)).record().unwrap();
         let decl = self.defs.aliases.records.get(record);
         let field = &decl.fields[i];
@@ -373,7 +390,7 @@ impl Builder<'_> {
             let access = self.defs.aliases.writes.access(target.writes(), i);
             self.check_field(id, mutable, field, access, site)?;
             self.loans.push(Loan {
-                place: Place::field(self.held.root(id), field),
+                place: self.held.field(id, field),
                 access,
                 span: site.clone(),
             });
@@ -494,6 +511,7 @@ impl Builder<'_> {
         site: &Span,
     ) -> Result<LocalId> {
         self.check_field(id, mutable, i, access, site)?;
+        let (id, i) = self.held.project(id, i);
         let place = Place::field(self.held.root(id), i);
         Ok(self.hold(id, Ty::FieldRef, place, access, site))
     }
@@ -591,7 +609,7 @@ impl Builder<'_> {
                     .get(record)
                     .index(field, &receiver.span)?;
                 self.check_field(id, mutable, idx, access, &receiver.span)?;
-                (id, idx)
+                self.held.project(id, idx)
             }
             Kind::Deref(reference) => {
                 let borrowed;

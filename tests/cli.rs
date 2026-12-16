@@ -1932,3 +1932,68 @@ fn borrowed_pairs_report_origin_move_and_later_match() {
         assert!(error.contains(reason), "{error} expected {reason}");
     }
 }
+
+#[test]
+fn borrowed_remainders_report_the_field_in_the_original_record() {
+    let bad = include_str!("programs/borrow-rest-stale.alu");
+    let good = include_str!("programs/borrow-rest.alu");
+    let owned = include_str!("programs/borrow-rest-owned.alu");
+    let err = rejection("borrow-rest", bad);
+    for text in [
+        "conflicting borrow of field `active`",
+        "..rest",
+        "row.active = false",
+        "rest.active",
+    ] {
+        assert!(err.contains(text), "{err}");
+    }
+    for (edit, reason) in [
+        (
+            good.replace("rest.reset();", "row.active = true; rest.reset();"),
+            "field `active`",
+        ),
+        (
+            good.replace("rest.reset();", "discard rest.code;"),
+            "no field `code`",
+        ),
+        (
+            good.replace(
+                "let n = &mut remaining.n;",
+                "let n = &mut remaining.active;",
+            ),
+            "no field `active`",
+        ),
+        (
+            good.replace("= &mut rest;", "= &rest;"),
+            "shared field reference",
+        ),
+        (
+            good.replace("row.active = true;", "discard move row;"),
+            "use of a moved struct",
+        ),
+        (
+            good.replace("rest.reset();", "discard move rest;"),
+            "cannot move",
+        ),
+        (
+            owned.replace("both.rename(alloc);", "both.data.clear();"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            owned
+                .replace("let view = both.data.bytes();", "")
+                .replace("let { ready,", "let view = rest.data.bytes(); let { ready,"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            owned.replace(
+                "both.rename(alloc);",
+                "discard appendGrowing(&mut both.data, view, alloc);",
+            ),
+            "invalidate borrowed bytes",
+        ),
+    ] {
+        let error = rejection("borrow-rest", &edit);
+        assert!(error.contains(reason), "{error} expected {reason}");
+    }
+}

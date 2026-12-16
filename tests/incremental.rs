@@ -1321,3 +1321,38 @@ fn borrowed_pairs_recheck_a_move_across_the_last_match() {
         }
     }
 }
+
+#[test]
+fn borrowed_remainders_erase_to_direct_access_and_recheck_the_last_use() {
+    let source = include_str!("programs/borrow-rest.alu");
+    let direct = source
+        .replace("let { code, ..rest } = &mut row;", "")
+        .replace("code.*", "row.code")
+        .replace("let { active, ..remaining } = &mut rest;", "")
+        .replace("active.*", "row.active")
+        .replace("let n = &mut remaining.n;", "")
+        .replace("n.*", "row.n")
+        .replace("rest.", "row.")
+        .replace("remaining.", "row.")
+        .replace("&remaining)", "&row)");
+    let stale = source.replace("row.active = true;", "row.n = 2;");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    fs::write(&file, direct).unwrap();
+    let expected = invoke(dir.path(), &file, "dump-c", &[]);
+    assert!(expected.status.success(), "{expected:?}");
+    for (edit, ok) in [(source, true), (stale.as_str(), false), (source, true)] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        let cached = invoke(dir.path(), &file, "dump-c", &[]);
+        assert_eq!(cached, invoke(clean.path(), &file, "dump-c", &[]));
+        if ok {
+            assert_eq!(cached, expected);
+        } else {
+            assert_eq!(cached.status.code(), Some(2));
+            assert!(
+                String::from_utf8_lossy(&cached.stderr).contains("conflicting borrow of field `n`")
+            );
+        }
+    }
+}

@@ -53,7 +53,10 @@ impl Ty {
 #[derive(Default)]
 pub struct Held {
     loans: la_arena::ArenaMap<LocalId, (LocalId, Loan)>,
-    via: la_arena::ArenaMap<LocalId, LocalId>,
+    via: la_arena::ArenaMap<LocalId, Vec<LocalId>>,
+    // The local for a borrowed remainder groups existing field references.
+    // Only the fields actually passed to a call need to stay live.
+    groups: la_arena::ArenaMap<LocalId, (LocalId, Vec<LocalId>)>,
 }
 
 impl Held {
@@ -63,11 +66,36 @@ impl Held {
     pub fn get(&self, local: LocalId) -> Option<&Loan> {
         self.loans.get(local).map(|(_, loan)| loan)
     }
-    pub fn via(&self, dest: LocalId) -> Option<LocalId> {
-        self.via.get(dest).copied()
+    pub fn via(&self, dest: LocalId) -> &[LocalId] {
+        self.via.get(dest).map_or(&[], Vec::as_slice)
     }
     pub fn root(&self, local: LocalId) -> LocalId {
+        if let Some((root, _)) = self.groups.get(local) {
+            return *root;
+        }
         self.get(local).map_or(local, |loan| loan.place.local)
+    }
+
+    pub fn group(&mut self, local: LocalId, input: LocalId, fields: Vec<LocalId>) {
+        self.groups.insert(local, (self.root(input), fields));
+    }
+
+    pub fn groups(&self) -> impl Iterator<Item = LocalId> + '_ {
+        self.groups.iter().map(|(id, _)| id)
+    }
+
+    pub fn project(&self, local: LocalId, field: usize) -> (LocalId, usize) {
+        if let Some((_, fields)) = self.groups.get(local) {
+            let alias = fields[field];
+            (alias, self.loans[alias].1.place.field.unwrap())
+        } else {
+            (local, field)
+        }
+    }
+
+    pub fn field(&self, local: LocalId, field: usize) -> Place {
+        let (alias, index) = self.project(local, field);
+        Place::field(self.root(alias), index)
     }
 
     // Reading through a reborrow is also a use of its parent. The
@@ -83,11 +111,21 @@ impl Held {
     }
 
     pub fn resolve(mut self, body: &mut Body) {
-        if self.loans.iter().next().is_none() {
+        if self.loans.iter().next().is_none() && self.groups.iter().next().is_none() {
             return;
         }
         for inst in body.blocks.values_mut().flat_map(|b| &mut b.instructions) {
             match &mut inst.op {
+                Op::LendFields(src, indices) if self.groups.get(*src).is_some() => {
+                    let mut via = Vec::with_capacity(indices.len());
+                    for index in indices {
+                        let (alias, field) = self.project(*src, *index);
+                        via.push(alias);
+                        *index = field;
+                    }
+                    self.via.insert(inst.dest, via);
+                    *src = self.root(*src);
+                }
                 Op::BorrowPlace(src)
                 | Op::Copy(src)
                 | Op::Clear(Place {
@@ -109,7 +147,7 @@ impl Held {
                 | Op::LendFields(src, _)
                     if self.get(*src).is_some() =>
                 {
-                    self.via.insert(inst.dest, *src);
+                    self.via.insert(inst.dest, vec![*src]);
                     *src = self.root(*src);
                 }
                 _ => {}
@@ -126,7 +164,7 @@ impl Held {
         view: LocalId,
         loan: &Loan,
     ) -> Event {
-        if let Some(via) = self.via(inst.dest) {
+        for &via in self.via(inst.dest) {
             if via == view {
                 return Event::Use;
             }
@@ -303,5 +341,66 @@ mod held_tests {
         let err = compile(src).err().unwrap();
         assert!(err.message.contains("conflicting borrow"), "{err:?}");
         compile(&src.replace("i += 1;", "break;")).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod borrowed_remainders {
+    use crate::compiler::compile;
+
+    #[test]
+    fn each_projection_checks_the_original_field_through_calls_and_reborrows() {
+        let fields = ["first", "middle", "last"];
+        for removed in fields {
+            for kept in fields.into_iter().filter(|&f| f != removed) {
+                for changed in fields {
+                    for mode in ["&", "&mut "] {
+                        for read in [
+                            format!("discard rest.{kept};"),
+                            format!("let saved = &rest.{kept}; discard saved.*;"),
+                            "inspect(&rest);".to_string(),
+                            "rest.inspect();".to_string(),
+                        ] {
+                            let source = format!("
+                                struct Row {{ first: usize, middle: usize, last: usize }}
+                                impl Row {{ fn inspect(self only {{ &{kept} }}) -> Unit {{ discard self.{kept}; }} }}
+                                fn inspect(row: Row only {{ &{kept} }}) -> Unit {{ discard row.{kept}; }}
+                                fn test() -> Unit {{
+                                    let mut row = Row {{ first: 1, middle: 2, last: 3 }};
+                                    let {{ {removed}, ..rest }} = {mode}row;
+                                    row.{changed} = 4;
+                                    {read}
+                                }}");
+                            let result = compile(&source);
+                            if changed == kept {
+                                let error = result.err().unwrap();
+                                assert!(
+                                    error.message.contains(&format!("field `{kept}`")),
+                                    "{source} {error:?}"
+                                );
+                                assert_eq!(&source[error.span], format!("row.{changed}"));
+                            } else {
+                                result.unwrap_or_else(|e| panic!("{source} {e:?}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_remainder_cannot_supply_an_identity_hidden_by_the_incoming_permission() {
+        let source = "
+            struct State<A> { count: usize, data: Buffer<A>, ready: Bool }
+            fn update<S>(state: State<S> only { &mut count, &mut data }, pool: &mut Allocator<S>) -> Unit needs Alloc<S>, Free<S> {
+                let { count, ..rest } = &mut state;
+                discard appendGrowing(&mut rest.data, b\"data\", pool);
+            }";
+        compile(source).unwrap();
+        let err = compile(&source.replace("State<S> only", "State only"))
+            .err()
+            .unwrap();
+        assert!(err.message.contains("named allocator identity"), "{err:?}");
     }
 }

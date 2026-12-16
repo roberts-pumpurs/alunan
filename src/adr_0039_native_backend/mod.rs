@@ -639,29 +639,41 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     }
     let mut c = String::from(include_str!("runtime.c"));
     // Service interfaces are emitted even when no body calls them.
-    let parameters = program
+    let signatures = program
         .interfaces
         .iter()
         .flat_map(|s| &s.operations)
-        .flat_map(|op| &op.params)
-        .map(|(_, ty)| *ty);
-    let projections = program
-        .bodies
+        .chain(used.iter().map(|&i| &program.signatures[i]));
+    let parameters =
+        signatures.flat_map(|sig| sig.params.iter().map(|(_, ty)| *ty).chain([sig.result]));
+    let locals = used
         .iter()
-        .flat_map(|b| b.locals.values().map(|l| l.0))
-        .chain(parameters)
-        .filter_map(|ty| match ty {
-            Ty::Fields(r, writes) => Some((r.id, writes)),
-            _ => None,
-        })
-        .collect::<BTreeSet<_>>();
+        .flat_map(|&i| program.bodies[i].locals.values().map(|l| l.0));
+    let mut values = BTreeSet::new();
+    let mut projections = BTreeSet::new();
+    for layout in locals.chain(parameters) {
+        if let Ty::Fields(record, writes) = layout {
+            projections.insert((record.id, writes));
+        } else if let Some(record) = layout.record() {
+            values.insert(record.id);
+        }
+    }
     for (i, record) in program.aliases.records.all().enumerate() {
+        let r = record.record(i, 0);
+        let mut types = values
+            .contains(&i)
+            .then_some(Ty::Record(r))
+            .into_iter()
+            .chain(
+                projections
+                    .range((i, None)..=(i, Some(usize::MAX)))
+                    .map(|&(_, writes)| Ty::Fields(r, writes)),
+            )
+            .peekable();
+        if types.peek().is_none() {
+            continue;
+        }
         writeln!(c, "// {}", record.name).unwrap();
-        let types = std::iter::once(Ty::Record(record.record(i, 0))).chain(
-            projections
-                .range((i, None)..=(i, Some(usize::MAX)))
-                .map(|&(_, writes)| Ty::Fields(record.record(i, 0), writes)),
-        );
         for layout in types {
             c.push_str("typedef struct {\n");
             if record.fields.is_empty() {

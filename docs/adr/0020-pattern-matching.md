@@ -104,7 +104,26 @@ Run `cargo test --locked borrowed_patterns` for permissions and
 Run `cargo test --locked owned_results` for allocation and output
 failures. A borrowed pattern can also bind
 [a reference to owned storage](0023-mixed-field-borrows.md#views-of-owned-fields).
-Naming the borrowed remainder remains open.
+
+## Borrowing a remainder
+
+In [the nested split](../../tests/programs/borrow-rest.alu),
+`let { code, ..rest } = &mut row` binds a byte reference and a group
+of references to the remaining fields. The next split borrows
+`active` separately. The caller can update `row.active` after the last
+use of `active.*` while it still needs `remaining.text`. An
+[earlier write](../../tests/programs/borrow-rest-stale.alu) fails
+at the original field.
+
+A named remainder borrows every surviving field at the split.
+In [the storage example](../../tests/programs/borrow-rest-owned.alu),
+taking a byte view before the second exclusive split would conflict
+with the new borrow of `data`. Taking it afterwards keeps only
+`data` live across `rename`. The caller still owns both allocations.
+
+Run `cargo test --locked borrowed_remainders`. The tests cover 144
+combinations of field positions, permissions and reads. The nested
+split emits the same C as direct access to `row` on the same lines.
 
 ## Inspecting a result pair
 

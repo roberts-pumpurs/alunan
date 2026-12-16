@@ -1,0 +1,8 @@
+struct Row { n: usize, code: u8, active: Bool }
+
+fn stale() -> Bool {
+    let mut row = Row { n: 0, code: b'x', active: true };
+    let { code, ..rest } = &row;
+    row.active = false;
+    rest.active
+}
