@@ -55,6 +55,7 @@ grant-mixed.alu grant mismatch in closeIn: expected B, found A
 guard-either.alu cannot prove valid for this argument on every path
 guarded-byte-past-end.alu cannot prove the byte index is below the slice length
 guarded-snapshot-reset.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for mid = 1)
+handler-sibling-overlap.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for mid = 1)
 handler-skips-free.alu owner may leave scope without Buffer.free
 handler-slices-overlap.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for mid = 1)
 handoff-dead-break.alu free or transfer the buffer before this permanent handoff, cannot establish a reachable break

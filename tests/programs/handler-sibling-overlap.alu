@@ -1,0 +1,29 @@
+effect Mark {
+    fn put() -> Unit;
+}
+
+handler Left(prefix: &mut [u8]) implements Mark {
+    fn put() -> Unit {
+        if prefix.len() > 0 { prefix[0] = b'L'; }
+    }
+}
+
+fn fill(rest: &mut [u8]) -> Unit needs Mark {
+    Mark.put();
+    if rest.len() > 0 { rest[0] = b'R'; }
+}
+
+fn paint(data: &mut [u8], mid: usize) -> Unit {
+    if mid <= data.len() {
+        let left = &mut data[0..mid];
+        let right = &mut data[0..data.len()];
+        handle fill(right) with Left(&mut left);
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut bytes = [b'.'; 6];
+    paint(&mut bytes[1..5], argv.len());
+    discard Stdout.line(&bytes[0..6]);
+    0
+}

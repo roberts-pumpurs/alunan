@@ -50,13 +50,22 @@ same binding twice and a parent paired with its child. For sibling
 slices, [loan analysis](0060-loan-analysis.md) keeps both borrows live
 through installation and checks [their ranges](0055-disjoint-borrows.md).
 An [overlap](../../tests/programs/handler-slices-overlap.alu) can occur
-when `mid` is one. The caller still gives up direct access to the
-entire backing array until the expression ends.
+when `mid` is one.
 
-Run `cargo test --locked handler_slices`. The tests compare all 100
-pairs of ranges in a three-byte array with their byte sets in both
-argument orders. Native code keeps the three guards in the source.
-It needs no test for overlap.
+In [handler-sibling.alu](../../tests/programs/handler-sibling.alu),
+search for `fill(right)` and `Left(&mut left)`. The helper writes the
+suffix while the handler writes the prefix. The caller must take both
+slices before installing the handler. Direct access to the captured
+binding, a child of that binding or its parent remains illegal until
+the expression ends. The same check applies to nested installations.
+Starting the [suffix at zero](../../tests/programs/handler-sibling-overlap.alu)
+would let both writes reach byte zero.
+
+Run `cargo test --locked -- handler_slices handler_sibling`. The tests
+compare all 100 pairs of ranges in a three-byte array with their byte
+sets, in both orders, for two captures and for a capture beside an
+argument. Each native program keeps the three guards in the source.
+Neither needs a test for overlap.
 
 Handlers can borrow `usize` counters, fixed byte arrays and
 [buffers with their allocators](0004-allocation.md#runnable-prototype).

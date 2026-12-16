@@ -234,13 +234,22 @@ const SLICES: &str = include_str!("../../tests/programs/handler-slices.alu");
 
 #[test]
 fn handler_slices_require_disjoint_bytes_in_both_capture_orders() {
+    compare_slices(
+        SLICES.split("fn fill").next().unwrap(),
+        [
+            "handle mark() with Two(&mut a, &mut b)",
+            "handle mark() with Two(&mut b, &mut a)",
+        ],
+    );
+}
+
+fn compare_slices(definitions: &str, calls: [&str; 2]) {
     let ranges = (0..=3)
         .flat_map(|start| (start..=3).map(move |end| start..end))
         .collect::<Vec<_>>();
-    let definitions = SLICES.split("fn fill").next().unwrap();
     for a in &ranges {
         for b in &ranges {
-            for args in ["&mut a, &mut b", "&mut b, &mut a"] {
+            for call in calls {
                 let src = format!(
                     "{definitions}
                     fn test() -> Unit {{
@@ -248,7 +257,7 @@ fn handler_slices_require_disjoint_bytes_in_both_capture_orders() {
                         let data = &mut root[1..4];
                         let a = &mut data[{a:?}];
                         let b = &mut data[{b:?}];
-                        handle mark() with Two({args});
+                        {call};
                     }}"
                 );
                 if a.clone().any(|i| b.contains(&i)) {
@@ -285,6 +294,52 @@ fn handler_slices_keep_ancestors_and_the_active_call_exclusive() {
     let pair = SLICES.replace(
         "let a = &mut data[0..mid];\n        let b = &mut data[mid..data.len()];",
         "let (a, b) = splitAt(&mut data, mid);",
+    );
+    compile(&format!("{split}{pair}")).unwrap();
+}
+
+const SIBLING: &str = include_str!("../../tests/programs/handler-sibling.alu");
+
+#[test]
+fn handler_sibling_borrows_are_disjoint_in_either_evaluation_order() {
+    compare_slices(
+        SIBLING.split("fn paint").next().unwrap(),
+        [
+            "handle fill(a) with Left(&mut b)",
+            "handle fill(b) with Left(&mut a)",
+        ],
+    );
+}
+
+#[test]
+fn handler_sibling_preserves_parent_and_child_exclusivity_and_split_promises() {
+    for value in ["left", "&mut data", "&mut left[0..mid]"] {
+        reject(
+            &SIBLING.replace("fill(right)", &format!("fill({value})")),
+            "already mutably borrowed",
+        );
+    }
+    let descendant = SIBLING.replace(
+        "handle fill(right)",
+        "let child = &mut left[0..mid]; handle fill(child)",
+    );
+    reject(&descendant, "already mutably borrowed");
+    let nested = SIBLING.replace(
+        "handle fill(right)",
+        "handle (handle Mark.put() with Left(&mut right))",
+    );
+    compile(&nested).unwrap();
+    reject(
+        &nested.replace("data[mid..data.len()]", "data[0..data.len()]"),
+        "ranges are disjoint",
+    );
+    let split = include_str!("../../tests/programs/split-result.alu")
+        .split("fn useBoth")
+        .next()
+        .unwrap();
+    let pair = SIBLING.replace(
+        "let left = &mut data[0..mid];\n        let right = &mut data[mid..data.len()];",
+        "let (left, right) = splitAt(&mut data, mid);",
     );
     compile(&format!("{split}{pair}")).unwrap();
 }

@@ -2179,3 +2179,32 @@ fn info_exits_recheck_the_effect_identity_when_the_payload_and_code_stay_equal()
         assert!(text.contains("this effect can escape the call"));
     }
 }
+
+#[test]
+fn handler_sibling_rechecks_the_active_capture_after_a_boundary_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let good = include_str!("programs/handler-sibling.alu");
+    let bad = include_str!("programs/handler-sibling-overlap.alu");
+    fs::write(&file, good).unwrap();
+    let run = invoke(home, &file, "run", &[]);
+    assert_eq!(run.stdout, b".LR...\n");
+    assert!(trace(home, &file).contains("reuse borrow(paint)"));
+    let text = rejected_edits(home, &file, bad);
+    for label in [
+        "ranges are disjoint",
+        "borrow starts here",
+        "this use still needs the bytes",
+    ] {
+        assert!(text.contains(label), "{text}");
+    }
+    let swapped = good.replace(
+        "fill(right) with Left(&mut left)",
+        "fill(left) with Left(&mut right)",
+    );
+    fs::write(&file, swapped).unwrap();
+    let new = invoke(home, &file, "run", &[]);
+    assert_eq!(new.stdout, b".RL...\n");
+    assert_eq!(new, invoke(&home.join("clean"), &file, "run", &[]));
+}

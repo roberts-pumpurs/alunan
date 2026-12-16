@@ -3150,3 +3150,12 @@ fn info_exits_dispatch_equal_codes_and_retag_bound_values_on_both_engines() {
         );
     }
 }
+
+#[test]
+fn handler_sibling_writes_preserve_the_outer_bytes_without_a_runtime_overlap_test() {
+    check_guarded_output(
+        "handler-sibling",
+        3,
+        &[".LR...", ".L.R..", ".L..R.", ".L....", "......"],
+    );
+}

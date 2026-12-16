@@ -5,8 +5,9 @@ use crate::{
     syntax::StateArg,
 };
 
-// Reserve the backing array for the whole handled expression, including
-// while evaluating arguments. A handler can use its capture at any call.
+// Keep the capture and its ancestors exclusive through argument
+// evaluation. CheckLive at installation and later uses of sibling
+// views expose their ranges to ADR 0060 in either borrow order.
 pub fn check_access(
     body: &Body,
     active: &[(Effect, usize)],
@@ -19,7 +20,7 @@ pub fn check_access(
         if installation
             .captures
             .iter()
-            .any(|&other| body.array_owner(other) == body.array_owner(id))
+            .any(|&other| contains(body, other, id) || contains(body, id, other))
         {
             return Err(Error::new(
                 span.clone(),
