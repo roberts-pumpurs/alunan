@@ -579,6 +579,63 @@ fn fresh_callback_loans_survive_only_through_the_declared_result_source() {
 }
 
 #[test]
+fn restricted_cleanup_reports_the_registration_and_the_exit_that_runs_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let src = r#"
+use alloc::*;
+fn release<A>(data: Buffer<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    Buffer.free(move data, alloc);
+}
+fn validate(valid: Bool) -> Result<Unit, BoundsError> forbids Wait {
+    if valid { return Ok(()); }
+    Err(BoundsError)
+}
+fn prepare<A>(alloc: &mut Allocator<A>, valid: Bool) -> Result<Buffer<A>, BoundsError>
+    needs Free<A> forbids Wait {
+    let data: Buffer<A> = Buffer.empty();
+    errdefer release(move data, alloc);
+    validate(valid)?;
+    Ok(move data)
+}
+fn main() -> Unit {}
+"#;
+    // On the only possible exit the caller receives the owner.
+    write(dir, "cleanup.alu", &src.replace("validate(valid)?;", ""));
+    ok(dir, &["check", "cleanup.alu"]);
+    for (release, exit, reason) in [
+        (
+            "release",
+            "validate(valid)?;",
+            "release must promise forbids Wait",
+        ),
+        (
+            "Buffer.free",
+            "if !valid { return Err(BoundsError); }",
+            "allocator release violates forbids Wait",
+        ),
+    ] {
+        let program = src
+            .replace("errdefer release", &format!("errdefer {release}"))
+            .replace("validate(valid)?;", exit);
+        write(dir, "cleanup.alu", &program);
+        for cmd in ["check", "build", "run"] {
+            let result = command(dir, &[cmd, "cleanup.alu"]);
+            let message = String::from_utf8_lossy(&result.stderr);
+            assert_eq!(result.status.code(), Some(2), "{message}");
+            for label in [
+                reason,
+                "errdefer",
+                exit,
+                "this exit runs the deferred release",
+            ] {
+                assert!(message.contains(label), "{cmd} missing {label}: {message}");
+            }
+        }
+    }
+}
+
+#[test]
 fn stronger_restrictions_forward_without_changing_the_callback_abi() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

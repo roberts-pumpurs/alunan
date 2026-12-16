@@ -108,6 +108,17 @@ pub fn check(
         }
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
             let span = &body.sites[inst.site];
+            let at_exit = |err: Error| {
+                if let Some(&(_, site)) = body.cleanup_exits.iter().find(|(id, _)| *id == inst.dest)
+                {
+                    err.related(
+                        body.sites[site].clone(),
+                        "this exit runs the deferred release",
+                    )
+                } else {
+                    err
+                }
+            };
             let deny = |rule: Behavior, op: &str| -> Result<()> {
                 if sig.forbids.contains(&rule) {
                     return Err(Error::new(
@@ -157,7 +168,7 @@ pub fn check(
                             require(callee, sig, span)?;
                         }
                     } else {
-                        require(callee, sig, span)?;
+                        require(callee, sig, span).map_err(at_exit)?;
                     }
                 }
                 Op::Read(_) => {
@@ -182,8 +193,8 @@ pub fn check(
                     deny(Wait, "allocator")?;
                 }
                 Op::Free { .. } => {
-                    deny(Free, "release")?;
-                    deny(Wait, "allocator release")?;
+                    deny(Free, "release").map_err(at_exit)?;
+                    deny(Wait, "allocator release").map_err(at_exit)?;
                 }
                 Op::Abort => deny(Abort, "abort")?,
                 Op::Reset(_) => deny(Reset, "reset")?,

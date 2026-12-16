@@ -461,11 +461,11 @@ impl Builder<'_> {
             .iter()
             .any(|r| r.timing == Timing::OnError)
         {
-            self.cleanup(start, false);
+            self.cleanup(start, false, span);
             return;
         }
         if let Some(failed) = crate::adr_0051_error_cleanup::failure(&self.body, result) {
-            self.cleanup(start, failed);
+            self.cleanup(start, failed, span);
             return;
         }
         let test = self.emit(
@@ -479,13 +479,13 @@ impl Builder<'_> {
         self.exit(Exit::Branch { test, yes, no }, span);
         for (next, failed) in [(yes, false), (no, true)] {
             self.current = next;
-            self.cleanup(start, failed);
+            self.cleanup(start, failed, span);
             self.exit(Exit::Jump(join), span);
         }
         self.current = join;
     }
 
-    pub(super) fn cleanup(&mut self, start: usize, failed: bool) {
+    pub(super) fn cleanup(&mut self, start: usize, failed: bool, exit: &Span) {
         for i in (start..self.releases.len()).rev() {
             let release = self.releases[i].clone();
             if failed || release.timing == Timing::Always {
@@ -502,7 +502,11 @@ impl Builder<'_> {
                 } else {
                     release.owner
                 };
-                self.emit(Ty::Unit, release.operation(owner), &release.span);
+                let dest = self.emit(Ty::Unit, release.operation(owner), &release.span);
+                if !self.function.forbids.is_empty() {
+                    let site = self.body.sites.record(exit);
+                    self.body.cleanup_exits.push((dest, site));
+                }
             }
         }
     }

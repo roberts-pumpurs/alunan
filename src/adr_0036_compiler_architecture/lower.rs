@@ -120,6 +120,7 @@ pub fn lower(
         names: HashMap::new(),
         body: Body {
             sites,
+            cleanup_exits: vec![],
             held: Default::default(),
             limit_sites: Default::default(),
             directory_sites: Default::default(),
@@ -782,7 +783,7 @@ impl Builder<'_> {
                     let Some((target, scope)) = self.loop_exit else {
                         return Err(Error::new(s.span.clone(), "break outside a loop"));
                     };
-                    self.cleanup(scope, false);
+                    self.cleanup(scope, false, &s.span);
                     self.exit(Exit::Jump(target), &s.span);
                     returned = true;
                 }
@@ -993,8 +994,8 @@ impl Builder<'_> {
                 && let Some(result) = tail
             {
                 self.cleanup_result(scope_start, result, &stmts.last().unwrap().span);
-            } else {
-                self.cleanup(scope_start, false);
+            } else if let Some(last) = stmts.last() {
+                self.cleanup(scope_start, false, &last.span);
             }
         }
         self.releases.truncate(scope_start);
@@ -1679,11 +1680,11 @@ impl Builder<'_> {
                 if forwarded.is_some() {
                     self.escape(result, &inner.span);
                 } else if let Some(attempt) = self.attempt.clone() {
-                    self.cleanup(attempt.scope, true);
+                    self.cleanup(attempt.scope, true, question);
                     self.assign(attempt.dest, Op::Copy(result), question);
                     self.exit(Exit::Jump(attempt.join), question);
                 } else {
-                    self.cleanup(0, true);
+                    self.cleanup(0, true, question);
                     self.normal_return(result, question)?;
                 }
                 self.current = success;

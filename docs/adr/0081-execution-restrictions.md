@@ -202,3 +202,22 @@ the earlier rules. The following cases require the proposed extension.
 6. Replace a provider with one that can wait internally. Reject the
    affected restricted call on a warm build as on a clean build.
    Keep the same grant and accept an unrestricted caller.
+
+## Deferred releases in the prototype
+
+Which exit can block in a function whose main work never waits?
+Run `rg -n 'restricted_cleanup|errdefer release|validate\(valid\)' tests/packages.rs`.
+In the [example](../../tests/packages.rs), the success path returns
+the buffer to the caller. A failed `validate(valid)?` instead calls
+the registered release. The reader has to follow both the question
+mark and the release declaration to see the possible wait.
+
+The [compiler](../../src/adr_0036_compiler_architecture/lower/buffers.rs)
+records the exit for each deferred release it emits in a restricted
+body. A single registration can run on several exits. The
+[diagnostic](../../src/adr_0081_execution_restrictions.rs) shows
+the registration and the exit that caused the rejection. A direct
+allocator release can wait. A named release needs a matching promise.
+If the only exit returns the owner successfully, `errdefer` never
+runs and adds no call to check. The compiler drops the exit locations
+before execution.

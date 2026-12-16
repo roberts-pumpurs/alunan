@@ -806,6 +806,8 @@ pub struct Block {
 
 pub struct Body {
     pub sites: Sites,
+    // The operation points to its defer. Each lowered copy has its own exit.
+    pub cleanup_exits: Vec<(LocalId, SiteId)>,
     pub held: crate::adr_0023_mixed_field_borrows::Held,
     pub directory_sites: la_arena::ArenaMap<LocalId, Span>,
     pub limit_sites: la_arena::ArenaMap<LocalId, limits::Site>,

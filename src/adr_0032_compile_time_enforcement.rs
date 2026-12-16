@@ -10,6 +10,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
         removed.insert(group, ());
     }
     body.held = Default::default();
+    body.cleanup_exits = vec![];
     body.limit_sites = ArenaMap::new();
     body.directory_sites = ArenaMap::new();
     body.slice_parents = ArenaMap::new();

@@ -104,7 +104,7 @@ impl<'a> Builder<'a> {
     pub(super) fn escape(&mut self, error: LocalId, site: &Span) {
         // An attempt handles returned errors only. A raise leaves every
         // active scope in this frame, including the attempt.
-        self.cleanup(0, true);
+        self.cleanup(0, true, site);
         self.exit(Exit::Return(Some(error)), site);
     }
 }
