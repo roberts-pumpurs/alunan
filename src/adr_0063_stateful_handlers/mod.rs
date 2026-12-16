@@ -71,10 +71,13 @@ pub fn bind(
             ));
         }
         let actual = body.locals[id].0;
-        if !matches!(
-            (actual, *expected),
-            (Ty::Buffer(_), Ty::Buffer(_)) | (Ty::Allocator(_), Ty::Allocator(_))
-        ) && actual != *expected
+        let file = matches!((*expected,actual), (Ty::AppendFile(want),Ty::AppendFile(got)) if want.accepts(got));
+        if !file
+            && !matches!(
+                (actual, *expected),
+                (Ty::Buffer(_), Ty::Buffer(_)) | (Ty::Allocator(_), Ty::Allocator(_))
+            )
+            && actual != *expected
         {
             return Err(Error::new(
                 span.clone(),

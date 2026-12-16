@@ -312,7 +312,7 @@ impl Builder<'_> {
                 format!(
                     "expected {}, found {}",
                     expected.name(&self.defs.aliases),
-                    actual.name(&self.defs.aliases)
+                    actual.scoped_name(&self.defs.aliases, &self.function.file_parameters)
                 )
             });
         Error::new(site.clone(), message)
@@ -1165,6 +1165,13 @@ impl Builder<'_> {
                             .collect::<Vec<_>>();
                         let (_, mut effects) =
                             crate::identity::instantiate(method, &self.brands, &types)?;
+                        crate::adr_0030_generic_scopes::instantiate(
+                            &self.defs.aliases,
+                            self.function,
+                            method,
+                            &types,
+                            &mut effects,
+                        )?;
                         // Check control effects where the request is made.
                         // Ordinary services come from the installer.
                         effects.retain(|e| e.raised().is_none());
@@ -1607,7 +1614,7 @@ impl Builder<'_> {
                         format!(
                             "{name} expects {}, found {}",
                             ty.name(&self.defs.aliases),
-                            actual.name(&self.defs.aliases)
+                            actual.scoped_name(&self.defs.aliases, &self.function.file_parameters)
                         ),
                     ));
                 }
@@ -2098,7 +2105,7 @@ impl Builder<'_> {
                     e
                 }
             })?;
-        let (result, effects) = if callee.brands.is_empty() {
+        let (result, effects) = if callee.brands.is_empty() && callee.file_parameters.is_empty() {
             (
                 callee.result,
                 std::borrow::Cow::Borrowed(callee.needs.as_slice()),
@@ -2109,7 +2116,14 @@ impl Builder<'_> {
                 .enumerate()
                 .map(|(i, &id)| (self.ty(id), &callee.argument_at(receiver, args, i).span))
                 .collect::<Vec<_>>();
-            let (result, effects) = crate::identity::instantiate(callee, &self.brands, &types)?;
+            let (result, mut effects) = crate::identity::instantiate(callee, &self.brands, &types)?;
+            crate::adr_0030_generic_scopes::instantiate(
+                &self.defs.aliases,
+                self.function,
+                callee,
+                &types,
+                &mut effects,
+            )?;
             (result, std::borrow::Cow::Owned(effects))
         };
         let mut providers = if route == Route::Catch {

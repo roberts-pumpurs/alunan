@@ -7,7 +7,7 @@ pub enum Effect {
     Free(Option<usize>),
     Reset,
     Stdout,
-    FsAppend(crate::adr_0035_library_policies::Record),
+    FsAppend(crate::adr_0030_generic_scopes::Policy),
     Stdin,
     Stall,
     Suspend,

@@ -1,5 +1,5 @@
 use super::*;
-use crate::adr_0035_library_policies::Record;
+use crate::adr_0030_generic_scopes::Policy;
 
 impl Builder<'_> {
     pub(super) fn append_argument(&mut self, arg: &Expr, expected: Ty) -> Result<LocalId> {
@@ -10,7 +10,8 @@ impl Builder<'_> {
             ));
         };
         let (id, _) = self.access(name, &arg.span, Access::Exclusive)?;
-        if self.ty(id) != expected {
+        if !matches!((expected, self.ty(id)), (Ty::AppendFile(want),Ty::AppendFile(got)) if want.accepts(got))
+        {
             return Err(self.mismatch(&arg.span, expected, self.ty(id)));
         }
         self.loans.push(Loan {
@@ -26,7 +27,7 @@ impl Builder<'_> {
         receiver: &Expr,
         method: &str,
         args: &[Expr],
-        policy: Record,
+        policy: Policy,
         site: &Span,
     ) -> Result<(Ty, Op)> {
         if method != "append" {

@@ -34,7 +34,7 @@ pub enum Ty {
     Optional(View),
     Result(ResultShape, Errors),
     Arena,
-    AppendFile(crate::adr_0035_library_policies::Record),
+    AppendFile(crate::adr_0030_generic_scopes::Policy),
     Allocator(usize),
     Buffer(Storage),
 }
@@ -190,6 +190,13 @@ impl Ty {
     pub const WRITE: Self = Self::Result(ResultShape::UNIT, Errors::WRITE);
     pub const REPORT: Self = Self::Result(ResultShape::BOOL, Errors::WRITE);
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
+        self.scoped_name(aliases, &[])
+    }
+    pub fn scoped_name(
+        self,
+        aliases: &crate::aliases::Aliases,
+        file_parameters: &[String],
+    ) -> String {
         match self {
             Self::Fields(r, writes) | Self::SelfRef(r, writes @ Some(_)) => {
                 let decl = aliases.records.get(r);
@@ -248,7 +255,9 @@ impl Ty {
             Self::Usize => "usize",
             Self::Unit => "Unit",
             Self::Arena => "Arena",
-            Self::AppendFile(r) => return format!("AppendFile<{}>", aliases.records.get(r).name),
+            Self::AppendFile(r) => {
+                return format!("AppendFile<{}>", r.name(aliases, file_parameters));
+            }
             Self::Allocator(_) => "Allocator",
             Self::Buffer(storage) => storage.name(),
             Self::Result(ResultShape::Recovery(r), errors) => {
@@ -300,6 +309,7 @@ pub struct Signature {
     pub policy: Option<crate::adr_0035_library_policies::constants::Parameter>,
     pub callbacks: Vec<Callback>,
     pub brands: Vec<String>,
+    pub file_parameters: Vec<String>,
     pub name: String,
     pub span: Span,
     pub captures: Vec<(String, Ty)>,

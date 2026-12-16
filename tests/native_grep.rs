@@ -2767,3 +2767,47 @@ fn scoped_io_keeps_the_host_file_open_and_denies_an_unbound_append() {
         assert_eq!(fs::read(&path).unwrap(), expected);
     }
 }
+
+#[test]
+fn generic_scopes_dispatch_to_the_two_requested_handles_without_runtime_policy_checks() {
+    let source = "tests/programs/append-scopes.alu";
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("writers");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let c = std::str::from_utf8(&dump.stdout).unwrap();
+    assert!(!c.contains("*/*.log"));
+    assert_eq!(c.matches("; else goto ").count(), 2);
+    let host = r#"
+static Result append_bytes(void *context, Bytes bytes) {
+    int fd = *(int *)context;
+    if (fd < 0) return (Result){.error=WRITE_ERROR, .value=ENOSPC};
+    int error = write_all(fd, bytes.data, bytes.len);
+    return (Result){.error=error ? WRITE_ERROR : OK, .value=error};
+}
+int main(int argc, char **argv) {
+    if (argc != 3) return 90;
+    int fail = atoi(argv[2]);
+    int first = fail == 1 ? -1 : STDOUT_FILENO;
+    int second = fail == 2 ? -1 : STDERR_FILENO;
+    return alunan_command(2, argv, (Writer){&first, append_bytes}, (Writer){&second, append_bytes});
+}
+"#;
+    sanitize(
+        format!("#define ALUNAN_EMBEDDED\n{c}\n{host}").as_bytes(),
+        &exe,
+    );
+    for (fail, status, first, second) in [
+        ("0", 0, "data", "saved"),
+        ("1", 2, "", ""),
+        ("2", 2, "data", ""),
+    ] {
+        let out = Command::new(&exe).args(["data", fail]).output().unwrap();
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert_eq!(out.stdout, first.as_bytes());
+        assert_eq!(out.stderr, second.as_bytes());
+    }
+}

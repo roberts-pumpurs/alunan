@@ -172,3 +172,23 @@ In Alunan, also reject `reportTo` on an audit file inside a function
 declaring only `LogWriter`. Repeat through a generic callback. Check
 that an in-memory handler can still satisfy `Output` without any file
 effects. A failed runtime name check must leave the file unopened.
+
+## Borrowed handles in the compiler
+
+In [append-scopes.alu](../../tests/programs/append-scopes.alu),
+`send<B, A>` passes the first file through `reportTo`, `LogOutput`
+and `appendHit`. The first file fixes `A` even though `B` appears
+first in the declaration. Each function and handler must declare
+the effect for its own parameter. The checker substitutes the
+caller's policies at each call and handler installation.
+
+[Requiring one policy](../../tests/programs/append-scopes-mixed.alu)
+rejects the second file and labels the first argument that fixed
+the policy. Passing two distinct handles under the same policy works.
+They can refer to different directories.
+
+Run `cargo test --locked generic_scopes`. The tests cover 32 combinations
+of policies, permissions and repeated parameters. The interpreter and
+native code route the two writes to separate host writers. A failure
+on the first prevents the second. The native backend emits one body
+per helper. The host chooses each writer in command parameter order.

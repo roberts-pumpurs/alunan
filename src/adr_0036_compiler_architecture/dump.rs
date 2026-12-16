@@ -291,7 +291,10 @@ impl Program {
                     } else {
                         ""
                     };
-                    format!("{kind}v{i} {name}: {}", t.name(&self.aliases))
+                    format!(
+                        "{kind}v{i} {name}: {}",
+                        t.scoped_name(&self.aliases, &sig.file_parameters)
+                    )
                 })
                 .collect::<Vec<_>>();
             writeln!(

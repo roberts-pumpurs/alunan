@@ -1,5 +1,5 @@
 use super::*;
-use crate::adr_0035_library_policies::Record;
+use crate::adr_0030_generic_scopes::Policy;
 
 // The host chooses the file and keeps the close obligation. The guest
 // receives only the operation that appends the requested bytes.
@@ -9,7 +9,7 @@ pub fn denied(_: &[u8]) -> std::io::Result<()> {
     Err(std::io::ErrorKind::PermissionDenied.into())
 }
 
-pub fn policy(defs: &Definitions, ty: &TypeName) -> Result<Record> {
+pub fn policy(defs: &Definitions, ty: &TypeName, parameters: &[String]) -> Result<Policy> {
     let [arg] = ty.args.as_slice() else {
         return Err(Error::new(
             ty.span.clone(),
@@ -19,11 +19,14 @@ pub fn policy(defs: &Definitions, ty: &TypeName) -> Result<Record> {
     if ty.bound.is_some() || !arg.args.is_empty() || arg.bound.is_some() {
         return Err(Error::new(ty.span.clone(), "expected a named PathPolicy"));
     }
+    if let Some(i) = parameters.iter().position(|name| name == &arg.name) {
+        return Ok(Policy::Parameter(i));
+    }
     let record = defs
         .constants
         .concrete(&defs.aliases, "PathPolicy", &arg.name, &arg.span)?;
     defs.constants.get(record, "pattern", &arg.span)?;
-    Ok(record)
+    Ok(Policy::Named(record))
 }
 
 #[cfg(test)]

@@ -112,7 +112,7 @@ impl Member {
                         let mut applied = named(name.clone(), span.clone());
                         applied.args.push(ty);
                         if name == "FsAppend" {
-                            append::policy(defs, &applied)?;
+                            append::policy(defs, &applied, &[])?;
                         } else {
                             crate::adr_0006_traits_and_effects::Families::argument(
                                 defs, &applied, None,

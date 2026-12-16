@@ -58,6 +58,7 @@ fn signature(defs: &Definitions, header: Header, captures: &[(String, Ty)]) -> R
 
 pub(super) enum Scope<'a> {
     Source,
+    Handler(&'a [String]),
     Effect(&'a crate::syntax::Generic),
     Method(crate::adr_0035_library_policies::Record),
     Library,
@@ -136,6 +137,26 @@ pub(super) fn scoped_signature(
         if brands[..i].contains(brand) {
             return Err(Error::new(span, "duplicate allocator identity"));
         }
+    }
+    let (file_parameters, brands): (Vec<_>, Vec<_>) = match scope {
+        Scope::Handler(parameters) => (parameters.to_vec(), brands),
+        _ => brands.into_iter().partition(|generic| raw_params.iter().any(|p| {
+            matches!(p, crate::syntax::Parameter::Value { ty, .. } if crate::adr_0030_generic_scopes::supplies(ty, generic))
+        })),
+    };
+    for (i, parameter) in file_parameters.iter().enumerate() {
+        if file_parameters[..i].contains(parameter) || defs.aliases.record(parameter).is_some() {
+            return Err(Error::new(
+                span,
+                format!("choose a fresh file policy parameter instead of `{parameter}`"),
+            ));
+        }
+    }
+    if name == "main" && !file_parameters.is_empty() {
+        return Err(Error::new(
+            span,
+            "main requires a concrete file policy for each host handle",
+        ));
     }
     let mut predicates = Vec::new();
     let mut limits = Vec::new();
@@ -226,9 +247,11 @@ pub(super) fn scoped_signature(
             "&mut [u8]" => Ty::ByteArray,
             "&mut u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Exclusive),
             "&u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Shared),
-            "&mut AppendFile" => {
-                Ty::AppendFile(crate::adr_0029_scoped_io::append::policy(defs, &t)?)
-            }
+            "&mut AppendFile" => Ty::AppendFile(crate::adr_0029_scoped_io::append::policy(
+                defs,
+                &t,
+                &file_parameters,
+            )?),
             "&mut Arena" if t.args.is_empty() && t.bound.is_none() => Ty::Arena,
             "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
             "&mut Buffer" | "&mut String" => {
@@ -322,7 +345,11 @@ pub(super) fn scoped_signature(
     let mut explicit = Vec::new();
     for crate::syntax::Need { ty: t, alias } in raw_needs {
         let effect = if t.name == "FsAppend" {
-            Effect::FsAppend(crate::adr_0029_scoped_io::append::policy(defs, &t)?)
+            Effect::FsAppend(crate::adr_0029_scoped_io::append::policy(
+                defs,
+                &t,
+                &file_parameters,
+            )?)
         } else if t.name == "Raise" {
             let [arg] = t.args.as_slice() else {
                 return Err(Error::new(t.span, "Raise requires one error type"));
@@ -404,6 +431,7 @@ pub(super) fn scoped_signature(
         policy,
         callbacks: vec![],
         brands,
+        file_parameters,
         captures: captures.to_vec(),
         name,
         params,
@@ -463,6 +491,11 @@ impl Resolved {
             ));
         };
         let effect = self.defs.services[id].name.clone();
+        let (file_parameters, brands): (Vec<_>, Vec<_>) = brands.into_iter().partition(|generic| {
+            raw_captures
+                .iter()
+                .any(|(_, ty)| crate::adr_0030_generic_scopes::supplies(ty, generic))
+        });
         let mut captures = Vec::new();
         for (binding_name, t) in raw_captures {
             binding(&self.defs, &binding_name, &t.span)?;
@@ -480,9 +513,11 @@ impl Resolved {
                 ("usize", []) => Ty::Usize,
                 ("Buffer" | "String", _) => Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?),
                 ("Arena", []) => Ty::Arena,
-                ("AppendFile", _) => {
-                    Ty::AppendFile(crate::adr_0029_scoped_io::append::policy(&self.defs, &t)?)
-                }
+                ("AppendFile", _) => Ty::AppendFile(crate::adr_0029_scoped_io::append::policy(
+                    &self.defs,
+                    &t,
+                    &file_parameters,
+                )?),
                 ("Allocator", _) => Ty::Allocator(identity::brand(&t, &brands)?),
                 _ => return Err(Error::new(t.span, "unsupported handler capture type")),
             };
@@ -503,7 +538,12 @@ impl Resolved {
                     bound: None,
                 })
                 .collect();
-            let mut sig = signature(&self.defs, method.header, &captures)?;
+            let mut sig = scoped_signature(
+                &self.defs,
+                method.header,
+                &captures,
+                Scope::Handler(&file_parameters),
+            )?;
             let ops = &self.defs.services[id].operations;
             let Some(slot) = ops.iter().position(|op| op.name == sig.name) else {
                 return Err(Error::new(

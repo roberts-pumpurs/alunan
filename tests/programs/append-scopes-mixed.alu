@@ -1,0 +1,36 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Audit implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+effects AppendSession<S> = FsAppend<S>;
+effects Writers<X, Y> = AppendSession<X>, AppendSession<Y>;
+
+effect Output { fn write(data: Bytes) -> Result<Unit, WriteError>; }
+
+fn appendHit<S>(file: &mut AppendFile<S>, data: Bytes) -> Result<Unit, WriteError> needs FsAppend<S> {
+    file.append(data)
+}
+
+handler LogOutput<T>(file: &mut AppendFile<T>) implements Output {
+    fn write(data: Bytes) -> Result<Unit, WriteError> needs AppendSession<T> {
+        appendHit(file, data)
+    }
+}
+
+fn reportTo<P>(dest: &mut AppendFile<P>, line: Bytes) -> Result<Unit, WriteError> needs FsAppend<P> {
+    handle Output.write(line) with LogOutput(&mut dest)
+}
+
+fn send<A>(first: &mut AppendFile<A>, second: &mut AppendFile<A>, data: Bytes)
+    -> Result<Unit, WriteError> needs FsAppend<A> {
+    reportTo(first, data)?;
+    reportTo(second, b"saved")
+}
+
+fn main(argv: &[Bytes], log: &mut AppendFile<Logs>, audit: &mut AppendFile<Audit>)
+    -> Int needs FsAppend<Logs>, FsAppend<Audit> {
+    if argv.len() < 2 { return 1; }
+    match send(log, audit, argv[1]) {
+        Ok(_) => 0,
+        Err(_) => 2,
+    }
+}
