@@ -1,0 +1,8 @@
+fn choose(first: Bool) -> Result<u32, Overflow> {
+    let result: Result<u32, Overflow> = if first {
+        Ok(4294967295)
+    } else {
+        false
+    };
+    move result
+}

@@ -6,7 +6,7 @@ use crate::{
     adr_0035_library_policies::Record,
     aliases::policies::Predicate,
     data::Span,
-    syntax::{Expr, Initializer, Kind, Statement},
+    syntax::{Expr, Kind, Statement},
 };
 use std::collections::HashMap;
 
@@ -36,20 +36,21 @@ struct Site<'a> {
 fn calls<'a>(tree: &'a [Stmt], sites: &mut Sites<'a>) {
     for stmt in tree {
         match &stmt.kind {
-            Statement::Let(_, _, Initializer::If(test, yes, no)) | Statement::If(test, yes, no) => {
+            Statement::If(test, yes, no) => {
                 expression(test, sites);
                 calls(yes, sites);
-                calls(no, sites);
+                if let Some(no) = no {
+                    calls(no, sites);
+                }
             }
-            Statement::Let(_, _, Initializer::Value(e))
-            | Statement::Split(_, _, e)
+            Statement::Split(_, _, e)
             | Statement::Unpack(_, e)
             | Statement::Defer(_, e)
             | Statement::Return(e)
             | Statement::Eval(e, _)
             | Statement::Tail(e) => expression(e, sites),
-            Statement::Annotated(_, _, ty, e) => {
-                sites.annotations.push(ty);
+            Statement::Let(_, _, ty, e) => {
+                sites.annotations.extend(ty);
                 expression(e, sites);
             }
             Statement::Store(a, _, b) => {
@@ -61,13 +62,18 @@ fn calls<'a>(tree: &'a [Stmt], sites: &mut Sites<'a>) {
                 calls(body, sites);
             }
             Statement::Loop(body) => calls(body, sites),
-            Statement::Break | Statement::Let(_, _, Initializer::Array(..)) => {}
+            Statement::Break => {}
         }
     }
 }
 
 fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
     match &expr.kind {
+        Kind::If(test, yes, no) => {
+            expression(test, sites);
+            calls(yes, sites);
+            calls(no, sites);
+        }
         Kind::TextParts(parts) => {
             for part in parts {
                 expression(part, sites);
@@ -137,7 +143,8 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
             expression(a, sites);
             expression(b, sites);
         }
-        Kind::Applied(_)
+        Kind::Array(..)
+        | Kind::Applied(_)
         | Kind::Name(_)
         | Kind::Borrow(_)
         | Kind::Shared(_)

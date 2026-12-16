@@ -3388,3 +3388,48 @@ fn file_record_rechecks_scope_and_ownership_after_field_edits() {
     assert_eq!(invoke(home, &file, "dump-c", &[]), good);
     assert_eq!(invoke(&home.join("fresh"), &file, "dump-c", &[]), good);
 }
+
+#[test]
+fn typed_initializer_rechecks_branch_values_bounds_and_cleanup() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/typed-initializer.alu");
+    fs::write(&file, source).unwrap();
+    let good = invoke(home, &file, "run", &["send"]);
+    assert_eq!(good.stdout, b"sent\n");
+    for (from, to, reason) in [
+        (
+            "if valid { 3 }",
+            "if valid { 4 }",
+            "cannot prove the required count bound",
+        ),
+        ("4294967295", "4294967296", "literal does not fit u32"),
+        (
+            "defer Buffer.free(move data, alloc);",
+            "",
+            "without Buffer.free",
+        ),
+        ("if first { -0.5 }", "if first { false }", "found Bool"),
+        (
+            "else { Ok(()) }",
+            "else { () }",
+            "expected Result<Unit, WriteError>, found Unit",
+        ),
+        (
+            "if first { prepare(alloc)? }",
+            "if false { prepare(alloc) }",
+            "expected Buffer",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &source.replace(from, to));
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+    let wrong = include_str!("programs/typed-initializer-wrong.alu");
+    let diagnostic = rejected_edits(home, &file, wrong);
+    assert!(diagnostic.contains("expected Result<u32, Overflow>, found Bool"));
+    assert!(diagnostic.contains("5:9"), "{diagnostic}");
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(home, &file, "run", &["send"]), good);
+    assert_eq!(invoke(&home.join("fresh"), &file, "run", &["send"]), good);
+}

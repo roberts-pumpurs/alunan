@@ -88,3 +88,12 @@ A single expression becomes the arm's tail. Inside braces the usual
 statement separators apply. Separate arms with a comma. The final
 comma is optional. Run `cargo test --locked match_block` to check
 recovery after a malformed binding in each arm.
+
+## Parsing a conditional initializer
+
+Search for `InitialValue` in the [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop).
+Both forms of `let` accept `if condition { ... } else { ... }` followed
+by a semicolon. A final conditional in a block has no semicolon.
+The syntax tree distinguishes an empty `else {}` from an omitted
+`else` so [value checking](0016-typed-blocks.md#conditional-initializers)
+can account for both branches.

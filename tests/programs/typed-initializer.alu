@@ -1,0 +1,58 @@
+type Number = Int | Float;
+type Small = { n: usize | n < 4 };
+
+fn check(first: Bool) -> Bool {
+    let n: Number = if first { -0.5 } else { 42 };
+    let valid = match move n {
+        i: Int => i == 42 && !first,
+        x: Float => x == -0.5 && first,
+    };
+    let count: Small = if first { if valid { 3 } else { 2 } } else { 0 };
+    let result = attempt -> Result<u8, BoundsError> {
+        if first { Ok(getByte(b"x", 0)?) } else { Ok(getByte(b"", 0)?) }
+    };
+    let correct = match move result {
+        Ok(b) => b == b'x' && first,
+        Err(_) => !first,
+    };
+    let choice: Result<u32, Overflow> = if count == 0 {
+        Err(Overflow)
+    } else {
+        Ok(4294967295)
+    };
+    let ok: Bool = if valid && correct {
+        match move choice {
+            Ok(x) => x == 4294967295 && first,
+            Err(_) => !first,
+        }
+    } else { return false; };
+    ok
+}
+
+fn prepare<A>(alloc: &mut Allocator<A>) -> Result<Buffer<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    Ok(move buffer)
+}
+
+fn send<A>(first: Bool, alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | WriteError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let data: Buffer<A> = if first { prepare(alloc)? } else { Buffer.empty() };
+    defer Buffer.free(move data, alloc);
+    let status: Result<Unit, WriteError> = if first {
+        Stdout.line(data.bytes())
+    } else { Ok(()) };
+    (move status)?;
+    Ok(())
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    if !check(true) || !check(false) { return 3; }
+    match send(argv.len() > 1, alloc) {
+        Ok(_) => 0,
+        Err(_: WriteError) => 1,
+        Err(_: OutOfMemory) => 2,
+    }
+}

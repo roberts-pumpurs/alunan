@@ -204,6 +204,8 @@ pub enum Pattern {
 }
 
 pub enum Kind {
+    Array(u8, usize),
+    If(Box<Expr>, Vec<Stmt>, Vec<Stmt>),
     GrantScope {
         directory: (String, crate::data::Span),
         handle: (String, crate::data::Span),
@@ -256,12 +258,6 @@ pub struct Stmt {
     pub span: Span,
 }
 
-pub enum Initializer {
-    If(Expr, Vec<Stmt>, Vec<Stmt>),
-    Value(Expr),
-    Array(u8, usize),
-}
-
 pub enum Statement {
     Split(
         Vec<(String, crate::data::Span)>,
@@ -269,11 +265,10 @@ pub enum Statement {
         Expr,
     ),
     Unpack([String; 2], Expr),
-    Let(String, bool, Initializer),
-    Annotated(String, bool, TypeName, Expr),
+    Let(String, bool, Option<TypeName>, Expr),
     Defer(crate::defer::Timing, Expr),
     Store(Expr, Option<Binary>, Expr),
-    If(Expr, Vec<Stmt>, Vec<Stmt>),
+    If(Expr, Vec<Stmt>, Option<Vec<Stmt>>),
     While(Expr, Vec<Stmt>),
     Break,
     Loop(Vec<Stmt>),

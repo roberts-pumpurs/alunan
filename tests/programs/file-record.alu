@@ -26,10 +26,9 @@ fn finishJob<T>(job: Job<T>, data: Bytes) -> Result<Unit, Combined>
     let { pending } = move rest;
     let { file, ready } = move pending;
     let mut writer = move file;
-    let written: Result<Unit, WriteError> = match ready && count == 1 {
-        true => writer.append(data),
-        false => Ok(()),
-    };
+    let written: Result<Unit, WriteError> = if ready && count == 1 {
+        writer.append(data)
+    } else { Ok(()) };
     let closed = AppendFile.close(move writer);
     finish(move written, move closed)
 }

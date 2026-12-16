@@ -73,3 +73,23 @@ in functions that also return `Result`.
    the block expects `Result<Bool, ScanError>` and received `Bool`.
 6. Reject `attempt { ... }` even when the variable receiving the result
    has a type annotation. The block must declare its own result type.
+
+## Conditional initializers
+
+Does the failed write in [send](../../tests/programs/typed-initializer.alu)
+skip the release? Search for `let status:` and `(move status)?`. The
+annotation tells both arms what to produce. Only the question mark
+returns the error. The earlier `defer` frees the selected buffer on
+either exit. The other branch constructs an empty buffer without an
+allocation request.
+
+An `if` with an `else` can also supply the final value of a typed
+block or an `attempt`. Each arm that reaches the end supplies a
+value of the declared type. An arm without a tail supplies `Unit`.
+A `return` exits the function. Inside the example's `attempt`, a
+failed `getByte` exits just that block.
+
+Run `cargo test --locked typed_initializer`. The tests cover the
+largest `u32`, both members of `Int | Float`, a refined count,
+allocation and write failures. The [wrong arm](../../tests/programs/typed-initializer-wrong.alu)
+reports `Bool` at the offending expression.

@@ -1,4 +1,4 @@
-use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Initializer, Issue, Kind, LimitExpr, Need, StateArg, Statement, Stmt, Token, TypeName};
+use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, Statement, Stmt, Token, TypeName};
 use crate::data::{Binary, Ty};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
@@ -228,20 +228,25 @@ Item: Option<Stmt> = {
     <l:@L> <kind:Control> <r:@R> => Some(Stmt { kind, span: l..r }),
     <issue:!> ";" => { issues.push(issue.error); None },
 };
-Initializer: Initializer = {
-    "if" <Expr> <Block> "else" <Block> => Initializer::If(<>),
-    <e:Expr> => Initializer::Value(e),
-    "[" <byte:"byte"> ";" <size:"number"> "]" => Initializer::Array(byte, size),
+InitialValue: Expr = {
+    <l:@L> "if" <test:Expr> <yes:Block> "else" <no:Block> <r:@R> =>
+        Expr { kind: Kind::If(Box::new(test), yes, no), span: l..r },
+    Expr,
+};
+Initializer: Expr = {
+    InitialValue,
+    <l:@L> "[" <byte:"byte"> ";" <size:"number"> "]" <r:@R> =>
+        Expr { kind: Kind::Array(byte, size), span: l..r },
 };
 Simple: Statement = {
     "let" "{" <fields:(<BoundName> ",")*> ".." <rest:BoundName> ","? "}" "=" <e:Expr> => Statement::Split(fields, Some(rest), e),
     "let" "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" "=" <e:Expr> => Statement::Split(fields.into_iter().chain(last).collect(), None, e),
     "let" "(" <a:Name> "," <b:Name> ")" "=" <e:Expr> => Statement::Unpack([a,b], e),
     "break" => Statement::Break,
-    "let" <m:"mut"?> <name:Name> ":" <ty:Type> "=" <rhs:Expr> => Statement::Annotated(name, m.is_some(), ty, rhs),
+    "let" <m:"mut"?> <name:Name> ":" <ty:Type> "=" <rhs:InitialValue> => Statement::Let(name, m.is_some(), Some(ty), rhs),
     "defer" <e:Expr> => Statement::Defer(crate::defer::Timing::Always,e),
     "errdefer" <e:Expr> => Statement::Defer(crate::defer::Timing::OnError,e),
-    "let" <m:"mut"?> <name:Name> "=" <value:Initializer> => Statement::Let(name, m.is_some(), value),
+    "let" <m:"mut"?> <name:Name> "=" <value:Initializer> => Statement::Let(name, m.is_some(), None, value),
     <place:Postfix> "=" <rhs:Expr> => Statement::Store(place, None, rhs),
     <place:Postfix> "+=" <step:Expr> => Statement::Store(place, Some(Binary::Add), step),
     <place:Postfix> "-=" <step:Expr> => Statement::Store(place, Some(Binary::Sub), step),
@@ -249,7 +254,7 @@ Simple: Statement = {
     <discard:"discard"?> <e:Expr> => Statement::Eval(e, discard.is_some()),
 };
 Control: Statement = {
-    "if" <test:Expr> <yes:Block> <no:("else" <Block>)?> => Statement::If(test, yes, no.unwrap_or_default()),
+    "if" <test:Expr> <yes:Block> <no:("else" <Block>)?> => Statement::If(test, yes, no),
     "loop" <body:Block> => Statement::Loop(body),
     "while" <Expr> <Block> => Statement::While(<>),
 };

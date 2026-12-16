@@ -164,6 +164,7 @@ subtract-assign-stalled.alu cannot prove loop progress on every back edge
 subtract-assign-underflow.alu cannot prove the subtraction stays nonnegative
 text-index.alu cannot index &str, use bytes(text)[i] for a byte
 text-search-refill.alu exclusive access would invalidate borrowed bytes
+typed-initializer-wrong.alu expected Result<u32, Overflow>, found Bool
 unchecked-offset.alu cannot prove the byte index is below the slice length
 union-result-narrow.alu expected Bool | u8, found Bool | u8 | u32
 union-result-nested-wrong.alu expected Result<u8, BoundsError>, found Result<Bool | u8, BoundsError>

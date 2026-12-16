@@ -3416,26 +3416,17 @@ fn nested_cause_keeps_the_last_encodable_payload_variant() {
 
 #[test]
 fn match_block_preserves_releases_after_an_early_exit() {
-    let exe = executable("match-block");
-    sanitized_command("tests/programs/match-block.alu", &exe);
-    for (args, status, lines) in [
-        ("8 0 0 0 2 2 no-pattern", 0, 2),
-        ("8 0 0 0 1 1", 0, 1),
-        ("8 1 0 0 1 0 no-pattern", 2, 0),
-        ("8 2 0 0 2 1 no-pattern", 2, 1),
-        ("8 0 0 1 1 1 no-pattern", 1, 0),
-        ("8 0 0 2 2 2 no-pattern", 1, 1),
-    ] {
-        let out = Command::new(&exe)
-            .args(args.split_whitespace())
-            .env("ALUNAN_TEST_FIRST_SIZE", "4")
-            .output()
-            .unwrap();
-        assert_eq!(out.status.code(), Some(status), "{args}: {out:?}");
-        assert_eq!(out.stdout, b"sent\n".repeat(lines));
-        assert!(out.stderr.is_empty());
-    }
-    fs::remove_file(exe).unwrap();
+    check_send_releases(
+        "match-block",
+        &[
+            ("8 0 0 0 2 2 no-pattern", 0, 2),
+            ("8 0 0 0 1 1", 0, 1),
+            ("8 1 0 0 1 0 no-pattern", 2, 0),
+            ("8 2 0 0 2 1 no-pattern", 2, 1),
+            ("8 0 0 1 1 1 no-pattern", 1, 0),
+            ("8 0 0 2 2 2 no-pattern", 1, 1),
+        ],
+    );
 }
 
 #[test]
@@ -3471,4 +3462,33 @@ fn file_record_closes_once_through_nested_records_and_a_grant_callback() {
     ] {
         check_directory(src, true);
     }
+}
+
+#[test]
+fn typed_initializer_skips_untaken_operations_and_frees_the_selected_owner() {
+    check_send_releases(
+        "typed-initializer",
+        &[
+            ("8 1 0 1 0 0 no-pattern", 0, 0),
+            ("8 0 0 0 1 1", 0, 1),
+            ("8 1 0 0 1 0", 2, 0),
+            ("8 0 0 1 1 1", 1, 0),
+        ],
+    );
+}
+
+fn check_send_releases(program: &str, cases: &[(&str, i32, usize)]) {
+    let exe = executable(program);
+    sanitized_command(&format!("tests/programs/{program}.alu"), &exe);
+    for &(args, status, lines) in cases {
+        let out = Command::new(&exe)
+            .args(args.split_whitespace())
+            .env("ALUNAN_TEST_FIRST_SIZE", "4")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{args}: {out:?}");
+        assert_eq!(out.stdout, b"sent\n".repeat(lines));
+        assert!(out.stderr.is_empty());
+    }
+    fs::remove_file(exe).unwrap();
 }

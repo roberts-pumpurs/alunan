@@ -11,7 +11,7 @@ mod traits;
 use crate::adr_0050_explicit_propagation::Route;
 use crate::{adr_0016_typed_blocks::Attempt, defer::Timing};
 mod matching;
-use crate::syntax::{Expr, Initializer, Kind, Statement, Stmt};
+use crate::syntax::{Expr, Kind, Statement, Stmt};
 use crate::{
     data::*,
     diagnostic::{Error, Result},
@@ -383,6 +383,7 @@ impl Builder<'_> {
         condition: &Expr,
         yes: &[Stmt],
         no: &[Stmt],
+        expected: Option<Ty>,
         span: &Span,
     ) -> Result<LocalId> {
         let then_block = self.new_block(span);
@@ -392,13 +393,17 @@ impl Builder<'_> {
         let mut dest = None;
         for (start, branch) in [(then_block, yes), (else_block, no)] {
             self.current = start;
-            let (returned, value) = self.statements(branch, BlockKind::Value(None))?;
+            let (returned, value) = self.statements(branch, BlockKind::Value(expected))?;
             if returned {
                 continue;
             }
-            let value = value.ok_or_else(|| {
-                Error::new(span.clone(), "expected a value at the end of the branch")
-            })?;
+            let site = branch.last().map_or(span, |stmt| &stmt.span);
+            let value = value.unwrap_or_else(|| self.emit(Ty::Unit, Op::Constant(0), site));
+            if let Some(ty) = expected
+                && self.ty(value) != ty
+            {
+                return Err(self.mismatch(site, ty, self.ty(value)));
+            }
             let result = *dest.get_or_insert_with(|| self.local(self.ty(value)));
             if self.ty(result) != self.ty(value) {
                 return Err(Error::new(
@@ -406,11 +411,14 @@ impl Builder<'_> {
                     "if branches must produce the same type",
                 ));
             }
-            self.bind_result(result, value, span);
-            self.exit(Exit::Jump(join), span);
+            self.bind_result(result, value, site);
+            self.exit(Exit::Jump(join), site);
         }
         self.current = join;
-        dest.ok_or_else(|| Error::new(span.clone(), "neither branch produces a value"))
+        Ok(dest.unwrap_or_else(|| {
+            self.exit(Exit::Diverge, span);
+            self.local(Ty::Never)
+        }))
     }
 
     fn statements(&mut self, stmts: &[Stmt], kind: BlockKind) -> Result<(bool, Option<LocalId>)> {
@@ -453,7 +461,7 @@ impl Builder<'_> {
                     self.emit(Ty::Unit, Op::ReserveRelease(release.owner), &s.span);
                     self.releases.push(release);
                 }
-                Statement::Annotated(name, mutable, ty, init) => {
+                Statement::Let(name, mutable, Some(ty), init) => {
                     self.binding(name, &s.span)?;
                     if self.names.contains_key(name) || self.callback(name).is_some() {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
@@ -505,7 +513,7 @@ impl Builder<'_> {
                         );
                         self.emit(Ty::Bytes, Op::Copy(value), &s.span)
                     } else if matches!(ty.name.as_str(), "Buffer" | "String") {
-                        self.initialize_buffer(ty, init, &s.span)?
+                        self.initialize_buffer(ty, init)?
                     } else {
                         let expected = crate::adr_0029_scoped_io::append::value_type(
                             self.defs,
@@ -531,7 +539,7 @@ impl Builder<'_> {
                             ));
                         }
                         let value = self.expect(init, expected)?;
-                        if matches!(init.kind, Kind::Copy(_)) {
+                        if matches!(init.kind, Kind::Copy(_) | Kind::If(..)) {
                             value
                         } else {
                             self.emit(expected, Op::Copy(value), &s.span)
@@ -540,94 +548,50 @@ impl Builder<'_> {
                     self.names.insert(name.clone(), (id, *mutable));
                     bindings.push(name);
                 }
-                Statement::Let(name, mutable, init) => {
+                Statement::Let(name, mutable, None, value) => {
                     self.binding(name, &s.span)?;
                     if self.names.contains_key(name) || self.callback(name).is_some() {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
-                    let dest = match init {
-                        Initializer::Value(value) if let Some(size) = arenas::fixed(value)? => {
-                            self.emit(Ty::Arena, Op::FixedArena(size), &value.span)
-                        }
-                        Initializer::Value(value)
-                            if let Some(id) = self.borrow_record(value)? =>
-                        {
-                            id
-                        }
-                        Initializer::Value(value) if bytes::projection(value) => {
-                            self.byte_reference(value, Access::Shared)?
-                        }
-                        Initializer::Value(value) if matches!(value.kind, Kind::Range(..)) => {
-                            self.argument(value, Ty::ByteArray)?
-                        }
-                        Initializer::Value(value) if matches!(value.kind, Kind::Copy(_)) => {
-                            self.expr(value)?
-                        }
-                        Initializer::Value(value) => {
-                            let src = self.expr(value)?;
-                            if *mutable
-                                && !matches!(
-                                    self.ty(src),
-                                    Ty::Usize
-                                        | Ty::U32
-                                        | Ty::U64
-                                        | Ty::Bool
-                                        | Ty::Buffer(_)
-                                        | Ty::OwnedFile(_)
-                                        | Ty::Record(_)
-                                        | Ty::ResultPair(_)
-                                        | Ty::Result(..)
-                                )
-                            {
-                                return Err(Error::new(
-                                    s.span.clone(),
-                                    "expected a mutable counter, Bool, array, buffer or Result",
-                                ));
-                            }
-                            if matches!(
+                    let dest = if let Some(size) = arenas::fixed(value)? {
+                        self.emit(Ty::Arena, Op::FixedArena(size), &value.span)
+                    } else if let Some(id) = self.borrow_record(value)? {
+                        id
+                    } else if bytes::projection(value) {
+                        self.byte_reference(value, Access::Shared)?
+                    } else if matches!(value.kind, Kind::Range(..)) {
+                        self.argument(value, Ty::ByteArray)?
+                    } else if matches!(value.kind, Kind::Copy(_) | Kind::Array(..)) {
+                        self.expr(value)?
+                    } else {
+                        let src = self.expr(value)?;
+                        if *mutable
+                            && !matches!(
                                 self.ty(src),
-                                Ty::Buffer(_) | Ty::Record(_) | Ty::OwnedFile(_)
-                            ) {
-                                src
-                            } else {
-                                self.emit(self.ty(src), Op::Copy(src), &s.span)
-                            }
-                        }
-                        Initializer::If(condition, yes, no) => {
-                            let id = self.conditional(condition, yes, no, &s.span)?;
-                            if *mutable
-                                && !matches!(
-                                    self.ty(id),
-                                    Ty::Bool
-                                        | Ty::Usize
-                                        | Ty::U32
-                                        | Ty::U64
-                                        | Ty::Buffer(_)
-                                        | Ty::OwnedFile(_)
-                                        | Ty::Record(_)
-                                        | Ty::ResultPair(_)
-                                        | Ty::Result(..)
-                                )
-                            {
-                                return Err(Error::new(
-                                    s.span.clone(),
-                                    "this type does not support mutable bindings",
-                                ));
-                            }
-                            id
-                        }
-                        Initializer::Array(byte, size) => {
-                            if *size > 1024 * 1024 {
-                                return Err(Error::new(
-                                    s.span.clone(),
-                                    "interpreter supports local arrays up to 1 MiB",
-                                ));
-                            }
-                            self.emit(
-                                Ty::ByteArray,
-                                Op::Array(crate::moves::ArrayInit::Fill(*byte), *size),
-                                &s.span,
+                                Ty::Usize
+                                    | Ty::U32
+                                    | Ty::U64
+                                    | Ty::Bool
+                                    | Ty::Buffer(_)
+                                    | Ty::OwnedFile(_)
+                                    | Ty::Record(_)
+                                    | Ty::ResultPair(_)
+                                    | Ty::Result(..)
                             )
+                        {
+                            return Err(Error::new(
+                                s.span.clone(),
+                                "expected a mutable counter, Bool, array, buffer or Result",
+                            ));
+                        }
+                        if matches!(
+                            self.ty(src),
+                            Ty::Buffer(_) | Ty::Record(_) | Ty::OwnedFile(_)
+                        ) || matches!(value.kind, Kind::If(..))
+                        {
+                            src
+                        } else {
+                            self.emit(self.ty(src), Op::Copy(src), &s.span)
                         }
                     };
                     let writable = *mutable
@@ -792,6 +756,19 @@ impl Builder<'_> {
                     }
                     self.current = after;
                 }
+                Statement::If(cond, yes, Some(no))
+                    if position + 1 == stmts.len()
+                        && matches!(kind, BlockKind::Value(_) | BlockKind::Attempt(_)) =>
+                {
+                    let expected = match kind {
+                        BlockKind::Value(expected) => expected,
+                        BlockKind::Attempt(ty) => Some(ty),
+                        _ => unreachable!(),
+                    };
+                    let value = self.conditional(cond, yes, no, expected, &s.span)?;
+                    returned = self.ty(value) == Ty::Never;
+                    tail = (!returned).then_some(value);
+                }
                 Statement::If(cond, body, _) | Statement::While(cond, body) => {
                     let is_loop = matches!(s.kind, Statement::While(..));
                     let head = if is_loop {
@@ -813,7 +790,7 @@ impl Builder<'_> {
                     let branch_kind = if position + 1 == stmts.len()
                         && matches!(kind, BlockKind::Function | BlockKind::ReturnArm)
                         && self.function.result != Ty::Unit
-                        && matches!(&s.kind, Statement::If(_,_,other) if !other.is_empty())
+                        && matches!(&s.kind, Statement::If(_, _, Some(_)))
                     {
                         BlockKind::ReturnArm
                     } else {
@@ -822,7 +799,7 @@ impl Builder<'_> {
                     let yes_returns = self.statements(body, branch_kind)?.0;
                     self.loop_exit = outer;
                     let join = match &s.kind {
-                        Statement::If(_, _, other) if !other.is_empty() => self.new_block(&s.span),
+                        Statement::If(_, _, Some(_)) => self.new_block(&s.span),
                         _ => no,
                     };
                     if !yes_returns {
@@ -839,9 +816,7 @@ impl Builder<'_> {
                         self.exit(Exit::Jump(head.unwrap_or(join)), &s.span);
                     }
                     self.current = no;
-                    if let Statement::If(_, _, other) = &s.kind
-                        && !other.is_empty()
-                    {
+                    if let Statement::If(_, _, Some(other)) = &s.kind {
                         let no_returns = self.statements(other, branch_kind)?.0;
                         if !no_returns {
                             self.exit(Exit::Jump(join), &s.span);
@@ -1008,6 +983,21 @@ impl Builder<'_> {
     fn lower_expression(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
         let span = &expr.span;
         let (ty, op) = match &expr.kind {
+            Kind::Array(byte, size) => {
+                if *size > 1024 * 1024 {
+                    return Err(Error::new(
+                        span.clone(),
+                        "interpreter supports local arrays up to 1 MiB",
+                    ));
+                }
+                (
+                    Ty::ByteArray,
+                    Op::Array(crate::moves::ArrayInit::Fill(*byte), *size),
+                )
+            }
+            Kind::If(condition, yes, no) => {
+                return self.conditional(condition, yes, no, expected, span);
+            }
             Kind::GrantScope {
                 directory,
                 handle,
@@ -1311,6 +1301,12 @@ impl Builder<'_> {
                     let release = self.release(expr, Timing::Always)?;
                     self.check_reserved(release.owner, span)?;
                     (Ty::Unit, release.operation(release.owner))
+                } else if name == "empty"
+                    && args.is_empty()
+                    && let Some(Ty::Buffer(storage)) = expected
+                    && owner == storage.name()
+                {
+                    (Ty::Buffer(storage), Op::EmptyBuffer)
                 } else if name == "empty"
                     && args.is_empty()
                     && owner == "String"

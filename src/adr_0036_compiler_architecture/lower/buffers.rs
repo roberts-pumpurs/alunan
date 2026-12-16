@@ -44,15 +44,9 @@ impl Builder<'_> {
         &mut self,
         ty: &crate::syntax::TypeName,
         init: &Expr,
-        span: &Span,
     ) -> Result<LocalId> {
         let storage = Storage::resolve(ty, &self.brands)?;
-        if matches!(&init.kind, Kind::Method(receiver, member, args)
-            if matches!(&receiver.kind, Kind::Name(n) if n == storage.name()) && member == "empty" && args.is_empty())
-        {
-            return Ok(self.emit(Ty::Buffer(storage), Op::EmptyBuffer, span));
-        }
-        let id = self.expr(init)?;
+        let id = self.expr_with_type(init, Some(Ty::Buffer(storage)))?;
         if self.ty(id) != Ty::Buffer(storage) {
             return Err(Error::new(
                 init.span.clone(),

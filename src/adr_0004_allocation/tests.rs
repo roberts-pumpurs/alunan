@@ -1601,15 +1601,38 @@ fn nested_owner_releases_only_successful_allocations_after_successive_splits() {
 #[test]
 fn match_block_frees_on_fallthrough_return_break_and_propagation() {
     let program = compile(include_str!("../../tests/programs/match-block.alu")).unwrap();
-    let argv: &[&[u8]] = &[b"program", b"once"];
-    for (argc, fail_at, write_failure, code, requests, writes, lines) in [
-        (1, None, 0, 0, 2, 2, 2),
-        (2, None, 0, 0, 1, 1, 1),
-        (1, Some(1), 0, 2, 1, 0, 0),
-        (1, Some(2), 0, 2, 2, 1, 1),
-        (1, None, 1, 1, 1, 1, 0),
-        (1, None, 2, 1, 2, 2, 1),
-    ] {
+    check_send_releases(
+        &program,
+        &[
+            (1, None, 0, 0, 2, 2, 2),
+            (2, None, 0, 0, 1, 1, 1),
+            (1, Some(1), 0, 2, 1, 0, 0),
+            (1, Some(2), 0, 2, 2, 1, 1),
+            (1, None, 1, 1, 1, 1, 0),
+            (1, None, 2, 1, 2, 2, 1),
+        ],
+    );
+}
+
+#[test]
+fn typed_initializer_only_acquires_and_releases_the_selected_owner() {
+    let program = compile(include_str!("../../tests/programs/typed-initializer.alu")).unwrap();
+    check_send_releases(
+        &program,
+        &[
+            (1, Some(1), 1, 0, 0, 0, 0),
+            (2, None, 0, 0, 1, 1, 1),
+            (2, Some(1), 0, 2, 1, 0, 0),
+            (2, None, 1, 1, 1, 1, 0),
+        ],
+    );
+}
+
+type SendCase = (usize, Option<usize>, usize, u8, usize, usize, usize);
+
+fn check_send_releases(program: &crate::compiler::Program, cases: &[SendCase]) {
+    let argv: &[&[u8]] = &[b"program", b"send"];
+    for &(argc, fail_at, write_failure, code, requests, writes, lines) in cases {
         let mut alloc = Counting {
             fail_at,
             ..Default::default()
