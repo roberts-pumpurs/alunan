@@ -62,7 +62,7 @@ typedef struct { void *context; Result (*call)(void *, Bytes);
     int (*sync)(void *);
 } Writer;
 
-static Result checked_add(size_t a, size_t b, size_t max) {
+static Result checked_add(uint64_t a, uint64_t b, uint64_t max) {
     if (b > max - a) return (Result){.error=OVERFLOW, .value=0};
     return (Result){.error=OK, .value=a + b};
 }

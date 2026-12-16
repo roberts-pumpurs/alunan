@@ -534,10 +534,11 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             }
         }
         Op::CheckedAdd(a, b) => {
-            let max = if body.locals[*a].0 == Ty::U32 {
-                "UINT32_MAX"
-            } else {
-                "SIZE_MAX"
+            let max = match body.locals[*a].0 {
+                Ty::U32 => "UINT32_MAX",
+                Ty::U64 => "UINT64_MAX",
+                Ty::Usize => "SIZE_MAX",
+                _ => unreachable!("checkedAdd requires a counter"),
             };
             format!("checked_add({}, {}, {max})", local(*a), local(*b))
         }

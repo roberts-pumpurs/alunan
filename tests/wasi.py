@@ -9,6 +9,12 @@ alu = Path(sys.argv[1] if len(sys.argv) > 1 else "target/debug/alunan").resolve(
 sources = {
     "core": "fn main() -> Unit {}",
     "bits": Path("tests/programs/unsigned-bits.alu").read_text(),
+    "widths": """fn main() -> Int {
+    let n = match checkedAdd(0xFFFFFFFFu64, 1u64) { Ok(x) => x, Err(_) => {return 1;}, };
+    if n != 0x100000000u64 { return 2; }
+    match checkedAdd(0xFFFFFFFFFFFFFFFFu64, 1u64) { Ok(_) => {return 3;}, Err(_) => {}, };
+    match checkedAdd(0xFFFFFFFF, 1) { Ok(_) => 4, Err(_) => 0, }
+}""",
     "codecs": Path("tests/library/codecs.alu").read_text(),
     "early": """use std::io::Stdin;
 fn main() -> Int needs Stdin {
@@ -32,6 +38,7 @@ def verify(tmp, profile, version):
     uses = {
         "core": set(),
         "bits": set(),
+        "widths": set(),
         "codecs": set(),
         "early": io | {"cli/stdin"},
         "line": io | {"cli/stdout"},
