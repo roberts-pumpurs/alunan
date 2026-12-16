@@ -144,3 +144,20 @@ Run `cargo test --locked callback_owner`. A failed allocation needs no
 release. Both successful and failed writes require one release. The
 tests also reject a second transfer, a stale view and an
 [abandoned success](../../tests/programs/callback-owner-lost.alu).
+
+## Nested storage
+
+In [the envelope example](../../tests/programs/nested-owner.alu), search
+for `move envelope` and follow `..rest` through the two splits. Extracting
+the string leaves a `Chunk<A>` in the remainder. The caller transfers
+that chunk to `write`, which frees the buffer. The caller frees the
+string after the last write. The compiler rejects an
+[abandoned remainder](../../tests/programs/nested-owner-leak.alu) at the
+return and points to the split that created it.
+
+Run `cargo test --locked nested_owner`. The interpreter requests four
+bytes and then five. Failing either request leaves just the other block
+to release. The native host checks both failures and each failed write.
+The checker tests both field orders with two allocators. A nested owner
+must use the same allocator as its siblings, even when the inner type
+calls that parameter `B` and the outer type calls it `A`.

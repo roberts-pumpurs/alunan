@@ -84,6 +84,7 @@ move-borrowed.alu cannot transfer a borrowed buffer
 named-lifetime-wrong.alu borrowed bytes could escape their owner, `row.prefix` is outside the declared return sources
 named-slice-conflict.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint
 nested-overflow.alu cannot prove the byte index is below the slice length
+nested-owner-leak.alu owner may leave scope without releasing or transferring field `data` in Envelope without { tag }
 nested-result-missing-marker.alu expected Result<u8, BoundsError>, found Result<Result<u8, BoundsError>, BoundsError>
 nested-struct-copy.alu cannot implement Copy because field `stamp` has move-only type Stamp
 nested-struct-stale.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint

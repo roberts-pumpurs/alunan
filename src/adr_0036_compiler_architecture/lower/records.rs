@@ -38,15 +38,15 @@ impl Builder<'_> {
                 ));
             }
             let field = &decl.fields[index];
-            let input = if let Ty::Buffer(mut storage) = field.ty {
+            let input = if field.ty.holds_buffer() {
                 let id = self.expr(value)?;
                 let actual = self.ty(id);
-                let Ty::Buffer(got) = actual else {
+                let Some(got) = crate::identity::parameter(actual) else {
                     return Err(self.mismatch(&value.span, field.ty, actual));
                 };
-                storage.brand = *brand.get_or_insert(got.brand);
-                if got != storage {
-                    return Err(self.mismatch(&value.span, Ty::Buffer(storage), actual));
+                let expected = crate::identity::substitute(field.ty, |_| *brand.get_or_insert(got));
+                if actual != expected {
+                    return Err(self.mismatch(&value.span, expected, actual));
                 }
                 id
             } else {
@@ -160,13 +160,8 @@ impl Builder<'_> {
     }
 
     fn field_value(&mut self, id: LocalId, index: usize, field: &Field, span: &Span) -> LocalId {
-        let ty = match field.ty {
-            Ty::Buffer(mut storage) => {
-                storage.brand = self.ty(id).record().unwrap().brand.unwrap();
-                Ty::Buffer(storage)
-            }
-            ty => ty,
-        };
+        let ty =
+            crate::identity::substitute(field.ty, |_| self.ty(id).record().unwrap().brand.unwrap());
         let value = self.emit(ty, Op::Field(id, index), span);
         if let Some(Requirement::Bound(contract)) = &field.requirement {
             self.emit(

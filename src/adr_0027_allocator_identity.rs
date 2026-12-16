@@ -507,3 +507,45 @@ mod callback_storage {
         compile(&src.replace("invoke(a, b", "invoke(b, a")).unwrap();
     }
 }
+
+#[cfg(test)]
+mod nested_owner {
+    use crate::compiler::compile;
+
+    #[test]
+    fn both_field_orders_require_the_same_allocator_on_construction_and_release() {
+        for init in [
+            "data: move chunk, name: move original",
+            "name: move original, data: move chunk",
+        ] {
+            for source in ["X", "Y"] {
+                for target in ["x", "y"] {
+                    let program = format!("
+                        struct Entry<A> {{ data: Chunk<A>, name: String<A> }}
+                        struct Chunk<B> {{ value: Buffer<B> }}
+                        fn test<Y,X>(x: &mut Allocator<X>, y: &mut Allocator<Y>) -> Unit needs Free<X>, Free<Y> {{
+                            let v: Buffer<{source}> = Buffer.empty();
+                            let chunk = Chunk {{ value: move v }};
+                            let original: String<X> = String.empty();
+                            let entry = Entry {{ {init} }};
+                            let {{ data, ..rest }} = move entry;
+                            let {{ value }} = move data;
+                            let {{ name }} = move rest;
+                            String.free(move name, x);
+                            Buffer.free(move value, {target});
+                        }}");
+                    let result = compile(&program);
+                    if source == "X" && target == "x" {
+                        result.unwrap();
+                    } else {
+                        let err = result.err().unwrap();
+                        assert!(
+                            err.message.contains("allocator identity mismatch"),
+                            "{err:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

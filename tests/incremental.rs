@@ -2337,3 +2337,51 @@ fn nested_struct_edits_recheck_copy_permissions_bounds_and_view_lifetimes() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), run);
 }
+
+#[test]
+fn nested_owner_edits_preserve_the_release_obligation_through_each_split() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/nested-owner.alu");
+    fs::write(&file, source).unwrap();
+    let run = invoke(dir.path(), &file, "run", &[]);
+    assert_eq!(run.stdout, b"data\nlabel\n");
+    for (bad, expected) in [
+        (
+            include_str!("programs/nested-owner-leak.alu").to_owned(),
+            "releasing or transferring field `data` in Envelope without { tag }",
+        ),
+        (
+            source.replace("write(move data, alloc);", ""),
+            "releasing or transferring field `bytes` in Chunk",
+        ),
+        (
+            source.replace("let { label, ..rest }", "let { label, .._ }"),
+            "cannot abandon an owned remainder",
+        ),
+        (
+            source.replace("defer Buffer.free(move bytes, alloc);", ""),
+            "without Buffer.free",
+        ),
+        (
+            source.replace(
+                "struct Envelope<A> {",
+                "struct Envelope<A> implements Copy {",
+            ),
+            "cannot implement Copy because `data` owns storage",
+        ),
+        (
+            source.replace("data: Chunk<A>", "data: Chunk<Wrong>"),
+            "Chunk requires one declared allocator identity",
+        ),
+        (
+            source.replace("data: move chunk", "data: copy chunk"),
+            "Chunk does not implement Copy",
+        ),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), run);
+}

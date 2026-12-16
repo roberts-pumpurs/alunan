@@ -1,0 +1,34 @@
+struct Envelope<A> { tag: u8, data: Chunk<A>, label: String<A> }
+struct Chunk<B> { bytes: Buffer<B> }
+type Pending<A> = Envelope<A> without { tag };
+
+fn make<A>(alloc: &mut Allocator<A>) -> Envelope<A> needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    let mut text: String<A> = String.empty();
+    discard appendGrowing(&mut buffer, b"data", alloc);
+    discard text.appendGrowing("label", alloc);
+    let chunk = Chunk { bytes: move buffer };
+    Envelope { data: move chunk, tag: b'x', label: move text }
+}
+
+fn detach<A>(envelope: Envelope<A>) -> Pending<A> {
+    let { tag, ..rest } = move envelope;
+    move rest
+}
+
+fn write<A>(chunk: Chunk<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A>, Stdout {
+    let { bytes } = move chunk;
+    defer Buffer.free(move bytes, alloc);
+    discard Stdout.line(bytes.bytes());
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let envelope = make(alloc);
+    let pending = detach(move envelope);
+    let { label, ..rest } = move pending;
+    defer String.free(move label, alloc);
+    let { data } = move rest;
+    write(move data, alloc);
+    discard Stdout.line(bytes(label.asStr()));
+    0
+}

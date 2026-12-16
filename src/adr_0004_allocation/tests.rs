@@ -1578,3 +1578,8 @@ fn callback_owner_releases_the_returned_storage_even_when_output_fails() {
         }
     }
 }
+
+#[test]
+fn nested_owner_releases_only_successful_allocations_after_successive_splits() {
+    check_record_storage(include_str!("../../tests/programs/nested-owner.alu"));
+}

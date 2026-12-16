@@ -416,10 +416,16 @@ impl Pending {
             Self::Alias(ty) | Self::Policy(_, _, ty, _) => collect(ty, &mut refs),
             Self::Limit(..) => {}
             Self::Branded(_, ty) => refs.push(ty),
-            Self::Struct { fields, .. } => {
+            Self::Struct { fields, brand, .. } => {
                 for (_, ty) in fields {
-                    if !matches!(ty.name.as_str(), "String" | "Buffer") {
-                        collect(ty, &mut refs);
+                    if matches!(ty.name.as_str(), "String" | "Buffer") {
+                        continue;
+                    }
+                    refs.push(ty);
+                    for arg in &ty.args {
+                        if Some(&arg.name) != brand.as_ref() {
+                            collect(arg, &mut refs);
+                        }
                     }
                 }
             }
@@ -491,16 +497,10 @@ fn resolve_field(
 ) -> Result<crate::adr_0035_library_policies::Field> {
     let site = t.span.clone();
     let (ty, requirement) = if let Some(brand) = brand
-        && matches!(t.name.as_str(), "String" | "Buffer")
-        && t.bound.is_none()
+        && (matches!(t.name.as_str(), "String" | "Buffer") && t.bound.is_none()
+            || aliases.record(&t.name).is_some_and(|r| r.brand.is_some()) && !t.args.is_empty())
     {
-        (
-            Ty::Buffer(crate::data::Storage::resolve(
-                &t,
-                std::slice::from_ref(brand),
-            )?),
-            None,
-        )
+        (aliases.result_type(&t, std::slice::from_ref(brand))?, None)
     } else if let Some(bound) = aliases.parameter_bound(&t, &name, &[])? {
         (limits::base(&t), Some(Requirement::Bound(bound)))
     } else {

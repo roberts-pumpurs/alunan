@@ -3169,3 +3169,8 @@ fn copy_argument_preserves_the_original_count_and_borrowed_text() {
 fn nested_struct_moves_retain_the_label_and_positive_count_through_two_splits() {
     compare_sanitized_program("nested-struct", "aa\naa\nba\n");
 }
+
+#[test]
+fn nested_owner_survives_either_failed_allocation_or_write() {
+    check_record_storage("nested-owner");
+}
