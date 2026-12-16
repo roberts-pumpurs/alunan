@@ -21,7 +21,7 @@ fn main() {
         "cargo:rustc-env=ALUNAN_TARGET={}",
         env::var("TARGET").unwrap()
     );
-    lalrpop::process_root().unwrap();
+    lalrpop::process_src().unwrap();
     // The disk cache uses Rust's derived Hash within a single compiler
     // version. A toolchain change can also change the encoding.
     let mut hash = blake3::Hasher::new();
