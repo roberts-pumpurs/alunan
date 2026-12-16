@@ -1,0 +1,19 @@
+fn fill(data: &mut [u8], first: Bool) -> u8 {
+    if data.len() >= 2 {
+        let p = if first { data.ptr } else { &mut data[1] };
+        if first { data[1] = b'R'; } else { data[0] = b'L'; }
+        p.* = b'X';
+        let q = match first { true => &data[0], false => &data[1] };
+        if first { data[1] = b'Y'; } else { data[0] = b'Z'; }
+        return q.*;
+    }
+    b'?'
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut data = [b'.'; 4];
+    let other = fill(&mut data[1..3], argv.len() > 1);
+    data[3] = other;
+    discard Stdout.line(&data[0..4]);
+    0
+}

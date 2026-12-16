@@ -112,3 +112,18 @@ Run `cargo test --locked conditional_fields`. Replacing the second
 test with a different Boolean fails. With integer parameters, a
 write guarded by `i < j` can precede a read guarded by `i >= j`.
 Changing the read guard to `i <= j` fails.
+
+## Selecting a byte reference
+
+In [byte-choice.alu](../../tests/programs/byte-choice.alu),
+`let p = if first { data.ptr } else { &mut data[1] };` borrows one
+byte. When `first` holds, a write to byte one leaves `p.*` valid.
+A [write to byte zero](../../tests/programs/byte-choice-conflict.alu)
+would conflict. The same guard lets a later `match` choose a shared
+reference. Both arms must agree on access. A reference into an
+array declared inside one arm cannot escape that arm.
+
+Run `cargo test --locked byte_choice`. The tests interchange `if`
+and `match` at each choice, then change each of four writes to touch
+the selected byte. Native execution keeps the five conditions from
+the source and stores no tag to identify the chosen array.

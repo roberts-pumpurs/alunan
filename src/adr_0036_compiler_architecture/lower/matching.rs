@@ -238,7 +238,7 @@ impl Builder<'_> {
                 let mutable = exclusive && matches!(self.ty(id), Ty::Buffer(_) | Ty::SelfRef(..));
                 self.names.insert(name.clone(), (id, mutable));
             }
-            let arm_value = self.expression(&arm.value, expected)?;
+            let arm_value = self.branch_value(&arm.value, expected)?;
             for name in bindings.iter().filter(|n| *n != "_") {
                 self.names.remove(name);
             }

@@ -154,3 +154,75 @@ mod field_loans {
         );
     }
 }
+
+#[cfg(test)]
+mod byte_choices {
+    use crate::compiler::compile;
+    const SOURCE: &str = include_str!("../tests/programs/byte-choice.alu");
+
+    #[test]
+    fn byte_choice_considers_the_selected_byte_on_each_guarded_path() {
+        for p in [
+            "if first { data.ptr } else { &mut data[1] }",
+            "match first { false => &mut data[1], true => data.ptr }",
+        ] {
+            for q in [
+                "match first { true => &data[0], false => &data[1] }",
+                "if !first { &data[1] } else { &data[0] }",
+            ] {
+                let source = SOURCE
+                    .replace("if first { data.ptr } else { &mut data[1] }", p)
+                    .replace("match first { true => &data[0], false => &data[1] }", q);
+                compile(&source).unwrap();
+                for (write, invalid) in [
+                    ("data[1] = b'R'", "data[0] = b'R'"),
+                    ("data[0] = b'L'", "data[1] = b'L'"),
+                    ("data[1] = b'Y'", "data[0] = b'Y'"),
+                    ("data[0] = b'Z'", "data[1] = b'Z'"),
+                ] {
+                    let bad = source.replace(write, invalid);
+                    let error = compile(&bad)
+                        .err()
+                        .unwrap_or_else(|| panic!("accepted {bad}"));
+                    assert!(error.message.contains("ranges are disjoint"), "{error:?}");
+                    assert!(invalid.starts_with(&bad[error.span]));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn byte_choice_rejects_escape_mixed_permissions_and_implicit_copies() {
+        for (src, reason) in [
+            (
+                SOURCE.replace("data.ptr", "let mut temp = [0u8; 1]; temp.ptr"),
+                "outlive the array",
+            ),
+            (SOURCE.replace("&mut data[1]", "&data[1]"), "same type"),
+            (SOURCE.replace("&data[0]", "&mut data[0]"), "same type"),
+            (
+                SOURCE.replace("return q.*", "q.* = b'z'; return q.*"),
+                "requires an exclusive",
+            ),
+            (
+                SOURCE
+                    .replace("let p =", "let x = data.ptr; let p =")
+                    .replace("first { data.ptr", "first { x"),
+                "use `.*`",
+            ),
+            (
+                SOURCE.replace("data.len() >= 2", "data.len() >= 1"),
+                "byte index",
+            ),
+            (
+                SOURCE.replace("if first { data[1]", "if data.len() > 2 { data[1]"),
+                "ranges are disjoint",
+            ),
+        ] {
+            let error = compile(&src)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {src}"));
+            assert!(error.message.contains(reason), "{src}: {error:?}");
+        }
+    }
+}

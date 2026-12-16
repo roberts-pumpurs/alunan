@@ -344,6 +344,16 @@ impl Builder<'_> {
         }
     }
 
+    // A branch can create a fresh reference. Copying an existing exclusive
+    // reference by name still goes through the ordinary move checks.
+    fn branch_value(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
+        if bytes::projection(expr) {
+            self.byte_reference(expr, Access::Shared)
+        } else {
+            self.expression(expr, expected)
+        }
+    }
+
     fn conditional(
         &mut self,
         condition: &Expr,
@@ -819,7 +829,7 @@ impl Builder<'_> {
                     tail = (!returned).then_some(value);
                 }
                 Statement::Tail(expr) if let BlockKind::Value(expected) = kind => {
-                    let value = self.expression(expr, expected)?;
+                    let value = self.branch_value(expr, expected)?;
                     returned = self.ty(value) == Ty::Never;
                     tail = (!returned).then_some(value);
                 }
@@ -900,7 +910,7 @@ impl Builder<'_> {
         for name in bindings {
             let (owner, _) = self.names.remove(name).unwrap();
             if let Some(view) = tail
-                && self.ty(view).borrowed_view()
+                && (self.ty(view).borrowed_view() || matches!(self.ty(view), Ty::ByteRef(_)))
                 && self.ty(owner) == Ty::ByteArray
                 && self.body.slice_parents.get(owner).is_none()
             {
