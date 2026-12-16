@@ -1,0 +1,18 @@
+struct Row { a: Bytes, b: Bytes, other: Bytes }
+type Access = Row only { &b, &a };
+
+fn choose(row: Access, first: Bool) -> Bytes from { row.a, row.b } {
+    if first { row.a } else { row.b }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut data = [b'a'; 3];
+    data[2] = b'b';
+    let row = Row { a: &data[0..1], other: &data[1..2], b: &data[2..3] };
+    let first = choose(&row, true);
+    let last = choose(&row, false);
+    data[1] = b'x';
+    discard Stdout.line(first);
+    discard Stdout.line(last);
+    0
+}

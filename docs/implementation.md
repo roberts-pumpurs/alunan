@@ -433,8 +433,10 @@ for the packaged compiler.
   and track each borrowed input through a returned view. Run
   `cargo test --locked permission_aliases` for reordered fields, methods,
   generic effects, wrong sources and edits to a return contract.
-- [ ] Preserve disjoint ranges when several return sources use one array.
-  Then check exclusive access alongside shared fields.
+- [x] Keep [two ranges of one array](../tests/programs/permission-ranges.alu)
+  separate through a returned view. Run `cargo test --locked permission_aliases`
+  to check both possible sources and writes between them.
+- [ ] Check exclusive access alongside shared fields.
 
 ### Verification rules
 

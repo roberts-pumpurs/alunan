@@ -185,3 +185,10 @@ Run `cargo test --locked permission_aliases` for direct calls, methods,
 sources and signature edits. Named lifetimes, exclusive fields and
 borrowing storage owned by a field remain open. A call returning a
 struct of views still keeps every declared source live for each view.
+
+[Two sources](../../tests/programs/permission-ranges.alu) can share
+one array. If a call returns bytes 0 or 2, the caller can still write
+byte 1. Merging both ranges by owner alone rejected that write. The
+loan checker now keeps the instruction that created each range in the
+loan key. A repeated visit to one instruction in a loop can still merge
+its ranges. The key exists only during checking.

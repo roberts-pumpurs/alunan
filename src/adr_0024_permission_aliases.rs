@@ -247,6 +247,23 @@ mod permissions {
     }
 
     #[test]
+    fn permission_aliases_keep_disjoint_sources_of_a_join_separate() {
+        let src = include_str!("../tests/programs/permission-ranges.alu");
+        for (setup, base) in [("", "data"), ("let base = &data[0..3];", "base")] {
+            let code = src
+                .replace("&data[", &format!("&{base}["))
+                .replace("let row", &format!("{setup} let row"));
+            compile(&code).unwrap();
+            for write in ["data[0]", "data[2]"] {
+                let err = compile(&code.replace("data[1] =", &format!("{write} =")))
+                    .err()
+                    .unwrap();
+                assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
+            }
+        }
+    }
+
+    #[test]
     fn permission_aliases_infer_one_borrow_and_remap_fields_on_reborrow() {
         let src = "
             struct Row { a: Bytes, b: Bytes, c: Bytes }

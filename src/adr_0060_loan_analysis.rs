@@ -56,7 +56,25 @@ impl Loan {
         Ok(())
     }
 }
-type Loans = BTreeMap<(Place, Place), Loan>;
+// Different slices of one array can reach the same result. Keep a
+// separate loan per range-producing instruction. The number of such
+// sites stays fixed on a loop back edge.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Origin {
+    owner: Place,
+    site: LocalId,
+}
+
+impl Origin {
+    fn new(owner: LocalId, site: LocalId) -> Self {
+        Self {
+            owner: Place::whole(owner),
+            site,
+        }
+    }
+}
+
+type Loans = BTreeMap<(Place, Origin), Loan>;
 
 #[derive(Clone, Default)]
 struct Flow {
@@ -95,7 +113,7 @@ impl Flow {
     }
 }
 
-fn merge_loan(loans: &mut Loans, key: (Place, Place), incoming: &Loan) -> bool {
+fn merge_loan(loans: &mut Loans, key: (Place, Origin), incoming: &Loan) -> bool {
     let Some(old) = loans.get_mut(&key) else {
         loans.insert(key, incoming.clone());
         return true;
@@ -132,7 +150,7 @@ fn transfer(
     if let Op::CheckEscape(view, owner) = inst.op
         && let Some((_, loan)) = loans
             .iter()
-            .find(|((p, root), _)| p.local == view && root.local == owner)
+            .find(|((p, root), _)| p.local == view && root.owner.local == owner)
     {
         return Err(Error::new(
             inst.span.clone(),
@@ -148,7 +166,7 @@ fn transfer(
     // and each text source. Indexing keeps only the latter loans.
     if let Op::TextParts(_) = inst.op {
         new.insert(
-            (Place::whole(inst.dest), Place::whole(inst.dest)),
+            (Place::whole(inst.dest), Origin::new(inst.dest, inst.dest)),
             Loan {
                 reserved: false,
                 origin: inst.span.clone(),
@@ -162,7 +180,10 @@ fn transfer(
         && exclusive(owner)
     {
         new.insert(
-            (Place::whole(inst.dest), Place::whole(body.storage(owner))),
+            (
+                Place::whole(inst.dest),
+                Origin::new(body.storage(owner), inst.dest),
+            ),
             Loan {
                 reserved: false,
                 origin: inst.span.clone(),
@@ -181,7 +202,10 @@ fn transfer(
             let owner = args[source.param];
             if exclusive(owner) {
                 new.insert(
-                    (Place::whole(inst.dest), Place::whole(body.storage(owner))),
+                    (
+                        Place::whole(inst.dest),
+                        Origin::new(body.storage(owner), inst.dest),
+                    ),
                     Loan {
                         reserved: ty == Ty::SlicePair,
                         origin: inst.span.clone(),
@@ -194,7 +218,7 @@ fn transfer(
         }
     }
     for (&(place, origin), loan) in loans.iter_mut() {
-        let owner = origin.local;
+        let owner = origin.owner.local;
         let view = place.local;
         let writable = |ty| {
             matches!(
@@ -295,6 +319,11 @@ fn transfer(
                     }
                     _ => next.region,
                 };
+                let mut origin = origin;
+                if matches!(inst.op, Op::Slice(..) | Op::ByteRef(..)) && next.region != loan.region
+                {
+                    origin.site = inst.dest;
+                }
                 // A constructor can store the same view in several fields.
                 // A call can rearrange fields, so its result keeps all
                 // declared input loans until the last use of a view.
@@ -352,7 +381,13 @@ pub fn check(
         if body.locals[id].0.borrowed_view() {
             let mut insert = |place| {
                 initial.loans.insert(
-                    (place, place),
+                    (
+                        place,
+                        Origin {
+                            owner: place,
+                            site: id,
+                        },
+                    ),
                     Loan {
                         reserved: false,
                         origin: sig.span.clone(),
@@ -388,7 +423,8 @@ pub fn check(
             transfer(&mut flow, inst, body, from, proofs)?;
         }
         if let Exit::Return(Some(value)) = block.exit {
-            for (&(view, owner), loan) in &mut flow.loans {
+            for (&(view, origin), loan) in &mut flow.loans {
+                let owner = origin.owner;
                 if view.local != value {
                     continue;
                 }
