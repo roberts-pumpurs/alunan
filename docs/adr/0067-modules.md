@@ -153,3 +153,26 @@ Coherence alone cannot certify a hardware fact. See
    with both origins. Add an explicit import and resolve the conflict.
 6. Add a broken private helper to an unused declared module. Require
    check, build and run to reject it under [ADR 0058](0058-tooling-defaults.md).
+
+### Prototype evidence
+
+Can the client call a private method on a value the library gave it?
+Search the [package tests](../../tests/packages.rs) for
+`methods_and_fields_obey_their_own_module_scopes`. The client imports
+`Boxed` as `Token` and aliases it as `Pass`. The compiler rejects both
+`x.hidden()` and `Pass.hidden(&x)`. A descendant of the implementation
+can call the same method. The native clock provider now marks its
+[three accessors](../../src/adr_0071_host_environments/services.alu)
+public and keeps the underlying fields private.
+
+The [module resolver](../../src/adr_0067_modules.rs) follows the
+bindings a caller can name. Two glob imports of one declaration keep
+the wider visibility. Ambiguous names provide no usable path. A
+concrete receiver can select a trait method only if the caller has a
+path to that trait. The [contract check](../../src/adr_0067_modules/contracts.rs)
+follows aliases in exported signatures. A private alias can abbreviate
+a public type. An alias of a hidden record still requires a public
+path to the record. A private field may hold that record.
+
+These rules apply to module trees. Legacy standalone files with
+`import "file.alu"` retain their earlier method lookup.

@@ -28,6 +28,7 @@ struct Module {
     preceding_lines: usize,
     end: usize,
     name: String,
+    visible_traits: BTreeSet<String>,
     imports: BTreeSet<usize>,
 }
 
@@ -53,6 +54,17 @@ impl Visibility {
 
     pub fn same_crate(&self, a: &Span, b: &Span) -> bool {
         !self.modular || self.modules[self.module(a)].root == self.modules[self.module(b)].root
+    }
+
+    pub fn trait_visible(&self, name: &str, site: &Span) -> bool {
+        !self.modular
+            || self.modules[self.module(site)]
+                .visible_traits
+                .contains(name)
+    }
+
+    pub fn exported_member(&self, public: bool, position: usize) -> bool {
+        public && !self.restricted.contains_key(&position)
     }
 
     pub fn member_scope(&self, public: bool, position: usize) -> Span {
@@ -121,6 +133,7 @@ impl Sources {
         visibility.modular = true;
         for (i, file) in krate.files.into_iter().enumerate() {
             let crate::adr_0067_modules::ResolvedFile {
+                visible_traits,
                 restricted,
                 root,
                 path,
@@ -143,6 +156,7 @@ impl Sources {
                 preceding_lines,
                 end,
                 name: path.display().to_string(),
+                visible_traits,
                 imports: Default::default(),
             });
             preceding_lines += text.matches('\n').count() + 1;
@@ -160,6 +174,8 @@ impl Sources {
                 declarations.extend(parse_at(&text, start).map_err(|e| e.render_files(&sources))?);
             }
         }
+        crate::adr_0067_modules::check_exports(&declarations, &visibility, &krate.exports)
+            .map_err(|e| e.render_files(&sources))?;
         Ok((sources, declarations, visibility))
     }
 
@@ -280,6 +296,7 @@ impl Sources {
                     .to_string_lossy()
                     .escape_default()
                     .to_string(),
+                visible_traits: BTreeSet::new(),
                 imports: BTreeSet::new(),
             };
             let items = parse_at(source, module.start)?;

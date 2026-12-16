@@ -1,5 +1,8 @@
 //! Collect modules before resolving paths. A binding names its original
 //! declaration, including through aliases and dependency diamonds.
+mod contracts;
+pub use contracts::check_exports;
+
 use crate::{
     adr_0068_packages::{Graph, Root},
     adr_0070_core_by_default as prelude,
@@ -38,6 +41,8 @@ struct Module {
     parent: Option<usize>,
     end: usize,
     names: Map<String, Binding>,
+    traits: Set<String>,
+    members: Set<usize>,
     imports: Vec<Import>,
     deps: Map<String, usize>,
 }
@@ -127,11 +132,13 @@ struct Tree {
     facilities: Set<String>,
 }
 pub struct Crate {
+    pub exports: Set<String>,
     pub trusted: Option<usize>,
     pub files: Vec<ResolvedFile>,
 }
 
 pub struct ResolvedFile {
+    pub visible_traits: Set<String>,
     pub restricted: Map<usize, usize>,
     pub root: usize,
     pub path: PathBuf,
@@ -249,9 +256,16 @@ impl Tree {
         let id = self.modules.len();
         let root = parent.map_or(id, |i| self.modules[i].root);
         let mut errors = vec![];
+        let mut constructors = Set::new();
         let tokens = lexer::lex(&text, &mut errors)
             .into_iter()
-            .map(|(a, _, b)| (a, b))
+            .enumerate()
+            .map(|(i, (a, token, b))| {
+                if matches!(token, lexer::Token::Constructor(_)) {
+                    constructors.insert(i + 1);
+                }
+                (a, b)
+            })
             .collect();
         if let Some(e) = errors.first() {
             return Err(format!("{}: {}", path.display(), e.message));
@@ -270,7 +284,8 @@ impl Tree {
             ..Default::default()
         });
         let mut i = 0;
-        let mut depth = 0;
+        let mut fields = Vec::new();
+        let mut record = false;
         while i < m.tokens.len() {
             let start = i;
             let name = m.at(i);
@@ -278,22 +293,29 @@ impl Tree {
                 return Err(m.fail(i, "reserved compiler identifier"));
             }
             if name == "{" {
-                depth += 1;
+                fields.push(record || constructors.contains(&i));
+                record = false;
                 i += 1;
                 continue;
             }
             if name == "}" {
-                depth -= 1;
+                fields.pop().ok_or_else(|| m.fail(i, "unexpected }"))?;
                 i += 1;
                 continue;
             }
-            if depth != 0 {
-                if depth == 1 && name == "pub" && m.at(i + 1) == "(" {
+            if let Some(&in_fields) = fields.last() {
+                if fields.len() == 1 && name == "pub" && m.at(i + 1) == "(" {
                     let scope = self.scope(id, &m, &mut i)?.unwrap();
                     // Keep pub for the grammar. The next token starts the field or method.
                     m.skip.insert(start + 1, i);
                     m.restricted.insert(i, scope);
                     continue;
+                }
+                // Member declarations and field labels do not resolve in the module.
+                if (fields.len() == 1 && matches!(m.at(i - 1), "fn" | "const"))
+                    || (in_fields && m.at(i + 1) == ":" && m.at(i + 2) != ":")
+                {
+                    m.members.insert(i);
                 }
                 i += 1;
                 continue;
@@ -371,6 +393,10 @@ impl Tree {
                     } else {
                         format!("zzAlu{id}_{name}")
                     };
+                    record = kind == "struct";
+                    if kind == "trait" {
+                        m.traits.insert(name.clone());
+                    }
                     m.declare(
                         name,
                         Binding {
@@ -425,10 +451,11 @@ impl Tree {
                     scope: None,
                 },
                 "self" if index == 0 => b,
-                "super" => Binding {
+                "super" if path[..index].iter().all(|p| p == "super") => Binding {
                     item: Item::Module(m.parent.ok_or("super above root")?),
                     scope: None,
                 },
+                "super" => return Err("super must start a path".into()),
                 "core" | "alloc" | "std" if index == 0 && path.len() > 1 => {
                     return Ok(Binding {
                         item: Item::Symbol(prelude::resolve(&path.join("::"))?),
@@ -477,7 +504,13 @@ impl Tree {
                 if let Ok(b) = self.path(id, &path, active)
                     && (b.scope.is_none() || u.scope.is_some_and(|s| self.inside(s, b.scope)))
                 {
-                    candidates.insert(b.item, (u.scope, path.join("::")));
+                    // Two globs may expose the same item. Keep the wider path.
+                    let (scope, _) = candidates
+                        .entry(b.item)
+                        .or_insert_with(|| (u.scope, path.join("::")));
+                    if scope.is_some_and(|s| self.inside(s, u.scope)) {
+                        *scope = u.scope;
+                    }
                 }
             }
             if candidates.len() > 1 {
@@ -500,6 +533,90 @@ impl Tree {
         active.remove(&key);
         result
     }
+    // A public path can cross a private module through a re-export.
+    // Ask the normal lookup for each spelling so shadowed and ambiguous
+    // globs do not become paths that no caller could actually write.
+    fn paths(&self, files: &mut [ResolvedFile]) -> Set<String> {
+        let mut spellings = Set::new();
+        let mut traits = Set::new();
+        for m in &self.modules {
+            spellings.extend(m.names.keys());
+            spellings.extend(m.imports.iter().map(|u| &u.alias).filter(|s| *s != "*"));
+            for name in &m.traits {
+                if let Item::Symbol(symbol) = &m.names[name].item {
+                    traits.insert(symbol.clone());
+                }
+            }
+        }
+        let edges = self
+            .modules
+            .iter()
+            .enumerate()
+            .map(|(id, m)| {
+                let mut bindings = m.names.values().cloned().collect::<Vec<_>>();
+                if m.imports.iter().any(|u| u.alias == "*") {
+                    for name in &spellings {
+                        if !m.names.contains_key(*name)
+                            && let Ok(b) = self.lookup(id, name, &mut Set::new(), false)
+                        {
+                            bindings.push(b);
+                        }
+                    }
+                } else {
+                    for u in &m.imports {
+                        // resolve has already checked each explicit import.
+                        bindings.push(self.lookup(id, &u.alias, &mut Set::new(), false).unwrap());
+                    }
+                }
+                bindings
+            })
+            .collect::<Vec<_>>();
+        let mut exports = Set::new();
+        for (root, m) in self.modules.iter().enumerate() {
+            if m.parent.is_none() {
+                self.walk(&edges, None, vec![root], |s| {
+                    exports.insert(s.to_owned());
+                });
+            }
+        }
+        if !traits.is_empty() {
+            for (id, file) in files.iter_mut().enumerate() {
+                let mut roots = vec![file.root];
+                roots.extend(self.modules[file.root].deps.values().copied());
+                self.walk(&edges, Some(id), roots, |s| {
+                    if traits.contains(s) {
+                        file.visible_traits.insert(s.to_owned());
+                    }
+                });
+            }
+        }
+        exports
+    }
+
+    fn walk(
+        &self,
+        edges: &[Vec<Binding>],
+        caller: Option<usize>,
+        mut pending: Vec<usize>,
+        mut visit: impl FnMut(&str),
+    ) {
+        let mut seen = Set::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            for b in &edges[id] {
+                if b.scope.is_some() && !caller.is_some_and(|i| self.inside(i, b.scope)) {
+                    continue;
+                }
+                match &b.item {
+                    Item::Symbol(name) => visit(name),
+                    Item::Module(child) => pending.push(*child),
+                }
+            }
+        }
+    }
+
     fn resolve(&mut self, id: usize) -> Result<ResolvedFile> {
         let mut edits = Vec::new();
         let mut restricted = Map::new();
@@ -542,6 +659,7 @@ impl Tree {
             }
             let word = m.at(i);
             if !word.as_bytes()[0].is_ascii_alphabetic() && !word.starts_with('_')
+                || m.members.contains(&i)
                 || i > 0 && m.at(i - 1) == "."
             {
                 i += 1;
@@ -604,6 +722,7 @@ impl Tree {
         text.push_str(&m.text[start..]);
         let m = &mut self.modules[id];
         Ok(ResolvedFile {
+            visible_traits: Set::new(),
             restricted,
             root: m.root,
             path: m.path.clone(),
@@ -655,9 +774,11 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
             }
         }
     }
+    let exports = tree.paths(&mut files);
     let trusted = (!tree.facilities.is_empty()).then_some(files.len());
     if trusted.is_some() {
         files.push(ResolvedFile {
+            visible_traits: Set::new(),
             restricted: Map::new(),
             root: files.len(),
             path: "std".into(),
@@ -666,7 +787,11 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
             original: None,
         });
     }
-    Ok(Crate { files, trusted })
+    Ok(Crate {
+        files,
+        trusted,
+        exports,
+    })
 }
 
 pub fn uses_modules(path: &Path) -> Result<bool> {

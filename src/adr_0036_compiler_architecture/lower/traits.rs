@@ -197,7 +197,8 @@ impl<'a> Builder<'a> {
             }
             Ty::Record(record) | Ty::SelfRef(record, _) => {
                 let mut candidates = self.defs.traits.iter().enumerate().filter(|(_, t)| {
-                    t.methods.iter().any(|m| m.name == name)
+                    self.defs.aliases.visibility.trait_visible(&t.name, span)
+                        && t.methods.iter().any(|m| m.name == name)
                         && t.implementations.iter().any(|i| i.record.id == record.id)
                 });
                 let Some((bound, _)) = candidates.next() else {

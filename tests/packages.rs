@@ -1564,3 +1564,184 @@ fn local() -> Int { let x = issue(); x.sibling() }
     );
     err(dir, &["check", "-p", "shared"], "method `child` is private");
 }
+
+#[test]
+fn public_contracts_require_a_path_to_their_dependencies() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(dir, "app/src/main.alu", "fn main() -> Unit {}");
+    let hidden = "mod inner { pub struct Value { pub n: Int } } use inner::Value;";
+    for (contract, name) in [
+        ("pub fn read(x: &Value) -> Int { x.n }", "Value"),
+        ("pub type Published = Value;", "Value"),
+        (
+            "pub struct Token { pub a: Int } type Alias = Token; impl Alias { pub fn read(&self, x: Value) -> Int { self.a } }",
+            "Value",
+        ),
+        ("type Maybe = Value; pub type Published = Maybe;", "Value"),
+        ("pub struct Wrap { pub field: Value }", "Value"),
+        (
+            "pub trait Read { fn read(&self, x: Value) -> Int; }",
+            "Value",
+        ),
+        ("pub effect Read { fn read(x: Value) -> Int; }", "Value"),
+        (
+            "pub struct Wrap { x: Int } impl Wrap { pub fn read(&self, x: Value) -> Int { self.x } }",
+            "Value",
+        ),
+        (
+            "effect Log { fn note() -> Unit; } effects Audit = Log; pub fn record() -> Unit needs Audit { Log.note(); }",
+            "Log",
+        ),
+        (
+            "fn valid(x: Bytes) -> Bool { x.len() > 0 } pub type Name = { x: Bytes | valid(x) };",
+            "valid",
+        ),
+        (
+            "trait Hidden { fn code(&self) -> Int; } pub fn code<T: Hidden>(x: &T) -> Int { x.code() }",
+            "Hidden",
+        ),
+    ] {
+        write(dir, "shared/src/lib.alu", &format!("{hidden} {contract}"));
+        for cmd in ["check", "build", "run"] {
+            err(
+                dir,
+                &[cmd, "-p", "app"],
+                &format!("no public path to `{name}`"),
+            );
+        }
+    }
+    let source = r#"
+mod inner { pub struct Value { pub n: Int } }
+pub struct Holder { value: inner::Value }
+mod wrappers {
+    use crate::inner::Value;
+    type Alias = Value;
+    pub fn make() -> Alias { Value { n: 0 } }
+}
+pub use wrappers::make;
+"#;
+    write(
+        dir,
+        "app/src/main.alu",
+        "fn main() -> Int { let v = api::make(); v.n }",
+    );
+    for export in [
+        "pub use inner::Value as Number;",
+        "pub use inner::*;",
+        "pub mod types { pub use crate::inner::*; }",
+    ] {
+        write(dir, "shared/src/lib.alu", &format!("{source} {export}"));
+        ok(dir, &["run", "-p", "app"]);
+    }
+    write(dir, "shared/src/lib.alu", source);
+    err(dir, &["check", "-p", "shared"], "no public path to `Value`");
+}
+
+#[test]
+fn concrete_trait_calls_cannot_reach_hidden_traits() {
+    let tmp = setup();
+    let dir = tmp.path();
+    let code = r#"
+mod inner {
+    pub struct Boxed { pub n: Int }
+    pub trait Read { fn read(&self) -> Int; }
+    impl Read for Boxed { fn read(&self) -> Int { self.n } }
+    fn local() -> Int { let x = Boxed { n: 0 }; x.read() }
+}
+pub use inner::Boxed;
+"#;
+    write(dir, "shared/src/lib.alu", code);
+    write(
+        dir,
+        "app/src/main.alu",
+        "use api::Boxed; fn main() -> Int { let x = Boxed { n: 0 }; x.read() }",
+    );
+    err(dir, &["check", "-p", "app"], "has no method read");
+    write(
+        dir,
+        "shared/src/lib.alu",
+        &format!("{code} pub use inner::Read as Access;"),
+    );
+    ok(dir, &["run", "-p", "app"]);
+}
+
+#[test]
+fn member_names_do_not_bind_to_functions_in_the_enclosing_module() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(
+        dir,
+        "shared/src/lib.alu",
+        r#"
+pub struct Token { pub a: Int }
+impl Token { pub fn read(&self) -> Int { self.a } }
+pub fn read(t: &Token) -> Int { t.read() }
+pub fn a() -> Int { let t = Token { a: 0 }; read(&t) }
+"#,
+    );
+    write(
+        dir,
+        "app/src/main.alu",
+        "use api::{a, read, Token}; fn main() -> Int { let t = Token { a: a() }; read(&t) }",
+    );
+    ok(dir, &["run", "-p", "app"]);
+}
+
+#[test]
+fn policy_checks_follow_package_identity_across_a_relocated_lockfile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let original = tmp.path().join("original");
+    let moved = tmp.path().join("moved");
+    let app = manifest("app")
+        + "[dependencies]\none={path='shared',package='rules'}\ntwo={path='./shared',package='rules'}";
+    write(&original, "alunan.toml", &app);
+    write(&original, "contract/alunan.toml", &manifest("contract"));
+    write(
+        &original,
+        "contract/src/lib.alu",
+        "pub trait Rule { const pattern: Bytes }",
+    );
+    for path in ["shared", "other"] {
+        let root = original.join(path);
+        write(
+            &root,
+            "alunan.toml",
+            &(manifest("rules") + "[dependencies]\ncontract={path='../contract'}"),
+        );
+        write(
+            &root,
+            "src/lib.alu",
+            r#"
+mod issuing {
+    pub use contract::Rule;
+    pub struct Logs implements Rule { const pattern: Bytes = b"abc" }
+}
+pub use issuing::{Rule, Logs as Access, Logs as Write};
+"#,
+        );
+    }
+    write(
+        &original,
+        "src/main.alu",
+        r#"
+use one::{Rule, Access};
+use two::Write;
+type Scoped<P: Rule> = { name: Bytes | allowed<P>(name) };
+fn allowed<P: Rule>(name: Bytes) -> Bool { name.len() == P.pattern.len() }
+fn accept(name: Scoped<Write>) -> Int { 0 }
+fn main(argv: &[Bytes]) -> Int {
+    if argv.len() < 2 {return 1;}
+    let path = argv[1];
+    if allowed<Access>(path) { return accept(path); }
+    1
+}
+"#,
+    );
+    ok(&original, &["check"]);
+    fs::rename(&original, &moved).unwrap();
+    ok(&moved, &["run", "--locked", "--", "abc"]);
+    write(&moved, "alunan.toml", &app.replace("./shared", "other"));
+    err(&moved, &["check", "--locked"], "stale");
+    err(&moved, &["check"], "cannot prove allowed<Logs>");
+}
