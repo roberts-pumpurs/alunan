@@ -85,6 +85,9 @@ fn visit(
                     0
                 }
                 Op::Call(Target::Operation { provider, .. }, ..) => resolve(*provider, &locals),
+                Op::Rust(crate::adr_0092_binding_generation::Operation::Visit { slot, .. }, _) => {
+                    key.1[*slot]
+                }
                 _ => 0,
             })
             .max()

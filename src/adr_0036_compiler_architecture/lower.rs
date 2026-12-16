@@ -2396,7 +2396,16 @@ impl Builder<'_> {
         span: &Span,
         expected: Option<Ty>,
     ) -> Result<(Ty, Op)> {
-        if let Some((index, _)) = self.defs.aliases.visibility.rust.function(name) {
+        if let Some(index) = name.strip_prefix("zzAluRustDispatch")
+            && let Ok(index) = index.parse::<usize>()
+            && self.defs.aliases.visibility.toolchain(span)
+        {
+            return self.rust_visit(index, args, span);
+        }
+        // The visitor's Alunan signature checks its callback before dispatch.
+        if let Some((index, import)) = self.defs.aliases.visibility.rust.function(name)
+            && import.visitor().is_none()
+        {
             return self.rust_call(index, args, span);
         }
         if name == "Some" {

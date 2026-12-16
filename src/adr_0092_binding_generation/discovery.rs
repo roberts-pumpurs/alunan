@@ -141,12 +141,28 @@ struct FunctionType {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Type {
-    Generic { generic: String },
-    Primitive { primitive: String },
-    Reference { borrowed_ref: Reference },
-    Slice { slice: Box<Type> },
-    Array { array: Array },
-    Named { resolved_path: NamedType },
+    ImplTrait {
+        #[serde(rename = "impl_trait")]
+        _bounds: IgnoredAny,
+    },
+    Generic {
+        generic: String,
+    },
+    Primitive {
+        primitive: String,
+    },
+    Reference {
+        borrowed_ref: Reference,
+    },
+    Slice {
+        slice: Box<Type>,
+    },
+    Array {
+        array: Array,
+    },
+    Named {
+        resolved_path: NamedType,
+    },
     Other(IgnoredAny),
 }
 
@@ -460,8 +476,18 @@ impl Document {
         {
             return Err(unsupported());
         }
-        let argument = f.specialization(requested)?;
-        let (owner, bytes) = if let Some(arg) = argument {
+        // The pinned implementation and the typed adapter check the exact
+        // closure bound. Only an admitted visitor can use this shape.
+        let visitor = matches!(f.sig.inputs.as_slice(),
+            [(_, bytes), (_, Type::ImplTrait {..})] if bytes.bytes() == Some(ByteInput::Slice(Access::Shared)));
+        let argument = if visitor {
+            None
+        } else {
+            f.specialization(requested)?
+        };
+        let (owner, bytes) = if visitor {
+            (None, Some(ByteInput::Slice(Access::Shared)))
+        } else if let Some(arg) = argument {
             (None, Some(arg.input()))
         } else {
             match f.sig.inputs.as_slice() {
@@ -495,6 +521,12 @@ impl Document {
             .as_ref()
             .and_then(|ty| self.output(ty, dep, owners))
             .ok_or_else(unsupported)?;
+        let visitor = match (visitor, output) {
+            (false, _) => None,
+            (true, Output::Value(Payload::U32)) => Some(super::Visitor::Bool),
+            (true, Output::Result(Payload::U32)) => Some(super::Visitor::Result),
+            _ => return Err(unsupported()),
+        };
         if owner.is_some() && matches!(output.payload(), Payload::Owner(_)) {
             return Err(unsupported());
         }
@@ -502,6 +534,7 @@ impl Document {
             item: current,
             argument,
             signature: Signature {
+                visitor,
                 owner,
                 bytes,
                 output,

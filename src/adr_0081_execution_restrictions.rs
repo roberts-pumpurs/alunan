@@ -195,7 +195,24 @@ pub fn check(
                     let Some(callee) = target.signature(signatures, services) else {
                         continue;
                     };
-                    if let Target::Operation {
+                    // The admitted Rust scan itself has no restricted behavior.
+                    // Its callback is the only variable part of the promise.
+                    if let Target::Function(call) = target
+                        && visibility.toolchain(&callee.span)
+                        && let Some((_, import)) = visibility.rust.function(&callee.name)
+                        && import.visitor().is_some()
+                    {
+                        let selected = match call.providers[0] {
+                            Provider::Local(i) => {
+                                &signatures[body.installations[i].methods[0].function]
+                            }
+                            Provider::Parameter(i) => {
+                                let cb = &sig.callbacks[i - sig.callback_offset()];
+                                &services[cb.service].operations[0]
+                            }
+                        };
+                        require(selected, sig, span)?;
+                    } else if let Target::Operation {
                         provider,
                         service,
                         slot,

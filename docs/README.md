@@ -177,6 +177,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0131. Borrowed record results](adr/0131-borrowed-record-results.md) | Accepted for the prototype | Keep input views live through a successful Result and its extracted fields. |
 | [0132. Rust owners](adr/0132-rust-owners.md) | Accepted for the native prototype | Borrow an opaque Rust value across calls and consume or release it once on every ordinary exit. |
 | [0133. Rust generic imports](adr/0133-rust-generic-imports.md) | Accepted for the native prototype | Select a concrete slice or array length at import and let rustc check the bound and lifetime. |
+| [0134. Rust visitors](adr/0134-rust-visitors.md) | Accepted for the native prototype | Check borrowed callbacks, delivery on the caller's thread and early stop on false or error. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

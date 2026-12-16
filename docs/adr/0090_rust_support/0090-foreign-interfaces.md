@@ -259,5 +259,6 @@ matches the selected implementation before type checking a reviewed
 call. It compiles the verified bytes in a private directory. Editing
 the live source invalidates the next check even under `--locked`.
 Neither a matching signature nor a review of a sibling admits an item.
-Only the [checksum contract](../../../examples/rust-checksum/README.md#what-the-review-covers)
-has a record. No package can supply another one.
+The toolchain admits the [checksum](../../../examples/rust-checksum/README.md#what-the-review-covers)
+and [two visitors](../0134-rust-visitors.md) under separate signatures.
+A package cannot supply its own review.

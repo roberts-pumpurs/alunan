@@ -11,7 +11,7 @@ use crate::{
     adr_0069_compilation_targets::{self as targets, Backend},
     adr_0092_binding_generation::{
         Bindings, ByteInput, Document, Mode, Native, Output, Passing, Payload, Signature,
-        Specialization,
+        Specialization, Visitor,
     },
     ownership::Access,
 };
@@ -149,14 +149,11 @@ impl Build<'_> {
                 .signature(&call.path, call.argument, dep, &mut bindings.owners)
                 .map_err(|e| format!("{} {}: {e}", call.site, call.path.join("::")))?;
             let signature = resolved.signature;
+            if signature.visitor.is_some() && call.mode != Mode::Reviewed {
+                return Err("a Rust callback requires a reviewed synchronous visitor".into());
+            }
             if call.mode == Mode::Reviewed
-                && (resolved.argument.is_some()
-                    || signature
-                        != (Signature {
-                            owner: None,
-                            bytes: Some(ByteInput::Slice(Access::Shared)),
-                            output: Output::Value(Payload::U32),
-                        }))
+                && (resolved.argument.is_some() || admission::contract(call) != Some(signature))
             {
                 return Err("unreviewed Rust signature".into());
             }
@@ -204,7 +201,19 @@ impl Build<'_> {
                     .unwrap();
                 }
             }
-            if entry == i {
+            if let Some(visitor) = signature.visitor {
+                let reply = match visitor {
+                    Visitor::Bool => "bool",
+                    Visitor::Result => "Result<bool, u32>",
+                };
+                writeln!(
+                    source,
+                    r#"pub fn invoke_{i}(bytes: &[u8], emit: impl FnMut(u32) -> {reply}) -> {output} {{
+    {item}(bytes, emit)
+}}"#
+                )
+                .unwrap();
+            } else if entry == i {
                 let mut params = vec![];
                 let mut inputs = vec![];
                 let mut args = vec![];
@@ -258,6 +267,12 @@ impl Build<'_> {
                         needs.push_str(", Free<rust::system>");
                     }
                     needs
+                }
+                Mode::Reviewed if signature.visitor.is_some() => {
+                    format!(
+                        "needs E: NoRaise, reviewed byte-visitor v1 {}, synchronous, same thread, false stops delivery",
+                        admission::DIGEST
+                    )
                 }
                 Mode::Reviewed => {
                     format!("reviewed byte-sum v1 {}", admission::DIGEST)
@@ -473,6 +488,34 @@ fn write_entry(
             args.push("bytes");
         }
         None => (),
+    }
+    if let Some(visitor) = signature.visitor {
+        params.push("context: *mut core::ffi::c_void".into());
+        match visitor {
+            Visitor::Bool => {
+                params.push(
+                    r#"emit: unsafe extern "C" fn(*mut core::ffi::c_void, u32) -> bool"#.into(),
+                );
+                args.push("|value| unsafe { emit(context, value) }");
+            }
+            Visitor::Result => {
+                params.push(
+                    r#"emit: unsafe extern "C" fn(*mut core::ffi::c_void, u32, *mut u32) -> u8"#
+                        .into(),
+                );
+                args.push(
+                    r#"|value| {
+        let mut code = 0;
+        match unsafe { emit(context, value, &mut code) } {
+            0 => Ok(false),
+            1 => Ok(true),
+            2 => Err(code),
+            _ => unsafe { abort() },
+        }
+    }"#,
+                );
+            }
+        }
     }
     // Resolve every cast through the same Rust type alias as the release.
     if let Some((id, pass)) = signature.owner {

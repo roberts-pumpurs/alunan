@@ -319,6 +319,12 @@ impl Program {
             }
             Op::Failure(reason) => format!("Err({reason:?})"),
             Op::Comptime(..) => unreachable!("comptime calls folded before execution"),
+            Op::Rust(
+                crate::adr_0092_binding_generation::Operation::Visit { index, slot },
+                args,
+            ) => {
+                format!("rust visit {index}({}, callback {slot})", locals(args))
+            }
             Op::Rust(crate::adr_0092_binding_generation::Operation::Invoke(index), args) => {
                 format!("rust {index}({})", locals(args))
             }

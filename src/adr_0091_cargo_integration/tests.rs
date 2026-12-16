@@ -6,9 +6,13 @@ use crate::{
 use std::{os::unix::process::ExitStatusExt, path::Path, process::Command};
 
 fn load(path: impl AsRef<Path>) -> LoadedRoot {
+    load_bin(path, None)
+}
+
+fn load_bin(path: impl AsRef<Path>, bin: Option<&str>) -> LoadedRoot {
     let dir = path.as_ref().canonicalize().unwrap();
     let graph = Graph::at(&dir).unwrap();
-    let roots = graph.select(false, None, None, true).unwrap();
+    let roots = graph.select(false, None, bin, true).unwrap();
     let resolved = graph.resolve(&roots, true).unwrap();
     let root = &roots[0];
     Sources::load_root(root, Some(&graph), Some(&resolved[&root.file].selection)).unwrap()
@@ -202,4 +206,100 @@ int main(int argc, char **argv) {
     let exe = tmp.path().join("owners");
     distribution::build(&probe, &exe, false, Some(&unit.bridge.unwrap().archive)).unwrap();
     assert_eq!(Command::new(exe).status().unwrap().code(), Some(0));
+}
+
+#[test]
+fn rust_visitor_stays_on_the_calling_thread_and_restores_the_outer_context() {
+    let unit = load_bin("examples/rust-checksum", Some("visitor"));
+    let bridge = unit.bridge.unwrap();
+    let symbol = &unit.visibility.rust.calls[0]
+        .native
+        .as_ref()
+        .unwrap()
+        .symbol;
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("visitor");
+    let probe = format!(
+        r#"
+#include <pthread.h>
+#include <stddef.h>
+#include <stdint.h>
+extern uint32_t {symbol}(const uint8_t *, size_t, void *, _Bool (*)(void *, uint32_t));
+typedef struct {{ pthread_t thread; unsigned seen; }} State;
+static _Bool inner(void *context, uint32_t n) {{
+    State *s = context;
+    if (!pthread_equal(s->thread, pthread_self()) || n != 255 || s->seen) return 0;
+    s->seen++;
+    return 0;
+}}
+static _Bool outer(void *context, uint32_t n) {{
+    State *s = context;
+    if (!pthread_equal(s->thread, pthread_self()) || n != s->seen + 1) return 0;
+    const uint8_t nested[] = {{ 255, 1 }};
+    State child = {{ s->thread, 0 }};
+    if ({symbol}(nested, 2, &child, inner) != 255 || child.seen != 1) return 0;
+    return ++s->seen < 2;
+}}
+int main(void) {{
+    State state = {{ pthread_self(), 0 }};
+    const uint8_t input[] = {{ 1, 2, 3 }};
+    if ({symbol}(NULL, 0, &state, outer) != 0 || state.seen) return 1;
+    if ({symbol}(input, 3, &state, outer) != 3 || state.seen != 2) return 2;
+    return 0;
+}}"#
+    );
+    distribution::build(&probe, &exe, false, Some(&bridge.archive)).unwrap();
+    assert!(Command::new(&exe).status().unwrap().success());
+}
+
+#[test]
+fn rust_visitor_preserves_all_error_bits_and_rejects_an_invalid_reply() {
+    let unit = load_bin("examples/rust-checksum", Some("visitor"));
+    let bridge = unit.bridge.unwrap();
+    let symbol = &unit
+        .visibility
+        .rust
+        .calls
+        .iter()
+        .find(|call| call.path == ["try_visit"])
+        .unwrap()
+        .native
+        .as_ref()
+        .unwrap()
+        .symbol;
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("reply");
+    let probe = format!(
+        r#"
+#include <stddef.h>
+#include <stdint.h>
+extern uint8_t {symbol}(const uint8_t *, size_t, void *,
+    uint8_t (*)(void *, uint32_t, uint32_t *), uint32_t *, uint32_t *);
+typedef struct {{ unsigned calls; uint32_t code; uint8_t reply; }} State;
+static uint8_t emit(void *context, uint32_t n, uint32_t *code) {{
+    State *s = context;
+    s->calls++;
+    *code = s->code;
+    return s->reply;
+}}
+int main(int argc, char **argv) {{
+    const uint8_t input[] = {{ 1, 2 }};
+    State state = {{ 0, 0, argc == 1 ? 2 : 3 }};
+    uint32_t sum = 42, error = 44;
+    if ({symbol}(input, 2, &state, emit, &sum, &error) != 1) return 1;
+    if (state.calls != 1 || sum != 42 || error != 0) return 2;
+    state.code = UINT32_MAX;
+    if ({symbol}(input, 2, &state, emit, &sum, &error) != 1) return 3;
+    if (state.calls != 2 || sum != 42 || error != UINT32_MAX) return 4;
+    return 0;
+}}"#
+    );
+    distribution::build(&probe, &exe, false, Some(&bridge.archive)).unwrap();
+    assert!(Command::new(&exe).status().unwrap().success());
+    let status = Command::new(&exe)
+        .arg("invalid")
+        .current_dir(tmp.path())
+        .status()
+        .unwrap();
+    assert_eq!(status.signal(), Some(6));
 }

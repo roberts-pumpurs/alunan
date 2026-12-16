@@ -1,0 +1,6 @@
+fn zzAluRustCallINDEX<E: NoRaise>(
+    input: Bytes,
+    emit: fn(u32) -> Result<Bool, zzAluLib_core_rust_RustError> needs E forbids Suspend
+) -> Result<u32, zzAluLib_core_rust_RustError> needs E forbids Suspend {
+    zzAluRustDispatchINDEX(input, emit)
+}

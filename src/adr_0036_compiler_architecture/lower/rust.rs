@@ -30,6 +30,46 @@ impl Builder<'_> {
         );
     }
 
+    pub(super) fn rust_visit(
+        &mut self,
+        index: usize,
+        args: &[Expr],
+        span: &Span,
+    ) -> Result<(Ty, Op)> {
+        let rust = &self.defs.aliases.visibility.rust;
+        let [input, callback] = args else {
+            return Err(Error::new(
+                span.clone(),
+                "expected input and a Rust visitor",
+            ));
+        };
+        let Kind::Name(name) = &callback.kind else {
+            return Err(Error::new(
+                callback.span.clone(),
+                "expected a visitor parameter",
+            ));
+        };
+        let Some((_, Provider::Parameter(slot))) = self.callback(name) else {
+            return Err(Error::new(
+                callback.span.clone(),
+                "missing visitor parameter",
+            ));
+        };
+        if rust
+            .calls
+            .get(index)
+            .and_then(|call| call.visitor())
+            .is_none()
+        {
+            return Err(Error::new(span.clone(), "missing reviewed Rust visitor"));
+        }
+        let bytes = self.expect(input, Ty::Bytes)?;
+        Ok((
+            self.function.result,
+            Op::Rust(Operation::Visit { index, slot }, vec![bytes]),
+        ))
+    }
+
     pub(super) fn rust_call(
         &mut self,
         index: usize,

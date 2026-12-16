@@ -1,0 +1,4 @@
+fn zzAluRustCallINDEX<E: NoRaise>(input: Bytes, emit: fn(u32) -> Bool needs E forbids Suspend)
+    -> u32 needs E forbids Suspend {
+    zzAluRustDispatchINDEX(input, emit)
+}

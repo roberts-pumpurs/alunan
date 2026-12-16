@@ -528,9 +528,14 @@ impl Calls {
     fn chain(&self, program: &Program, mut i: usize) -> String {
         let mut names = Vec::new();
         loop {
-            names.push(crate::adr_0067_modules::readable(
-                &program.signatures[i].name,
-            ));
+            let name = &program.signatures[i].name;
+            let rust = &program.aliases.visibility.rust;
+            names.push(if let Some((_, import)) = rust.function(name) {
+                let dep = &rust.dependencies[import.dependency];
+                format!("rust::{}::{}", dep.alias, import.path.join("::"))
+            } else {
+                crate::adr_0067_modules::readable(name)
+            });
             let from = self.parent[i].unwrap();
             if from == i {
                 break;

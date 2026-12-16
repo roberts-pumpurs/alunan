@@ -1475,3 +1475,148 @@ fn rust_generic_bounds_and_alias_identity_are_checked_in_the_compiled_crate() {
         err(dir, &["check"], reason);
     }
 }
+
+const VISITOR: &str = include_str!("../../examples/rust-checksum/src/bin/visitor.alu");
+
+#[test]
+fn rust_visitor_preserves_the_handler_and_rejects_unreviewed_delivery() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    write(dir, "src/main.alu", VISITOR);
+    let host = report(dir, &[]);
+    for fact in [
+        "reviewed byte-visitor v1",
+        "accumulate -> rust::checksums::visit",
+        "main -> rust::checksums::try_visit",
+        "same thread",
+        "false stops delivery",
+        "Rust core runtime",
+    ] {
+        assert!(host.contains(fact), "{host}");
+    }
+    ok(dir, &["run", "--locked"]);
+    for (from, to, reason) in [
+        (
+            "use reviewed",
+            "use foreign",
+            "requires a reviewed synchronous visitor",
+        ),
+        (
+            "needs Progress forbids Suspend",
+            "needs Progress",
+            "must promise forbids Suspend",
+        ),
+        (
+            "needs Progress forbids Suspend",
+            "needs Progress, Panic forbids Suspend",
+            "violates NoRaise",
+        ),
+        (
+            "needs Progress forbids Suspend",
+            "needs Progress, Abort forbids Suspend",
+            "requires Abort",
+        ),
+        (
+            "emit: fn(u32) -> Bool needs E forbids Suspend",
+            "emit: fn(u32) -> Bool needs E",
+            "must promise forbids Suspend",
+        ),
+        (
+            "fn accept(value: u32) -> Bool forbids Suspend {",
+            "fn accept(value: u32) -> Bool {",
+            "must promise forbids Suspend",
+        ),
+        (
+            "fn record(&mut self, value: u32) -> Bool forbids Suspend",
+            "fn record(&mut self, value: u32) -> Bool needs Suspend forbids Suspend",
+            "both needs and forbids Suspend",
+        ),
+    ] {
+        write(dir, "src/main.alu", &VISITOR.replace(from, to));
+        err(dir, &["check", "--locked"], reason);
+    }
+    write(dir, "src/main.alu", VISITOR);
+    for changed in [
+        LIB.replace("if !emit(value)", "if emit(value)"),
+        LIB.replace("FnMut(u32) -> bool", "FnMut(u32) -> bool + 'static"),
+        LIB.replace("FnMut(u32) -> bool", "FnMut(u32) -> bool + Send"),
+    ] {
+        write(dir, "checksums/src/lib.rs", &changed);
+        err(dir, &["check", "--locked"], "no matching admission");
+    }
+}
+
+#[test]
+fn rust_visitor_keeps_the_input_and_bound_view_live_through_the_last_callback() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    let src = r#"use reviewed rust::checksums::visit;
+effect Mark { fn put(value: u32) -> Unit forbids Suspend; }
+handler Write(dst: &mut [u8]) implements Mark {
+    fn put(value: u32) -> Unit forbids Suspend {
+        if dst.len() > 0 { dst[0] = lowByte(value); }
+    }
+}
+fn record(tag: Bytes, value: u32) -> Bool needs Mark forbids Suspend {
+    Mark.put(value);
+    tag.len() == 0 || value != widenU32(tag[0])
+}
+fn main() -> Int {
+    let mut buf = [0u8; 5];
+    buf[0] = 1u8;
+    buf[1] = 2u8;
+    buf[2] = 3u8;
+    buf[3] = 2u8;
+    let input = &buf[0..3];
+    let tag = &buf[3..4];
+    let dst = &mut buf[4..5];
+    let total = handle visit(input, bind(record, tag)) with Write(&mut dst);
+    buf[0] = 0u8;
+    buf[3] = 0u8;
+    if total == 3u32 && buf[4] == 2u8 { 0 } else { 1 }
+}"#;
+    write(dir, "src/main.alu", src);
+    ok(dir, &["run"]);
+    for range in ["0..1", "3..4"] {
+        write(dir, "src/main.alu", &src.replace("4..5", range));
+        err(dir, &["check", "--locked"], "borrow");
+    }
+}
+
+#[test]
+fn rust_visitor_checks_nonblocking_promises_for_direct_and_forwarded_callbacks() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    let src = r#"use reviewed rust::checksums::visit;
+fn take(n: u32) -> Bool forbids Suspend, Wait { n != 1u32 }
+fn forward<E: NoRaise>(input: Bytes, emit: fn(u32) -> Bool needs E forbids Suspend, Wait)
+    -> u32 needs E forbids Suspend, Wait {
+    visit(input, emit)
+}
+fn main() -> Int forbids Suspend, Wait {
+    if visit(b"\x01\x02", take) != 1u32 { return 1; }
+    if forward(b"\x02\x01", take) == 3u32 { 0 } else { 2 }
+}"#;
+    write(dir, "src/main.alu", src);
+    ok(dir, &["run"]);
+    for change in [
+        src.replacen("forbids Suspend, Wait", "forbids Suspend", 1),
+        src.replace("needs E forbids Suspend, Wait)", "needs E forbids Suspend)"),
+    ] {
+        write(dir, "src/main.alu", &change);
+        err(dir, &["check", "--locked"], "must promise forbids Wait");
+    }
+}
+
+#[test]
+fn rust_visitor_keeps_a_separate_handler_on_each_alunan_worker() {
+    let tmp = checksum_command();
+    let dir = tmp.path();
+    write(dir, "src/main.alu", include_str!("visitor-workers.alu"));
+    ok(dir, &["build", "-o", "workers"]);
+    let status = Command::new(dir.join("workers"))
+        .env("ALUNAN_THREADS", "all")
+        .status()
+        .unwrap();
+    assert!(status.success());
+}

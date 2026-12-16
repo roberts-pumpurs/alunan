@@ -1,0 +1,63 @@
+use core::rust::RustError;
+use reviewed rust::checksums::{visit, try_visit as tryVisit};
+
+struct Scan { seen: u32, stop: u32 }
+
+impl Scan {
+    fn record(&mut self, value: u32) -> Bool forbids Suspend {
+        self.seen = wrappingAdd(self.seen, 1u32);
+        value != self.stop
+    }
+}
+
+effect Progress {
+    fn accept(value: u32) -> Bool forbids Suspend;
+}
+
+handler Count(scan: &mut Scan) implements Progress {
+    fn accept(value: u32) -> Bool forbids Suspend {
+        scan.record(value)
+    }
+}
+
+fn accept(value: u32) -> Bool needs Progress forbids Suspend {
+    Progress.accept(value)
+}
+
+fn ascii(value: u32) -> Result<Bool, RustError> needs Progress forbids Suspend {
+    let more = Progress.accept(value);
+    if value > 127u32 { return Err(RustError.Code(value)); }
+    Ok(more)
+}
+
+fn accumulate<E: NoRaise>(input: Bytes, emit: fn(u32) -> Bool needs E forbids Suspend)
+    -> u32 needs E forbids Suspend {
+    visit(input, emit)
+}
+
+fn main() -> Int {
+    let mut scan = Scan { seen: 0u32, stop: 2u32 };
+    let empty = handle accumulate(b"", accept) with Count(&mut scan);
+    if empty != 0u32 || scan.seen != 0u32 { return 1; }
+    let one = handle accumulate(b"\xff", accept) with Count(&mut scan);
+    if one != 255u32 || scan.seen != 1u32 { return 2; }
+    scan.seen = 0u32;
+    let prefix = handle accumulate(b"\x01\x02\x03", accept) with Count(&mut scan);
+    if prefix != 3u32 || scan.seen != 2u32 { return 3; }
+    scan.seen = 0u32;
+    let all = handle accumulate(b"\x01\x03\x05", accept) with Count(&mut scan);
+    if all != 9u32 || scan.seen != 3u32 { return 4; }
+
+    scan.seen = 0u32;
+    match handle tryVisit(b"A\xffB", ascii) with Count(&mut scan) {
+        Ok(_) => { return 5; },
+        Err(RustError.Code(value)) => { if value != 255u32 { return 6; } },
+    };
+    if scan.seen != 2u32 { return 7; }
+    scan.seen = 0u32;
+    match handle tryVisit(b"A\x02\xff", ascii) with Count(&mut scan) {
+        Ok(n) => { if n != 67u32 { return 8; } },
+        Err(_) => { return 9; },
+    };
+    if scan.seen == 2u32 { 0 } else { 10 }
+}

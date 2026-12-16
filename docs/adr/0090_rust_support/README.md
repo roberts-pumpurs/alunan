@@ -19,8 +19,9 @@ The [median command](../../../examples/rust-median/README.md) opts into
 [Rust allocation](../0130-rust-system-allocator.md). The [owner example](../../../examples/rust-owner/README.md)
 checks [Rust destruction](../0132-rust-owners.md) after moves and
 deferred releases. The [generic imports](../0133-rust-generic-imports.md)
-select slice loans and constant lengths. Only the original shared
-checksum has a review record.
+select slice loans and constant lengths. The toolchain admits the
+shared checksum and two [synchronous visitors](../0134-rust-visitors.md)
+in that crate.
 
 ## Decisions in this series
 

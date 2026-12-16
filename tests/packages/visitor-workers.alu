@@ -1,0 +1,46 @@
+use std::thread::{Threads, parallel};
+use core::rust::RustError;
+use reviewed rust::checksums::{visit, try_visit as tryVisit};
+
+struct Counter { worker: usize, calls: u32 }
+effect Count {
+    fn record(index: usize) -> Bool forbids Suspend;
+}
+
+handler Local(counter: &mut Counter) implements Count {
+    fn record(index: usize) -> Bool forbids Suspend {
+        if index != counter.worker { return false; }
+        counter.calls = wrappingAdd(counter.calls, 1u32);
+        true
+    }
+}
+
+fn accept(index: usize, value: u32) -> Bool needs Count forbids Suspend {
+    Count.record(index)
+}
+
+fn check(index: usize, value: u32) -> Result<Bool, RustError> needs Count forbids Suspend {
+    if !Count.record(index) { return Err(RustError.Code(0u32)); }
+    if value > 127u32 { return Err(RustError.Code(value)); }
+    Ok(true)
+}
+
+fn worker(index: usize, total: usize) -> Int {
+    let mut counter = Counter { worker: index, calls: 0u32 };
+    let bytes = [1u8; 65536];
+    let mut i = 0;
+    while i < 16 {
+        counter.calls = 0u32;
+        let sum = handle visit(&bytes[0..65536], bind(accept, index)) with Local(&mut counter);
+        if sum != 65536u32 || counter.calls != 65536u32 { return 1; }
+        match handle tryVisit(b"\x01\xff\x02", bind(check, index)) with Local(&mut counter) {
+            Ok(_) => { return 2; },
+            Err(RustError.Code(value)) => { if value != 255u32 { return 3; } },
+        };
+        if counter.calls != 65538u32 { return 4; }
+        i += 1;
+    }
+    0
+}
+
+fn main() -> Int needs Threads { parallel(worker) }

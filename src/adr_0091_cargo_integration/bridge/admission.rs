@@ -5,11 +5,35 @@ use super::{
     super::{Runtime, Source, relative, workspace::run},
     Bindings, Graph, Selection, Tools,
 };
-use crate::adr_0092_binding_generation::Mode;
+use crate::adr_0092_binding_generation::{
+    ByteInput, Import, Mode, Output, Payload, Signature, Visitor,
+};
+use crate::ownership::Access;
 use std::{borrow::Cow, collections::BTreeSet, fs};
 
 const COMMIT: &str = "739adecd444342128b4ef32cbbd8352856cb1651";
-pub(super) const DIGEST: &str = "bcef1a91849490e75de88f9f6679d39aad7cbfcf0f09885a09e02bc3c397f3f5";
+pub(super) const DIGEST: &str = "6fa62791dece2fbd55e600d33e4a45607882515baa03207af95bcb20d6d51b0e";
+
+pub(super) fn contract(call: &Import) -> Option<Signature> {
+    if call.argument.is_some() {
+        return None;
+    }
+    let [item] = call.path.as_slice() else {
+        return None;
+    };
+    let (visitor, output) = match item.as_str() {
+        "digest" => (None, Output::Value(Payload::U32)),
+        "visit" => (Some(Visitor::Bool), Output::Value(Payload::U32)),
+        "try_visit" => (Some(Visitor::Result), Output::Result(Payload::U32)),
+        _ => return None,
+    };
+    Some(Signature {
+        visitor,
+        owner: None,
+        bytes: Some(ByteInput::Slice(Access::Shared)),
+        output,
+    })
+}
 
 pub(super) fn check_compiler(tools: &Tools) -> Result<(), String> {
     let mut rustc = tools.rustc();
@@ -46,7 +70,7 @@ pub(super) fn prepare<'a>(
                 call.path.join("::")
             )
         };
-        if call.path != ["digest"] {
+        if contract(call).is_none() {
             return Err(failure());
         }
         if !admitted.insert(edge.instance) {
@@ -66,6 +90,8 @@ pub(super) fn prepare<'a>(
             include_bytes!("../bridge.rs"),
             include_bytes!("units.rs"),
             include_bytes!("allocator.rs"),
+            include_bytes!("visitor.alu"),
+            include_bytes!("try_visitor.alu"),
             include_bytes!("../metadata.rs"),
             include_bytes!("../workspace.rs"),
             include_bytes!("../../adr_0092_binding_generation.rs"),

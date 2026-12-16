@@ -4,12 +4,7 @@ use crate::adr_0031_grant_identity::FileScope;
 
 impl<'a> Builder<'a> {
     pub(super) fn callback(&self, name: &str) -> Option<(&'a Callback, Provider)> {
-        let first = self
-            .function
-            .needs
-            .iter()
-            .filter(|e| matches!(e, Effect::User(_)))
-            .count();
+        let first = self.function.callback_offset();
         self.function
             .callbacks
             .iter()

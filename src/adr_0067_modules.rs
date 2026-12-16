@@ -941,6 +941,30 @@ pub fn load(
         }
     }
     let exports = tree.paths(&mut files);
+    for (index, call) in tree.rust.calls.iter().enumerate() {
+        if let Some(visitor) = call.visitor() {
+            let id = files.len();
+            tree.facilities.insert(format!("zzAluRustCall{index}"));
+            trusted.insert(id);
+            files.push(ResolvedFile {
+                visible_traits: Set::new(),
+                restricted: Map::new(),
+                root: id,
+                path: format!("<Rust visitor at {}>", call.site).into(),
+                text: match visitor {
+                    rust::Visitor::Bool => {
+                        include_str!("adr_0091_cargo_integration/bridge/visitor.alu")
+                    }
+                    rust::Visitor::Result => {
+                        include_str!("adr_0091_cargo_integration/bridge/try_visitor.alu")
+                    }
+                }
+                .replace("INDEX", &index.to_string()),
+                end: id + 1,
+                original: None,
+            });
+        }
+    }
     let providers = crate::host::files(&tree.facilities);
     let provider_root = files.len();
     let end = provider_root + providers.len();

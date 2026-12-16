@@ -105,3 +105,11 @@ adapter for the example above must invert that convention explicitly.
   argument aliasing the counter and a hidden wait under a restricted call.
 * Reject worker delivery, retained contexts and a callback requiring
   a static lifetime at binding. Verify no Rust call on each rejection.
+
+## Prototype evidence
+
+[ADR 0134](../0134-rust-visitors.md) covers the reviewed byte scans.
+Run `cargo test --locked rust_visitor`. The [Alunan program](../../../examples/rust-checksum/src/bin/visitor.alu)
+mutates a borrowed record through its handler. The [linked tests](../../../src/adr_0091_cargo_integration/tests.rs)
+check nested contexts on the calling thread and distinguish a stop
+from an error with code zero. Only the callback can report an error.

@@ -277,6 +277,12 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Rust(crate::adr_0092_binding_generation::Operation::Release(id), args) => {
             format!("alu_rust_release_{}({})", id.0, local(args[0]))
         }
+        Op::Rust(crate::adr_0092_binding_generation::Operation::Visit { index, slot }, args) => {
+            format!(
+                "alu_rust_{index}({}, s{slot}.ctx0, s{slot}.op0)",
+                local(args[0])
+            )
+        }
         Op::Rust(crate::adr_0092_binding_generation::Operation::Invoke(index), args) => {
             let args = args
                 .iter()
@@ -1162,7 +1168,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     }
     for (index, import) in rust.calls.iter().enumerate() {
         use crate::{
-            adr_0092_binding_generation::{ByteInput, Output, Payload as RustPayload, RUST_ERROR},
+            adr_0092_binding_generation::{
+                ByteInput, Output, Payload as RustPayload, RUST_ERROR, Visitor,
+            },
             ownership::Access,
         };
         let native = import
@@ -1193,6 +1201,30 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             view.push(v);
             params.push(p);
             args.push(a);
+        }
+        let visitor_args;
+        match native.signature.visitor {
+            None => (),
+            Some(Visitor::Bool) => {
+                view.extend(["void *context", "_Bool (*emit)(void *, uint32_t)"]);
+                params.extend(["void *", "_Bool (*)(void *, uint32_t)"]);
+                args.extend(["context", "emit"]);
+            }
+            Some(Visitor::Result) => {
+                view.extend(["void *context", "Result (*emit)(void *, uint32_t)"]);
+                params.extend(["void *", "uint8_t (*)(void *, uint32_t, uint32_t *)"]);
+                writeln!(c, r#"typedef struct {{ void *context; Result (*emit)(void *, uint32_t); }} Visit{index};
+static uint8_t respond{index}(void *raw, uint32_t value, uint32_t *code) {{
+    Visit{index} *v = raw;
+    Result reply = v->emit(v->context, value);
+    if (reply.error == OK) return reply.value ? 1 : 0;
+    *code = (uint32_t)reply.value;
+    return 2;
+}}"#).unwrap();
+                // The compound literal remains live until this wrapper returns.
+                visitor_args = format!("&(Visit{index}){{context, emit}}, respond{index}");
+                args.push(&visitor_args);
+            }
         }
         let prototype = |args: &[&str]| {
             if args.is_empty() {

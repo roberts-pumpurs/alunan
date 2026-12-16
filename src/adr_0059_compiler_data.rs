@@ -537,6 +537,14 @@ pub struct Signature {
 }
 
 impl Signature {
+    // Handler parameters precede callbacks in the provider list.
+    pub fn callback_offset(&self) -> usize {
+        self.needs
+            .iter()
+            .filter(|e| matches!(e, Effect::User(_)))
+            .count()
+    }
+
     pub fn argument_position(&self, index: usize) -> usize {
         self.callbacks
             .iter()

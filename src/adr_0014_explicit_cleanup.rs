@@ -250,6 +250,7 @@ pub fn check(
                     }
                     let consumes = match operation {
                         Operation::Release(_) => true,
+                        Operation::Visit { .. } => false,
                         Operation::Invoke(i) => aliases.visibility.rust.calls[*i]
                             .native
                             .as_ref()

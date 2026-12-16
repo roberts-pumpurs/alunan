@@ -99,6 +99,7 @@ pub struct Owner {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Operation {
     Invoke(usize),
+    Visit { index: usize, slot: usize },
     Release(OwnerId),
 }
 
@@ -119,7 +120,14 @@ impl Passing {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visitor {
+    Bool,
+    Result,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Signature {
+    pub visitor: Option<Visitor>,
     pub owner: Option<(OwnerId, Passing)>,
     pub bytes: Option<ByteInput>,
     pub output: Output,
@@ -148,6 +156,13 @@ impl Signature {
                 ByteInput::Slice(Access::Exclusive) => "&mut [u8]".into(),
                 ByteInput::Array(n) => format!("{{ b: Bytes | b.len() == {n} }}"),
             });
+        }
+        if let Some(visitor) = self.visitor {
+            let result = match visitor {
+                Visitor::Bool => "Bool",
+                Visitor::Result => "Result<Bool, RustError>",
+            };
+            args.push(format!("fn(u32) -> {result} needs E forbids Suspend"));
         }
         let value = match self.output.payload() {
             Payload::Owner(id) => owners[id.0].name.as_str(),
@@ -202,6 +217,12 @@ pub struct Import {
     pub path: Vec<String>,
     pub site: String,
     pub native: Option<Native>,
+}
+
+impl Import {
+    pub fn visitor(&self) -> Option<Visitor> {
+        self.native.as_ref()?.signature.visitor
+    }
 }
 
 impl Bindings {
