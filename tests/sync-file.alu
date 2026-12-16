@@ -1,0 +1,39 @@
+use std::io::*;
+use std::fs::*;
+
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+enum SyncError { Failed }
+
+fn store<S, G>(file: &mut AppendFile<S, G>, data: Bytes) -> Bool
+    needs FsAppend<S, G>, FsSync<S, G>, Stall {
+    let mut at = 0;
+    while at < data.len() {
+        let n = match file.appendSome(&data[at..data.len()]) {
+            Ok(n) => n,
+            Err(_) => { return false; },
+        };
+        if n == 0 { return false; }
+        at += n;
+    }
+    match file.sync() { Ok(_) => true, Err(_) => false, }
+}
+
+fn main(logs: &AppendDir<Logs>) -> Int
+    needs FsOpenAppend<Logs>, FsAppend<Logs>, FsSync<Logs>, FsClose<Logs>, Stall {
+    with grant(logs) as dir<G> {
+        match dir.openAppend(b"api/today.log") {
+            Err(_) => 1,
+            Ok(owner) => -> Int {
+                let mut file = move owner;
+                let saved = store(&mut file, b"record\n");
+                match AppendFile.close(move file) {
+                    Ok(_) => { if saved { return 0; } 2 },
+                    Err(_) => 3,
+                }
+            },
+        }
+    }
+}

@@ -215,6 +215,7 @@ fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         | Op::Len(x)
         | Op::OpenFile { path: x, .. }
         | Op::FileAppend(_, x)
+        | Op::FileAppendSome(_, x)
         | Op::Write(x)
         | Op::CheckPredicate(x, ..)
         | Op::Store(x, ..)

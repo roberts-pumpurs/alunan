@@ -38,6 +38,24 @@ impl File for Host {
         self.bytes.borrow_mut().extend_from_slice(bytes);
         Ok(())
     }
+    fn append_some(&self, bytes: &[u8]) -> io::Result<usize> {
+        if self.fail == 6 {
+            return Ok(0);
+        }
+        if self.fail == 7 {
+            return Ok(bytes.len() + 1);
+        }
+        let count = bytes.len().min(3);
+        self.append(&bytes[..count])?;
+        Ok(count)
+    }
+    fn sync(&self) -> io::Result<()> {
+        self.calls.borrow_mut().push('s');
+        if self.fail == 5 {
+            return Err(io::ErrorKind::Other.into());
+        }
+        Ok(())
+    }
     fn close(&self) -> io::Result<()> {
         self.calls.borrow_mut().push('c');
         if matches!(self.fail, 3 | 4) {
@@ -664,5 +682,41 @@ fn finish_file_releases_each_open_file_after_success_and_failed_cleanup() {
             .replace(", G>", ">")
             .replace(", H>", ">");
         outcomes(&(short + "    save(dir, argv[1], argv[2], true)\n}"));
+    }
+}
+
+#[test]
+fn short_appends_advance_once_and_sync_failure_still_consumes_the_owner() {
+    let program = compile(include_str!("../../tests/sync-file.alu")).unwrap();
+    for (fail, code, calls) in [
+        (0, 0, "owwwsc"),
+        (1, 1, "o"),
+        (2, 2, "owc"),
+        (3, 3, "owwwsc"),
+        (5, 2, "owwwsc"),
+        (6, 2, "oc"),
+        (7, 2, "oc"),
+    ] {
+        let host = Host {
+            fail,
+            calls: RefCell::default(),
+            bytes: RefCell::default(),
+        };
+        let status = program.command_with_grants(
+            &[b"test"],
+            &mut io::empty(),
+            &mut io::sink(),
+            &mut io::sink(),
+            &mut NoHeap,
+            Grants {
+                directories: &[&host],
+                ..Default::default()
+            },
+        );
+        assert_eq!(status.unwrap().unwrap(), code);
+        assert_eq!(host.calls.into_inner(), calls);
+        if calls.contains('s') {
+            assert_eq!(host.bytes.into_inner(), b"record\n");
+        }
     }
 }

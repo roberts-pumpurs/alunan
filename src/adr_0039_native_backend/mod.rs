@@ -700,6 +700,16 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 file_failure(failed, "Result")
             )
         }
+        Op::FileAppendSome(file, data) => {
+            format!("append_some({}, {})", local(*file), local(*data))
+        }
+        Op::SyncFile(file, failed) => {
+            let f = local(*file);
+            format!(
+                "(!{f}.sync || {f}.sync({f}.context)) ? {} : (Result){{0}}",
+                file_failure(failed, "Result")
+            )
+        }
         Op::FileRead(file, data) | Op::FileAppend(file, data) => {
             let f = local(*file);
             format!("{f}.call({f}.context, {})", local(*data))

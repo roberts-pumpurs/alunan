@@ -8,6 +8,7 @@ pub enum Operation {
     Read,
     Open,
     Append,
+    Sync,
     Close,
 }
 
@@ -18,6 +19,7 @@ impl Operation {
             Self::Read => "FsRead",
             Self::Open => "FsOpenAppend",
             Self::Append => "FsAppend",
+            Self::Sync => "FsSync",
             Self::Close => "FsClose",
         }
     }
@@ -27,6 +29,7 @@ impl Operation {
             Self::Read,
             Self::Open,
             Self::Append,
+            Self::Sync,
             Self::Close,
         ]
         .into_iter()
@@ -46,6 +49,12 @@ pub trait File {
         Err(std::io::ErrorKind::PermissionDenied.into())
     }
     fn append(&self, bytes: &[u8]) -> std::io::Result<()>;
+    fn append_some(&self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.append(bytes).map(|()| bytes.len())
+    }
+    fn sync(&self) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
     fn close(&self) -> std::io::Result<()>;
 }
 

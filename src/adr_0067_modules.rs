@@ -519,7 +519,13 @@ impl Tree {
                 if s.starts_with("zzAluHost")
                     || matches!(
                         s.as_str(),
-                        "OpenError" | "CloseError" | "PathPolicy" | "ReadDir" | "AppendDir"
+                        "OpenError"
+                            | "CloseError"
+                            | "SyncError"
+                            | "FsSync"
+                            | "PathPolicy"
+                            | "ReadDir"
+                            | "AppendDir"
                     )
                 {
                     self.facilities.insert(s.clone());

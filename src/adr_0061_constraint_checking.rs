@@ -315,11 +315,13 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::Failure(_)
         | Op::Read(_)
         | Op::FileRead(..)
+        | Op::FileAppendSome(..)
         | Op::ForgetCounter
         | Op::OpenFile { .. }
         | Op::LendFile(_)
         | Op::CloseFile(..)
         | Op::FileAppend(..)
+        | Op::SyncFile(..)
         | Op::Write(_) => {
             let var = Int::fresh_const("unknown");
             vars.push(var.clone());
@@ -722,6 +724,7 @@ fn check_with_budget(
                     | Op::LendFile(_)
                     | Op::CloseFile(..)
                     | Op::FileAppend(..)
+                    | Op::SyncFile(..)
                     | Op::Write(_)
                     | Op::ForgetCounter
             ) || matches!(
@@ -737,6 +740,7 @@ fn check_with_budget(
                 inst.op,
                 Op::Read(_)
                     | Op::FileRead(..)
+                    | Op::FileAppendSome(..)
                     | Op::GetByte(..)
                     | Op::Part(..)
                     | Op::BoundLength
@@ -766,7 +770,7 @@ fn check_with_budget(
                     Op::GetByte(bytes, index) => {
                         ok = Bool::and(&[ok, state[*index].lt(&state[*bytes])])
                     }
-                    Op::Read(into) | Op::FileRead(_, into) => {
+                    Op::Read(into) | Op::FileRead(_, into) | Op::FileAppendSome(_, into) => {
                         ok = Bool::and(&[ok, result.le(&state[*into])])
                     }
                     Op::Call(_, _, Some(bound)) => {

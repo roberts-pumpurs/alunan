@@ -1456,6 +1456,31 @@ impl Program {
                             },
                         ))
                     }
+                    Op::SyncFile(file, failed) => {
+                        let result = match get(*file) {
+                            Value::File(f) => f.sync().map(|()| 0).map_err(|_| *failed),
+                            _ => Err(*failed),
+                        };
+                        Value::plain(result)
+                    }
+                    Op::FileAppendSome(file, data) => {
+                        let bytes = get(*data).bytes(stack);
+                        let result = if bytes.is_empty() {
+                            Ok(0)
+                        } else {
+                            match get(*file) {
+                                Value::AppendFile(append) => append(bytes).map(|()| bytes.len()),
+                                Value::File(f) => f.append_some(bytes),
+                                _ => unreachable!("checked append handle"),
+                            }
+                            .and_then(|n| match n {
+                                0 => Err(io::ErrorKind::WriteZero.into()),
+                                n if n > bytes.len() => Err(io::ErrorKind::InvalidData.into()),
+                                n => Ok(n),
+                            })
+                        };
+                        Value::plain(result.map_err(|e| Failure::Write(e.kind())))
+                    }
                     Op::FileAppend(file, data) => {
                         let bytes = get(*data).bytes(stack);
                         let result = match get(*file) {

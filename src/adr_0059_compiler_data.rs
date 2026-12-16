@@ -723,6 +723,8 @@ pub enum Op {
     Write(LocalId),
     LendFile(LocalId),
     FileAppend(LocalId, LocalId),
+    FileAppendSome(LocalId, LocalId),
+    SyncFile(LocalId, crate::stream::Failure),
     FileRead(LocalId, LocalId),
     OpenFile {
         dir: LocalId,

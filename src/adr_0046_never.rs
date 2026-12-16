@@ -34,7 +34,9 @@ pub fn event_loop(body: &Body, head: BlockId, services: &[Service], span: &Span)
         | Op::Write(_)
         | Op::OpenFile { .. }
         | Op::CloseFile(..)
-        | Op::FileAppend(..) => true,
+        | Op::FileAppend(..)
+        | Op::SyncFile(..)
+        | Op::FileAppendSome(..) => true,
         Op::Call(Target::Operation { service, .. }, ..) => !services[service].callback,
         _ => false,
     }) {

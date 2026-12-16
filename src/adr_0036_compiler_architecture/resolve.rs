@@ -36,6 +36,7 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "FsOpenRead"
             | "AppendFile"
             | "FsAppend"
+            | "FsSync"
             | "FsOpenAppend"
             | "FsClose"
             | "Capability"

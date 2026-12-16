@@ -61,6 +61,8 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "File",
             "FsOpenAppend",
             "FsAppend",
+            "FsSync",
+            "SyncError",
             "FsClose",
         ],
     ),
@@ -169,6 +171,7 @@ pub fn check_flat(sources: &crate::explicit::sources::Sources) -> Result<(), Str
                     word,
                     "OpenError"
                         | "CloseError"
+                        | "SyncError"
                         | "PathPolicy"
                         | "File"
                         | "parallel"

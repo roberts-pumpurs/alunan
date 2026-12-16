@@ -14,11 +14,14 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
     let mut result = String::new();
     for (name, def) in [
         ("PathPolicy", "trait PathPolicy { const pattern: Bytes }\n"),
+        ("SyncError", "enum SyncError { Failed }\n"),
         ("OpenError", "enum OpenError { Denied }\n"),
         ("CloseError", "enum CloseError { Failed }\n"),
     ] {
         if items.contains(name)
-            || name != "PathPolicy" && (items.contains("ReadDir") || items.contains("AppendDir"))
+            || name == "SyncError" && items.contains("FsSync")
+            || matches!(name, "OpenError" | "CloseError")
+                && (items.contains("ReadDir") || items.contains("AppendDir"))
         {
             result.push_str(def);
         }
@@ -244,7 +247,8 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), Stri
                 Op::Read(_) => "Stdin.read",
                 Op::Write(_) => "Stdout.line",
                 Op::FileRead(..) => "FsRead",
-                Op::FileAppend(..) => "FsAppend",
+                Op::FileAppend(..) | Op::FileAppendSome(..) => "FsAppend",
+                Op::SyncFile(..) => "FsSync",
                 Op::OpenFile { dir, .. }
                     if body.locals[*dir].0.file_policy().unwrap().read_only =>
                 {

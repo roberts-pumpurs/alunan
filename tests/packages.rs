@@ -562,3 +562,38 @@ fn main() -> Int needs Stdin, Stdout, Entropy, Stall {
         assert_eq!(run.stdout, output.as_bytes());
     }
 }
+
+#[test]
+fn append_sync_requires_a_grant_and_an_existing_regular_file() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = include_str!("sync-file.alu")
+        .lines()
+        .filter(|s| !s.starts_with("enum ") && !s.starts_with("trait "))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace("use std::io::*;", "use std::io::WriteError;");
+    write(dir, "sync.alu", &src);
+    ok(dir, &["build", "sync.alu", "-o", "save"]);
+    let run = || {
+        Command::new(dir.join("save"))
+            .env("ALUNAN_DIR_logs", dir)
+            .status()
+            .unwrap()
+            .code()
+    };
+    assert_eq!(run(), Some(1));
+    write(dir, "real/today.log", "old\n");
+    symlink("real", dir.join("api")).unwrap();
+    assert_eq!(run(), Some(1));
+    fs::remove_file(dir.join("api")).unwrap();
+    fs::rename(dir.join("real"), dir.join("api")).unwrap();
+    assert_eq!(run(), Some(0));
+    assert_eq!(
+        fs::read(dir.join("api/today.log")).unwrap(),
+        b"old\nrecord\n"
+    );
+    write(dir, "sync.alu", &src.replace(", FsSync<S, G>", ""));
+    err(dir, &["check", "sync.alu"], "requires FsSync");
+}

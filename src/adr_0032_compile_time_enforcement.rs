@@ -136,6 +136,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::Not(x)
                 | Op::LendFile(x)
                 | Op::CloseFile(x, _)
+                | Op::SyncFile(x, _)
                 | Op::Read(x)
                 | Op::Write(x)
                 | Op::Ok(x)
@@ -151,6 +152,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 }
                 | Op::FileRead(x, y)
                 | Op::FileAppend(x, y)
+                | Op::FileAppendSome(x, y)
                 | Op::Concat(x, y)
                 | Op::Index(x, y)
                 | Op::CheckedAdd(x, y)

@@ -268,27 +268,31 @@ impl Builder<'_> {
         policy: FileScope,
         site: &Span,
     ) -> Result<(Ty, Op)> {
-        let (op, action, class) = if policy.read_only {
-            (Operation::Read, "read", "ReadFile")
+        let class = if policy.read_only {
+            "ReadFile"
         } else {
-            (Operation::Append, "append", "AppendFile")
+            "AppendFile"
         };
-        if method != action {
-            return Err(Error::new(
-                site.clone(),
-                format!("a borrowed {class} permits only {action}, found `{method}`"),
-            ));
-        }
-        let [data] = args else {
-            return Err(Error::new(
-                site.clone(),
-                format!("{action} expects one byte view"),
-            ));
+        let op = match (policy.read_only, method) {
+            (true, "read") => Operation::Read,
+            (false, "append" | "appendSome") => Operation::Append,
+            (false, "sync") => Operation::Sync,
+            _ => {
+                let allowed = if policy.read_only {
+                    "read"
+                } else {
+                    "append, appendSome or sync"
+                };
+                return Err(Error::new(
+                    site.clone(),
+                    format!("a borrowed {class} permits only {allowed}, found `{method}`"),
+                ));
+            }
         };
         self.require(
             &[Effect::File(op, policy)],
             site,
-            &format!("{class}.{action}"),
+            &format!("{class}.{method}"),
         )?;
         let start = self.loans.len();
         let Kind::Name(name) = &receiver.kind else {
@@ -296,16 +300,33 @@ impl Builder<'_> {
         };
         let (id, mutable) = self.access(name, &receiver.span, Access::Exclusive)?;
         let file = self.lend_file(id, mutable, name, Ty::AppendFile(policy), &receiver.span)?;
-        let result = if policy.read_only {
-            (
+        let result = match (method, args) {
+            ("sync", []) => {
+                let (errors, failed) = self.file_error("SyncError", "Failed", site)?;
+                (
+                    Ty::Result(ResultShape::UNIT, errors),
+                    Op::SyncFile(file, failed),
+                )
+            }
+            ("sync", _) => return Err(Error::new(site.clone(), "sync expects no arguments")),
+            ("read", [data]) => (
                 Ty::READ,
                 Op::FileRead(file, self.argument(data, Ty::ByteArray)?),
-            )
-        } else {
-            (
+            ),
+            ("appendSome", [data]) => (
+                Ty::Result(ResultShape::USIZE, Errors::WRITE),
+                Op::FileAppendSome(file, self.argument(data, Ty::Bytes)?),
+            ),
+            ("append", [data]) => (
                 Ty::WRITE,
                 Op::FileAppend(file, self.argument(data, Ty::Bytes)?),
-            )
+            ),
+            _ => {
+                return Err(Error::new(
+                    site.clone(),
+                    format!("{method} expects one byte view"),
+                ));
+            }
         };
         self.loans.truncate(start);
         Ok(result)

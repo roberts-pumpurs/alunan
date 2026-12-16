@@ -35,7 +35,10 @@ typedef struct { RESULT_HEADER; union { struct { size_t value, second; }; WideRe
 typedef struct { RESULT_HEADER; union { struct { size_t value, second; }; Buffer buffer; }; } BufferResult;
 typedef struct { RESULT_HEADER; union { size_t value; Buffer buffer; }; size_t second; } WideBufferResult;
 typedef struct { void *context; Result (*call)(void *, Array); } Reader;
-typedef struct { void *context; Result (*call)(void *, Bytes); } Writer;
+typedef struct { void *context; Result (*call)(void *, Bytes);
+    Result (*append_some)(void *, Bytes);
+    int (*sync)(void *);
+} Writer;
 
 static Result checked_add(size_t a, size_t b, size_t max) {
     if (b > max - a) return (Result){.error=OVERFLOW, .value=0};
@@ -52,6 +55,7 @@ static Bytes argument(Arguments argv, size_t i) {
 }
 
 static Result read_input(void *context, Array dest) {
+    if (!dest.len) return (Result){0};
     ssize_t n;
     do {
         n = read(*(int *)context, dest.data, dest.len);
@@ -114,4 +118,18 @@ static Result append(Buffer *b, Bytes bytes, Allocator *a) {
     if (bytes.len) memcpy(b->data + b->len, bytes.data, bytes.len);
     b->len += bytes.len;
     return (Result){.error=OK, .value=0};
+}
+
+static Result append_some(Writer writer, Bytes data) {
+    if (!data.len) return (Result){0};
+    Result r;
+    if (writer.append_some) {
+        r = writer.append_some(writer.context, data);
+    } else {
+        r = writer.call(writer.context, data);
+        if (!r.error) r.value = data.len;
+    }
+    if (!r.error && (!r.value || r.value > data.len))
+        return (Result){.error=WRITE_ERROR, .value=EIO};
+    return r;
 }

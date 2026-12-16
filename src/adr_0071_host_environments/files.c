@@ -46,6 +46,15 @@ static Result read_regular(void *ctx, Array dest) {
   int fd = (int)(intptr_t)ctx;
   return read_input(&fd, dest);
 }
+static int sync_regular(void *ctx) { return fsync((int)(intptr_t)ctx); }
+static Result append_prefix(void *ctx, Bytes src) {
+  ssize_t n;
+  do
+    n = write((int)(intptr_t)ctx, src.data, src.len);
+  while (n < 0 && errno == EINTR);
+  return n > 0 ? (Result){.value = (size_t)n}
+               : (Result){.error = WRITE_ERROR, .value = n < 0 ? errno : EIO};
+}
 static Result append_regular(void *ctx, Bytes src) {
   int err = write_all((int)(intptr_t)ctx, src.data, src.len);
   return (Result){.error = err ? WRITE_ERROR : OK, .value = err};
@@ -62,7 +71,8 @@ static int grant_append(void *ctx, Bytes name, OwnedFile *file) {
   int fd = open_regular(*(int *)ctx, name, O_WRONLY | O_APPEND);
   if (fd < 0)
     return -1;
-  *file = (OwnedFile){.writer = {(void *)(intptr_t)fd, append_regular},
+  *file = (OwnedFile){.writer = {(void *)(intptr_t)fd, append_regular,
+                                 append_prefix, sync_regular},
                       .close = close_regular};
   return 0;
 }
