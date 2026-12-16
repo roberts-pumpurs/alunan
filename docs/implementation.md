@@ -688,9 +688,12 @@ for the packaged compiler.
 - [x] [Use declared unsigned widths in borrow conditions](adr/0054-borrow-conditions.md#unsigned-guard-widths).
   Run `cargo test --locked guard_width` and `cargo test --locked disk_cache`
   for 144 comparisons, widening edits and reuse after a byte write changes.
-- [ ] Return named mutable slices under ADR 0056. Check each range pair,
-  reject duplicate loans and escapes, and preserve declared lengths
-  when a helper forwards both results. Run `cargo test --locked slice_results`.
+- [x] [Return named slices and forward pairs](adr/0056-slice-results.md#returning-named-slices).
+  Run `cargo test --locked slice_results` for 200 range pairs, duplicate
+  loans, escapes and declared lengths across three calls.
+- [ ] Preserve scalar error payloads inside `finish` and `mapErr` under
+  ADRs 0017 and 0018. Compare error layouts, check both failing operations
+  and reject recursive payloads. Run `cargo test --locked nested_cause`.
 
 ### Verification rules
 
@@ -771,7 +774,7 @@ nothing. Update the row when a test lands.
 | [0050](adr/0050-explicit-propagation.md) | Partial. Methods, open callbacks, operations and direct calls forward Panic and typed raises. Mixed calls require a catch. NoRaise bounds cover named callbacks. | 0009, 0016, 0049 | [`adr_0050_explicit_propagation`](../src/adr_0050_explicit_propagation.rs) | Require `?` for forwarded raises and panics, including open effects. Reject `mixed()?` and `mixed()??`. Catch first and propagate each result separately. | `cargo test --locked mixed_calls`, `cargo test --locked panic` and `cargo test --locked callback_bound` |
 | [0051](adr/0051-error-cleanup.md) | Partial. Result errors, panics and typed raises run scheduled frees. Struct releases also run on propagated Result errors. | 0016, 0049, 0052 | [`adr_0051_error_cleanup`](../src/adr_0051_error_cleanup.rs) | Release reached owners in reverse order on escaping errors, raises and panics. Preserve owners on local recovery or success. Reject fallible releases and double moves. | `cargo test --locked errdefer` , `cargo test --locked deferred_owner` and `cargo test --locked storage_swap` |
 | [0031](adr/0031-grant-identity.md) | Verified for append files, helper results, handlers and named callbacks. | 0027, 0030 | [`adr_0031_grant_identity`](../src/adr_0031_grant_identity.rs) | Preserve one grant through sibling opens and moves. Reject mixed grants, escaping handles and undeclared handler writes. Emit no grant field or comparison. | `cargo test --locked grant_identity` and `cargo test --locked generic_directory` |
-| [0056](adr/0056-slice-results.md) | Partial. Direct slice pairs and length promises work in one file. Separate compilation remains open. | 0024, 0043, 0055 | [`adr_0056_slice_results`](../src/adr_0056_slice_results.rs) | Check separation at each return. Keep the parent reserved through both last uses. Require a guard or length promise for indexing. Split `abcdef` at two into `ab` and `cdef`. | `cargo test --locked slice_results` |
+| [0056](adr/0056-slice-results.md) | Partial. Direct, named and forwarded slice pairs carry length promises within a file. Separate compilation remains open. | 0024, 0043, 0055 | [`adr_0056_slice_results`](../src/adr_0056_slice_results.rs) | Check separation at each return. Keep the parent reserved through both last uses. Require a guard or length promise for indexing. Split `abcdef` at two into `ab` and `cdef`. | `cargo test --locked slice_results` |
 | [0033](adr/0033-checked-paths.md) | Verified for direct byte matcher predicates and host callbacks. Equivalent user-defined algorithms still require a raw open. | 0031, 0034, 0035 | [`adr_0033_checked_paths`](../src/adr_0033_checked_paths.rs) | Keep facts specific to a policy and view. Count zero literal checks and one dynamic check for identical rules. Change one rule and require two checks. Enforce each host open. | `cargo test --locked checked_paths`, `cargo test --locked scoped_paths` and `cargo test --locked checked_open`. |
 
 ### Proposals awaiting decisions

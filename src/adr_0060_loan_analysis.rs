@@ -460,6 +460,9 @@ fn transfer(
             body.held.conflicts(body, aliases, inst, &shared)
         } else {
             match &inst.op {
+                // Returning a slice lends it exclusively, just like
+                // passing it to a call alongside a live reborrow.
+                Op::Pair(args) if ty == Ty::SlicePair => args.contains(&owner),
                 Op::Call(_, args, _) => {
                     exclusive(owner) && args.iter().any(|&arg| body.storage(arg) == owner)
                 }

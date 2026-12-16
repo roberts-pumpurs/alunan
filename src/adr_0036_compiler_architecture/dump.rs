@@ -284,6 +284,7 @@ impl Program {
             | Op::CheckProgress(_)
             | Op::CheckPredicate(..)
             | Op::BoundLiteral(_)
+            | Op::BoundLength
             | Op::BoundCall(..)
             | Op::SnapshotLimit(_)
             | Op::AssumeLimit(..)

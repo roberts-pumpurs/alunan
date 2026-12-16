@@ -954,6 +954,7 @@ impl Program {
                     | Op::ForgetField(..)
                     | Op::ForgetCounter
                     | Op::BoundLiteral(_)
+                    | Op::BoundLength
                     | Op::BoundCall(..)
                     | Op::SnapshotLimit(_)
                     | Op::AssumeLimit(..)

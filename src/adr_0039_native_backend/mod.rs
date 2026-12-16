@@ -693,6 +693,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         | Op::CheckProgress(_)
         | Op::CheckRead(..)
         | Op::BoundLiteral(_)
+        | Op::BoundLength
         | Op::BoundCall(..)
         | Op::SnapshotLimit(_)
         | Op::AssumeLimit(..)

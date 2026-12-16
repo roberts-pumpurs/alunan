@@ -130,19 +130,91 @@ mod tests {
             .collect::<Vec<_>>();
         for a in &ranges {
             for b in &ranges {
-                let source = format!(
-                    "fn pair(buf: &mut [u8]) -> (&mut [u8], &mut [u8]) {{
-                    if buf.len() < 3 {{ return (&mut buf[0..0], &mut buf[0..0]); }}
-                    (&mut buf[{a:?}], &mut buf[{b:?}])
-                }}"
-                );
-                if a.clone().any(|i| b.contains(&i)) {
-                    reject(&source, "ranges are disjoint");
-                } else {
-                    compile(&source).unwrap();
+                for tail in [
+                    format!("(&mut buf[{a:?}], &mut buf[{b:?}])"),
+                    format!("let a = &mut buf[{a:?}]; let b = &mut buf[{b:?}]; (a, b)"),
+                ] {
+                    let program = &format!(
+                        "fn pair(buf: &mut [u8]) -> (&mut [u8], &mut [u8]) {{
+                        if buf.len() < 3 {{ return (&mut buf[0..0], &mut buf[0..0]); }}
+                        {tail}
+                    }}"
+                    );
+                    if a.clone().any(|i| b.contains(&i)) {
+                        reject(program, "ranges are disjoint");
+                    } else {
+                        compile(program).unwrap();
+                    }
                 }
             }
         }
+    }
+
+    #[test]
+    fn slice_results_check_named_loans_on_each_return() {
+        let named = include_str!("../tests/programs/split-result-named.alu");
+        let overlap = include_str!("../tests/programs/split-result-named-overlap.alu");
+        for pair in ["(child, all)", "(all, child)"] {
+            let src = overlap.replace("(child, all)", pair);
+            reject(&src, "ranges are disjoint");
+            compile(&src.replace("0..all.len()", "0..0")).unwrap();
+        }
+        reject(
+            &named.replace("(b, a)", "(a, a)"),
+            "same mutable slice twice",
+        );
+        reject(
+            &overlap
+                .replace("0..all.len()", "0..0")
+                .replace("(child, all)", "(child, child)"),
+            "same mutable slice twice",
+        );
+        reject(
+            &named.replace(
+                "let suffix = &mut buffer[mid..n];",
+                "let mut local = [0u8; 2]; let suffix = &mut local[0..2];",
+            ),
+            "escape",
+        );
+        reject(
+            &named.replace(
+                "let (a, b) = split(&mut data, mid);",
+                "let mut local = [0u8; 2]; let (a, b) = split(&mut local, 0);",
+            ),
+            "escape",
+        );
+        let branches = named.replace(
+            "(prefix, suffix)",
+            "if mid == 0 { return (prefix, suffix); } (prefix, &mut buffer[mid..n])",
+        );
+        assert_eq!(output(&branches), b"T.\n..HT.!\n");
+        reject(
+            &branches.replace("return (prefix, suffix)", "return (suffix, suffix)"),
+            "same mutable slice twice",
+        );
+    }
+
+    #[test]
+    fn slice_results_erase_promises_on_a_forwarded_pair() {
+        let source = include_str!("../tests/programs/split-result-named.alu");
+        let refined = source
+            .replace("{ second: &mut [u8] | second.len() == mid }", "&mut [u8]")
+            .replace("head[1] = b'H';", "if head.len() > 1 { head[1] = b'H'; }");
+        let plain = refined.replace("{ prefix: &mut [u8] | prefix.len() == mid }", "&mut [u8]");
+        assert_ne!(plain, refined);
+        let code = |src: &str| {
+            let program = compile(src).unwrap();
+            let c = crate::adr_0039_native_backend::emit(&program, src).unwrap();
+            (
+                program
+                    .bodies
+                    .iter()
+                    .map(|b| b.locals.len())
+                    .collect::<Vec<_>>(),
+                c,
+            )
+        };
+        assert_eq!(code(&plain), code(&refined));
     }
 
     #[test]

@@ -625,6 +625,8 @@ pub enum Op {
     CheckRead(LocalId, Conditions<LocalId>),
     SnapshotLimit(LocalId),
     BoundLiteral(usize),
+    // A forwarded slice length is arbitrary within the callee's promises.
+    BoundLength,
     BoundCall(usize, Vec<LocalId>, Option<usize>),
     AssumeLimit(LocalId, Conditions<LocalId>),
     CheckLimit(LocalId, Conditions<LocalId>),

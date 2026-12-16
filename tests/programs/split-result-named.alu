@@ -1,0 +1,32 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn halves(buffer: &mut [u8], mid: AtMost(buffer.len()))
+    -> ({ left: &mut [u8] | left.len() == mid }, &mut [u8]) {
+    let n = buffer.len();
+    let prefix = &mut buffer[0..mid];
+    let suffix = &mut buffer[mid..n];
+    (prefix, suffix)
+}
+
+fn split(data: &mut [u8], mid: AtMost(data.len()))
+    -> ({ prefix: &mut [u8] | prefix.len() == mid }, &mut [u8]) {
+    halves(&mut data, mid)
+}
+
+fn reversePair(data: &mut [u8], mid: AtMost(data.len()))
+    -> (&mut [u8], { second: &mut [u8] | second.len() == mid }) {
+    let (a, b) = split(&mut data, mid);
+    (b, a)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut bytes = [b'.'; 6];
+    let (tail, head) = reversePair(&mut bytes[1..5], 2);
+    head[1] = b'H';
+    if tail.len() > 0 { tail[0] = b'T'; }
+    bytes[5] = b'!';
+    let view = &tail[0..tail.len()];
+    discard Stdout.line(view);
+    discard Stdout.line(&bytes[0..6]);
+    0
+}

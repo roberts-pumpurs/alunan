@@ -3058,3 +3058,37 @@ fn guard_width_rechecks_parameter_snapshot_and_success_after_widening() {
     );
     assert!(overlap.contains("count = 4294967296"), "{overlap}");
 }
+
+#[test]
+fn slice_results_recheck_named_ranges_and_forwarded_promises() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/split-result-named.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    assert!(trace(home, &file).contains("reuse borrow(halves)"));
+    for (from, to, reason) in [
+        ("buffer[mid..n]", "buffer[0..n]", "ranges are disjoint"),
+        ("(b, a)", "(a, b)", "count bound"),
+        (
+            "halves(&mut data, mid)",
+            "halves(&mut data, 0)",
+            "count bound",
+        ),
+        (
+            "{ left: &mut [u8] | left.len() == mid }",
+            "&mut [u8]",
+            "count bound",
+        ),
+        (
+            "{ second: &mut [u8] | second.len() == mid }",
+            "&mut [u8]",
+            "head[1]",
+        ),
+        ("bytes[5]", "bytes[1]", "invalidate borrowed bytes"),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &source.replace(from, to));
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

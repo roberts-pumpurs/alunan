@@ -296,6 +296,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::FindText(..)
         | Op::Utf8(_)
         | Op::Part(..)
+        | Op::BoundLength
         | Op::IsMember(..)
         | Op::IsInfoExit(..)
         | Op::IsCase(..)
@@ -545,6 +546,7 @@ fn check_with_budget(
                 Op::Read(_)
                     | Op::GetByte(..)
                     | Op::Part(..)
+                    | Op::BoundLength
                     | Op::FindText(..)
                     | Op::SliceText(..)
                     | Op::Utf8(_)

@@ -2,39 +2,99 @@ use super::*;
 
 impl Builder<'_> {
     pub(super) fn return_slices(&mut self, expr: &Expr) -> Result<LocalId> {
+        if let Some(pair) = self.slice_call(expr, &expr.span, None)? {
+            return Ok(pair);
+        }
         let Kind::Pair(left, right) = &expr.kind else {
             return Err(Error::new(
                 expr.span.clone(),
                 "return a pair of mutable byte ranges",
             ));
         };
-        let contract = self.function.slices.as_ref().unwrap();
+        let mut part = |value: &Expr, index: usize| {
+            if !matches!(value.kind, Kind::Range(..) | Kind::Name(_)) {
+                return Err(Error::new(
+                    value.span.clone(),
+                    "return a range such as `&mut data[0..mid]` or a named mutable slice",
+                ));
+            }
+            // Both views become exclusive together at Pair. Check their
+            // regions there so empty reborrows work in either order.
+            let start = self.loans.len();
+            let id = self.argument(value, Ty::ByteArray)?;
+            self.loans.truncate(start);
+            self.check_return_length(id, index, &value.span);
+            Ok(id)
+        };
+        let parts = [part(left, 0)?, part(right, 1)?];
+        if parts[0] == parts[1] {
+            return Err(Error::new(
+                right.span.clone(),
+                "cannot return the same mutable slice twice",
+            )
+            .related(left.span.clone(), "first returned here"));
+        }
+        Ok(self.emit(Ty::SlicePair, Op::Pair(parts), &expr.span))
+    }
+
+    fn check_return_length(&mut self, id: LocalId, index: usize, span: &Span) {
+        let Some(p) = &self.function.slices.as_ref().unwrap().0[index] else {
+            return;
+        };
         let params = self
             .function
             .params
             .iter()
             .map(|(name, _)| self.names[name].0)
             .collect::<Vec<_>>();
-        let mut part = |value: &Expr, index: usize| {
-            if !matches!(value.kind, Kind::Range(..)) {
-                return Err(Error::new(
-                    value.span.clone(),
-                    "return a range such as `&mut data[0..mid]`",
-                ));
+        let proof = self.emit(Ty::Unit, Op::CheckLimit(id, p.bound.bind(&params)), span);
+        self.body.limit_sites.insert(proof, p.site.clone());
+    }
+
+    // Destructuring needs the named parts. When forwarding the pair
+    // directly, prove each promised length without extracting a slice.
+    fn slice_call(
+        &mut self,
+        expr: &Expr,
+        span: &Span,
+        names: Option<&[String; 2]>,
+    ) -> Result<Option<LocalId>> {
+        if let Kind::Call(name, args) = &expr.kind
+            && self.callback(name).is_none()
+            && let Some(index) = self.target(name, &expr.span)
+            && let Some(contract) = &self.signatures[index].slices
+        {
+            let (ty, op) = self.function_call(index, None, args, &expr.span, Route::Bare)?;
+            let Op::Call(_, values, _) = &op else {
+                unreachable!()
+            };
+            let source = values[self.signatures[index].from[0].param];
+            let bounds = contract.bounds().map(|bound| bound.map(|b| b.bind(values)));
+            let pair = self.emit(ty, op, &expr.span);
+            for (i, bound) in bounds.into_iter().enumerate() {
+                let view = if let Some(names) = names {
+                    if names[i] == "_" {
+                        continue;
+                    }
+                    let view = self.emit(Ty::ByteArray, Op::Part(pair, i), span);
+                    self.body.slice_parents.insert(view, source);
+                    self.names.insert(names[i].clone(), (view, true));
+                    view
+                } else if self.function.slices.as_ref().unwrap().0[i].is_some() {
+                    self.emit(Ty::Usize, Op::BoundLength, span)
+                } else {
+                    continue;
+                };
+                if let Some(bound) = bound {
+                    self.emit(Ty::Unit, Op::AssumeLimit(view, bound), span);
+                }
+                if names.is_none() {
+                    self.check_return_length(view, i, span);
+                }
             }
-            let id = self.argument(value, Ty::ByteArray)?;
-            if let Some(p) = &contract.0[index] {
-                let proof = self.emit(
-                    Ty::Unit,
-                    Op::CheckLimit(id, p.bound.bind(&params)),
-                    &value.span,
-                );
-                self.body.limit_sites.insert(proof, p.site.clone());
-            }
-            Ok(id)
-        };
-        let parts = [part(left, 0)?, part(right, 1)?];
-        Ok(self.emit(Ty::SlicePair, Op::Pair(parts), &expr.span))
+            return Ok(Some(pair));
+        }
+        Ok(None)
     }
 
     pub(super) fn unpack_pair(
@@ -94,29 +154,7 @@ impl Builder<'_> {
             }
             return Ok(());
         }
-        if let Kind::Call(name, args) = &expr.kind
-            && self.callback(name).is_none()
-            && let Some(index) = self.target(name, &expr.span)
-            && let Some(contract) = &self.signatures[index].slices
-        {
-            let (ty, op) = self.function_call(index, None, args, &expr.span, Route::Bare)?;
-            let Op::Call(_, values, _) = &op else {
-                unreachable!()
-            };
-            let source = values[self.signatures[index].from[0].param];
-            let bounds = contract.bounds().map(|bound| bound.map(|b| b.bind(values)));
-            let pair = self.emit(ty, op, &expr.span);
-            for (i, (name, bound)) in names.iter().zip(bounds).enumerate() {
-                if name == "_" {
-                    continue;
-                }
-                let view = self.emit(Ty::ByteArray, Op::Part(pair, i), span);
-                self.body.slice_parents.insert(view, source);
-                if let Some(bound) = bound {
-                    self.emit(Ty::Unit, Op::AssumeLimit(view, bound), span);
-                }
-                self.names.insert(name.clone(), (view, true));
-            }
+        if self.slice_call(expr, span, Some(names))?.is_some() {
             return Ok(());
         }
         let pair = self.expr(expr)?;

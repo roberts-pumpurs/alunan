@@ -1,0 +1,5 @@
+fn overlap(data: &mut [u8]) -> (&mut [u8], &mut [u8]) {
+    let all = &mut data[0..data.len()];
+    let child = &mut all[0..all.len()];
+    (child, all)
+}

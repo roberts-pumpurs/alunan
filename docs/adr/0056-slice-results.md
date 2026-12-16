@@ -101,6 +101,24 @@ even without a caller. The caller retains access to bytes outside the
 argument. A shared view derived from `right` keeps the original
 argument reserved through its last use.
 
-The compiler accepts direct range pairs and immediate destructuring
-of a named function call. Separate compilation and general tuple
-values remain open.
+## Returning named slices
+
+Search [the named split](../../tests/programs/split-result-named.alu)
+for `prefix`, `suffix` and `(b, a)`. The first function names both
+slices before it returns them. The second forwards the pair. The third
+reverses the order. The caller can still write `head[1]` because the
+last signature promises the length of the second result.
+
+The return lends both views at once. The compiler checks all 100
+range pairs again with named slices. Returning a [parent with a
+nonempty child](../../tests/programs/split-result-named-overlap.alu)
+fails in either order. Two distinct empty ranges can coexist. Returning
+the same exclusive binding twice would duplicate it, even when empty.
+
+When a helper forwards a call, the checker starts with an unknown
+length for each result it needs to prove. It assumes the callee's
+declared bounds and checks the helper's promises. The compiler removes
+these lengths before execution. The tests compare the generated C
+and interpreter frame sizes with and without a forwarding promise.
+
+Separate compilation and general tuple values remain open.

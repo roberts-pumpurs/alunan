@@ -3356,3 +3356,8 @@ fn joined_bound_keeps_the_chosen_bytes_without_a_runtime_helper() {
 fn guard_width_compares_unsigned_bytes_and_full_width_counts() {
     compare_sanitized_program("guard-width", "L\nR\nS\nB\nB\nA\nW\n");
 }
+
+#[test]
+fn slice_results_return_named_views_across_two_frames() {
+    compare_sanitized_program("split-result-named", "T.\n..HT.!\n");
+}

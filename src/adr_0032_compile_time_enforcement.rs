@@ -39,6 +39,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
             | Op::CheckProgress(_)
             | Op::CheckPredicate(..)
             | Op::BoundLiteral(_)
+            | Op::BoundLength
             | Op::BoundCall(..)
             | Op::SnapshotLimit(_)
             | Op::AssumeLimit(..)
@@ -191,6 +192,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::CheckProgress(_)
                 | Op::CheckPredicate(..)
                 | Op::BoundLiteral(_)
+                | Op::BoundLength
                 | Op::BoundCall(..)
                 | Op::SnapshotLimit(_)
                 | Op::AssumeLimit(..)
