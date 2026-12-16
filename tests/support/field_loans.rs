@@ -120,3 +120,24 @@ impl Suite {
         assert_eq!(actual.len(), expected.len(), "run {run} output length");
     }
 }
+
+// Each trip creates a new owner. The first and second trips must
+// select opposite fields, even when both pass through the same call.
+pub fn result_loops() -> Vec<(String, [&'static str; 3])> {
+    let source = include_str!("../programs/selected-storage-loop.alu");
+    let mut cases = vec![];
+    for program in [
+        source.replace("match &mut result", "match &result"),
+        source.to_owned(),
+        source
+            .replace("&left, &right", "&mut left, &mut right")
+            .replace("&self.", "&mut self."),
+    ] {
+        cases.push((
+            program.replace("i == 1", "i != 1"),
+            ["", "right\n", "right\nleft\n"],
+        ));
+        cases.push((program, ["", "left\n", "left\nright\n"]));
+    }
+    cases
+}

@@ -5601,3 +5601,58 @@ fn selected_storage_append_checks_both_loans_and_the_allocator_after_edits() {
         assert!(error.contains(reason), "{error}");
     }
 }
+
+#[test]
+fn ownership_model_restores_legal_reads_and_transfers_after_rejected_edits() {
+    let borrowed = include_str!("programs/selected-storage-loop.alu");
+    let finish = include_str!("programs/finish-split.alu");
+    let ranges = include_str!("programs/adjacent-write.alu");
+    for (good, bad, reason, status) in [
+        (
+            borrowed,
+            borrowed
+                .replace("discard Stdout.line(part);", "")
+                .replace("i +=", "discard Stdout.line(part); i +="),
+            "invalidate borrowed bytes",
+            0,
+        ),
+        (
+            finish,
+            finish.replace("consume(move saved, alloc, 2)", "2"),
+            "ownership differs across paths",
+            2,
+        ),
+        (
+            ranges,
+            ranges.replace("data[2] =", "data[3] ="),
+            "ranges are disjoint",
+            0,
+        ),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("source.alu");
+        fs::write(&file, good).unwrap();
+        trace(home.path(), &file);
+        let before = invoke(home.path(), &file, "run", &["x", "y"]);
+        assert!(
+            before.status.code() == Some(status) && before.stderr.is_empty(),
+            "{before:?}"
+        );
+
+        let warm = rejected_edits(home.path(), &file, &bad);
+        assert!(warm.contains(reason), "{warm}");
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(warm, rejected_edits(clean.path(), &file, &bad));
+
+        fs::write(&file, good).unwrap();
+        trace(home.path(), &file);
+        assert_eq!(before, invoke(home.path(), &file, "run", &["x", "y"]));
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        {
+            let exe = home.path().join("program");
+            let build = invoke(home.path(), &file, "build", &["-o", exe.to_str().unwrap()]);
+            assert!(build.status.success(), "{build:?}");
+            assert_eq!(before, Command::new(exe).args(["x", "y"]).output().unwrap());
+        }
+    }
+}

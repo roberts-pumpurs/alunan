@@ -4182,13 +4182,13 @@ fn ownership_model_native_cleanup_releases_the_expected_allocations() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("cleanup.alu");
     let exe = dir.path().join("cleanup");
-    for case in cleanup::cases() {
+    for case in cleanup::cases().into_iter().chain(cleanup::transfers()) {
         if !case.errors.is_empty() {
             continue;
         }
         fs::write(&file, &case.source).unwrap();
         sanitized_command(file.to_str().unwrap(), &exe);
-        for run in cleanup::runs(case.success_order) {
+        for run in case.runs {
             let native = Command::new(&exe)
                 .env("ALUNAN_TEST_RELEASE_ORDER", run.releases)
                 .args(
@@ -4202,6 +4202,8 @@ fn ownership_model_native_cleanup_releases_the_expected_allocations() {
                     ]
                     .map(|n| n.to_string()),
                 )
+                .arg("--")
+                .args(run.fail_close.then_some("fail"))
                 .output()
                 .unwrap();
             assert_eq!(
@@ -4214,4 +4216,35 @@ fn ownership_model_native_cleanup_releases_the_expected_allocations() {
             assert!(native.stderr.is_empty(), "{native:?}");
         }
     }
+}
+
+#[test]
+fn ownership_model_native_renews_and_releases_each_loop_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("loop.alu");
+    for (source, [zero, one, two]) in field_loans::result_loops() {
+        fs::write(&file, source).unwrap();
+        check_release_order(
+            file.to_str().unwrap(),
+            "4",
+            &[
+                ("8 0 0 0 0 0 --", 0, "", zero),
+                ("8 0 0 0 2 1 -- x", 0, "21", one),
+                ("8 0 0 0 4 2 -- x x", 0, "2143", two),
+            ],
+        );
+    }
+}
+
+#[path = "support/nested_ranges.rs"]
+mod nested_ranges;
+
+#[test]
+fn ownership_model_native_writes_preserve_nested_aliases() {
+    let (source, output) = nested_ranges::suite(|_, _| {});
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("ranges.alu");
+    fs::write(&file, source).unwrap();
+    let args = format!("8 0 0 0 0 {} --", output.lines().count());
+    check_release_order(file.to_str().unwrap(), "0", &[(&args, 0, "", &output)]);
 }

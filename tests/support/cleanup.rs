@@ -34,7 +34,7 @@ fn plans(name: &str) -> Vec<Plan> {
 pub struct Case {
     pub source: String,
     pub errors: Vec<&'static str>,
-    pub success_order: &'static str,
+    pub runs: Vec<Run>,
 }
 
 pub fn cases() -> Vec<Case> {
@@ -89,7 +89,7 @@ fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free
             cases.push(Case {
                 source,
                 errors,
-                success_order,
+                runs: runs(success_order).into(),
             });
         }
     }
@@ -99,6 +99,7 @@ fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free
 // A failed allocation creates no host block. Errors skip the explicit
 // moves and run scheduled releases in reverse declaration order.
 pub struct Run {
+    pub fail_close: bool,
     pub fail_alloc: usize,
     pub fail_write: usize,
     pub requests: usize,
@@ -108,7 +109,7 @@ pub struct Run {
     pub output: &'static str,
 }
 
-pub fn runs(success: &'static str) -> [Run; 5] {
+fn runs(success: &'static str) -> [Run; 5] {
     [
         (1, 0, 1, 0, 1, "", ""),
         (2, 0, 2, 0, 1, "1", ""),
@@ -118,6 +119,7 @@ pub fn runs(success: &'static str) -> [Run; 5] {
     ]
     .map(
         |(fail_alloc, fail_write, requests, writes, status, releases, output)| Run {
+            fail_close: false,
             fail_alloc,
             fail_write,
             requests,
@@ -127,4 +129,68 @@ pub fn runs(success: &'static str) -> [Run; 5] {
             output,
         },
     )
+}
+
+pub fn transfers() -> Vec<Case> {
+    let source = include_str!("../programs/finish-split.alu");
+    let mut cases = vec![];
+    for reverse_pair in [false, true] {
+        let pair = if reverse_pair {
+            source.to_owned()
+        } else {
+            source.replace("(move right, move left)", "(move left, move right)")
+        };
+        for reverse_defer in [false, true] {
+            let program = if reverse_defer {
+                pair.replace(
+                    "defer Buffer.free(move x, alloc);\n    defer Buffer.free(move y, alloc);",
+                    "defer Buffer.free(move y, alloc);\n    defer Buffer.free(move x, alloc);",
+                )
+            } else {
+                pair.clone()
+            };
+            // The first scheduled release runs last. On failure before
+            // pack, the original bindings still own both allocations.
+            let order = if reverse_pair == reverse_defer {
+                "21"
+            } else {
+                "12"
+            };
+            let mut runs = vec![];
+            for fail_close in [false, true] {
+                let success = if fail_close { 2 } else { 0 };
+                let failure = if fail_close { 3 } else { 1 };
+                let (both, first, second) = if reverse_pair {
+                    ("ready\n22\n1\n", "ready\n22\n", "ready\n1\n")
+                } else {
+                    ("ready\n1\n22\n", "ready\n1\n", "ready\n22\n")
+                };
+                for (fail_alloc, fail_write, requests, writes, status, releases, output) in [
+                    (1, 0, 1, 0, failure, "", ""),
+                    (2, 0, 2, 0, failure, "1", ""),
+                    (0, 1, 2, 1, failure, "21", ""),
+                    (0, 2, 2, 3, success, order, second),
+                    (0, 3, 2, 3, success, order, first),
+                    (0, 0, 2, 3, success, order, both),
+                ] {
+                    runs.push(Run {
+                        fail_close,
+                        fail_alloc,
+                        fail_write,
+                        requests,
+                        writes,
+                        status,
+                        releases,
+                        output,
+                    });
+                }
+            }
+            cases.push(Case {
+                source: program,
+                errors: vec![],
+                runs,
+            });
+        }
+    }
+    cases
 }

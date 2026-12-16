@@ -1,0 +1,47 @@
+struct Row<A> { left: Buffer<A>, right: Buffer<A> }
+type WorkError = OutOfMemory | WriteError;
+
+fn pack<A>(row: Row<A>, ready: Unit) -> (Buffer<A>, Buffer<A>) {
+    let { left, right } = move row;
+    (move right, move left)
+}
+
+fn build<A>(alloc: &mut Allocator<A>) -> Result<(Buffer<A>, Buffer<A>), WorkError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let mut a: Buffer<A> = Buffer.empty();
+    let mut b: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move a, alloc);
+    errdefer Buffer.free(move b, alloc);
+    appendGrowing(&mut a, b"1", alloc)?;
+    appendGrowing(&mut b, b"22", alloc)?;
+    let ready = Stdout.line(b"ready")?;
+    let row = Row { left: move a, right: move b };
+    Ok(pack(move row, ready))
+}
+
+fn close(fail: Bool) -> Result<Unit, Utf8Error> {
+    if fail { discard utf8(b"a\xff")?; }
+    Ok(())
+}
+
+fn consume<A>(pair: (Buffer<A>, Buffer<A>), alloc: &mut Allocator<A>, status: Int) -> Int
+    needs Free<A>, Stdout {
+    let (x, y) = move pair;
+    defer Buffer.free(move x, alloc);
+    defer Buffer.free(move y, alloc);
+    discard Stdout.line(x.bytes());
+    discard Stdout.line(y.bytes());
+    status
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let work = build(alloc);
+    let closed = close(argv.len() > 1);
+    let result = finish(move work, move closed);
+    match move result {
+        Ok(pair) => consume(move pair, alloc, 0),
+        Err(FinishError.Work(_)) => 1,
+        Err(FinishError.Cleanup(saved, _)) => consume(move saved, alloc, 2),
+        Err(FinishError.Both(_, _)) => 3,
+    }
+}

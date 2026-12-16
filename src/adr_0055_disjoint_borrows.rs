@@ -504,3 +504,40 @@ mod first_byte {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/support/nested_ranges.rs"]
+mod nested_ranges;
+
+#[test]
+fn ownership_model_checks_writes_against_the_bytes_of_a_nested_alias() {
+    use crate::{allocation::System, compiler::compile};
+    let mut rejected = 0;
+    let (source, expected) = nested_ranges::suite(|source, index| {
+        let err = compile(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert!(
+            err.message.contains("ranges are disjoint"),
+            "{source}\n{err:?}"
+        );
+        assert_eq!(&source[err.span], format!("data[{index}]"));
+        rejected += 1;
+    });
+    let program =
+        compile(&source).unwrap_or_else(|e| panic!("{}", e.render("ranges.alu", &source)));
+    let mut out = vec![];
+    let status = program.command(
+        &[b"test"],
+        &mut std::io::empty(),
+        &mut out,
+        &mut vec![],
+        &mut System,
+    );
+    assert_eq!(status, Some(0));
+    assert_eq!(String::from_utf8(out).unwrap(), expected);
+    println!(
+        "{rejected} rejected, {} valid nested aliases",
+        expected.lines().count() / 2
+    );
+}

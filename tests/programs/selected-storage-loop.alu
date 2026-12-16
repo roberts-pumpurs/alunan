@@ -1,0 +1,36 @@
+struct Pair<A> { left: Buffer<A>, right: Buffer<A> }
+impl Pair {
+    fn choose(self only { &left, &right }, first: Bool) -> Bytes from { self.left, self.right } {
+        let p = if first { &self.left } else { &self.right };
+        p.*.bytes()
+    }
+}
+fn release<A>(row: Pair<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    let { left, right } = move row;
+    Buffer.free(move right, alloc);
+    Buffer.free(move left, alloc);
+}
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut i = 1;
+    while i < argv.len() {
+        let first = i == 1;
+        let a: Buffer<A> = Buffer.empty();
+        let b: Buffer<A> = Buffer.empty();
+        let mut row = Pair { left: move a, right: move b };
+        discard appendGrowing(&mut row.left, b"left", alloc);
+        discard appendGrowing(&mut row.right, b"right", alloc);
+        let mut result = Ok(move row);
+        let line = match &mut result {
+            Ok(r) => r.choose(first),
+            Err(_: OutOfMemory) => b"",
+        };
+        let part = &line[0..line.len()];
+        discard Stdout.line(part);
+        match move result {
+            Ok(r) => release(move r, alloc),
+            Err(_: OutOfMemory) => (),
+        };
+        i += 1;
+    }
+    0
+}

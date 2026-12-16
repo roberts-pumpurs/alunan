@@ -1107,3 +1107,44 @@ fn ownership_model_checks_selected_fields_through_the_last_read() {
         suite.output[0].lines().count() / 3
     );
 }
+
+#[test]
+fn ownership_model_renews_a_method_result_on_each_loop_iteration() {
+    use crate::{allocation::System, compiler::compile};
+    for (source, outputs) in field_loans::result_loops() {
+        let program = compile(&source).unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+        for (n, expected) in outputs.iter().enumerate() {
+            let mut out = vec![];
+            let status = program.command(
+                &[b"x".as_slice(); 3][..=n],
+                &mut std::io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut System,
+            );
+            assert_eq!(status, Some(0), "{source}");
+            assert_eq!(out, expected.as_bytes(), "{source}");
+        }
+
+        let stale = source
+            .replace("discard Stdout.line(part);", "")
+            .replace("i +=", "discard Stdout.line(part); i +=");
+        let err = compile(&stale)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {stale}"));
+        assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
+        assert_eq!(&stale[err.span.clone()], "move result");
+        for (label, site) in [
+            ("borrow starts here", "Ok(r)"),
+            ("this use still needs the bytes", "Stdout.line(part)"),
+        ] {
+            let start = stale.find(site).unwrap();
+            assert!(
+                err.labels()
+                    .iter()
+                    .any(|(span, text)| text == label && *span == (start..start + site.len())),
+                "{stale}\n{err:?}"
+            );
+        }
+    }
+}

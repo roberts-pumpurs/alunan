@@ -2043,7 +2043,7 @@ mod cleanup;
 fn ownership_model_requires_one_move_per_owner_on_each_exit() {
     let mut accepted = 0;
     let mut rejected = 0;
-    for case in cleanup::cases() {
+    for case in cleanup::cases().into_iter().chain(cleanup::transfers()) {
         let source = &case.source;
         let result = compile(source);
         if !case.errors.is_empty() {
@@ -2059,14 +2059,14 @@ fn ownership_model_requires_one_move_per_owner_on_each_exit() {
         }
         let program = result.unwrap_or_else(|e| panic!("{source}\n{e:?}"));
         accepted += 1;
-        for run in cleanup::runs(case.success_order) {
+        for run in case.runs {
             let mut alloc = Counting {
                 fail_at: (run.fail_alloc != 0).then_some(run.fail_alloc),
                 ..Default::default()
             };
             let mut output = FailingLine(0, run.fail_write, vec![]);
             let status = program.command(
-                &[b"test"],
+                &[b"test".as_slice(), b"fail"][..=usize::from(run.fail_close)],
                 &mut io::empty(),
                 &mut output,
                 &mut vec![],
@@ -2088,4 +2088,82 @@ fn ownership_model_requires_one_move_per_owner_on_each_exit() {
         }
     }
     println!("{rejected} rejected, {accepted} valid cleanup plans");
+}
+
+#[test]
+fn ownership_model_rejects_lost_and_reused_owners_across_finish() {
+    let source = include_str!("../../tests/programs/finish-split.alu");
+    let reject = |edit: String, reason: &str| {
+        let err = compile(&edit)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {edit}"));
+        assert!(err.message.contains(reason), "{edit}\n{err:?}");
+    };
+    for (before, after, reason) in [
+        ("Ok(pack", "discard a.len(); Ok(pack", "moved buffer"),
+        (
+            "(move right,",
+            "discard row.left.len(); (move right,",
+            "moved struct",
+        ),
+        (
+            "match move result",
+            "let old = move work; match move result",
+            "moved result",
+        ),
+        (
+            "match move result",
+            "let old = move result; match move result",
+            "moved result",
+        ),
+        (
+            "let (x, y)",
+            "let (p, q) = move pair; let (x, y)",
+            "moved struct",
+        ),
+    ] {
+        reject(source.replace(before, after), reason);
+    }
+    for (name, status) in [("pair", 0), ("saved", 2)] {
+        let call = format!("consume(move {name}, alloc, {status})");
+        reject(
+            source.replace(&call, &status.to_string()),
+            "ownership differs across paths",
+        );
+        reject(
+            source.replace(&call, &format!("{{ discard {call}; {call} }}")),
+            "moved struct",
+        );
+    }
+    for name in ["x", "y"] {
+        let free = format!("defer Buffer.free(move {name}, alloc);");
+        reject(source.replace(&free, ""), "without Buffer.free");
+        reject(
+            source.replace(&free, &format!("{free} {free}")),
+            "reserved by defer",
+        );
+    }
+    // A failed second argument exits before pack starts. The old
+    // errdefer bindings have already moved into row.
+    reject(
+        source
+            .replace("let ready = Stdout.line(b\"ready\")?;", "")
+            .replace("move row, ready", "move row, Stdout.line(b\"ready\")?"),
+        "moved buffer",
+    );
+    // Isolate the temporary in the argument list without any scheduled
+    // releases. The failed write leaves neither field with a recipient.
+    let stranded = format!(
+        r#"{source}
+fn forward<A>(row: Row<A>) -> Result<(Buffer<A>, Buffer<A>), WriteError> needs Stdout {{
+    Ok(pack(move row, Stdout.line(b"ready")?))
+}}"#
+    );
+    let err = compile(&stranded).err().expect("lost row");
+    assert!(
+        err.message
+            .contains("without releasing or transferring field"),
+        "{err:?}"
+    );
+    assert_eq!(&stranded[err.span], "?");
 }

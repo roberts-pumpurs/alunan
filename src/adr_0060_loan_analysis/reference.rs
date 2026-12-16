@@ -233,7 +233,7 @@ fn cases() -> Vec<(String, Option<(&'static str, &'static str)>)> {
         let mut i = 0;
         while i < 2 { discard line.len(); buffer.clear(); i += 1; }
     }";
-    vec![
+    let mut cases = vec![
         (GREP.to_owned(), None),
         (
             GREP.replace(
@@ -263,7 +263,27 @@ fn cases() -> Vec<(String, Option<(&'static str, &'static str)>)> {
                 .replace("discard line", "let line = buffer.bytes(); discard line"),
             None,
         ),
-    ]
+    ];
+    // Unroll the same read and clear to isolate the back edge. Only a
+    // second read of the original view depends on the previous trip.
+    for trips in 0..=2 {
+        for renew in [false, true] {
+            let mut source = "fn test<A>(buffer: &mut Buffer<A>) -> Unit {".to_owned();
+            if !renew {
+                source.push_str("let saved = buffer.bytes();");
+            }
+            for i in 0..trips {
+                let view = if renew { "buffer.bytes()" } else { "saved" };
+                source.push_str(&format!(
+                    "let line{i} = {view}; discard line{i}.len(); buffer.clear();"
+                ));
+            }
+            source.push('}');
+            let conflict = (!renew && trips == 2).then_some(("buffer.clear()", "buffer.bytes()"));
+            cases.push((source, conflict));
+        }
+    }
+    cases
 }
 
 #[test]
