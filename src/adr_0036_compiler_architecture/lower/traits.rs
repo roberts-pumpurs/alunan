@@ -124,7 +124,7 @@ impl<'a> Builder<'a> {
             });
             self.emit(Ty::Receiver(bound, concrete), Op::Copy(id), span)
         };
-        let mut values = self.arguments(name, method, args, span)?;
+        let mut values = self.call_arguments(name, method, None, None, args, span)?;
         self.loans.truncate(start);
         values.insert(0, receiver);
         let operation = format!("{}.{name}", contract.name);

@@ -3735,3 +3735,9 @@ fn slice_results_import_preserves_subrange_writes_through_the_library_call() {
 fn finish_recovery_callback_releases_the_original_allocation() {
     check_database_close("tests/programs/finish-recovery-callback.alu");
 }
+
+#[test]
+fn inline_recovery_infers_the_later_allocator_and_the_callback_parameter() {
+    compare_statuses("inline-recovery", &[0]);
+    compare_statuses("inline-recovery-callback", &[0]);
+}

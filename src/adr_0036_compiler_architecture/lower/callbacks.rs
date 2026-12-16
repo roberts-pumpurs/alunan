@@ -2,8 +2,8 @@ use super::*;
 use crate::adr_0030_generic_scopes as scopes;
 use crate::adr_0031_grant_identity::FileScope;
 
-impl Builder<'_> {
-    pub(super) fn callback(&self, name: &str) -> Option<(&Callback, Provider)> {
+impl<'a> Builder<'a> {
+    pub(super) fn callback(&self, name: &str) -> Option<(&'a Callback, Provider)> {
         let first = self
             .function
             .needs

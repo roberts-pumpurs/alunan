@@ -1,0 +1,11 @@
+import "support/database.alu";
+
+fn forward<A>(value: Result<usize, (PendingClose<A>, CloseError)>)
+    -> Result<usize, (PendingClose<A>, CloseError)> {
+    move value
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let result = forward(Ok(9));
+    0
+}

@@ -266,3 +266,18 @@ a valid declaration. Both checks now use the same
 [lookup](../../src/adr_0019_cleanup_ownership.rs).
 Run `cargo test --locked finish_recovery_callback` for direct close,
 retry, allocation failure and a [different allocator](../../tests/programs/finish-recovery-callback-wrong.alu).
+
+## Inline successes
+
+In [inline-recovery.alu](../../tests/programs/inline-recovery.alu),
+`consume(move buf, Ok(9), alloc)` gives the callee two allocator
+parameters. Only the last argument identifies the allocator for
+the ticket. The success value `9` carries no storage.
+
+The first implementation used the callee's second parameter as an
+index in the caller's one-element table. It crashed during checking.
+The compiler now evaluates the scalar in argument order, then uses
+the matching argument or the [callback declaration](../../tests/programs/inline-recovery-callback.alu)
+to resolve the ticket type. If [no argument supplies the identity](../../tests/programs/inline-recovery-unknown.alu),
+bind the result with an explicit type before the call.
+Run `cargo test --locked inline_recovery`.

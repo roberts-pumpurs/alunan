@@ -1,0 +1,27 @@
+import "support/database.alu";
+
+fn relay<X, Y>(other: &mut Allocator<X>, alloc: &mut Allocator<Y>,
+    callback: fn(Result<usize, (PendingClose<Y>, CloseError)>)
+        -> Result<usize, (PendingClose<Y>, CloseError)>)
+    -> Result<usize, (PendingClose<Y>, CloseError)> {
+    callback(Ok(9))
+}
+
+fn keep<A>(value: Result<usize, (PendingClose<A>, CloseError)>)
+    -> Result<usize, (PendingClose<A>, CloseError)> {
+    move value
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc, Free, Reset {
+    let mut arena = Arena.fixed(8);
+    with allocator(arena) as local<B> {
+        let value = relay(local, alloc, keep);
+        match move value {
+            Ok(n) => { if n == 9 { 0 } else { 1 } },
+            Err((ticket, _)) => {
+                PendingClose.retry(move ticket, alloc);
+                2
+            },
+        }
+    }
+}

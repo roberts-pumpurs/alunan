@@ -4160,3 +4160,35 @@ fn finish_recovery_callback_requires_the_declared_allocator_and_exit_contract() 
     let exit = rejected_edits(home, &file, &src.replace("E: NoRaise", "E"));
     assert!(exit.contains("a Result callback can also raise"), "{exit}");
 }
+
+#[test]
+fn inline_recovery_checks_the_payload_and_requires_an_allocator_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    fs::write(
+        home.join("support/database.alu"),
+        include_str!("programs/support/database.alu"),
+    )
+    .unwrap();
+    let src = include_str!("programs/inline-recovery.alu");
+    for program in [src.to_owned(), src.replace("<A, B>", "<B, A>")] {
+        fs::write(&file, &program).unwrap();
+        trace(home, &file);
+        let out = invoke(home, &file, "run", &[]);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out, invoke(&home.join("clean"), &file, "run", &[]));
+    }
+    let missing = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/inline-recovery-unknown.alu"),
+    );
+    assert!(
+        missing.contains("cannot infer allocator identity `A` from Ok"),
+        "{missing}"
+    );
+    let payload = rejected_edits(home, &file, &src.replace("Ok(9)", "Ok(true)"));
+    assert!(payload.contains("expected usize, found Bool"), "{payload}");
+}

@@ -1,0 +1,19 @@
+import "support/database.alu";
+
+fn consume<A, B>(other: Buffer<A>, done: Result<usize, (PendingClose<B>, CloseError)>,
+                 alloc: &mut Allocator<B>) -> Buffer<A> needs Free<B> {
+    match move done {
+        Ok(_) => move other,
+        Err((ticket, _)) => {
+            PendingClose.retry(move ticket, alloc);
+            move other
+        },
+    }
+}
+
+fn main<X>(args: &[Bytes], alloc: &mut Allocator<X>) -> Int needs Free<X> {
+    let buf: Buffer<X> = Buffer.empty();
+    let out = consume(move buf, Ok(9), alloc);
+    Buffer.free(move out, alloc);
+    0
+}

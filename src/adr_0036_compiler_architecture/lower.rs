@@ -1700,21 +1700,12 @@ impl Builder<'_> {
         )
     }
 
-    fn arguments(
-        &mut self,
-        name: &str,
-        callee: &Signature,
-        args: &[Expr],
-        span: &Span,
-    ) -> Result<Vec<LocalId>> {
-        self.call_arguments(name, callee, None, args, span)
-    }
-
     fn call_arguments(
         &mut self,
         name: &str,
         callee: &Signature,
         receiver: Option<&Expr>,
+        callback: Option<&Callback>,
         args: &[Expr],
         span: &Span,
     ) -> Result<Vec<LocalId>> {
@@ -1730,6 +1721,7 @@ impl Builder<'_> {
         }
         let start = self.loans.len();
         let mut values = Vec::new();
+        let mut successes = Vec::new();
         for (index, (_, ty)) in callee.params.iter().enumerate() {
             let arg = argument(index);
             if let Ty::OwnedFile(want) = *ty {
@@ -1741,6 +1733,17 @@ impl Builder<'_> {
             } else if let Ty::Result(want, errors) = *ty
                 && ty.owns_resource()
             {
+                // An inline scalar success carries no allocator. Evaluate the
+                // payload in order and wait for the other arguments to bind it.
+                if let ResultShape::Recovery(_, scalar) = want
+                    && let Kind::Call(n, fields) = &arg.kind
+                    && n == "Ok"
+                    && let [payload] = fields.as_slice()
+                {
+                    values.push(self.expect(payload, scalar.ty())?);
+                    successes.push(index);
+                    continue;
+                }
                 // A move produces a fresh Result slot. Match the shape here,
                 // then infer its allocator alongside the other arguments.
                 let expected = matches!(&arg.kind, Kind::Call(n, _) if n == "Ok").then_some(*ty);
@@ -1801,6 +1804,36 @@ impl Builder<'_> {
             } else {
                 values.push(self.argument(arg, *ty)?);
             }
+        }
+        for i in successes {
+            let formal = callee.params[i].1;
+            let slot = crate::identity::parameter(formal).unwrap();
+            let brand = if let Some(callback) = callback {
+                crate::identity::parameter(self.function.params[callback.brand_inputs[slot]].1)
+            } else {
+                callee
+                    .params
+                    .iter()
+                    .zip(&values)
+                    .find_map(|((_, ty), &value)| {
+                        if crate::identity::parameter(*ty) == Some(slot) {
+                            crate::identity::parameter(self.ty(value))
+                        } else {
+                            None
+                        }
+                    })
+            };
+            let Some(brand) = brand else {
+                return Err(Error::new(
+                    argument(i).span.clone(),
+                    format!(
+                        "cannot infer allocator identity `{}` from Ok, bind the Result with an explicit type before calling {name}",
+                        callee.brands[slot]
+                    ),
+                ));
+            };
+            let ty = crate::identity::substitute(formal, |_| brand);
+            values[i] = self.emit(ty, Op::Ok(values[i]), &argument(i).span);
         }
         if callee.result.owns_file() {
             for (i, &id) in values.iter().enumerate() {
@@ -2043,10 +2076,14 @@ impl Builder<'_> {
         span: &Span,
     ) -> Result<(Ty, Op)> {
         let op = &self.defs.services[id].operations[slot];
-        let values = self.arguments(name, op, args, span)?;
+        let callback = self.defs.services[id]
+            .callback
+            .then(|| self.callback(name).unwrap().0);
+        let values = self.call_arguments(name, op, None, callback, args, span)?;
         let mut result = op.result;
-        if self.defs.services[id].callback && !op.file_parameters.is_empty() {
-            let (callback, _) = self.callback(name).unwrap();
+        if let Some(callback) = callback
+            && !op.file_parameters.is_empty()
+        {
             let lookup = |i: usize| {
                 crate::adr_0030_generic_scopes::file(
                     self.function.params[callback.file_inputs[i]].1,
@@ -2072,8 +2109,9 @@ impl Builder<'_> {
                 }
             }
         }
-        if self.defs.services[id].callback && !op.brands.is_empty() {
-            let (callback, _) = self.callback(name).unwrap();
+        if let Some(callback) = callback
+            && !op.brands.is_empty()
+        {
             let lookup = |i: usize| {
                 let outer = self.function.params[callback.brand_inputs[i]].1;
                 crate::identity::parameter(outer).unwrap()
@@ -2361,7 +2399,7 @@ impl Builder<'_> {
             crate::adr_0050_explicit_propagation::check(&self.defs.aliases, callee, span, &route)?;
         }
         let values = self
-            .call_arguments(name, callee, receiver, args, span)
+            .call_arguments(name, callee, receiver, None, args, span)
             .map_err(|e| {
                 if receiver.is_some() {
                     e.related(callee.span.clone(), "method declared here")
