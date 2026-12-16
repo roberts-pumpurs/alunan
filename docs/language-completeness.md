@@ -81,7 +81,10 @@ for its host boundary.
 The [binding check](adr/0071-host-environments.md#prototype-evidence)
 checks concrete host calls in private helpers and selected dependencies
 even when the entry never calls them. `explain --host` follows calls from
-the entry to report the grants needed at launch.
+the entry to report the grants needed at launch. Each reachable host
+operation identifies its declaration and adapter. The
+[admission check](adr/0074-trusted-declarations.md#prototype-evidence)
+covers the operation table and provider sources before proof lookup.
 The [link checks](adr/0071-host-environments.md#linked-imports) reject
 unexpected native symbols and WASI interfaces before installing a build.
 

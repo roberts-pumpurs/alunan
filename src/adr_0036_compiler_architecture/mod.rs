@@ -195,6 +195,8 @@ pub(crate) fn compile_observed(
         aliases: defs.aliases,
     };
     crate::host::validate(&program)?;
+    // Resolve host claims before consulting or publishing any proof.
+    crate::adr_0069_compilation_targets::validate(&program)?;
     let rules = crate::adr_0033_checked_paths::Rules::classify(
         &program.aliases,
         &program.signatures,

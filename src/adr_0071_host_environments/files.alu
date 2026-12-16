@@ -4,3 +4,5 @@ enum OpenError {
     InvalidGrantCloseUncertain
 }
 enum CloseError { Failed, CloseUncertain }
+trait PathPolicy { const pattern: Bytes }
+enum SyncError { Failed }

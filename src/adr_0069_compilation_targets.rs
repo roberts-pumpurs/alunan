@@ -34,14 +34,10 @@ pub struct Target {
 }
 impl Target {
     pub fn supports(self, service: &str) -> bool {
-        match self.backend {
-            Backend::Darwin | Backend::Linux(_) => !crate::host::chip_service(service),
-            Backend::Thumb => crate::host::chip_service(service),
-            Backend::Wasi(_) => matches!(
-                service,
-                "Stdin" | "Stdout" | "WallNow" | "MonoNow" | "Entropy"
-            ),
-        }
+        self.backend
+            .bindings()
+            .iter()
+            .any(|row| row.service == service)
     }
 }
 const TARGETS: &[Target] = &[
@@ -147,28 +143,20 @@ pub fn list() -> String {
     }
     out
 }
-pub fn validate(
-    program: &Program,
-    sources: &crate::explicit::sources::Sources,
-) -> Result<(), String> {
+pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
     let target = current();
     if let Some(entry) = program.command {
-        validate_entry(program, sources, target, entry)?;
+        validate_entry(program, target, entry)?;
     }
-    let concrete =
-        crate::host::validate_bindings(program, target).map_err(|e| e.render_files(sources))?;
-    if concrete || crate::host::native(program) || matches!(target.backend, Backend::Wasi(_)) {
-        crate::adr_0074_trusted_declarations::admit()?;
-    }
-    Ok(())
+    crate::host::validate_bindings(program, target)
 }
 
 fn validate_entry(
     program: &Program,
-    sources: &crate::explicit::sources::Sources,
     target: Target,
     entry: usize,
-) -> Result<(), String> {
+) -> crate::diagnostic::Result<()> {
+    use crate::diagnostic::Error;
     let root = &program.signatures[entry];
     let posix = matches!(target.backend, Backend::Darwin | Backend::Linux(_));
     let missing_launcher = root.params.iter().any(|(_, ty)| {
@@ -201,13 +189,14 @@ fn validate_entry(
             if missing_launcher {
                 message.push_str(&format!(" and {launcher}"));
             }
-            return Err(
-                crate::host::missing_binding(program, entry, op, message).render_files(sources)
-            );
+            return Err(crate::host::missing_binding(program, entry, op, message));
         }
     }
     if missing_launcher {
-        return Err(format!("{} has {launcher}", target.name));
+        return Err(Error::new(
+            root.span.clone(),
+            format!("{} has {launcher}", target.name),
+        ));
     }
     if crate::host::native(program)
         && root
@@ -215,9 +204,10 @@ fn validate_entry(
             .iter()
             .any(|(_, ty)| matches!(ty, Ty::AppendFile(_) | Ty::Capability(..)))
     {
-        return Err(
-            "native provider needs an explicit launch adapter for file capabilities".into(),
-        );
+        return Err(Error::new(
+            root.span.clone(),
+            "native provider needs an explicit launch adapter for file capabilities",
+        ));
     }
     Ok(())
 }

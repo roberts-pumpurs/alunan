@@ -5,8 +5,9 @@ use crate::{
     data::*,
     effects::{Effect, HostService, Provider},
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+mod bindings;
 pub mod linked;
 pub mod wasi;
 
@@ -20,72 +21,102 @@ pub const EVENTS: &str = "zzAluHostEvents";
 pub const IRQ0: &str = "zzAluHostIrq0";
 pub const LINE: &str = "zzAluHostWithLine";
 pub const PARALLEL: &str = "zzAluHostParallel";
-const INTERFACES: &str = concat!(include_str!("services.alu"), include_str!("chip_a.alu"));
 pub fn chip_service(service: &str) -> bool {
-    matches!(
-        name(service),
-        "ProbeRead" | "ProbeWrite" | "LampWrite" | "EventsQuery" | "OverrunAck" | "LineConfigure"
-    )
-}
-pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
-    let mut result = String::new();
-    if items.contains("PathPolicy") {
-        result.push_str("trait PathPolicy { const pattern: Bytes }\n");
-    }
-    if items.contains("SyncError") || items.contains("FsSync") {
-        result.push_str("enum SyncError { Failed }\n");
-    }
-    if ["OpenError", "CloseError", "ReadDir", "AppendDir"]
+    crate::adr_0069_compilation_targets::Backend::Thumb
+        .bindings()
         .iter()
-        .any(|name| items.contains(*name))
+        .any(|b| b.service == name(service))
+}
+// Keep each provider's original file and spans. Selection works on parsed
+// declarations, so comments or braces inside a method cannot change it.
+pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
+    let mut files = Vec::new();
+    macro_rules! select {
+        ($file:literal) => {
+            files.push((
+                concat!("src/adr_0071_host_environments/", $file),
+                include_str!($file),
+            ))
+        };
+    }
+    if [
+        "PathPolicy",
+        "SyncError",
+        "FsSync",
+        "OpenError",
+        "CloseError",
+        "ReadDir",
+        "AppendDir",
+    ]
+    .iter()
+    .any(|name| items.contains(*name))
     {
-        result.push_str(include_str!("files.alu"));
+        select!("files.alu");
     }
     if items
         .iter()
         .any(|s| s.starts_with("zzAluHostNet") || matches!(s.as_str(), STREAM | SERVE | CONNECT))
     {
-        result.push_str(include_str!("stream.alu"));
+        select!("stream.alu");
     }
-    for service in INTERFACES.split_inclusive("\n}\n") {
-        let name = service
-            .split_whitespace()
-            .nth(1)
-            .ok_or("missing service name")?;
-        if items.contains(name)
-            || name == EVENTS
-                && (items.contains(LINE)
-                    || items.contains("zzAluHostEventsQuery")
-                    || items.contains("zzAluHostOverrunAck"))
-            || name == IRQ0 && (items.contains(LINE) || items.contains("zzAluHostLineConfigure"))
-            || name == LAMP && items.contains("zzAluHostLampWrite")
-            || name == "zzAluHostRandomError" && items.contains("zzAluHostEntropy")
-            || name == "zzAluHostWallInstant" && items.contains("zzAluHostWallNow")
-            || name == "zzAluHostMark" && items.contains("zzAluHostMonoNow")
-            || name == "zzAluHostClockError"
-                && (items.contains("zzAluHostMonoNow") || items.contains("zzAluHostWallNow"))
-            || name == "zzAluHostNetAccept" && items.contains(SERVE)
-            || name == "zzAluHostNetConnect" && items.contains(CONNECT)
-            || name == "zzAluHostNetClose" && (items.contains(CONNECT) || items.contains(SERVE))
-            || name == "zzAluHostLineConfigure" && items.contains(LINE)
-            || name == "zzAluHostThreads" && items.contains(PARALLEL)
-        {
-            result.push_str(service);
-        }
+    if items.iter().any(|s| s.starts_with(PREFIX)) {
+        select!("services.alu");
+    }
+    if items
+        .iter()
+        .any(|s| chip_service(s) || matches!(s.as_str(), EVENTS | LAMP | IRQ0 | LINE))
+    {
+        select!("chip_a.alu");
     }
     if items.contains(SERVE) {
-        result.push_str(include_str!("serve.alu"));
+        select!("serve.alu");
     }
     if items.contains(CONNECT) {
-        result.push_str(include_str!("connect.alu"));
+        select!("connect.alu");
     }
     if items.contains(LINE) {
-        result.push_str(include_str!("line.alu"));
+        select!("line.alu");
     }
     if items.contains(PARALLEL) {
-        result.push_str(include_str!("parallel.alu"));
+        select!("parallel.alu");
     }
-    Ok(result)
+    files
+}
+
+pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> bool {
+    use crate::syntax::Declaration;
+    let name = match decl {
+        Declaration::Struct { name, .. }
+        | Declaration::Constants { name, .. }
+        | Declaration::Enum { name, .. }
+        | Declaration::Effect { name, .. }
+        | Declaration::Trait { name, .. }
+        | Declaration::Impl { record: name, .. } => name.as_str(),
+        Declaration::Function(f) => &f.header.name,
+        _ => return false,
+    };
+    if items.contains(name) {
+        return true;
+    }
+    let any = |names: &[&str]| names.iter().any(|s| items.contains(*s));
+    match name {
+        "OpenError" | "CloseError" => any(&["ReadDir", "AppendDir", "OpenError", "CloseError"]),
+        "SyncError" => items.contains("FsSync"),
+        STREAM => any(&[SERVE, CONNECT]) || items.iter().any(|s| s.starts_with("zzAluHostNet")),
+        EVENTS => any(&[LINE, "zzAluHostEventsQuery", "zzAluHostOverrunAck"]),
+        IRQ0 => any(&[LINE, "zzAluHostLineConfigure"]),
+        LAMP => items.contains("zzAluHostLampWrite"),
+        "zzAluHostRandomError" => items.contains("zzAluHostEntropy"),
+        "zzAluHostWallInstant" => items.contains("zzAluHostWallNow"),
+        "zzAluHostMark" => items.contains("zzAluHostMonoNow"),
+        "zzAluHostClockError" => any(&["zzAluHostMonoNow", "zzAluHostWallNow"]),
+        "zzAluHostNetAccept" => items.contains(SERVE),
+        "zzAluHostNetConnect" => items.contains(CONNECT),
+        "zzAluHostNetClose" => any(&[CONNECT, SERVE]),
+        "zzAluHostLineConfigure" => items.contains(LINE),
+        "zzAluHostThreads" => items.contains(PARALLEL),
+        _ => false,
+    }
 }
 pub fn device(aliases: &crate::aliases::Aliases, ty: Ty) -> Option<&'static str> {
     let Ty::SelfRef(record, Some(_)) = ty else {
@@ -331,51 +362,23 @@ pub fn emit(
     entry: usize,
     used: &BTreeSet<usize>,
     c: &mut String,
-) -> BTreeSet<(usize, usize)> {
+) -> BTreeMap<(usize, usize), &'static str> {
+    let backend = crate::adr_0069_compilation_targets::current().backend;
     let mut names = BTreeSet::new();
-    let mut bindings = BTreeSet::new();
+    let mut bindings = BTreeMap::new();
+    let mut actions = BTreeMap::new();
     for &i in used {
-        let sig = &program.signatures[i];
-        if program.aliases.visibility.toolchain(&sig.span) {
-            match sig.name.as_str() {
-                SERVE => {
-                    names.insert("NetAccept");
-                }
-                CONNECT => {
-                    names.insert("NetConnect");
-                }
-                _ => {}
+        for request in requests(program, i).into_iter().filter(|r| r.host) {
+            let row = request.binding(backend).expect("checked host operation");
+            names.insert(row.service);
+            if let Some(slot) = request.slot {
+                bindings.insert(slot, row.entry);
+            } else {
+                actions.insert((row.service, row.method), row.entry);
             }
         }
-        if trusted(sig, &program.aliases.visibility) {
-            names.insert("Parallel");
-        }
-        for inst in program.bodies[i]
-            .blocks
-            .values()
-            .flat_map(|b| &b.instructions)
-        {
-            match &inst.op {
-                Op::Read(_) => names.insert("Stdin"),
-                Op::FileRead(..) => names.insert("FsRead"),
-                Op::FileAppend(..) => names.insert("FsAppend"),
-                Op::FileAppendSome(..) => names.insert("FsAppendSome"),
-                Op::SyncFile(..) => names.insert("FsSync"),
-                Op::Call(Target::Operation { service, slot, .. }, ..) => {
-                    let s = &program.interfaces[*service];
-                    if s.callback || !program.aliases.visibility.toolchain(&s.operations[0].span) {
-                        continue;
-                    }
-                    bindings.insert((*service, *slot));
-                    names.insert(name(&s.name))
-                }
-                _ => continue,
-            };
-        }
     }
-    if crate::adr_0069_compilation_targets::current().backend
-        == crate::adr_0069_compilation_targets::Backend::Thumb
-    {
+    if backend == crate::adr_0069_compilation_targets::Backend::Thumb {
         if used
             .iter()
             .any(|&i| line(&program.signatures[i], &program.aliases.visibility))
@@ -442,12 +445,14 @@ pub fn emit(
     for (service, flag) in [
         ("NetAccept", "LISTEN"),
         ("NetConnect", "CONNECT"),
-        ("Parallel", "PARALLEL"),
         ("Stdout", "OUTPUT"),
     ] {
         if names.contains(service) {
             c.push_str(&format!("\n#define ALU_{flag}\n"));
         }
+    }
+    if actions.contains_key(&("Threads", "parallel")) {
+        c.push_str("\n#define ALU_PARALLEL\n");
     }
     c.push_str(include_str!("native.c"));
     if network {
@@ -468,17 +473,13 @@ pub fn emit(
     }) {
         // Taking a function's address in a table can keep its imports alive
         // even when the program never calls that slot.
-        for (operation, slot, callback) in [
-            ("FsRead", "READ", "read_regular"),
-            ("FsAppend", "APPEND", "append_regular"),
-            ("FsAppendSome", "PREFIX", "append_prefix"),
-            ("FsSync", "SYNC", "sync_regular"),
+        for (service, method, slot) in [
+            ("FsRead", "read", "READ"),
+            ("FsAppend", "append", "APPEND"),
+            ("FsAppend", "appendSome", "PREFIX"),
+            ("FsSync", "sync", "SYNC"),
         ] {
-            let value = if names.contains(operation) {
-                callback
-            } else {
-                "NULL"
-            };
+            let value = actions.get(&(service, method)).copied().unwrap_or("NULL");
             c.push_str(&format!("#define ALU_FILE_{slot} {value}\n"));
         }
         c.push_str(include_str!("files.c"));
@@ -535,7 +536,9 @@ pub fn reachable(program: &Program, entry: usize) -> Vec<usize> {
 pub fn validate_bindings(
     program: &Program,
     target: crate::adr_0069_compilation_targets::Target,
-) -> crate::diagnostic::Result<bool> {
+) -> crate::diagnostic::Result<()> {
+    use crate::adr_0069_compilation_targets::Backend;
+    use crate::adr_0074_trusted_declarations::admit;
     let roots = program
         .signatures
         .iter()
@@ -544,14 +547,13 @@ pub fn validate_bindings(
         .filter(|(_, sig)| program.aliases.visibility.package_source(&sig.span))
         .map(|(i, _)| i);
     let calls = Calls::walk(program, roots);
-    let mut needs_provider = false;
+    let mut admitted = false;
     for &i in &calls.order {
         for request in requests(program, i) {
             if !request.host {
                 continue;
             }
-            needs_provider = true;
-            if !target.supports(request.service) {
+            if request.binding(target.backend).is_none() {
                 let chain = calls.chain(program, i);
                 return Err(crate::diagnostic::Error::new(
                     request.site.clone(),
@@ -563,9 +565,26 @@ pub fn validate_bindings(
                     ),
                 ));
             }
+            if !admitted {
+                admit().map_err(|error| {
+                    let chain = calls.chain(program, i);
+                    crate::diagnostic::Error::new(
+                        request.site.clone(),
+                        format!("{error}\nrequest {chain} -> {}", request.operation()),
+                    )
+                })?;
+                admitted = true;
+            }
         }
     }
-    Ok(needs_provider)
+    if !admitted && (native(program) || matches!(target.backend, Backend::Wasi(_))) {
+        let span = program
+            .command
+            .map(|i| program.signatures[i].span.clone())
+            .unwrap_or_default();
+        admit().map_err(|error| crate::diagnostic::Error::new(span, error))?;
+    }
+    Ok(())
 }
 
 struct Request<'a> {
@@ -573,9 +592,19 @@ struct Request<'a> {
     method: Option<&'a str>,
     site: &'a Span,
     host: bool,
+    // A scoped operation like accept uses the enclosing function's ABI.
+    // Only an actual service call needs a callback in the entry table.
+    slot: Option<(usize, usize)>,
 }
 
 impl Request<'_> {
+    fn binding(
+        &self,
+        backend: crate::adr_0069_compilation_targets::Backend,
+    ) -> Option<&'static bindings::Binding> {
+        backend.binding(self.service, self.method?)
+    }
+
     fn operation(&self) -> String {
         let service = crate::adr_0067_modules::readable(self.service);
         match self.method {
@@ -591,17 +620,19 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
     let mut result = Vec::new();
     for inst in body.blocks.values().flat_map(|b| &b.instructions) {
         let site = &body.sites[inst.site];
+        let mut dispatch = None;
         let (service, method, host) = match &inst.op {
             Op::Read(_) => ("Stdin", Some("read"), true),
             Op::Write(_) => ("Stdout", Some("line"), true),
-            Op::FileRead(..) => ("FsRead", None, true),
-            Op::FileAppend(..) | Op::FileAppendSome(..) => ("FsAppend", None, true),
-            Op::SyncFile(..) => ("FsSync", None, true),
+            Op::FileRead(..) => ("FsRead", Some("read"), true),
+            Op::FileAppend(..) => ("FsAppend", Some("append"), true),
+            Op::FileAppendSome(..) => ("FsAppend", Some("appendSome"), true),
+            Op::SyncFile(..) => ("FsSync", Some("sync"), true),
             Op::OpenFile { dir, .. } if body.locals[*dir].0.file_policy().unwrap().read_only => {
-                ("FsOpenRead", None, true)
+                ("FsOpenRead", Some("openRead"), true)
             }
-            Op::OpenFile { .. } => ("FsOpenAppend", None, true),
-            Op::CloseFile(..) => ("FsClose", None, true),
+            Op::OpenFile { .. } => ("FsOpenAppend", Some("openAppend"), true),
+            Op::CloseFile(..) => ("FsClose", Some("close"), true),
             // The caller supplies storage. An arena needs no host grant.
             Op::Free { .. } => ("Free", None, false),
             Op::Reset(_) => ("Reset", None, false),
@@ -615,6 +646,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                     continue;
                 }
                 let host = visibility.toolchain(&s.operations[0].span);
+                dispatch = Some((*service, *slot));
                 let service = if host { name(&s.name) } else { &s.name };
                 (service, Some(s.operations[*slot].name.as_str()), host)
             }
@@ -630,6 +662,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                             method: Some("close"),
                             site,
                             host: true,
+                            slot: None,
                         });
                         if sig.name == SERVE {
                             ("NetAccept", Some("next"), true)
@@ -648,6 +681,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
             method,
             site,
             host,
+            slot: dispatch,
         });
     }
     result
@@ -677,7 +711,10 @@ pub fn missing_binding(
 }
 
 pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, String> {
+    use crate::adr_0069_compilation_targets::{Backend, current};
+    use crate::adr_0074_trusted_declarations::{identity, manifest};
     use std::fmt::Write;
+    let backend = current().backend;
     let mut out = String::new();
     let main = program.command.ok_or("expected command entry main")?;
     writeln!(
@@ -698,19 +735,18 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
                 let policy = directory_policy(program, *scope);
                 writeln!(
                     out,
-                    "launch {name} {role} {key}=managed:<directory> policy={policy} borrowed"
+                    "launch {name} {role} {key}=managed:<directory> policy={policy} borrowed at src/adr_0071_host_environments/files.c::directory_grant"
                 )
             }
             ty if let Some(slot) = device(&program.aliases, *ty) => {
-                writeln!(out, "launch {name} {slot} exclusive borrow")
+                writeln!(out, "launch {name} {slot} exclusive borrow at src/adr_0071_host_environments/startup.c::_start")
             }
-            Ty::Arguments => writeln!(out, "launch {name} Arguments borrowed"),
-            Ty::Allocator(_) => writeln!(out, "launch {name} Allocator exclusive borrow"),
+            Ty::Arguments => writeln!(out, "launch {name} Arguments borrowed at src/adr_0039_native_backend/mod.rs::emit"),
+            Ty::Allocator(_) => writeln!(out, "launch {name} Allocator exclusive borrow at src/adr_0039_native_backend/runtime.c::system_allocator"),
             _ => writeln!(out, "launch {name} {ty:?} borrowed from embedding"),
         }
         .unwrap();
     }
-    use crate::adr_0069_compilation_targets::{Backend, current};
     match program.signatures[main].result {
         Ty::Never => writeln!(out, "completion no normal return"),
         result => {
@@ -719,7 +755,7 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
             } else {
                 writeln!(out, "status Int in 0..=255, otherwise 2").unwrap();
             }
-            match current().backend {
+            match backend {
                 Backend::Wasi(_) => writeln!(
                     out,
                     "completion cli/run success for 0, unit failure otherwise"
@@ -733,7 +769,7 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
         }
     }
     .unwrap();
-    let mut operations = BTreeSet::new();
+    let mut operations = BTreeMap::new();
     let mut local_sites = BTreeSet::new();
     let locate = |span: &Span| {
         program
@@ -749,7 +785,17 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
         for request in requests(program, i) {
             let op = request.operation();
             let first = if request.host {
-                operations.insert(op.clone())
+                let row = if !program.aliases.visibility.modular
+                    && matches!(backend, Backend::Darwin | Backend::Linux(_))
+                    && op == "Stdout.line"
+                {
+                    &bindings::FLAT_LINE
+                } else {
+                    request
+                        .binding(backend)
+                        .ok_or_else(|| format!("no binding for {op}"))?
+                };
+                operations.insert(op.clone(), row).is_none()
             } else {
                 local_sites.insert((i, request.site.start, op.clone()))
             };
@@ -761,27 +807,31 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
     if !operations.is_empty() || launch_resource(program) {
         writeln!(
             out,
-            "provider {target} v1 {}",
-            crate::adr_0074_trusted_declarations::identity()
+            "provider {target} v1 {} at {}",
+            identity(),
+            manifest(backend)
         )
         .unwrap();
     }
-    if operations.contains("NetConnect.open") {
+    if operations.contains_key("NetConnect.open") {
         let slots = crate::adr_0039_native_backend::outbound_slots(program, main);
         writeln!(out, "outbound TCP slots per thread {slots}").unwrap();
     }
-    for op in operations {
-        let grant = match op.as_str() {
-            "Threads.parallel" => "ALUNAN_THREADS=all",
-            "NetAccept.next" => "ALUNAN_LISTEN=IPv4:port",
-            "NetConnect.open" => "ALUNAN_CONNECT=IPv4:port",
-            "NetReceive.read" | "NetReceive.wait" | "NetSend.write" | "NetClose.close" => {
-                "scoped TcpStream loan"
-            }
-            n if chip_service(n.split('.').next().unwrap()) => "virtual Chip A, fixed register",
-            _ => "launcher or explicit provider",
+    for (op, row) in operations {
+        writeln!(out, "declaration {op} at {}", row.declaration()).unwrap();
+        let grant = row.grant(backend);
+        if row.service.starts_with("Fs") && !native(program) {
+            writeln!(out, "binding {op}  {grant} via embedding").unwrap();
+            continue;
+        }
+        let source = row.source;
+        let entry = row.entry;
+        let access = match backend {
+            Backend::Wasi(version) => format!("wasi:{grant}@{version}"),
+            _ => grant.to_owned(),
         };
-        writeln!(out, "binding {op}  {grant}").unwrap();
+        writeln!(out, "binding {op}  {access}  {source}::{entry}").unwrap();
     }
+    writeln!(out, "linked sizes unavailable before build").unwrap();
     Ok(out)
 }

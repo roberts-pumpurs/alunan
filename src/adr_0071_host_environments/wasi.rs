@@ -7,19 +7,14 @@ use wasmparser::{ComponentExternalKind, ComponentTypeRef, Encoding, Parser, Payl
 pub fn verify(program: &Program, path: &Path, version: &str) -> Result<(), String> {
     let entry = program.command.ok_or("expected WASI command entry main")?;
     let p2 = version == "0.2.12";
+    let backend = crate::adr_0069_compilation_targets::current().backend;
     let mut allowed = BTreeSet::new();
     for i in reachable(program, entry) {
         for request in requests(program, i).into_iter().filter(|r| r.host) {
-            let interface = match request.service {
-                "Stdin" => "cli/stdin",
-                "Stdout" => "cli/stdout",
-                "Entropy" => "random/random",
-                "MonoNow" => "clocks/monotonic-clock",
-                "WallNow" if p2 => "clocks/wall-clock",
-                "WallNow" => "clocks/system-clock",
-                other => return Err(format!("no WASI interface for {other}")),
-            };
-            allowed.insert(interface);
+            let row = request
+                .binding(backend)
+                .ok_or_else(|| format!("no WASI interface for {}", request.operation()))?;
+            allowed.insert(row.grant(backend));
         }
     }
     if allowed.contains("cli/stdin") || allowed.contains("cli/stdout") {

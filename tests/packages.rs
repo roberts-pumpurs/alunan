@@ -297,7 +297,92 @@ fn unused_service_is_not_a_launch_grant_and_missing_effect_is_rejected() {
          fn main() -> Int needs NetAccept, NetClose, Stall, Suspend { serve(visit) }",
     );
     let report = ok(dir, &["explain", "--host", "app.alu"]);
-    assert!(String::from_utf8_lossy(&report.stdout).contains("ALUNAN_LISTEN"));
+    let text = String::from_utf8(report.stdout).unwrap();
+    assert!(text.contains("binding NetAccept.next  ALUNAN_LISTEN"));
+    assert!(text.contains("network.c::serve_connections"));
+    assert!(text.contains("binding NetClose.close  scoped TcpStream owner"));
+    assert!(text.contains("network.c::close_stream"));
+    assert!(!text.contains("NetConnect"));
+}
+
+#[test]
+fn worker_report_traces_the_cpu_query_to_its_source_and_target() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "app.alu",
+        "use std::thread::{Threads, parallel};
+        use std::random::Entropy;
+        fn worker(index: usize, total: usize) -> Int { 0 }
+        fn main() -> Int needs Threads, Entropy { parallel(worker) }",
+    );
+    for (target, query) in [
+        ("aarch64-apple-darwin", "sysconf"),
+        ("aarch64-unknown-linux-gnu", "sched_getaffinity"),
+        ("x86_64-unknown-linux-gnu", "sched_getaffinity"),
+    ] {
+        let out = ok(
+            dir.path(),
+            &["explain", "--host", "app.alu", "--target", target],
+        );
+        let report = String::from_utf8(out.stdout).unwrap();
+        let site = report
+            .lines()
+            .find_map(|s| s.strip_prefix("request main -> parallel -> Threads.count at "))
+            .unwrap();
+        let (file, line) = site.rsplit_once(':').unwrap();
+        let source = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
+        assert!(
+            source
+                .lines()
+                .nth(line.parse::<usize>().unwrap() - 1)
+                .unwrap()
+                .contains("Threads.count()")
+        );
+        assert!(report.contains("binding Threads.parallel  ALUNAN_THREADS=all"));
+        assert!(report.contains(&format!(
+            "via {query}  src/adr_0071_host_environments/native.c::Threads_count"
+        )));
+        assert!(!report.contains("Entropy"));
+    }
+}
+
+#[test]
+fn a_local_threads_handler_requires_no_cpu_grant() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "app.alu",
+        "effect Threads { fn count() -> usize; }
+        handler Local implements Threads { fn count() -> usize { 3 } }
+        fn ask() -> usize needs Threads { Threads.count() }
+        fn main() -> Unit { discard handle ask() with Local; }",
+    );
+    let out = ok(
+        dir.path(),
+        &["explain", "--host", "app.alu", "--target", "wasm32-wasip2"],
+    );
+    let report = String::from_utf8(out.stdout).unwrap();
+    assert!(report.contains("request main -> ask -> Threads.count"));
+    assert!(!report.contains("provider ") && !report.contains("binding "));
+}
+
+#[test]
+fn wasi_report_selects_the_clock_interface_for_the_component_version() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/library");
+    for (target, clock) in [
+        ("wasm32-wasip2", "wall-clock@0.2.12"),
+        ("wasm32-wasip3", "system-clock@0.3.3"),
+    ] {
+        let out = ok(
+            &dir,
+            &["explain", "--host", "streams.alu", "--target", target],
+        );
+        let report = String::from_utf8(out.stdout).unwrap();
+        assert!(report.contains(&format!("binding WallNow.now  wasi:clocks/{clock}")));
+        assert!(report.contains("wasi.c::WallNow_now"));
+        assert!(!report.contains("native.c"));
+    }
 }
 
 #[test]
@@ -1177,7 +1262,8 @@ fn station_simulation_is_core_only_and_board_bindings_are_target_specific() {
         "readCode<SensorPort> -> I2cWriteRead<SensorPort>.writeRead -> ProbeWrite.request",
         "LampWrite.set",
         "OverrunAck.clear",
-        "EventsQuery.overrun",
+        "binding EventsQuery.overrun  Events 0x40000010 bit 1",
+        "LineConfigure.enable at src/adr_0071_host_environments/line.alu:",
         "LineConfigure.disable",
     ] {
         assert!(text.contains(op), "{text}");

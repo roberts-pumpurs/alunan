@@ -91,7 +91,7 @@ whether a particular read can wait.
 
 ## Host names
 
-421 entries comprise 18 service effects, 375 scoped effects,
+429 entries comprise 19 service effects, 382 scoped effects,
 12 dispatch rules and 16 private actions. Contract links identify
 semantics, including any refusal. They do not imply target availability.
 
@@ -145,6 +145,7 @@ semantics, including any refusal. They do not imply target availability.
 | `Environment` | LaunchEnvironment | Service | [WASI](wasi-contracts.md#commands-and-standard-handles), [Snapshot](wasi-contracts.md#historical-snapshot-01) |
 | `EventSignal` | EventLink | Scoped | [Native](native-operations.md#pipes-messages-and-synchronization) |
 | `EventWait` | EventLink | Scoped | [Native](native-operations.md#pipes-messages-and-synchronization) |
+| `EventsQuery` | Device | Scoped | [Virtual Chip A](../adr/0124-device-loans.md) |
 | `Exec` | ImagePolicy | Scoped | [Native](native-operations.md#processes-threads-and-signals) |
 | `ExecuteMemory` | ImagePolicy | Scoped | [Selection](native.md#effect-selection) |
 | `FaultStream` | MemoryRuntime | Private | [Native](native-operations.md#virtual-memory-and-sharing) |
@@ -257,8 +258,10 @@ semantics, including any refusal. They do not imply target availability.
 | `KeyUpdate` | KeyDomain | Scoped | [Selection](native.md#selector-contracts) |
 | `LabelRead` | LabeledObject | Scoped | [Native](native-operations.md#identity-policy-and-administration) |
 | `LabelSet` | LabelAdmin | Scoped | [Native](native-operations.md#identity-policy-and-administration) |
+| `LampWrite` | Device | Scoped | [Virtual Chip A](../adr/0124-device-loans.md) |
 | `LimitRead` | ProcessScope | Scoped | [Native](native-operations.md#processes-threads-and-signals) |
 | `LimitSet` | ProcessAdmin | Scoped | [Native](native-operations.md#processes-threads-and-signals) |
+| `LineConfigure` | Device | Scoped | [Virtual Chip A](../adr/0124-device-loans.md) |
 | `LoaderMap` | ImageRuntime | Private | [Native](native-operations.md#virtual-memory-and-sharing) |
 | `LogControl` | LogAdmin | Scoped | [Native](native-operations.md#observation-and-diagnostics) |
 | `LogEmit` | LogSink | Scoped | [Native](native-operations.md#observation-and-diagnostics) |
@@ -317,6 +320,7 @@ semantics, including any refusal. They do not imply target availability.
 | `NexusDestroy` | ChannelAdmin | Scoped | [Native](native-operations.md#network-and-device-access) |
 | `NexusRegister` | ChannelAdmin | Scoped | [Native](native-operations.md#network-and-device-access) |
 | `NfsControl` | ServiceAdmin | Scoped | [Native](native-operations.md#files-and-descriptors) |
+| `OverrunAck` | Device | Scoped | [Virtual Chip A](../adr/0124-device-loans.md) |
 | `PerformanceSample` | Monitor | Scoped | [Native](native-operations.md#observation-and-diagnostics) |
 | `PipeCreate` | IpcDomain | Scoped | [Native](native-operations.md#pipes-messages-and-synchronization) |
 | `PipeRead` | PipeReader | Scoped | [Selection](native.md#effect-selection) |
@@ -341,6 +345,8 @@ semantics, including any refusal. They do not imply target availability.
 | `PortUnguard` | ReceiveRight | Scoped | [Mach](mach-contracts.md#port-rights-and-notifications) |
 | `PrivilegeRead` | Principal | Scoped | [Native](native-operations.md#identity-policy-and-administration) |
 | `PrivilegeSet` | IdentityAdmin | Scoped | [Native](native-operations.md#identity-policy-and-administration) |
+| `ProbeRead` | Device | Scoped | [Virtual Chip A](../adr/0124-device-loans.md) |
+| `ProbeWrite` | Device | Scoped | [Virtual Chip A](../adr/0124-device-loans.md) |
 | `ProcessClone` | ProcessRuntime | Private | [Native](native-operations.md#processes-threads-and-signals) |
 | `ProcessControl` | ProcessAdmin | Scoped | [Native](native-operations.md#processes-threads-and-signals) |
 | `ProcessDisconnect` | ProcessAdmin | Scoped | [Native](native-operations.md#processes-threads-and-signals) |
@@ -523,7 +529,7 @@ semantics, including any refusal. They do not imply target availability.
 
 ## Capability classes
 
-These 174 classes index the same host rows by receiver. A class can
+These 176 classes index the same host rows by receiver. A class can
 describe a required role, a combination of roles or a concrete resource.
 Use the operation contract to determine whether the caller borrows,
 mutates or consumes it. Private and dispatch rows appear here solely
@@ -565,7 +571,7 @@ The language-only allocator, arena and handler values appear above.
 | Counter | CounterAdd, CounterTake |
 | DebugTarget | DebugControl |
 | Descriptor | HandleClose, HandleControl, HandleExport, HandleInspect, HandleStatusSet, InheritSet, ProtectionSelect |
-| Device | DeviceCommand, DeviceConfigure, DeviceFlush, DeviceQuery, DeviceRead, DeviceWrite |
+| Device | DeviceCommand, DeviceConfigure, DeviceFlush, DeviceQuery, DeviceRead, DeviceWrite, EventsQuery, LampWrite, LineConfigure, OverrunAck, ProbeRead, ProbeWrite |
 | DeviceDirectory | FsNodeCreate |
 | Directory | FsCheck, FsCreate, FsExportId, FsFifoCreate, FsMkdir, FsOpen, FsOpenAppend, FsOpenRead, FsOpenWrite, FsRemove, FsRestore, FsRmdir, FsSymlink |
 | DirectoryCursor | FsList |

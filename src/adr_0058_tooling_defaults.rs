@@ -115,7 +115,6 @@ fn check(
             format!("target {}\n{msg}", targets::current().name)
         }
     })?;
-    targets::validate(&program, &sources)?;
     if !modules {
         crate::adr_0070_core_by_default::check_flat(&sources)?;
     }

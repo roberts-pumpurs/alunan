@@ -146,6 +146,7 @@ pub struct Crate {
     pub exports: Set<String>,
     pub trusted: Set<usize>,
     pub package_modules: usize,
+    pub facilities: Set<String>,
     pub files: Vec<ResolvedFile>,
 }
 
@@ -758,15 +759,18 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
         }
     }
     let exports = tree.paths(&mut files);
-    if !tree.facilities.is_empty() {
+    let providers = crate::host::files(&tree.facilities);
+    let provider_root = files.len();
+    let end = provider_root + providers.len();
+    for (path, text) in providers {
         trusted.insert(files.len());
         files.push(ResolvedFile {
             visible_traits: Set::new(),
             restricted: Map::new(),
-            root: files.len(),
-            path: "std".into(),
-            text: prelude::declarations(&tree.facilities)?,
-            end: files.len() + 1,
+            root: provider_root,
+            path: path.into(),
+            text: text.into(),
+            end,
             original: None,
         });
     }
@@ -774,6 +778,7 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
         files,
         trusted,
         package_modules,
+        facilities: tree.facilities,
         exports,
     })
 }

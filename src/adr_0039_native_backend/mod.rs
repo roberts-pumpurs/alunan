@@ -1334,7 +1334,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     {
         crate::host::emit(program, entry, &used, &mut c)
     } else {
-        BTreeSet::new()
+        std::collections::BTreeMap::new()
     };
     let reserve = peak > 1024 * 1024 || peak > 0 && (serving || current().bits == 32);
     if reserve
@@ -1438,9 +1438,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         {
             let slot = services(sig).count() - 1;
             let action = if sig.name == crate::host::SERVE {
-                "serve_connections"
+                current().backend.adapter("NetAccept", "next")?
             } else {
-                "with_connection"
+                current().backend.adapter("NetConnect", "open")?
             };
             writeln!(c, "    return {action}(s{slot}.ctx0, s{slot}.op0);\n}}").unwrap();
             continue;
@@ -1451,7 +1451,8 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             continue;
         }
         if crate::host::trusted(sig, &program.aliases.visibility) {
-            c.push_str("    return run_parallel(s1.ctx0, s1.op0);\n}\n");
+            let action = current().backend.adapter("Threads", "parallel")?;
+            writeln!(c, "    return {action}(s1.ctx0, s1.op0);\n}}").unwrap();
             continue;
         }
         let captures = sig.captures.len();
@@ -1571,9 +1572,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             Ty::AppendDir(scope) if crate::host::native(program) => {
                 let index = grants.len();
                 let open = if scope.read_only {
-                    "grant_read"
+                    current().backend.adapter("FsOpenRead", "openRead")?
                 } else {
-                    "grant_append"
+                    current().backend.adapter("FsOpenAppend", "openAppend")?
                 };
                 grants.push(crate::host::directory_key(program, *scope));
                 args.push(format!("(Directory){{&root{index}, {open}}}"));
@@ -1595,9 +1596,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                     .operations
                     .iter()
                     .enumerate()
-                    .map(|(slot, op)| {
-                        if bindings.contains(&(id, slot)) {
-                            format!("NULL, {}_{}", crate::host::name(&service.name), op.name)
+                    .map(|(slot, _)| {
+                        if let Some(entry) = bindings.get(&(id, slot)) {
+                            format!("NULL, {entry}")
                         } else {
                             "NULL, NULL".to_owned()
                         }

@@ -217,6 +217,16 @@ entry resets a local arena, calls `String.concat` and frees the result.
 The report shows the storage operations. The arena supplies the bytes
 without a host allocator.
 
+For a reachable host operation the report gives one call path, the
+declaration, the grant and the adapter entry. The [module loader](../../src/adr_0067_modules.rs)
+keeps the original source locations of bundled declarations. A request
+inside `parallel` points to the line that calls `Threads.count` in
+[parallel.alu](../../src/adr_0071_host_environments/parallel.alu).
+Follow the [provider record](0074-trusted-declarations.md#prototype-evidence)
+to see which implementation that target uses. The same report for
+`serve` shows both the listener grant and the close obligation.
+The callback borrows the stream. The provider closes it on return.
+
 ### Linked imports
 
 Why would a copy routine import `fsync`? Search

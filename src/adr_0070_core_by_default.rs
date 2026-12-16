@@ -1,4 +1,3 @@
-pub use crate::host::declarations;
 use crate::syntax::names::Space;
 
 // Provider files use ordinary module resolution too. Admission covers their source.

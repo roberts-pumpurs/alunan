@@ -5,6 +5,13 @@ Both pass a borrowed TcpStream to the [upgrade](src/handshake.alu)
 and [frame loop](src/frames.alu). The [network provider](../../src/adr_0071_host_environments/network.c)
 owns the sockets, switches tasks and handles backpressure.
 
+To follow a connection, read `main`, `worker` and `connection` in
+the server. The [worker loop](../../src/adr_0071_host_environments/native.c)
+starts one thread per available CPU. Each thread calls `serve`.
+Search for `serve_connections` and `close_stream` in the network
+provider to see when the stream loan starts and ends. The
+`explain --host` command below prints those paths for the selected target.
+
 The upgrade calls [SHA-1](../../src/library/sha1.alu) and
 [Base64](../../src/library/base64.alu) in core. The client asks the
 host for random mask bytes. The [masking loop](../../src/library/bytes.alu)

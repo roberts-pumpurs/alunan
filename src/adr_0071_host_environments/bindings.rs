@@ -1,0 +1,131 @@
+//! Reviewed operation names, grants and adapter entries for revision 1.
+//! Only compiler-owned declarations and instructions can select a row.
+use crate::adr_0069_compilation_targets::Backend;
+
+pub struct Binding {
+    pub service: &'static str,
+    pub method: &'static str,
+    grant: &'static str,
+    pub source: &'static str,
+    pub entry: &'static str,
+}
+
+macro_rules! bindings {
+    ($($service:ident.$method:ident => $entry:ident in $file:literal, $grant:literal;)*) => {
+        &[$(Binding {
+            service: stringify!($service),
+            method: stringify!($method),
+            grant: $grant,
+            source: concat!("src/", $file),
+            entry: stringify!($entry),
+        }),*]
+    };
+}
+
+const NATIVE: &[Binding] = bindings! {
+    Stdin.read => read_input in "adr_0039_native_backend/runtime.c", "inherited stdin";
+    Stdout.line => Stdout_line in "adr_0071_host_environments/native.c", "inherited stdout";
+    Stdout.write => Stdout_write in "adr_0071_host_environments/native.c", "inherited stdout";
+    Entropy.fill => Entropy_fill in "adr_0071_host_environments/native.c", "system random source";
+    MonoNow.now => MonoNow_now in "adr_0071_host_environments/native.c", "monotonic clock";
+    WallNow.now => WallNow_now in "adr_0071_host_environments/native.c", "wall clock";
+    Threads.parallel => run_parallel in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
+    Threads.count => Threads_count in "adr_0071_host_environments/native.c", "available CPUs";
+    Threads.stopping => Threads_stopping in "adr_0071_host_environments/native.c", "shutdown flag";
+    NetAccept.next => serve_connections in "adr_0071_host_environments/network.c", "ALUNAN_LISTEN=IPv4:port";
+    NetConnect.open => with_connection in "adr_0071_host_environments/network.c", "ALUNAN_CONNECT=IPv4:port";
+    NetClose.close => close_stream in "adr_0071_host_environments/network.c", "scoped TcpStream owner";
+    NetReceive.read => NetReceive_read in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
+    NetReceive.wait => NetReceive_wait in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
+    NetSend.write => NetSend_write in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
+    FsOpenRead.openRead => grant_read in "adr_0071_host_environments/files.c", "ReadDir loan";
+    FsOpenAppend.openAppend => grant_append in "adr_0071_host_environments/files.c", "AppendDir loan";
+    FsRead.read => read_regular in "adr_0071_host_environments/files.c", "ReadFile loan";
+    FsAppend.append => append_regular in "adr_0071_host_environments/files.c", "AppendFile loan";
+    FsAppend.appendSome => append_prefix in "adr_0071_host_environments/files.c", "AppendFile loan";
+    FsSync.sync => sync_regular in "adr_0071_host_environments/files.c", "AppendFile loan";
+    FsClose.close => close_regular in "adr_0071_host_environments/files.c", "file owner";
+};
+
+const COMPONENT: &[Binding] = bindings! {
+    Stdin.read => read_input in "adr_0071_host_environments/wasi.c", "cli/stdin";
+    Stdout.line => Stdout_line in "adr_0071_host_environments/wasi.c", "cli/stdout";
+    Stdout.write => Stdout_write in "adr_0071_host_environments/wasi.c", "cli/stdout";
+    Entropy.fill => Entropy_fill in "adr_0071_host_environments/wasi.c", "random/random";
+    MonoNow.now => MonoNow_now in "adr_0071_host_environments/wasi.c", "clocks/monotonic-clock";
+    WallNow.now => WallNow_now in "adr_0071_host_environments/wasi.c", "clocks/wall-clock";
+};
+
+const BOARD: &[Binding] = bindings! {
+    ProbeRead.sample => ProbeRead_sample in "adr_0071_host_environments/chip_a.c", "SensorPort 0x40000000";
+    ProbeWrite.request => ProbeWrite_request in "adr_0071_host_environments/chip_a.c", "SensorPort 0x40000020..0x40000030";
+    LampWrite.set => LampWrite_set in "adr_0071_host_environments/chip_a.c", "Lamp 0x40000004, status 0x40000008 bit 0";
+    EventsQuery.overrun => EventsQuery_overrun in "adr_0071_host_environments/chip_a.c", "Events 0x40000010 bit 1";
+    OverrunAck.clear => OverrunAck_clear in "adr_0071_host_environments/chip_a.c", "Events 0x40000010 bit 1";
+    LineConfigure.enable => LineConfigure_enable in "adr_0071_host_environments/chip_a.c", "Irq0 0x40000014";
+    LineConfigure.disable => LineConfigure_disable in "adr_0071_host_environments/chip_a.c", "Irq0 0x40000014";
+};
+
+// Standalone files using the original glob prelude lower line directly
+// to the runtime writer. Modular commands receive a service table.
+pub const FLAT_LINE: Binding = Binding {
+    service: "Stdout",
+    method: "line",
+    grant: "inherited stdout",
+    source: "src/adr_0039_native_backend/runtime.c",
+    entry: "write_line",
+};
+
+impl Backend {
+    pub fn bindings(self) -> &'static [Binding] {
+        match self {
+            Self::Darwin | Self::Linux(_) => NATIVE,
+            Self::Wasi(_) => COMPONENT,
+            Self::Thumb => BOARD,
+        }
+    }
+
+    pub fn binding(self, service: &str, method: &str) -> Option<&'static Binding> {
+        let mut matches = self
+            .bindings()
+            .iter()
+            .filter(|row| row.service == service && row.method == method);
+        let row = matches.next()?;
+        matches.next().is_none().then_some(row)
+    }
+
+    pub fn adapter(self, service: &str, method: &str) -> Result<&'static str, String> {
+        self.binding(service, method)
+            .map(|row| row.entry)
+            .ok_or_else(|| format!("no binding for {service}.{method}"))
+    }
+}
+
+impl Binding {
+    pub fn declaration(&self) -> &'static str {
+        if self.entry == "write_line" {
+            return "src/adr_0036_compiler_architecture/lower.rs";
+        }
+        match (self.service, self.method) {
+            ("Stdin", _) => "src/adr_0036_compiler_architecture/lower.rs",
+            ("Threads", "parallel") => "src/adr_0071_host_environments/parallel.alu",
+            ("NetAccept", _) => "src/adr_0071_host_environments/serve.alu",
+            ("NetConnect", _) => "src/adr_0071_host_environments/connect.alu",
+            ("ProbeRead" | "ProbeWrite", _) => "src/library/sensor.alu",
+            ("LampWrite" | "EventsQuery" | "LineConfigure" | "OverrunAck", _) => {
+                "src/adr_0071_host_environments/chip_a.alu"
+            }
+            (s, _) if s.starts_with("Fs") => "src/adr_0036_compiler_architecture/lower/append.rs",
+            _ => "src/adr_0071_host_environments/services.alu",
+        }
+    }
+
+    pub fn grant(&self, backend: Backend) -> &'static str {
+        match (backend, self.service, self.method) {
+            (Backend::Wasi("0.3.3"), "WallNow", _) => "clocks/system-clock",
+            (Backend::Darwin, "Threads", "count") => "online CPUs via sysconf",
+            (Backend::Linux(_), "Threads", "count") => "CPU affinity via sched_getaffinity",
+            _ => self.grant,
+        }
+    }
+}

@@ -154,6 +154,11 @@ static int adopt(int fd, Stream *slot) {
   slot->deadline = milliseconds() + 10000;
   return 1;
 }
+static int close_stream(Stream *slot) {
+  int fd = slot->fd;
+  slot->fd = -1;
+  return close(fd);
+}
 #ifdef ALU_CONNECT
 static intptr_t with_connection(void *ctx,
                                 intptr_t (*visit)(void *, const TcpStream *)) {
@@ -188,8 +193,7 @@ static intptr_t with_connection(void *ctx,
 #if ALU_OUTBOUND_STREAMS > 1
   depth--;
 #endif
-  slot->fd = -1;
-  return close(fd) ? 2 : status;
+  return close_stream(slot) ? 2 : status;
 }
 #endif
 #ifdef ALU_LISTEN
@@ -301,8 +305,7 @@ static intptr_t serve_connections(void *ctx, Visit visit) {
       } else if (prepare_task(free_slot, (size_t)page)) {
         count++;
       } else {
-        close(fd);
-        free_slot->fd = -1;
+        close_stream(free_slot);
         status = 2;
       }
     }
@@ -322,11 +325,10 @@ static intptr_t serve_connections(void *ctx, Visit visit) {
       s->budget = 64;
       switch_task(&reactor.dispatcher, &s->task, 0);
       if (s->done) {
-        if (close(s->fd))
+        if (close_stream(s))
           status = 2;
         if (munmap(s->mapping, s->length))
           status = 2;
-        s->fd = -1;
         s->mapping = NULL;
         count--;
       }

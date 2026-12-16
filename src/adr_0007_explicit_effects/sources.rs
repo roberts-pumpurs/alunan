@@ -165,6 +165,7 @@ impl Sources {
             });
             preceding_lines += text.matches('\n').count() + 1;
             sources.text.push_str(&text);
+            let provider = krate.trusted.contains(&i) && original.is_none();
             sources.files.push(File {
                 original,
                 path,
@@ -175,7 +176,11 @@ impl Sources {
                 .lines()
                 .all(|l| l.split("//").next().unwrap().trim().is_empty())
             {
-                declarations.extend(parse_at(&text, start).map_err(|e| e.render_files(&sources))?);
+                let mut parsed = parse_at(&text, start).map_err(|e| e.render_files(&sources))?;
+                if provider {
+                    parsed.retain(|d| crate::host::selected(&krate.facilities, d));
+                }
+                declarations.extend(parsed);
             }
         }
         crate::adr_0067_modules::check_exports(&declarations, &visibility, &krate.exports)

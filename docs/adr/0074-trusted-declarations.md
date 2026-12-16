@@ -228,3 +228,48 @@ description. It gives the reviewer the precise external claim to check.
    grant or route record. Inspect the physical build for the required
    configuration writes and the absence of a runtime route check when
    the chip revision is fixed.
+
+## Prototype evidence
+
+How does the WebSocket server decide how many workers to start?
+
+```sh
+rg -n 'Threads.count|Threads_count|run_parallel' src/adr_0071_host_environments
+cd examples/websocket
+../../target/debug/alunan explain --host --locked --bin server
+```
+
+Follow `main` to [parallel.alu](../../src/adr_0071_host_environments/parallel.alu).
+That body checks the callback's type and calls `Threads.count`. The
+compiler replaces the body with a call to `run_parallel`. Follow the
+[operation record](../../src/adr_0071_host_environments/bindings.rs)
+to [native.c](../../src/adr_0071_host_environments/native.c) for the
+actual loop. Darwin counts online CPUs with `sysconf`. Linux counts
+the CPUs in the calling thread's affinity mask. The
+[launcher](../../src/adr_0071_host_environments/launch.c) requires
+`ALUNAN_THREADS=all` before it calls the application.
+
+The compiler identifies an operation by its toolchain declaration
+or built-in instruction. A local handler for a user-defined
+`Threads.count` selects no host binding. Each target has at most one
+entry for a given service and method. The [admission check](../../src/adr_0074_trusted_declarations.rs)
+hashes the operation table followed by the sources for the selected
+provider. Each input contributes its BLAKE3 digest. The provider
+manifest names the target ABIs, schema 2, revision 1 and the expected
+digest. Changing the shared table requires reviewing all three manifests.
+The [registry](../host/registry.md) lists the available grant forms.
+The compiler tests check that each binding names a service or scoped
+grant and that the provider digest covers its adapter.
+
+To repeat the stale-provider check, build a second compiler in a
+scratch copy. Change the Darwin CPU description in `bindings.rs` and
+leave `provider.toml` unchanged. Run `check`, `build` and `run` on
+the server with an empty cache and then with a cache populated by the
+original compiler. All six runs produced the same diagnostic with the
+manifest path, expected digest and a request site. Admission precedes
+proof lookup. The empty cache stayed empty and the 40 existing proof
+files kept their contents.
+
+This implementation covers bundled operations and the fixed
+[virtual Chip A devices](0124-device-loans.md). It does not admit
+external provider packages or establish physical pin routes.
