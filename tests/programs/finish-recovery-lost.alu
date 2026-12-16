@@ -1,0 +1,17 @@
+import "support/database.alu";
+
+fn report<A>(result: Result<usize, FinishError<usize, ReadError, (PendingClose<A>, CloseError)>>,
+             alloc: &mut Allocator<A>) -> Int needs Free<A> {
+    match move result {
+        Ok(_) => 0,
+        Err(FinishError.Work(_)) => 1,
+        Err(FinishError.Cleanup(_, pending)) => {
+            let (ticket, _) = move pending;
+            PendingClose.retry(move ticket, alloc);
+            2
+        },
+        Err(FinishError.Both(_, _)) => 3,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

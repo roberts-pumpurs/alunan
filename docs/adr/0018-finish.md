@@ -139,10 +139,9 @@ Run `cargo test --locked finish_owned` to check the bytes, allocation
 requests and releases. The [layout probe](../research/error-layout.md#owned-values-on-the-error-path)
 checks that the cleanup error cannot overwrite the buffer length.
 
-The compiler currently requires a matching success type for an owned
-cleanup error. It rejects a transfer through `?` that would change the
-allocator. An error that alone carries the owner still needs separate
-support.
+When the work value owns storage, `?` must preserve the success type
+and its allocator. A [retry handle](#returning-a-retry-handle) has its
+own allocator identity in the cleanup error.
 
 ## Returning a struct after failed cleanup
 
@@ -244,3 +243,29 @@ Run `cargo test --locked finish_file`. Both execution paths exercise
 successful and failed cleanup against each of the five open, append
 and close outcomes. The [layout probe](../research/error-layout.md#files-in-cleanup-failures)
 checks the file callbacks and error payload in the same result.
+
+## Returning a retry handle
+
+Search [finish-recovery.alu](../../tests/programs/finish-recovery.alu)
+for `let count = finish`. A successful call yields a byte count and
+`shutdown` returns a flag. The error still carries the count when
+only close failed. When both operations failed, the work error carries
+the partial count. In both cases the caller takes the ticket and
+close reason with `let (ticket, reason) = move pending`.
+
+The [library function](../../src/adr_0018_finish/finish.alu) moves
+the cleanup pair as one value. A consuming match must bind it on
+both failure paths. A borrowed match can inspect the work value
+or error while leaving the pair in place. The compiler rejects
+[losing the pair](../../tests/programs/finish-recovery-lost.alu)
+and changing its allocator through `?`.
+
+Run `cargo test --locked finish_recovery`. The interpreter and
+instrumented native code check four outcomes with and without a
+successful allocation. [Direct construction](../../tests/programs/finish-recovery-direct.alu)
+checks the largest `u64` alongside the second error variant and
+the ticket. See the [layout measurements](../research/error-layout.md#retry-handles-in-cleanup-errors).
+
+This case requires a scalar work value and a cleanup pair containing
+an owned storage record and a single error type without payloads.
+A result that owns both the work value and the retry handle remains open.

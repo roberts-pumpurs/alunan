@@ -1609,7 +1609,9 @@ impl Builder<'_> {
                         "Err requires an expected Result type",
                     ));
                 };
-                if let ResultShape::Recovery(record, _) = success {
+                if let ResultShape::Recovery(record, _) = success
+                    && !errors.owns()
+                {
                     if matches!(arg.kind, Kind::Move(_)) {
                         let pair = self.expect(arg, Ty::RecoveryPair(record, errors))?;
                         return Ok(self.emit(ty, Op::Take(pair), span));

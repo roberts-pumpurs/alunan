@@ -3704,3 +3704,24 @@ fn private_field_finish_transfers_the_remainder_without_opening_it() {
         assert_eq!(run.output().unwrap(), out);
     }
 }
+
+#[test]
+fn finish_recovery_keeps_the_count_or_work_error_alongside_the_ticket() {
+    compare_statuses("finish-recovery", &[0, 2, 3, 4]);
+    check_database_close("tests/programs/finish-recovery-direct.alu");
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("retry");
+    sanitized_command("tests/programs/finish-recovery.alu", &exe);
+    for (count, code) in [0, 2, 3, 4].into_iter().enumerate() {
+        for (fail, status) in [("0", code), ("1", 1)] {
+            let out = Command::new(&exe)
+                .env("ALUNAN_TEST_FIRST_SIZE", "4")
+                .args(["8", fail, "0", "0", "1", "0", "--"])
+                .args(vec!["x"; count])
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(status), "{out:?}");
+            assert!(out.stdout.is_empty() && out.stderr.is_empty());
+        }
+    }
+}

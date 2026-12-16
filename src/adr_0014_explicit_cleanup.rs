@@ -171,7 +171,19 @@ pub fn check(
                 {
                     check_use(*src)?
                 }
-                Op::ReadSuccess(src) | Op::UnwrapError(src, 1) => check_use(*src)?,
+                Op::ReadSuccess(src) => check_use(*src)?,
+                Op::UnwrapError(src, 0) if body.locals[*src].0.finish_recovery() => {
+                    check_use(*src)?
+                }
+                Op::UnwrapError(src, 1) if !body.locals[*src].0.finish_recovery() => {
+                    check_use(*src)?
+                }
+                Op::PairError([_, src], _)
+                    if matches!(body.locals[*src].0, Ty::RecoveryPair(..)) =>
+                {
+                    check_use(*src)?;
+                    live.remove(src);
+                }
                 Op::Recovery([src, _])
                 | Op::PairError([src, _], _)
                 | Op::Take(src)

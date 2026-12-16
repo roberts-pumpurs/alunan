@@ -250,6 +250,9 @@ impl Ty {
             _ => None,
         }
     }
+    pub fn finish_recovery(self) -> bool {
+        matches!(self, Self::Result(ResultShape::Recovery(..), e) if e.owns())
+    }
     pub fn record_result(self) -> bool {
         matches!(self, Self::Result(ResultShape::Record(_), _))
     }
@@ -369,7 +372,7 @@ impl Ty {
                     errors.name(aliases)
                 );
             }
-            Self::Result(ResultShape::Recovery(r, scalar), errors) => {
+            Self::Result(ResultShape::Recovery(r, scalar), errors) if !errors.owns() => {
                 return format!(
                     "Result<{}, ({}, {})>",
                     scalar.ty().name(aliases),

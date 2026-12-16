@@ -1265,6 +1265,14 @@ impl Program {
                         };
                         Value::RecordFailure(fields, error)
                     }
+                    Op::UnwrapError(src, 1) if body.locals[*src].0.finish_recovery() => {
+                        let Value::RecordFailure(fields, Fault::Fields(_, _, _, Some(cause))) =
+                            stack[scope.slot(*src)].take_owned()
+                        else {
+                            unreachable!("checked retry pair")
+                        };
+                        Value::RecordFailure(fields, cause.load())
+                    }
                     Op::UnwrapError(src, 1) if body.locals[*src].0.recovery().is_some() => {
                         Value::Result(get(*src).result())
                     }
@@ -1280,17 +1288,28 @@ impl Program {
                     Op::PairError([a, b], c) => {
                         use crate::recover::Field;
                         let second = get(*b).result().unwrap_err().cause();
+                        let retry = if matches!(body.locals[*b].0, Ty::RecoveryPair(..)) {
+                            let Value::RecordFailure(fields, _) =
+                                stack[scope.slot(*b)].take_owned()
+                            else {
+                                unreachable!("checked retry pair")
+                            };
+                            Some(fields)
+                        } else {
+                            None
+                        };
                         let pair = |first| {
-                            Value::Result(Err(Fault::Fields(
-                                c.member,
-                                c.index,
-                                first,
-                                Some(second),
-                            )))
+                            let error = Fault::Fields(c.member, c.index, first, Some(second));
+                            match retry {
+                                Some(fields) => Value::RecordFailure(fields, error),
+                                None => Value::Result(Err(error)),
+                            }
                         };
                         match c.payload.first {
-                            Field::Value(_) => pair(Ok(Payload::save(get(*a)))),
-                            Field::Error(_) => pair(Err(get(*a).result().unwrap_err().cause())),
+                            Field::Value(_) => pair(Ok(Payload::save(&stack[scope.slot(*a)]))),
+                            Field::Error(_) => {
+                                pair(Err(stack[scope.slot(*a)].result().unwrap_err().cause()))
+                            }
                             Field::Owner(crate::recover::CleanupOwner::File { .. }) => {
                                 let Value::File(file) = stack[scope.slot(*a)].take_owned() else {
                                     unreachable!("checked cleanup file")

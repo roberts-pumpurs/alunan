@@ -183,4 +183,5 @@ Run `cargo test --locked private_field` for both close outcomes, a
 failed allocation, a split passed through `finish` and attempted
 access through aliases. The compiler checks visibility before execution.
 
-The library still cannot pass an owning cleanup error to `finish`.
+[Passing the pair through `finish`](0018-finish.md#returning-a-retry-handle)
+preserves the ticket on both cleanup failure paths.

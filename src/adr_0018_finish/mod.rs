@@ -48,6 +48,9 @@ pub struct Arguments {
     value: Work,
     pub work: Errors,
     pub cleanup: Errors,
+    // Only the record identity belongs in the nominal type. The enclosing
+    // Result carries the caller's allocator parameter.
+    retry: Option<usize>,
 }
 
 pub struct Owner<'a> {
@@ -93,30 +96,59 @@ impl Arguments {
             value,
             work: Errors::parse(work, aliases)?,
             cleanup: Errors::parse(cleanup, aliases)?,
+            retry: None,
         })
     }
 
-    pub fn from_results(work: Ty, cleanup: Ty, span: &Span) -> Result<Self> {
-        let (Ty::Result(value, work), Ty::Result(ResultShape::UNIT, cleanup)) = (work, cleanup)
-        else {
+    pub fn from_results(work: Ty, cleanup: Ty, span: &Span) -> Result<(Self, ResultShape)> {
+        let (Ty::Result(value, work), Ty::Result(close, cleanup)) = (work, cleanup) else {
             return Err(Error::new(
                 span.clone(),
                 "finish expects Result<T, W> and Result<Unit, C>",
             ));
         };
+        let (retry, result) = match close {
+            ResultShape::UNIT => (None, value),
+            ResultShape::Recovery(record, crate::data::Scalar::Unit) if !cleanup.owns() => {
+                let ResultShape::Scalar(scalar) = value else {
+                    return Err(Error::new(
+                        span.clone(),
+                        "finish with a retry handle requires a scalar work value",
+                    ));
+                };
+                (Some(record.id), ResultShape::Recovery(record, scalar))
+            }
+            _ => {
+                return Err(Error::new(
+                    span.clone(),
+                    "finish expects Result<T, W> and Result<Unit, C>",
+                ));
+            }
+        };
         let value = Work::resolve(Some(value), span)?;
-        Ok(Self {
-            value,
-            work,
-            cleanup,
-        })
+        Ok((
+            Self {
+                value,
+                work,
+                cleanup,
+                retry,
+            },
+            result,
+        ))
     }
 
     fn names(self, aliases: &Aliases) -> [String; 3] {
         [
             self.value.field().name(aliases),
             self.work.name(aliases),
-            self.cleanup.name(aliases),
+            match self.retry {
+                Some(id) => format!(
+                    "({}, {})",
+                    aliases.records.name(id),
+                    self.cleanup.name(aliases)
+                ),
+                None => self.cleanup.name(aliases),
+            },
         ]
     }
 
@@ -131,6 +163,7 @@ impl Arguments {
         let names = self.names(aliases);
         let params = std::mem::take(&mut f.header.generics);
         let parameters: &[&str] = match self.value {
+            Work::Value(_) if self.retry.is_some() => &["A"],
             Work::Value(_) => &[],
             Work::Owner(CleanupOwner::File { granted: true }) => &["S", "G"],
             Work::Owner(CleanupOwner::Record(id))
@@ -181,8 +214,25 @@ impl Arguments {
                             .collect();
                         continue;
                     }
-                    if i == 0 && matches!(self.value, Work::Owner(_)) {
-                        if let Work::Owner(CleanupOwner::Record(id)) = self.value {
+                    let record = match (i, self.retry, self.value) {
+                        (2, Some(id), _) => {
+                            t.name = "(,)".into();
+                            t.args = [aliases.records.name(id), self.cleanup.name(aliases)]
+                                .map(|name| TypeName {
+                                    name,
+                                    args: vec![],
+                                    bound: None,
+                                    span: site.clone(),
+                                })
+                                .into();
+                            Some(id)
+                        }
+                        (0, _, Work::Owner(CleanupOwner::Record(id))) => Some(id),
+                        _ => None,
+                    };
+                    if record.is_some() || i == 0 && matches!(self.value, Work::Owner(_)) {
+                        let t = if i == 2 { &mut t.args[0] } else { t };
+                        if let Some(id) = record {
                             let record = aliases.records.by_id(id);
                             let decl = aliases.records.get(record);
                             if decl.root != record.id {
@@ -236,6 +286,7 @@ impl Instance {
             value,
             work,
             cleanup,
+            ..
         } = self.args;
         Some(match index {
             0 => Payload {
@@ -306,6 +357,7 @@ impl Instances {
         aliases.check_cause(args.cleanup, site)?;
         let index = aliases.enums().count();
         let member = match args.value {
+            Work::Value(_) if args.retry.is_some() => Errors::owned_pair(index),
             Work::Owner(_) => Errors::owned_pair(index),
             Work::Value(_) => Errors::declared(index, true),
         }

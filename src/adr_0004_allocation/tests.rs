@@ -1661,17 +1661,31 @@ fn recovery_pair_carries_the_owner_across_the_return() {
 }
 
 fn check_database_close(program: &str) {
+    database_outcomes(program, &[2, 0]);
+}
+
+#[test]
+fn finish_recovery_releases_once_on_every_work_and_cleanup_outcome() {
+    database_outcomes("finish-recovery", &[0, 2, 3, 4]);
+    check_database_close("finish-recovery-direct");
+}
+
+fn database_outcomes(program: &str, statuses: &[u8]) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("tests/programs/{program}.alu"));
     let (_, declarations, visibility) = crate::explicit::sources::Sources::load(&path).unwrap();
     let program = crate::compiler::compile_saved(declarations, visibility, false, None).unwrap();
-    for (argc, fail_at, status) in [(2, None, 0), (1, None, 2), (1, Some(1), 1)] {
+    for (argc, fail_at, status) in statuses
+        .iter()
+        .enumerate()
+        .flat_map(|(i, &code)| [(i + 1, None, code), (i + 1, Some(1), 1)])
+    {
         let mut alloc = Counting {
             fail_at,
             ..Default::default()
         };
         let code = program.command(
-            &[&b"test"[..], b"close"][..argc],
+            &vec![&b"test"[..]; argc],
             &mut io::empty(),
             &mut vec![],
             &mut vec![],

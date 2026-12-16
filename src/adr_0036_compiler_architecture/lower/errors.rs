@@ -104,6 +104,12 @@ impl Builder<'_> {
         let mut field = |i: usize| {
             let ty = match c.payload.field(i) {
                 recover::Field::Value(set) => set.shape().ty(),
+                recover::Field::Error(errors)
+                    if i == 1
+                        && let Some((ResultShape::Recovery(record, _), _)) = expected =>
+                {
+                    Ty::RecoveryPair(record, errors)
+                }
                 recover::Field::Error(errors) => Ty::Error(errors),
                 recover::Field::Owner(_) => expected
                     .ok_or_else(|| {
@@ -139,6 +145,13 @@ impl Builder<'_> {
     }
 
     pub(super) fn error_field(&mut self, value: &Expr, ty: Ty) -> Result<LocalId> {
+        if let Ty::RecoveryPair(record, errors) = ty
+            && let Kind::Pair(owner, reason) = &value.kind
+        {
+            let owner = self.expect(owner, Ty::Record(record))?;
+            let reason = self.error_field(reason, Ty::Error(errors))?;
+            return Ok(self.emit(ty, Op::Recovery([owner, reason]), &value.span));
+        }
         if let Ty::Error(error) = ty {
             if let Kind::Name(name) | Kind::Move(name) | Kind::Copy(name) = &value.kind
                 && self.names.contains_key(name)
@@ -180,16 +193,13 @@ impl Builder<'_> {
         };
         let work = self.expr(work)?;
         let cleanup = self.expr(cleanup)?;
-        let args =
+        let (args, success) =
             crate::adr_0018_finish::Arguments::from_results(self.ty(work), self.ty(cleanup), span)?;
         let member = self
             .defs
             .aliases
             .finish
             .intern(args, &self.defs.aliases, span)?;
-        let Ty::Result(success, _) = self.ty(work) else {
-            unreachable!()
-        };
         let result = Ty::Result(success, member);
         let existing = self
             .signatures

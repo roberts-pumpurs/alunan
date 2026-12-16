@@ -263,6 +263,9 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             }
             (Some(_), Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
             (Some(_), Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
+            (Some(ResultShape::Recovery(..)), Some("Err"), _) if errors.owns() => {
+                error_pattern(arm, aliases, errors)?
+            }
             (Some(ResultShape::Recovery(..)), Some("Err"), Pattern::Pair(_)) => Case::Err(errors),
             (Some(ResultShape::Recovery(..)), Some("Err"), Pattern::Binding(name, None))
                 if name != "_" =>
@@ -314,7 +317,9 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
     if let Some(missing) = remaining.first() {
         return Err(Error::new(
             span.clone(),
-            if matches!(success, Some(ResultShape::Recovery(..))) && !matches!(missing, Case::Ok(_))
+            if !errors.owns()
+                && matches!(success, Some(ResultShape::Recovery(..)))
+                && !matches!(missing, Case::Ok(_))
             {
                 "missing match arm for Err((owner, error))".to_owned()
             } else {

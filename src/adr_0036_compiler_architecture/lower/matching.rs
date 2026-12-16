@@ -119,17 +119,50 @@ impl Builder<'_> {
             // Consume an owned Result once before projecting several
             // error fields. A borrowed arm keeps the original owner.
             let mut input = value;
-            if let Test::Result(case, Some(ResultShape::Recovery(_, scalar))) = case
-                && borrow.is_none()
-                && bindings.first().is_none_or(|name| name == "_")
-            {
-                if matches!(case, Case::Err(_)) {
-                    return Err(Error::new(
-                        arm.span.clone(),
-                        "cannot discard the cleanup owner, bind and release or transfer it",
-                    ));
+            let mut retry = None;
+            if let Test::Result(case, Some(ResultShape::Recovery(record, scalar))) = case {
+                match case {
+                    Case::Ok(_)
+                        if borrow.is_none() && bindings.first().is_none_or(|name| name == "_") =>
+                    {
+                        self.emit(scalar.ty(), Op::Payload(value), &arm.span);
+                    }
+                    Case::Err(e) if e.owns() => {
+                        if borrow.is_none() || bindings[0] != "_" {
+                            return Err(Error::new(
+                                arm.span.clone(),
+                                "match FinishError.Cleanup and FinishError.Both explicitly to preserve the retry handle",
+                            ));
+                        }
+                    }
+                    Case::Err(_) if borrow.is_none() && bindings[0] == "_" => {
+                        return Err(Error::new(
+                            arm.span.clone(),
+                            "cannot discard the cleanup owner, bind and release or transfer it",
+                        ));
+                    }
+                    Case::Wrapped(c) => {
+                        if let Some(reason) = c.payload.second {
+                            if borrow.is_some() && bindings[1] != "_" {
+                                return Err(Error::new(
+                                    arm.span.clone(),
+                                    "use match move to take the retry pair, or inspect only the first field with _ for the second",
+                                ));
+                            }
+                            if borrow.is_none() && bindings[1] == "_" {
+                                return Err(Error::new(
+                                    arm.span.clone(),
+                                    "cannot discard the retry pair, bind it and release or transfer the cleanup owner",
+                                ));
+                            }
+                            retry = Some(Ty::RecoveryPair(record, reason));
+                        } else {
+                            // Work failed but cleanup succeeded. No handle survives.
+                            input = self.emit(error_type(c.member), Op::Copy(value), &arm.span);
+                        }
+                    }
+                    _ => {}
                 }
-                self.emit(scalar.ty(), Op::Payload(value), &arm.span);
             }
             if let Test::Result(
                 case,
@@ -176,8 +209,14 @@ impl Builder<'_> {
                 }
             }
             let arm_depth = self.loans.len();
-            // Read the cleanup error before transferring the first field.
-            for (index, name) in bindings.iter().enumerate().rev() {
+            // Read the non-owning field before transferring the owner.
+            for offset in 0..bindings.len() {
+                let index = if retry.is_some() {
+                    offset
+                } else {
+                    bindings.len() - 1 - offset
+                };
+                let name = &bindings[index];
                 if name == "_" {
                     continue;
                 }
@@ -254,6 +293,12 @@ impl Builder<'_> {
                     Test::Some(ty) => self.emit(ty, Op::Payload(value), &arm.span),
                     Test::None | Test::Bool(_) | Test::Result(Case::Variant(..), _) => {
                         unreachable!("literal pattern has no binding")
+                    }
+                    Test::Result(Case::Wrapped(_), _)
+                        if index == 1
+                            && let Some(pair) = retry =>
+                    {
+                        self.emit(pair, Op::UnwrapError(input, index), &arm.span)
                     }
                     Test::Result(Case::Wrapped(c), success) => {
                         let ty = match c.payload.field(index) {

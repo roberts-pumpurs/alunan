@@ -1,0 +1,46 @@
+import "support/database.alu";
+
+enum RetryError { Offline, Locked }
+enum WriteIssue { Short(u64) }
+
+fn combine<A>(db: Database<A>, alloc: &mut Allocator<A>, short: Bool)
+    -> Result<u64, FinishError<u64, WriteIssue, (PendingClose<A>, RetryError)>> needs Free<A> {
+    let closed = Database.close(move db, alloc, true);
+    match move closed {
+        Ok(_) => Ok(1u64),
+        Err((ticket, _)) => {
+            if short {
+                return Err(FinishError.Both(WriteIssue.Short(18446744073709551615u64),
+                                            (move ticket, RetryError.Locked)));
+            }
+            Err(FinishError.Cleanup(18446744073709551615u64, (move ticket, RetryError.Locked)))
+        },
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    let opened = openDatabase(alloc);
+    match move opened {
+        Err(_) => 1,
+        Ok(db) => match combine(move db, alloc, argv.len() < 2) {
+            Ok(_) => 3,
+            Err(FinishError.Work(_)) => 4,
+            Err(FinishError.Cleanup(n, failure)) => {
+                let (ticket, reason) = move failure;
+                PendingClose.retry(move ticket, alloc);
+                match move reason {
+                    RetryError.Locked => { if n == 18446744073709551615 { 0 } else { 5 } },
+                    RetryError.Offline => 6,
+                }
+            },
+            Err(FinishError.Both(issue, failure)) => {
+                let (ticket, reason) = move failure;
+                PendingClose.retry(move ticket, alloc);
+                let locked = match move reason { RetryError.Locked => true, RetryError.Offline => false };
+                match move issue {
+                    WriteIssue.Short(n) => { if locked && n == 18446744073709551615 { 2 } else { 7 } },
+                }
+            },
+        },
+    }
+}

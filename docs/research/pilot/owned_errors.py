@@ -79,3 +79,25 @@ int main(void) {
            offsetof(OpenResult, second), offsetof(WideOpenResult, second));
 }
 """)
+
+source = emitted("finish-recovery-direct")
+index = re.search(rb"} WideRecovery(\d+);", source)[1].decode()
+measure(source, r"""
+#undef main
+#include <assert.h>
+#include <stdio.h>
+int main(void) {
+    uint8_t bytes[] = "data";
+    WideRecoveryID result = {.value=SIZE_MAX, .second=SIZE_MAX-1,
+                             .record={7, {bytes, 4, 4}}};
+    assert(result.value == SIZE_MAX && result.second == SIZE_MAX-1);
+    assert(result.record.f0 == 7 && result.record.f1.data == bytes);
+    assert(result.record.f1.len == 4 && result.record.f1.capacity == 4);
+    printf("ticket %zu, retry %zu, work plus retry %zu, separate results %zu\n",
+           sizeof(result.record), sizeof(RecoveryID), sizeof(result),
+           sizeof(Result) + sizeof(RecoveryID));
+    printf("work offset %zu, reason %zu, ticket %zu\n",
+           offsetof(WideRecoveryID, value), offsetof(WideRecoveryID, second),
+           offsetof(WideRecoveryID, record));
+}
+""".replace("RecoveryID", "Recovery" + index))

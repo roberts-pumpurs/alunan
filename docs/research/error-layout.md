@@ -135,3 +135,17 @@ can carry both values. Use the 40-byte layout only for a result that
 can return the file inside an error. The second word starts at byte 32.
 The probe stores `SIZE_MAX` there and calls both the append and close
 callbacks with the original context.
+
+## Retry handles in cleanup errors
+
+Run `cargo build --locked` and `python3 docs/research/pilot/owned_errors.py`.
+On arm64 macOS the [direct construction test](../../tests/programs/finish-recovery-direct.alu)
+uses a 32-byte ticket. The close result takes 48 bytes and an independent
+scalar work result takes 16. The combined result takes 56 bytes.
+It shares one eight-byte header and keeps the work value at offset 8,
+the close reason at 16 and the ticket at 24. The probe reads all three
+after storing two different full-width values and the original buffer.
+
+Keep the separate words for the work value and reason. A union of the
+ticket with either word would corrupt a live field on double failure.
+Only results whose error can contain a retry handle need this layout.

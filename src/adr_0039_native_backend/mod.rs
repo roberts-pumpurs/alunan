@@ -64,6 +64,9 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         },
         Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
+        Ty::Result(ResultShape::Recovery(r, _), e) if e.owns() => {
+            return format!("WideRecovery{}", r.id).into();
+        }
         Ty::RecoveryPair(r, _) | Ty::Result(ResultShape::Recovery(r, _), _) => {
             return format!("Recovery{}", r.id).into();
         }
@@ -256,6 +259,13 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::UnwrapError(x, 0) if matches!(body.locals[inst.dest].0, Ty::Record(_)) => {
             format!("{}.record", local(*x))
         }
+        Op::UnwrapError(x, 1) if body.locals[*x].0.finish_recovery() => {
+            let x = local(*x);
+            format!(
+                "({}){{.error={x}.next_cause, .value={x}.second, .record={x}.record}}",
+                ty(body.locals[inst.dest].0)
+            )
+        }
         Op::UnwrapError(x, 1) if body.locals[*x].0.recovery().is_some() => {
             let x = local(*x);
             format!("(Result){{.error={x}.error, .value={x}.value}}")
@@ -277,8 +287,13 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                     ".cause={a}.error, .cause_variant={a}.variant, .member={a}.cause, .value={a}.value"
                 ),
             };
+            let extra = if body.locals[inst.dest].0.finish_recovery() {
+                format!(".record={b}.record")
+            } else {
+                format!(".next_variant={b}.variant, .next_member={b}.cause")
+            };
             format!(
-                "({}){{.error={}, .variant={}, {first}, .next_cause={b}.error, .next_variant={b}.variant, .next_member={b}.cause, .second={b}.value}}",
+                "({}){{.error={}, .variant={}, {first}, .next_cause={b}.error, {extra}, .second={b}.value}}",
                 ty(body.locals[inst.dest].0),
                 tag(c.member),
                 c.index + 1
@@ -980,7 +995,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             results.insert((record.id, errors.owns()));
             values.insert(record.id);
         } else if let Some(record) = layout.recovery() {
-            recoveries.insert(record.id);
+            recoveries.insert((record.id, layout.finish_recovery()));
             values.insert(record.id);
         } else if let Ty::Fields(record, writes) = layout {
             projections.insert((record.id, writes));
@@ -1071,12 +1086,15 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 }
             }
             writeln!(c, "}} {};", ty(layout)).unwrap();
-            if matches!(layout, Ty::Record(_)) && recoveries.contains(&i) {
+            if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, false)) {
                 writeln!(
                     c,
                     "typedef struct {{ uint32_t error; size_t value; R{i} record; }} Recovery{i};"
                 )
                 .unwrap();
+            }
+            if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, true)) {
+                writeln!(c, "typedef struct {{ RESULT_HEADER; size_t value, second; R{i} record; }} WideRecovery{i};").unwrap();
             }
             if matches!(layout, Ty::Record(_)) && results.contains(&(i, false)) {
                 writeln!(c, "typedef struct {{ RESULT_HEADER; union {{ struct {{ size_t value, second; }}; R{i} record; }}; }} RecordResult{i};").unwrap();

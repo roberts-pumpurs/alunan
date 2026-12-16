@@ -4005,3 +4005,60 @@ fn recovery_pair_rechecks_moves_and_release_obligations() {
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }
+
+#[test]
+fn finish_recovery_rechecks_both_errors_the_handle_and_the_allocator() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    fs::write(
+        home.join("support/database.alu"),
+        include_str!("programs/support/database.alu"),
+    )
+    .unwrap();
+    let src = include_str!("programs/finish-recovery.alu");
+    fs::write(&file, src).unwrap();
+    trace(home, &file);
+    for (edit, reason) in [
+        (
+            include_str!("programs/finish-recovery-lost.alu").to_owned(),
+            "cannot discard the retry pair",
+        ),
+        (
+            src.replace("Cleanup(count, pending)", "Cleanup(count, _)"),
+            "cannot discard the retry pair",
+        ),
+        (
+            src.replace("Both(w, pending)", "Both(w, _)"),
+            "cannot discard the retry pair",
+        ),
+        (
+            src.replace("Cleanup(n, _)", "Cleanup(n, ticket)"),
+            "use match move to take the retry pair",
+        ),
+        (
+            src.replace("PendingClose<A>", "Database<A>"),
+            "propagation must preserve the cleanup owner",
+        ),
+        (
+            src.replace(
+                "shutdown<A>(db:",
+                "shutdown<A, B>(other: &mut Allocator<B>, db:",
+            )
+            .replace("PendingClose<A>", "PendingClose<B>"),
+            "propagation must preserve the cleanup owner",
+        ),
+        (
+            src.replace("FinishError<usize", "FinishError<Bool"),
+            "cannot propagate FinishError",
+        ),
+        (
+            src.replace("PendingClose.retry(move ticket, alloc);", ""),
+            "releasing or transferring field",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

@@ -61,6 +61,7 @@ finish-file-grant.alu cannot propagate a cleanup owner to a different file type,
 finish-missing.alu missing match arm for Err(FinishError<Int, ReadError, WriteError>.Both(_, _))
 finish-record-lost.alu cannot discard the cleanup owner, bind and release or transfer it
 finish-record-wrong.alu cannot propagate a cleanup owner to a different allocator identity
+finish-recovery-lost.alu cannot discard the retry pair, bind it and release or transfer the cleanup owner
 finish-union-wrong.alu cannot propagate FinishError<Bool | u8, ReadError, PanicInfo> here
 fixed-add-unchecked.alu cannot prove the sum fits u32
 fixed-width-mixed.alu expected u64, found usize

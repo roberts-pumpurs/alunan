@@ -177,7 +177,10 @@ pub fn success_type(
             ),
         );
     }
-    if errors.owns() && !matches!(boundary, Ty::Result(dest, _) if success == dest) {
+    if errors.owns()
+        && result.recovery().is_none()
+        && !matches!(boundary, Ty::Result(dest, _) if success == dest)
+    {
         if result.owns_file() {
             return Err(Error::new(
                 site,

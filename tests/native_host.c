@@ -1,5 +1,6 @@
 #undef main
 #include <assert.h>
+#include <string.h>
 
 static int requests, releases, reads, writes, limit, fail_allocation, fail_read, fail_write;
 
@@ -32,7 +33,8 @@ static Result checked_diagnostic(void *context, Bytes bytes) {
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 7 || argc == 8);
+    int pass_args = argc >= 8 && !strcmp(argv[7], "--");
+    assert(pass_args || argc == 7 || argc == 8);
     limit = atoi(argv[1]);
     fail_allocation = atoi(argv[2]);
     fail_read = atoi(argv[3]);
@@ -43,7 +45,8 @@ int main(int argc, char **argv) {
     output.call = checked_write;
     diagnostics.call = checked_diagnostic;
     char *args[] = {argv[0], "ark", NULL};
-    int status = run_program(argc == 8 ? 1 : 2, args);
+    int status = pass_args ? run_program(argc - 7, argv + 7)
+                           : run_program(argc == 8 ? 1 : 2, args);
     assert(requests == atoi(argv[5]));
     assert(writes == atoi(argv[6]));
     assert(releases == requests - (fail_allocation && requests >= fail_allocation));

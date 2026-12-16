@@ -1,0 +1,59 @@
+import "support/database.alu";
+
+enum WorkError { Partial(usize) }
+
+fn write(count: usize, fail: Bool) -> Result<usize, WorkError> {
+    if fail { return Err(WorkError.Partial(3)); }
+    Ok(count)
+}
+
+fn shutdown<A>(db: Database<A>, alloc: &mut Allocator<A>, fail: Bool, busy: Bool)
+    -> Result<Bool, FinishError<usize, WorkError, (PendingClose<A>, CloseError)>> needs Free<A> {
+    let written = write(db.size(), fail);
+    let closed = Database.close(move db, alloc, busy);
+    let count = finish(move written, move closed)?;
+    Ok(count == 4)
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    let opened = openDatabase(alloc);
+    match move opened {
+        Err(_) => 1,
+        Ok(db) => {
+            let fail = argv.len() == 2 || argv.len() == 4;
+            let busy = argv.len() >= 3;
+            let result = shutdown(move db, alloc, fail, busy);
+            let observed = match &result {
+                Ok(ok) => ok && !busy && !fail,
+                Err(FinishError.Work(_)) => fail && !busy,
+                Err(FinishError.Cleanup(n, _)) => n == 4 && busy && !fail,
+                Err(FinishError.Both(_, _)) => fail && busy,
+            };
+            let code: Int = match move result {
+                Ok(true) => 0,
+                Ok(false) => 5,
+                Err(FinishError.Work(w)) => match move w {
+                    WorkError.Partial(n) => { if n == 3 { 2 } else { 6 } },
+                },
+                Err(FinishError.Cleanup(count, pending)) => {
+                    let (ticket, reason) = move pending;
+                    let number = ticket.number;
+                    PendingClose.retry(move ticket, alloc);
+                    match move reason {
+                        CloseError.Busy => { if count == 4 && number == 7 { 3 } else { 7 } },
+                    }
+                },
+                Err(FinishError.Both(w, pending)) => {
+                    let (ticket, reason) = move pending;
+                    let number = ticket.number;
+                    PendingClose.retry(move ticket, alloc);
+                    let busyAgain = match move reason { CloseError.Busy => true };
+                    match move w {
+                        WorkError.Partial(n) => { if busyAgain && n == 3 && number == 7 { 4 } else { 8 } },
+                    }
+                },
+            };
+            if observed { code } else { 9 }
+        },
+    }
+}
