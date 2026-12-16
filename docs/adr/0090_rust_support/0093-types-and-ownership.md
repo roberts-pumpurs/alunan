@@ -1,0 +1,109 @@
+# 0093. Lend bytes and keep Rust owners opaque
+
+Status: Proposed
+
+Scope: [Language guarantees](../README.md#language-guarantees)
+
+## Context
+
+Can a checksum borrow an empty slice? Who destroys a Rust object if
+a later operation fails?
+
+```sh
+rg -n 'alu_digest|length' docs/adr/0090_rust_support/0092-*.md
+rg -n 'Hasher|release|empty' docs/adr/0090_rust_support/0093-*.md
+```
+
+Follow each parameter to the conversion table and the owner's last
+move to its release. A reader must inspect the generated adapter to
+see which Rust allocator owns the storage.
+
+## Decision
+
+Give the boundary a small set of explicit conversions. Start with
+the checksum in [ADR 0090](0090-foreign-interfaces.md). Add each
+remaining shape only after its checks pass on the selected target.
+Reject unknown layouts. A matching size alone cannot establish
+validity, alignment, aliasing or ownership.
+
+| Rust shape | Boundary representation | Required behavior |
+| --- | --- | --- |
+| `()`, `u8`, `u32`, `u64` | Void or exact-width unsigned integer | Check target width and calling convention. |
+| `usize` | Target size type | Require matching width and range on both sides. |
+| `bool` | One byte | Encode false as 0 and true as 1. Reject any other value before constructing a Boolean. |
+| `&[u8]`, `&mut [u8]` | Pointer and byte count | Borrow shared or exclusive storage for the call. |
+| `&str` | Shared UTF-8 bytes and length | Accept validated Text. Require explicit validation for raw bytes. |
+| `[u8; N]` by value | Caller storage of exactly N bytes | Copy by value. For a result, initialize the entire destination on success. |
+| `Option<T>`, `Result<T,E>` | Explicit tag and separate payload slots | Use the [outcome protocol](0095-failure-and-cleanup.md). Map each payload independently. |
+| Rust struct, String, Vec or other owning value | Opaque Rust owner | Preserve type identity and run the matching Rust release operation. |
+
+The initial table excludes raw pointer imports, packed fields, borrowed
+results, trait objects, arbitrary tuples and direct aggregate layout
+sharing. A reviewed wrapper can expose supported shapes instead. An
+Alunan `Buffer` cannot adopt a Rust Vec allocation under a different
+allocator. Copy explicitly into caller storage when ownership must change.
+
+### Slice loans
+
+The caller establishes initialized storage in one live allocation,
+length within `isize::MAX`, alignment and a range that cannot wrap.
+Use the borrow and [range proofs](../0055-disjoint-borrows.md) before
+the call. Guard any remaining dynamic precondition explicitly or
+reject the binding. For a zero length, construct an empty Rust slice
+without dereferencing or passing a null pointer to
+[Rust slice construction](https://doc.rust-lang.org/stable/core/slice/fn.from_raw_parts.html).
+For a nonempty input, lend the original address. Keep the allocation
+stable until the last foreign access.
+
+Prevent writes through aliases of shared bytes and all conflicting
+access to mutable bytes. A mutable argument can have changed on a
+returned error. Discard invalidated refinements on both outcomes.
+A safe Rust signature must accept the short loan. Reject a requirement
+for static storage, retained access or asynchronous completion.
+Apply the same checks to callback and handler captures.
+
+### Opaque ownership
+
+Distinguish owners by resolved Rust type, concrete arguments and
+compatible build instance. Two identical names in different crate
+versions cannot exchange handles. A public alias of the same type can.
+Keep handles private to generated code. Deny copying, arithmetic,
+construction from integers and implicit thread transfer.
+
+Use a Rust-owned box for the first sized, movable owner representation.
+Rust allocates it before publishing the handle. Only its matching
+adapter may reconstruct the box under the [Rust ownership rules](https://doc.rust-lang.org/std/boxed/struct.Box.html#method.from_raw).
+Account for boxing even when the underlying type allocates nothing.
+Require an allocation-capable runtime and the
+[allocator contract](0094-foreign-effects.md). Exclude pinned and
+self-referential representations from this first mapping.
+
+| Operation on an illustrative Hasher | Alunan obligation |
+| --- | --- |
+| Construct | Success creates one owner. Failure publishes none. |
+| Inspect through `&self` | Borrow shared. Internal Rust mutation still needs its behavioral contract. |
+| Update through `&mut self` | Borrow exclusively and restore access after return. |
+| Finish by value | Consume once on entry to Rust, including when it returns an error. |
+| Release | Consume the live handle and run Rust destruction once. |
+
+A failed consuming operation can return an owner explicitly in its
+error payload. Track the returned owner separately. Never revive
+the moved input automatically. Apply [mandatory cleanup](../0014-explicit-cleanup.md)
+to every returning path. A scheduled release reserves the final move.
+Reject a later consuming finish that would leave a second release.
+The adapter must identify release and its effects before exposing
+a constructor.
+
+## Checks for the prototype
+
+1. Compare the original and observed addresses for nonempty input.
+   Exercise zero length, embedded zeros and lengths beyond the admitted
+   range. No invalid input reaches Rust.
+2. Reject a mutable slice overlapping a live shared argument. Allow
+   adjacent disjoint slices. Mutate then return an error and recheck
+   any predicate that depended on the old bytes.
+3. Count allocations and drops through construction failure, early
+   return, explicit release and consuming finish. Require exactly one
+   destruction per acquired owner. Reject a second move.
+4. Reject a handle from another crate version and a constructor with
+   no usable release. Reject boxing in a core-only image.

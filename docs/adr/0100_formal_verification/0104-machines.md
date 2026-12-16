@@ -1,0 +1,58 @@
+# 0104. State machine extraction
+
+Status: Proposed
+
+Primary scope: Compiler and tooling. See the [implementation plan](README.md).
+
+## Context
+
+Can reading two chunks lose the line spanning them? Search
+`rg -n 'Input.read|pending|report\(' examples/stream.alu`.
+Follow the final read with n equal to zero. A diagram with a single
+read followed by a write hides a pending suffix and the EOF flush.
+
+## Decision
+
+Derive the concrete machine directly from [steps](0101-semantics.md).
+A state includes the program counter, live data, suspended continuations,
+environment and observation history required by the property. Distinguish
+repeated equal events by order. Event identity includes actor, operation,
+resource identity, arguments, stage, outcome and origin. History can use
+a proved monitor such as a saturating count when only duplication matters.
+
+First expose every step. Then mark entry, returns, errors, loop headers,
+effect stages, shared accesses, scheduling and crash points. Compress a
+region between marks only after proving that every internal step is
+invisible to all selected observers, other actors cannot distinguish the
+region, and the summary preserves all exits and possible divergence.
+Keep an expansion map. A source statement or block gives no atomicity
+guarantee. Unknown interactions keep the boundary.
+
+Generate candidate actions and live fields mechanically. Let authors
+name stable actions and choose a projection in a separate module.
+Resolve selectors against definition and operation identities. A new
+matching call requires a coverage decision. Never silently assign it to
+an existing action by line number.
+
+## First observable contract
+
+For [report](../../../examples/line.alu), observe Output.line requests
+and responses before interpreting the handler.
+
+| Condition | Request trace | Return |
+| --- | --- | --- |
+| Miss | Empty | Ok false |
+| Hit and success | One request with the entire line | Ok true |
+| Hit and broken pipe | One request with the entire line | Original error |
+
+First condition this theorem on the result of matches. Compose it with
+[occurrence](0103-obligations.md) for a claim about actual bytes.
+An outcome-only proof would miss duplicated writes.
+
+## Acceptance
+
+Insert a second write on success. A trace check must fail even when the
+return value agrees. For the later stream case split the same line at
+every byte, include an unterminated suffix and compare reports with a
+whole-input reference under successful reads, allocation and output.
+Keep a read error distinct from EOF.

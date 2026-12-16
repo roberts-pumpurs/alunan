@@ -1,0 +1,87 @@
+# Formal verification
+
+All fourteen decisions are proposals. No command in this series exists
+yet. Start with [the line matcher](../../../examples/line.alu). The
+first end-to-end question is whether report can return success when a
+matching line hits a broken pipe. The later payment example is a protocol
+fixture. There is no payment application in the repository.
+
+## Implementation order
+
+| Deliverable | Acceptance gate |
+| --- | --- |
+| Checked export and small-step library | A constant Boolean function and both arms of a comparison agree with the interpreter. An unsupported operation names its site. |
+| First Lean claim | Prove report's failure path with the match outcome and output reply supplied as parameters. Mark both substitutions. A swallowed error must break the proof. |
+| Real definitions | Replace the match parameter with the actual loop proof and execute BrokenPipe through a test root. Prove the request trace and result. Compare both engines on matching inputs. |
+| Independent protocol check | Pin Veil, demonstrate a successful retry and obtain the duplicate-charge mutation trace. No implementation claim yet. |
+| First abstraction | Relate the report trace to one abstract report action. Check each concrete path and retain request multiplicity. Distinguish model evidence from implementation evidence in explain. |
+| Production integration | Add locked package jobs, replay and dependency invalidation. Exercise cold and warm runs before enabling reuse. |
+| Extensions | Take on the stream loop, scheduling and foreign code separately. Each adds assumptions that must appear in the report. |
+
+For a first compiler change, follow
+`rg -n 'before_erasure|Ok\(program\)' src/adr_0036_compiler_architecture`.
+Use the successful program as the export input. Keep the exporter
+independent of the C printer and interpreter. Put small-step semantics
+in the Lean library and keep program data disposable. An implementation
+agent can own the exporter without choosing a Veil version. A separate
+model author can check the retry protocol without a compiler change.
+
+## Decisions
+
+| Record | Purpose |
+| --- | --- |
+| [0100. Formal verification and trust](0100-verification.md) | Separate claims about a model, checked IR and deployed code. |
+| [0101. Executable semantics of checked IR](0101-semantics.md) | Define steps, outcomes and the extraction boundary. |
+| [0102. Lean extraction](0102-lean.md) | Generate a typed program and bind proofs to its identity. |
+| [0103. Proof obligations and automatic discharge](0103-obligations.md) | Check exact propositions and audit proof dependencies. |
+| [0104. State machine extraction](0104-machines.md) | Preserve observations when grouping implementation steps. |
+| [0105. Abstraction and refinement proofs](0105-refinement.md) | Check each change of abstraction against the same observations. |
+| [0106. Formal models of effects and handlers](0106-effects.md) | Bind external behavior and assumptions to individual operations. |
+| [0107. Veil protocol verification](0107-veil.md) | Distinguish finite exploration, induction and kernel evidence. |
+| [0108. Scheduling, crashes and recovery](0108-concurrency.md) | Expose interleavings at shared and durable state changes. |
+| [0109. Safety, liveness and fairness](0109-progress.md) | Require progress assumptions and exclude invisible divergence. |
+| [0110. Verification packages and invalidation](0110-packages.md) | Declare required claims and track all inputs to their evidence. |
+| [0111. Verification results and trace replay](0111-diagnostics.md) | Explain failures and test whether a model trace can occur. |
+| [0112. Proof and state machine views](0112-views.md) | Trace a business guarantee back to concrete operations. |
+| [0113. Rust dependencies in formal proofs](0113-rust.md) | Connect verified Rust definitions through reviewed bridges. |
+
+## Feasibility probe
+
+The following handwritten reduction ran with Lean 4.36.0 in a scratch
+directory. It checks the error propagation pattern alone. It omits
+requests, matching, extraction and the actual handler.
+
+```lean
+def report (hit : Bool) (write : Except Unit Unit) : Except Unit Bool := do
+  if !hit then return false
+  let _ ← write
+  return true
+
+theorem brokenPipe : report true (.error ()) = .error () := by rfl
+#print axioms brokenPipe
+```
+
+Lean reported no axiom dependencies. Replacing the bind arrow with
+`:=` made the equality fail. Keep that distinction in the first
+generated test. A failed elaboration can still print a declaration
+that depends on sorryAx. Require both successful checking and the
+axiom audit.
+
+## Questions that require implementation evidence
+
+* Can the pinned Veil release expose the exact relations to Lean?
+  Compare one guarded action and one disabled transition with the
+  exported relation. Until a checked connection exists, report only
+  the Veil result. Do not copy model rules into a second definition
+  and assume equivalence.
+* Can a generated monadic view simplify loop proofs enough to justify
+  maintaining it? Compare the matcher proof against step lemmas. Keep
+  one semantics unless the view comes with a correspondence proof.
+* Can a particular Rust extraction and Veil pin share Lean imports?
+  Build one clean project with both before promising composition.
+  Independent checks remain useful when versions conflict.
+
+The probe establishes no Veil compatibility or compiler correctness.
+Record tool revisions, timings, explored states, failure mutations and
+remaining premises with each implemented gate. Keep production sources
+unchanged when a proof fails until the failure has been classified.

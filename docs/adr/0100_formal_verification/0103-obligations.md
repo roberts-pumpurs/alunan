@@ -1,0 +1,60 @@
+# 0103. Proof obligations and automatic discharge
+
+Status: Proposed
+
+Primary scope: Compiler and tooling. See the [implementation plan](README.md).
+
+## Context
+
+What proves the matcher checks the final possible starting position?
+Search `rg -n 'while start|start \+=|pattern.len' examples/line.alu`.
+Follow both loops. Index safety alone allows the outer guard to use
+strict inequality and miss an exact match.
+
+## Decision
+
+Specify occurrence independently. There exists an offset with offset
+plus pattern length at most line length and equal bytes at every
+pattern position. Use mathematical lengths with representation bounds.
+For the raw matcher include empty patterns. Apply caller restrictions
+only when named in the theorem.
+
+For deterministic total correctness require a result for every valid
+input and the requested answer on every run, excluding stuck states,
+abort and divergence. For nondeterministic code require all maximal runs
+to terminate when claiming totality. Label conditional postconditions
+as partial correctness. Treat reachability of a successful path as a
+separate witness. Never infer totality from a theorem about returns.
+
+Generate local goals for step validity, branch coverage, arithmetic,
+callee premises, loop entry, preservation, exit and decreases. Use
+reusable Lean lemmas about the step relation, simplification and
+decidable arithmetic first. For a proved monadic view try Lean's
+[verification condition generator](https://lean-lang.org/doc/reference/latest/The--mvcgen--tactic/Verification-Conditions/).
+It needs specifications for the operations in that view. It cannot
+interpret an arbitrary Alunan graph. Leave unresolved goals in the
+author's proof project with source sites and hypotheses.
+
+For the example, maintain that all earlier offsets failed and the first
+i bytes at the current offset agree. Prove progress of the inner loop
+by remaining bytes and the outer loop by remaining candidate positions.
+Discharge machine subtraction and increment bounds before using natural
+arithmetic. If the empty pattern returns early, prove that branch first.
+
+## Evidence
+
+Require a successful clean Lean check and inspect transitive axioms of
+the exact declaration via Lean's environment. Default allow only
+propext, Classical.choice and Quot.sound. List those used. Reject
+sorryAx, custom axioms, native evaluation axioms and missing declarations.
+Express service assumptions as theorem parameters. Run the final check
+with trusted imports and tool configuration under the project's build
+policy. The [Lean validation guide](https://lean-lang.org/doc/reference/latest/ValidatingProofs/)
+explains why this still requires trust in tooling and elaboration.
+
+## Acceptance
+
+Change the guard to strict inequality. Require a failing witness with
+equal nonempty strings. Try proving only the forward implication with
+a constant false body. Require the exact equivalence goal to remain open.
+Reject a helper proved with sorry even if its caller contains none.

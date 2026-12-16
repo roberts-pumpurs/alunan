@@ -24,7 +24,7 @@ syntax, groups the first 36 ADRs by implementation stage and gives runnable
 checks for parsing and cleanup.
 
 The [language completeness audit](language-completeness.md) compares
-all 82 decisions with compiler behavior and identifies release checks.
+the first 82 decisions with compiler behavior and identifies release checks.
 
 The [ownership correctness roadmap](ownership-correctness.md) tracks
 which borrow and cleanup rules have independent checks.
@@ -126,6 +126,29 @@ driver and interrupt APIs to the rules they depend on.
 | [0079. Trait method effects](adr/0079-trait-method-effects.md) | Proposed | Select a trait implementation by type and propagate the declared effects of each method through generic calls. |
 | [0080. Callback lifetimes](adr/0080-callback-lifetimes.md) | Proposed | Lend a fresh view on each callback invocation and check which references can survive the call. |
 | [0081. Execution restrictions](adr/0081-execution-restrictions.md) | Proposed | Exclude waiting, suspension and unbounded work through calls, handlers and cleanup. |
+| [0090. Foreign interfaces and trusted execution](adr/0090_rust_support/0090-foreign-interfaces.md) | Proposed | Require an explicit foreign effect or a reviewed contract for each imported operation. |
+| [0091. Rust crate dependencies and Cargo](adr/0090_rust_support/0091-cargo-integration.md) | Proposed | Resolve Rust dependencies per program, lock versions and check target runtime requirements after feature unification. |
+| [0092. Rust API discovery and generated bindings](adr/0090_rust_support/0092-binding-generation.md) | Proposed | Validate public paths and generated calls with rustc before native linking. |
+| [0093. Foreign types and ownership](adr/0090_rust_support/0093-types-and-ownership.md) | Proposed | Lend checked slices and return opaque Rust owners with explicit release. |
+| [0094. Foreign effects](adr/0090_rust_support/0094-foreign-effects.md) | Proposed | Check conversions, grants, callbacks and destruction against the import contract. |
+| [0095. Foreign failure and cleanup](adr/0090_rust_support/0095-failure-and-cleanup.md) | Proposed | Preserve ordinary errors and prevent unwinding across the language boundary. |
+| [0096. Rust generic calls](adr/0090_rust_support/0096-generic-calls.md) | Proposed | Resolve supported concrete arguments and let rustc check the trait bounds. |
+| [0097. Foreign callbacks and concurrency](adr/0090_rust_support/0097-callbacks-and-concurrency.md) | Proposed | Require reviewed same-thread delivery and fresh loans for each invocation. |
+| [0098. Rust build execution](adr/0090_rust_support/0098-build-execution.md) | Proposed | Separate build-time authority from evidence for each target runtime. |
+| [0100. Formal verification and trust](adr/0100_formal_verification/0100-verification.md) | Proposed | Separate claims about a model, checked IR and deployed code. |
+| [0101. Executable semantics of checked IR](adr/0100_formal_verification/0101-semantics.md) | Proposed | Define steps, outcomes and the extraction boundary. |
+| [0102. Lean extraction](adr/0100_formal_verification/0102-lean.md) | Proposed | Generate a typed program and bind proofs to its identity. |
+| [0103. Proof obligations and automatic discharge](adr/0100_formal_verification/0103-obligations.md) | Proposed | Check exact propositions and audit proof dependencies. |
+| [0104. State machine extraction](adr/0100_formal_verification/0104-machines.md) | Proposed | Preserve observations when grouping implementation steps. |
+| [0105. Abstraction and refinement proofs](adr/0100_formal_verification/0105-refinement.md) | Proposed | Check each change of abstraction against the same observations. |
+| [0106. Formal models of effects and handlers](adr/0100_formal_verification/0106-effects.md) | Proposed | Bind external behavior and assumptions to individual operations. |
+| [0107. Veil protocol verification](adr/0100_formal_verification/0107-veil.md) | Proposed | Distinguish finite exploration, induction and kernel evidence. |
+| [0108. Scheduling, crashes and recovery](adr/0100_formal_verification/0108-concurrency.md) | Proposed | Expose interleavings at shared and durable state changes. |
+| [0109. Safety, liveness and fairness](adr/0100_formal_verification/0109-progress.md) | Proposed | Require progress assumptions and exclude invisible divergence. |
+| [0110. Verification packages and invalidation](adr/0100_formal_verification/0110-packages.md) | Proposed | Declare required claims and track all inputs to their evidence. |
+| [0111. Verification results and trace replay](adr/0100_formal_verification/0111-diagnostics.md) | Proposed | Explain failures and test whether a model trace can occur. |
+| [0112. Proof and state machine views](adr/0100_formal_verification/0112-views.md) | Proposed | Trace a business guarantee back to concrete operations. |
+| [0113. Rust dependencies in formal proofs](adr/0100_formal_verification/0113-rust.md) | Proposed | Connect verified Rust definitions through reviewed bridges. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
