@@ -638,7 +638,7 @@ impl Program {
                             .iter()
                             .map(|&id| {
                                 let value = &mut stack[scope.slot(id)];
-                                if body.locals[id].0.holds_buffer() {
+                                if matches!(body.locals[id].0, Ty::Buffer(_) | Ty::Record(_)) {
                                     value.take_owned()
                                 } else {
                                     value.copy()
@@ -646,7 +646,9 @@ impl Program {
                             })
                             .collect(),
                     ),
-                    Op::Field(src, index) if body.locals[instr.dest].0.holds_buffer() => {
+                    Op::Field(src, index)
+                        if matches!(body.locals[instr.dest].0, Ty::Buffer(_) | Ty::Record(_)) =>
+                    {
                         let Value::Record(fields) = &mut stack[scope.slot(*src)] else {
                             unreachable!("checked struct split")
                         };

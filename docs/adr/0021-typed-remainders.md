@@ -111,3 +111,21 @@ needs no allocator. Adding another owner to `State` makes the second
 remainder too large for that return type. Extracting the new owner
 fixes the type, and [the cleanup check](0014-explicit-cleanup.md#owning-struct-fields)
 requires a release or transfer. Run `cargo test --locked owned_remainder`.
+
+## Nested structs
+
+Does a split let the caller reuse the input array? In the
+[packet example](../../tests/programs/nested-struct.alu), follow
+`move packet`, `move rest` and `move last`. The last split yields a
+`Header`. Its `Label` still holds the view of `input` and the proof
+that `count` is positive. Both copies of the header borrow the array.
+[Writing before the last read](../../tests/programs/nested-struct-stale.alu)
+fails. The checker tracks the outer field that carries a view. Extracting
+a nested struct conservatively keeps all views stored inside that field.
+
+A split transfers a nested struct as a unit. Reading `packet.stamp` as
+a value would silently duplicate a move-only stamp. Reading through
+`&packet.stamp` and `.*` has the same restriction. To keep the original
+packet, every nested type must opt into `Copy` before the packet can
+[declare it](../../tests/programs/nested-struct-copy.alu). Then split an
+explicit copy. Run `cargo test --locked nested_struct`.

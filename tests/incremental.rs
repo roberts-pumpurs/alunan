@@ -2272,3 +2272,68 @@ fn copy_argument_rechecks_the_source_move_and_the_last_use_of_the_returned_view(
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), run);
 }
+
+#[test]
+fn nested_struct_edits_recheck_copy_permissions_bounds_and_view_lifetimes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/nested-struct.alu");
+    fs::write(&file, source).unwrap();
+    let run = invoke(dir.path(), &file, "run", &[]);
+    assert_eq!(run.stdout, b"aa\naa\nba\n");
+    for (bad, labels) in [
+        (
+            include_str!("programs/nested-struct-stale.alu").to_owned(),
+            ["borrow starts here", "this use still needs the bytes"],
+        ),
+        (
+            include_str!("programs/nested-struct-copy.alu").to_owned(),
+            [
+                "field `stamp` has move-only type Stamp",
+                "move-only struct declared here",
+            ],
+        ),
+        (
+            source.replace("Label implements Copy", "Label"),
+            [
+                "field `label` has move-only type Label",
+                "move-only struct declared here",
+            ],
+        ),
+        (
+            source.replace("count: 1", "count: 0"),
+            ["required count bound", "count: 0"],
+        ),
+        (
+            source.replace(
+                "let rest = detach",
+                "let lost = packet.stamp; let rest = detach",
+            ),
+            [
+                "cannot copy field `stamp` implicitly",
+                "let { stamp, ..rest } = move value",
+            ],
+        ),
+        (
+            source.replace(
+                "let rest = detach",
+                "let p = &packet.header; let lost = p.*; let rest = detach",
+            ),
+            [
+                "cannot copy field `header` implicitly",
+                "let { header, ..rest } = move value",
+            ],
+        ),
+        (
+            source.replace("if stamp.code", "let duplicate = move rest; if stamp.code"),
+            ["use of a moved struct", "first moved here"],
+        ),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        for label in labels {
+            assert!(diagnostic.contains(label), "{diagnostic}");
+        }
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), run);
+}

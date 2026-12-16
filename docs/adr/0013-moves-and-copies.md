@@ -92,8 +92,8 @@ An [offset](../../tests/programs/wrong-line.alu) with an identical field
 has its own type. Moving a value on [one branch](../../tests/programs/struct-after-move.alu)
 makes a later unconditional field read invalid.
 
-A struct can have any number of fields of type `usize`, `u8`, `Bool`,
-`Unit`, `Bytes` or `&str`. Copying a [label](../../tests/programs/struct-view.alu)
+A struct can contain scalars, unions, byte or text views and
+[nested structs](0021-typed-remainders.md#nested-structs). Copying a [label](../../tests/programs/struct-view.alu)
 copies its text view and keeps the original loan alive through both uses.
 Moves and copies preserve [field refinements](0035-library-policies.md#checked-field-values).
 A field of type `Buffer<A>` or `String<A>` rules out `implements Copy`.

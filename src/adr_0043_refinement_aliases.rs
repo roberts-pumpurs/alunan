@@ -508,6 +508,7 @@ fn resolve_field(
             Alias::Predicate(index) => (Ty::Bytes, Some(Requirement::Predicate(index))),
             Alias::Value(
                 ty @ (Ty::Union(_)
+                | Ty::Record(_)
                 | Ty::Bool
                 | Ty::U8
                 | Ty::Usize
@@ -519,7 +520,7 @@ fn resolve_field(
             _ => {
                 return Err(Error::new(
                     site,
-                    "a struct field currently requires a scalar, Bytes or &str",
+                    "a struct field requires a scalar, union, view, struct or owned storage",
                 ));
             }
         }
@@ -598,6 +599,15 @@ pub fn resolve(
                                 site,
                                 format!("cannot implement Copy because `{}` owns storage", f.name),
                             ));
+                        }
+                        if copy && let Ty::Record(inner) = f.ty {
+                            let nested = aliases.records.get(inner);
+                            if !nested.copy {
+                                return Err(Error::new(
+                                    site,
+                                    format!("cannot implement Copy because field `{}` has move-only type {}", f.name, nested.name),
+                                ).related(nested.span.clone(), "move-only struct declared here"));
+                            }
                         }
                         Ok(std::rc::Rc::new(f))
                     }))?;

@@ -1,5 +1,18 @@
 use super::*;
-use crate::adr_0035_library_policies::Requirement;
+use crate::adr_0035_library_policies::{Field, Requirement};
+
+fn require_projection(field: &Field, site: &Span) -> Result<()> {
+    if matches!(field.ty, Ty::Record(_) | Ty::Union(_)) {
+        let name = &field.name;
+        return Err(Error::new(
+            site.clone(),
+            format!(
+                "cannot copy field `{name}` implicitly, split the struct with `let {{ {name}, ..rest }} = move value`"
+            ),
+        ));
+    }
+    Ok(())
+}
 
 impl Builder<'_> {
     pub(super) fn construct(
@@ -133,12 +146,7 @@ impl Builder<'_> {
             field,
             span,
         )?;
-        if matches!(decl.fields[index].ty, Ty::Union(_)) {
-            return Err(Error::new(
-                base.span.clone(),
-                "split the struct with `let { field, ..rest } = move value` to take a union field",
-            ));
-        }
+        require_projection(&decl.fields[index], &base.span)?;
         if decl.fields[index].ty.holds_buffer() {
             return Err(Error::new(
                 span.clone(),
@@ -151,13 +159,7 @@ impl Builder<'_> {
         Ok(self.field_value(alias, original, &decl.fields[index], span))
     }
 
-    fn field_value(
-        &mut self,
-        id: LocalId,
-        index: usize,
-        field: &crate::adr_0035_library_policies::Field,
-        span: &Span,
-    ) -> LocalId {
+    fn field_value(&mut self, id: LocalId, index: usize, field: &Field, span: &Span) -> LocalId {
         let ty = match field.ty {
             Ty::Buffer(mut storage) => {
                 storage.brand = self.ty(id).record().unwrap().brand.unwrap();
@@ -616,12 +618,7 @@ impl Builder<'_> {
     ) -> Result<LocalId> {
         let r = self.ty(self.held.root(id)).record().unwrap();
         let decl = self.defs.aliases.records.get(r);
-        if matches!(decl.fields[index].ty, Ty::Union(_)) {
-            return Err(Error::new(
-                site.clone(),
-                "split the struct with `let { field, ..rest } = move value` to take a union field",
-            ));
-        }
+        require_projection(&decl.fields[index], site)?;
         if decl.fields[index].ty.holds_buffer() {
             return Err(Error::new(
                 site.clone(),

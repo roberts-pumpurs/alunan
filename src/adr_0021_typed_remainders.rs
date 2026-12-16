@@ -26,7 +26,7 @@ impl Records {
         records[records[record.id].root].name.clone()
     }
 
-    pub fn all(&self) -> impl Iterator<Item = Rc<Declaration>> {
+    pub fn all(&self) -> impl DoubleEndedIterator<Item = Rc<Declaration>> + ExactSizeIterator {
         self.0.borrow().clone().into_iter()
     }
 
@@ -111,6 +111,38 @@ impl Records {
 #[cfg(test)]
 mod tests {
     use crate::compiler::compile;
+
+    #[test]
+    fn nested_struct_cannot_hide_a_local_view_or_confuse_sibling_fields() {
+        let declarations = "struct Outer { pair: Pair, n: usize }
+            struct Pair { a: Bytes, b: Bytes }";
+        let escape = format!(
+            "{declarations}
+            fn bad() -> Outer {{
+                let local = [b'a'; 1];
+                Outer {{ n: 1, pair: Pair {{ a: &local[0..0], b: &local[0..1] }} }}
+            }}"
+        );
+        let err = compile(&escape).err().unwrap();
+        assert!(err.message.contains("escape"), "{err:?}");
+
+        let bounded = format!(
+            "{declarations}
+            fn difference(row: Outer) -> usize {{
+                let {{ pair, n }} = move row;
+                if pair.a.len() > n {{ return pair.a.len() - n; }}
+                0
+            }}"
+        );
+        compile(&bounded).unwrap();
+        let err = compile(&bounded.replace("return pair.a", "return pair.b"))
+            .err()
+            .unwrap();
+        assert!(
+            err.message.contains("subtraction stays nonnegative"),
+            "{err:?}"
+        );
+    }
 
     #[test]
     fn typed_remainders_guard_the_extracted_binding_only() {

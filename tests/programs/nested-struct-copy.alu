@@ -1,0 +1,2 @@
+struct Packet implements Copy { stamp: Stamp }
+struct Stamp { code: u8 }

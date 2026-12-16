@@ -819,6 +819,22 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             values.insert(record.id);
         }
     }
+    // Fields resolve before their enclosing declaration. Walk backwards
+    // to include layouts used only inside another value or permission.
+    for (i, record) in program.aliases.records.all().enumerate().rev() {
+        if values.contains(&i)
+            || projections
+                .range((i, None)..=(i, Some(usize::MAX)))
+                .next()
+                .is_some()
+        {
+            for field in &record.fields {
+                if let Ty::Record(nested) = field.ty {
+                    values.insert(nested.id);
+                }
+            }
+        }
+    }
     if union
         || program
             .aliases

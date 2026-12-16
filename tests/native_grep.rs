@@ -3164,3 +3164,8 @@ fn handler_sibling_writes_preserve_the_outer_bytes_without_a_runtime_overlap_tes
 fn copy_argument_preserves_the_original_count_and_borrowed_text() {
     compare_sanitized_program("copy-argument", "aa\naa\nba\n");
 }
+
+#[test]
+fn nested_struct_moves_retain_the_label_and_positive_count_through_two_splits() {
+    compare_sanitized_program("nested-struct", "aa\naa\nba\n");
+}
