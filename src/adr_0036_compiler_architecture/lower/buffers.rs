@@ -46,7 +46,7 @@ impl Builder<'_> {
         init: &Expr,
         span: &Span,
     ) -> Result<LocalId> {
-        let storage = Storage::resolve(ty, &self.function.brands)?;
+        let storage = Storage::resolve(ty, &self.brands)?;
         if matches!(&init.kind, Kind::Method(receiver, member, args)
             if matches!(&receiver.kind, Kind::Name(n) if n == storage.name()) && member == "empty" && args.is_empty())
         {
@@ -114,7 +114,7 @@ impl Builder<'_> {
     fn allocator_for(&mut self, brand: usize, arg: &Expr, owner: &Span) -> Result<LocalId> {
         let (id, actual) = self.resource(arg, Resource::Allocator)?;
         if actual != brand {
-            let names = &self.function.brands;
+            let names = &self.brands;
             return Err(Error::new(
                 arg.span.clone(),
                 format!(

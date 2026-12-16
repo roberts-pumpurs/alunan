@@ -168,3 +168,17 @@ have rules a reader can trace in source.
    and returns the original error. Move the reset into the active scope
    and expect a borrow error. Remove `Reset` instead and expect a
    missing effect at `pool.reset()`.
+
+## Reset after an error
+
+In [readOnce](../../tests/programs/arena-read.alu), the `attempt` catches
+the failed read. The allocator block alone would let `?` return from
+the function before reset. Search for `pool.reset()` and follow
+`move result` to see which error survives. The native test injects a
+read failure and counts two three-byte requests, two releases and one
+reset. The second request needs the entire pool.
+
+[The callback example](../../tests/programs/arena-handler.alu) charges
+both replacements to the local pool. Removing `Reset` from `main`
+rejects installation of the handler that calls `pool.reset()`.
+Run `cargo test --locked arena_` for both examples.

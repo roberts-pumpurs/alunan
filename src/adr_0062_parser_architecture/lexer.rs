@@ -132,7 +132,9 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             tokens[i].1 = Token::Constructor(name);
         }
         match tokens[i].1 {
-            Token::Name(word @ ("only" | "without")) => tokens[i].1 = Token::Fixed(word),
+            Token::Name(word @ ("only" | "without" | "allocator" | "as")) => {
+                tokens[i].1 = Token::Fixed(word)
+            }
             Token::Fixed("<") => angles.push(i),
             Token::Fixed(">") => {
                 if let Some(open) = angles.pop()

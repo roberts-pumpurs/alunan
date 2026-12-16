@@ -183,6 +183,8 @@ Variant: crate::syntax::Variant = <l:@L> <name:Name> <payload:("(" <List<Type>> 
     crate::syntax::Variant { name, payload: payload.unwrap_or_default(), span:l..r };
 Name: String = {
     <s:"identifier"> => s.to_owned(),
+    "allocator" => "allocator".into(),
+    "as" => "as".into(),
     "only" => "only".into(),
     "without" => "without".into(),
 };
@@ -283,6 +285,8 @@ PostfixKind: Kind = {
     <l:@L> <name:Name> "type-open" <arg:Type> ">" <r:@R> =>
         Kind::Applied(TypeName { name, args:vec![arg], bound:None,span:l..r }),
     "&" "[" <items:List<Expr>?> "]" => Kind::TextParts(items.unwrap_or_default()),
+    "with" "allocator" "(" <pool:BoundName> ")" "as" <handle:BoundName> "<" <brand:BoundName> ">" <body:Block> =>
+        Kind::AllocatorScope { pool, handle, brand, body },
     "attempt" "->" <result:Type> <body:Block> => Kind::Block {attempt:true,result,body},
     "->" <result:Type> <body:Block> => Kind::Block {attempt:false,result,body},
     "match" <input:Expr> "{" <arms:(<Arm> ",")*> <last:Arm?> "}" =>
@@ -329,6 +333,8 @@ extern {
         "byte" => Token::Byte(<u8>),
         "&" => Token::Fixed("&"),
         "number" => Token::Number(<usize>),
+        "allocator" => Token::Fixed("allocator"),
+        "as" => Token::Fixed("as"),
         "only" => Token::Fixed("only"),
         "without" => Token::Fixed("without"),
         "move" => Token::Fixed("move"),

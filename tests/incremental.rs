@@ -1406,3 +1406,14 @@ fn pattern_entries_recheck_edits_that_switch_the_host_protocol() {
         assert_eq!(result, invoke(clean.path(), &file, "run", &["ark"]));
     }
 }
+
+#[test]
+fn arena_brands_erase_but_exclusive_access_is_rechecked() {
+    let src = include_str!("programs/arena.alu");
+    compare_erased_names(
+        src,
+        &src.replace("scratch<S>", "scratch<Local>"),
+        &src.replace("fill(scratch)", "pool.reset(); fill(scratch)"),
+        "already borrowed",
+    );
+}

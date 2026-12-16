@@ -1,0 +1,30 @@
+fn readOnce(pool: &mut Arena) -> Result<Unit, ReadError | OutOfMemory>
+    needs Stdin, Alloc, Free, Reset {
+    let result = with allocator(pool) as scratch<S> {
+        attempt -> Result<Unit, ReadError | OutOfMemory> {
+            let text = String.concat(&["tag"], scratch)?;
+            defer String.free(move text, scratch);
+            let mut chunk = [0u8; 1];
+            discard Stdin.read(&mut chunk)?;
+            Ok(())
+        }
+    };
+    pool.reset();
+    move result
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Alloc, Free, Reset {
+    let mut pool = Arena.fixed(3);
+    let status = readOnce(&mut pool);
+    with allocator(pool) as scratch<S> {
+        match String.concat(&["new"], scratch) {
+            Ok(text) => String.free(move text, scratch),
+            Err(_) => -> Unit { return 3; },
+        };
+    };
+    match move status {
+        Ok(_) => 0,
+        Err(_: ReadError) => 1,
+        Err(_: OutOfMemory) => 2,
+    }
+}

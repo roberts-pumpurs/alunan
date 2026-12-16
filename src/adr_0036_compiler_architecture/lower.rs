@@ -1,3 +1,4 @@
+mod arenas;
 mod buffers;
 mod bytes;
 mod callbacks;
@@ -64,6 +65,7 @@ struct Builder<'a> {
     releases: Vec<crate::defer::Release>,
     signatures: &'a [Signature],
     function: &'a Signature,
+    brands: Vec<String>,
     names: HashMap<String, (LocalId, bool)>,
     body: Body,
     current: BlockId,
@@ -102,6 +104,7 @@ pub fn lower(
         releases: Vec::new(),
         signatures,
         function,
+        brands: function.brands.clone(),
         names: HashMap::new(),
         body: Body {
             held: Default::default(),
@@ -131,7 +134,7 @@ pub fn lower(
                 local,
                 function.owners.get(&i).copied().unwrap_or(matches!(
                     ty,
-                    Ty::ByteArray | Ty::Buffer(_) | Ty::Allocator(_)
+                    Ty::ByteArray | Ty::Buffer(_) | Ty::Allocator(_) | Ty::Arena
                 )),
             ),
         );
@@ -286,8 +289,8 @@ impl Builder<'_> {
         Ok(id)
     }
     fn mismatch(&self, site: &Span, expected: Ty, actual: Ty) -> Error {
-        let message = crate::identity::mismatch(expected, actual, &self.function.brands)
-            .unwrap_or_else(|| {
+        let message =
+            crate::identity::mismatch(expected, actual, &self.brands).unwrap_or_else(|| {
                 format!(
                     "expected {}, found {}",
                     expected.name(&self.defs.aliases),
@@ -446,7 +449,7 @@ impl Builder<'_> {
                     } else if matches!(ty.name.as_str(), "Buffer" | "String") {
                         self.initialize_buffer(ty, init, &s.span)?
                     } else {
-                        let expected = self.defs.aliases.result_type(ty, &self.function.brands)?;
+                        let expected = self.defs.aliases.result_type(ty, &self.brands)?;
                         if *mutable
                             && !matches!(
                                 expected,
@@ -470,6 +473,9 @@ impl Builder<'_> {
                         return Err(Error::new(s.span.clone(), "shadowing is unsupported"));
                     }
                     let dest = match init {
+                        Initializer::Value(value) if let Some(size) = arenas::fixed(value)? => {
+                            self.emit(Ty::Arena, Op::FixedArena(size), &value.span)
+                        }
                         Initializer::Value(value)
                             if let Some(id) = self.borrow_record(value)? =>
                         {
@@ -895,15 +901,20 @@ impl Builder<'_> {
     fn expression(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
         let span = &expr.span;
         let (ty, op) = match &expr.kind {
+            Kind::AllocatorScope {
+                pool,
+                handle,
+                brand,
+                body,
+            } => {
+                return self.allocator_scope(pool, handle, brand, body, expected, span);
+            }
             Kind::Block {
                 attempt,
                 result,
                 body,
             } => {
-                let ty = self
-                    .defs
-                    .aliases
-                    .result_type(result, &self.function.brands)?;
+                let ty = self.defs.aliases.result_type(result, &self.brands)?;
                 crate::adr_0046_never::value(ty, &result.span)?;
                 let dest = self.local(ty);
                 let join = self.new_block(span);
@@ -937,7 +948,7 @@ impl Builder<'_> {
                     })?;
                     crate::adr_0016_typed_blocks::check(
                         &self.defs.aliases,
-                        &self.function.brands,
+                        &self.brands,
                         ty,
                         self.ty(value),
                         site,
@@ -1079,7 +1090,7 @@ impl Builder<'_> {
                             .map(|(&id, arg)| (self.ty(id), &arg.span))
                             .collect::<Vec<_>>();
                         let (_, mut effects) =
-                            crate::identity::instantiate(method, self.function, &types)?;
+                            crate::identity::instantiate(method, &self.brands, &types)?;
                         // Check control effects where the request is made.
                         // Ordinary services come from the installer.
                         effects.retain(|e| e.raised().is_none());
@@ -1124,11 +1135,11 @@ impl Builder<'_> {
                 } else if name == "empty"
                     && args.is_empty()
                     && owner == "String"
-                    && self.function.brands.len() == 1
+                    && let Some(brand) = self.only_brand()
                 {
                     (
                         Ty::Buffer(Storage {
-                            brand: 0,
+                            brand,
                             view: View::Text,
                         }),
                         Op::EmptyBuffer,
@@ -1145,6 +1156,21 @@ impl Builder<'_> {
                     span.clone(),
                     "expected an operation on this effect",
                 ));
+            }
+            Kind::Method(receiver, name, args)
+                if name == "reset"
+                    && let Kind::Name(pool) = &receiver.kind
+                    && self
+                        .names
+                        .get(pool)
+                        .is_some_and(|&(id, _)| self.ty(id) == Ty::Arena) =>
+            {
+                if !args.is_empty() {
+                    return Err(Error::new(span.clone(), "Arena.reset takes no arguments"));
+                }
+                let id = self.arena(pool, &receiver.span)?;
+                self.require(&[Effect::Reset], span, "Arena.reset")?;
+                (Ty::Unit, Op::Reset(id))
             }
             Kind::Method(receiver, name, args) => {
                 if let Some(effect) = self.request_effect(receiver)? {
@@ -1541,6 +1567,7 @@ impl Builder<'_> {
             (_, Ty::Fields(..) | Ty::SelfRef(..)) => self.lend_fields(arg, ty),
             (_, Ty::Receiver(bound, _)) => self.trait_argument(bound, arg),
             (_, Ty::ByteRef(mode)) => self.element_argument(arg, mode),
+            (_, Ty::Arena) => self.arena_argument(arg),
             (_, Ty::Allocator(_)) => Ok(self.resource(arg, buffers::Resource::Allocator)?.0),
             (_, Ty::Buffer(_)) => Ok(self.resource(arg, buffers::Resource::Buffer)?.0),
             (Kind::Method(receiver, name, args), Ty::Bytes)
@@ -1925,7 +1952,7 @@ impl Builder<'_> {
                 .enumerate()
                 .map(|(i, &id)| (self.ty(id), &callee.argument_at(receiver, args, i).span))
                 .collect::<Vec<_>>();
-            let (result, effects) = crate::identity::instantiate(callee, self.function, &types)?;
+            let (result, effects) = crate::identity::instantiate(callee, &self.brands, &types)?;
             (result, std::borrow::Cow::Owned(effects))
         };
         let mut providers = if route == Route::Catch {

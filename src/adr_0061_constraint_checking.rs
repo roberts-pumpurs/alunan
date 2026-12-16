@@ -222,6 +222,10 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::CheckEscape(..)
         | Op::CheckCallbackExit(_)
         | Op::ReserveRelease(_)
+        | Op::FixedArena(_)
+        | Op::OpenArena(_)
+        | Op::EndAllocator(_)
+        | Op::Reset(_)
         | Op::CheckLive(_)
         | Op::MoveBuffer(_)
         | Op::EmptyBuffer

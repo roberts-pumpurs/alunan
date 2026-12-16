@@ -1,3 +1,5 @@
+arena-escape.alu allocator identity `S` cannot leave this scope
+arena-reset.alu `pool` is already borrowed
 attempt-handler.alu cannot prove the byte index is below the slice length
 attempt-narrow.alu cannot propagate BoundsError here
 attempt-unsafe.alu cannot prove the byte index is below the slice length

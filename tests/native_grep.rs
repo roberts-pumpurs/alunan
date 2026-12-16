@@ -2129,3 +2129,83 @@ fn pattern_entries_call_report_once_for_each_line_including_empty_lines() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn arena_releases_each_successful_request_before_reset_and_on_copy_failure() {
+    for (name, sizes, releases, host_cases) in [
+        (
+            "arena",
+            &[3, 6, 3, 5][..],
+            2,
+            &[("8 1 0 0 0 2", 0, "ark\ncafé\n")][..],
+        ),
+        (
+            "arena-copy",
+            &[5][..],
+            1,
+            &[("8 0 0 0 1 1", 0, "café\n"), ("8 1 0 0 1 0", 1, "")][..],
+        ),
+        (
+            "arena-read",
+            &[3, 3][..],
+            2,
+            &[("8 1 0 0 0 0", 0, ""), ("8 1 1 0 0 0", 1, "")][..],
+        ),
+        (
+            "arena-handler",
+            &[3, 7, 3, 7][..],
+            4,
+            &[("8 1 0 0 0 2", 0, "one two\none two\n")][..],
+        ),
+    ] {
+        let path = format!("tests/programs/{name}.alu");
+        let dump = Command::new(ALUNAN)
+            .args(["dump-c", &path])
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        let c = String::from_utf8(dump.stdout).unwrap();
+        let arena = include_str!("../src/adr_0039_native_backend/arena.c");
+        let (prefix, body) = c.split_once(arena).unwrap();
+        let requests = sizes.len();
+        let counters = include_str!("native_arena.c");
+        let host = include_str!("native_host.c");
+        let sizes = sizes
+            .iter()
+            .map(i32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let instrumented = format!(
+            r#"#define main run_program
+{prefix}{arena}
+static int sizes[] = {{{sizes}}};
+{counters}
+{body}
+{host}
+"#
+        );
+        let instrumented = instrumented.replace("return status;", &format!(
+            "assert(!live_blocks && local_requests == {requests} && local_frees == {releases} && local_resets == 1); return status;"
+        ));
+        let exe = executable(name);
+        sanitize(instrumented.as_bytes(), &exe);
+        let reference = Command::new(ALUNAN).args(["run", &path]).output().unwrap();
+        for &(args, status, expected) in host_cases {
+            let native = Command::new(&exe)
+                .args(args.split_whitespace())
+                .output()
+                .unwrap();
+            assert_eq!(
+                native.status.code(),
+                Some(status),
+                "{name} {args} {native:?}"
+            );
+            assert_eq!(native.stdout, expected.as_bytes());
+            assert!(native.stderr.is_empty());
+            if status == 0 {
+                assert_eq!(native, reference);
+            }
+        }
+        fs::remove_file(exe).unwrap();
+    }
+}

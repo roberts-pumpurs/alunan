@@ -76,7 +76,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
                 expression(a, sites);
             }
         }
-        Kind::Block { body, .. } => calls(body, sites),
+        Kind::Block { body, .. } | Kind::AllocatorScope { body, .. } => calls(body, sites),
         Kind::Match(input, arms) => {
             expression(input, sites);
             for arm in arms {

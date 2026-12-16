@@ -1,0 +1,5 @@
+fn resetTooSoon(pool: &mut Arena) -> Unit needs Reset {
+    with allocator(pool) as scratch<S> {
+        pool.reset();
+    }
+}

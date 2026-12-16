@@ -94,6 +94,20 @@ pub fn check(
                 Ok(())
             };
             match &inst.op {
+                Op::EndAllocator(brand) => {
+                    if let Some(owner) = live
+                        .iter()
+                        .copied()
+                        .filter(|&id| crate::identity::parameter(body.locals[id].0) == Some(*brand))
+                        .min_by_key(|id| id.into_raw())
+                    {
+                        return Err(Error::new(
+                            inst.span.clone(),
+                            format!("end of allocator scope requires {}", cleanup(owner)),
+                        )
+                        .related(owners[&owner].clone(), "owner acquired in this scope"));
+                    }
+                }
                 Op::Record(fields) => {
                     for &value in fields {
                         if body.locals[value].0.holds_buffer() && !live.remove(&value) {

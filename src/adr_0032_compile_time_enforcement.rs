@@ -39,6 +39,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
             | Op::CheckEscape(..)
             | Op::CheckCallbackExit(_)
             | Op::ReserveRelease(_)
+            | Op::EndAllocator(_)
             | Op::CheckLive(_) => {
                 removed.insert(inst.dest, ());
                 false
@@ -82,9 +83,12 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::Constant(_)
                 | Op::Bytes(_)
                 | Op::Failure(_)
+                | Op::FixedArena(_)
                 | Op::EmptyBuffer
                 | Op::Array(ArrayInit::Fill(_), _) => {}
-                Op::Array(ArrayInit::Copy(x), _)
+                Op::OpenArena(x)
+                | Op::Reset(x)
+                | Op::Array(ArrayInit::Copy(x), _)
                 | Op::Copy(x)
                 | Op::Take(x)
                 | Op::IsCase(x, _)
@@ -159,6 +163,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::CheckEscape(..)
                 | Op::CheckCallbackExit(_)
                 | Op::ReserveRelease(_)
+                | Op::EndAllocator(_)
                 | Op::CheckLive(_)
                 | Op::ForgetCounter => unreachable!("erased before compaction"),
             }

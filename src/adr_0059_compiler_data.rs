@@ -32,6 +32,7 @@ pub enum Ty {
     Unit,
     Optional(View),
     Result(Success, Errors),
+    Arena,
     Allocator(usize),
     Buffer(Storage),
 }
@@ -211,6 +212,7 @@ impl Ty {
             Self::U8 => "u8",
             Self::Usize => "usize",
             Self::Unit => "Unit",
+            Self::Arena => "Arena",
             Self::Allocator(_) => "Allocator",
             Self::Buffer(storage) => storage.name(),
             Self::Result(ok, errors) => {
@@ -409,6 +411,10 @@ pub enum Op {
     Array(crate::moves::ArrayInit, usize),
     TextParts(Vec<LocalId>),
     Concat(LocalId, LocalId),
+    FixedArena(usize),
+    OpenArena(LocalId),
+    EndAllocator(usize),
+    Reset(LocalId),
     EmptyBuffer,
     MoveBuffer(LocalId),
     CheckLive(LocalId),

@@ -6,6 +6,43 @@ pub trait Allocator {
     fn free(&mut self, block: Vec<u8>);
 }
 
+// The interpreter keeps guest bytes in host Vecs. Charge their exact
+// requested sizes to the same bump cursor as the native arena.
+pub struct Fixed {
+    capacity: usize,
+    remaining: std::cell::Cell<usize>,
+}
+
+impl Fixed {
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            capacity,
+            remaining: std::cell::Cell::new(capacity),
+        }
+    }
+
+    pub fn reset(&self) {
+        self.remaining.set(self.capacity);
+    }
+}
+
+impl Allocator for &Fixed {
+    fn allocate(&mut self, capacity: usize) -> Result<Vec<u8>, Failure> {
+        let left = self
+            .remaining
+            .get()
+            .checked_sub(capacity)
+            .ok_or(Failure::OutOfMemory)?;
+        let block = System.allocate(capacity)?;
+        self.remaining.set(left);
+        Ok(block)
+    }
+
+    fn free(&mut self, block: Vec<u8>) {
+        drop(block);
+    }
+}
+
 pub struct System;
 
 impl Allocator for System {

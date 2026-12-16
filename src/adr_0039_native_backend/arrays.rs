@@ -10,7 +10,7 @@ pub fn frame(body: &Body) -> usize {
         .values()
         .flat_map(|b| &b.instructions)
         .filter_map(|inst| {
-            if let Op::Array(_, n) = inst.op {
+            if let Op::Array(_, n) | Op::FixedArena(n) = inst.op {
                 Some(n.max(1))
             } else {
                 None

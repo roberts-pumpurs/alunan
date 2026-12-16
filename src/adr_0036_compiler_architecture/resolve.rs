@@ -28,6 +28,7 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "abort"
             | "Buffer"
             | "String"
+            | "Arena"
             | "Allocator"
             | "appendGrowing"
             | "appendWithinCapacity"
@@ -201,6 +202,7 @@ pub(super) fn scoped_signature(
             "&mut [u8]" => Ty::ByteArray,
             "&mut u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Exclusive),
             "&u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Shared),
+            "&mut Arena" if t.args.is_empty() && t.bound.is_none() => Ty::Arena,
             "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
             "&mut Buffer" | "&mut String" => {
                 Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?)
@@ -430,6 +432,7 @@ impl Resolved {
                 ("[u8]", []) => Ty::ByteArray,
                 ("usize", []) => Ty::Usize,
                 ("Buffer" | "String", _) => Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?),
+                ("Arena", []) => Ty::Arena,
                 ("Allocator", _) => Ty::Allocator(identity::brand(&t, &brands)?),
                 _ => return Err(Error::new(t.span, "unsupported handler capture type")),
             };

@@ -1,0 +1,45 @@
+effect Save {
+    fn write(part: Bytes) -> Result<Unit, OutOfMemory>;
+}
+
+handler Growing<A>(dest: &mut Buffer<A>, alloc: &mut Allocator<A>) implements Save {
+    fn write(part: Bytes) -> Result<Unit, OutOfMemory> needs Alloc<A>, Free<A> {
+        appendGrowing(dest, part, alloc)
+    }
+}
+
+fn save(part: Bytes) -> Result<Unit, OutOfMemory> needs Save {
+    Save.write(part)
+}
+
+fn send<E: NoRaise>(write: fn(Bytes) -> Result<Unit, OutOfMemory> needs E)
+    -> Result<Unit, OutOfMemory> needs E {
+    write(b"one")?;
+    write(b" two")
+}
+
+effect Reuse { fn clear() -> Unit; }
+
+handler Recycle(pool: &mut Arena) implements Reuse {
+    fn clear() -> Unit needs Reset { pool.reset(); }
+}
+
+fn collect(pool: &mut Arena) -> Result<Unit, OutOfMemory> needs Alloc, Free, Stdout {
+    with allocator(pool) as alloc<A> {
+        let mut buffer: Buffer<A> = Buffer.empty();
+        defer Buffer.free(move buffer, alloc);
+        let status = handle send(save) with Growing(&mut buffer, &mut alloc);
+        discard Stdout.line(buffer.bytes());
+        move status
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Alloc, Free, Reset, Stdout {
+    let mut pool = Arena.fixed(10);
+    discard collect(&mut pool);
+    handle Reuse.clear() with Recycle(&mut pool);
+    match collect(&mut pool) {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}

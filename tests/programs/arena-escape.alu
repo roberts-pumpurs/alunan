@@ -1,0 +1,5 @@
+fn leak(pool: &mut Arena) -> Unit needs Alloc {
+    let result = with allocator(pool) as scratch<S> {
+        String.concat(&["gone"], scratch)
+    };
+}

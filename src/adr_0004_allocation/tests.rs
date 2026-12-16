@@ -1077,3 +1077,220 @@ fn borrowed_remainders_leave_the_release_obligation_with_the_original_record() {
 fn stored_allocator_keeps_the_input_alive_across_both_releases() {
     check_record_storage(include_str!("../../tests/programs/stored-allocator.alu"));
 }
+
+#[test]
+fn arena_requests_charge_the_selected_pool_until_reset() {
+    let source = include_str!("../../tests/programs/arena.alu");
+    for capacity in 0..=13 {
+        let program = compile(&source.replace("fixed(5)", &format!("fixed({capacity})"))).unwrap();
+        let mut host = Counting {
+            fail_at: Some(1),
+            ..Default::default()
+        };
+        let mut out = vec![];
+        let status = program.command(
+            &[b"test"],
+            &mut io::empty(),
+            &mut out,
+            &mut vec![],
+            &mut host,
+        );
+        let (expected, bytes) = match capacity {
+            0..=2 => (1, ""),
+            3..=4 => (3, "ark\n"),
+            5 => (0, "ark\ncafé\n"),
+            6..=8 => (2, "ark\nark\n"),
+            9..=11 => (0, "ark!\ncafé\n"),
+            _ => (2, "ark!\nark\n"),
+        };
+        assert_eq!(status, Some(expected), "{capacity}");
+        assert_eq!(out, bytes.as_bytes(), "{capacity}");
+        assert!(host.requests.is_empty() && host.released.is_empty());
+    }
+}
+
+#[test]
+fn arena_copy_only_charges_the_saved_allocator_for_the_surviving_text() {
+    let source = include_str!("../../tests/programs/arena-copy.alu");
+    for (capacity, fail_at, status, requests) in
+        [(4, None, 1, 0), (5, Some(1), 1, 1), (5, None, 0, 1)]
+    {
+        let program = compile(&source.replace("fixed(5)", &format!("fixed({capacity})"))).unwrap();
+        let mut host = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            program.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut host
+            ),
+            Some(status)
+        );
+        assert_eq!(host.requests, vec![5; requests]);
+        if status == 0 {
+            assert_eq!(out, "café\n".as_bytes());
+            assert_eq!(host.released, ["café".as_bytes()]);
+        } else {
+            assert!(out.is_empty() && host.released.is_empty());
+        }
+    }
+}
+
+#[test]
+fn arena_scopes_reserve_the_pool_and_keep_the_identity_local() {
+    let reset = include_str!("../../tests/programs/arena-reset.alu");
+    let escape = include_str!("../../tests/programs/arena-escape.alu");
+    let copy = include_str!("../../tests/programs/arena-copy.alu");
+    let handler = include_str!("../../tests/programs/arena-handler.alu");
+    let valid = "fn scan(pool: &mut Arena, other: &mut Arena) -> Unit needs Free, Reset {
+        with allocator(pool) as scratch<S> {
+            let item: Buffer<S> = Buffer.empty();
+            with allocator(other) as dest<D> { Buffer.free(move item, scratch); };
+        };
+        pool.reset();
+        with allocator(pool) as scratch<S> {
+            let text = String.empty();
+            String.free(move text, scratch);
+        };
+    }";
+    compile(valid).unwrap();
+    for (bad, reason) in [
+        (reset.to_owned(), "already borrowed"),
+        (escape.to_owned(), "cannot leave this scope"),
+        (
+            valid.replace("allocator(other)", "allocator(pool)"),
+            "already borrowed",
+        ),
+        (
+            valid.replace("move item, scratch", "move item, dest"),
+            "expected S, found D",
+        ),
+        (
+            valid.replace("as dest<D>", "as dest<S>"),
+            "identity already in scope",
+        ),
+        (
+            valid.replace("Buffer.free(move item, scratch);", ""),
+            "end of allocator scope requires Buffer.free",
+        ),
+        (
+            valid.replace("pool.reset();", "let text: String<S> = String.empty();"),
+            "declared allocator identity",
+        ),
+        (
+            valid.replace("pool.reset();", "let alias = pool;"),
+            "cannot copy an arena",
+        ),
+        (
+            valid.replace("pool.reset();", "let alias = scratch;"),
+            "unknown variable",
+        ),
+        (
+            valid.replace("Free, Reset", "Free"),
+            "Arena.reset requires Reset",
+        ),
+        (
+            copy.replace("needs Alloc, Free {", "needs Alloc<A>, Free {"),
+            "String.concat requires Alloc",
+        ),
+        (
+            copy.replace("needs Alloc, Free {", "needs Alloc, Free<A> {"),
+            "requires Free",
+        ),
+        (
+            copy.replace("local, scratch", "local, saved"),
+            "expected S, found A",
+        ),
+        (
+            copy.replace("local.asStr()], saved", "local.asStr()], scratch"),
+            "cannot leave this scope",
+        ),
+        (
+            handler.replace("needs Alloc, Free, Stdout", "needs Free, Stdout"),
+            "requires Alloc",
+        ),
+        (
+            handler.replace(
+                "needs Alloc, Free, Reset, Stdout",
+                "needs Alloc, Free, Stdout",
+            ),
+            "requires Reset",
+        ),
+        (
+            handler.replace(
+                "let mut buffer:",
+                "handle Reuse.clear() with Recycle(&mut pool); let mut buffer:",
+            ),
+            "already borrowed",
+        ),
+        (
+            handler.replace("Arena.fixed(10)", "Arena.fixed(1048577)"),
+            "up to 1 MiB",
+        ),
+        (
+            handler.replace("Arena.fixed(10)", "Arena.fixed(argv.len())"),
+            "literal byte count",
+        ),
+        (handler.replace("let mut pool", "let pool"), "mutable Arena"),
+    ] {
+        let error = compile(&bad)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {bad}"));
+        assert!(
+            error.message.contains(reason),
+            "{error:?} expected {reason} in {bad}"
+        );
+    }
+}
+
+#[test]
+fn arena_read_failure_preserves_the_error_and_makes_the_pool_reusable() {
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(ErrorKind::ConnectionReset.into())
+        }
+    }
+    let source = include_str!("../../tests/programs/arena-read.alu");
+    for (program, expected) in [
+        (source.to_owned(), 1),
+        (source.replace("pool.reset();", ""), 3),
+    ] {
+        let p = compile(&program).unwrap();
+        assert_eq!(
+            p.command(
+                &[b"test"],
+                &mut Broken,
+                &mut vec![],
+                &mut vec![],
+                &mut System
+            ),
+            Some(expected)
+        );
+    }
+}
+
+#[test]
+fn arena_rejects_views_after_deferred_cleanup_even_inside_a_collection() {
+    for value in ["local.asStr()", "&[local.asStr()]", "bytes(local.asStr())"] {
+        let source = format!(
+            r#"
+            fn scan(pool: &mut Arena) -> Result<Unit, OutOfMemory> needs Alloc, Free, Reset {{
+                let parts = with allocator(pool) as scratch<S> {{
+                    let local = String.concat(&["danger"], scratch)?;
+                    defer String.free(move local, scratch);
+                    {value}
+                }};
+                pool.reset();
+                Ok(())
+            }}"#
+        );
+        let err = compile(&source).err().unwrap();
+        assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
+    }
+}

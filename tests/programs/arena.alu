@@ -1,0 +1,39 @@
+fn fill<A>(scratch: &mut Allocator<A>) -> Result<Unit, OutOfMemory>
+    needs Alloc<A>, Free<A>, Stdout {
+    let mut line: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move line, scratch);
+    appendGrowing(&mut line, b"ark", scratch)?;
+    discard appendGrowing(&mut line, b"!", scratch);
+    discard Stdout.line(line.bytes());
+    Ok(())
+}
+
+fn usePool(pool: &mut Arena) -> Result<Unit, OutOfMemory>
+    needs Alloc, Free, Stdout {
+    with allocator(pool) as scratch<S> {
+        fill(scratch)
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Alloc, Free, Reset, Stdout {
+    let mut pool = Arena.fixed(5);
+    match usePool(&mut pool) {
+        Ok(_) => (),
+        Err(_) => -> Unit { return 1; },
+    };
+    match usePool(&mut pool) {
+        Ok(_) => -> Unit { return 2; },
+        Err(_) => (),
+    };
+    pool.reset();
+    with allocator(pool) as scratch<S> {
+        match String.concat(&["café"], scratch) {
+            Ok(text) => -> Int {
+                defer String.free(move text, scratch);
+                discard Stdout.line(bytes(text.asStr()));
+                0
+            },
+            Err(_) => 3,
+        }
+    }
+}

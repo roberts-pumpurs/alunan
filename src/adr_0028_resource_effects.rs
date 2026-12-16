@@ -16,7 +16,10 @@ pub fn describe(defs: &Definitions, caller: &Signature, effect: Effect) -> Strin
     let name = defs.name(effect);
     match effect {
         Effect::Raise(member) => format!("Raise<{}>", member.name(&defs.aliases)),
-        Effect::Alloc(Some(i)) | Effect::Free(Some(i)) => format!("{name}<{}>", caller.brands[i]),
+        Effect::Alloc(Some(i)) | Effect::Free(Some(i)) => caller
+            .brands
+            .get(i)
+            .map_or_else(|| name.into(), |brand| format!("{name}<{brand}>")),
         _ => name.into(),
     }
 }

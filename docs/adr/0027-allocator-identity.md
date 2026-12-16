@@ -201,3 +201,30 @@ within capacity. Growth and forwarding to a helper that requires
 even when the caller catches a panic. Run `cargo test --locked
 field_growth` for [a mismatched call](../../tests/programs/field-growth-wrong.alu),
 both argument orders, a renamed identity and failed requests.
+
+## Fixed arenas in the compiler
+
+Search for `Arena.fixed` in [the five-byte example](../../tests/programs/arena.alu).
+The literal sets the storage limit in bytes. Zero is valid. Each arena
+has the same 1 MiB limit as a fixed array. The native backend reserves
+the bytes with the function's fixed arrays. The interpreter models the
+same capacity with a counter and keeps the bytes in host vectors.
+Neither path requests guest storage from a parent allocator.
+
+Each successful request advances the cursor by the requested size.
+A failed request leaves the cursor and the old owner untouched.
+`free` consumes the owner. Only `pool.reset()` makes its bytes available
+again. This choice keeps the allocator small and makes reuse visible
+at the reset site. It can exhaust a pool during repeated growth even
+when the final value would fit by itself.
+
+The [scope checker](../../src/adr_0036_compiler_architecture/lower/arenas.rs)
+reserves the pool for the entire block. It assigns a fresh identity
+to each binding and checks for outstanding owners after deferred
+releases. The compiler erases the identity and the final check.
+[Copying out](../../tests/programs/arena-copy.alu) works because
+`String.concat` takes the caller's allocator. Replacing `saved` with
+`scratch` makes the result depend on the local identity.
+
+Run `cargo test --locked arena_` for capacities 0 through 13, nested
+scopes, captures, copied text, early exits and clean versus cached edits.

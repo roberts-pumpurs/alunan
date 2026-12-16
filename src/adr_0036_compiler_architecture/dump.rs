@@ -172,6 +172,9 @@ impl Program {
             Op::ByteRef(x, ByteIndex::At(i)) => format!("borrow {}[{}]", local(*x), local(*i)),
             Op::LoadByte(x) => format!("{}.*", local(*x)),
             Op::StoreByte(x, v) => format!("{}.* = {}", local(*x), local(*v)),
+            Op::FixedArena(size) => format!("Arena.fixed({size})"),
+            Op::OpenArena(id) => format!("allocator({})", local(*id)),
+            Op::Reset(id) => format!("{}.reset()", local(*id)),
             Op::Array(ArrayInit::Fill(byte), size) => format!("[{byte}u8; {size}]"),
             Op::Array(ArrayInit::Copy(x), _) => format!("copy array {}", local(*x)),
             Op::Store(x, i, v) => format!("{}[{}] = {}", local(*x), local(*i), local(*v)),
@@ -252,6 +255,7 @@ impl Program {
             | Op::CheckEscape(..)
             | Op::CheckCallbackExit(_)
             | Op::ReserveRelease(_)
+            | Op::EndAllocator(_)
             | Op::CheckLive(_)
             | Op::BorrowPlace(_)
             | Op::ForgetField(..)

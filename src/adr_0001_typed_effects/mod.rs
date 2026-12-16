@@ -5,6 +5,7 @@ use std::io::{self, Write};
 pub enum Effect {
     Alloc(Option<usize>),
     Free(Option<usize>),
+    Reset,
     Stdout,
     Stdin,
     Stall,
@@ -49,6 +50,7 @@ impl Definitions {
             "Abort" => Some(Effect::Abort),
             "Stdout" => Some(Effect::Stdout),
             "Alloc" => Some(Effect::Alloc(None)),
+            "Reset" => Some(Effect::Reset),
             "Free" => Some(Effect::Free(None)),
             _ => self
                 .services
@@ -61,6 +63,7 @@ impl Definitions {
     pub fn name(&self, effect: Effect) -> &str {
         match effect {
             Effect::Alloc(_) => "Alloc",
+            Effect::Reset => "Reset",
             Effect::Free(_) => "Free",
             Effect::Stdin => "Stdin",
             Effect::Stall => "Stall",

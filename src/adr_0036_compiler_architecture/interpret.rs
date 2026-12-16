@@ -1,7 +1,7 @@
 use super::Program;
 use crate::adr_0047_abort::Aborted;
 use crate::{
-    allocation::{Allocator, Buffer},
+    allocation::{Allocator, Buffer, Fixed},
     data::*,
     effects::{Call, HostOutput, HostService, Provider},
     stream::Failure,
@@ -45,6 +45,8 @@ enum Value<'a> {
     Buffer(Buffer),
     OwnedSuccess(Buffer),
     OwnedFailure(Buffer, Fault),
+    Arena(Fixed),
+    LocalAllocator(usize),
     Allocator(usize),
     FieldView {
         slot: usize,
@@ -120,6 +122,8 @@ impl Value<'_> {
             Self::Result(r) => Self::Result(r),
             Self::NestedSuccess(r) => Self::NestedSuccess(r),
             Self::Array(_)
+            | Self::Arena(_)
+            | Self::LocalAllocator(_)
             | Self::Allocator(_)
             | Self::Buffer(_)
             | Self::OwnedSuccess(_)
@@ -129,11 +133,24 @@ impl Value<'_> {
         }
     }
 
-    fn allocator(&self) -> usize {
-        let Self::Allocator(id) = self else {
-            unreachable!("checked allocator")
+    fn arena(&self) -> &Fixed {
+        let Self::Arena(pool) = self else {
+            unreachable!("checked arena")
         };
-        *id
+        pool
+    }
+
+    fn with_allocator<T>(
+        &self,
+        stack: &[Value<'_>],
+        host: &mut [&mut dyn Allocator],
+        use_allocator: impl FnOnce(&mut dyn Allocator) -> T,
+    ) -> T {
+        match self {
+            Self::Allocator(id) => use_allocator(host[*id]),
+            Self::LocalAllocator(slot) => use_allocator(&mut stack[*slot].arena()),
+            _ => unreachable!("checked allocator"),
+        }
     }
 
     fn buffer(&mut self) -> &mut Buffer {
@@ -728,10 +745,18 @@ impl Program {
                         let pieces = parts
                             .iter()
                             .map(|id| stack[base + id.into_raw().into_u32() as usize].bytes(stack));
-                        match Buffer::concat(pieces, allocators[get(*alloc).allocator()]) {
+                        match get(*alloc)
+                            .with_allocator(stack, allocators, |a| Buffer::concat(pieces, a))
+                        {
                             Ok(buffer) => Value::OwnedSuccess(buffer),
                             Err(e) => Value::plain(Err(e)),
                         }
+                    }
+                    Op::FixedArena(size) => Value::Arena(Fixed::new(*size)),
+                    Op::OpenArena(pool) => Value::LocalAllocator(scope.slot(*pool)),
+                    Op::Reset(pool) => {
+                        get(*pool).arena().reset();
+                        Value::Scalar(0)
                     }
                     Op::EmptyBuffer => Value::Buffer(Buffer::default()),
                     Op::MoveBuffer(id) => {
@@ -747,8 +772,9 @@ impl Program {
                         Value::Scalar(0)
                     }
                     Op::Free { buffer, allocator } => {
-                        let index = get(*allocator).allocator();
-                        std::mem::take(stack[scope.slot(*buffer)].buffer()).free(allocators[index]);
+                        let block = std::mem::take(stack[scope.slot(*buffer)].buffer());
+                        stack[scope.slot(*allocator)]
+                            .with_allocator(stack, allocators, |a| block.free(a));
                         Value::Scalar(0)
                     }
                     Op::Append {
@@ -757,11 +783,14 @@ impl Program {
                         allocator,
                     } => {
                         let slot = scope.slot(buffer.local);
-                        let index = allocator.map(|id| get(id).allocator());
                         let mut dest = std::mem::take(storage_at(stack, slot, buffer.field));
                         let source = stack[scope.slot(*bytes)].bytes(stack);
-                        let result = match index {
-                            Some(i) => dest.append(source, Some(allocators[i])),
+                        let result = match allocator {
+                            Some(id) => {
+                                stack[scope.slot(*id)].with_allocator(stack, allocators, |a| {
+                                    dest.append(source, Some(a))
+                                })
+                            }
                             None => dest.append(source, None),
                         };
                         *storage_at(stack, slot, buffer.field) = dest;
@@ -772,6 +801,7 @@ impl Program {
                     | Op::CheckEscape(..)
                     | Op::CheckCallbackExit(_)
                     | Op::ReserveRelease(_)
+                    | Op::EndAllocator(_)
                     | Op::CheckLive(_)
                     | Op::BorrowPlace(_)
                     | Op::ForgetField(..)

@@ -54,7 +54,7 @@ pub fn mismatch(expected: Ty, actual: Ty, names: &[String]) -> Option<String> {
 // substitution from the actual buffer and allocator arguments.
 pub fn instantiate(
     callee: &Signature,
-    caller: &Signature,
+    caller_brands: &[String],
     args: &[(Ty, &Span)],
 ) -> Result<(Ty, Vec<Effect>)> {
     let mut bindings = vec![None; callee.brands.len()];
@@ -78,7 +78,7 @@ pub fn instantiate(
                 span.clone(),
                 format!(
                     "allocator identity mismatch in {}: expected {}, found {}",
-                    callee.name, caller.brands[previous], caller.brands[brand]
+                    callee.name, caller_brands[previous], caller_brands[brand]
                 ),
             )
             .related(first, "identity fixed by this argument"));

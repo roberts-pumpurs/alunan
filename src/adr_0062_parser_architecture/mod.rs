@@ -170,6 +170,12 @@ pub enum Pattern {
 }
 
 pub enum Kind {
+    AllocatorScope {
+        pool: (String, crate::data::Span),
+        handle: (String, crate::data::Span),
+        brand: (String, crate::data::Span),
+        body: Vec<Stmt>,
+    },
     Construct(String, Vec<(String, Expr)>),
     Applied(TypeName),
     TextParts(Vec<Expr>),

@@ -49,6 +49,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) if paired(t) => "WideResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
         Ty::Buffer(_) => "Buffer *",
+        Ty::Arena => "Arena *",
         Ty::Allocator(_) => "Allocator *",
     }
     .into()
@@ -120,6 +121,12 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let dst = local(inst.dest);
     let expr = match &inst.op {
         Op::Abort => return format!("_Exit({});", crate::adr_0047_abort::STATUS),
+        Op::FixedArena(size) => format!("&(Arena){{storage_{dst}, {size}, 0}}"),
+        Op::OpenArena(id) => format!(
+            "&(Allocator){{{}, arena_allocate, arena_release}}",
+            local(*id)
+        ),
+        Op::Reset(id) => return format!("arena_reset({}); {dst} = 0;", local(*id)),
         Op::Constant(n) => format!("UINT64_C({n})"),
         Op::Bytes(bytes) => {
             let data = bytes
@@ -448,6 +455,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::CheckEscape(..)
         | Op::CheckCallbackExit(_)
         | Op::ReserveRelease(_)
+        | Op::EndAllocator(_)
         | Op::CheckLive(_)
         | Op::CheckDecrease(_)
         | Op::CheckRead(..)
@@ -650,12 +658,17 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         .flat_map(|&i| program.bodies[i].locals.values().map(|l| l.0));
     let mut values = BTreeSet::new();
     let mut projections = BTreeSet::new();
+    let mut arena = false;
     for layout in locals.chain(parameters) {
+        arena |= layout == Ty::Arena;
         if let Ty::Fields(record, writes) = layout {
             projections.insert((record.id, writes));
         } else if let Some(record) = layout.record() {
             values.insert(record.id);
         }
+    }
+    if arena {
+        c.push_str(include_str!("arena.c"));
     }
     for (i, record) in program.aliases.records.all().enumerate() {
         let r = record.record(i, 0);
@@ -806,7 +819,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         let mut offset = 0;
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
             match inst.op {
-                Op::Array(_, n) if frame => {
+                Op::Array(_, n) | Op::FixedArena(n) if frame => {
                     writeln!(
                         c,
                         "    uint8_t *storage_{} = frame + {offset};",
@@ -815,7 +828,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                     .unwrap();
                     offset += n.max(1);
                 }
-                Op::Array(_, n) => {
+                Op::Array(_, n) | Op::FixedArena(n) => {
                     writeln!(c, "    uint8_t storage_{}[{}];", local(inst.dest), n.max(1)).unwrap()
                 }
                 Op::EmptyBuffer | Op::Call(..)
