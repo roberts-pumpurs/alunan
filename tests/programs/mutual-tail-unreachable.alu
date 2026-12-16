@@ -1,0 +1,10 @@
+fn ping(n: usize) -> Bool {
+    if n < 0 { return pong(n); }
+    true
+}
+
+fn pong(n: usize) -> Bool { ping(n - 0) }
+
+fn main(argv: &[Bytes]) -> Int {
+    if pong(argv.len()) { 0 } else { 1 }
+}

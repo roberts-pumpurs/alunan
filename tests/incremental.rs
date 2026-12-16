@@ -4811,3 +4811,29 @@ fn prefix_contract_distinguishes_body_and_caller_obligations() {
     assert_eq!(reference.stdout, b"alun\nfallback\nfallback\n");
     assert_eq!(reference, invoke(&home.join("restored"), &file, "run", &[]));
 }
+
+#[test]
+fn mutual_tail_checks_reachability_before_counting_equal_transfers() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let unreachable = include_str!("programs/mutual-tail-unreachable.alu");
+    let reachable = include_str!("programs/mutual-tail-reachable.alu");
+    for first in ["pong(n)", "pong(n - 0)"] {
+        for second in ["ping(n)", "ping(n - 0)"] {
+            let edit = |s: &str| s.replace("pong(n)", first).replace("ping(n - 0)", second);
+            fs::write(&file, edit(unreachable)).unwrap();
+            trace(home, &file);
+            let result = invoke(home, &file, "run", &[]);
+            assert!(result.status.success(), "{result:?}");
+            assert_eq!(result, invoke(&home.join("clean"), &file, "run", &[]));
+            let diagnostics = rejected_edits(home, &file, &edit(reachable));
+            assert_eq!(
+                diagnostics.matches("recursive calls decrease").count(),
+                2,
+                "{diagnostics}"
+            );
+            assert!(diagnostics.contains(first) && diagnostics.contains(second));
+        }
+    }
+}

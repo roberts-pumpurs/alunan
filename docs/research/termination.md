@@ -218,8 +218,44 @@ the experiment, so use the counts to compare correctness.
 | Decrease elsewhere in the cycle | 19.05 | 19.44 | 10.16 |
 | Stalled | 25.11 | 27.19 | 17.20 |
 
-Keep the direct comparison for identical parameter slots. Use the
-solver when an expression can either decrease or preserve the tuple.
+These graphs suggested skipping queries for identical parameter slots.
+The [reachability test](#reachability-before-cycle-detection) below
+exposed a false rejection in that shortcut.
 The [variable step case](../../tests/programs/mutual-tail-computed.alu)
 also checks a step of zero through 50,001 iterations. An edit that
 increases the second counter when the first stays equal must fail.
+
+## Reachability before cycle detection
+
+An independent review found a case the 729 graphs omit. Every edge
+in those graphs is reachable for some input. In
+[mutual-tail-unreachable.alu](../../tests/programs/mutual-tail-unreachable.alu),
+`n < 0` is false for every `usize`. The call to `pong(n)` cannot run.
+The compiler at `36fffea` skipped its reachability check because
+the other edge used `n - 0`. After proving that expression equal
+to `n`, it counted both calls as a possible cycle. Writing `n` on
+both edges or `n - 0` on both edges passed.
+
+Check reachability before counting any mutual tail call. The same
+solver query that proves a strict decrease can prove that a call
+never runs. The compiler now accepts all four spellings of the
+unreachable case and rejects all four after changing the guard
+to `n == 0`. Run `cargo test --locked mutual_tail`.
+
+Save the release compiler at `36fffea` as `/tmp/alu-direct-skip`.
+The commands below repeat the previous graph experiment.
+
+```sh
+cargo build --locked --release
+python3 docs/research/pilot/tail_cycles.py /tmp/alu-direct-skip
+python3 docs/research/pilot/tail_cycles.py target/release/alunan
+python3 docs/research/pilot/tail_cycles.py --computed target/release/alunan
+```
+
+All three runs accepted 496 graphs and rejected 233. On the M4 Pro
+the median cold check for 318 forwarding graphs took 10.83 ms with
+the shortcut, 17.69 ms with every edge checked and 20.20 ms with
+every edge checked and computed arguments. These runs include
+process startup. Other tests ran concurrently. Checking every edge
+also removed 31 lines from the termination module. Keep that simpler
+rule. Any future shortcut must pass the mixed spelling examples.

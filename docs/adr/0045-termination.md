@@ -257,11 +257,14 @@ breaks the proof.
 First try to prove a strict decrease in declaration order. If that
 fails for a mutual tail call, check whether the tuple can increase.
 If it cannot, include the call in the graph of possible equalities.
-A missing proof or a timeout still rejects the program. Direct
-forwarding outside a cycle of unchanged arguments needs no solver.
+A missing proof or a timeout still rejects the program. Check
+reachability even when the argument names stay the same. In
+[the unreachable call](../../tests/programs/mutual-tail-unreachable.alu),
+an unsigned counter cannot be negative. [Changing the guard](../../tests/programs/mutual-tail-reachable.alu)
+allows a cycle at zero.
 A disk proof can skip a strict decrease check. The compiler recomputes
 non-strict transfers and checks the graph on every revision.
 
-Run `cargo test --locked mutual_tail` and the [graph comparison](../research/termination.md#computed-arguments).
+Run `cargo test --locked mutual_tail` and the [graph comparison](../research/termination.md#reachability-before-cycle-detection).
 The check treats each edge independently. It can still reject a cycle
 whose guards cannot all hold on successive calls.

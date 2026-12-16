@@ -140,7 +140,7 @@ pub fn compile_saved(
     for (index, body) in bodies.iter_mut().enumerate() {
         crate::termination::tail_calls(index, &signatures[index], body);
     }
-    let mut transfers = crate::termination::check_calls(&signatures, &mut bodies)?;
+    crate::termination::check_calls(&signatures, &mut bodies)?;
     crate::adr_0005_suspension::check(&signatures, &bodies)?;
     for (body, loops) in bodies.iter().zip(stream_loops) {
         for (head, span) in loops {
@@ -162,6 +162,7 @@ pub fn compile_saved(
         &defs.constants,
     );
     let mut ready = vec![false; program.bodies.len()];
+    let mut transfers = Vec::new();
     let literals = Error::collect(order.into_iter().map(|index| {
         let signatures = &program.signatures;
         let sig = &signatures[index];

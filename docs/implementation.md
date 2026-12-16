@@ -820,11 +820,15 @@ for the packaged compiler.
   ADRs 0034, 0043 and 0057. In `lower.rs` check a length without
   copying the view. Reject stale aliases, a false promise and uses
   that rely on a weakened result. Run `cargo test --locked prefix_contract`.
-- [ ] Check unreachable calls in mixed forwarding cycles after
+- [x] [Check unreachable calls in mixed forwarding cycles](research/termination.md#reachability-before-cycle-detection) after
   computed transfers under ADRs 0045 and 0061. In `adr_0045_termination.rs`
   and `adr_0061_constraint_checking.rs` require the same result for
   `n` and `n - 0` behind an impossible guard. Run
   `cargo test --locked mutual_tail` and compare the graph timings.
+- [ ] Keep the length of a view selected before a loop under ADRs
+  0053 and 0054. In `adr_0054_borrow_conditions.rs` preserve one
+  stable length for the selection without equating it to either
+  input. Run `cargo test --locked length_guard`.
 
 ### Verification rules
 

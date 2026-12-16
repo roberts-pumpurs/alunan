@@ -3345,6 +3345,7 @@ fn mutual_tail_transfers_release_array_storage_before_switching_frames() {
     compare_sanitized_program("mutual-tail-tuple", "");
     compare_sanitized_program("mutual-tail-forward", "");
     compare_sanitized_program("mutual-tail-computed", "");
+    compare_sanitized_program("mutual-tail-unreachable", "");
     let dump = Command::new(ALUNAN)
         .args(["dump-c", "tests/programs/mutual-tail-arrays.alu"])
         .output()
