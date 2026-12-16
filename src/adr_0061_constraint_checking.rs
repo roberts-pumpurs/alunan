@@ -502,7 +502,7 @@ fn check_with_budget(
                 checks.push((
                     violation,
                     target,
-                    inst.span.clone(),
+                    body.sites[inst.site].clone(),
                     message,
                     matches!(inst.op, Op::CheckRead(..)),
                     body.limit_sites.get(inst.dest),
@@ -678,7 +678,7 @@ fn check_with_budget(
     // individual queries to recover its precise span and target bound.
     if checks.len() > 1 {
         let any = Bool::or(&checks.iter().map(|(v, ..)| v).collect::<Vec<_>>());
-        if query(&any, &body.blocks[body.entry].span, "combined")? == SatResult::Unsat {
+        if query(&any, &body.sites[body.blocks[body.entry].site], "combined")? == SatResult::Unsat {
             return Ok(());
         }
     }

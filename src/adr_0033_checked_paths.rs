@@ -88,7 +88,7 @@ fn path_rule(sig: &Signature, body: &Body, constants: &Constants) -> bool {
     }
     match (policy.record, &pattern.op) {
         (Some(r), Op::Bytes(bytes)) => {
-            matches!(constants.get(r, "pattern", &pattern.span), Ok(Some(p)) if p == *bytes)
+            matches!(constants.get(r, "pattern", &body.sites[pattern.site]), Ok(Some(p)) if p == *bytes)
         }
         (None, Op::Call(Target::Abstract(field), args, None)) => {
             field == "PathPolicy.pattern" && args.is_empty()

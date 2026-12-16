@@ -131,7 +131,10 @@ impl Proofs<'_> {
                 && stable.contains_key(&b)
             {
                 guards.push((op, a, b, positive));
-                error = error.related(inst.span.clone(), format!("guard is {positive}"));
+                error = error.related(
+                    body.sites[inst.site].clone(),
+                    format!("guard is {positive}"),
+                );
             }
         }
         if guards.is_empty() && overlap.is_none() {

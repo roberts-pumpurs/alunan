@@ -57,3 +57,15 @@ Run the [storage and diagnostic experiments](../research/compiler-data.md).
 Check that a local cannot index a block table. Redirect the false edge
 of the guard to the read and reject it. Insert a line above `report`
 and verify that the error still marks the call and its declaration.
+
+## Finding the current source range
+
+Search for `body.sites[` to find where a checker or emitter looks up
+an instruction or exit. Each function owns its table. A generated tail
+call update uses the site of the call. Instructions in a specialization
+of the library's `finish` point to the caller's expression.
+
+The [storage comparison](../research/compiler-data.md#source-ranges-in-the-lowered-graph)
+led to a search of the eight most recent ranges. Several operations can
+share one range. A site identifies a location within the current body.
+Keep instruction identity separate when caching a result across edits.

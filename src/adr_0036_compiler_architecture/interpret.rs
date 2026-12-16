@@ -1459,7 +1459,8 @@ impl Program {
                                         &mut work,
                                     );
                                     if work.exhausted && exhausted.is_none() {
-                                        exhausted = Some(inst.span.clone());
+                                        exhausted =
+                                            Some(self.bodies[index].sites[inst.site].clone());
                                     }
                                     if trace {
                                         let name = &self.signatures[*f].name;

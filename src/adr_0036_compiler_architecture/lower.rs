@@ -91,10 +91,11 @@ pub fn lower(
 ) -> Result<Lowered> {
     let function = &signatures[index];
     let mut blocks = Arena::new();
+    let mut sites = Sites::default();
     let entry = blocks.alloc(Block {
         instructions: vec![],
         exit: Exit::Return(None),
-        span: function.span.clone(),
+        site: sites.record(&function.span),
     });
     let mut b = Builder {
         directory_callbacks: vec![],
@@ -112,6 +113,7 @@ pub fn lower(
         policy_values: HashMap::new(),
         names: HashMap::new(),
         body: Body {
+            sites,
             held: Default::default(),
             limit_sites: Default::default(),
             directory_sites: Default::default(),
@@ -226,13 +228,13 @@ impl Builder<'_> {
         self.body.blocks.alloc(Block {
             instructions: vec![],
             exit: Exit::Return(None),
-            span: span.clone(),
+            site: self.body.sites.record(span),
         })
     }
     fn exit(&mut self, exit: Exit, span: &Span) {
         let block = &mut self.body.blocks[self.current];
         block.exit = exit;
-        block.span = span.clone();
+        block.site = self.body.sites.record(span);
     }
     fn bind_result(&mut self, dest: LocalId, src: LocalId, span: &Span) {
         let op = if matches!(self.ty(src), Ty::Buffer(_)) {
@@ -249,7 +251,7 @@ impl Builder<'_> {
             .push(Instruction {
                 dest,
                 op,
-                span: span.clone(),
+                site: self.body.sites.record(span),
             });
     }
     fn emit(&mut self, ty: Ty, op: Op, span: &Span) -> LocalId {

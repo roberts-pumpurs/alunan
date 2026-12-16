@@ -147,7 +147,7 @@ pub fn check(
             });
             match &inst.op {
                 Op::Bytes(bytes) => {
-                    literals.insert(inst.dest, (bytes, &inst.span));
+                    literals.insert(inst.dest, (bytes, &body.sites[inst.site]));
                     facts.insert(dest, Evidence::literal(inst.dest));
                 }
                 Op::OpenFile {
@@ -176,7 +176,7 @@ pub fn check(
                         let scope = body.locals[*dir].0.file_policy().unwrap();
                         let name = scope.policy.name(aliases, &sig.file_parameters);
                         let mut err = Error::new(
-                            inst.span.clone(),
+                            body.sites[inst.site].clone(),
                             format!("openChecked requires a name checked against {name}.pattern"),
                         )
                         .related(sig.span.clone(), format!("directory policy is {name}"));
@@ -209,7 +209,10 @@ pub fn check(
                             literal.clone(),
                             format!("path does not match {name}.pattern"),
                         )
-                        .related(inst.span.clone(), "directory policy applies at this open"));
+                        .related(
+                            body.sites[inst.site].clone(),
+                            "directory policy applies at this open",
+                        ));
                     }
                 }
                 Op::CheckPredicate(arg, pred, site) => {
@@ -225,7 +228,7 @@ pub fn check(
                                     bytes: bytes.clone(),
                                     site: match site {
                                         PredicateSite::Return => sig.span.clone(),
-                                        PredicateSite::Value => inst.span.clone(),
+                                        PredicateSite::Value => body.sites[inst.site].clone(),
                                     },
                                     literal: literal.clone(),
                                 });
@@ -235,7 +238,7 @@ pub fn check(
                     let f = &functions[*pred];
                     let mut error = match site {
                         PredicateSite::Return => Error::new(
-                            inst.span.clone(),
+                            body.sites[inst.site].clone(),
                             format!(
                                 "cannot prove {} for this return value on every path",
                                 f.name
@@ -247,7 +250,7 @@ pub fn check(
                         )
                         .related(f.span.clone(), "check this predicate before returning"),
                         PredicateSite::Value => Error::new(
-                            inst.span.clone(),
+                            body.sites[inst.site].clone(),
                             format!("cannot prove {} for this argument on every path", f.name),
                         )
                         .related(f.span.clone(), "check this predicate before the call"),
@@ -269,7 +272,7 @@ pub fn check(
                                     });
                             if let Some(guard) = guard {
                                 error = error.related(
-                                    guard.span.clone(),
+                                    body.sites[guard.site].clone(),
                                     format!("this check establishes {}", functions[*known].name),
                                 );
                             }

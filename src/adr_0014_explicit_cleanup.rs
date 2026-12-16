@@ -35,13 +35,13 @@ pub fn check(
         .values()
         .flat_map(|b| &b.instructions)
         .filter(|inst| body.locals[inst.dest].0.owns_resource())
-        .map(|inst| (inst.dest, inst.span.clone()))
+        .map(|inst| (inst.dest, body.sites[inst.site].clone()))
         .collect();
     for block in body.blocks.values() {
         if let Exit::Propagate { dest, .. } = block.exit
             && body.locals[dest].0.owns_resource()
         {
-            owners.insert(dest, block.span.clone());
+            owners.insert(dest, body.sites[block.site].clone());
         }
     }
     let mut parameters = HashSet::new();
@@ -89,7 +89,7 @@ pub fn check(
                     && !live.contains(&buffer)
                 {
                     return Err(Error::new(
-                        inst.span.clone(),
+                        body.sites[inst.site].clone(),
                         if body.locals[buffer].0.owns_file() {
                             "use of a closed or moved file"
                         } else {
@@ -114,7 +114,7 @@ pub fn check(
                         .min_by_key(|i| i.into_raw())
                     {
                         return Err(Error::new(
-                            inst.span.clone(),
+                            body.sites[inst.site].clone(),
                             "end of grant scope requires AppendFile.close",
                         )
                         .related(owners[&owner].clone(), "file acquired in this scope"));
@@ -128,7 +128,7 @@ pub fn check(
                         .min_by_key(|id| id.into_raw())
                     {
                         return Err(Error::new(
-                            inst.span.clone(),
+                            body.sites[inst.site].clone(),
                             format!("end of allocator scope requires {}", cleanup(owner)),
                         )
                         .related(owners[&owner].clone(), "owner acquired in this scope"));
@@ -138,7 +138,7 @@ pub fn check(
                     for &value in fields {
                         if body.locals[value].0.owns_resource() && !live.remove(&value) {
                             return Err(Error::new(
-                                inst.span.clone(),
+                                body.sites[inst.site].clone(),
                                 "a struct field requires a live buffer owner",
                             ));
                         }
@@ -149,7 +149,10 @@ pub fn check(
                     let record = body.locals[*src].0.record().unwrap();
                     let fields = extracted.entry(*src).or_default();
                     if !fields.insert(*index) {
-                        return Err(Error::new(inst.span.clone(), "field already moved"));
+                        return Err(Error::new(
+                            body.sites[inst.site].clone(),
+                            "field already moved",
+                        ));
                     }
                     if fields.len()
                         == aliases
@@ -184,7 +187,7 @@ pub fn check(
                         && !live.remove(src)
                     {
                         return Err(Error::new(
-                            inst.span.clone(),
+                            body.sites[inst.site].clone(),
                             "cannot transfer a borrowed buffer",
                         ));
                     }
@@ -197,7 +200,7 @@ pub fn check(
                     check_use(*file)?;
                     if !live.remove(file) {
                         return Err(Error::new(
-                            inst.span.clone(),
+                            body.sites[inst.site].clone(),
                             "cannot close a borrowed file",
                         ));
                     }
@@ -220,7 +223,7 @@ pub fn check(
                         for i in callee.owners.keys() {
                             if !live.remove(&args[*i]) {
                                 return Err(Error::new(
-                                    inst.span.clone(),
+                                    body.sites[inst.site].clone(),
                                     "cannot transfer a borrowed buffer",
                                 ));
                             }
@@ -229,14 +232,14 @@ pub fn check(
                     // Consuming arguments now belong to the callee. Direct
                     // abort is a separate operation and ends the process.
                     if body.locals[inst.dest].0 == Ty::Never {
-                        handoff(&live, &inst.span)?;
+                        handoff(&live, &body.sites[inst.site])?;
                     }
                 }
                 Op::MoveBuffer(src) => {
                     check_use(*src)?;
                     if !live.remove(src) {
                         return Err(Error::new(
-                            inst.span.clone(),
+                            body.sites[inst.site].clone(),
                             "cannot transfer a borrowed buffer",
                         ));
                     }
@@ -251,16 +254,19 @@ pub fn check(
                         .min_by_key(|i| i.into_raw())
                     {
                         let mut error = Error::new(
-                            inst.span.clone(),
+                            body.sites[inst.site].clone(),
                             format!(
                                 "a callback can raise before {}, schedule cleanup before the call",
                                 cleanup(*buffer)
                             ),
                         )
                         .related(owners[buffer].clone(), "owner acquired here");
-                        if let Some(release) = later_release(body, *buffer, &inst.span) {
-                            error =
-                                error.related(release.span.clone(), "a raise skips this release");
+                        if let Some(release) = later_release(body, *buffer, &body.sites[inst.site])
+                        {
+                            error = error.related(
+                                body.sites[release.site].clone(),
+                                "a raise skips this release",
+                            );
                         }
                         return Err(error);
                     }
@@ -268,7 +274,7 @@ pub fn check(
                 Op::ReserveRelease(buffer) | Op::Free { buffer, .. } => {
                     if !owners.contains_key(buffer) {
                         return Err(Error::new(
-                            inst.span.clone(),
+                            body.sites[inst.site].clone(),
                             "cannot free a borrowed buffer",
                         ));
                     }
@@ -281,7 +287,7 @@ pub fn check(
             }
             if body.locals[inst.dest].0.owns_resource() && !live.insert(inst.dest) {
                 return Err(Error::new(
-                    inst.span.clone(),
+                    body.sites[inst.site].clone(),
                     "cannot overwrite an outstanding owner",
                 ));
             }
@@ -291,7 +297,7 @@ pub fn check(
             && !live.remove(&value)
         {
             return Err(Error::new(
-                block.span.clone(),
+                body.sites[block.site].clone(),
                 "return requires a live buffer owner",
             ));
         }
@@ -299,7 +305,7 @@ pub fn check(
             if let Some(old) = incoming.get(&next) {
                 if let Some(buffer) = old.symmetric_difference(live).min_by_key(|i| i.into_raw()) {
                     return Err(Error::new(
-                        block.span.clone(),
+                        body.sites[block.site].clone(),
                         if body.locals[*buffer].0.owns_file() {
                             "file ownership differs across paths"
                         } else {
@@ -337,7 +343,10 @@ pub fn check(
                 // it. Only the success edge transfers ownership to the payload.
                 edge(failure, &live)?;
                 if body.locals[result].0.owns_resource() && !live.remove(&result) {
-                    return Err(Error::new(block.span.clone(), "missing owned Result"));
+                    return Err(Error::new(
+                        body.sites[block.site].clone(),
+                        "missing owned Result",
+                    ));
                 }
                 if body.locals[dest].0.owns_resource() {
                     live.insert(dest);
@@ -348,13 +357,15 @@ pub fn check(
             Exit::Return(_) => {
                 if let Some(id) = live.iter().min_by_key(|i| i.into_raw()) {
                     let mut error = Error::new(
-                        block.span.clone(),
+                        body.sites[block.site].clone(),
                         format!("owner may leave scope without {}", cleanup(*id)),
                     )
                     .related(owners[id].clone(), "owner created here");
-                    if let Some(release) = later_release(body, *id, &block.span) {
-                        error = error
-                            .related(release.span.clone(), "this exit can skip the later release");
+                    if let Some(release) = later_release(body, *id, &body.sites[block.site]) {
+                        error = error.related(
+                            body.sites[release.site].clone(),
+                            "this exit can skip the later release",
+                        );
                     }
                     return Err(error);
                 }
@@ -369,10 +380,10 @@ fn later_release<'a>(body: &'a Body, buffer: LocalId, site: &Span) -> Option<&'a
         .values()
         .flat_map(|b| &b.instructions)
         .filter(|i| {
-            i.span.start > site.start
+            body.sites[i.site].start > site.start
                 && matches!(i.op, Op::Free { buffer: b, .. } | Op::CloseFile(b,_) if b == buffer)
         })
-        .min_by_key(|i| i.span.start)
+        .min_by_key(|i| body.sites[i.site].start)
 }
 
 #[cfg(test)]

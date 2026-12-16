@@ -114,7 +114,7 @@ impl Builder<'_> {
                     Instruction {
                         dest,
                         op,
-                        span: span.clone(),
+                        site: self.body.sites.record(span),
                     },
                 );
                 self.policy_values.insert(field.to_owned(), dest);
@@ -420,7 +420,10 @@ impl Builder<'_> {
                         .flat_map(|b| &b.instructions)
                         .find(|i| i.dest == id && matches!(i.op, Op::Record(_)))
                     {
-                        error.related(origin.span.clone(), "receiver constructed here")
+                        error.related(
+                            self.body.sites[origin.site].clone(),
+                            "receiver constructed here",
+                        )
                     } else {
                         error
                     }

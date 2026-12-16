@@ -212,3 +212,50 @@ zero transitive packages in the active Cargo tree. `cranelift-entity`
 0.136.7 had five. `codespan-reporting` 0.13.1 with only its `std`
 feature brought in `unicode-width`. These counts describe the active
 dependencies. They do not predict compile time or binary size.
+
+## Source ranges in the lowered graph
+
+Run these commands from the repository root. Supply the compiler built
+at `9ea3b1c` as the first argument to the comparison.
+
+```sh
+cargo test --locked --release --bin alunan source_site_cost -- --ignored --nocapture
+cargo test --locked source_sites
+cargo build --locked
+python3 docs/research/pilot/locations.py /path/to/old/alunan target/debug/alunan
+```
+
+The [probe](../../src/adr_0059_compiler_data/sites.rs) lowered every
+example and test program that reached the graph at `9ea3b1c`. It read
+16,296 instruction and exit locations in block order across 1,026
+functions. Each strategy builds a table for each function and reads
+each location once. All strategies produced the same sum of start
+and end offsets. Each ran 25 times in rotating order on arm64 macOS.
+
+| Range reuse | Bytes for ranges and indices | Median microseconds |
+| --- | ---: | ---: |
+| None | 325,920 | 100 |
+| Last entry | 267,712 | 126 |
+| Last four | 258,192 | 135 |
+| Last eight | 250,304 | 149 |
+| Hash table per function | 246,176 | 495 |
+
+These counts exclude the temporary hash map, spare capacity, allocator
+metadata and table headers. The hash table saved another 4,128 bytes
+over the eight-entry search and took 346 microseconds longer.
+
+Actual lowering creates blocks before it knows their final exits.
+Some provisional ranges survive in the table. The four-byte index fits
+in existing padding. An instruction shrank from 128 to 112 bytes and
+a block from 64 to 48. With a 24-byte header for each function, reusing
+only the last entry took 265,088 bytes against 260,736 bytes inline.
+Looking back eight entries left 13,366 ranges and took 238,480 bytes
+including headers. Use eight. The 22,256 bytes saved count live fields
+across the corpus. Peak process memory depends on capacity and how
+many functions the compiler holds at once.
+
+The comparison runs `check`, `dump-ir` and `dump-c` with separate cache
+directories. All 1,125 commands across 375 programs matched in exit
+status, stdout and stderr. The edit tests also move the read in
+`byteOrZero` while keeping the guard on its old line. The proof stays
+valid. Both dumps show the new line for the read.

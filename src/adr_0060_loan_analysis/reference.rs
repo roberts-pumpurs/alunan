@@ -68,8 +68,8 @@ impl Translation {
         let mut writes = vec![];
         for (block, code) in body.blocks.iter() {
             starts.insert(block, Point(spans.len()));
-            spans.extend(code.instructions.iter().map(|i| i.span.clone()));
-            spans.push(code.span.clone());
+            spans.extend(code.instructions.iter().map(|i| body.sites[i.site].clone()));
+            spans.push(body.sites[code.site].clone());
         }
         let view = |x: LocalId| body.locals[x].0 == Ty::Bytes;
         for (x, _) in body.locals.iter().filter(|(x, _)| view(*x)) {
@@ -154,7 +154,10 @@ impl Translation {
                     | Op::CheckRead(..)
                     | Op::Ok(_)
                     | Op::Failure(_) => {}
-                    _ => panic!("unsupported reference instruction at {:?}", inst.span),
+                    _ => panic!(
+                        "unsupported reference instruction at {:?}",
+                        body.sites[inst.site]
+                    ),
                 }
                 let next = Point(point.0 + 1);
                 facts.cfg_edge.push((point, next));

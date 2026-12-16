@@ -5,6 +5,44 @@ use la_arena::{Arena, Idx};
 use std::ops::Range;
 
 pub type Span = Range<usize>;
+pub type SiteId = Idx<Span>;
+
+// Sites belong to one body. Consecutive operations often come from
+// one expression, especially when lowering a match or a question mark.
+#[derive(Default)]
+pub struct Sites(Arena<Span>);
+
+impl Sites {
+    pub fn record(&mut self, span: &Span) -> SiteId {
+        self.recent(span, 8)
+    }
+
+    fn recent(&mut self, span: &Span, limit: usize) -> SiteId {
+        if let Some((id, _)) = self
+            .0
+            .iter()
+            .rev()
+            .take(limit)
+            .find(|(_, previous)| span == *previous)
+        {
+            return id;
+        }
+        self.0.alloc(span.clone())
+    }
+
+    pub fn relocate(&mut self, span: &Span) {
+        for range in self.0.values_mut() {
+            range.clone_from(span);
+        }
+    }
+}
+
+impl std::ops::Index<SiteId> for Sites {
+    type Output = Span;
+    fn index(&self, site: SiteId) -> &Span {
+        &self.0[site]
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ty {
@@ -603,7 +641,7 @@ pub enum Op {
 pub struct Instruction {
     pub dest: LocalId,
     pub op: Op,
-    pub span: Span,
+    pub site: SiteId,
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -643,10 +681,11 @@ impl Exit {
 pub struct Block {
     pub instructions: Vec<Instruction>,
     pub exit: Exit,
-    pub span: Span,
+    pub site: SiteId,
 }
 
 pub struct Body {
+    pub sites: Sites,
     pub held: crate::adr_0023_mixed_field_borrows::Held,
     pub directory_sites: la_arena::ArenaMap<LocalId, Span>,
     pub limit_sites: la_arena::ArenaMap<LocalId, limits::Site>,
@@ -670,7 +709,7 @@ impl Body {
             .flat_map(|b| &b.instructions)
             .filter_map(|inst| {
                 if let Op::Call(Target::Function(call), ..) = &inst.op {
-                    Some((call.function, &inst.span))
+                    Some((call.function, &self.sites[inst.site]))
                 } else {
                     None
                 }
@@ -694,3 +733,6 @@ impl Body {
         self.borrowed_buffers.get(id).copied().unwrap_or(id)
     }
 }
+
+#[cfg(test)]
+mod sites;

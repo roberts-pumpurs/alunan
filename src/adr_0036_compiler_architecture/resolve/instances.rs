@@ -496,12 +496,7 @@ pub fn lower_all(
                 )
             });
             if let Ok(lowered) = &mut result {
-                for block in lowered.body.blocks.values_mut() {
-                    block.span = site.clone();
-                    for inst in &mut block.instructions {
-                        inst.span = site.clone();
-                    }
-                }
+                lowered.body.sites.relocate(site);
             }
         }
         if let Ok(lowered) = &mut result {

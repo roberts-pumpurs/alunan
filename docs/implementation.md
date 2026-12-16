@@ -674,9 +674,12 @@ for the packaged compiler.
   error and payload preservation across a narrower return type.
 - [x] [Carry unions of leaf failures through finish](adr/0018-finish.md#several-possible-failures-on-each-side).
   Run `cargo test --locked finish_error_unions` for all 16 combinations.
-- [ ] Compare source location tables on lowered functions under ADR 0059.
-  Separate instruction and branch locations from their operations.
-  Verify both labels after edits and compare emitted line numbers.
+- [x] [Separate operation and branch locations](adr/0059-compiler-data.md#finding-the-current-source-range).
+  Run `cargo test --locked source_sites` and the [comparison](research/compiler-data.md#source-ranges-in-the-lowered-graph)
+  for current ranges after edits and identical compiler output.
+- [ ] Select a scalar field reference with `if` or `match` under ADR 0053.
+  Keep both possible origins through the join. Reject a conflicting write
+  and a branch-local owner. Compare interpreted and native updates.
 
 ### Verification rules
 
@@ -695,7 +698,7 @@ nothing. Update the row when a test lands.
 | [0008](adr/0008-source-readability.md) | Principle. Two readers passed three local edits each. Cross-file discovery remains open. | none | `adr_0008_source_readability` | Trace an allocation to its caller. Record searches, declarations followed, edit accuracy and remaining runtime dependencies for each design. | `rg -n -e Alloc -e appendGrowing -e pending examples/grep.alu` |
 | [0032](adr/0032-compile-time-enforcement.md) | Principle. Count proofs and grant bindings leave no extra slots or C declarations. | none | `adr_0032_compile_time_enforcement`, `adr_0039_native_backend` | Compare native layouts and instructions with plain equivalents. Validate unchanged data once across two helpers. Reject stale facts and recheck host access on each open. | `cargo test --locked static_erasure` and `cargo test --locked grant_identity` |
 | [0062](adr/0062-parser-architecture.md) | Partial. The grammar accepts conditional initializers and Result matches. | none | [`adr_0062_parser_architecture`](../src/adr_0062_parser_architecture/mod.rs) | Parse the unchanged pilot. Preserve byte offsets and the next declaration after damaged statements. Reject syntax errors before execution. Distinguish a tail value from a discarded statement. | `cargo test --locked adr_0062_parser_architecture` |
-| [0059](adr/0059-compiler-data.md) | Partial. Typed arenas, source-independent move diagnostics and a side table for directory labels. Other source ranges still live in the graph. | 0062 | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Keep loan and refinement facts outside the graph. Reject a read reached from the wrong guard edge. Reuse unchanged checks after line shifts and render current spans. | `cargo test --locked reject_unsafe_edits_to_the_real_loop` and `cargo test --locked checked_open_line_shifts` |
+| [0059](adr/0059-compiler-data.md) | Partial. Typed arenas include a source table for instructions and exits. Loan facts and declarations still carry ranges. | 0062 | [`adr_0059_compiler_data`](../src/adr_0059_compiler_data.rs) | Keep loan and refinement facts outside the graph. Reject a read reached from the wrong guard edge. Reuse unchanged checks after line shifts and render current spans. | `cargo test --locked reject_unsafe_edits_to_the_real_loop` and `cargo test --locked -- checked_open_line_shifts source_sites` |
 | [0036](adr/0036-compiler-architecture.md) | Partial. Both engines consume the graph shown by `dump-ir`. Field loans are checked before erasure. | 0059, 0062 | [`adr_0036_compiler_architecture`](../src/adr_0036_compiler_architecture/mod.rs) | Dump source locations for generated edges. On split-line write failure run one release. Reject skipped cleanup and clearing a buffer before the last read. | `cargo test --locked adr_0036` and `cargo test --locked graph_cleanup` |
 | [0001](adr/0001-typed-effects.md) | Partial. Named handlers declare escaping control effects. Callback effect parameters work. No closures or generic callback values. | 0036, 0062 | [`adr_0001_typed_effects`](../src/adr_0001_typed_effects/mod.rs) | Forward to the nearest handler. Infer callback effects at each call and reject a printer where a counter is legal. | `cargo test --locked adr_0001`, `cargo test --locked callback_effects` and `cargo test --locked handler_exits` |
 | [0007](adr/0007-explicit-effects.md) | Partial. Helpers and callbacks declare effects. Visibility remains open. | 0001 | [`adr_0007_explicit_effects`](../src/adr_0007_explicit_effects.rs) | Reject hidden writes in public and private helpers and at callback calls, including unreachable paths. | `cargo test --locked require_effect_at_the_request`, `cargo test --locked callback_effects` and `cargo test --locked handler_exits` |

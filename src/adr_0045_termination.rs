@@ -90,7 +90,7 @@ pub fn progress(
         snapshots.push(Instruction {
             dest: prior,
             op: Op::SnapshotLimit(id),
-            span: guard.span.clone(),
+            site: graph.sites.record(&guard.span),
         });
         // The shared decrease proof compares the second slot to the
         // first. Reverse an increasing counter instead of computing MAX-i.
@@ -100,7 +100,7 @@ pub fn progress(
     graph.blocks[back].instructions.push(Instruction {
         dest: graph.locals.alloc(Local(Ty::Unit)),
         op: Op::CheckProgress(pairs),
-        span: guard.span.clone(),
+        site: graph.sites.record(&guard.span),
     });
     Ok(())
 }
@@ -186,16 +186,10 @@ pub fn tail_calls(index: usize, signature: &Signature, body: &mut Body) {
         {
             continue;
         }
-        let span = last.span.clone();
+        let site = last.site;
         let updates: Vec<_> = params.iter().copied().zip(args.iter().copied()).collect();
         block.instructions.pop();
-        let mut emit = |dest, op| {
-            block.instructions.push(Instruction {
-                dest,
-                op,
-                span: span.clone(),
-            })
-        };
+        let mut emit = |dest, op| block.instructions.push(Instruction { dest, op, site });
         let pairs = updates
             .iter()
             .filter_map(|&((id, ty), arg)| ty.is_counter().then_some((id, arg)))

@@ -278,7 +278,7 @@ fn transfer(
             .find(|((p, root), _)| p.local == view && root.owner.local == owner)
     {
         return Err(Error::new(
-            inst.span.clone(),
+            body.sites[inst.site].clone(),
             "borrowed bytes would outlive the array in this branch",
         )
         .related(loan.origin.clone(), "borrow starts here"));
@@ -304,7 +304,7 @@ fn transfer(
             ),
             Loan {
                 reserved: false,
-                origin: inst.span.clone(),
+                origin: body.sites[inst.site].clone(),
                 when: flow.when.clone(),
                 region: None,
                 conflicts: BTreeMap::new(),
@@ -321,7 +321,7 @@ fn transfer(
             ),
             Loan {
                 reserved: false,
-                origin: inst.span.clone(),
+                origin: body.sites[inst.site].clone(),
                 when: flow.when.clone(),
                 region: match inst.op {
                     Op::Slice(_, start, end) => Some(Region::new(start, end)),
@@ -346,7 +346,7 @@ fn transfer(
             ),
             Loan {
                 reserved: false,
-                origin: inst.span.clone(),
+                origin: body.sites[inst.site].clone(),
                 when: flow.when.clone(),
                 region: None,
                 conflicts: BTreeMap::new(),
@@ -385,7 +385,7 @@ fn transfer(
                     ),
                     Loan {
                         reserved: ty == Ty::SlicePair,
-                        origin: inst.span.clone(),
+                        origin: body.sites[inst.site].clone(),
                         when: flow.when.clone(),
                         region: None,
                         conflicts: BTreeMap::new(),
@@ -399,10 +399,16 @@ fn transfer(
         let view = place.local;
         if let Some(held) = body.held.get(view) {
             match body.held.event(body, aliases, inst, view, held) {
-                Event::Use => loan.use_at(&inst.span, body, proofs, Some(held.place), aliases)?,
+                Event::Use => loan.use_at(
+                    &body.sites[inst.site],
+                    body,
+                    proofs,
+                    Some(held.place),
+                    aliases,
+                )?,
                 Event::Conflict => {
                     loan.record(
-                        &inst.span,
+                        &body.sites[inst.site],
                         Conflict {
                             when: loan.when.clone(),
                             overlap: None,
@@ -484,7 +490,7 @@ fn transfer(
                 (view, write)
             });
             loan.record(
-                &inst.span,
+                &body.sites[inst.site],
                 Conflict {
                     when: loan.when.clone(),
                     overlap,
@@ -492,7 +498,7 @@ fn transfer(
             );
         }
         if reads {
-            loan.use_at(&inst.span, body, proofs, None, aliases)?;
+            loan.use_at(&body.sites[inst.site], body, proofs, None, aliases)?;
             let inherited = match &inst.op {
                 Op::FindText(source, _) => *source == view,
                 Op::Call(_, args, _) => from.iter().any(|source| {
@@ -661,10 +667,10 @@ fn analyze<const PRUNE: bool>(
                     } else {
                         "borrowed bytes could escape their owner".to_owned()
                     };
-                    return Err(Error::new(block.span.clone(), message)
+                    return Err(Error::new(body.sites[block.site].clone(), message)
                         .related(loan.origin.clone(), "borrow starts here"));
                 }
-                loan.use_at(&block.span, body, proofs, None, aliases)?;
+                loan.use_at(&body.sites[block.site], body, proofs, None, aliases)?;
             }
         }
         for next in block.exit.successors() {

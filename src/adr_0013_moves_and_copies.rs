@@ -135,9 +135,8 @@ pub(crate) struct Conflict {
 impl Conflict {
     pub(crate) fn diagnostic(self, body: &Body) -> Error {
         let span = |site: Site| {
-            body.blocks[site.block].instructions[site.instruction]
-                .span
-                .clone()
+            let inst = &body.blocks[site.block].instructions[site.instruction];
+            body.sites[inst.site].clone()
         };
         let reason = match body.locals[self.local].0 {
             Ty::OwnedFile(_) => "use of a closed or moved file",

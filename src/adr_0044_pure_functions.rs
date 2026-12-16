@@ -69,7 +69,7 @@ impl Eligibility<'_> {
             .flat_map(|b| &b.instructions)
         {
             if let Op::CheckLimit(_, bound) | Op::AssumeLimit(_, bound) = &inst.op {
-                self.conditions(bound, &inst.span)?;
+                self.conditions(bound, &self.bodies[index].sites[inst.site])?;
             }
         }
         Ok(())
@@ -193,62 +193,58 @@ struct Expansion<'a> {
 }
 
 impl Expansion<'_> {
-    fn emit(&mut self, ty: Ty, op: Op, span: &Span) -> LocalId {
+    fn emit(&mut self, ty: Ty, op: Op, site: SiteId) -> LocalId {
         let dest = self.body.locals.alloc(Local(ty));
-        self.instructions.push(Instruction {
-            dest,
-            op,
-            span: span.clone(),
-        });
+        self.instructions.push(Instruction { dest, op, site });
         dest
     }
 
-    fn conditions(&mut self, bound: &mut Conditions<LocalId>, span: &Span) -> Result<()> {
+    fn conditions(&mut self, bound: &mut Conditions<LocalId>, site: SiteId) -> Result<()> {
         for (_, limit) in bound.clauses.iter_mut().flatten() {
             if matches!(limit, Limit::Call(..)) {
-                *limit = Limit::Slot(self.value(limit, span)?);
+                *limit = Limit::Slot(self.value(limit, site)?);
             }
         }
         Ok(())
     }
 
-    fn value(&mut self, limit: &Limit<LocalId>, span: &Span) -> Result<LocalId> {
+    fn value(&mut self, limit: &Limit<LocalId>, site: SiteId) -> Result<LocalId> {
         let (function, args) = match limit {
             Limit::Slot(id) => return Ok(*id),
-            Limit::Literal(n) => return Ok(self.emit(Ty::Usize, Op::BoundLiteral(*n), span)),
+            Limit::Literal(n) => return Ok(self.emit(Ty::Usize, Op::BoundLiteral(*n), site)),
             Limit::Call(index, args) => (*index, args),
         };
         // Acyclic contracts can still double in size at every dependency.
         self.remaining = self.remaining.checked_sub(1).ok_or_else(|| {
             Error::new(
-                span.clone(),
+                self.body.sites[site].clone(),
                 "inconclusive safety check: numeric bound expansion budget exhausted",
             )
         })?;
         let sig = &self.signatures[function];
         let inputs = args
             .iter()
-            .map(|arg| self.value(arg, span))
+            .map(|arg| self.value(arg, site))
             .collect::<Result<Vec<_>>>()?;
         for param in &sig.limits {
             let mut required = param.bound.bind(&inputs);
-            self.conditions(&mut required, span)?;
+            self.conditions(&mut required, site)?;
             let proof = self.emit(
                 Ty::Unit,
                 Op::CheckLimit(inputs[param.index], required),
-                span,
+                site,
             );
             self.body.limit_sites.insert(proof, param.site.clone());
         }
         let result = self.emit(
             Ty::Usize,
             Op::BoundCall(function, inputs.clone(), None),
-            span,
+            site,
         );
         if let Some((bound, _)) = &sig.result_bound {
             let mut promised = bound.bind(&inputs);
-            self.conditions(&mut promised, span)?;
-            self.emit(Ty::Unit, Op::AssumeLimit(result, promised), span);
+            self.conditions(&mut promised, site)?;
+            self.emit(Ty::Unit, Op::AssumeLimit(result, promised), site);
         }
         Ok(result)
     }
@@ -271,7 +267,7 @@ pub fn expand(body: &mut Body, signatures: &[Signature]) -> Result<()> {
         let instructions = std::mem::take(&mut expansion.body.blocks[block].instructions);
         for mut inst in instructions {
             if let Some(bound) = contract(&mut inst.op) {
-                expansion.conditions(bound, &inst.span)?;
+                expansion.conditions(bound, inst.site)?;
             }
             expansion.instructions.push(inst);
         }

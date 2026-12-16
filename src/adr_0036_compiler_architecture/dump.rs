@@ -366,11 +366,17 @@ impl Program {
                         local(inst.dest),
                         body.locals[inst.dest].0.name(&self.aliases),
                         self.operation(inst, body),
-                        location(&inst.span)
+                        location(&body.sites[inst.site])
                     )
                     .unwrap();
                 }
-                writeln!(out, "  {}  {}", exit(&b.exit), location(&b.span)).unwrap();
+                writeln!(
+                    out,
+                    "  {}  {}",
+                    exit(&b.exit),
+                    location(&body.sites[b.site])
+                )
+                .unwrap();
             }
             out.push('\n');
         }

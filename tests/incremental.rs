@@ -2822,3 +2822,38 @@ fn finish_error_unions_recheck_work_cleanup_and_wrapper_types() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
 }
+
+#[test]
+fn source_sites_keep_the_guard_and_shift_the_read_after_a_cached_proof() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/guarded-byte.alu");
+    fs::write(&file, source).unwrap();
+    assert!(trace(home, &file).contains("rerun arithmetic(byteOrZero)"));
+    fs::write(
+        &file,
+        source.replace("return bytes", "// guarded\n        return bytes"),
+    )
+    .unwrap();
+    assert!(trace(home, &file).contains("reuse arithmetic(byteOrZero)"));
+    for (command, guard, read) in [
+        ("dump-ir", "  @2:8", "  @4:16"),
+        ("dump-c", "// line 2", "// line 4"),
+    ] {
+        let warm = invoke(home, &file, command, &[]);
+        assert!(warm.status.success());
+        assert_eq!(warm, invoke(&home.join(command), &file, command, &[]));
+        let code = String::from_utf8(warm.stdout).unwrap();
+        assert!(
+            code.lines()
+                .any(|l| l.contains("v1 < v2") && l.ends_with(guard)),
+            "{code}"
+        );
+        assert!(
+            code.lines()
+                .any(|l| l.contains("[v1]") && l.ends_with(read)),
+            "{code}"
+        );
+    }
+}

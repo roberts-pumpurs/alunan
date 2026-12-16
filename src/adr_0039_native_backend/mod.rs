@@ -1168,7 +1168,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                     c,
                     "    {} // line {}",
                     statement(inst, body, captures),
-                    line(&inst.span)
+                    line(&body.sites[inst.site])
                 )
                 .unwrap();
             }
@@ -1179,7 +1179,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 c,
                 "    {} // line {}",
                 exit(&block.exit, sig.result, captures, body),
-                line(&block.span)
+                line(&body.sites[block.site])
             )
             .unwrap();
         }
