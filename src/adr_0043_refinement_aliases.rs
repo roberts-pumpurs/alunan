@@ -357,6 +357,7 @@ impl Aliases {
                     "expected a slice of u8, Bytes or &str",
                 )),
             },
+            ("|", parts) => crate::unions::Scalars::parse(parts, self),
             ("Int", []) => Ok(Ty::Int),
             ("Unit", []) => Ok(Ty::Unit),
             ("Bool", []) => Ok(Ty::Bool),
@@ -450,7 +451,13 @@ fn resolve_type(aliases: &Aliases, mut t: TypeName) -> Result<Alias> {
         Ok(Alias::Predicate(index))
     } else if let Some(index) = aliases.predicate(&t) {
         Ok(Alias::Predicate(index))
-    } else if matches!(t.name.as_str(), "|" | "FinishError") || aliases.errors(&t.name).is_some() {
+    } else if t.name == "FinishError"
+        || aliases.errors(&t.name).is_some()
+        || (t.name == "|"
+            && t.args
+                .iter()
+                .any(|a| a.name == "FinishError" || aliases.errors(&a.name).is_some()))
+    {
         Ok(Alias::Errors(Errors::parse(&t, aliases)?))
     } else {
         Ok(Alias::Value(aliases.ty(&t)?))
@@ -481,7 +488,14 @@ fn resolve_field(
         match resolve_type(aliases, t)? {
             Alias::Predicate(index) => (Ty::Bytes, Some(Requirement::Predicate(index))),
             Alias::Value(
-                ty @ (Ty::Bool | Ty::U8 | Ty::Usize | Ty::Int | Ty::Unit | Ty::Bytes | Ty::Text),
+                ty @ (Ty::Union(_)
+                | Ty::Bool
+                | Ty::U8
+                | Ty::Usize
+                | Ty::Int
+                | Ty::Unit
+                | Ty::Bytes
+                | Ty::Text),
             ) => (ty, None),
             _ => {
                 return Err(Error::new(

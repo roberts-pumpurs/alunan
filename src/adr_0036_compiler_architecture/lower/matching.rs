@@ -49,10 +49,10 @@ impl Builder<'_> {
                 }
                 (id, place)
             };
-            if !matches!(self.ty(id), Ty::Result(..) | Ty::Optional(_)) {
+            if !matches!(self.ty(id), Ty::Result(..) | Ty::Optional(_) | Ty::Union(_)) {
                 return Err(Error::new(
                     input.span.clone(),
-                    "borrowed match expects a Result or Option",
+                    "borrowed match expects a Result, Option or union",
                 ));
             }
             if exclusive {
@@ -75,6 +75,11 @@ impl Builder<'_> {
                 let next = self.new_block(&arm.span);
                 let current = self.new_block(&arm.span);
                 let (test, yes, no) = match case {
+                    Test::Member(s) => (
+                        self.emit(Ty::Bool, Op::IsMember(value, s), &arm.span),
+                        current,
+                        next,
+                    ),
                     Test::Some(_) => (
                         self.emit(Ty::Bool, Op::IsSome(value), &arm.span),
                         current,
@@ -211,6 +216,7 @@ impl Builder<'_> {
                     Test::Result(Case::Ok(_), success) => {
                         self.emit(success.ty(), Op::Payload(value), &arm.span)
                     }
+                    Test::Member(s) => self.emit(s.ty(), Op::Payload(value), &arm.span),
                     Test::Some(ty) => self.emit(ty, Op::Payload(value), &arm.span),
                     Test::None | Test::Bool(_) | Test::Result(Case::Variant(..), _) => {
                         unreachable!("literal pattern has no binding")

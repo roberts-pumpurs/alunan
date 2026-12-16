@@ -552,7 +552,9 @@ impl Builder<'_> {
                         }
                         Initializer::Copy(name) => {
                             let (source, _) = self.lookup(name, &s.span)?;
-                            if let Ty::Record(record) = self.ty(source) {
+                            if matches!(self.ty(source), Ty::Union(_)) {
+                                self.emit(self.ty(source), Op::Copy(source), &s.span)
+                            } else if let Ty::Record(record) = self.ty(source) {
                                 let decl = self.defs.aliases.records.get(record);
                                 if !decl.copy {
                                     return Err(Error::new(
@@ -922,6 +924,28 @@ impl Builder<'_> {
     }
 
     fn expression(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
+        let value = self.lower_expression(expr, expected)?;
+        let Some(ty @ Ty::Union(set)) = expected else {
+            return Ok(value);
+        };
+        let actual = self.ty(value);
+        if ty == actual || actual == Ty::Never {
+            return Ok(value);
+        }
+        if let Ty::Union(subset) = actual
+            && set.includes(subset)
+        {
+            return Ok(self.emit(ty, Op::Copy(value), &expr.span));
+        }
+        if let Some(ResultShape::Scalar(member)) = ResultShape::from_value(actual)
+            && set.contains(member)
+        {
+            return Ok(self.emit(ty, Op::Inject(value, member), &expr.span));
+        }
+        Err(self.mismatch(&expr.span, ty, actual))
+    }
+
+    fn lower_expression(&mut self, expr: &Expr, expected: Option<Ty>) -> Result<LocalId> {
         let span = &expr.span;
         let (ty, op) = match &expr.kind {
             Kind::AllocatorScope {
@@ -1014,7 +1038,11 @@ impl Builder<'_> {
                 }
                 if !matches!(
                     self.ty(id),
-                    Ty::Result(..) | Ty::ResultPair(_) | Ty::Optional(_) | Ty::Record(_)
+                    Ty::Result(..)
+                        | Ty::ResultPair(_)
+                        | Ty::Optional(_)
+                        | Ty::Record(_)
+                        | Ty::Union(_)
                 ) {
                     return Err(Error::new(
                         span.clone(),
@@ -1055,7 +1083,10 @@ impl Builder<'_> {
             }
             Kind::Text(text) => (Ty::Text, Op::Bytes(text.as_bytes().into())),
             Kind::Bytes(bytes) => (Ty::Bytes, Op::Bytes(bytes.as_slice().into())),
-            Kind::Constant(n, Ty::Usize) if expected == Some(Ty::Int) => {
+            Kind::Constant(n, Ty::Usize)
+                if expected == Some(Ty::Int)
+                    || matches!(expected, Some(Ty::Union(set)) if set.contains(Scalar::Int) && !set.contains(Scalar::Usize)) =>
+            {
                 if *n > isize::MAX as usize {
                     return Err(Error::new(span.clone(), "literal does not fit Int"));
                 }

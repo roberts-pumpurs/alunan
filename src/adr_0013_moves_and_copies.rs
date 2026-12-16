@@ -37,6 +37,7 @@ pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
         }
         Ty::Record(_) => "use move to transfer a struct or copy to duplicate a Copy value",
         Ty::BorrowedError(_) => "cannot take ownership of a borrowed error",
+        Ty::Union(_) => "use move to transfer a union or copy to duplicate it",
         Ty::Optional(_) => "use move to transfer an Option",
         Ty::ResultPair(_) => "use move to transfer a pair of results",
         Ty::Result(..) => "use move to transfer a Result",
@@ -78,6 +79,7 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
             moved.remove(&inst.dest);
             if let Op::Take(src)
             | Op::IsSome(src)
+            | Op::IsMember(src, _)
             | Op::IsCase(src, _)
             | Op::BorrowPlace(src)
             | Op::LendFields(src, _)
@@ -98,12 +100,16 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
             | Op::Field(src, _)
             | Op::Copy(src) = inst.op
             {
-                if matches!(inst.op, Op::Copy(_)) && !matches!(body.locals[src].0, Ty::Record(_)) {
+                if matches!(inst.op, Op::Copy(_))
+                    && !matches!(body.locals[src].0, Ty::Record(_) | Ty::Union(_))
+                {
                     continue;
                 }
                 if let Some(first) = moved.get(&src) {
                     let reason = if matches!(body.locals[src].0, Ty::Record(_)) {
                         "use of a moved struct"
+                    } else if matches!(body.locals[src].0, Ty::Union(_)) {
+                        "use of a moved union"
                     } else if matches!(body.locals[src].0, Ty::Optional(_)) {
                         "use of a moved Option"
                     } else {

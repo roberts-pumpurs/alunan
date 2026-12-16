@@ -66,3 +66,44 @@ both fail, the caller needs
    name the missing `ParseError`, even on inputs that always parse.
 4. Reject propagation of `LineError` into `ReadError` alone. Accept
    `ReadError` into `LineError`.
+
+## Scalar values outside errors
+
+In [scalar-union.alu](../../tests/programs/scalar-union.alu), search
+for `token: Token`. The two aliases `Flag` and `Count` contribute three
+members. The repeated `Bool` and `u8` entries add no cases. A match
+must still cover `Unit` and `Int`. The number 1 has a different tag
+when passed as an `Int` and as a `usize`. An unannotated decimal
+literal defaults to `usize` when the destination admits both.
+
+An existing union moves with `move`. Use `copy` to duplicate a union
+of scalars and `match &choice` to inspect its current member. A
+type pattern such as `n: Count` binds a scalar. To take a union field,
+split its struct. A declared destination can accept any subset of its
+members. The tag and payload survive widening. A union with only one
+distinct member reduces to that member.
+
+Run `cargo test --locked scalar_union`. The tests check all 961 ordered
+pairs of nonempty subsets of the five types. They also exercise the
+largest `Int` and `usize`, an [omitted member](../../tests/programs/scalar-union-missing.alu)
+and a changed alias in a cached build. Unions of floats, views, owned
+values and mixed scalar and error members remain open.
+
+### Representation experiment
+
+Run `python3 docs/research/pilot/scalar_unions.py` on arm64 macOS.
+Apple Clang 21.0.0 compiled both versions at `-O2`. Each checked 512
+input combinations, then made and widened 4,194,304 values in four
+passes over an array. The script alternates run order and checks
+the sum of the tags and payloads.
+
+| Layout for Bool or u8 | Bytes per element | Machine code bytes | Median CPU time over 12 runs |
+| --- | ---: | ---: | ---: |
+| Word payload | 16 | 700 | 6.206 ms |
+| Byte payload | 2 | 720 | 5.709 ms |
+
+Use a byte for each tag and a byte for the payload when every member
+fits. That saves 14 MiB in this array for 20 extra bytes of machine
+code in the model. Widening into a union with `usize` or `Int` copies
+the tag and extends the payload to a full word. This experiment measures
+a C model. The native compiler test checks both emitted sizes.

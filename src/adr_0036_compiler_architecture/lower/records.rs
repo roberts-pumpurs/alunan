@@ -133,6 +133,12 @@ impl Builder<'_> {
             field,
             span,
         )?;
+        if matches!(decl.fields[index].ty, Ty::Union(_)) {
+            return Err(Error::new(
+                base.span.clone(),
+                "split the struct with `let { field, ..rest } = move value` to take a union field",
+            ));
+        }
         if decl.fields[index].ty.holds_buffer() {
             return Err(Error::new(
                 span.clone(),
@@ -610,6 +616,12 @@ impl Builder<'_> {
     ) -> Result<LocalId> {
         let r = self.ty(self.held.root(id)).record().unwrap();
         let decl = self.defs.aliases.records.get(r);
+        if matches!(decl.fields[index].ty, Ty::Union(_)) {
+            return Err(Error::new(
+                site.clone(),
+                "split the struct with `let { field, ..rest } = move value` to take a union field",
+            ));
+        }
         if decl.fields[index].ty.holds_buffer() {
             return Err(Error::new(
                 site.clone(),

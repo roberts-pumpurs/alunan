@@ -1,7 +1,56 @@
 use crate::{
+    data::{ResultShape, Scalar, Ty},
     diagnostic::{Error, Result},
     syntax::TypeName,
 };
+
+// The set is a compile-time fact. Each runtime value carries just its
+// member tag, independent of the order and nesting of the source aliases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Scalars(u8);
+
+impl Scalars {
+    const MEMBERS: [Scalar; 5] = [
+        Scalar::Int,
+        Scalar::Unit,
+        Scalar::Bool,
+        Scalar::U8,
+        Scalar::Usize,
+    ];
+
+    pub fn parse(parts: &[TypeName], aliases: &crate::aliases::Aliases) -> Result<Ty> {
+        let mut set = Self(0);
+        for part in parts {
+            let ty = aliases.ty(part)?;
+            if let Ty::Union(other) = ty {
+                set.0 |= other.0;
+            } else if let Some(ResultShape::Scalar(s)) = ResultShape::from_value(ty) {
+                set.0 |= 1 << s as u8;
+            } else {
+                return Err(Error::new(
+                    part.span.clone(),
+                    "expected a scalar union member",
+                ));
+            }
+        }
+        if set.0.is_power_of_two() {
+            return Ok(set.members().next().unwrap().ty());
+        }
+        Ok(Ty::Union(set))
+    }
+
+    pub fn contains(self, scalar: Scalar) -> bool {
+        self.0 & (1 << scalar as u8) != 0
+    }
+
+    pub fn includes(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    pub fn members(self) -> impl Iterator<Item = Scalar> {
+        Self::MEMBERS.into_iter().filter(move |s| self.contains(*s))
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 // First mask: members without owners. Second mask: two-field members.
@@ -151,5 +200,91 @@ mod tests {
                 .message
                 .contains("cyclic type alias")
         );
+    }
+    #[test]
+    fn scalar_union_widening_accepts_exactly_the_subsets() {
+        let names = ["Int", "usize", "Unit", "u8", "Bool"];
+        let union = |mask: u8| {
+            names
+                .iter()
+                .enumerate()
+                .filter_map(|(i, name)| (mask & (1 << i) != 0).then_some(*name))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        };
+        for src in 1u8..32 {
+            let from = union(src);
+            let value = if src.is_power_of_two() { "x" } else { "move x" };
+            for dst in 1u8..32 {
+                let to = union(dst);
+                let source = format!("fn widen(x: {from}) -> {to} {{ {value} }}");
+                let checked = compile(&source);
+                if src & dst == src {
+                    checked.unwrap_or_else(|e| panic!("{source}: {e:?}"));
+                } else {
+                    let err = checked.err().unwrap_or_else(|| panic!("accepted {source}"));
+                    assert!(err.message.contains("expected"), "{source}: {err:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scalar_union_checks_alias_coverage_moves_and_arithmetic_after_projection() {
+        let src = include_str!("../tests/programs/scalar-union.alu");
+        let err = compile(include_str!("../tests/programs/scalar-union-missing.alu"))
+            .err()
+            .unwrap();
+        assert_eq!(err.message, "missing match arm for union member u8");
+        compile(&src.replace("let signed: Int", "let signed: Int | Int")).unwrap();
+        for (old, new, reason) in [
+            (
+                "n: Count =>",
+                "_: usize => 0, n: Count =>",
+                "invalid union member Count",
+            ),
+            ("copy token", "token", "use move to transfer a union"),
+            ("copy token", "move token", "use of a moved union"),
+            (
+                "let valid =",
+                "let early = move choice; let valid =",
+                "use of a moved union",
+            ),
+            (
+                "let { token } = move saved;",
+                "let token = saved.token;",
+                "split the struct",
+            ),
+            (
+                "fn main",
+                "fn pick(b: Bool) -> Unit { let choice = if b { 1 } else { false }; } fn main",
+                "if branches must produce the same type",
+            ),
+            (
+                "fn main",
+                "fn tooBig() -> Int | Bool { 9223372036854775808 } fn main",
+                "literal does not fit Int",
+            ),
+        ] {
+            let err = compile(&src.replace(old, new))
+                .err()
+                .unwrap_or_else(|| panic!("accepted {new}"));
+            assert!(err.message.contains(reason), "{err:?}");
+        }
+        let read = "fn read(index: usize | Bool, data: Bytes) -> u8 {
+            match move index { i: usize => data[i], _: Bool => 0u8 }
+        }";
+        assert!(
+            compile(read)
+                .err()
+                .unwrap()
+                .message
+                .contains("cannot prove the byte index")
+        );
+        compile(&read.replace(
+            "data[i]",
+            "match i < data.len() { true => data[i], false => 0u8 }",
+        ))
+        .unwrap();
     }
 }

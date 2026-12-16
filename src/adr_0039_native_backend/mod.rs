@@ -23,6 +23,8 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Receiver(_, Some(r)) | Ty::SelfRef(r, _) => return format!("const R{} *", r.id).into(),
         Ty::Receiver(_, None) | Ty::Variable => unreachable!("uninstantiated effect"),
         Ty::FieldRef | Ty::ResultRef => unreachable!("erased field reference"),
+        Ty::Union(set) if !set.contains(Scalar::Usize) && !set.contains(Scalar::Int) => "ByteUnion",
+        Ty::Union(_) => "ScalarUnion",
         Ty::Never => "void",
         Ty::Bool => "_Bool",
         Ty::Unit | Ty::U8 => "uint8_t",
@@ -95,6 +97,9 @@ fn tag(member: Errors) -> String {
 // A propagation or match can widen or narrow the error set. Copy a
 // second field only when both layouts can carry a two-field failure.
 fn forward(source: String, from: Ty, to: Ty) -> String {
+    if matches!((from, to), (Ty::Union(_), Ty::Union(_))) && ty(from) != ty(to) {
+        return format!("(ScalarUnion){{.tag={source}.tag, .value={source}.value}}");
+    }
     if !matches!(from, Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_)) || ty(from) == ty(to) {
         return source;
     }
@@ -289,6 +294,13 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Utf8(x) => format!("validate_utf8({})", local(*x)),
         Op::Utf8Incomplete(x) => format!("{}.error == UTF8_INCOMPLETE", local(*x)),
         Op::Utf8Offset(x) | Op::PanicCode(x) | Op::Payload(x) => format!("{}.value", local(*x)),
+        Op::Inject(id, member) => format!(
+            "({}){{.tag={}, .value={}}}",
+            ty(body.locals[inst.dest].0),
+            *member as u8,
+            local(*id)
+        ),
+        Op::IsMember(id, member) => format!("{}.tag == {}", local(*id), *member as u8),
         Op::IsCase(x, case) => {
             let x = local(*x);
             match case {
@@ -707,8 +719,10 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     let mut recoveries = BTreeSet::new();
     let mut projections = BTreeSet::new();
     let mut arena = false;
+    let mut union = false;
     for layout in locals.chain(parameters) {
         arena |= layout == Ty::Arena;
+        union |= matches!(layout, Ty::Union(_));
         if let Ty::Result(ResultShape::Record(record), _) = layout {
             results.insert(record.id);
             values.insert(record.id);
@@ -720,6 +734,16 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         } else if let Some(record) = layout.record() {
             values.insert(record.id);
         }
+    }
+    if union
+        || program
+            .aliases
+            .records
+            .all()
+            .any(|r| r.fields.iter().any(|f| matches!(f.ty, Ty::Union(_))))
+    {
+        c.push_str("typedef struct { uint8_t value, tag; } ByteUnion;\n");
+        c.push_str("typedef struct { size_t value; uint8_t tag; } ScalarUnion;\n");
     }
     if arena {
         c.push_str(include_str!("arena.c"));

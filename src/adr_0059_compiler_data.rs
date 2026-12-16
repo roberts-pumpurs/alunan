@@ -7,6 +7,7 @@ pub type Span = Range<usize>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ty {
+    Union(crate::unions::Scalars),
     Receiver(usize, Option<crate::adr_0035_library_policies::Record>),
     SelfRef(crate::adr_0035_library_policies::Record, Option<usize>),
     Fields(crate::adr_0035_library_policies::Record, Option<usize>),
@@ -219,6 +220,13 @@ impl Ty {
             Self::Variable => "type parameter",
             Self::Never => "Never",
             Self::Bool => "Bool",
+            Self::Union(set) => {
+                return set
+                    .members()
+                    .map(|s| s.ty().name(aliases))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+            }
             Self::Error(error) => return error.name(aliases),
             Self::BorrowedError(error) => return format!("&{}", error.name(aliases)),
             Self::Optional(kind) => return format!("Option<{}>", kind.ty().name(aliases)),
@@ -424,6 +432,8 @@ pub enum Op {
     LendFields(LocalId, Vec<usize>),
     StoreField(LocalId, usize, LocalId),
     ForgetField(LocalId, usize),
+    Inject(LocalId, Scalar),
+    IsMember(LocalId, Scalar),
     IsCase(LocalId, crate::patterns::Case),
     Payload(LocalId),
     PanicCode(LocalId),

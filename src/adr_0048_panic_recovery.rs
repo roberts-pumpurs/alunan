@@ -21,7 +21,7 @@ fn read_only(ty: Ty) -> bool {
         | Ty::Buffer(_) => false,
         // A Unit success can still return an owner in Err.
         Ty::Result(success, _) => !ty.holds_buffer() && read_only(success.ty()),
-        Ty::ResultPair(_) => true,
+        Ty::ResultPair(_) | Ty::Union(_) => true,
         Ty::ByteRef(Access::Shared)
         | Ty::Optional(_)
         | Ty::Text

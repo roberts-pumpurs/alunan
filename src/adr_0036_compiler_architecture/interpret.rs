@@ -33,6 +33,7 @@ impl Fault {
 enum Value<'a> {
     NoView,
     Scalar(usize),
+    Union(Scalar, usize),
     Bytes(&'a [u8]),
     TextParts(usize, &'a [LocalId]),
     Arguments(&'a [&'a [u8]]),
@@ -99,6 +100,7 @@ impl Value<'_> {
     fn copy(&self) -> Self {
         match *self {
             Self::NoView => Self::NoView,
+            Self::Union(s, n) => Self::Union(s, n),
             Self::Scalar(n) => Self::Scalar(n),
             Self::SlicePair(parts) => Self::SlicePair(parts),
             Self::Receiver(slot) => Self::Receiver(slot),
@@ -671,6 +673,11 @@ impl Program {
                         stack[scope.slot(*x)].take_owned()
                     }
                     Op::Copy(x) | Op::Take(x) => get(*x).copy(),
+                    Op::Inject(id, member) => Value::Union(*member, get(*id).scalar()),
+                    Op::IsMember(id, member) => Value::Scalar(usize::from(
+                        matches!(get(*id), Value::Union(s, _) if s == member),
+                    )),
+                    Op::Payload(id) if let Value::Union(_, n) = get(*id) => Value::Scalar(*n),
                     Op::IsCase(id, case) => {
                         Value::Scalar(case.matches(get(*id).result().map_err(Fault::outer)) as usize)
                     }

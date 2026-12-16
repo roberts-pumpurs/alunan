@@ -250,6 +250,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         }
         Op::SnapshotLimit(x)
         | Op::Take(x)
+        | Op::Inject(x, _)
         | Op::WrapError(x, _)
         | Op::Payload(x)
         | Op::Copy(x)
@@ -285,6 +286,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::FindText(..)
         | Op::Utf8(_)
         | Op::Part(..)
+        | Op::IsMember(..)
         | Op::IsCase(..)
         | Op::Utf8Offset(_)
         | Op::Utf8Incomplete(_)

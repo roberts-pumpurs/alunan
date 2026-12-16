@@ -123,8 +123,8 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
     let mut angles = Vec::new();
     let mut scopes = Vec::new();
     for i in 0..tokens.len() {
-        // The field colon distinguishes a constructor from the block
-        // after a condition, even when the condition is a single name.
+        // `x { field: value }` starts a constructor. A type pattern
+        // in `match x { name: Member => ... }` shares that prefix.
         if let [
             (.., Token::Name(name), _),
             (_, Token::Fixed("{"), _),
@@ -132,6 +132,7 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             (_, Token::Fixed(":"), _),
             ..,
         ] = &tokens[i..]
+            && !matches!(tokens.get(i + 5), Some((_, Token::Fixed("=>"), _)))
             && !matches!(
                 i.checked_sub(1).map(|p| &tokens[p].1),
                 Some(Token::Fixed("struct" | "implements"))

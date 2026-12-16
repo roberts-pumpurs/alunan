@@ -1573,3 +1573,14 @@ fn deferred_owner_rechecks_errdefer_changed_to_defer() {
         "owner already reserved by defer",
     );
 }
+
+#[test]
+fn scalar_union_rechecks_coverage_after_changing_a_member() {
+    let source = include_str!("programs/scalar-union.alu");
+    compare_erased_names(
+        source,
+        &source.replace("Bool | u8;", "u8 | Bool | u8;"),
+        &source.replace("Bool | u8;", "Bool | u8 | Unit;"),
+        "missing match arm for union member Unit",
+    );
+}

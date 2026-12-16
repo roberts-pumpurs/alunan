@@ -72,6 +72,7 @@ impl Case {
 
 #[derive(Clone, Copy)]
 pub enum Test {
+    Member(crate::data::Scalar),
     Some(Ty),
     None,
     Bool(bool),
@@ -79,6 +80,41 @@ pub enum Test {
 }
 
 pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<Vec<Test>> {
+    if let Ty::Union(set) = ty {
+        let mut remaining = set.members().collect::<Vec<_>>();
+        let mut cases = vec![];
+        for arm in arms {
+            let (None, Pattern::Binding(_, Some(name))) = (&arm.variant, &arm.pattern) else {
+                return Err(Error::new(
+                    arm.span.clone(),
+                    "expected a union pattern such as value: Int",
+                ));
+            };
+            let member = aliases.ty(&crate::syntax::TypeName {
+                name: name.clone(),
+                args: vec![],
+                bound: None,
+                span: arm.span.clone(),
+            })?;
+            let Some(index) = remaining.iter().position(|s| s.ty() == member) else {
+                return Err(Error::new(
+                    arm.span.clone(),
+                    format!("unreachable or invalid union member {name}"),
+                ));
+            };
+            cases.push(Test::Member(remaining.remove(index)));
+        }
+        if let Some(missing) = remaining.first() {
+            return Err(Error::new(
+                span.clone(),
+                format!(
+                    "missing match arm for union member {}",
+                    missing.ty().name(aliases)
+                ),
+            ));
+        }
+        return Ok(cases);
+    }
     if let Ty::Optional(view) = ty {
         let mut seen = [false; 2];
         let mut cases = vec![];

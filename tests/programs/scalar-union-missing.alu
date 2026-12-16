@@ -1,0 +1,8 @@
+type Token = Bool | u8 | usize;
+
+fn size(token: Token) -> usize {
+    match move token {
+        _: Bool => 1,
+        n: usize => n,
+    }
+}

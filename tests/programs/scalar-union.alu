@@ -1,0 +1,42 @@
+type Token = Flag | Count | u8 | Bool | Unit | Int;
+type Count = usize;
+type Flag = Bool | u8;
+struct Entry implements Copy { token: Token }
+
+fn flag(enabled: Bool) -> Flag {
+    if enabled { true } else { b'x' }
+}
+
+fn classify(token: Token) -> Int {
+    match move token {
+        b: u8 => match b == b'x' { true => 1, false => 0 },
+        n: Count => match n == 1 { true => 2, false => 0 },
+        on: Bool => match on { true => 3, false => 0 },
+        _: Unit => 4,
+        i: Int => i,
+    }
+}
+
+fn check(enabled: Bool) -> Bool {
+    let choice = flag(enabled);
+    let valid = match &choice {
+        value: Bool => value,
+        letter: u8 => letter == b'x',
+    };
+    let entry = Entry { token: move choice };
+    let saved = copy entry;
+    let { token } = move saved;
+    let other = copy token;
+    let code = classify(move token);
+    let expected: Int = match enabled { true => 3, false => 1 };
+    valid && code == expected && classify(move other) == code
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !check(argv.len() > 1) { return 1; }
+    let signed: Int = 1;
+    let count: Count = 1;
+    if classify(signed) != 1 || classify(count) != 2 { return 2; }
+    if classify(()) != 4 { return 3; }
+    0
+}

@@ -91,6 +91,8 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::Array(ArrayInit::Copy(x), _)
                 | Op::Copy(x)
                 | Op::Take(x)
+                | Op::IsMember(x, _)
+                | Op::Inject(x, _)
                 | Op::IsCase(x, _)
                 | Op::WrapError(x, _)
                 | Op::UnwrapError(x, _)

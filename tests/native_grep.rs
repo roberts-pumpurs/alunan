@@ -2528,3 +2528,42 @@ fn deferred_owner_cleans_up_on_growth_and_output_failures() {
         }
     }
 }
+
+#[test]
+fn scalar_union_distinguishes_equal_payloads_and_preserves_full_widths() {
+    let source = include_str!("programs/scalar-union.alu");
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("union");
+    let file = dir.path().join("union.alu");
+    for (count, signed) in [(1usize, 1isize), (usize::MAX, isize::MAX)] {
+        let src = source
+            .replace("Count = 1;", &format!("Count = {count};"))
+            .replace("n == 1", &format!("n == {count}"))
+            .replace("Int = 1;", &format!("Int = {signed};"))
+            .replace(
+                "classify(signed) != 1",
+                &format!("classify(signed) != {signed}"),
+            );
+        fs::write(&file, src).unwrap();
+        let dump = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        let mut code = dump.stdout;
+        code.extend_from_slice(b"\n_Static_assert(sizeof(ByteUnion) == 2, \"byte union\");\n_Static_assert(sizeof(ScalarUnion) == 16, \"word union\");\n");
+        sanitize(&code, &exe);
+        for args in [&[][..], &["enabled"][..]] {
+            let expected = Command::new(ALUNAN)
+                .arg("run")
+                .arg(&file)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(expected.status.success(), "{expected:?}");
+            let native = Command::new(&exe).args(args).output().unwrap();
+            assert_eq!(native, expected);
+        }
+    }
+}
