@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+pub use crate::host::declarations;
 
 const LIBRARIES: &[(&str, &[&str])] = &[
     (
@@ -19,7 +19,24 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "String",
         ],
     ),
-    ("std::io", &["Stdin", "Stdout", "ReadError", "WriteError"]),
+    (
+        "std::io",
+        &["Stdin", "Stdout", "ReadError", "WriteError", "Output"],
+    ),
+    (
+        "std::net",
+        &[
+            "NetAccept",
+            "NetConnect",
+            "NetReceive",
+            "NetSend",
+            "NetClose",
+        ],
+    ),
+    ("std::thread", &["Threads", "parallel"]),
+    ("std::time", &["MonoNow", "WallNow"]),
+    ("std::random", &["Entropy"]),
+    ("std::encoding", &["Encoding"]),
     (
         "std::fs",
         &[
@@ -55,10 +72,14 @@ pub fn resolve(path: &str) -> Result<String, String> {
             .iter()
             .any(|(n, items)| *n == m && items.contains(&name))
     {
-        return Ok(name.into());
+        return Ok(match (m, name) {
+            ("std::thread", "parallel") => crate::host::PARALLEL.into(),
+            ("std::io", "Output")
+            | ("std::net" | "std::thread" | "std::random" | "std::time" | "std::encoding", _) => {
+                format!("{}{name}", crate::host::PREFIX)
+            }
+            _ => name.into(),
+        });
     }
     Err(format!("unknown toolchain path {path}"))
-}
-pub fn declarations(_items: &BTreeSet<String>) -> Result<String, String> {
-    Ok(String::new())
 }

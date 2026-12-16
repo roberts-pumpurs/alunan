@@ -31,10 +31,17 @@ struct Module {
 #[derive(Default)]
 pub struct Visibility {
     modules: Vec<Module>,
+    pub trusted: Option<Span>,
     functions: BTreeMap<String, (Span, bool)>,
 }
 
 impl Visibility {
+    pub fn toolchain(&self, span: &Span) -> bool {
+        self.trusted
+            .as_ref()
+            .is_some_and(|s| s.contains(&span.start))
+    }
+
     fn module(&self, site: &Span) -> usize {
         self.modules.partition_point(|m| m.start <= site.start) - 1
     }
@@ -101,6 +108,9 @@ impl Sources {
         let mut preceding_lines = 0;
         for (path, text, end) in krate.files {
             let start = sources.text.len();
+            if path == Path::new("std") {
+                visibility.trusted = Some(start..start + text.len());
+            }
             visibility.modules.push(Module {
                 start,
                 preceding_lines,

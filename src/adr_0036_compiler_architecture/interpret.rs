@@ -416,6 +416,7 @@ impl Io<'_> {
     ) -> Result<usize, Failure> {
         let arg = scope.slot(args[0]);
         match service {
+            HostService::Native => unreachable!("native services select the native runner"),
             HostService::Request(error) => {
                 let Value::Capability(send) = stack[arg] else {
                     unreachable!("checked capability")

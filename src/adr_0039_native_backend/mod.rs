@@ -1175,9 +1175,14 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     if operations().any(|op| matches!(op, Op::SliceText(..) | Op::FindText(..))) {
         c.push_str(include_str!("text.c"));
     }
+    if crate::host::native(program) {
+        crate::host::emit(program, &used, &mut c)?;
+    }
     let peak = arrays::peak(program, entry);
     let reserve = peak > 1024 * 1024;
-    if reserve {
+    if reserve && crate::host::native(program) {
+        writeln!(c,"static _Thread_local uint8_t arrays[{peak}];\nstatic _Thread_local uint8_t *next_frame;").unwrap();
+    } else if reserve {
         writeln!(
             c,
             "static uint8_t arrays[{peak}];\nstatic uint8_t *next_frame = arrays;"
@@ -1244,6 +1249,10 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             prototype(&program.signatures[i], i, methods.contains(&i))
         )
         .unwrap();
+        if crate::host::trusted(sig, &program.aliases.visibility) {
+            c.push_str("    return run_parallel(s1.ctx0, s1.op0);\n}\n");
+            continue;
+        }
         let captures = sig.captures.len();
         if methods.contains(&i) && (captures > 0 || services(sig).next().is_some()) {
             writeln!(c, "    E{i} *env = context;").unwrap();
@@ -1266,6 +1275,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         }
         let frame = reserve && arrays::frame(body) > 0;
         if frame {
+            if crate::host::native(program){c.push_str("    if (!next_frame) next_frame = arrays;\n");}
             c.push_str("    uint8_t *frame = next_frame;\n");
         }
         let mut offset = 0;
@@ -1364,6 +1374,17 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     }
     for (id, service) in services(&program.signatures[entry]).zip(&program.services) {
         let host = match service {
+            HostService::Native => {
+                let service = &program.interfaces[id];
+                let fields = service
+                    .operations
+                    .iter()
+                    .map(|op| format!("NULL, {}_{}", crate::host::name(&service.name), op.name))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                args.push(format!("(S{id}){{{fields}}}"));
+                continue;
+            }
             HostService::Request(error) => {
                 writeln!(c, "static Result request{id}(void *ctx, Capability cap, Bytes key, Bytes data) {{\n    if (!cap.call || cap.call(cap.context, key, data)) return (Result){{.error={}}};\n    return (Result){{0}};\n}}", tag(*error)).unwrap();
                 args.push(format!("(S{id}){{NULL, request{id}}}"));
@@ -1383,7 +1404,19 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             " return status >= 0 && status <= 255 ? (int)status : 2;",
         ),
     };
-    if files.is_empty() {
+    if crate::host::native(program) {
+        if !files.is_empty() {
+            return Err(
+                "native provider needs an explicit launch adapter for file capabilities".into(),
+            );
+        }
+        let result = match program.signatures[entry].result {
+            Ty::Unit => "return finish_host(0);",
+            Ty::Never => "",
+            _ => "return finish_host(status >= 0 && status <= 255 ? (int)status : 2);",
+        };
+        writeln!(c,"int main(int argc, char **argv) {{\n    if (!prepare_host()) return 2;\n    signal(SIGPIPE, SIG_IGN);\n    {ret}f{entry}({}); {result}\n}}",args.join(", ")).unwrap();
+    } else if files.is_empty() {
         let setup = if program.signatures[entry].needs.contains(&Effect::Stdout)
             || !program.services.is_empty()
         {

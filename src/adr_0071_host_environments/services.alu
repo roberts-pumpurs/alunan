@@ -1,0 +1,45 @@
+effect zzAluHostNetAccept {
+    fn next() -> Result<usize, ReadError>;
+    fn park() -> Bool;
+}
+effect zzAluHostNetConnect {
+    fn open() -> Bool;
+}
+effect zzAluHostNetReceive {
+    fn read(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, ReadError>;
+}
+effect zzAluHostNetSend {
+    fn write(data: Bytes) -> Result<{ n: usize | n <= data.len() }, WriteError>;
+}
+effect zzAluHostNetClose {
+    fn close() -> Bool;
+}
+effect zzAluHostThreads {
+    fn count() -> usize;
+    fn stopping() -> Bool;
+}
+effect zzAluHostEntropy {
+    fn fill(dest: &mut [u8]) -> Bool;
+}
+effect zzAluHostWallNow {
+    fn now() -> Result<u64, ReadError>;
+}
+effect zzAluHostMonoNow {
+    fn now() -> Result<u64, ReadError>;
+}
+effect zzAluHostOutput {
+    fn write(data: Bytes) -> Result<{ n: usize | n <= data.len() }, WriteError>;
+}
+effect zzAluHostEncoding {
+    fn number(value: u8) -> usize;
+    fn low(value: usize) -> u8;
+    fn big(data: Bytes) -> usize;
+    fn put(dest: &mut [u8], value: usize) -> Bool;
+    fn xorCycle(dest: &mut [u8], key: Bytes) -> Bool;
+    fn sha1(first: Bytes, second: Bytes, dest: &mut [u8]) -> Bool;
+    fn base64(src: Bytes, dest: &mut [u8]) -> Bool;
+    fn equal(a: Bytes, b: Bytes) -> Bool;
+    fn equalAscii(a: Bytes, b: Bytes) -> Bool;
+    fn copyBytes(dest: &mut [u8], data: Bytes) -> Bool;
+    fn utf8(data: Bytes) -> Bool;
+}

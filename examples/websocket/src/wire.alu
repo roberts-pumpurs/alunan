@@ -1,0 +1,27 @@
+use std::net::{NetReceive, NetSend};
+
+pub fn readExact(data: &mut [u8]) -> Bool needs NetReceive, Stall {
+    let mut at = 0;
+    while at < data.len() {
+        let n = match NetReceive.read(&mut data[at..data.len()]) {
+            Ok(n) => n,
+            Err(_) => { return false; },
+        };
+        if n == 0 || n > data.len() - at { return false; }
+        at += n;
+    }
+    true
+}
+
+pub fn sendAll(data: Bytes) -> Bool needs NetSend, Stall {
+    let mut at = 0;
+    while at < data.len() {
+        let n = match NetSend.write(&data[at..data.len()]) {
+            Ok(n) => n,
+            Err(_) => { return false; },
+        };
+        if n == 0 || n > data.len() - at { return false; }
+        at += n;
+    }
+    true
+}

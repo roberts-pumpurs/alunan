@@ -113,6 +113,7 @@ pub struct Grants<'a> {
 
 #[derive(Clone, Copy)]
 pub enum HostService {
+    Native,
     Request(crate::data::Errors),
     Input,
     Output,
@@ -122,6 +123,14 @@ pub enum HostService {
 impl HostService {
     pub fn bind(defs: &Definitions, index: usize) -> Option<Self> {
         let service = &defs.services[index];
+        if service.name.starts_with(crate::host::PREFIX)
+            && defs
+                .aliases
+                .visibility
+                .toolchain(&service.operations[0].span)
+        {
+            return Some(Self::Native);
+        }
         let [op] = service.operations.as_slice() else {
             return None;
         };

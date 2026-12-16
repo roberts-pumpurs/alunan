@@ -170,6 +170,7 @@ fn compile_observed(
         interfaces: defs.services,
         aliases: defs.aliases,
     };
+    crate::host::validate(&program)?;
     let rules = crate::adr_0033_checked_paths::Rules::classify(
         &program.aliases,
         &program.signatures,

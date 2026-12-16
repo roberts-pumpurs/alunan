@@ -167,6 +167,16 @@ pub fn command() -> Result<u8, String> {
         match cmd {
             "check" => {}
             "run" => {
+                if crate::host::native(program) {
+                    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+                    let exe = temp.path().join("command");
+                    distribution::build(&native::emit(program, &sources.text)?, &exe, false)?;
+                    let status = std::process::Command::new(exe)
+                        .args(&opts.args)
+                        .status()
+                        .map_err(|e| e.to_string())?;
+                    return Ok(status.code().and_then(|n| n.try_into().ok()).unwrap_or(2));
+                }
                 let argv = std::iter::once(root.file.as_os_str().as_encoded_bytes())
                     .chain(opts.args.iter().map(|a| a.as_encoded_bytes()))
                     .collect::<Vec<_>>();

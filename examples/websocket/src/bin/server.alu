@@ -1,0 +1,56 @@
+use std::net::{NetAccept, NetReceive, NetSend, NetClose};
+use std::encoding::Encoding;
+use std::io::ReadError;
+use std::thread::{Threads, parallel};
+use websocket::{Peer, acceptUpgrade, receive, sendServer};
+
+handler Echo implements Peer {
+    fn send(code: u8, data: Bytes) -> Bool needs NetSend, Encoding, Stall {
+        sendServer(code, data)
+    }
+    fn deliver(code: u8, data: Bytes) -> Bool needs NetSend, Encoding, Stall {
+        sendServer(code, data)
+    }
+}
+
+fn connection(event: usize) -> Bool needs NetReceive, NetSend, Encoding, Threads, Stall {
+    if event == 1 { return acceptUpgrade(); }
+    if event == 3 {
+        discard sendServer(8u8, b"\x03\xe9");
+        return false;
+    }
+    let result = handle receive(false) with Echo;
+    match move result {
+        Ok(more) => more,
+        Err(_) => {
+            if Threads.stopping() { discard sendServer(8u8, b"\x03\xe9"); }
+            false
+        },
+    }
+}
+
+fn serve() -> Result<Unit, ReadError>
+    needs NetAccept, NetReceive, NetSend, NetClose, Encoding, Threads, Stall {
+    loop {
+        let accepted = NetAccept.next()?;
+        if accepted == 0 { break; }
+        if connection(accepted) {
+            if !NetAccept.park() { return Err(ReadError.Failed); }
+        } else {
+            if !NetClose.close() { return Err(ReadError.Failed); }
+        }
+    }
+    Ok(())
+}
+
+fn worker(index: usize, total: usize) -> Int
+    needs NetAccept, NetReceive, NetSend, NetClose, Encoding, Threads, Stall {
+    match serve() {
+        Ok(_) => 0,
+        Err(_) => 2,
+    }
+}
+
+fn main() -> Int needs Threads, NetAccept, NetReceive, NetSend, NetClose, Encoding, Stall {
+    parallel(worker)
+}
