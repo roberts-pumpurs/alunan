@@ -334,7 +334,7 @@ pub fn check(
     trace: Option<&str>,
     cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
     remaining: Duration,
-) -> Result<()> {
+) -> Result<Vec<(usize, Span)>> {
     // A cached arithmetic proof says nothing about reachability of a
     // loop exit. Only event loops carrying owners need this extra query.
     if body.event_loops.values().any(|event| event.owner.is_some()) {
@@ -345,26 +345,41 @@ pub fn check(
             .iter()
             .any(|i| requirement(&i.op, body.locals[i.dest].0).is_some())
     }) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let proof = cache.map(|c| c.arithmetic(body, BUDGET));
     if proof.as_ref().is_some_and(|p| p.valid()) {
         if let Some(name) = trace {
             eprintln!("reuse arithmetic({name}) graph and proof settings unchanged");
         }
-        return Ok(());
+        return Ok(Vec::new());
     }
     if let Some(name) = trace {
         eprintln!("rerun arithmetic({name}) no matching proof");
     }
-    check_with_budget(body, declaration, trace, remaining)?;
+    let forwarding = check_with_budget(body, declaration, trace, remaining)?;
+    // A receipt asserts all decreases were strict. A non-strict edge
+    // needs a fresh cycle check even if only a different function changed.
+    if !forwarding.is_empty() {
+        return Ok(forwarding);
+    }
     if let Some(proof) = proof
         && let Err(error) = proof.publish()
         && let Some(name) = trace
     {
         eprintln!("could not save arithmetic({name}): {error}");
     }
-    Ok(())
+    Ok(forwarding)
+}
+
+struct Obligation<'a> {
+    violation: Bool,
+    target: Bool,
+    span: Span,
+    message: &'static str,
+    read_contract: bool,
+    limit: Option<&'a crate::aliases::limits::Site>,
+    increase: Option<(usize, Bool)>,
 }
 
 fn check_with_budget(
@@ -372,7 +387,7 @@ fn check_with_budget(
     declaration: &Span,
     trace: Option<&str>,
     budget: Duration,
-) -> Result<()> {
+) -> Result<Vec<(usize, Span)>> {
     let started = Instant::now();
     let fp = Fixedpoint::new();
     let mut params = Params::new();
@@ -508,15 +523,38 @@ fn check_with_budget(
                 let bad = Bool::and(&[&path, &safe.not()]);
                 rule(&fp, &vars, &bad, &violation);
                 rule(&fp, &vars, &Bool::and(&[&bad, &target_bounds]), &target);
+                // Only a mutual tail transfer can defer strict progress
+                // to another function. A self call jumps to this body's entry.
+                let increase = match (&inst.op, block.instructions.last().map(|i| &i.op)) {
+                    (Op::CheckDecrease(pairs), Some(Op::Call(Target::Tail(next), ..))) => {
+                        let changed = Bool::or(
+                            &pairs
+                                .iter()
+                                .map(|&(a, b)| state[a].ne(&state[b]))
+                                .collect::<Vec<_>>(),
+                        );
+                        let goal = Bool::fresh_const("increase");
+                        fp.register_relation(&goal.decl());
+                        rule(
+                            &fp,
+                            &vars,
+                            &Bool::and(&[&bad, &target_bounds, &changed]),
+                            &goal,
+                        );
+                        Some((*next, goal))
+                    }
+                    _ => None,
+                };
                 valid.push(safe);
-                checks.push((
+                checks.push(Obligation {
                     violation,
                     target,
-                    body.sites[inst.site].clone(),
+                    span: body.sites[inst.site].clone(),
                     message,
-                    matches!(inst.op, Op::CheckRead(..)),
-                    body.limit_sites.get(inst.dest),
-                ));
+                    read_contract: matches!(inst.op, Op::CheckRead(..)),
+                    limit: body.limit_sites.get(inst.dest),
+                    increase,
+                });
             }
             if matches!(
                 inst.op,
@@ -693,7 +731,13 @@ fn check_with_budget(
         let any = Bool::or(
             &checks
                 .iter()
-                .map(|(v, t, ..)| if symbolic { v } else { t })
+                .map(|check| {
+                    if symbolic {
+                        &check.violation
+                    } else {
+                        &check.target
+                    }
+                })
                 .collect::<Vec<_>>(),
         );
         let mode = if symbolic {
@@ -702,18 +746,30 @@ fn check_with_budget(
             "combined target"
         };
         if query(&any, &body.sites[body.blocks[body.entry].site], mode)? == SatResult::Unsat {
-            return Ok(());
+            return Ok(Vec::new());
         }
     }
     // A loop body can have an earlier block number than its guard's
     // right operand. Diagnose inner expressions before their consumers.
-    checks.sort_by_key(|(_, _, span, ..)| span.end);
+    checks.sort_by_key(|check| check.span.end);
     let mut errors = vec![];
-    for (violation, target, span, message, read_contract, limit) in checks {
-        if symbolic && query(&violation, &span, "symbolic")? == SatResult::Unsat {
+    let mut forwarding = Vec::new();
+    for check in checks {
+        let span = check.span;
+        let message = check.message;
+        if symbolic && query(&check.violation, &span, "symbolic")? == SatResult::Unsat {
             continue;
         }
-        let result = query(&target, &span, "target")?;
+        let mut result = query(&check.target, &span, "target")?;
+        if result == SatResult::Sat
+            && let Some((next, goal)) = check.increase
+        {
+            result = query(&goal, &span, "tuple increase")?;
+            if result == SatResult::Unsat {
+                forwarding.push((next, span));
+                continue;
+            }
+        }
         let mut error = match result {
             SatResult::Unsat => continue,
             SatResult::Sat => Error::new(span, message),
@@ -729,13 +785,13 @@ fn check_with_budget(
                 )
             }
         };
-        if let Some(site) = limit {
+        if let Some(site) = check.limit {
             error = error.related(site.declaration.clone(), site.requirement.clone());
             if let Some(definition) = &site.definition {
                 error = error.related(definition.clone(), "bound defined here");
             }
         }
-        if read_contract {
+        if check.read_contract {
             error = error.related(
                 declaration.clone(),
                 "this declaration promises a bound on the read count",
@@ -746,7 +802,7 @@ fn check_with_budget(
             break;
         }
     }
-    Error::combine(errors).map_or(Ok(()), Err)
+    Error::combine(errors).map_or(Ok(forwarding), Err)
 }
 
 #[cfg(test)]

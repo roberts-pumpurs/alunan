@@ -4628,3 +4628,43 @@ fn io_variant_rechecks_coverage_after_changing_a_pattern() {
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }
+
+#[test]
+fn mutual_tail_computed_transfer_requires_nonincrease_and_a_strict_return_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/mutual-tail-computed.alu");
+    let stalled = include_str!("programs/mutual-tail-computed-cycle.alu");
+    for program in [
+        source.to_owned(),
+        source.replace("finishStep(count,", "finishStep(n,"),
+    ] {
+        fs::write(&file, &program).unwrap();
+        trace(home, &file);
+        let warm = trace(home, &file);
+        assert!(warm.contains("reuse arithmetic(finishStep)"), "{warm}");
+        let result = invoke(home, &file, "run", &[]);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(result, invoke(&home.join("clean"), &file, "run", &[]));
+        let cycle = program.replace("start(n - 1,", "start(n - 0,");
+        if program == source {
+            assert_eq!(cycle, stalled);
+        }
+        let diagnostic = rejected_edits(home, &file, &cycle);
+        assert_eq!(
+            diagnostic.matches("recursive calls decrease").count(),
+            3,
+            "{diagnostic}"
+        );
+    }
+    let increase = source.replace("relay(n - step, step)", "relay(n - step, n)");
+    let diagnostic = rejected_edits(home, &file, &increase);
+    assert!(
+        diagnostic.contains("recursive calls decrease")
+            && diagnostic.contains("relay(n - step, n)"),
+        "{diagnostic}"
+    );
+    let underflow = source.replace("if step > n { return false; }", "");
+    assert!(rejected_edits(home, &file, &underflow).contains("subtraction stays nonnegative"));
+}

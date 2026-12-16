@@ -221,10 +221,11 @@ pub fn tail_calls(index: usize, signature: &Signature, body: &mut Body) {
 // A cycle can reuse a frame when every internal edge is a tail
 // transfer with the same scalar calling convention. A common ordered
 // tuple makes the separate decrease proofs compose around the cycle.
-pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> {
+pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<Vec<Transfer>> {
     use crate::effects::Effect;
     use petgraph::{algo::kosaraju_scc, graph::DiGraph};
 
+    let mut direct = Vec::new();
     let mut graph = DiGraph::new();
     let nodes: Vec<_> = (0..bodies.len()).map(|i| graph.add_node(i)).collect();
     for (i, body) in bodies.iter().enumerate() {
@@ -238,11 +239,6 @@ pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> 
         }
         let members: std::collections::BTreeSet<_> = component.iter().map(|&n| graph[n]).collect();
         let first = &signatures[*members.first().unwrap()];
-        let mut forwarding = DiGraph::new();
-        let node: HashMap<_, _> = members
-            .iter()
-            .map(|&i| (i, forwarding.add_node(i)))
-            .collect();
         let mut transfers = Vec::new();
         for &i in members.iter().rev() {
             let sig = &signatures[i];
@@ -302,9 +298,6 @@ pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> 
                         .collect();
                     let next = call.function;
                     let unchanged = pairs.iter().all(|(param, arg)| param == arg);
-                    if unchanged {
-                        forwarding.add_edge(node[&i], node[&next], ());
-                    }
                     *target = Target::Tail(next);
                     transfers.push((i, next, block_id, pairs, unchanged));
                     break;
@@ -312,24 +305,26 @@ pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> 
             }
         }
 
-        // Every infinite sequence must revisit a forwarding component.
-        // An edge between two such components can preserve the tuple:
-        // returning requires at least one independently proved decrease.
-        // Inside a component retain the check even on unchanged edges,
-        // so unreachable calls can discharge it through their path guards.
-        let mut group = HashMap::new();
-        for (id, component) in kosaraju_scc(&forwarding).into_iter().enumerate() {
-            for member in component {
-                group.insert(forwarding[member], id);
-            }
-        }
+        // A direct transfer outside a forwarding cycle needs no solver.
+        // Within a cycle keep the query so unreachable calls can discharge
+        // it through path guards. Computed arguments can add edges later.
+        let group = components(
+            transfers
+                .iter()
+                .filter_map(|(i, next, _, _, unchanged)| unchanged.then_some((*i, *next))),
+        );
         for (i, next, block, pairs, unchanged) in transfers {
-            if unchanged && group[&i] != group[&next] {
-                continue;
-            }
             let body = &mut bodies[i];
             let instructions = &mut body.blocks[block].instructions;
             let position = instructions.len() - 1;
+            if unchanged && group[&i] != group[&next] {
+                direct.push(Transfer {
+                    from: i,
+                    to: next,
+                    site: body.sites[instructions[position].site].clone(),
+                });
+                continue;
+            }
             let check = Instruction {
                 dest: body.locals.alloc(Local(Ty::Unit)),
                 op: Op::CheckDecrease(pairs),
@@ -338,7 +333,43 @@ pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> 
             instructions.insert(position, check);
         }
     }
-    Ok(())
+    Ok(direct)
+}
+
+pub struct Transfer {
+    pub from: usize,
+    pub to: usize,
+    pub site: Span,
+}
+
+fn components(edges: impl Iterator<Item = (usize, usize)>) -> HashMap<usize, usize> {
+    use petgraph::{algo::kosaraju_scc, graph::DiGraph};
+    let mut graph = DiGraph::new();
+    let mut nodes = HashMap::new();
+    for (from, to) in edges {
+        let [a, b] = [from, to].map(|i| *nodes.entry(i).or_insert_with(|| graph.add_node(i)));
+        graph.add_edge(a, b, ());
+    }
+    let mut group = HashMap::new();
+    for (id, component) in kosaraju_scc(&graph).into_iter().enumerate() {
+        for member in component {
+            group.insert(graph[member], id);
+        }
+    }
+    group
+}
+
+// A cycle of nonincreasing calls needs at least one strict edge.
+// Rebuild this graph on every edit, including direct parameter
+// forwarding that needed no arithmetic proof.
+pub fn check_cycles(edges: Vec<Transfer>) -> Result<()> {
+    let group = components(edges.iter().map(|edge| (edge.from, edge.to)));
+    let errors = edges
+        .into_iter()
+        .filter(|edge| group[&edge.from] == group[&edge.to])
+        .map(|edge| Error::new(edge.site, crate::arithmetic::DECREASE))
+        .collect();
+    Error::combine(errors).map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

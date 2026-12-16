@@ -1,0 +1,22 @@
+fn start(n: usize, step: usize) -> Bool {
+    if n == 0 { return true; }
+    if step > n { return false; }
+    relay(n - step, step)
+}
+
+fn relay(n: usize, step: usize) -> Bool {
+    let count = n;
+    finishStep(count, step)
+}
+
+fn finishStep(n: usize, step: usize) -> Bool {
+    if n == 0 { return true; }
+    start(n - 0, step)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !start(50001, 0) { return 1; }
+    if !start(100, 1) { return 2; }
+    if start(1, 2) { return 3; }
+    0
+}

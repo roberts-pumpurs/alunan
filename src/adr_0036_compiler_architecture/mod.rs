@@ -140,7 +140,7 @@ pub fn compile_saved(
     for (index, body) in bodies.iter_mut().enumerate() {
         crate::termination::tail_calls(index, &signatures[index], body);
     }
-    crate::termination::check_calls(&signatures, &mut bodies)?;
+    let mut transfers = crate::termination::check_calls(&signatures, &mut bodies)?;
     crate::adr_0005_suspension::check(&signatures, &bodies)?;
     for (body, loops) in bodies.iter().zip(stream_loops) {
         for (head, span) in loops {
@@ -181,7 +181,7 @@ pub fn compile_saved(
         let exhausted = program.evaluate_bounds(index, &ready, trace);
         let sig = &program.signatures[index];
         let body = &mut program.bodies[index];
-        crate::constraints::check(
+        let forwarding = crate::constraints::check(
             body,
             &sig.span,
             trace.then_some(sig.name.as_str()),
@@ -191,10 +191,12 @@ pub fn compile_saved(
             Some(site) => error.related(site, "inconclusive literal evaluation, work limit reached here, used the helper contract"),
             None => error,
         })?;
+        transfers.extend(forwarding.into_iter().map(|(to, site)| crate::termination::Transfer { from: index, to, site }));
         crate::adr_0032_compile_time_enforcement::erase(body, &checks.redundant);
         ready[index] = body.callees().all(|(callee, _)| ready[callee]);
         Ok(checks.literals)
     }))?;
+    crate::termination::check_cycles(transfers)?;
     // Predicate declarations can follow their callers. Only execute
     // checked, erased bodies, even on a hit in the arithmetic cache.
     Error::collect(

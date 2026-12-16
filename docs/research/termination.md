@@ -189,3 +189,37 @@ attribute. Surrounding the return with braces keeps the attribute
 on the statement. The example then ran with a 1 MiB stack at
 `-O0` and passed the native sanitizer tests. The proof adds no
 runtime counter or branch.
+
+## Computed arguments
+
+Replace each `n` argument on a forwarding edge with `n - 0`.
+The reference still classifies the original graph. This edit tests
+whether the compiler depends on the argument occupying the original
+parameter slot. Build the first release compiler at `c62de75` and
+save it as `/tmp/alu-before-forward`.
+
+```sh
+cargo build --locked --release
+python3 docs/research/pilot/tail_cycles.py --computed --strict /tmp/alu-before-forward
+python3 docs/research/pilot/tail_cycles.py --computed target/release/alunan
+python3 docs/research/pilot/tail_cycles.py target/release/alunan
+```
+
+All three runs rejected the 233 stalled graphs. Both runs with the
+revised compiler accepted all 496 terminating graphs. The old compiler
+rejected 318 of those when a call computed an equal value. The table
+reports median milliseconds for one invocation per graph on the M4 Pro.
+Each invocation used an empty cache. Other compiler jobs ran during
+the experiment, so use the counts to compare correctness.
+
+| Group | Previous, computed | Revised, computed | Revised, direct |
+| --- | ---: | ---: | ---: |
+| Strict or acyclic | 10.02 | 10.77 | 8.50 |
+| Decrease elsewhere in the cycle | 19.05 | 19.44 | 10.16 |
+| Stalled | 25.11 | 27.19 | 17.20 |
+
+Keep the direct comparison for identical parameter slots. Use the
+solver when an expression can either decrease or preserve the tuple.
+The [variable step case](../../tests/programs/mutual-tail-computed.alu)
+also checks a step of zero through 50,001 iterations. An edit that
+increases the second counter when the first stays equal must fail.

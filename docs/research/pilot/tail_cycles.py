@@ -45,13 +45,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("compiler")
     parser.add_argument("--strict", action="store_true", help="expect a decrease at each recursive call")
+    parser.add_argument("--computed", action="store_true", help="pass equal counters as n - 0")
     args = parser.parse_args()
     times = {key: [] for key in ["strict", "forwarding", "stalled"]}
     with tempfile.TemporaryDirectory() as work:
         source = Path(work) / "cycles.alu"
         for index, labels in enumerate(itertools.product(("", "n", "n - 1"), repeat=len(EDGES))):
             edges = dict(zip(EDGES, labels))
-            source.write_text("\n".join(program(edges)) + "\n")
+            actual = {edge: "n - 0" if args.computed and value == "n" else value
+                      for edge, value in edges.items()}
+            source.write_text("\n".join(program(actual)) + "\n")
             expected = verdict(edges)
             reject = expected == "stalled" or (args.strict and expected == "forwarding")
             with tempfile.TemporaryDirectory(dir=work) as home:

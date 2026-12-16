@@ -1,11 +1,12 @@
 use crate::data::{Binary, ByteIndex, Op, Ty};
 
+pub const DECREASE: &str =
+    "cannot prove recursive calls decrease the unsigned counters in declaration order";
+
 pub fn requirement(op: &Op, dest: Ty) -> Option<&'static str> {
     match op {
         Op::CheckProgress(_) => Some("cannot prove loop progress on every back edge"),
-        Op::CheckDecrease(_) => {
-            Some("cannot prove recursive calls decrease the unsigned counters in declaration order")
-        }
+        Op::CheckDecrease(_) => Some(DECREASE),
         Op::CheckLimit(..) => Some("cannot prove the required count bound"),
         Op::CheckRead(..) => Some("cannot prove the read count fits the destination"),
         Op::Slice(..) => Some("cannot prove the slice range is ordered and within the array"),

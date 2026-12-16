@@ -238,16 +238,30 @@ search for `relay(` and `step(`. Both calls pass `n` unchanged.
 Only `step` can return control to `start`, and it passes `n - 1`.
 Changing the Boolean cannot undo the decrease.
 
-The checker builds a second graph containing only calls that pass
-every unsigned parameter in its original slot. An edge that has no
-return path in this graph can forward the counters unchanged. All
-other recursive calls must prove a strict decrease. In particular,
-[the shorter cycle](../../tests/programs/mutual-tail-subcycle.alu)
+The checker builds a second graph of calls which can leave the
+counters unchanged. A cycle in this graph can evade the required
+decrease. For example, [the shorter cycle](../../tests/programs/mutual-tail-subcycle.alu)
 can go straight back to `start` from `relay`. The decrement in
 `step` cannot justify that path. The diagnostics identify both calls
 on the shorter cycle.
 
-The [enumeration](../research/termination.md#decreasing-once-per-cycle)
-checks all 729 three-function graphs in this model. An expression
-such as `n - 0` still takes the strict proof path. The compiler
-recognizes direct forwarding by parameter identity.
+### Computing a counter
+
+In [the variable step example](../../tests/programs/mutual-tail-computed.alu),
+search for `n - step`. The guard prevents underflow. The subtraction
+preserves `n` when `step` is zero. The next function passes a saved
+copy, and `finishStep` decreases `n` before calling `start` again.
+[Changing that decrease to zero](../../tests/programs/mutual-tail-computed-cycle.alu)
+breaks the proof.
+
+First try to prove a strict decrease in declaration order. If that
+fails for a mutual tail call, check whether the tuple can increase.
+If it cannot, include the call in the graph of possible equalities.
+A missing proof or a timeout still rejects the program. Direct
+forwarding outside a cycle of unchanged arguments needs no solver.
+A disk proof can skip a strict decrease check. The compiler recomputes
+non-strict transfers and checks the graph on every revision.
+
+Run `cargo test --locked mutual_tail` and the [graph comparison](../research/termination.md#computed-arguments).
+The check treats each edge independently. It can still reject a cycle
+whose guards cannot all hold on successive calls.
