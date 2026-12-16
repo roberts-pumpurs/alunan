@@ -21,6 +21,17 @@ impl Case {
             || matches!(self, Self::Wrapped(c) if matches!(c.payload.first, crate::recover::Field::Owner(_)))
     }
 
+    pub fn record_owner(
+        self,
+        shape: ResultShape,
+    ) -> Option<crate::adr_0035_library_policies::Record> {
+        match shape {
+            ResultShape::Recovery(r) if matches!(self, Self::Err(_)) => Some(r),
+            ResultShape::Record(r) if self.binds_owner() => Some(r),
+            _ => None,
+        }
+    }
+
     pub fn matches(self, result: std::result::Result<usize, Failure>) -> bool {
         match (self, result) {
             (Self::Ok(value), Ok(n)) => value.is_none_or(|b| b == (n != 0)),

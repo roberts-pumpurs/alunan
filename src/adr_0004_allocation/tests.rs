@@ -927,7 +927,16 @@ fn paired_errors_release_once_before_inspecting_a_failed_buffer_result() {
 
 #[test]
 fn finish_owned_releases_the_completed_value_once_and_keeps_the_cleanup_error() {
-    let program = compile(include_str!("../../tests/programs/finish-owned.alu")).unwrap();
+    check_finished_owner(include_str!("../../tests/programs/finish-owned.alu"));
+}
+
+#[test]
+fn finish_record_preserves_field_changes_and_error_offsets_after_a_failed_close() {
+    check_finished_owner(include_str!("../../tests/programs/finish-record.alu"));
+}
+
+fn check_finished_owner(src: &str) {
+    let program = compile(src).unwrap();
     let args: &[&[u8]] = &[b"program", b"fail"];
     for (argv, fail_at, status) in [
         (&args[..1], None, 0),

@@ -1,0 +1,57 @@
+struct Envelope<S> { count: usize, tag: u8, data: Buffer<S> }
+type Package<A> = Envelope<A> without { tag };
+
+fn build<A>(alloc: &mut Allocator<A>) -> Result<Package<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    let e = Envelope { count: 7, data: move buffer, tag: b'x' };
+    let { tag, ..p } = move e;
+    Ok(move p)
+}
+
+fn close(fail: Bool) -> Result<Unit, Utf8Error> {
+    if fail { discard utf8(b"ab\xe2")?; }
+    Ok(())
+}
+
+fn complete<A>(alloc: &mut Allocator<A>, fail: Bool)
+    -> Result<Package<A>, FinishError<Package<A>, OutOfMemory, Utf8Error>>
+    needs Alloc<A>, Free<A> {
+    let work = build(alloc);
+    let closed = close(fail);
+    let package = finish(move work, move closed)?;
+    Ok(move package)
+}
+
+fn consume<A>(package: Package<A>, alloc: &mut Allocator<A>, status: Int) -> Int
+    needs Free<A>, Stdout {
+    let { data, count } = move package;
+    defer Buffer.free(move data, alloc);
+    discard Stdout.line(data.bytes());
+    if count == 9 { status } else { 6 }
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut result = complete(alloc, args.len() > 1);
+    let valid = match &result {
+        Ok(p) => p.data.len() == 4 && p.count == 7,
+        Err(FinishError.Work(_)) => true,
+        Err(FinishError.Cleanup(p, c)) => p.data.len() == 4 && c.offset() == 2 && p.count == 7,
+        Err(FinishError.Both(_, c)) => c.incomplete(),
+    };
+    match &mut result {
+        Ok(p) => -> Unit { p.count = 9; () },
+        Err(FinishError.Cleanup(p, _)) => -> Unit { p.count = 9; () },
+        Err(_) => (),
+    };
+    let code: Int = match move result {
+        Ok(p) => consume(move p, alloc, 0),
+        Err(FinishError.Work(_)) => 1,
+        Err(FinishError.Cleanup(p, c)) => consume(move p, alloc, match c.offset() == 2 { true => 2, false => 5 }),
+        Err(FinishError.Both(_, c)) => match c.offset() == 2 { true => 3, false => 5 },
+    };
+    if !valid { return 4; }
+    code
+}

@@ -1793,19 +1793,17 @@ fn finish_outcomes_preserve_counts_and_same_type_failures_and_close_exactly_once
 }
 
 #[test]
-fn finish_owned_result_transfer_balances_work_cleanup_and_growth_failures() {
+fn finish_owned_and_finish_record_result_transfer_balances_work_cleanup_and_growth_failures() {
+    let completed = &[
+        ("8 0 0 0 1 1 no-pattern", 0, "sent\n"),
+        ("8 1 0 0 1 0 no-pattern", 1, ""),
+        ("8 0 0 0 1 1", 2, "sent\n"),
+        ("8 1 0 0 1 0", 3, ""),
+        ("8 0 0 1 1 1", 2, ""),
+    ][..];
     for (program, size, cases) in [
-        (
-            "finish-owned",
-            "4",
-            &[
-                ("8 0 0 0 1 1 no-pattern", 0, "sent\n"),
-                ("8 1 0 0 1 0 no-pattern", 1, ""),
-                ("8 0 0 0 1 1", 2, "sent\n"),
-                ("8 1 0 0 1 0", 3, ""),
-                ("8 0 0 1 1 1", 2, ""),
-            ][..],
-        ),
+        ("finish-owned", "4", completed),
+        ("finish-record", "4", completed),
         (
             "result-transfer",
             "7",

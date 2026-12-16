@@ -1090,7 +1090,9 @@ impl Program {
                     Op::UnwrapError(src, 1) if body.locals[*src].0.recovery().is_some() => {
                         Value::Result(get(*src).result())
                     }
-                    Op::UnwrapError(src, 0) if body.locals[*src].0.recovery().is_some() => {
+                    Op::UnwrapError(src, 0)
+                        if matches!(body.locals[instr.dest].0, Ty::Record(_)) =>
+                    {
                         let Value::RecordFailure(fields, _) = stack[scope.slot(*src)].take_owned()
                         else {
                             unreachable!("checked recovery handle")
@@ -1106,10 +1108,22 @@ impl Program {
                         match c.payload.first {
                             Field::Scalar(_) => pair(Ok(get(*a).scalar())),
                             Field::Error(_) => pair(Err(get(*a).result().unwrap_err().outer())),
-                            Field::Owner(_) => Value::OwnedFailure(
-                                std::mem::take(stack[scope.slot(*a)].buffer()),
-                                Fault::Cleanup(c.member, c.index, second),
-                            ),
+                            Field::Owner(crate::recover::CleanupOwner::Record(_)) => {
+                                let Value::Record(fields) = stack[scope.slot(*a)].take_owned()
+                                else {
+                                    unreachable!("checked cleanup struct")
+                                };
+                                Value::RecordFailure(
+                                    fields,
+                                    Fault::Cleanup(c.member, c.index, second),
+                                )
+                            }
+                            Field::Owner(crate::recover::CleanupOwner::Buffer(_)) => {
+                                Value::OwnedFailure(
+                                    std::mem::take(stack[scope.slot(*a)].buffer()),
+                                    Fault::Cleanup(c.member, c.index, second),
+                                )
+                            }
                         }
                     }
                     Op::UnwrapError(src, 0)

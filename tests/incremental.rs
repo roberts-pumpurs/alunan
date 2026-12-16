@@ -2385,3 +2385,49 @@ fn nested_owner_edits_preserve_the_release_obligation_through_each_split() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), run);
 }
+
+#[test]
+fn finish_record_edits_recheck_the_cleanup_owner_and_allocator() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/finish-record.alu");
+    fs::write(&file, source).unwrap();
+    let result = invoke(dir.path(), &file, "run", &["fail"]);
+    assert_eq!(result.status.code(), Some(2));
+    assert_eq!(result.stdout, b"sent\n");
+    let stale = source
+        .replace(
+            "let code: Int",
+            r#"let view = match &result {
+        Err(FinishError.Cleanup(p, _)) => p.data.bytes(),
+        Ok(_) => b"",
+        Err(_) => b"",
+    };
+    let code: Int"#,
+        )
+        .replace("if !valid", "discard Stdout.line(view); if !valid");
+    for (bad, expected) in [
+        (
+            include_str!("programs/finish-record-lost.alu").to_owned(),
+            "cannot discard the cleanup owner",
+        ),
+        (
+            include_str!("programs/finish-record-wrong.alu").to_owned(),
+            "the destination must preserve the work allocator",
+        ),
+        (
+            source.replace("FinishError<Package<A>", "FinishError<Buffer<A>"),
+            "must match the work type and allocator identity",
+        ),
+        (
+            source.replace("match &mut result", "match &result"),
+            "requires a mutable binding",
+        ),
+        (stale, "this use still needs the bytes"),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &["fail"]), result);
+}

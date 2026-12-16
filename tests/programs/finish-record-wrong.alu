@@ -1,0 +1,6 @@
+struct Package<A> { count: usize, data: Buffer<A> }
+fn mix<X,Y>(work: Result<Package<X>, OutOfMemory>, closed: Result<Unit, WriteError>, other: &mut Allocator<Y>)
+ -> Result<Package<Y>, FinishError<Package<Y>,OutOfMemory,WriteError>> {
+    let package = finish(move work, move closed)?;
+    Ok(move package)
+}

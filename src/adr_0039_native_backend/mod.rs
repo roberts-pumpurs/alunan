@@ -44,6 +44,9 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
         Ty::Result(ResultShape::Recovery(r), _) => return format!("Recovery{}", r.id).into(),
+        Ty::Result(ResultShape::Record(r), e) if e.owns() => {
+            return format!("WideRecordResult{}", r.id).into();
+        }
         Ty::Result(ResultShape::Record(r), _) => return format!("RecordResult{}", r.id).into(),
         Ty::Result(ResultShape::File(_), _) => "OpenResult",
         Ty::Result(ResultShape::Text, _) => "TextResult",
@@ -181,7 +184,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::UnwrapError(x, 0) if matches!(body.locals[inst.dest].0, Ty::SelfRef(..)) => {
             format!("&{}.record", local(*x))
         }
-        Op::UnwrapError(x, 0) if body.locals[*x].0.recovery().is_some() => {
+        Op::UnwrapError(x, 0) if matches!(body.locals[inst.dest].0, Ty::Record(_)) => {
             format!("{}.record", local(*x))
         }
         Op::UnwrapError(x, 1) if body.locals[*x].0.recovery().is_some() => {
@@ -191,7 +194,12 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::PairError([a, b], c) => {
             let (a, b) = (local(*a), local(*b));
             let first = match c.payload.first {
-                crate::recover::Field::Owner(_) => format!(".buffer=*{a}"),
+                crate::recover::Field::Owner(crate::recover::CleanupOwner::Record(_)) => {
+                    format!(".record={a}")
+                }
+                crate::recover::Field::Owner(crate::recover::CleanupOwner::Buffer(_)) => {
+                    format!(".buffer=*{a}")
+                }
                 crate::recover::Field::Scalar(_) => format!(".value={a}"),
                 crate::recover::Field::Error(_) => format!(".cause={a}.error, .value={a}.value"),
             };
@@ -807,8 +815,8 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         directory |= matches!(layout, Ty::AppendDir(_)) || layout.owns_file();
         arena |= layout == Ty::Arena;
         union |= matches!(layout, Ty::Union(_));
-        if let Ty::Result(ResultShape::Record(record), _) = layout {
-            results.insert(record.id);
+        if let Ty::Result(ResultShape::Record(record), errors) = layout {
+            results.insert((record.id, errors.owns()));
             values.insert(record.id);
         } else if let Some(record) = layout.recovery() {
             recoveries.insert(record.id);
@@ -900,8 +908,12 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 )
                 .unwrap();
             }
-            if matches!(layout, Ty::Record(_)) && results.contains(&i) {
+            if matches!(layout, Ty::Record(_)) && results.contains(&(i, false)) {
                 writeln!(c, "typedef struct {{ uint32_t error; uint16_t variant; uint8_t cause, next_cause; union {{ struct {{ size_t value, second; }}; R{i} record; }}; }} RecordResult{i};").unwrap();
+            }
+            if matches!(layout, Ty::Record(_)) && results.contains(&(i, true)) {
+                // Cleanup carries both the record and the second payload.
+                writeln!(c, "typedef struct {{ uint32_t error; uint16_t variant; uint8_t cause, next_cause; union {{ size_t value; R{i} record; }}; size_t second; }} WideRecordResult{i};").unwrap();
             }
         }
     }

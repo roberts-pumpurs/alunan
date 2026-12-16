@@ -51,6 +51,8 @@ field-storage-stale.alu exclusive access would invalidate borrowed bytes
 field-writes-stale.alu exclusive access would invalidate borrowed bytes
 finish-discard.alu cannot discard the cleanup owner, bind and release or transfer it
 finish-missing.alu missing match arm for Err(FinishError<Int, ReadError, WriteError>.Both(_, _))
+finish-record-lost.alu cannot discard the cleanup owner, bind and release or transfer it
+finish-record-wrong.alu cannot propagate a cleanup owner to a different allocator identity
 grant-escape.alu grant `G` cannot leave this scope
 grant-handler-extra.alu Mirror.write requires FsAppend<S, H>
 grant-mixed.alu grant mismatch in closeIn: expected B, found A

@@ -1,0 +1,14 @@
+struct Package<A> { count: usize, data: Buffer<A> }
+
+fn lose<A>(work: Result<Package<A>, OutOfMemory>, closed: Result<Unit, WriteError>,
+           alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    match finish(move work, move closed) {
+        Ok(p) => -> Unit {
+            let { data, ..rest } = move p;
+            Buffer.free(move data, alloc)
+        },
+        Err(FinishError.Work(_)) => (),
+        Err(FinishError.Cleanup(_, _)) => (),
+        Err(FinishError.Both(_, _)) => (),
+    }
+}

@@ -39,9 +39,15 @@ impl ResultPair {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CleanupOwner {
+    Buffer(crate::data::View),
+    Record(crate::adr_0035_library_policies::Record),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
     Scalar(Scalar),
-    Owner(crate::data::View),
+    Owner(CleanupOwner),
     Error(Errors),
 }
 
@@ -49,7 +55,13 @@ impl Field {
     pub fn ty(self, brand: usize) -> Ty {
         match self {
             Self::Scalar(s) => s.ty(),
-            Self::Owner(view) => Ty::Buffer(crate::data::Storage { view, brand }),
+            Self::Owner(CleanupOwner::Buffer(view)) => {
+                Ty::Buffer(crate::data::Storage { view, brand })
+            }
+            Self::Owner(CleanupOwner::Record(mut record)) => {
+                record.brand = Some(brand);
+                Ty::Record(record)
+            }
             Self::Error(e) => Ty::Error(e),
         }
     }
@@ -173,7 +185,7 @@ pub fn success_type(
             ),
         );
     }
-    if errors.owns() && result.storage() != boundary.storage() {
+    if errors.owns() && !matches!(boundary, Ty::Result(dest, _) if success == dest) {
         return Err(Error::new(
             site,
             "cannot propagate a cleanup owner to a different allocator identity",

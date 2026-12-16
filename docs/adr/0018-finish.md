@@ -145,3 +145,22 @@ The compiler currently requires a matching success type for an owned
 cleanup error. It rejects a transfer through `?` that would change the
 allocator. An error that alone carries the owner still needs separate
 support.
+
+## Returning a struct after failed cleanup
+
+Can a caller still read the buffer after `close` fails? In
+[the package example](../../tests/programs/finish-record.alu), search
+for `FinishError.Cleanup(p, c)`. The first match inspects both the
+package and the UTF-8 error. The second match changes the package
+count through an exclusive borrow. The consuming match hands the
+package to `consume`, which verifies the new count and releases the
+buffer. On a work failure there is no package to release.
+
+Run `cargo test --locked finish_record` for both engines and the four
+combinations of allocation and cleanup outcomes. The compiler rejects
+a [discarded package](../../tests/programs/finish-record-lost.alu)
+and [propagation to another allocator](../../tests/programs/finish-record-wrong.alu).
+The [native layout](../research/error-layout.md#owned-structs-in-cleanup-failures)
+reserves a separate word for the error offset only when the error
+can contain an owner. As with other struct results, the package must
+own storage and contain no borrowed views.

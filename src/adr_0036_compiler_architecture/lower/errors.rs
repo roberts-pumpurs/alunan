@@ -99,6 +99,7 @@ impl Builder<'_> {
             let field = c.payload.field(i);
             let brand = match expected {
                 Some((ResultShape::Buffer(owner), _)) => owner.brand,
+                Some((ResultShape::Record(record), _)) => record.brand.unwrap(),
                 _ => 0,
             };
             let ty = field.ty(brand);

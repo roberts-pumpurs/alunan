@@ -281,7 +281,10 @@ impl Aliases {
                     "a struct in a Result must own storage and contain no borrowed views",
                 ));
             };
-            return Ok(Ty::Result(success, Errors::parse(error, self)?));
+            return Ok(Ty::Result(
+                success,
+                Errors::parse_in(error, self, Some((payload, brands)))?,
+            ));
         }
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()
@@ -292,7 +295,7 @@ impl Aliases {
             let storage = crate::data::Storage::resolve(value, brands)?;
             return Ok(Ty::Result(
                 ResultShape::Buffer(storage),
-                Errors::parse_in(error, self, Some((storage, brands)))?,
+                Errors::parse_in(error, self, Some((Ty::Buffer(storage), brands)))?,
             ));
         }
         self.ty(t)

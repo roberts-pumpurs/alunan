@@ -81,3 +81,17 @@ pair. `FinishError.Cleanup` needs the length and the error offset
 at the same time. Use the extra word only when a member of the error
 set can hold an owner. The compiler tracks the allocator identity
 without adding a field to the native result.
+
+## Owned structs in cleanup failures
+
+The same probe emits [finish-record.alu](../../tests/programs/finish-record.alu).
+Its `Package` is a remainder with a count and a buffer. On arm64 macOS
+the package takes 32 bytes. A result containing the package or a pair
+of ordinary errors takes 40 bytes. In that layout the second error word
+starts at byte 16, where the buffer address lives on success.
+
+A cleanup failure needs both. The compiler emits a separate 48-byte
+result with the second word at byte 40. The probe writes `SIZE_MAX`
+there and checks the count, address, length, capacity and offset.
+Both layouts occur in one program. The work function returns the
+40-byte result and the call to `finish` returns the 48-byte result.

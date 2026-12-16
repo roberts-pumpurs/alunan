@@ -209,19 +209,20 @@ impl Builder<'_> {
                     Test::Result(Case::Ok(_), ResultShape::Recovery(_)) if borrow.is_some() => {
                         self.emit(Ty::Unit, Op::Constant(0), &arm.span)
                     }
-                    Test::Result(Case::Err(_), ResultShape::Recovery(r))
-                    | Test::Result(Case::Ok(_), ResultShape::Record(r))
-                        if borrow.is_some() =>
+                    Test::Result(c, shape)
+                        if borrow.is_some()
+                            && index == 0
+                            && let Some(r) = c.record_owner(shape) =>
                     {
                         let writes = if exclusive {
                             self.defs.aliases.writes.intern((0..r.width).collect())
                         } else {
                             None
                         };
-                        let projection = if matches!(case, Test::Result(Case::Err(_), _)) {
-                            Op::UnwrapError(value, 0)
-                        } else {
+                        let projection = if matches!(c, Case::Ok(_)) {
                             Op::Payload(value)
+                        } else {
+                            Op::UnwrapError(value, 0)
                         };
                         self.emit(Ty::SelfRef(r, writes), projection, &arm.span)
                     }
@@ -233,13 +234,11 @@ impl Builder<'_> {
                     Test::None | Test::Bool(_) | Test::Result(Case::Variant(..), _) => {
                         unreachable!("literal pattern has no binding")
                     }
-                    Test::Result(Case::Wrapped(c), _) => {
+                    Test::Result(Case::Wrapped(c), success) => {
                         let ty = match c.payload.field(index) {
                             recover::Field::Error(e) => error_type(e),
                             recover::Field::Scalar(s) => s.ty(),
-                            recover::Field::Owner(_) => {
-                                Ty::Buffer(self.ty(value).storage().unwrap())
-                            }
+                            recover::Field::Owner(_) => success.ty(),
                         };
                         self.emit(ty, Op::UnwrapError(input, index), &arm.span)
                     }

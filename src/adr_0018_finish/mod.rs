@@ -2,9 +2,9 @@
 //! The library body is ordinary Alunan and goes through the caller's checks.
 use crate::{
     aliases::Aliases,
-    data::{Errors, ResultShape, Scalar, Span, Storage, Ty, View},
+    data::{Errors, ResultShape, Scalar, Span, Ty},
     diagnostic::{Error, Result},
-    recover::{Field, Payload},
+    recover::{CleanupOwner, Field, Payload},
     syntax::{self, Declaration, Function, Parameter, TypeName},
 };
 use std::cell::OnceCell;
@@ -14,10 +14,25 @@ enum Work {
     Scalar(Scalar),
     // The enclosing Result supplies the allocator identity. A call may
     // rename that identity without changing the runtime error tag.
-    Owner(View),
+    Owner(CleanupOwner),
 }
 
 impl Work {
+    fn resolve(shape: Option<ResultShape>, site: &Span) -> Result<Self> {
+        match shape {
+            Some(ResultShape::Scalar(s)) => Ok(Self::Scalar(s)),
+            Some(ResultShape::Buffer(s)) => Ok(Self::Owner(CleanupOwner::Buffer(s.view))),
+            Some(ResultShape::Record(mut record)) => {
+                record.brand = Some(0);
+                Ok(Self::Owner(CleanupOwner::Record(record)))
+            }
+            _ => Err(Error::new(
+                site.clone(),
+                "finish requires a scalar, Buffer, String or owned struct work value",
+            )),
+        }
+    }
+
     fn field(self) -> Field {
         match self {
             Self::Scalar(s) => Field::Scalar(s),
@@ -37,33 +52,34 @@ impl Arguments {
     pub fn from_types(
         ty: &TypeName,
         aliases: &Aliases,
-        owner: Option<(Storage, &[String])>,
+        owner: Option<(Ty, &[String])>,
     ) -> Result<Self> {
         let [value, work, cleanup] = ty.args.as_slice() else {
             return Err(Error::new(ty.span.clone(), "expected FinishError<T, W, C>"));
         };
-        let value = if matches!(value.name.as_str(), "Buffer" | "String") && value.bound.is_none() {
-            let Some((storage, brands)) = owner else {
+        let ty = if matches!(value.name.as_str(), "Buffer" | "String")
+            || aliases
+                .record(&value.name)
+                .is_some_and(|r| r.brand.is_some())
+        {
+            let Some((expected, brands)) = owner else {
                 return Err(Error::new(
                     value.span.clone(),
                     "an owned FinishError requires the same owner in the Result success type",
                 ));
             };
-            if storage != Storage::resolve(value, brands)? {
+            let actual = aliases.result_type(value, brands)?;
+            if actual != expected {
                 return Err(Error::new(
                     value.span.clone(),
                     "the cleanup owner must match the work type and allocator identity",
                 ));
             }
-            Work::Owner(storage.view)
-        } else if let Some(ResultShape::Scalar(s)) = ResultShape::from_value(aliases.ty(value)?) {
-            Work::Scalar(s)
+            actual
         } else {
-            return Err(Error::new(
-                value.span.clone(),
-                "finish requires a scalar, Buffer or String work value",
-            ));
+            aliases.ty(value)?
         };
+        let value = Work::resolve(ResultShape::from_value(ty), &value.span)?;
         Ok(Self {
             value,
             work: Errors::parse(work, aliases)?,
@@ -79,16 +95,7 @@ impl Arguments {
                 "finish expects Result<T, W> and Result<Unit, C>",
             ));
         };
-        let value = match value {
-            ResultShape::Buffer(s) => Work::Owner(s.view),
-            ResultShape::Scalar(s) => Work::Scalar(s),
-            _ => {
-                return Err(Error::new(
-                    span.clone(),
-                    "finish requires a scalar, Buffer or String work value",
-                ));
-            }
-        };
+        let value = Work::resolve(Some(value), span)?;
         Ok(Self {
             value,
             work,
@@ -127,6 +134,19 @@ impl Arguments {
                 if let Some(i) = params.iter().position(|p| p.name == t.name) {
                     t.name = names[i].clone();
                     if i == 0 && matches!(self.value, Work::Owner(_)) {
+                        if let Work::Owner(CleanupOwner::Record(record)) = self.value {
+                            let decl = aliases.records.get(record);
+                            if decl.root != record.id {
+                                t.name = aliases.records.root_name(record);
+                                t.bound = Some(syntax::Bound::Fields(
+                                    crate::adr_0021_typed_remainders::Selection::Only,
+                                    decl.fields
+                                        .iter()
+                                        .map(|f| (f.name.clone(), site.clone()))
+                                        .collect(),
+                                ));
+                            }
+                        }
                         t.args.push(TypeName {
                             name: "A".into(),
                             args: vec![],

@@ -1,13 +1,29 @@
 """Measure the generated result layouts and force simultaneous use of both fields."""
 
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
-source = subprocess.check_output(
-    ["target/debug/alunan", "dump-c", "tests/programs/finish-owned.alu"]
-)
-probe = r"""
+
+def emitted(name):
+    return subprocess.check_output(
+        ["target/debug/alunan", "dump-c", f"tests/programs/{name}.alu"]
+    )
+
+
+def measure(source, probe):
+    with tempfile.TemporaryDirectory() as folder:
+        exe = Path(folder) / "probe"
+        subprocess.run(
+            ["xcrun", "clang", "-O2", "-std=c11", "-x", "c", "-", "-o", exe],
+            input=b"#include <stddef.h>\n#define main guest_main\n" + source + probe.encode(),
+            check=True,
+        )
+        subprocess.run([exe], check=True)
+
+
+measure(emitted("finish-owned"), r"""
 #undef main
 #include <assert.h>
 #include <stdio.h>
@@ -22,12 +38,23 @@ int main(void) {
     printf("offset of overlapping second field %zu, separate field %zu\n",
            offsetof(BufferResult, second), offsetof(WideBufferResult, second));
 }
-"""
-with tempfile.TemporaryDirectory() as folder:
-    exe = Path(folder) / "probe"
-    subprocess.run(
-        ["xcrun", "clang", "-O2", "-std=c11", "-x", "c", "-", "-o", exe],
-        input=b"#include <stddef.h>\n#define main guest_main\n" + source + probe.encode(),
-        check=True,
-    )
-    subprocess.run([exe], check=True)
+""")
+
+source = emitted("finish-record")
+index = re.search(rb"} WideRecordResult(\d+);", source)[1].decode()
+measure(source, r"""
+#undef main
+#include <assert.h>
+#include <stdio.h>
+int main(void) {
+    uint8_t bytes[] = "sent";
+    WideRecordResultID result = {.record={7, {bytes, 4, 4}}, .second=SIZE_MAX};
+    assert(result.record.f0 == 7 && result.record.f1.data == bytes);
+    assert(result.record.f1.len == 4 && result.record.f1.capacity == 4);
+    assert(result.second == SIZE_MAX);
+    printf("record %zu, result %zu, result plus cause %zu\n",
+           sizeof(result.record), sizeof(RecordResultID), sizeof(result));
+    printf("offset of overlapping second field %zu, separate field %zu\n",
+           offsetof(RecordResultID, second), offsetof(WideRecordResultID, second));
+}
+""".replace("ResultID", "Result" + index))
