@@ -69,6 +69,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
             return format!("WideRecordResult{}", r.id).into();
         }
         Ty::Result(ResultShape::Record(r), _) => return format!("RecordResult{}", r.id).into(),
+        Ty::Result(ResultShape::File(_), e) if e.owns() => "WideOpenResult",
         Ty::Result(ResultShape::File(_), _) => "OpenResult",
         Ty::Result(ResultShape::Text, _) => "TextResult",
         Ty::Result(ResultShape::Nested(_, e), _) if e.paired() => "WideNestedResult",
@@ -259,6 +260,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::PairError([first_id, b], c) => {
             let (a, b) = (local(*first_id), local(*b));
             let first = match c.payload.first {
+                crate::recover::Field::Owner(crate::recover::CleanupOwner::File { .. }) => {
+                    format!(".file={a}")
+                }
                 crate::recover::Field::Owner(crate::recover::CleanupOwner::Record(_)) => {
                     format!(".record={a}")
                 }
@@ -309,6 +313,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::UnwrapError(x, _) | Op::Payload(x) if body.locals[inst.dest].0 == Ty::Float => {
             format!("float_value({}.value)", local(*x))
+        }
+        Op::Payload(x) | Op::UnwrapError(x, 0) if body.locals[*x].0.file_result() => {
+            format!("{}.file", local(*x))
         }
         Op::UnwrapError(x, _) => format!("{}.value", local(*x)),
         Op::Record(fields) if fields.is_empty() => {
@@ -390,7 +397,6 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Payload(x) if matches!(body.locals[inst.dest].0, Ty::SelfRef(..)) => {
             format!("&{}.record", local(*x))
         }
-        Op::Payload(x) if body.locals[*x].0.file_result() => format!("{}.file", local(*x)),
         Op::Payload(x) if body.locals[*x].0.record_result() => format!("{}.record", local(*x)),
         Op::Payload(x) if body.locals[*x].0.buffer_result() => format!("&{}.buffer", local(*x)),
         Op::Payload(x) if body.locals[*x].0.text_result() => format!("{}.text", local(*x)),
@@ -649,7 +655,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             )
         }
         Op::Ok(x) if body.locals[inst.dest].0.file_result() => {
-            format!("(OpenResult){{.file={}}}", local(*x))
+            format!("({}){{.file={}}}", ty(body.locals[inst.dest].0), local(*x))
         }
         Op::Ok(x) if body.locals[inst.dest].0.record_result() => format!(
             "({}){{.error=OK, .record={}}}",

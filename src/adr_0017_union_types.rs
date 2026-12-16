@@ -144,7 +144,7 @@ impl Errors {
     pub fn parse_in(
         t: &TypeName,
         aliases: &crate::aliases::Aliases,
-        owner: Option<(crate::data::Ty, &[String])>,
+        owner: Option<&crate::adr_0018_finish::Owner<'_>>,
     ) -> Result<Self> {
         let parts = if t.name == "|" {
             &t.args[..]

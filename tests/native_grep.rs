@@ -3492,3 +3492,14 @@ fn check_send_releases(program: &str, cases: &[(&str, i32, usize)]) {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn finish_file_preserves_the_cleanup_cause_and_file_through_propagation() {
+    for source in [
+        include_str!("programs/finish-file.alu"),
+        include_str!("programs/finish-file-record.alu"),
+    ] {
+        check_directory(source, true);
+        check_directory(&source.replace("argv[2], true)", "argv[2], false)"), true);
+    }
+}

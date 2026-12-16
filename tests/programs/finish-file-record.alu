@@ -1,0 +1,68 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects LogWriter<S> = FsOpenAppend<S>, FsAppend<S>, FsClose<S>;
+type Combined = FinishError<Unit, WriteError, CloseError>;
+
+struct Session<S, G> { output: AppendFile<S, G>, count: usize }
+
+fn begin<S, G>(dir: &AppendDir<S, G>, name: Bytes)
+    -> Result<Session<S, G>, OpenError> needs FsOpenAppend<S, G> {
+    let output = dir.openAppend(name)?;
+    Ok(Session { output: move output, count: 7 })
+}
+
+fn acquire<G, S>(dir: &AppendDir<S, G>, name: Bytes, fail: Bool)
+    -> Result<Session<S, G>, FinishError<Session<S, G>, OpenError, Overflow>>
+    needs FsOpenAppend<S, G> {
+    let opened = begin(dir, name);
+    let release: Result<Unit, Overflow> = if fail { Err(Overflow) } else { Ok(()) };
+    let session = finish(move opened, move release)?;
+    Ok(move session)
+}
+
+fn send<T, H>(session: Session<T, H>, data: Bytes) -> Int needs FsAppend<T, H>, FsClose<T, H> {
+    let { output, count } = move session;
+    let mut writer = move output;
+    let written = writer.append(data);
+    let closed = AppendFile.close(move writer);
+    if count != 8 { return 7; }
+    match finish(move written, move closed) {
+        Ok(_) => 0,
+        Err(Combined.Work(_)) => 2,
+        Err(Combined.Cleanup(_, _)) => 3,
+        Err(Combined.Both(_, _)) => 4,
+    }
+}
+
+fn save<S, G>(dir: &AppendDir<S, G>, name: Bytes, data: Bytes, fail: Bool)
+    -> Int needs FsOpenAppend<S, G>, FsAppend<S, G>, FsClose<S, G> {
+    let mut result = acquire(dir, name, fail);
+    match &mut result {
+        Ok(session) => { session.count = 8; },
+        Err(FinishError.Cleanup(session, _)) => { session.count = 8; },
+        Err(_) => (),
+    };
+    let valid = match &result {
+        Ok(_) => !fail,
+        Err(FinishError.Work(_)) => !fail,
+        Err(FinishError.Cleanup(session, _)) => fail && session.count == 8,
+        Err(FinishError.Both(_, _)) => fail,
+    };
+    let status: Int = match move result {
+        Ok(session) => send(move session, data),
+        Err(FinishError.Work(_)) => 1,
+        Err(FinishError.Cleanup(session, _)) => send(move session, data),
+        Err(FinishError.Both(_, _)) => 1,
+    };
+    if !valid { return 6; }
+    status
+}
+
+fn main(argv: &[Bytes], dir: &AppendDir<Logs>) -> Int needs LogWriter<Logs> {
+    if argv.len() < 3 { return 5; }
+    with grant(dir) as logs<A> {
+        save(logs, argv[1], argv[2], true)
+    }
+}

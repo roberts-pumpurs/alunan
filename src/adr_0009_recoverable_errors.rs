@@ -35,6 +35,7 @@ impl ResultPair {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CleanupOwner {
+    File { granted: bool },
     Buffer(crate::data::View),
     Record(usize),
 }
@@ -47,18 +48,13 @@ pub enum Field {
 }
 
 impl Field {
-    pub fn ty(self, aliases: &crate::aliases::Aliases, brand: usize) -> Ty {
+    pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
         match self {
-            Self::Value(set) => set.shape().ty(),
-            Self::Owner(CleanupOwner::Buffer(view)) => {
-                Ty::Buffer(crate::data::Storage { view, brand })
-            }
-            Self::Owner(CleanupOwner::Record(id)) => {
-                let mut record = aliases.records.by_id(id);
-                record.brand = Some(brand);
-                Ty::Record(record)
-            }
-            Self::Error(e) => Ty::Error(e),
+            Self::Value(set) => set.shape().ty().name(aliases),
+            Self::Owner(CleanupOwner::Buffer(view)) => view.owner_name().to_owned(),
+            Self::Owner(CleanupOwner::Record(id)) => aliases.records.name(id),
+            Self::Owner(CleanupOwner::File { .. }) => "AppendFile".to_owned(),
+            Self::Error(e) => e.name(aliases),
         }
     }
 }
@@ -83,7 +79,7 @@ impl Payload {
     }
 
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
-        let first = self.first.ty(aliases, 0).name(aliases);
+        let first = self.first.name(aliases);
         match self.second {
             None => first,
             Some(second) => format!("({first}, {})", second.name(aliases)),
@@ -182,6 +178,16 @@ pub fn success_type(
         );
     }
     if errors.owns() && !matches!(boundary, Ty::Result(dest, _) if success == dest) {
+        if result.owns_file() {
+            return Err(Error::new(
+                site,
+                "cannot propagate a cleanup owner to a different file type, policy or grant",
+            )
+            .related(
+                declaration.clone(),
+                "the destination must preserve the opened file's type and scope",
+            ));
+        }
         return Err(Error::new(
             site,
             "cannot propagate a cleanup owner to a different allocator identity",

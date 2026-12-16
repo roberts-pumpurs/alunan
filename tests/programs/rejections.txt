@@ -57,6 +57,7 @@ file-record-leak.alu a wildcard cannot abandon an owned remainder
 file-record-mixed.alu expected Session<Audit>, found Session<Logs>
 finish-discard.alu cannot discard the cleanup owner, bind and release or transfer it
 finish-error-unions-narrow.alu cannot propagate FinishError<usize, ReadError | WriteError, ReadError | WriteError> here
+finish-file-grant.alu cannot propagate a cleanup owner to a different file type, policy or grant
 finish-missing.alu missing match arm for Err(FinishError<Int, ReadError, WriteError>.Both(_, _))
 finish-record-lost.alu cannot discard the cleanup owner, bind and release or transfer it
 finish-record-wrong.alu cannot propagate a cleanup owner to a different allocator identity

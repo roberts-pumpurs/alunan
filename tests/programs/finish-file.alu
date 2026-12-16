@@ -1,0 +1,62 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects LogWriter<S> = FsOpenAppend<S>, FsAppend<S>, FsClose<S>;
+type Combined = FinishError<Unit, WriteError, CloseError>;
+
+fn cleanup(fail: Bool) -> Result<Unit, Utf8Error> {
+    if fail { discard utf8(b"ab\xe2")?; }
+    Ok(())
+}
+
+fn acquire<S, G>(dir: &AppendDir<S, G>, name: Bytes, fail: Bool)
+    -> Result<AppendFile<S, G>, FinishError<AppendFile<S, G>, OpenError, Utf8Error>>
+    needs FsOpenAppend<S, G> {
+    let opened = dir.openAppend(name);
+    let release = cleanup(fail);
+    let file = finish(move opened, move release)?;
+    Ok(move file)
+}
+
+fn close<T, G>(file: AppendFile<T, G>, written: Result<Unit, WriteError>)
+    -> Int needs FsClose<T, G> {
+    let closed = AppendFile.close(move file);
+    match finish(move written, move closed) {
+        Ok(_) => 0,
+        Err(Combined.Work(_)) => 2,
+        Err(Combined.Cleanup(_, _)) => 3,
+        Err(Combined.Both(_, _)) => 4,
+    }
+}
+
+fn save<S, G>(dir: &AppendDir<S, G>, name: Bytes, data: Bytes, fail: Bool)
+    -> Int needs FsOpenAppend<S, G>, FsAppend<S, G>, FsClose<S, G> {
+    let mut result = acquire(dir, name, fail);
+    let written: Result<Unit, WriteError> = match &mut result {
+        Ok(writer) => writer.append(data),
+        Err(FinishError.Cleanup(writer, _)) => writer.append(data),
+        Err(_) => Ok(()),
+    };
+    let valid = match &result {
+        Ok(_) => !fail,
+        Err(FinishError.Work(_)) => !fail,
+        Err(FinishError.Cleanup(_, c)) => fail && c.offset() == 2 && c.incomplete(),
+        Err(FinishError.Both(_, c)) => fail && c.offset() == 2 && c.incomplete(),
+    };
+    let status: Int = match move result {
+        Ok(owner) => close(move owner, move written),
+        Err(FinishError.Work(_)) => 1,
+        Err(FinishError.Cleanup(owner, _)) => close(move owner, move written),
+        Err(FinishError.Both(_, _)) => 1,
+    };
+    if !valid { return 6; }
+    status
+}
+
+fn main(argv: &[Bytes], dir: &AppendDir<Logs>) -> Int needs LogWriter<Logs> {
+    if argv.len() < 3 { return 5; }
+    with grant(dir) as logs<A> {
+        save(logs, argv[1], argv[2], true)
+    }
+}

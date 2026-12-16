@@ -77,26 +77,32 @@ pub fn value_type(
     use crate::data::{Errors, ResultShape, Ty};
     match (ty.name.as_str(), ty.args.as_slice()) {
         ("AppendFile", _) => Ok(Ty::OwnedFile(policy(defs, ty, parameters)?)),
-        ("Result", [value, error]) if value.name == "AppendFile" && ty.bound.is_none() => {
-            let p = policy(defs, value, parameters)?;
-            let errors = Errors::parse(error, &defs.aliases)?;
-            Ok(Ty::Result(ResultShape::File(p), errors))
-        }
         ("Result", [value, error])
             if ty.bound.is_none()
-                && defs
-                    .aliases
-                    .record(&value.name)
-                    .is_some_and(|r| r.files.is_some()) =>
+                && (value.name == "AppendFile"
+                    || defs
+                        .aliases
+                        .record(&value.name)
+                        .is_some_and(|r| r.files.is_some())) =>
         {
-            let payload = value_type(defs, value, brands, parameters)?;
-            let Some(shape @ ResultShape::Record(_)) = ResultShape::from_value(payload) else {
+            let resolve = |t: &TypeName| value_type(defs, t, brands, parameters);
+            let success = resolve(value)?;
+            let Some(shape @ (ResultShape::Record(_) | ResultShape::File(_))) =
+                ResultShape::from_value(success)
+            else {
                 return Err(Error::new(
                     value.span.clone(),
                     "expected a file owner without borrowed views",
                 ));
             };
-            Ok(Ty::Result(shape, Errors::parse(error, &defs.aliases)?))
+            let owner = crate::adr_0018_finish::Owner {
+                success,
+                resolve: &resolve,
+            };
+            Ok(Ty::Result(
+                shape,
+                Errors::parse_in(error, &defs.aliases, Some(&owner))?,
+            ))
         }
         (name, [_, ..])
             if let Some(mut r) = defs.aliases.record(name)

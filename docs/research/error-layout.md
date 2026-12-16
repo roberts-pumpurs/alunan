@@ -122,3 +122,16 @@ The [compiler test](../../tests/native_grep.rs) exercises positions
 255 and 256. Run `cargo test --locked nested_cause` and repeat the
 [owned result probe](pilot/owned_errors.py) to check that the new
 header leaves the buffer and record offsets unchanged.
+
+## Files in cleanup failures
+
+Run `cargo build --locked` and `python3 docs/research/pilot/owned_errors.py`.
+On arm64 macOS the generated file handle occupied 24 bytes. An ordinary
+open result took 32 bytes. Its second error word starts at byte 16,
+where a successful open keeps the append callback.
+
+A [cleanup failure](../adr/0018-finish.md#keeping-a-file-after-another-operation-fails)
+can carry both values. Use the 40-byte layout only for a result that
+can return the file inside an error. The second word starts at byte 32.
+The probe stores `SIZE_MAX` there and calls both the append and close
+callbacks with the original context.

@@ -326,7 +326,14 @@ impl Aliases {
             };
             return Ok(Ty::Result(
                 success,
-                Errors::parse_in(error, self, Some((payload, brands)))?,
+                Errors::parse_in(
+                    error,
+                    self,
+                    Some(&crate::adr_0018_finish::Owner {
+                        success: payload,
+                        resolve: &|t| self.result_type(t, brands),
+                    }),
+                )?,
             ));
         }
         if t.name == "Result"
@@ -338,7 +345,14 @@ impl Aliases {
             let storage = crate::data::Storage::resolve(value, brands)?;
             return Ok(Ty::Result(
                 ResultShape::Buffer(storage),
-                Errors::parse_in(error, self, Some((Ty::Buffer(storage), brands)))?,
+                Errors::parse_in(
+                    error,
+                    self,
+                    Some(&crate::adr_0018_finish::Owner {
+                        success: Ty::Buffer(storage),
+                        resolve: &|t| self.result_type(t, brands),
+                    }),
+                )?,
             ));
         }
         self.ty(t)

@@ -189,8 +189,8 @@ impl Builder<'_> {
                     ));
                 }
                 let id = match case {
-                    Test::Result(Case::Ok(_), Some(ResultShape::File(scope)))
-                        if borrow.is_some() =>
+                    Test::Result(case, Some(ResultShape::File(scope)))
+                        if borrow.is_some() && index == 0 && case.binds_owner() =>
                     {
                         self.emit(Ty::AppendFile(scope), Op::LendFile(value), &arm.span)
                     }

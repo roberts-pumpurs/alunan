@@ -58,3 +58,24 @@ int main(void) {
            offsetof(RecordResultID, second), offsetof(WideRecordResultID, second));
 }
 """.replace("ResultID", "Result" + index))
+
+measure(emitted("finish-file"), r"""
+#undef main
+#include <assert.h>
+#include <stdio.h>
+static Result append_probe(void *context, Bytes bytes) {
+    return (Result){.value=*(size_t *)context + bytes.len};
+}
+static int close_probe(void *context) { return *(size_t *)context == 7; }
+int main(void) {
+    size_t id = 7;
+    WideOpenResult result = {.file={{&id, append_probe}, close_probe}, .second=SIZE_MAX};
+    Writer writer = result.file.writer;
+    assert(writer.call(writer.context, (Bytes){0}).value == 7);
+    assert(result.file.close(writer.context) && result.second == SIZE_MAX);
+    printf("file %zu, open result %zu, open result plus cause %zu\n",
+           sizeof(result.file), sizeof(OpenResult), sizeof(result));
+    printf("offset of overlapping second field %zu, separate field %zu\n",
+           offsetof(OpenResult, second), offsetof(WideOpenResult, second));
+}
+""")

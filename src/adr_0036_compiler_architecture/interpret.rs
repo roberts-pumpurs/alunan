@@ -97,6 +97,7 @@ enum Value<'a> {
     OwnedSuccess(Buffer),
     OwnedFailure(Buffer, Fault),
     RecordFailure(Box<[Value<'a>]>, Fault),
+    FileFailure(&'a dyn File, Fault),
     Arena(Fixed),
     LocalAllocator(usize),
     Allocator(usize),
@@ -187,6 +188,7 @@ impl Value<'_> {
             | Self::Allocator(_)
             | Self::Buffer(_)
             | Self::OwnedSuccess(_)
+            | Self::FileFailure(..)
             | Self::RecordFailure(..)
             | Self::OwnedFailure(..) => {
                 unreachable!("checked noncopyable resource")
@@ -289,7 +291,10 @@ impl Value<'_> {
         ) {
             return Ok(0);
         }
-        if let Self::OwnedFailure(_, error) | Self::RecordFailure(_, error) = self {
+        if let Self::OwnedFailure(_, error)
+        | Self::RecordFailure(_, error)
+        | Self::FileFailure(_, error) = self
+        {
             return Err(*error);
         }
         let Self::Result(r) = self else {
@@ -1270,6 +1275,12 @@ impl Program {
                         match c.payload.first {
                             Field::Value(_) => pair(Ok(Payload::save(get(*a)))),
                             Field::Error(_) => pair(Err(get(*a).result().unwrap_err().cause())),
+                            Field::Owner(crate::recover::CleanupOwner::File { .. }) => {
+                                let Value::File(file) = stack[scope.slot(*a)].take_owned() else {
+                                    unreachable!("checked cleanup file")
+                                };
+                                Value::FileFailure(file, Fault::Cleanup(c.member, c.index, second))
+                            }
                             Field::Owner(crate::recover::CleanupOwner::Record(_)) => {
                                 let Value::Record(fields) = stack[scope.slot(*a)].take_owned()
                                 else {
@@ -1287,6 +1298,15 @@ impl Program {
                                 )
                             }
                         }
+                    }
+                    Op::UnwrapError(src, 0)
+                        if matches!(body.locals[instr.dest].0, Ty::OwnedFile(_)) =>
+                    {
+                        let Value::FileFailure(file, _) = stack[scope.slot(*src)].take_owned()
+                        else {
+                            unreachable!("checked cleanup file")
+                        };
+                        Value::File(file)
                     }
                     Op::UnwrapError(src, 0)
                         if matches!(body.locals[instr.dest].0, Ty::Buffer(_)) =>
@@ -1327,7 +1347,7 @@ impl Program {
                     }
                     Op::Ok(value) => Value::Result(Ok(get(*value).scalar())),
                     Op::LendFile(id) => {
-                        let Value::File(file) = get(*id) else {
+                        let (Value::File(file) | Value::FileFailure(file, _)) = get(*id) else {
                             unreachable!()
                         };
                         Value::File(*file)

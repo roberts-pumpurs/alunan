@@ -3433,3 +3433,55 @@ fn typed_initializer_rechecks_branch_values_bounds_and_cleanup() {
     assert_eq!(invoke(home, &file, "run", &["send"]), good);
     assert_eq!(invoke(&home.join("fresh"), &file, "run", &["send"]), good);
 }
+
+#[test]
+fn finish_file_rechecks_the_cleanup_arms_and_grant() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/finish-file.alu");
+    fs::write(&file, source).unwrap();
+    let good = invoke(home, &file, "dump-c", &[]);
+    assert!(good.status.success(), "{good:?}");
+    let cleanup = "Err(FinishError.Cleanup(owner, _)) => close(move owner, move written)";
+    for (from, to, reason) in [
+        (
+            cleanup,
+            "Err(FinishError.Cleanup(_, _)) => 1",
+            "cannot discard the cleanup owner",
+        ),
+        (
+            cleanup,
+            "Err(FinishError.Cleanup(owner, _)) => 1",
+            "file ownership differs across paths",
+        ),
+        (
+            "FinishError<AppendFile<S, G>",
+            "FinishError<AppendFile<S>",
+            "must match the work file type, policy and grant",
+        ),
+        (
+            "match &mut result",
+            "match &result",
+            "cannot append through a shared file",
+        ),
+        (
+            "Err(FinishError.Cleanup(writer, _)) => writer.append(data)",
+            "Err(FinishError.Cleanup(writer, _)) => AppendFile.close(move writer)",
+            "AppendFile.close requires an owned file",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &source.replace(from, to));
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+    let diagnostic = rejected_edits(home, &file, include_str!("programs/finish-file-grant.alu"));
+    assert!(
+        diagnostic
+            .contains("cannot propagate a cleanup owner to a different file type, policy or grant"),
+        "{diagnostic}"
+    );
+    let renamed = source.replace("logs<A>", "logs<B>");
+    fs::write(&file, renamed).unwrap();
+    assert_eq!(invoke(home, &file, "dump-c", &[]), good);
+    assert_eq!(invoke(&home.join("fresh"), &file, "dump-c", &[]), good);
+}

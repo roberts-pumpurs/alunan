@@ -1,0 +1,8 @@
+enum OpenError { Denied }
+
+fn change<S, G, H>(opened: Result<AppendFile<S, G>, OpenError>, other: &AppendDir<S, H>)
+    -> Result<AppendFile<S, H>, FinishError<AppendFile<S, H>, OpenError, Overflow>> {
+    let release: Result<Unit, Overflow> = Err(Overflow);
+    let file = finish(move opened, move release)?;
+    Ok(move file)
+}

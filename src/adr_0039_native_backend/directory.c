@@ -4,6 +4,11 @@ typedef struct {
     RESULT_HEADER;
     union { struct { size_t value, second; }; OwnedFile file; };
 } OpenResult;
+typedef struct {
+    RESULT_HEADER;
+    union { size_t value; OwnedFile file; };
+    size_t second;
+} WideOpenResult;
 
 static OpenResult open_append(Directory dir, Bytes name, OpenResult denied) {
     OwnedFile file;

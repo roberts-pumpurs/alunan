@@ -12,8 +12,8 @@ use std::cell::OnceCell;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Work {
     Value(crate::unions::Scalars),
-    // The enclosing Result supplies the allocator identity. A call may
-    // rename that identity without changing the runtime error tag.
+    // The enclosing Result supplies the allocator or file scope. Renaming
+    // its parameters at a call does not change the runtime error tag.
     Owner(CleanupOwner),
 }
 
@@ -24,12 +24,13 @@ impl Work {
         }
         match shape {
             Some(ResultShape::Buffer(s)) => Ok(Self::Owner(CleanupOwner::Buffer(s.view))),
-            Some(ResultShape::Record(record)) if record.brand.is_some() => {
-                Ok(Self::Owner(CleanupOwner::Record(record.id)))
-            }
+            Some(ResultShape::File(scope)) => Ok(Self::Owner(CleanupOwner::File {
+                granted: scope.grant.is_some(),
+            })),
+            Some(ResultShape::Record(record)) => Ok(Self::Owner(CleanupOwner::Record(record.id))),
             _ => Err(Error::new(
                 site.clone(),
-                "finish requires a scalar, scalar union, Buffer, String or owned struct work value",
+                "finish requires a scalar, scalar union, Buffer, String, AppendFile or owned struct work value",
             )),
         }
     }
@@ -49,28 +50,35 @@ pub struct Arguments {
     pub cleanup: Errors,
 }
 
+pub struct Owner<'a> {
+    pub success: Ty,
+    pub resolve: &'a dyn Fn(&TypeName) -> Result<Ty>,
+}
+
 impl Arguments {
-    pub fn from_types(
-        ty: &TypeName,
-        aliases: &Aliases,
-        owner: Option<(Ty, &[String])>,
-    ) -> Result<Self> {
+    pub fn from_types(ty: &TypeName, aliases: &Aliases, owner: Option<&Owner<'_>>) -> Result<Self> {
         let [value, work, cleanup] = ty.args.as_slice() else {
             return Err(Error::new(ty.span.clone(), "expected FinishError<T, W, C>"));
         };
-        let ty = if matches!(value.name.as_str(), "Buffer" | "String")
+        let ty = if matches!(value.name.as_str(), "Buffer" | "String" | "AppendFile")
             || aliases
                 .record(&value.name)
-                .is_some_and(|r| r.brand.is_some())
+                .is_some_and(|r| r.brand.is_some() || r.files.is_some())
         {
-            let Some((expected, brands)) = owner else {
+            let Some(owner) = owner else {
                 return Err(Error::new(
                     value.span.clone(),
                     "an owned FinishError requires the same owner in the Result success type",
                 ));
             };
-            let actual = aliases.result_type(value, brands)?;
-            if actual != expected {
+            let actual = (owner.resolve)(value)?;
+            if actual != owner.success {
+                if owner.success.owns_file() {
+                    return Err(Error::new(
+                        value.span.clone(),
+                        "the cleanup owner must match the work file type, policy and grant",
+                    ));
+                }
                 return Err(Error::new(
                     value.span.clone(),
                     "the cleanup owner must match the work type and allocator identity",
@@ -106,7 +114,7 @@ impl Arguments {
 
     fn names(self, aliases: &Aliases) -> [String; 3] {
         [
-            self.value.field().ty(aliases, 0).name(aliases),
+            self.value.field().name(aliases),
             self.work.name(aliases),
             self.cleanup.name(aliases),
         ]
@@ -122,9 +130,23 @@ impl Arguments {
         };
         let names = self.names(aliases);
         let params = std::mem::take(&mut f.header.generics);
-        if matches!(self.value, Work::Owner(_)) {
+        let parameters: &[&str] = match self.value {
+            Work::Value(_) => &[],
+            Work::Owner(CleanupOwner::File { granted: true }) => &["S", "G"],
+            Work::Owner(CleanupOwner::Record(id))
+                if aliases
+                    .records
+                    .by_id(id)
+                    .files
+                    .is_some_and(|s| s.grant.is_some()) =>
+            {
+                &["S", "G"]
+            }
+            Work::Owner(_) => &["A"],
+        };
+        for &name in parameters {
             f.header.generics.push(syntax::Generic {
-                name: "A".into(),
+                name: name.into(),
                 bound: None,
             });
         }
@@ -174,12 +196,12 @@ impl Arguments {
                                 ));
                             }
                         }
-                        t.args.push(TypeName {
-                            name: "A".into(),
+                        t.args.extend(parameters.iter().map(|&name| TypeName {
+                            name: name.into(),
                             args: vec![],
                             bound: None,
                             span: site.clone(),
-                        });
+                        }));
                         continue;
                     }
                 }

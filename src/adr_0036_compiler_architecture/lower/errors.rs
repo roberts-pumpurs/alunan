@@ -102,13 +102,19 @@ impl Builder<'_> {
             ));
         }
         let mut field = |i: usize| {
-            let field = c.payload.field(i);
-            let brand = match expected {
-                Some((ResultShape::Buffer(owner), _)) => owner.brand,
-                Some((ResultShape::Record(record), _)) => record.brand.unwrap_or_default(),
-                _ => 0,
+            let ty = match c.payload.field(i) {
+                recover::Field::Value(set) => set.shape().ty(),
+                recover::Field::Error(errors) => Ty::Error(errors),
+                recover::Field::Owner(_) => expected
+                    .ok_or_else(|| {
+                        Error::new(
+                            arg.span.clone(),
+                            "a cleanup owner requires an enclosing Result",
+                        )
+                    })?
+                    .0
+                    .ty(),
             };
-            let ty = field.ty(&self.defs.aliases, brand);
             self.error_field(&values[i], ty).map_err(|error| {
                 error.related(
                     arg.span.clone(),

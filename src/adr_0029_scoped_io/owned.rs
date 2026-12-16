@@ -648,3 +648,20 @@ fn stop<T>(input: Session<T>) -> Session without { file } needs FsClose<T> {
         );
     }
 }
+
+#[test]
+fn finish_file_releases_each_open_file_after_success_and_failed_cleanup() {
+    for source in [
+        include_str!("../../tests/programs/finish-file.alu"),
+        include_str!("../../tests/programs/finish-file-record.alu"),
+    ] {
+        outcomes(source);
+        outcomes(&source.replace("argv[2], true)", "argv[2], false)"));
+        let (helpers, _) = source.split_once("    with grant").unwrap();
+        let short = helpers
+            .replace("<G, S>", "<S>")
+            .replace(", G>", ">")
+            .replace(", H>", ">");
+        outcomes(&(short + "    save(dir, argv[1], argv[2], true)\n}"));
+    }
+}

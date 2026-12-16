@@ -222,3 +222,25 @@ example](../../tests/programs/nested-cause-owned.alu), a failed close
 returns the original buffer alongside a full-width error code. Run
 `cargo test --locked finish_owned` for native allocation, close and
 output failures under sanitizers.
+
+## Keeping a file after another operation fails
+
+Does a successful open still require a close if cleanup fails?
+In [finish-file.alu](../../tests/programs/finish-file.alu), search
+for `let file = finish` and `FinishError.Cleanup(owner`. The
+question mark forwards the error with the open file inside it.
+The caller borrows the writer through `&mut result` and then moves
+the owner to `close`. The test uses an invalid UTF-8 suffix to
+give the separate cleanup operation an observable error offset.
+The close consumes the file even when it fails.
+
+[The struct version](../../tests/programs/finish-file-record.alu)
+updates a counter through the borrowed result. The final split
+recovers the counter and the file under the original policy and
+grant. [Changing the grant](../../tests/programs/finish-file-grant.alu)
+fails at the question mark.
+
+Run `cargo test --locked finish_file`. Both execution paths exercise
+successful and failed cleanup against each of the five open, append
+and close outcomes. The [layout probe](../research/error-layout.md#files-in-cleanup-failures)
+checks the file callbacks and error payload in the same result.
