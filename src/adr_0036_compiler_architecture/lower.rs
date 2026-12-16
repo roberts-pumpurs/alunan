@@ -6,6 +6,7 @@ mod callbacks;
 mod errors;
 mod raises;
 mod records;
+mod rust;
 mod slices;
 mod traits;
 use crate::adr_0050_explicit_propagation::Route;
@@ -214,6 +215,7 @@ fn check_mutable_binding(ty: Ty, span: &Span) -> Result<()> {
                 | Ty::Enum(_)
                 | Ty::Buffer(_)
                 | Ty::OwnedFile(_)
+                | Ty::RustOwner(_)
                 | Ty::Record(_)
                 | Ty::ResultPair(_)
                 | Ty::Result(..)
@@ -655,7 +657,7 @@ impl Builder<'_> {
                         }
                         if matches!(
                             self.ty(src),
-                            Ty::Buffer(_) | Ty::Record(_) | Ty::OwnedFile(_)
+                            Ty::Buffer(_) | Ty::Record(_) | Ty::OwnedFile(_) | Ty::RustOwner(_)
                         ) || matches!(value.kind, Kind::If(..))
                         {
                             src
@@ -1215,6 +1217,7 @@ impl Builder<'_> {
                     Ty::Result(..)
                         | Ty::Error(_)
                         | Ty::OwnedFile(_)
+                        | Ty::RustOwner(_)
                         | Ty::ResultPair(_)
                         | Ty::RecoveryPair(..)
                         | Ty::Optional(_)
@@ -1349,7 +1352,7 @@ impl Builder<'_> {
                     }
                     if matches!(
                         self.ty(id),
-                        Ty::Buffer(_) | Ty::ByteArray | Ty::OwnedFile(_)
+                        Ty::Buffer(_) | Ty::ByteArray | Ty::OwnedFile(_) | Ty::RustOwner(_)
                     ) {
                         self.emit(Ty::Unit, Op::CheckLive(id), site);
                     } else if self.ty(id) == Ty::Usize {
@@ -1493,7 +1496,11 @@ impl Builder<'_> {
                 (Ty::Unit, Op::Reset(id))
             }
             Kind::Method(receiver, name, args) => {
-                if let Some(effect) = self.request_effect(receiver)? {
+                if let Some(release) =
+                    self.rust_release(receiver, name, args, Timing::Always, span)?
+                {
+                    (Ty::Unit, release.operation(release.owner))
+                } else if let Some(effect) = self.request_effect(receiver)? {
                     self.request(effect, name, args, span)?
                 } else if let Some((function, receiver)) = self.inherent_method(receiver, name)? {
                     self.function_call(function, receiver, args, span, Route::Bare)?
@@ -2382,29 +2389,6 @@ impl Builder<'_> {
         ))
     }
 
-    fn prove_rust_length(
-        &mut self,
-        value: LocalId,
-        n: usize,
-        span: &Span,
-        arg: &Expr,
-        requirement: String,
-    ) {
-        use crate::adr_0042_reusable_indices::{Conditions, Limit};
-        let bound = Conditions {
-            clauses: vec![vec![(Binary::Eq, Limit::Literal(n))]],
-        };
-        let proof = self.emit(Ty::Unit, Op::CheckLimit(value, bound), &arg.span);
-        self.body.limit_sites.insert(
-            proof,
-            crate::aliases::limits::Site {
-                declaration: span.clone(),
-                definition: None,
-                requirement,
-            },
-        );
-    }
-
     fn call(
         &mut self,
         name: &str,
@@ -2412,82 +2396,8 @@ impl Builder<'_> {
         span: &Span,
         expected: Option<Ty>,
     ) -> Result<(Ty, Op)> {
-        if let Some((index, import)) = self.defs.aliases.visibility.rust.function(name) {
-            let dep = &self.defs.aliases.visibility.rust.dependencies[import.dependency];
-            let path = format!("rust::{}::{}", dep.alias, import.path.join("::"));
-            use crate::adr_0092_binding_generation::{
-                ByteInput, Mode, Output, Payload as RustPayload, RUST_ERROR,
-            };
-            let signature = import
-                .native
-                .as_ref()
-                .ok_or_else(|| Error::new(span.clone(), "missing checked Rust binding"))?
-                .signature;
-            let (arg, dest) = match (args, signature.output.payload()) {
-                ([arg], RustPayload::U32) => (arg, None),
-                ([arg, dest], RustPayload::Array(n)) => (arg, Some((dest, n))),
-                _ => {
-                    return Err(Error::new(
-                        span.clone(),
-                        format!("{path} expects {signature}"),
-                    ));
-                }
-            };
-            if import.mode == Mode::Foreign {
-                self.require(
-                    &[Effect::Foreign(dep.instance), Effect::Abort, Effect::Stall],
-                    span,
-                    &path,
-                )?;
-            }
-            let depth = self.loans.len();
-            if signature.input.ty() == Ty::Bytes
-                && matches!(arg.kind, Kind::Borrow(_) | Kind::Range(..))
-            {
-                return Err(Error::new(
-                    arg.span.clone(),
-                    format!("{path} expects shared Bytes, found an exclusive loan"),
-                ));
-            }
-            let input = self
-                .argument(arg, signature.input.ty())
-                .map_err(|e| e.related(span.clone(), format!("{path} has type {signature}")))?;
-            if let ByteInput::Array(n) = signature.input {
-                self.prove_rust_length(
-                    input,
-                    n,
-                    span,
-                    arg,
-                    format!("{path} takes [u8; {n}] by value and requires exactly {n} bytes"),
-                );
-            }
-            let mut values = vec![input];
-            let value = if let Some((dest, n)) = dest {
-                let output = self.argument(dest, Ty::ByteArray)?;
-                self.prove_rust_length(
-                    output,
-                    n,
-                    span,
-                    dest,
-                    format!("{path} returns [u8; {n}] and requires exactly {n} destination bytes"),
-                );
-                values.push(output);
-                Ty::Unit
-            } else {
-                Ty::U32
-            };
-            self.loans.truncate(depth);
-            let result = match signature.output {
-                Output::Value(_) => value,
-                Output::Result(_) => Ty::Result(
-                    ResultShape::from_value(value).unwrap(),
-                    self.defs
-                        .aliases
-                        .errors(RUST_ERROR)
-                        .ok_or_else(|| Error::new(span.clone(), "missing core::rust::RustError"))?,
-                ),
-            };
-            return Ok((result, Op::Rust(index, values)));
+        if let Some((index, _)) = self.defs.aliases.visibility.rust.function(name) {
+            return self.rust_call(index, args, span);
         }
         if name == "Some" {
             let [item] = args else {
@@ -2679,6 +2589,9 @@ impl Builder<'_> {
                 }
                 ResultShape::U8 => Errors::BOUNDS,
                 ResultShape::Text => Errors::UTF8,
+                ResultShape::RustOwner(_) => {
+                    unreachable!("only a Rust call constructs an opaque owner")
+                }
                 ResultShape::Buffer(_) => Errors::MEMORY,
                 ResultShape::Record(r) if r.files.is_none() => Errors::MEMORY,
                 ResultShape::Nested(_, errors) => errors,

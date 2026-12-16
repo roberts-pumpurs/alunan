@@ -61,6 +61,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0051. Cleanup on failure](0051-error-cleanup.md)
 * [0052. Cleanup on scope exit](0052-defer.md)
 * [0093. Foreign types and ownership](0090_rust_support/0093-types-and-ownership.md)
+* [0132. Rust owners](0132-rust-owners.md)
 
 ### Borrowing and proofs
 

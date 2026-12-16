@@ -119,7 +119,12 @@ and returns its new value. The [checksum commands](../../../examples/rust-checks
 also pass an empty slice. The [hex decoder](../../../examples/rust-hex/README.md)
 borrows a mutable subrange. The tests keep a disjoint view alive and
 reject an overlapping view used after either return path. Both loan
-kinds end at return. Rust owners remain open.
+kinds end at return.
+
+The [checksum owner](../../../examples/rust-owner/README.md) lives
+across calls. [ADR 0132](../0132-rust-owners.md) covers local structs,
+aliases and the generated release. Returning an owner in an error
+payload remains open.
 
 ### Fixed-size inputs
 

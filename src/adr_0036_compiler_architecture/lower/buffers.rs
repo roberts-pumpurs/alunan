@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     data::{Exit, Place, Storage, View},
-    defer::{Release, Timing},
+    defer::{Action, Release, Timing},
 };
 
 pub(super) enum Resource {
@@ -344,6 +344,11 @@ impl Builder<'_> {
     }
 
     pub(super) fn release(&mut self, expr: &Expr, timing: Timing) -> Result<Release> {
+        if let Kind::Method(receiver, member, args) = &expr.kind
+            && let Some(release) = self.rust_release(receiver, member, args, timing, &expr.span)?
+        {
+            return Ok(release);
+        }
         let invalid = || {
             Error::new(
                 expr.span.clone(),
@@ -411,8 +416,10 @@ impl Builder<'_> {
         Ok(Release {
             timing,
             owner: id,
-            allocator,
-            function: Some(function),
+            action: Action::Call {
+                function,
+                allocator,
+            },
             span: expr.span.clone(),
         })
     }
@@ -450,8 +457,7 @@ impl Builder<'_> {
         Ok(Release {
             timing,
             owner: buffer,
-            function: None,
-            allocator,
+            action: Action::Free(allocator),
             span: expr.span.clone(),
         })
     }
@@ -491,7 +497,7 @@ impl Builder<'_> {
             if failed || release.timing == Timing::Always {
                 // The final move belongs to this exit. A reservation must
                 // leave the original binding available for intervening borrows.
-                let owner = if release.function.is_some()
+                let owner = if matches!(release.action, Action::Call { .. })
                     && !matches!(self.ty(release.owner), Ty::Buffer(_))
                 {
                     self.emit(

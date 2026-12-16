@@ -71,8 +71,9 @@ error. An infallible allocation that runs out of space aborts.
 The caller still needs [foreign execution](0090_rust_support/0090-foreign-interfaces.md#unreviewed-execution),
 Abort and Stall. The allocator belongs to Rust. It cannot consume
 an Alunan arena or release an Alunan buffer. Rust must finish using
-the borrowed input before it returns. Returning a Rust owner requires
-a separate [ownership contract](0090_rust_support/0093-types-and-ownership.md#opaque-ownership).
+the borrowed input before it returns. The [owner adapter](0132-rust-owners.md)
+uses the same provider for boxes that live across calls. Its caller
+needs separate allocation and release permissions.
 
 ## Checks
 

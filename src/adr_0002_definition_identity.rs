@@ -144,7 +144,11 @@ impl Definition {
                 Effect::User(i) => self.service(program, *i)?,
                 Effect::Free(i) | Effect::Alloc(i) => i.hash(&mut self.hash),
                 Effect::Raise(e) if builtin(*e) => e.hash(&mut self.hash),
-                Effect::Foreign(_) | Effect::File(..) | Effect::Raise(_) => return None,
+                Effect::RustAlloc
+                | Effect::RustFree
+                | Effect::Foreign(_)
+                | Effect::File(..)
+                | Effect::Raise(_) => return None,
                 Effect::Reset
                 | Effect::Stdout
                 | Effect::Stderr

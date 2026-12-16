@@ -1193,3 +1193,179 @@ static OTHER: Other = Other;"#
     );
     err(dir, &["check", "--locked"], "unsupported allocator");
 }
+
+fn owner_command() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for file in [
+        "alunan.toml",
+        "alunan.lock",
+        "src/main.alu",
+        "digest/Cargo.toml",
+        "digest/src/lib.rs",
+    ] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples/rust-owner")
+            .join(file);
+        write(dir.path(), file, &fs::read_to_string(path).unwrap());
+    }
+    dir
+}
+
+#[test]
+fn rust_owner_tracks_liveness_on_success_error_and_deferred_exits() {
+    let tmp = owner_command();
+    let dir = tmp.path();
+    let source = fs::read_to_string(dir.join("src/main.alu")).unwrap();
+    let host = report(dir, &["--locked"]);
+    assert!(
+        host.contains("fn(&mut rust::digest::Checksum, Bytes) -> u32"),
+        "{host}"
+    );
+    assert!(host.contains("rust::digest::Checksum.release() needs Foreign<rust::digest>, Abort, Stall, Free<rust::system>"),"{host}");
+    ok(dir, &["run", "--locked"]);
+    for (before, after, reason) in [
+        (
+            "empty.release();",
+            "",
+            "without rust::digest::Checksum.release",
+        ),
+        (
+            "empty.release();",
+            "empty.release(); empty.release();",
+            "released or moved Rust owner",
+        ),
+        (
+            "empty.release();",
+            "empty.release(); discard current(&empty);",
+            "released or moved Rust owner",
+        ),
+        (
+            "empty.release();",
+            "let alias = copy empty; empty.release();",
+            "cannot copy a Rust owner",
+        ),
+        (
+            "empty.release();",
+            "let alias = empty; empty.release();",
+            "cannot copy a Rust owner",
+        ),
+        (
+            "empty.release();",
+            "discard update(&mut empty, b\"a\"); empty.release();",
+            "mutable owner",
+        ),
+        (
+            "empty.release();",
+            "if drops() == 5u32 { empty.release(); }",
+            "without rust::digest::Checksum.release",
+        ),
+        ("finish(move state)", "finish(state)", "expects move"),
+        (
+            "finish(move state)",
+            "let result = finish(move state); state.release(); move result",
+            "released or moved Rust owner",
+        ),
+        (
+            "defer state.release();",
+            "",
+            "without rust::digest::Checksum.release",
+        ),
+        (
+            "defer state.release();",
+            "defer state.release(); state.release();",
+            "reserved by defer",
+        ),
+        (
+            "defer state.release();",
+            "defer state.release(); discard finish(move state);",
+            "reserved by defer",
+        ),
+        (
+            "update(&mut state, tail)",
+            "update(&state, tail)",
+            "expects &mut",
+        ),
+        ("Alloc<rust::system>, ", "", "Alloc<rust::system>"),
+        ("Free<rust::system>, ", "", "Free<rust::system>"),
+        ("Free<rust::system>", "Free", "Free<rust::system>"),
+        (
+            "empty.release();",
+            "empty.release(); match start(b\"x\") { Ok(_) => {}, Err(_) => {}, };",
+            "cannot discard a Rust owner",
+        ),
+    ] {
+        write(dir, "src/main.alu", &source.replace(before, after));
+        err(dir, &["check", "--locked"], reason);
+    }
+}
+
+#[test]
+fn rust_owner_rejects_a_different_version_and_a_pinned_value() {
+    let tmp = owner_command();
+    let dir = tmp.path();
+    let manifest = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    let lib = fs::read_to_string(dir.join("digest/src/lib.rs")).unwrap();
+    let caller = r#"use foreign rust::digest::fresh;
+use foreign rust::other::current;
+fn main() -> Int needs Foreign<rust::digest>, Foreign<rust::other>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+    let state = fresh();
+    discard current(&state);
+    state.release();
+    0
+}"#;
+    write(dir, "other/src/lib.rs", &lib);
+    write(
+        dir,
+        "other/Cargo.toml",
+        &fs::read_to_string(dir.join("digest/Cargo.toml"))
+            .unwrap()
+            .replace("0.1.0", "0.2.0"),
+    );
+    write(
+        dir,
+        "alunan.toml",
+        &format!("{manifest}\nother = {{package='digest',path='other',runtime='alloc'}}"),
+    );
+    write(dir, "src/main.alu", caller);
+    err(
+        dir,
+        &["check"],
+        "expected rust::other::Checksum, found rust::digest::Checksum",
+    );
+    write(dir, "alunan.toml", &manifest);
+    write(
+        dir,
+        "src/main.alu",
+        &caller
+            .replace("rust::other::current", "rust::digest::current")
+            .replace("Foreign<rust::other>, ", ""),
+    );
+    write(
+        dir,
+        "digest/src/lib.rs",
+        r#"#![no_std]
+pub struct Checksum(core::marker::PhantomPinned);
+pub fn fresh() -> Checksum { Checksum(core::marker::PhantomPinned) }
+pub fn current(_: &Checksum) -> u32 { 0 }"#,
+    );
+    err(dir, &["check"], "Unpin");
+}
+
+#[test]
+fn rust_owner_boxing_requires_authority_even_if_the_dependency_uses_only_core() {
+    let tmp = owner_command();
+    let dir = tmp.path();
+    let manifest = fs::read_to_string(dir.join("alunan.toml")).unwrap();
+    write(
+        dir,
+        "alunan.toml",
+        &manifest.replace("allocator = \"system\"", ""),
+    );
+    err(dir, &["build", "--locked"], "rust.allocator");
+    write(
+        dir,
+        "alunan.toml",
+        &manifest.replace("runtime = \"alloc\"", "runtime = \"core\""),
+    );
+    err(dir, &["run"], "needs alloc under a core ceiling");
+}

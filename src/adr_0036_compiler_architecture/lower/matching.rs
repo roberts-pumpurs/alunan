@@ -64,6 +64,12 @@ impl Builder<'_> {
                 }
                 (id, place)
             };
+            if self.ty(id).rust_owner().is_some() {
+                return Err(Error::new(
+                    input.span.clone(),
+                    "use match move to acquire an opaque Rust owner",
+                ));
+            }
             let error = matches!(self.ty(id), Ty::Error(_) | Ty::BorrowedError(_));
             if !error && !matches!(self.ty(id), Ty::Result(..) | Ty::Optional(_) | Ty::Union(_)) {
                 return Err(Error::new(
@@ -202,7 +208,12 @@ impl Builder<'_> {
             }
             if let Test::Result(
                 case,
-                Some(ResultShape::Buffer(_) | ResultShape::Record(_) | ResultShape::File(_)),
+                Some(
+                    ResultShape::RustOwner(_)
+                    | ResultShape::Buffer(_)
+                    | ResultShape::Record(_)
+                    | ResultShape::File(_),
+                ),
             ) = case
                 && self.ty(value).owns_resource()
             {
@@ -211,7 +222,9 @@ impl Builder<'_> {
                     Case::Ok(_) if ignored && borrow.is_none() && bindings.len() == 1 => {
                         return Err(Error::new(
                             arm.span.clone(),
-                            if self.ty(value).file_result() {
+                            if self.ty(value).rust_owner().is_some() {
+                                "cannot discard a Rust owner in Ok(_), bind and release it"
+                            } else if self.ty(value).file_result() {
                                 "cannot discard an opened file in Ok(_), bind and close or transfer it"
                             } else if self.ty(value).record_result() {
                                 "cannot discard an owned struct in Ok(_), bind and release or transfer it"

@@ -9,6 +9,7 @@ pub struct Bindings {
     pub allocator: Option<crate::adr_0091_cargo_integration::Allocator>,
     pub dependencies: Vec<Dependency>,
     pub calls: Vec<Import>,
+    pub owners: Vec<Owner>,
 }
 
 #[derive(Clone)]
@@ -30,6 +31,7 @@ pub const RUST_ERROR: &str = "zzAluLib_core_rust_RustError";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Payload {
+    Owner(OwnerId),
     U32,
     Array(usize),
 }
@@ -47,8 +49,9 @@ impl Output {
         }
     }
 
-    pub fn rust_type(self) -> String {
+    pub fn rust_type(self, index: usize) -> String {
         let value = match self.payload() {
+            Payload::Owner(_) => format!("Owned{index}"),
             Payload::U32 => "u32".into(),
             Payload::Array(n) => format!("[u8; {n}]"),
         };
@@ -82,29 +85,82 @@ impl ByteInput {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OwnerId(pub usize);
+
+#[derive(Clone)]
+pub struct Owner {
+    pub instance: usize,
+    pub path: Vec<String>,
+    pub name: String,
+    pub release: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Operation {
+    Invoke(usize),
+    Release(OwnerId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Passing {
+    Borrow(Access),
+    Consume,
+}
+
+impl Passing {
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Borrow(Access::Shared) => "&",
+            Self::Borrow(Access::Exclusive) => "&mut ",
+            Self::Consume => "",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Signature {
-    pub input: ByteInput,
+    pub owner: Option<(OwnerId, Passing)>,
+    pub bytes: Option<ByteInput>,
     pub output: Output,
 }
 
-impl std::fmt::Display for Signature {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.input {
-            ByteInput::Slice(Access::Shared) => f.write_str("fn(Bytes")?,
-            ByteInput::Slice(Access::Exclusive) => f.write_str("fn(&mut [u8]")?,
-            ByteInput::Array(n) => write!(f, "fn({{ b: Bytes | b.len() == {n} }}")?,
+impl Signature {
+    pub fn owner_type(self) -> Option<OwnerId> {
+        match self.output.payload() {
+            Payload::Owner(id) => Some(id),
+            _ => self.owner.map(|(id, _)| id),
+        }
+    }
+
+    pub fn consumes(self) -> bool {
+        matches!(self.owner, Some((_, Passing::Consume)))
+    }
+
+    pub fn describe(self, owners: &[Owner]) -> String {
+        let mut args = Vec::new();
+        if let Some((id, pass)) = self.owner {
+            args.push(format!("{}{}", pass.prefix(), owners[id.0].name));
+        }
+        if let Some(input) = self.bytes {
+            args.push(match input {
+                ByteInput::Slice(Access::Shared) => "Bytes".into(),
+                ByteInput::Slice(Access::Exclusive) => "&mut [u8]".into(),
+                ByteInput::Array(n) => format!("{{ b: Bytes | b.len() == {n} }}"),
+            });
         }
         let value = match self.output.payload() {
+            Payload::Owner(id) => owners[id.0].name.as_str(),
             Payload::U32 => "u32",
             Payload::Array(n) => {
-                write!(f, ", {{ out: &mut [u8] | out.len() == {n} }}")?;
+                args.push(format!("{{ out: &mut [u8] | out.len() == {n} }}"));
                 "Unit"
             }
         };
+        let args = args.join(", ");
         match self.output {
-            Output::Value(_) => write!(f, ") -> {value}"),
-            Output::Result(_) => write!(f, ") -> Result<{value}, RustError>"),
+            Output::Value(_) => format!("fn({args}) -> {value}"),
+            Output::Result(_) => format!("fn({args}) -> Result<{value}, RustError>"),
         }
     }
 }

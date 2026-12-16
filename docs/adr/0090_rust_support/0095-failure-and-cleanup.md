@@ -106,7 +106,7 @@ error branch returned tag 1, left a sentinel success slot unchanged
 and incremented the counter once. The success branch returned tag 0,
 wrote 5 and incremented the counter once. Explicitly releasing a third
 box brought the count to three. This tested the wire convention on
-arm64 macOS. The Alunan ownership checker still needs these cases.
+arm64 macOS. The following cases also require checks in Alunan.
 
 * Fail preparation and output conversion separately. Count transfers,
   releases and active payloads. Reject a second release on either path.
@@ -126,4 +126,10 @@ Alunan caller to a producer that returns tag 2 and checks for SIGABRT.
 For [array results](0093-types-and-ownership.md#fixed-size-results),
 the caller lends the success slot directly. The package test checks
 that a failed call preserves those bytes even when Rust changed the
-input. Owner transfer and cleanup still need their own checks.
+input.
+
+The [owner program](../../../examples/rust-owner/README.md) counts
+destructions after a failed constructor, a failed consuming call and
+an early return through `?`. The [linked test](../../../src/adr_0091_cargo_integration/tests.rs)
+checks each box address at release. [ADR 0132](../0132-rust-owners.md)
+defines when ownership transfers.

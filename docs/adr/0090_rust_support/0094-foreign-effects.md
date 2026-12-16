@@ -113,3 +113,11 @@ the executable.
 * Pass a callback requesting output through two generic helpers.
   Preserve its effect. Replace it with a local counter and verify
   that only the callback's output requirement disappears.
+
+## Prototype evidence
+
+In the [owner example](../../../examples/rust-owner/src/main.alu),
+`start` needs `Alloc<rust::system>` for the box. Both `finish` and the
+generated release need `Free<rust::system>`. The [checker](../../../src/adr_0036_compiler_architecture/lower/rust.rs)
+also requires the crate's foreign effect, Abort and Stall for deferred
+destruction. [ADR 0132](../0132-rust-owners.md) describes the checks.

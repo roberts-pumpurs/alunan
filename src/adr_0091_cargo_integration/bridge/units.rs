@@ -172,7 +172,7 @@ impl Build<'_> {
         Ok((messages, expected))
     }
 
-    pub(super) fn compile(&self) -> Result<Evidence, String> {
+    pub(super) fn compile(&self, boxes: bool) -> Result<Evidence, String> {
         let (messages, mut expected) = self.cargo(None)?;
         let mut crates = BTreeSet::new();
         let mut allocating = BTreeSet::new();
@@ -248,7 +248,7 @@ impl Build<'_> {
             digest.update(name.as_bytes());
             digest.update(hash.as_bytes());
         }
-        if !allocating.is_empty() {
+        if boxes || !allocating.is_empty() {
             digest.update(blake3::hash(include_bytes!("allocator.rs")).as_bytes());
         }
         Ok(Evidence {

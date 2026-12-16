@@ -252,3 +252,13 @@ Run `cargo test --locked storage_swap` for the release order, three
 failed allocations and three failed writes. A [view saved before
 the swap](../../tests/programs/storage-swap-stale.alu) cannot be read
 afterwards. A view of an unrelated field stays valid.
+
+## Releasing a Rust owner
+
+In [preview](../../examples/rust-owner/src/main.alu), `defer state.release()`
+reserves the final move and permits later borrows. Returning an error
+through `?` runs the same release as a normal return. The generated
+[Rust release](0132-rust-owners.md) has no ordinary failure result.
+Its destructor can stall or abort. The checker requires both effects,
+the crate's foreign effect and `Free<rust::system>` where the caller
+registers the release.

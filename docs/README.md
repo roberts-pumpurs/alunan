@@ -175,6 +175,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0129. Enum methods](adr/0129-enum-methods.md) | Accepted for the prototype | Copy a fieldless enum into a method through `self`. |
 | [0130. Rust system allocator](adr/0130-rust-system-allocator.md) | Accepted for the native prototype | Require the root to select Rust's allocator and every incoming dependency edge to permit allocation. |
 | [0131. Borrowed record results](adr/0131-borrowed-record-results.md) | Accepted for the prototype | Keep input views live through a successful Result and its extracted fields. |
+| [0132. Rust owners](adr/0132-rust-owners.md) | Accepted for the native prototype | Borrow an opaque Rust value across calls and consume or release it once on every ordinary exit. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

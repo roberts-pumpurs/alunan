@@ -8,26 +8,39 @@ use crate::{
 pub struct Release {
     pub timing: Timing,
     pub owner: LocalId,
-    pub function: Option<usize>,
-    pub allocator: LocalId,
+    pub action: Action,
     pub span: Span,
+}
+
+#[derive(Clone, Copy)]
+pub enum Action {
+    Free(LocalId),
+    Call { function: usize, allocator: LocalId },
+    Rust(crate::adr_0092_binding_generation::OwnerId),
 }
 
 impl Release {
     pub fn operation(&self, owner: LocalId) -> Op {
-        if let Some(function) = self.function {
-            return Op::Call(
+        match self.action {
+            Action::Free(allocator) => Op::Free {
+                buffer: owner,
+                allocator,
+            },
+            Action::Call {
+                function,
+                allocator,
+            } => Op::Call(
                 crate::data::Target::Function(crate::effects::Call {
                     function,
                     providers: vec![],
                 }),
-                vec![owner, self.allocator],
+                vec![owner, allocator],
                 None,
-            );
-        }
-        Op::Free {
-            buffer: owner,
-            allocator: self.allocator,
+            ),
+            Action::Rust(id) => Op::Rust(
+                crate::adr_0092_binding_generation::Operation::Release(id),
+                vec![owner],
+            ),
         }
     }
 

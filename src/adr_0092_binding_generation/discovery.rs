@@ -1,6 +1,6 @@
 //! rustdoc IDs are document-local. Resolve the public spelling first and
 //! check the resulting item, even if a re-export crossed a private module.
-use super::{Access, ByteInput, Output, Payload, Signature};
+use super::{Access, ByteInput, Dependency, Output, Owner, OwnerId, Passing, Payload, Signature};
 use serde::{Deserialize, de::IgnoredAny};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -50,6 +50,8 @@ enum Visibility {
 struct Inner {
     module: Option<Module>,
     function: Option<Function>,
+    type_alias: Option<TypeAlias>,
+    r#struct: Option<Struct>,
     r#use: Option<Export>,
 }
 
@@ -63,6 +65,17 @@ struct Export {
     id: Option<Id>,
     name: String,
     is_glob: bool,
+}
+
+#[derive(Deserialize)]
+struct TypeAlias {
+    r#type: Type,
+    generics: Generics,
+}
+
+#[derive(Deserialize)]
+struct Struct {
+    generics: Generics,
 }
 
 #[derive(Deserialize)]
@@ -113,7 +126,7 @@ enum Type {
 #[derive(Deserialize)]
 struct NamedType {
     id: Id,
-    args: Arguments,
+    args: Option<Arguments>,
 }
 
 #[derive(Deserialize)]
@@ -184,15 +197,77 @@ impl Type {
 }
 
 impl Document {
-    fn output(&self, ty: &Type) -> Option<Output> {
-        if let Some(value) = ty.payload() {
+    // rustdoc item IDs are local to this document. Keep only the resolved
+    // declaration path and the selected crate instance across imports.
+    fn owner<'a>(
+        &'a self,
+        mut ty: &'a Type,
+        dep: &Dependency,
+        owners: &mut Vec<Owner>,
+    ) -> Option<OwnerId> {
+        let mut seen = BTreeSet::new();
+        loop {
+            let Type::Named {
+                resolved_path: named,
+            } = ty
+            else {
+                return None;
+            };
+            if named.args.is_some() || !seen.insert(named.id) {
+                return None;
+            }
+            let item = self.index.get(&named.id)?;
+            if !matches!(&item.visibility, Visibility::Named(s) if s == "public") {
+                return None;
+            }
+            if let Some(alias) = &item.inner.type_alias {
+                if !alias.generics.params.is_empty() {
+                    return None;
+                }
+                ty = &alias.r#type;
+                continue;
+            }
+            let path = self.paths.get(&named.id)?;
+            if path.crate_id != self.paths.get(&self.root)?.crate_id
+                || path.kind != "struct"
+                || !item.inner.r#struct.as_ref()?.generics.params.is_empty()
+            {
+                return None;
+            }
+            let path = path.path.get(1..)?;
+            if path.is_empty() || !path.iter().all(|n| super::identifier(n)) {
+                return None;
+            }
+            if let Some(i) = owners
+                .iter()
+                .position(|o| o.instance == dep.instance && o.path == path)
+            {
+                return Some(OwnerId(i));
+            }
+            let id = OwnerId(owners.len());
+            owners.push(Owner {
+                instance: dep.instance,
+                path: path.to_vec(),
+                name: format!("rust::{}::{}", dep.alias, path.join("::")),
+                release: String::new(),
+            });
+            return Some(id);
+        }
+    }
+
+    fn output(&self, ty: &Type, dep: &Dependency, owners: &mut Vec<Owner>) -> Option<Output> {
+        let mut payload = |ty: &Type| {
+            ty.payload()
+                .or_else(|| self.owner(ty, dep, owners).map(Payload::Owner))
+        };
+        if let Some(value) = payload(ty) {
             return Some(Output::Value(value));
         }
         let Type::Named { resolved_path } = ty else {
             return None;
         };
         let path = self.paths.get(&resolved_path.id)?;
-        let params = &resolved_path.args.angle_bracketed;
+        let params = &resolved_path.args.as_ref()?.angle_bracketed;
         if path.kind != "enum"
             || path.path != ["core", "result", "Result"]
             || self.external_crates.get(&path.crate_id)?.name != "core"
@@ -202,7 +277,7 @@ impl Document {
         {
             return None;
         }
-        Some(Output::Result(params.args[0].r#type.payload()?))
+        Some(Output::Result(payload(&params.args[0].r#type)?))
     }
 
     pub fn parse(json: &[u8], producer: &str) -> Result<Self, String> {
@@ -280,7 +355,12 @@ impl Document {
         Ok(explicit)
     }
 
-    pub fn signature(&self, path: &[String]) -> Result<Signature, String> {
+    pub fn signature(
+        &self,
+        path: &[String],
+        dep: &Dependency,
+        owners: &mut Vec<Owner>,
+    ) -> Result<Signature, String> {
         let mut current = self.root;
         for (i, name) in path.iter().enumerate() {
             let matches = self.lookup(current, name, i + 1 == path.len(), &mut BTreeSet::new())?;
@@ -299,7 +379,7 @@ impl Document {
             .as_ref()
             .ok_or("expected a Rust function")?;
         let unsupported = || {
-            "expected a safe Rust fn(&[u8]), fn(&mut [u8]) or fn([u8; N]) returning u32 or [u8; N], optionally in Result<_, u32>"
+            "expected a safe Rust fn taking an optional owner and optional byte input and returning u32, [u8; N] or a movable struct, optionally in Result<_, u32>"
                 .to_string()
         };
         if f.header.is_unsafe
@@ -311,17 +391,44 @@ impl Document {
         {
             return Err(unsupported());
         }
-        let [(_, arg)] = f.sig.inputs.as_slice() else {
-            return Err(unsupported());
+        let (owner, bytes) = match f.sig.inputs.as_slice() {
+            [] => (None, None),
+            [(_, arg)] if let Some(bytes) = arg.bytes() => (None, Some(bytes)),
+            [(_, first), tail @ ..] => {
+                let (ty, pass) = match first {
+                    Type::Reference { borrowed_ref: r } if r.lifetime.is_none() => (
+                        &*r.r#type,
+                        Passing::Borrow(if r.is_mutable {
+                            Access::Exclusive
+                        } else {
+                            Access::Shared
+                        }),
+                    ),
+                    _ => (first, Passing::Consume),
+                };
+                let id = self.owner(ty, dep, owners).ok_or_else(unsupported)?;
+                let bytes = match tail {
+                    [] => None,
+                    [(_, arg)] => Some(arg.bytes().ok_or_else(unsupported)?),
+                    _ => return Err(unsupported()),
+                };
+                (Some((id, pass)), bytes)
+            }
         };
-        let input = arg.bytes().ok_or_else(unsupported)?;
         let output = f
             .sig
             .output
             .as_ref()
-            .and_then(|ty| self.output(ty))
+            .and_then(|ty| self.output(ty, dep, owners))
             .ok_or_else(unsupported)?;
-        Ok(Signature { input, output })
+        if owner.is_some() && matches!(output.payload(), Payload::Owner(_)) {
+            return Err(unsupported());
+        }
+        Ok(Signature {
+            owner,
+            bytes,
+            output,
+        })
     }
 }
 

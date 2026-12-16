@@ -160,3 +160,46 @@ int main(void) {{
     let status = Command::new(&exe).current_dir(dir).status().unwrap();
     assert_eq!(status.signal(), Some(6));
 }
+
+#[test]
+fn rust_owner_drops_and_frees_once_per_acquisition() {
+    let unit = load("examples/rust-owner");
+    let program = compiler::compile_saved(unit.declarations, unit.visibility, false, None).unwrap();
+    let mut probe = String::from("#define main owner_program\n");
+    probe.push_str(&native::emit(&program, &unit.sources.text).unwrap());
+    // The Alunan example checks the destructor count at each exit. Count the
+    // underlying box allocations separately, including two simultaneously live boxes.
+    probe.push_str(
+        r#"
+#undef main
+#include <errno.h>
+static _Alignas(64) unsigned char blocks[6][64];
+static int live[6], acquired, released, invalid;
+int posix_memalign(void **ptr, size_t align, size_t size) {
+    if (acquired >= 6 || align > 64 || size > 64) return ENOMEM;
+    live[acquired] = 1;
+    *ptr = blocks[acquired++];
+    return 0;
+}
+void free(void *ptr) {
+    for (int i = 0; i < acquired; ++i) {
+        if (ptr == blocks[i] && live[i]) {
+            live[i] = 0;
+            ++released;
+            return;
+        }
+    }
+    invalid = 1;
+}
+int main(int argc, char **argv) {
+    int code = owner_program(argc, argv);
+    if (code) return code;
+    return acquired == 6 && released == acquired && !invalid ? 0 : 17;
+}
+"#,
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("owners");
+    distribution::build(&probe, &exe, false, Some(&unit.bridge.unwrap().archive)).unwrap();
+    assert_eq!(Command::new(exe).status().unwrap().code(), Some(0));
+}

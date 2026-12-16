@@ -46,6 +46,7 @@ impl std::ops::Index<SiteId> for Sites {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ty {
+    RustOwner(crate::adr_0092_binding_generation::OwnerId),
     Enum(crate::aliases::EnumId),
     Union(crate::unions::Scalars),
     Receiver(
@@ -121,6 +122,7 @@ pub enum RecoveryValue {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResultShape {
+    RustOwner(crate::adr_0092_binding_generation::OwnerId),
     Enum(crate::aliases::EnumId),
     File(FileScope),
     Recovery(crate::adr_0035_library_policies::Record, RecoveryValue),
@@ -185,6 +187,7 @@ impl ResultShape {
 
     pub fn ty(self) -> Ty {
         match self {
+            Self::RustOwner(id) => Ty::RustOwner(id),
             Self::File(p) => Ty::OwnedFile(p),
             Self::Recovery(_, RecoveryValue::Scalar(s)) => s.ty(),
             Self::Recovery(record, RecoveryValue::Storage(view)) => Ty::Buffer(Storage {
@@ -286,8 +289,14 @@ impl Ty {
             || self.file_result()
             || matches!(self, Self::Record(r) | Self::Result(ResultShape::Record(r), _) if r.files.is_some())
     }
+    pub fn rust_owner(self) -> Option<crate::adr_0092_binding_generation::OwnerId> {
+        match self {
+            Self::RustOwner(id) | Self::Result(ResultShape::RustOwner(id), _) => Some(id),
+            _ => None,
+        }
+    }
     pub fn owns_resource(self) -> bool {
-        self.holds_buffer() || self.owns_file()
+        self.holds_buffer() || self.owns_file() || self.rust_owner().is_some()
     }
     pub fn holds_buffer(self) -> bool {
         self.storage().is_some() || self.owned_record().is_some()
@@ -345,6 +354,7 @@ impl Ty {
         file_parameters: &[Parameter],
     ) -> String {
         match self {
+            Self::RustOwner(id) => return aliases.visibility.rust.owners[id.0].name.clone(),
             Self::Fields(r, writes) | Self::SelfRef(r, writes @ Some(_)) => {
                 let decl = aliases.records.get(r);
                 let fields = decl
@@ -669,7 +679,7 @@ pub enum LineOutput {
 
 #[derive(PartialEq, Eq, Hash)]
 pub enum Op {
-    Rust(usize, Vec<LocalId>),
+    Rust(crate::adr_0092_binding_generation::Operation, Vec<LocalId>),
     Abort,
     Constant(usize),
     Comptime(usize, Vec<crate::comptime::Input>),

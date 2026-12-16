@@ -10,7 +10,7 @@ use super::{
 use crate::{
     adr_0069_compilation_targets::{self as targets, Backend},
     adr_0092_binding_generation::{
-        Bindings, ByteInput, Document, Mode, Native, Output, Payload, Signature,
+        Bindings, ByteInput, Document, Mode, Native, Output, Passing, Payload, Signature,
     },
     ownership::Access,
 };
@@ -144,20 +144,20 @@ impl Build<'_> {
                 }
             };
             let signature = doc
-                .signature(&call.path)
+                .signature(&call.path, dep, &mut bindings.owners)
                 .map_err(|e| format!("{} {}: {e}", call.site, call.path.join("::")))?;
             if call.mode == Mode::Reviewed
                 && signature
                     != (Signature {
-                        input: ByteInput::Slice(Access::Shared),
+                        owner: None,
+                        bytes: Some(ByteInput::Slice(Access::Shared)),
                         output: Output::Value(Payload::U32),
                     })
             {
                 return Err("unreviewed Rust signature".into());
             }
             signatures.push(signature);
-            let input = signature.input.rust_type();
-            let output = signature.output.rust_type();
+            let output = signature.output.rust_type(i);
             let rust_path = call
                 .path
                 .iter()
@@ -167,18 +167,59 @@ impl Build<'_> {
             let source = adapters
                 .entry(dep.adapter)
                 .or_insert_with(|| String::from("#![no_std]\n"));
+            let mut params = vec![];
+            let mut inputs = vec![];
+            let mut args = vec![];
+            if let Some(id) = signature.owner_type() {
+                let owner = &bindings.owners[id.0];
+                if selection.requests[&dep.owner][&dep.alias].runtime == super::Runtime::Core {
+                    return Err(format!(
+                        "{} needs alloc under a core ceiling for Rust ownership",
+                        owner.name
+                    ));
+                }
+                let path = owner
+                    .path
+                    .iter()
+                    .map(|n| format!("r#{n}"))
+                    .collect::<Vec<_>>()
+                    .join("::");
+                writeln!(source, "pub type Owned{i} = alu_{}::{path};", dep.alias).unwrap();
+            }
+            if let Some((_, pass)) = signature.owner {
+                let ty = format!("{}Owned{i}", pass.prefix());
+                params.push(format!("owner: {ty}"));
+                inputs.push(ty);
+                args.push("owner");
+            }
+            if let Some(bytes) = signature.bytes {
+                let ty = bytes.rust_type();
+                params.push(format!("bytes: {ty}"));
+                inputs.push(ty);
+                args.push("bytes");
+            }
             writeln!(
                 source,
-                r#"pub fn invoke_{i}(bytes: {input}) -> {output} {{
-    let f: fn({input}) -> {output} = alu_{}::{rust_path};
-    f(bytes)
+                r#"pub fn invoke_{i}({}) -> {output} {{
+    let f: fn({}) -> {output} = alu_{}::{rust_path};
+    f({})
 }}"#,
-                dep.alias
+                params.join(", "),
+                inputs.join(", "),
+                dep.alias,
+                args.join(", ")
             )
             .unwrap();
             let contract = match call.mode {
                 Mode::Foreign => {
-                    format!("needs {}, Abort, Stall", dep.effect)
+                    let mut needs = format!("needs {}, Abort, Stall", dep.effect);
+                    if matches!(signature.output.payload(), Payload::Owner(_)) {
+                        needs.push_str(", Alloc<rust::system>");
+                    }
+                    if signature.consumes() {
+                        needs.push_str(", Free<rust::system>");
+                    }
+                    needs
                 }
                 Mode::Reviewed => {
                     format!("reviewed byte-sum v1 {}", admission::DIGEST)
@@ -186,10 +227,11 @@ impl Build<'_> {
             };
             writeln!(
                 report,
-                "{} rust::{}::{} as {signature} {contract}",
+                "{} rust::{}::{} as {} {contract}",
                 call.site,
                 dep.alias,
-                call.path.join("::")
+                call.path.join("::"),
+                signature.describe(&bindings.owners)
             )
             .unwrap();
         }
@@ -199,8 +241,9 @@ impl Build<'_> {
         }
         // Compile the actual paths, including documentation-only exports, before
         // choosing symbols. Include the compiled crate hashes in their identity.
+        let boxes = !bindings.owners.is_empty();
         let evidence = self
-            .compile()
+            .compile(boxes)
             .map_err(|error| match self.publish(&adapters, "") {
                 Ok(path) => format!("{error}\nGenerated Rust sources {}", path.display()),
                 Err(e) => format!("{error}\nCannot preserve generated sources: {e}"),
@@ -213,13 +256,19 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! { unsafe { abort() } }
 "#,
         );
         let fingerprint = &evidence.fingerprint;
-        if evidence.allocating.is_empty() {
+        if evidence.allocating.is_empty() && !boxes {
             report.push_str("Rust core runtime\n");
         } else {
             let paths = evidence
                 .allocating
                 .iter()
-                .map(String::as_str)
+                .cloned()
+                .chain(
+                    bindings
+                        .owners
+                        .iter()
+                        .map(|owner| format!("Rust box for {}", owner.name)),
+                )
                 .collect::<Vec<_>>()
                 .join("\n");
             let Some(Allocator::System) = self.allocator else {
@@ -236,6 +285,17 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! { unsafe { abort() } }
             )
             .unwrap();
         }
+        if boxes {
+            root.push_str(
+                r#"extern crate alloc;
+use alloc::boxed::Box;
+use core::ffi::c_void;
+fn publish<T: Unpin + 'static>(value: T) -> *mut c_void {
+    Box::into_raw(Box::new(value)).cast()
+}
+"#,
+            );
+        }
         for (index, (call, signature)) in bindings.calls.iter_mut().zip(signatures).enumerate() {
             let dep = &bindings.dependencies[call.dependency];
             let adapter = dep.adapter;
@@ -247,6 +307,28 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! { unsafe { abort() } }
                 call.mode
             );
             let symbol = format!("alu_rust_{}", blake3::hash(key.as_bytes()).to_hex());
+            if let Some(id) = signature.owner_type() {
+                let owner = &mut bindings.owners[id.0];
+                if owner.release.is_empty() {
+                    owner.release = format!("{symbol}_release");
+                    writeln!(
+                        root,
+                        r#"type Owner{0} = alunan_adapter_{adapter}::Owned{index};
+#[no_mangle]
+pub unsafe extern "C" fn {1}(ptr: *mut c_void) {{
+    drop(unsafe {{ Box::from_raw(ptr.cast::<Owner{0}>()) }});
+}}"#,
+                        id.0, owner.release
+                    )
+                    .unwrap();
+                    writeln!(
+                        report,
+                        "{}.release() needs {}, Abort, Stall, Free<rust::system>",
+                        owner.name, dep.effect
+                    )
+                    .unwrap();
+                }
+            }
             write_entry(&mut root, &symbol, signature, adapter, index);
             call.native = Some(Native { signature, symbol });
         }
@@ -259,7 +341,7 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! { unsafe { abort() } }
         let sources = self.publish(&adapters, &root).map_err(|e| e.to_string())?;
         writeln!(report, "Generated Rust sources {}", sources.display()).unwrap();
         let linked = self
-            .compile()
+            .compile(boxes)
             .map_err(|e| format!("{e}\nGenerated Rust sources {}", sources.display()))?;
         if linked != evidence {
             return Err("Rust target units changed while building the bridge".into());
@@ -306,8 +388,8 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! { unsafe { abort() } }
     }
 }
 
-// The C caller lends one initialized range for the duration of this call.
-// A result has two disjoint output slots. Only the selected slot is written.
+// Byte loans last for one call. Prepare them before taking ownership of
+// a box. A Result writes only the selected one of two disjoint slots.
 fn write_entry(
     root: &mut String,
     symbol: &str,
@@ -315,54 +397,87 @@ fn write_entry(
     adapter: usize,
     index: usize,
 ) {
-    let slot = match signature.output.payload() {
-        Payload::U32 => "u32",
-        Payload::Array(_) => "u8",
-    };
-    let tail = match signature.output {
-        Output::Value(Payload::U32) => ") -> u32".into(),
-        Output::Value(Payload::Array(_)) => ", ok: *mut u8)".into(),
-        Output::Result(_) => format!(", ok: *mut {slot}, err: *mut u32) -> u8"),
-    };
-    match signature.input {
-        ByteInput::Slice(access) => {
+    let mut params = vec![];
+    let mut args = vec![];
+    let mut prepare = String::new();
+    if signature.owner.is_some() {
+        params.push("ptr: *mut c_void".to_string());
+        args.push("owner");
+    }
+    match signature.bytes {
+        Some(ByteInput::Slice(access)) => {
             let (ptr, empty, from_raw) = match access {
                 Access::Shared => ("*const u8", "&[]", "from_raw_parts"),
                 Access::Exclusive => ("*mut u8", "&mut []", "from_raw_parts_mut"),
             };
-            writeln!(root, r#"#[no_mangle]
-pub unsafe extern "C" fn {symbol}(data: {ptr}, len: usize{tail} {{
-    if len > isize::MAX as usize {{ unsafe {{ abort() }} }}
+            params.push(format!("data: {ptr}, len: usize"));
+            writeln!(prepare, r#"    if len > isize::MAX as usize {{ unsafe {{ abort() }} }}
     let bytes = if len == 0 {{ {empty} }} else {{ unsafe {{ core::slice::{from_raw}(data, len) }} }};"#).unwrap();
+            args.push("bytes");
         }
-        ByteInput::Array(n) => {
-            // Alunan proves the exact byte count at each call. Every byte array has alignment one.
-            writeln!(
-                root,
-                r#"#[no_mangle]
-pub unsafe extern "C" fn {symbol}(data: *const u8{tail} {{"#
-            )
-            .unwrap();
+        Some(ByteInput::Array(n)) => {
+            params.push("data: *const u8".into());
             if n == 0 {
-                root.push_str("    let bytes = [];\n");
+                prepare.push_str("    let bytes = [];\n");
             } else {
                 writeln!(
-                    root,
+                    prepare,
                     "    let bytes = unsafe {{ data.cast::<[u8; {n}]>().read() }};"
                 )
                 .unwrap();
             }
+            args.push("bytes");
         }
+        None => (),
     }
-    let call = format!("alunan_adapter_{adapter}::invoke_{index}(bytes)");
+    // Resolve every cast through the same Rust type alias as the release.
+    if let Some((id, pass)) = signature.owner {
+        let cast = format!("ptr.cast::<Owner{}>()", id.0);
+        let expression = match pass {
+            Passing::Borrow(access) => format!("{}*{cast}", Passing::Borrow(access).prefix()),
+            Passing::Consume => format!("*Box::from_raw({cast})"),
+        };
+        writeln!(prepare, "    let owner = unsafe {{ {expression} }};").unwrap();
+    }
+    let slot = match signature.output.payload() {
+        Payload::U32 => "u32",
+        Payload::Array(_) => "u8",
+        Payload::Owner(_) => "*mut c_void",
+    };
+    let ret = match signature.output {
+        Output::Value(Payload::U32) => " -> u32",
+        Output::Value(Payload::Owner(_)) => " -> *mut c_void",
+        Output::Value(Payload::Array(_)) => {
+            params.push("ok: *mut u8".into());
+            ""
+        }
+        Output::Result(_) => {
+            params.push(format!("ok: *mut {slot}, err: *mut u32"));
+            " -> u8"
+        }
+    };
+    writeln!(
+        root,
+        "#[no_mangle]\npub unsafe extern \"C\" fn {symbol}({}){ret} {{",
+        params.join(", ")
+    )
+    .unwrap();
+    root.push_str(&prepare);
+    let call = format!(
+        "alunan_adapter_{adapter}::invoke_{index}({})",
+        args.join(", ")
+    );
     let store = match signature.output.payload() {
         Payload::U32 => "unsafe { ok.write(value) };".into(),
-        // An empty destination need not have a non-null data pointer.
+        Payload::Owner(id) => format!("unsafe {{ ok.write(publish::<Owner{}>(value)) }};", id.0),
         Payload::Array(0) => "let _ = value;".into(),
         Payload::Array(n) => format!("unsafe {{ ok.cast::<[u8; {n}]>().write(value) }};"),
     };
     match signature.output {
         Output::Value(Payload::U32) => writeln!(root, "    {call}").unwrap(),
+        Output::Value(Payload::Owner(id)) => {
+            writeln!(root, "    publish::<Owner{}>({call})", id.0).unwrap()
+        }
         Output::Value(Payload::Array(_)) => {
             writeln!(root, "    let value = {call};\n    {store}").unwrap()
         }

@@ -15,10 +15,10 @@ exercise both import modes on native targets. The [hex decoder](../../../example
 lends mutable bytes and [returns an error code](../0128-rust-error-codes.md).
 The array tests check [input length](0093-types-and-ownership.md#fixed-size-inputs)
 and [destination writes](0093-types-and-ownership.md#fixed-size-results).
-The
-[median command](../../../examples/rust-median/README.md) opts into
-[Rust allocation](../0130-rust-system-allocator.md). Only the shared
-checksum has a review record.
+The [median command](../../../examples/rust-median/README.md) opts into
+[Rust allocation](../0130-rust-system-allocator.md). The [owner example](../../../examples/rust-owner/README.md)
+checks [Rust destruction](../0132-rust-owners.md) after moves and
+deferred releases. Only the shared checksum has a review record.
 
 ## Decisions in this series
 

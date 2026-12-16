@@ -1,0 +1,9 @@
+[package]
+name = "rust-owner"
+version = "0.1.0"
+
+[rust]
+allocator = "system"
+
+[rust.dependencies]
+digest = { path = "digest", runtime = "alloc" }

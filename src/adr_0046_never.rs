@@ -11,7 +11,9 @@ pub struct EventLoop {
 }
 
 pub fn handoff(ty: Ty) -> &'static str {
-    if ty.owns_file() {
+    if ty.rust_owner().is_some() {
+        "release the Rust owner before this permanent handoff"
+    } else if ty.owns_file() {
         "close or transfer the file before this permanent handoff"
     } else {
         "free or transfer the buffer before this permanent handoff"

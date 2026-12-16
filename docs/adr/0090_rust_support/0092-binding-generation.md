@@ -125,10 +125,12 @@ The [reader](../../../src/adr_0092_binding_generation/discovery.rs)
 accepts rustdoc JSON version 61 from `nightly-2026-11-25`. It follows
 public paths, aliases and glob exports within one library. It rejects
 unresolved external origins and checks the requested function for a
-safe, synchronous Rust ABI. The argument can be a shared byte slice,
-a mutable byte slice or a [byte array passed by value](0093-types-and-ownership.md#fixed-size-inputs).
-Rust can return a u32 or a [fixed byte array](0093-types-and-ownership.md#fixed-size-results).
-Either can be the success type of a Result with a [u32 error](../0128-rust-error-codes.md).
+safe, synchronous Rust ABI. A function can take an [opaque owner](../0132-rust-owners.md)
+by value or by reference, followed by an optional byte input. The byte
+input can be a shared slice, a mutable slice or a [fixed array](0093-types-and-ownership.md#fixed-size-inputs).
+Functions without an owner input can return an owner. All functions
+can return a u32 or a [fixed byte array](0093-types-and-ownership.md#fixed-size-results).
+Each result can be the success type of a Result with a [u32 error](../0128-rust-error-codes.md).
 The module loader resolves the signature before checking the Alunan
 arguments and the caller's result handling.
 

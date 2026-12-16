@@ -20,6 +20,7 @@ fn read_only(ty: Ty) -> bool {
         | Ty::SelectedStorage(_, Access::Exclusive)
         | Ty::RecoveryPair(..)
         | Ty::SlicePair
+        | Ty::RustOwner(_)
         | Ty::OwnedFile(_)
         | Ty::Capability(..)
         | Ty::AppendDir(_)

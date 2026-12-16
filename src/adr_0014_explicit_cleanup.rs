@@ -15,7 +15,9 @@ pub fn check(
 ) -> Result<()> {
     let cleanup = |id: LocalId| {
         let ty = body.locals[id].0;
-        if ty.file_policy().is_some_and(|s| s.read_only) {
+        if let Some(id) = ty.rust_owner() {
+            format!("{}.release()", aliases.visibility.rust.owners[id.0].name)
+        } else if ty.file_policy().is_some_and(|s| s.read_only) {
             "ReadFile.close".to_owned()
         } else if ty.owns_file() {
             "AppendFile.close".to_owned()
@@ -92,7 +94,9 @@ pub fn check(
                 {
                     return Err(Error::new(
                         body.sites[inst.site].clone(),
-                        if body.locals[buffer].0.owns_file() {
+                        if body.locals[buffer].0.rust_owner().is_some() {
+                            "use of a released or moved Rust owner"
+                        } else if body.locals[buffer].0.owns_file() {
                             "use of a closed or moved file"
                         } else {
                             "use of a released buffer or moved buffer"
@@ -239,6 +243,27 @@ pub fn check(
                 | Op::FieldView(buffer, _)
                 | Op::BufferView(buffer)
                 | Op::Clear(crate::data::Place { local: buffer, .. }) => check_use(*buffer)?,
+                Op::Rust(operation, args) => {
+                    use crate::adr_0092_binding_generation::Operation;
+                    for &arg in args {
+                        check_use(arg)?;
+                    }
+                    let consumes = match operation {
+                        Operation::Release(_) => true,
+                        Operation::Invoke(i) => aliases.visibility.rust.calls[*i]
+                            .native
+                            .as_ref()
+                            .unwrap()
+                            .signature
+                            .consumes(),
+                    };
+                    if consumes && !live.remove(&args[0]) {
+                        return Err(Error::new(
+                            body.sites[inst.site].clone(),
+                            "expected a live Rust owner",
+                        ));
+                    }
+                }
                 Op::Call(target, args, _) => {
                     for &arg in args {
                         check_use(arg)?;
@@ -330,7 +355,9 @@ pub fn check(
                 if let Some(buffer) = old.symmetric_difference(live).min_by_key(|i| i.into_raw()) {
                     return Err(Error::new(
                         body.sites[block.site].clone(),
-                        if body.locals[*buffer].0.owns_file() {
+                        if body.locals[*buffer].0.rust_owner().is_some() {
+                            "Rust ownership differs across paths"
+                        } else if body.locals[*buffer].0.owns_file() {
                             "file ownership differs across paths"
                         } else {
                             "buffer ownership differs across paths"
@@ -340,7 +367,9 @@ pub fn check(
                         owners[buffer].clone(),
                         if body.locals[*buffer].0.owns_file() {
                             "close the file on every path".to_owned()
-                        } else if body.locals[*buffer].0.owned_record().is_some() {
+                        } else if body.locals[*buffer].0.owned_record().is_some()
+                            || body.locals[*buffer].0.rust_owner().is_some()
+                        {
                             format!("each path requires {}", cleanup(*buffer))
                         } else {
                             format!(

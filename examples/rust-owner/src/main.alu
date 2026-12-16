@@ -1,0 +1,50 @@
+use core::rust::RustError;
+use foreign rust::digest::{start, current, update, finish, fresh, drops};
+
+fn sum(input: Bytes, tail: Bytes) -> Result<u32, RustError>
+    needs Foreign<rust::digest>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+    let mut state = start(input)?;
+    discard update(&mut state, tail);
+    finish(move state)
+}
+
+fn preview(input: Bytes, extra: Bytes) -> Result<u32, RustError>
+    needs Foreign<rust::digest>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+    let mut state = start(input)?;
+    defer state.release();
+    discard update(&mut state, b"b");
+    let other = start(extra)?;
+    other.release();
+    Ok(current(&state))
+}
+
+fn main() -> Int needs Foreign<rust::digest>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+    match sum(b"", b"") {
+        Ok(_) => { return 1; },
+        Err(RustError.Code(code)) => { if code != 1u32 { return 2; } },
+    };
+    if drops() != 0u32 { return 3; }
+    match sum(b"a", b"b") {
+        Ok(n) => { if n != 195u32 { return 4; } },
+        Err(_) => { return 5; },
+    };
+    if drops() != 1u32 { return 6; }
+    match sum(b"\x00", b"") {
+        Ok(_) => { return 7; },
+        Err(RustError.Code(code)) => { if code != 2u32 { return 8; } },
+    };
+    if drops() != 2u32 { return 9; }
+    match preview(b"a", b"") {
+        Ok(_) => { return 10; },
+        Err(RustError.Code(code)) => { if code != 1u32 { return 11; } },
+    };
+    if drops() != 3u32 { return 12; }
+    match preview(b"a", b"x") {
+        Ok(n) => { if n != 195u32 { return 13; } },
+        Err(_) => { return 14; },
+    };
+    if drops() != 5u32 { return 15; }
+    let empty = fresh();
+    empty.release();
+    if drops() == 6u32 { 0 } else { 16 }
+}

@@ -22,6 +22,7 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
         Ty::Buffer(s) if s.view == crate::data::View::Text => {
             "cannot copy a String, use move to transfer ownership"
         }
+        Ty::RustOwner(_) => "cannot copy a Rust owner, use move to transfer ownership",
         Ty::Arena => "cannot copy an arena, pass it with `&mut`",
         Ty::Capability(..) => "pass the borrowed capability directly",
         Ty::AppendDir(_) => "cannot copy a directory grant",
@@ -64,6 +65,7 @@ pub fn check_copy(ty: Ty, name: &str, span: &Span) -> Result<()> {
         Ty::Buffer(s) if s.view == crate::data::View::Text => {
             "cannot copy a String, use move to transfer ownership"
         }
+        Ty::RustOwner(_) => "cannot copy a Rust owner, use move to transfer ownership",
         Ty::Arena => "cannot copy an arena, pass it with `&mut`",
         Ty::Capability(..) => "pass the borrowed capability directly",
         Ty::AppendDir(_) => "cannot copy a directory grant",

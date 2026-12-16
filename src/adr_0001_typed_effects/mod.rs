@@ -20,6 +20,8 @@ pub enum Effect {
     Raise(crate::data::Errors),
     User(usize),
     Foreign(usize),
+    RustAlloc,
+    RustFree,
 }
 
 pub struct Service {
@@ -60,6 +62,8 @@ impl Definitions {
             "Abort" => Some(Effect::Abort),
             "Stdout" => Some(Effect::Stdout),
             "Stderr" => Some(Effect::Stderr),
+            "zzAluRustAlloc" => Some(Effect::RustAlloc),
+            "zzAluRustFree" => Some(Effect::RustFree),
             "Alloc" => Some(Effect::Alloc(None)),
             "Reset" => Some(Effect::Reset),
             "Free" => Some(Effect::Free(None)),
@@ -73,6 +77,8 @@ impl Definitions {
 
     pub fn name(&self, effect: Effect) -> &str {
         match effect {
+            Effect::RustAlloc => "Alloc<rust::system>",
+            Effect::RustFree => "Free<rust::system>",
             Effect::Alloc(_) => "Alloc",
             Effect::Reset => "Reset",
             Effect::Free(_) => "Free",

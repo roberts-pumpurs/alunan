@@ -43,7 +43,7 @@ struct Module {
     text: String,
     tokens: Vec<(usize, usize)>,
     skip: Map<usize, usize>,
-    permissions: Map<usize, usize>,
+    permissions: Map<usize, String>,
     restricted: Map<usize, usize>,
     root: usize,
     parent: Option<usize>,
@@ -331,15 +331,20 @@ impl Tree {
         while i < m.tokens.len() {
             let start = i;
             let name = m.at(i);
-            if name == "Foreign"
+            if matches!(name, "Foreign" | "Alloc" | "Free")
                 && m.at(i + 1) == "<"
                 && m.at(i + 2) == "rust"
                 && m.at(i + 3) == ":"
                 && m.at(i + 4) == ":"
                 && m.at(i + 6) == ">"
             {
-                let dep = self.rust_dependency(&m, i + 5)?;
-                m.permissions.insert(i, dep);
+                let symbol = match (name, m.at(i + 5)) {
+                    ("Foreign", _) => format!("zzAluForeign{}", self.rust_dependency(&m, i + 5)?),
+                    ("Alloc", "system") => "zzAluRustAlloc".into(),
+                    ("Free", "system") => "zzAluRustFree".into(),
+                    _ => return Err(m.fail(i, "expected rust::system as the Rust allocator")),
+                };
+                m.permissions.insert(i, symbol);
                 i += 7;
                 continue;
             }
@@ -683,12 +688,11 @@ impl Tree {
             if let Some(&scope) = m.restricted.get(&i) {
                 restricted.insert(text.len() + (a - start), scope);
             }
-            if let Some(&dep) = m.permissions.get(&i) {
-                let symbol = format!("zzAluForeign{dep}");
+            if let Some(symbol) = m.permissions.get(&i) {
                 text.push_str(&m.text[start..a]);
                 start = m.tokens[i + 6].1;
                 edits.push((text.len()..text.len() + symbol.len(), a..start));
-                text.push_str(&symbol);
+                text.push_str(symbol);
                 i += 7;
                 continue;
             }

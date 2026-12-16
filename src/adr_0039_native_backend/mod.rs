@@ -110,6 +110,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Result(ResultShape::Record(r), _) => return format!("RecordResult{}", r.id).into(),
         Ty::Result(ResultShape::File(_), e) if e.owns() => "WideOpenResult",
         Ty::Result(ResultShape::File(_), _) => "OpenResult",
+        Ty::Result(ResultShape::RustOwner(_), _) => "RustResult",
         Ty::Result(ResultShape::Text, _) => "TextResult",
         Ty::Result(ResultShape::Nested(_, e), _) if e.paired() => "WideNestedResult",
         Ty::Result(ResultShape::Nested(..), _) => "NestedResult",
@@ -121,6 +122,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::AppendFile(s) if s.read_only => "Reader",
         Ty::AppendFile(_) => "Writer",
         Ty::OwnedFile(_) => "OwnedFile",
+        Ty::RustOwner(_) => "void *",
         Ty::Capability(..) => "Capability",
         Ty::AppendDir(_) => "Directory",
         Ty::Arena => "Arena *",
@@ -272,7 +274,10 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let dst = local(inst.dest);
     let expr = match &inst.op {
         Op::Comptime(..) => unreachable!("comptime calls folded before execution"),
-        Op::Rust(index, args) => {
+        Op::Rust(crate::adr_0092_binding_generation::Operation::Release(id), args) => {
+            format!("alu_rust_release_{}({})", id.0, local(args[0]))
+        }
+        Op::Rust(crate::adr_0092_binding_generation::Operation::Invoke(index), args) => {
             let args = args
                 .iter()
                 .copied()
@@ -491,6 +496,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Payload(x) if body.locals[*x].0.nested_result() => format!("{}.inner", local(*x)),
         Op::Payload(x) if matches!(body.locals[inst.dest].0, Ty::SelfRef(..)) => {
             format!("&{}.record", local(*x))
+        }
+        Op::Payload(x) if body.locals[*x].0.rust_owner().is_some() => {
+            format!("{}.owner", local(*x))
         }
         Op::Payload(x) if body.locals[*x].0.record_result() => format!("{}.record", local(*x)),
         Op::Payload(x) if body.locals[*x].0.buffer_result() => format!("&{}.buffer", local(*x)),
@@ -925,6 +933,8 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
                 union_payload(x.clone(), body.locals[dest].0)
             } else if body.locals[dest].0 == Ty::Float {
                 format!("float_value({x}.value)")
+            } else if body.locals[result].0.rust_owner().is_some() {
+                format!("{x}.owner")
             } else if body.locals[result].0.text_result() {
                 format!("{x}.text")
             } else if body.locals[result].0.file_result() {
@@ -1142,7 +1152,15 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         c.push_str("#define _XOPEN_SOURCE 700\n#define _DARWIN_C_SOURCE\n");
     }
     c.push_str(include_str!("runtime.c"));
-    for (index, import) in program.aliases.visibility.rust.calls.iter().enumerate() {
+    let rust = &program.aliases.visibility.rust;
+    if !rust.owners.is_empty() {
+        c.push_str("typedef struct { RESULT_HEADER; union { void *owner; uint64_t value; }; } RustResult;\n");
+    }
+    for (i, owner) in rust.owners.iter().enumerate() {
+        let symbol = &owner.release;
+        writeln!(c,"extern void {symbol}(void *);\nstatic uint8_t alu_rust_release_{i}(void *ptr) {{ {symbol}(ptr); return 0; }}").unwrap();
+    }
+    for (index, import) in rust.calls.iter().enumerate() {
         use crate::{
             adr_0092_binding_generation::{ByteInput, Output, Payload as RustPayload, RUST_ERROR},
             ownership::Access,
@@ -1152,42 +1170,72 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             .as_ref()
             .ok_or("missing checked Rust binding")?;
         let symbol = &native.symbol;
-        let (view, params, args) = match native.signature.input {
-            ByteInput::Slice(Access::Shared) => {
-                ("Bytes", "const uint8_t *, size_t", "bytes.data, bytes.len")
+        let mut view = Vec::new();
+        let mut params = Vec::new();
+        let mut args = Vec::new();
+        if native.signature.owner.is_some() {
+            view.push("void *owner");
+            params.push("void *");
+            args.push("owner");
+        }
+        if let Some(input) = native.signature.bytes {
+            let (v, p, a) = match input {
+                ByteInput::Slice(Access::Shared) => (
+                    "Bytes bytes",
+                    "const uint8_t *, size_t",
+                    "bytes.data, bytes.len",
+                ),
+                ByteInput::Slice(Access::Exclusive) => {
+                    ("Array bytes", "uint8_t *, size_t", "bytes.data, bytes.len")
+                }
+                ByteInput::Array(_) => ("Bytes bytes", "const uint8_t *", "bytes.data"),
+            };
+            view.push(v);
+            params.push(p);
+            args.push(a);
+        }
+        let prototype = |args: &[&str]| {
+            if args.is_empty() {
+                "void".into()
+            } else {
+                args.join(", ")
             }
-            ByteInput::Slice(Access::Exclusive) => {
-                ("Array", "uint8_t *, size_t", "bytes.data, bytes.len")
-            }
-            ByteInput::Array(_) => ("Bytes", "const uint8_t *", "bytes.data"),
         };
+        if matches!(native.signature.output.payload(), RustPayload::Array(_)) {
+            view.push("Array out");
+            params.push("uint8_t *");
+            args.push("out.data");
+        }
+        let view = prototype(&view);
         match native.signature.output {
-            Output::Value(RustPayload::U32) => writeln!(
-                c,
-                "extern uint32_t {symbol}({params});\nstatic uint32_t alu_rust_{index}({view} bytes) {{ return {symbol}({args}); }}"
-            )
-            .unwrap(),
-            Output::Value(RustPayload::Array(_)) => writeln!(
-                c,
-                "extern void {symbol}({params}, uint8_t *);\nstatic uint8_t alu_rust_{index}({view} bytes, Array out) {{ {symbol}({args}, out.data); return 0; }}"
-            ).unwrap(),
-            Output::Result(payload) => {
-                let value = match payload {
-                    RustPayload::U32 => {
-                        writeln!(c, r#"extern uint8_t {symbol}({params}, uint32_t *, uint32_t *);
-static Result alu_rust_{index}({view} bytes) {{
-    uint32_t ok, err;
-    switch ({symbol}({args}, &ok, &err)) {{"#).unwrap();
-                        "ok"
-                    }
-                    RustPayload::Array(_) => {
-                        writeln!(c, r#"extern uint8_t {symbol}({params}, uint8_t *, uint32_t *);
-static Result alu_rust_{index}({view} bytes, Array out) {{
-    uint32_t err;
-    switch ({symbol}({args}, out.data, &err)) {{"#).unwrap();
-                        "0"
-                    }
+            Output::Value(payload) => {
+                let (ret, wrapper, before, after) = match payload {
+                    RustPayload::U32 => ("uint32_t", "uint32_t", "return ", ""),
+                    RustPayload::Owner(_) => ("void *", "void *", "return ", ""),
+                    RustPayload::Array(_) => ("void", "uint8_t", "", " return 0;"),
                 };
+                let params = prototype(&params);
+                let args = args.join(", ");
+                writeln!(c,"extern {ret} {symbol}({params});\nstatic {wrapper} alu_rust_{index}({view}) {{ {before}{symbol}({args});{after} }}").unwrap();
+            }
+            Output::Result(payload) => {
+                let (result, value, slot) = match payload {
+                    RustPayload::Owner(_) => {
+                        params.push("void **");
+                        args.push("&ok");
+                        ("RustResult", ".owner = ok", "void *ok;")
+                    }
+                    RustPayload::U32 => {
+                        params.push("uint32_t *");
+                        args.push("&ok");
+                        ("Result", ".value = ok", "uint32_t ok;")
+                    }
+                    RustPayload::Array(_) => ("Result", ".value = 0", ""),
+                };
+                params.push("uint32_t *");
+                args.push("&err");
+                let params = params.join(", ");
+                let args = args.join(", ");
                 let (member, variant) = program
                     .aliases
                     .variant(RUST_ERROR, "Code", &(0..0))
@@ -1196,8 +1244,13 @@ static Result alu_rust_{index}({view} bytes, Array out) {{
                 let variant = variant + 1;
                 writeln!(
                     c,
-                    r#"    case 0: return (Result){{.value = {value}}};
-    case 1: return (Result){{.error = {error}, .variant = {variant}, .value = err}};
+                    r#"extern uint8_t {symbol}({params});
+static {result} alu_rust_{index}({view}) {{
+    {slot}
+    uint32_t err;
+    switch ({symbol}({args})) {{
+    case 0: return ({result}){{{value}}};
+    case 1: return ({result}){{.error = {error}, .variant = {variant}, .value = err}};
     default: abort();
     }}
 }}"#

@@ -25,7 +25,8 @@ Install both toolchains to run the full compiler test suite.
 The [hex decoder](examples/rust-hex/README.md) shows how Alunan
 handles a Rust error after a partial write. The
 [median example](examples/rust-median/README.md) selects the system
-allocator for a Rust vector.
+allocator for a Rust vector. The [owner example](examples/rust-owner/README.md)
+borrows a Rust checksum across calls and checks its destructor count.
 Programs start with core. Import allocation and host operations
 explicitly. A host operation also requires a declared effect and the
 corresponding binding or launch grant.
