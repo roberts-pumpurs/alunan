@@ -1,33 +1,79 @@
--- Semantics v1. All indices are zero based. One step executes an instruction or an exit.
-namespace Alunan.V1
+-- Semantics v2. Each step executes one instruction or exit.
+namespace Alunan.V2
+
+inductive Family where
+  | write | overflow | bounds
+  deriving BEq, DecidableEq
+
+inductive WriteError where
+  | BrokenPipe | Full | WriteZero | Quota | WouldBlock | Denied | Encoding
+  | Interrupted | TimedOut | Reset | NotConnected | Cancelled | BindingError
+  deriving DecidableEq
+
+inductive Fault where
+  | write (cause : WriteError)
+  | overflow | bounds
+  deriving DecidableEq
+
+def Fault.family : Fault → Family
+  | .write _ => .write
+  | .overflow => .overflow
+  | .bounds => .bounds
 
 inductive Ty where
-  | bool | u8 | u32 | u64 | usize | bytes
+  | bool | u8 | u32 | u64 | usize | bytes | unit
+  | result (ok : Ty) (err : Family)
   deriving BEq, DecidableEq
 
 def Ty.limit (bits : Nat) : Ty → Nat
+  | .unit => 1
   | .bool => 2
   | .u8 => 256
   | .u32 => 2^32
   | .u64 => 2^64
   | .usize => 2^bits
-  | .bytes => 0
+  | .bytes | .result .. => 0
 
 def Ty.unsigned : Ty → Bool
-  | .bool | .bytes => false
-  | _ => true
+  | .u8 | .u32 | .u64 | .usize => true
+  | _ => false
 
 inductive Value where
   | scalar (ty : Ty) (n : Nat)
   | bytes (data : List Nat)
+  | ok (payload : Value)
+  | error (cause : Fault)
   deriving DecidableEq
 
 def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
   | .scalar t n => expected == t && n < t.limit bits
   | .bytes xs => expected == .bytes && xs.length < 2^bits && xs.all (· < 256)
+  | .ok v => match expected with
+    | .result t _ => v.valid bits t
+    | _ => false
+  | .error e => match expected with
+    | .result _ family => e.family == family
+    | _ => false
 
 inductive Binary where
-  | eq | ne | lt | le | gt | ge | add | sub | wrappingAdd
+  | eq | ne | lt | le | gt | ge | add | sub | wrappingAdd | checkedAdd
+
+-- Both kinds of substitution are visible in the graph and in the trace.
+inductive Boundary where
+  | function (name : List Nat)
+  | operation (name : List Nat)
+  deriving DecidableEq
+
+structure Assumption where
+  boundary : Boundary
+  params : List Ty
+  result : Ty
+  deriving DecidableEq
+
+inductive Target where
+  | body (index : Nat)
+  | handler (operation : List Nat) (index : Nat)
+  | assumed (index : Nat)
 
 inductive Op where
   | constant (n : Nat)
@@ -37,7 +83,11 @@ inductive Op where
   | neg (src : Nat)
   | len (src : Nat)
   | index (src i : Nat)
+  | getByte (src i : Nat)
   | binary (op : Binary) (lhs rhs : Nat)
+  | ok (src : Nat)
+  | error (cause : Fault)
+  | call (target : Target) (args : List Nat)
 
 structure Instruction where
   dest : Nat
@@ -45,23 +95,37 @@ structure Instruction where
 
 inductive Exit where
   | ret (src : Nat)
+  | retUnit
+  | retError (src : Nat)
   | jump (target : Nat)
   | branch (test yes no : Nat)
+  | propagate (src dest success failure : Nat)
 
 structure Block where
   code : List Instruction
   exit : Exit
 
-structure Program where
-  bits : Nat
+structure Definition where
   params : List Ty
   result : Ty
   locals : List Ty
   blocks : List Block
 
-def Instruction.valid (p : Program) (i : Instruction) : Bool := Id.run do
-  let some t := p.locals[i.dest]? | return false
-  let has := fun n ty => p.locals[n]? == some ty
+structure Program where
+  bits : Nat
+  root : Definition
+  helpers : List Definition
+  assumptions : List Assumption
+
+def Program.lookup (p : Program) (i : Nat) := (p.root :: p.helpers)[i]?
+
+def Target.signature (p : Program) : Target → Option (List Ty × Ty)
+  | .body i | .handler _ i => (p.lookup i).map fun d => (d.params, d.result)
+  | .assumed i => p.assumptions[i]?.map fun a => (a.params, a.result)
+
+def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool := Id.run do
+  let some t := d.locals[i.dest]? | return false
+  let has := fun n ty => d.locals[n]? == some ty
   return match i.op with
     | .constant n => n < t.limit p.bits
     | .bytes xs => (Value.bytes xs).valid p.bits t
@@ -69,26 +133,45 @@ def Instruction.valid (p : Program) (i : Instruction) : Bool := Id.run do
     | .neg x => t == .bool && has x .bool
     | .len x => t == .usize && has x .bytes
     | .index x k => t == .u8 && has x .bytes && has k .usize
+    | .getByte x k => t == .result .u8 .bounds && has x .bytes && has k .usize
+    | .ok x => match t with
+      | .result ok _ => has x ok
+      | _ => false
+    | .error e => (Value.error e).valid p.bits t
+    | .call target args => match target.signature p with
+      | some (params, result) =>
+        t == result && args.map (fun x => d.locals[x]?) == params.map some
+      | none => false
     | .binary op x y =>
-      match p.locals[x]? with
+      match d.locals[x]? with
       | none => false
       | some a => has y a && match op with
-        | .eq | .ne => a != .bytes && t == .bool
+        | .eq | .ne => (a.unsigned || a == .bool) && t == .bool
         | .lt | .gt | .le | .ge => a.unsigned && t == .bool
         | .add | .sub | .wrappingAdd => a.unsigned && t == a
+        | .checkedAdd => a.unsigned && t == .result a .overflow
 
-def Exit.valid (p : Program) : Exit → Bool
-  | .ret x => p.locals[x]? == some p.result
-  | .jump b => b < p.blocks.length
+def Exit.valid (d : Definition) : Exit → Bool
+  | .ret x => d.locals[x]? == some d.result
+  | .retUnit => d.result == .unit
+  | .retError x => match d.locals[x]?, d.result with
+    | some (.result _ a), .result _ b => a == b
+    | _, _ => false
+  | .jump b => b < d.blocks.length
   | .branch x y n =>
-    p.locals[x]? == some .bool && y < p.blocks.length && n < p.blocks.length
+    d.locals[x]? == some .bool && y < d.blocks.length && n < d.blocks.length
+  | .propagate x dest y n => match d.locals[x]? with
+    | some (.result ok _) =>
+      d.locals[dest]? == some ok && y < d.blocks.length && n < d.blocks.length
+    | _ => false
 
 def Program.wellFormed (p : Program) : Bool :=
-  (p.bits == 32 || p.bits == 64) && p.locals.take p.params.length == p.params &&
-    !p.blocks.isEmpty && p.blocks.all fun b =>
-      b.exit.valid p && b.code.all (Instruction.valid p)
+  (p.bits == 32 || p.bits == 64) && (p.root :: p.helpers).all fun d =>
+    d.locals.take d.params.length == d.params && !d.blocks.isEmpty && d.blocks.all fun b =>
+      b.exit.valid d && b.code.all (Instruction.valid p d)
 
 structure Frame where
+  function : Nat
   block : Nat
   offset : Nat
   slots : List (Option Value)
@@ -96,10 +179,26 @@ structure Frame where
 
 def Frame.read (f : Frame) (i : Nat) : Option Value := f.slots[i]?.join
 
-def Program.entry (p : Program) (args : List Value) : Option Frame := do
-  guard (args.length == p.params.length)
-  guard ((p.params.zip args).all fun (ty, v) => v.valid p.bits ty)
-  return ⟨0, 0, args.map some ++ List.replicate (p.locals.length - args.length) none⟩
+def Definition.start (d : Definition) (index : Nat) (args : List Value) : Frame :=
+  ⟨index, 0, 0, args.map some ++ List.replicate (d.locals.length - args.length) none⟩
+
+inductive Event where
+  | assumed (boundary : Boundary) (args : List Value)
+  | request (operation : List Nat) (args : List Value)
+  deriving DecidableEq
+
+structure Machine where
+  active : Frame
+  callers : List (Frame × Nat)
+  answers : List Value
+  trace : List Event
+  deriving DecidableEq
+
+def Program.entry (p : Program) (args answers : List Value) : Option Machine := do
+  guard (args.length == p.root.params.length && answers.length == p.assumptions.length)
+  guard ((p.root.params.zip args).all fun (ty, v) => v.valid p.bits ty)
+  guard ((p.assumptions.zip answers).all fun (a, v) => v.valid p.bits a.result)
+  return ⟨p.root.start 0 args, [], answers, []⟩
 
 private def boolean (b : Bool) : Value := .scalar .bool (if b then 1 else 0)
 
@@ -113,6 +212,8 @@ def Binary.eval (bits : Nat) (ty : Ty) (x y : Nat) : Binary → Option Value
   | .add => if x + y < ty.limit bits then some (.scalar ty (x + y)) else none
   | .sub => if y ≤ x then some (.scalar ty (x - y)) else none
   | .wrappingAdd => some (.scalar ty ((x + y) % ty.limit bits))
+  | .checkedAdd =>
+    some (if x + y < ty.limit bits then .ok (.scalar ty (x + y)) else .error .overflow)
 
 private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
   | .constant n => some (.scalar ty n)
@@ -128,45 +229,92 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .bytes xs ← f.read x | none
     let .scalar .usize i ← f.read k | none
     return .scalar .u8 (← xs[i]?)
+  | .getByte x k => do
+    let .bytes xs ← f.read x | none
+    let .scalar .usize i ← f.read k | none
+    return match xs[i]? with
+      | some b => .ok (.scalar .u8 b)
+      | none => .error .bounds
   | .binary op a b => do
     let .scalar t x ← f.read a | none
     let .scalar _ y ← f.read b | none
     op.eval p.bits t x y
+  | .ok x => return .ok (← f.read x)
+  | .error e => some (.error e)
+  | .call .. => none  -- Calls change the machine stack in advance.
 
 inductive State where
-  | running (frame : Frame)
-  | returned (v : Value)
-  | stuck
+  | running (machine : Machine)
+  | returned (v : Value) (trace : List Event)
+  | stuck (trace : List Event)
   deriving DecidableEq
 
-private def advance (p : Program) (f : Frame) : Option State := do
-  let block ← p.blocks[f.block]?
+private def Frame.store (f : Frame) (dest : Nat) (v : Value) : Frame :=
+  { f with slots := f.slots.set dest (some v) }
+
+private def Machine.finish (m : Machine) (v : Value) : State :=
+  match m.callers with
+  | [] => .returned v m.trace
+  | (f, dest) :: rest => .running {m with active := f.store dest v, callers := rest}
+
+private def advance (p : Program) (m : Machine) : Option State := do
+  let f := m.active
+  let d ← p.lookup f.function
+  let block ← d.blocks[f.block]?
   if let some i := block.code[f.offset]? then
-    let value ← evaluate p f (← p.locals[i.dest]?) i.op
-    let slots := match i.op with
-      | .take x => f.slots.set x none
-      | _ => f.slots
-    return .running ⟨f.block, f.offset + 1, slots.set i.dest (some value)⟩
+    let next := {f with offset := f.offset + 1}
+    if let .call target operands := i.op then
+      let args ← operands.mapM f.read
+      match target with
+      | .assumed k =>
+        let a ← p.assumptions[k]?
+        let v ← m.answers[k]?
+        return .running {m with
+          active := next.store i.dest v
+          trace := m.trace ++ [.assumed a.boundary args]}
+      | .body k | .handler _ k =>
+        let child ← p.lookup k
+        let trace := match target with
+          | .handler name _ => m.trace ++ [.request name args]
+          | _ => m.trace
+        return .running {m with
+          active := child.start k args
+          callers := (next, i.dest) :: m.callers, trace}
+    let value ← evaluate p f (← d.locals[i.dest]?) i.op
+    let out := match i.op with
+      | .take x => {next with slots := f.slots.set x none}
+      | _ => next
+    return .running {m with active := out.store i.dest value}
   guard (f.offset == block.code.length)
+  let jump := fun b => {f with block := b, offset := 0}
   match block.exit with
-  | .ret x => return .returned (← f.read x)
-  | .jump b => return .running ⟨b, 0, f.slots⟩
+  | .ret x => return m.finish (← f.read x)
+  | .retUnit => return m.finish (.scalar .unit 0)
+  | .retError x =>
+    let .error e ← f.read x | none
+    return m.finish (.error e)
+  | .jump b => return .running {m with active := jump b}
   | .branch test yes no =>
     let .scalar .bool n ← f.read test | none
-    return .running ⟨if n == 1 then yes else no, 0, f.slots⟩
+    return .running {m with active := jump (if n == 1 then yes else no)}
+  | .propagate src dest success failure =>
+    match ← f.read src with
+    | .ok v => return .running {m with active := (jump success).store dest v}
+    | .error _ => return .running {m with active := jump failure}
+    | _ => none
 
-def step (p : Program) (f : Frame) : State := (advance p f).getD .stuck
+def step (p : Program) (m : Machine) : State := (advance p m).getD (.stuck m.trace)
 
 inductive Steps (p : Program) : State → State → Prop where
   | refl (s) : Steps p s s
-  | next (f s) : Steps p (step p f) s → Steps p (.running f) s
+  | next (m s) : Steps p (step p m) s → Steps p (.running m) s
 
-def Diverges (p : Program) (start : Frame) : Prop :=
-  ∃ path : Nat → Frame, path 0 = start ∧ ∀ n, step p (path n) = .running (path (n+1))
+def Diverges (p : Program) (start : Machine) : Prop :=
+  ∃ path : Nat → Machine, path 0 = start ∧ ∀ n, step p (path n) = .running (path (n+1))
 
 -- A running state at the fuel limit records where exploration stopped.
 def explore (p : Program) : Nat → State → State
-  | n+1, .running f => explore p n (step p f)
+  | n+1, .running m => explore p n (step p m)
   | _, s => s
 
 theorem explore_steps (p : Program) (fuel : Nat) (s : State) :
@@ -175,11 +323,12 @@ theorem explore_steps (p : Program) (fuel : Nat) (s : State) :
   | zero => exact .refl _
   | succ n ih =>
     cases s with
-    | running f => exact .next f _ (ih _)
-    | returned _ | stuck => exact .refl _
+    | running m => exact .next m _ (ih _)
+    | returned _ | stuck _ => exact .refl _
 
-def Program.run (p : Program) (fuel : Nat) (args : List Value) : Option State := do
+def Program.run (p : Program) (fuel : Nat) (args : List Value)
+    (answers : List Value := []) : Option State := do
   guard p.wellFormed
-  return explore p fuel (.running (← p.entry args))
+  return explore p fuel (.running (← p.entry args answers))
 
-end Alunan.V1
+end Alunan.V2

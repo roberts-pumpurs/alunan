@@ -64,3 +64,51 @@ fn source_offsets_and_graph_identity_change_independently() {
     assert_ne!(original.0, changed.0);
     assert!(export(&file, "no.alu::yes").is_err());
 }
+
+#[test]
+fn assumptions_are_explicit_and_must_match_an_unbound_request_or_pure_call() {
+    let line = Path::new("examples/line.alu");
+    let missing = export(line, "report").unwrap_err();
+    assert!(missing.contains("--assume Output.line") && missing.contains("Output.line(line)?"));
+    for (item, names, expected) in [
+        ("report", &["Output.line", "Output.line"][..], "repeated"),
+        ("report", &["Output.line", "unknown"][..], "unused"),
+        ("visit", &["Output.line"][..], "handler"),
+        ("visit", &["report"][..], "effectful callee"),
+    ] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_alunan"));
+        cmd.args(["dump-lean", "--item", item]).arg(line);
+        for name in names {
+            cmd.args(["--assume", name]);
+        }
+        let result = cmd.output().unwrap();
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(!result.status.success() && result.stdout.is_empty());
+        assert!(stderr.contains(expected), "{stderr}");
+    }
+}
+
+#[test]
+fn graph_identity_follows_reachable_helpers_and_ignores_function_indices() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("calls.alu");
+    let key = |definitions: &str| {
+        fs::write(
+            &file,
+            format!("fn root() -> Bool {{ helper() }}\n{definitions}"),
+        )
+        .unwrap();
+        export(&file, "root")
+            .unwrap()
+            .lines()
+            .find(|line| line.starts_with("-- graph "))
+            .unwrap()
+            .to_owned()
+    };
+    let original = key("fn helper() -> Bool { true }");
+    assert_eq!(
+        original,
+        key("fn unrelated() -> Bool { false } fn helper() -> Bool { true }")
+    );
+    assert_ne!(original, key("fn helper() -> Bool { false }"));
+}

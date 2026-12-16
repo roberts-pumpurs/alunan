@@ -3,7 +3,8 @@
 Status: Proposed
 
 The [pure function prototype](../0135-checked-lean-export.md) implements
-the first subset and records its limits.
+the first subset. [Calls and propagation](../0136-lean-requests.md)
+extend it to the line reporter.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

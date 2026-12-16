@@ -1,28 +1,55 @@
 import Alunan
-open Alunan.V1
+open Alunan.V2
 
-private def copyByte : Program :=
-  ⟨64, [.u8], .u8, [.u8, .u8], [⟨[⟨1, .copy 0⟩], .ret 0⟩]⟩
+private def copyByte : Definition :=
+  ⟨[.u8], .u8, [.u8, .u8], [⟨[⟨1, .copy 0⟩], .ret 0⟩]⟩
 
-example : copyByte.run 2 [.scalar .u8 255] = some (.returned (.scalar .u8 255)) := by decide +kernel
-example : copyByte.run 2 [.scalar .u8 256] = none := by decide +kernel
-example : copyByte.run 2 [] = none := by decide +kernel
-example : copyByte.run 2 [.scalar .u32 1] = none := by decide +kernel
-example : copyByte.run 1 [.scalar .u8 7] =
-    some (.running ⟨0, 1, [some (.scalar .u8 7), some (.scalar .u8 7)]⟩) := by decide +kernel
+private def program (d : Definition) : Program := ⟨64, d, [], []⟩
 
-example : { copyByte with bits := 8 }.wellFormed = false := by decide +kernel
-example : { copyByte with locals := [.u8, .bool] }.wellFormed = false := by decide +kernel
-example : { copyByte with blocks := [⟨[], .ret 2⟩] }.wellFormed = false := by decide +kernel
-example : { copyByte with blocks := [⟨[], .ret 1⟩] }.run 1 [.scalar .u8 7] =
-    some .stuck := by decide +kernel
-example : { copyByte with blocks := [⟨[⟨1, .take 0⟩], .ret 0⟩] }.run 2 [.scalar .u8 7] =
-    some .stuck := by decide +kernel
+example : (program copyByte).run 2 [.scalar .u8 255] =
+    some (.returned (.scalar .u8 255) []) := by decide +kernel
+example : (program copyByte).run 2 [.scalar .u8 256] = none := by decide +kernel
+example : (program copyByte).run 2 [] = none := by decide +kernel
+example : (program copyByte).run 2 [.scalar .u32 1] = none := by decide +kernel
+example : (program copyByte).run 1 [.scalar .u8 7] =
+    some (.running ⟨⟨0, 0, 1, [some (.scalar .u8 7), some (.scalar .u8 7)]⟩, [], [], []⟩) :=
+  by decide +kernel
+
+example : { program copyByte with bits := 8 }.wellFormed = false := by decide +kernel
+example : (program { copyByte with locals := [.u8, .bool] }).wellFormed = false := by decide +kernel
+example : (program { copyByte with blocks := [⟨[], .ret 2⟩] }).wellFormed = false := by decide +kernel
+example : (program { copyByte with blocks := [⟨[], .ret 1⟩] }).run 1 [.scalar .u8 7] =
+    some (.stuck []) := by decide +kernel
+example : (program { copyByte with blocks := [⟨[⟨1, .take 0⟩], .ret 0⟩] }).run 2 [.scalar .u8 7] =
+    some (.stuck []) := by decide +kernel
 
 private def byteAt : Program :=
-  ⟨32, [.bytes, .usize], .u8, [.bytes, .usize, .u8], [⟨[⟨2, .index 0 1⟩], .ret 2⟩]⟩
+  ⟨32, ⟨[.bytes, .usize], .u8, [.bytes, .usize, .u8], [⟨[⟨2, .index 0 1⟩], .ret 2⟩]⟩, [], []⟩
 
 example : byteAt.run 2 [.bytes [10], .scalar .usize 0] =
-    some (.returned (.scalar .u8 10)) := by decide +kernel
-example : byteAt.run 2 [.bytes [10], .scalar .usize 1] = some .stuck := by decide +kernel
+    some (.returned (.scalar .u8 10) []) := by decide +kernel
+example : byteAt.run 2 [.bytes [10], .scalar .usize 1] = some (.stuck []) := by decide +kernel
 example : byteAt.run 2 [.bytes [256], .scalar .usize 0] = none := by decide +kernel
+
+private def invoke (target : Target) (args : List Nat) : Program :=
+  program {copyByte with blocks := [⟨[⟨1, .call target args⟩], .ret 1⟩]}
+
+example : (invoke (.body 1) [0]).wellFormed = false := by decide +kernel
+example : (invoke (.body 0) []).wellFormed = false := by decide +kernel
+example : (invoke (.assumed 0) [0]).wellFormed = false := by decide +kernel
+
+-- An error may cross success types. A success must never escape on that edge.
+private def rethrow (family : Family) : Program :=
+  program ⟨[.result .unit .write], .result .bool family, [.result .unit .write], [⟨[], .retError 0⟩]⟩
+
+example : (rethrow .bounds).wellFormed = false := by decide +kernel
+example : (rethrow .write).run 1 [.ok (.scalar .unit 0)] = some (.stuck []) := by decide +kernel
+example : (rethrow .write).run 1 [.error .overflow] = none := by decide +kernel
+
+private def model : Program :=
+  { invoke (.assumed 0) [0] with assumptions := [⟨.function [97], [.u8], .u8⟩] }
+
+example : model.run 2 [.scalar .u8 1] = none := by decide +kernel
+example : model.run 2 [.scalar .u8 1] [.scalar .bool 1] = none := by decide +kernel
+example : model.run 2 [.scalar .u8 1] [.scalar .u8 2] =
+    some (.returned (.scalar .u8 2) [.assumed (.function [97]) [.scalar .u8 1]]) := by decide +kernel

@@ -179,6 +179,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0133. Rust generic imports](adr/0133-rust-generic-imports.md) | Accepted for the native prototype | Select a concrete slice or array length at import and let rustc check the bound and lifetime. |
 | [0134. Rust visitors](adr/0134-rust-visitors.md) | Accepted for the native prototype | Check borrowed callbacks, delivery on the caller's thread and early stop on false or error. |
 | [0135. Export a checked function to Lean](adr/0135-checked-lean-export.md) | Accepted for the pure function prototype | Check typed control flow and prove that the WebSocket parser rejects long version fields. |
+| [0136. Trace requests and propagate errors in Lean](adr/0136-lean-requests.md) | Accepted for the checked IR prototype | Prove how the line reporter handles a failed write and run installed handlers. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

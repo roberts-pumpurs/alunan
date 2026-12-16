@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]";
+const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]";
 
 #[derive(Default)]
 struct Options {
@@ -21,6 +21,7 @@ struct Options {
     package: Option<String>,
     bin: Option<String>,
     item: Option<String>,
+    assumptions: Vec<String>,
     target: Option<String>,
     trace: bool,
     locked: bool,
@@ -44,6 +45,10 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
                 if option.replace(value.into()).is_some() {
                     return Err(format!("repeated {flag}"));
                 }
+            }
+            "--assume" if cmd == "dump-lean" => {
+                opts.assumptions
+                    .push(iter.next().and_then(|s| s.to_str()).ok_or(USAGE)?.into());
             }
             "--item" if cmd == "dump-lean" && opts.item.is_none() => {
                 opts.item = Some(iter.next().and_then(|s| s.to_str()).ok_or(USAGE)?.into());
@@ -332,6 +337,7 @@ pub fn command() -> Result<u8, String> {
                 program,
                 sources,
                 opts.item.as_deref().ok_or(USAGE)?,
+                &opts.assumptions,
             )?)?,
             "dump-ir" => output(&program.dump(&sources.text))?,
             "dump-c" => output(&native::emit(program, &sources.text)?)?,

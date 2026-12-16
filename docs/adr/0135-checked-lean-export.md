@@ -30,7 +30,7 @@ The [exporter](../../src/adr_0102_lean.rs) visits both successors of each
 reachable branch and diagnoses unsupported instructions at their source.
 It emits nothing on failure.
 
-The compiler prints data for [Alunan.V1](../../verification/Alunan.lean).
+The compiler prints data for [Alunan.V2](../../verification/Alunan.lean).
 Lean checks every operand type, local, branch target, return and literal
 before execution. Parameters occupy the first slots in declaration order.
 The exporter numbers other slots on first use and blocks in breadth-first
@@ -73,10 +73,9 @@ fail the graph check. Changing the final digit test from `<=` to `<`
 must break the claim for 255.
 
 These proofs concern the exported graph. They rely on the compiler
-to translate the source correctly. The command accepts no calls,
-handlers, refinements or Result propagation. The proof of the line
-report's failure path still needs those operations or explicit
-substitutions. Each dump uses the name `Subject` in an isolated Lean
+to translate the source correctly. [The second version](0136-lean-requests.md)
+adds calls, capture-free handlers and Result propagation. Refinements
+remain unsupported. Each dump uses the name `Subject` in an isolated Lean
 project. The fingerprints grant no cache reuse or proof identity.
 [Proof packages](0100_formal_verification/0110-packages.md) still need
 to bind a reviewed claim to its exact inputs. Ordinary Alunan builds

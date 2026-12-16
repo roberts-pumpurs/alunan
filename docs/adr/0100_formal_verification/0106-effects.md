@@ -2,6 +2,9 @@
 
 Status: Proposed
 
+[The checked IR prototype](../0136-lean-requests.md) follows capture-free
+installations and records supplied replies as assumptions.
+
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
 ## Context

@@ -104,6 +104,8 @@ in that function. The dump runs the same checks as `run`.
 For a pure function, `target/debug/alunan dump-lean examples/line.alu --item matches`
 prints the checked graph for Lean. See [the supported operations and
 WebSocket proof](docs/adr/0135-checked-lean-export.md).
+The [report proof](docs/adr/0136-lean-requests.md) traces the output
+request and checks that a broken pipe reaches the caller.
 
 ## Build a native command
 

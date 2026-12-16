@@ -39,7 +39,8 @@ subset leaves the rest of a proposal open.
 | 0132 | The [owner example](../examples/rust-owner/README.md) borrows an [opaque Rust checksum](adr/0132-rust-owners.md), consumes it on success or failure and checks explicit and deferred release. | Local bindings only. A function taking an owner cannot return one. Pinned and generic types remain unsupported. |
 | 0096, 0133 | [Rust generic imports](adr/0133-rust-generic-imports.md) select a shared slice, an exclusive slice or a constant byte array length. Rust checks the trait bounds and re-export identity. | One input parameter and a concrete result. Each specialization needs its own local name. |
 | 0097, 0134 | [Reviewed visitors](adr/0134-rust-visitors.md) call Alunan on the calling thread. The [example](../examples/rust-checksum/src/bin/visitor.alu) borrows a record through a handler and distinguishes a stop from a callback error. | Only synchronous byte scans. No retained callbacks, worker delivery or independent second error. |
-| 0101, 0102, 0135 | [Lean export](adr/0135-checked-lean-export.md) covers pure scalar and byte loops. [The version proof](../verification/Version.lean) excludes every version field longer than three bytes. | The proof covers the checked graph. Calls, effects and proof packages remain open. |
+| 0101, 0102, 0135 | [Lean export](adr/0135-checked-lean-export.md) covers pure scalar and byte loops. [The version proof](../verification/Version.lean) excludes every version field longer than three bytes. | The proof covers the checked graph. Proof packages remain open. |
+| 0101, 0102, 0106, 0136 | [Lean calls and results](adr/0136-lean-requests.md) follow capture-free handlers. The line reporter propagates every supplied write error. Concrete proofs execute the matcher and BrokenPipe for specific input classes. | The general matcher proof, handler state and host models remain open. |
 
 ### What changed after writing the WebSocket pair
 

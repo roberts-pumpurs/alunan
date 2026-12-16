@@ -1,0 +1,26 @@
+handler Sink implements Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError> { Ok(()) }
+}
+
+fn installed(line: Bytes, pattern: Bytes, broken: Bool) -> Result<Bool, WriteError> {
+    if broken { return handle report(line, pattern) with BrokenPipe; }
+    handle report(line, pattern) with Sink
+}
+
+fn status(line: Bytes, pattern: Bytes, broken: Bool) -> Int {
+    match installed(line, pattern, broken) {
+        Ok(hit) => { if hit { 1 } else { 0 } },
+        Err(WriteError.BrokenPipe) => 2,
+        Err(_) => 3,
+    }
+}
+
+fn main() -> Int {
+    if status(b"a", b"a", false) != 1 { return 6; }
+    if status(b"abc", b"bc", true) != 2 { return 1; }
+    if status(b"abc", b"bc", false) != 1 { return 2; }
+    if status(b"abc", b"d", true) != 0 { return 3; }
+    if status(b"", b"", true) != 2 { return 4; }
+    if status(b"abc", b"a", true) != 2 { return 5; }
+    0
+}

@@ -1,4 +1,5 @@
 //! Serialize checked data only. The transition rules live in verification/Alunan.lean.
+mod calls;
 use crate::{
     adr_0067_modules::declaration_name,
     adr_0069_compilation_targets as targets,
@@ -7,9 +8,10 @@ use crate::{
     diagnostic::{Error, Result},
     explicit::sources::Sources,
 };
+use calls::{Instance, Selection};
 use std::fmt::Write;
 
-fn ty(t: Ty) -> Option<&'static str> {
+fn ty(t: Ty) -> Option<String> {
     match t {
         Ty::Bool => Some(".bool"),
         Ty::U8 => Some(".u8"),
@@ -17,6 +19,16 @@ fn ty(t: Ty) -> Option<&'static str> {
         Ty::U64 => Some(".u64"),
         Ty::Usize => Some(".usize"),
         Ty::Bytes => Some(".bytes"),
+        Ty::Unit => Some(".unit"),
+        Ty::Result(ResultShape::Scalar(payload), errors) => {
+            let family = match errors {
+                Errors::WRITE => "write",
+                Errors::BOUNDS => "bounds",
+                Errors::OVERFLOW => "overflow",
+                _ => return None,
+            };
+            return Some(format!("(.result {} .{family})", ty(payload.ty())?));
+        }
         Ty::RustOwner(..)
         | Ty::Enum(..)
         | Ty::Union(..)
@@ -43,7 +55,6 @@ fn ty(t: Ty) -> Option<&'static str> {
         | Ty::ByteRef(..)
         | Ty::Float
         | Ty::I64
-        | Ty::Unit
         | Ty::Optional(..)
         | Ty::Result(..)
         | Ty::Arena
@@ -54,22 +65,25 @@ fn ty(t: Ty) -> Option<&'static str> {
         | Ty::Allocator(..)
         | Ty::Buffer(..) => None,
     }
+    .map(str::to_owned)
 }
 
 // Parameters come first. Number the remaining slots on first use and blocks
 // in breadth-first order. Arena allocation order is not part of the subject.
-struct Graph<'a> {
+struct Graph<'a, 's> {
+    instance: Instance,
+    selection: &'s mut Selection<'a>,
     program: &'a Program,
     body: &'a Body,
     slots: la_arena::ArenaMap<LocalId, usize>,
-    types: Vec<&'static str>,
+    types: Vec<String>,
     blocks: la_arena::ArenaMap<BlockId, usize>,
     queue: Vec<BlockId>,
     sites: Vec<Span>,
 }
 
-impl Graph<'_> {
-    fn checked_type(&self, t: Ty, span: &Span) -> Result<&'static str> {
+impl Graph<'_, '_> {
+    fn checked_type(&self, t: Ty, span: &Span) -> Result<String> {
         ty(t).ok_or_else(|| {
             Error::new(
                 span.clone(),
@@ -128,13 +142,21 @@ impl Graph<'_> {
                 };
                 format!(".binary .{name} {} {}", slot(x)?, slot(y)?)
             }
-            Op::Call(ref target, ..) => {
-                return Err(unsupported(match target {
-                    Target::Abstract(_) => "abstract calls",
-                    Target::Function(_) => "function calls",
-                    Target::Tail(_) => "tail calls",
-                    Target::Operation { .. } => "effect operations",
-                }));
+            Op::Call(ref target, ref args, _) => {
+                let args = args.iter().map(|&x| slot(x)).collect::<Result<Vec<_>>>()?;
+                format!(".call {} {args:?}", self.target(target, span)?)
+            }
+            Op::CheckedAdd(x, y) => format!(".binary .checkedAdd {} {}", slot(x)?, slot(y)?),
+            Op::GetByte(x, k) => format!(".getByte {} {}", slot(x)?, slot(k)?),
+            Op::Ok(x) => format!(".ok {}", slot(x)?),
+            Op::Failure(crate::stream::Failure::BoundsError) => ".error .bounds".into(),
+            Op::Failure(crate::stream::Failure::Overflow) => ".error .overflow".into(),
+            Op::Failure(cause) => {
+                let variant = crate::recover::IoVariant::ALL
+                    .into_iter()
+                    .find(|v| v.member() == Errors::WRITE && v.1 == cause)
+                    .ok_or_else(|| unsupported("this error variant"))?;
+                format!(".error (.write .{})", variant.name().1)
             }
             Op::Comptime(..)
             | Op::BorrowPlace(..)
@@ -163,8 +185,6 @@ impl Graph<'_> {
             }
             Op::Bits(..) => return Err(unsupported("bit operations")),
             Op::Convert(..) => return Err(unsupported("numeric conversions")),
-            Op::CheckedAdd(..) => return Err(unsupported("checkedAdd")),
-            Op::GetByte(..) => return Err(unsupported("getByte")),
             Op::Slice(..) => return Err(unsupported("slicing")),
             Op::Abort => return Err(unsupported("abort")),
             Op::Rust(..) => return Err(unsupported("Rust imports")),
@@ -214,9 +234,7 @@ impl Graph<'_> {
             | Op::WrapError(..)
             | Op::Recovery(..)
             | Op::PairError(..)
-            | Op::UnwrapError(..)
-            | Op::Failure(..)
-            | Op::Ok(..) => return Err(unsupported("union or result operations")),
+            | Op::UnwrapError(..) => return Err(unsupported("union or result operations")),
             Op::Read(..)
             | Op::Write(..)
             | Op::LendFile(..)
@@ -229,33 +247,23 @@ impl Graph<'_> {
         })
     }
 
-    fn encode(&mut self, sig: &Signature) -> Result<String> {
-        let body = self.body;
-        if !sig.needs.is_empty()
-            || !sig.captures.is_empty()
-            || !sig.callbacks.is_empty()
-            || !body.installations.is_empty()
-            || !sig.predicates.is_empty()
-            || sig.result_predicate.is_some()
-            || !sig.limits.is_empty()
-            || sig.result_bound.is_some()
-            || sig.slices.is_some()
-        {
-            return Err(Error::new(
-                sig.span.clone(),
-                "Lean export requires a pure function without captures or refinements",
-            ));
-        }
-        let result = self.checked_type(sig.result, &sig.span)?;
-        for (id, _) in body.locals.iter().take(sig.params.len()) {
-            self.local(id, &sig.span)?;
-        }
-        let params = sig
+    fn parameters(&self, sig: &Signature) -> Result<String> {
+        Ok(sig
             .params
             .iter()
             .map(|(_, t)| self.checked_type(*t, &sig.span))
             .collect::<Result<Vec<_>>>()?
-            .join(", ");
+            .join(", "))
+    }
+
+    fn encode(&mut self, sig: &Signature) -> Result<String> {
+        let body = self.body;
+        calls::check_contract(sig)?;
+        let result = self.checked_type(sig.result, &sig.span)?;
+        for (id, _) in body.locals.iter().take(sig.params.len()) {
+            self.local(id, &sig.span)?;
+        }
+        let params = self.parameters(sig)?;
         self.block(body.entry);
         let mut blocks = Vec::new();
         while let Some(&id) = self.queue.get(blocks.len()) {
@@ -271,6 +279,9 @@ impl Graph<'_> {
             let span = &body.sites[b.site];
             self.sites.push(span.clone());
             let exit = match b.exit {
+                Exit::Return(Some(x)) if body.locals[x].0 != sig.result => {
+                    format!(".retError {}", self.local(x, span)?)
+                }
                 Exit::Return(Some(x)) => format!(".ret {}", self.local(x, span)?),
                 Exit::Jump(b) => format!(".jump {}", self.block(b)),
                 Exit::Branch { test, yes, no } => format!(
@@ -279,7 +290,20 @@ impl Graph<'_> {
                     self.block(yes),
                     self.block(no)
                 ),
-                Exit::Propagate { .. } | Exit::Diverge | Exit::Return(None) => {
+                Exit::Propagate {
+                    result,
+                    dest,
+                    success,
+                    failure,
+                } => format!(
+                    ".propagate {} {} {} {}",
+                    self.local(result, span)?,
+                    self.local(dest, span)?,
+                    self.block(success),
+                    self.block(failure)
+                ),
+                Exit::Return(None) => ".retUnit".into(),
+                Exit::Diverge => {
                     return Err(Error::new(
                         span.clone(),
                         "Lean export does not support this exit",
@@ -289,8 +313,7 @@ impl Graph<'_> {
             blocks.push(format!("⟨[{}], {exit}⟩", code.join(", ")));
         }
         Ok(format!(
-            "⟨{}, [{params}], {result}, [{}], [\n  {}]⟩",
-            targets::current().bits,
+            "⟨[{params}], {result}, [{}], [\n  {}]⟩",
             self.types.join(", "),
             blocks.join(",\n  ")
         ))
@@ -301,6 +324,7 @@ pub fn export(
     program: &Program,
     sources: &Sources,
     item: &str,
+    assumptions: &[String],
 ) -> std::result::Result<String, String> {
     let (path, name) = item
         .rsplit_once("::")
@@ -317,19 +341,35 @@ pub fn export(
     if candidates.next().is_some() {
         return Err(format!("ambiguous function {item}, select FILE.alu::NAME"));
     }
-    let mut graph = Graph {
-        program,
-        body: &program.bodies[index],
-        slots: Default::default(),
-        types: vec![],
-        blocks: Default::default(),
-        queue: vec![],
-        sites: vec![sig.span.clone()],
-    };
-    let data = graph.encode(sig).map_err(|e| e.render_files(sources))?;
+    let mut selection = Selection::new(index, sig, assumptions);
+    let mut definitions = Vec::new();
+    let mut sites = Vec::new();
+    while let Some(instance) = selection.queue.get(definitions.len()).cloned() {
+        let sig = &program.signatures[instance.function];
+        let mut graph = Graph {
+            program,
+            body: &program.bodies[instance.function],
+            instance,
+            selection: &mut selection,
+            slots: Default::default(),
+            types: vec![],
+            blocks: Default::default(),
+            queue: vec![],
+            sites: vec![sig.span.clone()],
+        };
+        definitions.push(graph.encode(sig).map_err(|e| e.render_files(sources))?);
+        sites.extend(graph.sites);
+    }
+    let models = selection.assumptions()?;
+    let data = format!(
+        "⟨{}, {}, [{}], [{models}]⟩",
+        targets::current().bits,
+        definitions[0],
+        definitions[1..].join(",\n  ")
+    );
     let mut map = String::new();
     let mut previous = None;
-    for span in graph.sites {
+    for span in sites {
         let i = file_id(&span);
         let (file, _, base) = files[i];
         if previous != Some(i) {
@@ -339,9 +379,9 @@ pub fn export(
         let range = sources.original_span(i, span.start - base..span.end - base);
         writeln!(map, "-- {} {}", range.start, range.end).unwrap();
     }
-    let semantic = blake3::hash(format!("Alunan.V1\n{data}").as_bytes());
+    let semantic = blake3::hash(format!("Alunan.V2\n{data}").as_bytes());
     let source = blake3::hash(map.as_bytes());
     Ok(format!(
-        "import Alunan\nopen Alunan.V1\nnamespace Subject\n-- graph {semantic}\n-- source map {source}\ndef program : Program := {data}\ntheorem checked : program.wellFormed = true := by decide +kernel\nend Subject\n{map}"
+        "import Alunan\nopen Alunan.V2\nnamespace Subject\n-- graph {semantic}\n-- source map {source}\ndef program : Program := {data}\ntheorem checked : program.wellFormed = true := by decide +kernel\nend Subject\n{map}"
     ))
 }

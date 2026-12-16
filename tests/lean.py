@@ -25,7 +25,7 @@ def export(item, *args, cwd=ROOT):
 def prove(data, cases, work):
     file = work / "Subject.lean"
     file.write_text(data + "".join(
-        f"example : Subject.program.run 256 [{args}] = some (.returned ({value})) "
+        f"example : Subject.program.run 256 [{args}] = some (.returned ({value}) []) "
         ":= by decide +kernel\n" for args, value in cases))
     execute("lean", file, cwd=work)
 
@@ -58,12 +58,96 @@ def exercise(source, item, cases, work, subject=None):
     return data
 
 
+def compare_driver(file, work, status=0):
+    execute(ALUNAN, "run", file, status=status)
+    binary = work / "driver"
+    execute(ALUNAN, "build", file, "-o", binary)
+    execute(binary, status=status)
+
+
+def compile_graph(data, module, work):
+    (work / f"{module}.lean").write_text(data)
+    execute("lean", "-o", f"{module}.olean", f"{module}.lean", cwd=work)
+
+
+def audit(work, module, *names, requirement=""):
+    execute("lean", "-o", work / f"{module}.olean", f"{module}.lean", cwd=LIB)
+    checker = work / "CheckProof.lean"
+    checks = "".join(f"#audit_proof {name}\n" for name in names)
+    checker.write_text(f"import Audit\nimport {module}\n{requirement}\n{checks}")
+    print(execute("lean", checker.name, cwd=work).strip())
+
+
+def reject_untrusted_helpers(work):
+    proof = work / "Incomplete.lean"
+    for helper, forbidden in [("theorem helper : False := by sorry", "sorryAx"),
+                              ("axiom helper : False", "helper")]:
+        proof.write_text(f"{helper}\ntheorem claim : False := helper\n")
+        execute("lean", "-o", "Incomplete.olean", proof.name, cwd=work)
+        checker = work / "CheckProof.lean"
+        checker.write_text("import Audit\nimport Incomplete\n#audit_proof claim\n")
+        if f"forbidden axiom {forbidden}" not in execute("lean", checker.name, cwd=work, status=1):
+            raise AssertionError(f"expected rejection of {forbidden}")
+
+
+def results(work):
+    file = LIB / "results.alu"
+    compare_driver(file, work)
+    prove(export("sum", file), [
+        (".scalar .u32 4294967294, .scalar .u32 1", ".ok (.scalar .u32 4294967295)"),
+        (".scalar .u32 4294967295, .scalar .u32 1", ".error .overflow"),
+    ], work)
+    prove(export("byte", file), [
+        (".bytes [97, 98, 99], .scalar .usize 2", ".ok (.scalar .u8 99)"),
+        (".bytes [97, 98, 99], .scalar .usize 3", ".error .bounds"),
+    ], work)
+
+
+def report(work):
+    file = ROOT / "examples/line.alu"
+    assumptions = ("--assume", "matches", "--assume", "Output.line")
+    original = export("report", file, *assumptions)
+    compile_graph(original, "Subject", work)
+    audit(work, "Report", "reportContract",
+          requirement="example : Report.contract Subject.program := reportContract")
+
+    # Preserve the declarations and replace only the command with test installations.
+    driver = work / "line.alu"
+    definitions = file.read_text().split("fn main<", 1)[0]
+    source = definitions + (LIB / "handlers.alu.in").read_text()
+    driver.write_text(source)
+    compare_driver(driver, work)
+    compile_graph(export("installed", driver), "InstalledRoot", work)
+    audit(work, "Installed", "emptyPattern", "matchingHead", "suffixSuccess", "suffixFailure", "miss")
+
+    # Strict inequality loses the final candidate even for a one-byte exact match.
+    exact = ("example : Subject.program.run 128 [.bytes [97], .bytes [97]] = "
+             "some (.returned (.scalar .bool 1) []) := by decide +kernel\n")
+    (work / "Exact.lean").write_text(export("matches", driver) + exact)
+    execute("lean", "Exact.lean", cwd=work)
+    driver.write_text(source.replace("while start <=", "while start <"))
+    compare_driver(driver, work, status=6)
+    must_fail(export("matches", driver) + exact, work)
+
+    # The mutant type-checks and still requests the write, but loses BrokenPipe.
+    driver.write_text(source.replace("Output.line(line)?;", "discard Output.line(line);"))
+    compare_driver(driver, work, status=1)
+    compile_graph(export("report", driver, *assumptions), "Subject", work)
+    error = execute("lean", "Report.lean", cwd=LIB, status=1)
+    if "Tactic `rfl` failed" not in error:
+        raise AssertionError(error)
+
+
 def main(work):
     os.environ["LEAN_PATH"] = str(work)
     if "version 4.36.0," not in execute("lean", "--version"):
         raise RuntimeError("select leanprover/lean4:v4.36.0")
-    execute("lean", "-o", work / "Alunan.olean", "Alunan.lean", cwd=LIB)
+    for module in ("Alunan", "Audit", "ReportSpec"):
+        execute("lean", "-o", work / f"{module}.olean", f"{module}.lean", cwd=LIB)
+    reject_untrusted_helpers(work)
     execute("lean", "Checks.lean", cwd=LIB)
+    exercise("fn done() -> Unit {} fn callDone() -> Bool { done(); true }", "callDone",
+             [("", "true", "", ".scalar .bool 1")], work)
     exercise("fn yes() -> Bool { true }", "yes", [("", "true", "", ".scalar .bool 1")], work)
     branch = exercise("fn less(x: u8) -> Bool { if x < 42u8 { return true; } false }",
                       "less", [("41u8", "true", ".scalar .u8 41", ".scalar .bool 1"),
@@ -102,12 +186,13 @@ def main(work):
              f".scalar .bool {int(want)}") for args, want in cases], work, original)
         if item == "validVersion":
             proof = (work / "Subject.lean").read_text()
-            (work / "Subject.lean").write_text(original)
-            execute("lean", "-o", "Subject.olean", "Subject.lean", cwd=work)
-            print(execute("lean", "Version.lean", cwd=LIB).strip())
+            compile_graph(original, "Subject", work)
+            audit(work, "Version", "rejectLongVersion")
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
-    print("Lean, interpreter and native code agree on 18 cases. "
-          "The wasm32 width check passed. Lean rejected both mutations.")
+    results(work)
+    report(work)
+    print("Lean, interpreter and native code agree on 29 cases. "
+          "The wasm32 width check passed. Lean rejected four mutations.")
 
 
 if __name__ == "__main__":

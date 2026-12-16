@@ -1,0 +1,189 @@
+use super::*;
+use crate::effects::{Effect, Provider};
+
+// A capture-free installation is fully identified by its declaring function
+// and local index. None denotes a provider parameter of the export root.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Instance {
+    pub function: usize,
+    providers: Vec<Option<(usize, usize)>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Boundary {
+    Function(usize),
+    Operation(usize, usize),
+}
+
+pub(super) struct Selection<'a> {
+    pub queue: Vec<Instance>,
+    names: &'a [String],
+    substitutions: Vec<Option<(Boundary, String)>>,
+    operations: std::collections::BTreeMap<String, (usize, usize)>,
+}
+
+impl<'a> Selection<'a> {
+    pub fn new(index: usize, sig: &Signature, names: &'a [String]) -> Self {
+        Self {
+            queue: vec![Instance {
+                function: index,
+                providers: vec![None; sig.callback_offset()],
+            }],
+            substitutions: vec![None; names.len()],
+            operations: Default::default(),
+            names,
+        }
+    }
+
+    fn register(&mut self, instance: Instance) -> usize {
+        if let Some(i) = self.queue.iter().position(|other| other == &instance) {
+            return i;
+        }
+        let index = self.queue.len();
+        self.queue.push(instance);
+        index
+    }
+
+    pub fn assumptions(self) -> std::result::Result<String, String> {
+        self.substitutions
+            .into_iter()
+            .zip(self.names)
+            .map(|(entry, name)| {
+                entry
+                    .map(|(_, data)| data)
+                    .ok_or_else(|| format!("unused or repeated Lean assumption {name}"))
+            })
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map(|v| v.join(", "))
+    }
+}
+
+pub(super) fn check_contract(sig: &Signature) -> Result<()> {
+    if sig.needs.iter().any(|e| !matches!(e, Effect::User(_)))
+        || !sig.captures.is_empty()
+        || !sig.callbacks.is_empty()
+        || !sig.predicates.is_empty()
+        || sig.result_predicate.is_some()
+        || !sig.limits.is_empty()
+        || sig.result_bound.is_some()
+        || sig.slices.is_some()
+    {
+        return Err(Error::new(
+            sig.span.clone(),
+            "Lean export does not support host effects, captures, callbacks or refinements",
+        ));
+    }
+    Ok(())
+}
+
+impl Graph<'_, '_> {
+    fn provider(&self, provider: Provider) -> Option<(usize, usize)> {
+        match provider {
+            Provider::Local(index) => Some((self.instance.function, index)),
+            Provider::Parameter(i) => self.instance.providers[i],
+        }
+    }
+
+    fn assume(
+        &mut self,
+        id: usize,
+        boundary: Boundary,
+        sig: &Signature,
+        span: &Span,
+    ) -> Result<String> {
+        let name = &self.selection.names[id];
+        if let Some((previous, _)) = &self.selection.substitutions[id] {
+            if *previous != boundary {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("ambiguous Lean assumption {name}"),
+                ));
+            }
+        } else {
+            check_contract(sig)?;
+            if !sig.needs.is_empty() {
+                return Err(Error::new(
+                    span.clone(),
+                    "cannot assume an effectful callee",
+                ));
+            }
+            let kind = match boundary {
+                Boundary::Function(_) => "function",
+                Boundary::Operation(..) => "operation",
+            };
+            let params = self.parameters(sig)?;
+            let result = self.checked_type(sig.result, &sig.span)?;
+            let data = format!("⟨.{kind} {:?}, [{params}], {result}⟩", name.as_bytes());
+            self.selection.substitutions[id] = Some((boundary, data));
+        }
+        Ok(format!("(.assumed {id})"))
+    }
+
+    pub(super) fn target(&mut self, target: &Target, span: &Span) -> Result<String> {
+        let program = self.program;
+        match target {
+            Target::Abstract(_) | Target::Tail(_) => Err(Error::new(
+                span.clone(),
+                "Lean export does not support abstract or tail calls",
+            )),
+            Target::Function(call) => {
+                let sig = &program.signatures[call.function];
+                let name = declaration_name(&sig.name);
+                if let Some(id) = self.selection.names.iter().position(|n| n == name) {
+                    return self.assume(id, Boundary::Function(call.function), sig, span);
+                }
+                let providers = call.providers.iter().map(|p| self.provider(*p)).collect();
+                let id = self.selection.register(Instance {
+                    function: call.function,
+                    providers,
+                });
+                Ok(format!("(.body {id})"))
+            }
+            Target::Operation {
+                service,
+                provider,
+                slot,
+            } => {
+                let interface = &program.interfaces[*service];
+                let op = &interface.operations[*slot];
+                let name = format!("{}.{}", declaration_name(&interface.name), op.name);
+                let operation = (*service, *slot);
+                if self
+                    .selection
+                    .operations
+                    .insert(name.clone(), operation)
+                    .is_some_and(|previous| previous != operation)
+                {
+                    return Err(Error::new(
+                        span.clone(),
+                        format!("ambiguous Lean operation {name}"),
+                    ));
+                }
+                let Some((owner, index)) = self.provider(*provider) else {
+                    let Some(id) = self.selection.names.iter().position(|n| n == &name) else {
+                        return Err(Error::new(
+                            span.clone(),
+                            format!(
+                                "unbound Lean operation {name}, export an installed root or supply --assume {name}"
+                            ),
+                        ));
+                    };
+                    return self.assume(id, Boundary::Operation(*service, *slot), op, span);
+                };
+                let installation = &program.bodies[owner].installations[index];
+                let method = &installation.methods[*slot];
+                if !installation.captures.is_empty() || !method.providers.is_empty() {
+                    return Err(Error::new(
+                        span.clone(),
+                        "Lean export requires a capture-free handler without nested providers",
+                    ));
+                }
+                let id = self.selection.register(Instance {
+                    function: method.function,
+                    providers: vec![],
+                });
+                Ok(format!("(.handler {:?} {id})", name.as_bytes()))
+            }
+        }
+    }
+}

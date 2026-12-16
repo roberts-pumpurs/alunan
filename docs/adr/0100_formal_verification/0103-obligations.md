@@ -2,6 +2,11 @@
 
 Status: Proposed
 
+The [line reporter prototype](../0136-lean-requests.md) checks the
+conditional theorem against a separate specification and audits the
+named proofs for transitive axiom dependencies. The general matcher
+proof remains open.
+
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
 ## Context
