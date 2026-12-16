@@ -73,6 +73,7 @@ pub enum ResultShape {
     Record(crate::adr_0035_library_policies::Record),
     Buffer(Storage),
     Scalar(Scalar),
+    Union(crate::unions::Scalars),
     Nested(Scalar, Errors),
 }
 
@@ -97,6 +98,7 @@ impl ResultShape {
 
     pub fn from_value(value: Ty) -> Option<Self> {
         Some(match value {
+            Ty::Union(set) => Self::Union(set),
             Ty::Text => Self::Text,
             Ty::Int => Self::INT,
             Ty::Unit => Self::UNIT,
@@ -122,6 +124,7 @@ impl ResultShape {
             Self::Buffer(brand) => Ty::Buffer(brand),
             Self::Record(r) => Ty::Record(r),
             Self::Nested(s, e) => Ty::Result(Self::Scalar(s), e),
+            Self::Union(set) => Ty::Union(set),
             Self::Scalar(s) => s.ty(),
         }
     }

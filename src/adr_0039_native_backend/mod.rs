@@ -134,6 +134,14 @@ fn forward(source: String, from: Ty, to: Ty) -> String {
     )
 }
 
+// On success the error variant slot holds the union member tag.
+fn union_payload(result: String, dest: Ty) -> String {
+    format!(
+        "({}){{.tag={result}.variant, .value={result}.value}}",
+        ty(dest)
+    )
+}
+
 fn literal(bytes: &[u8]) -> String {
     let data = bytes
         .iter()
@@ -260,6 +268,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 local(*x),
                 local(*x)
             )
+        }
+        Op::Payload(x) if matches!(body.locals[inst.dest].0, Ty::Union(_)) => {
+            union_payload(local(*x), body.locals[inst.dest].0)
         }
         Op::UnwrapError(x, _) | Op::Payload(x) if body.locals[inst.dest].0 == Ty::Float => {
             format!("float_value({}.value)", local(*x))
@@ -542,6 +553,13 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             format!("{f}.call({f}.context, {})", local(*data))
         }
         Op::Write(x) => format!("output.call(output.context, {})", local(*x)),
+        Op::Ok(x) if matches!(body.locals[*x].0, Ty::Union(_)) => {
+            let from = local(*x);
+            format!(
+                "({}){{.variant={from}.tag, .value={from}.value}}",
+                ty(body.locals[inst.dest].0)
+            )
+        }
         Op::Ok(x) if body.locals[inst.dest].0.text_result() => {
             format!("(TextResult){{.error=OK,.text={}}}", local(*x))
         }
@@ -668,7 +686,9 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
             failure,
         } => {
             let x = local(result);
-            let payload = if body.locals[dest].0 == Ty::Float {
+            let payload = if matches!(body.locals[dest].0, Ty::Union(_)) {
+                union_payload(x.clone(), body.locals[dest].0)
+            } else if body.locals[dest].0 == Ty::Float {
                 format!("float_value({x}.value)")
             } else if body.locals[result].0.text_result() {
                 format!("{x}.text")

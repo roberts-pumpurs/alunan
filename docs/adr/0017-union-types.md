@@ -172,3 +172,18 @@ Run `cargo test --locked scalar_error`. The tests cover [all eight
 scalars](../../tests/programs/scalar-error.alu) and a [narrower
 destination](../../tests/programs/parse-offset-missing.alu) that
 rejects the call even though the helper always returns `Ok(1)`.
+
+### A union inside Ok
+
+In [union-result.alu](../../tests/programs/union-result.alu), `read`
+can return `true` or `1u8`. Both payloads have the same bits.
+Follow `Issue.Read`, `Ok(move token)` and the match on `value`.
+Only a read failure calls the error constructor. On success the
+caller still knows which member it received, even after widening
+`Token` to `Value` and passing through another `?`.
+
+The native result header has a variant number for errors. On success
+that slot holds the union tag. This keeps the ordinary result at 16
+bytes and the result with a two-field error at 24 bytes. Run
+`cargo test --locked union_result` for both layouts, a shared match
+followed by a move, a new member and an [invalid narrowing](../../tests/programs/union-result-narrow.alu).

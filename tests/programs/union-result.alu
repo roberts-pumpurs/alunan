@@ -1,0 +1,50 @@
+type Token = Bool | u8;
+type Value = Token | u32 | Float;
+enum Issue { Read(ReadError), Both(ReadError, WriteError) }
+
+fn read(choice: usize) -> Result<Token, ReadError> {
+    if choice == 0 { return Err(ReadError.Failed); }
+    if choice == 1 { return Ok(true); }
+    Ok(1u8)
+}
+
+fn decode(choice: usize) -> Result<Value, Issue> {
+    if choice == 3 { return Ok(4294967295u32); }
+    if choice == 4 { return Ok(-0.25); }
+    let token = read(choice).mapErr(Issue.Read)?;
+    Ok(move token)
+}
+
+fn relay(choice: usize) -> Result<Value, Issue | Overflow> {
+    let n = decode(choice)?;
+    Ok(move n)
+}
+
+fn check(choice: usize) -> Bool {
+    let result = relay(choice);
+    let valid = match &result {
+        Ok(value) => match &value {
+            b: Bool => b && choice == 1,
+            byte: u8 => byte == 1u8 && choice == 2,
+            n: u32 => n == 4294967295 && choice == 3,
+            x: Float => x == -0.25 && choice == 4,
+        },
+        Err(Issue.Read(_)) => choice == 0,
+        Err(Issue.Both(_, _)) => false,
+        Err(_: Overflow) => false,
+    };
+    match move result {
+        Ok(value) => valid && choice != 0,
+        Err(_: Issue) => valid && choice == 0,
+        Err(_: Overflow) => false,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut i = 0;
+    while i < 5 {
+        if !check(i) { return 1; }
+        i += 1;
+    }
+    0
+}

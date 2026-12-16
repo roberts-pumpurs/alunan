@@ -2641,3 +2641,36 @@ fn scalar_error_rechecks_the_payload_and_destination_after_edits() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
 }
+
+#[test]
+fn union_result_rechecks_the_success_union_and_the_moved_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/union-result.alu");
+    fs::write(&file, source).unwrap();
+    let result = invoke(dir.path(), &file, "run", &[]);
+    assert!(result.status.success(), "{result:?}");
+    for (bad, expected) in [
+        (
+            include_str!("programs/union-result-narrow.alu").to_owned(),
+            "expected Bool | u8, found Bool | u8 | u32",
+        ),
+        (
+            source.replace("Token | u32 | Float", "Token | u32 | Float | Unit"),
+            "missing match arm for union member Unit",
+        ),
+        (
+            source.replace("match &result", "match move result"),
+            "use of a moved result",
+        ),
+        (
+            source.replace("read(choice).mapErr(Issue.Read)?", "read(choice)?"),
+            "cannot propagate ReadError",
+        ),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
+}

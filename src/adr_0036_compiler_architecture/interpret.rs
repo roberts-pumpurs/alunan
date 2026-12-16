@@ -214,10 +214,11 @@ impl Value<'_> {
     }
 
     fn result(&self) -> Result<usize, Fault> {
-        // Bytes and slices in a Result slot are successful text views.
+        // A successful view, union or owner uses its ordinary representation.
         if matches!(
             self,
             Self::Bytes(_)
+                | Self::Union(..)
                 | Self::Slice { .. }
                 | Self::FieldView { .. }
                 | Self::OwnedSuccess(_)
@@ -720,6 +721,9 @@ impl Program {
                     Op::IsMember(id, member) => Value::Scalar(usize::from(
                         matches!(get(*id), Value::Union(s, _) if s == member),
                     )),
+                    Op::Payload(id) if matches!(body.locals[instr.dest].0, Ty::Union(_)) => {
+                        get(*id).copy()
+                    }
                     Op::Payload(id) if let Value::Union(_, n) = get(*id) => Value::Scalar(*n),
                     Op::IsCase(id, case) => {
                         Value::Scalar(case.matches(get(*id).result().map_err(Fault::outer)) as usize)
@@ -1172,7 +1176,12 @@ impl Program {
                         _ => unreachable!("checked payload pattern"),
                     },
                     Op::Failure(kind) => Value::plain(Err(*kind)),
-                    Op::Ok(value) if body.locals[instr.dest].0.text_result() => get(*value).copy(),
+                    Op::Ok(value)
+                        if body.locals[instr.dest].0.text_result()
+                            || matches!(body.locals[*value].0, Ty::Union(_)) =>
+                    {
+                        get(*value).copy()
+                    }
                     Op::Ok(value) if body.locals[instr.dest].0.nested_result() => {
                         Value::NestedSuccess(get(*value).result())
                     }
@@ -1258,7 +1267,9 @@ impl Program {
                     failure,
                 } => match get(result).result() {
                     Ok(n) => {
-                        stack[scope.slot(dest)] = if body.locals[result].0.text_result() {
+                        stack[scope.slot(dest)] = if body.locals[result].0.text_result()
+                            || matches!(body.locals[dest].0, Ty::Union(_))
+                        {
                             get(result).copy()
                         } else if body.locals[result].0.record_result()
                             || body.locals[result].0.file_result()

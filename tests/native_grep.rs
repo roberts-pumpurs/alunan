@@ -3267,3 +3267,8 @@ fn scalar_error_preserves_offset_and_skips_failed_lines() {
     compare_sanitized_program("parse-offset", "111\n");
     compare_sanitized_program("scalar-error", "");
 }
+
+#[test]
+fn union_result_preserves_members_through_map_err_and_question_mark() {
+    compare_sanitized_program("union-result", "");
+}

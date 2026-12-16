@@ -383,7 +383,7 @@ impl Aliases {
                 let success = ResultShape::from_value(self.ty(value)?).ok_or_else(|| {
                     Error::new(
                         value.span.clone(),
-                        "expected a scalar or a Result with a scalar payload",
+                        "expected a scalar, a scalar union or a Result with a scalar payload",
                     )
                 })?;
                 Ok(Ty::Result(success, Errors::parse(err, self)?))

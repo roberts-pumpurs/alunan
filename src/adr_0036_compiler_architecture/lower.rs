@@ -2214,7 +2214,8 @@ impl Builder<'_> {
             })?;
             let default = match success {
                 ResultShape::Recovery(_) | ResultShape::UNIT | ResultShape::BOOL => Errors::WRITE,
-                ResultShape::INT
+                ResultShape::Union(_)
+                | ResultShape::INT
                 | ResultShape::USIZE
                 | ResultShape::Scalar(Scalar::U32 | Scalar::U64 | Scalar::Float) => Errors::READ,
                 ResultShape::U8 => Errors::BOUNDS,

@@ -1,0 +1,7 @@
+type Value = u32 | Bool | u8;
+type Token = Bool | u8;
+
+fn dropCount(input: Result<Value, ReadError>) -> Result<Token, ReadError> {
+    let value = (move input)?;
+    Ok(move value)
+}
