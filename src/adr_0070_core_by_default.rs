@@ -107,6 +107,8 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "TcpStream",
             "serve",
             "withConnection",
+            "ConnectError",
+            "SocketCloseError",
             "NetAccept",
             "NetConnect",
             "NetReceive",

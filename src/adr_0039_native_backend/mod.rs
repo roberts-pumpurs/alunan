@@ -1088,7 +1088,10 @@ fn installations(c: &mut String, body: &Body, captures: usize, program: &Program
 pub fn outbound_slots(program: &Program, entry: usize) -> usize {
     frames::peak(program, entry, |p, i| {
         let sig = &p.signatures[i];
-        usize::from(sig.name == crate::host::CONNECT && p.aliases.visibility.toolchain(&sig.span))
+        usize::from(
+            sig.name == crate::host::CONNECTION_RESULTS
+                && p.aliases.visibility.toolchain(&sig.span),
+        )
     })
 }
 
@@ -1441,7 +1444,10 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         )
         .unwrap();
         if program.aliases.visibility.toolchain(&sig.span)
-            && matches!(sig.name.as_str(), crate::host::SERVE | crate::host::CONNECT)
+            && matches!(
+                sig.name.as_str(),
+                crate::host::SERVE | crate::host::CONNECTION_RESULTS
+            )
         {
             let slot = services(sig).count() - 1;
             let action = if sig.name == crate::host::SERVE {

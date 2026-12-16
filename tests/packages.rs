@@ -659,6 +659,21 @@ fn copy_reports_the_confirmed_prefix_on_each_side_of_a_short_write() {
 }
 
 #[test]
+fn tcp_setup_and_close_keep_both_causes_and_the_callback_status() {
+    let tmp = tempfile::tempdir().unwrap();
+    let result = with_faults(
+        tmp.path(),
+        include_str!("library/connection-errors.alu"),
+        include_str!("library/connection-errors.c"),
+    )
+    .env("ALUNAN_CONNECT", "127.0.0.1:1")
+    .output()
+    .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"visit\nvisit\nvisit\n");
+}
+
+#[test]
 fn tcp_failures_preserve_the_prefix_and_the_cause() {
     let tmp = tempfile::tempdir().unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -685,16 +700,19 @@ handler Stop implements Next {
 }
 handler Again implements Next {
     fn enter() -> Int needs NetConnect, NetClose, Stall {
-        handle withConnection(visit) with Stop
+        handle attemptVisit() with Stop
     }
+}
+fn attemptVisit() -> Int needs NetConnect, NetClose, Stall, Next {
+    match withConnection(visit) { Ok(status) => status, Err(_) => 2, }
 }
 fn visit(stream: &TcpStream) -> Int needs Next {
     Next.enter()
 }
 fn main() -> Int needs NetConnect, NetClose, Stall {
-    let first = handle withConnection(visit) with Stop;
+    let first = handle attemptVisit() with Stop;
     if first != 0 {return first;}
-    handle withConnection(visit) with Again
+    handle attemptVisit() with Again
 }
 "#;
     for (handler, slots) in [("Stop", 1), ("Again", 2)] {

@@ -43,9 +43,10 @@ The [provider](../../src/adr_0071_host_environments/network.c) stores
 the token with its slot and checks the address when resolving a loan.
 There is no descriptor conversion. A visitor returns before the slot
 can be reused. It must exclude escaping raises. Close runs once on
-normal return, including an early error. An outbound call returns the
-callback's status, or 2 if connection or release failed. A server
-release failure requests shutdown and makes the worker return 2.
+normal return, including an early error. An [outbound call](0126-tcp-scope-results.md)
+preserves the callback status or setup error alongside any release
+failure. A server release failure requests shutdown and makes the
+worker return 2.
 A process abort cannot guarantee protocol cleanup.
 
 [Connection scheduling](0089-connection-scheduling.md) specifies how
@@ -67,7 +68,7 @@ connection, even when the program passed every source check.
 Each live outbound call now has its own slot. Nested calls still use
 the same launch grant. Each slot contains a descriptor and 16 KiB
 of read-ahead storage. The [compiler](../../src/adr_0039_native_backend/frames.rs)
-counts one slot for a call to the trusted withConnection function,
+counts one slot for the native scope inside `withConnection`,
 then adds the largest nested requirement. It follows callback
 arguments and installed handlers. Sequential calls can reuse storage.
 A handler with several operations contributes the largest requirement

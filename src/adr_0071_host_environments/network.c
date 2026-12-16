@@ -116,7 +116,9 @@ static int wait_ready(int fd, short events, int64_t until) {
     }
     if (until) {
       int64_t now = milliseconds();
-      if (now < 0 || now >= until) {
+      if (now < 0)
+        return 0;
+      if (now >= until) {
         errno = ETIMEDOUT;
         return 0;
       }
@@ -147,11 +149,14 @@ static int adopt(int fd, Stream *slot) {
   int one = 1;
   if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one))
     return 0;
+  int64_t now = milliseconds();
+  if (now < 0)
+    return 0;
   slot->token.f0 = slot - slots;
   slot->fd = fd;
   slot->invalid = 0;
   slot->buffered = slot->received = 0;
-  slot->deadline = milliseconds() + 10000;
+  slot->deadline = now + 10000;
   return 1;
 }
 static int close_stream(Stream *slot) {
@@ -160,40 +165,67 @@ static int close_stream(Stream *slot) {
   return close(fd);
 }
 #ifdef ALU_CONNECT
-static intptr_t with_connection(void *ctx,
-                                intptr_t (*visit)(void *, const TcpStream *)) {
-  int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  if (fd < 0)
-    return 2;
+static Result connect_error(int error) {
+  switch (error) {
+  case ECONNREFUSED: return ConnectError_Refused;
+  case ETIMEDOUT: return ConnectError_TimedOut;
+  case ECANCELED: return ConnectError_Cancelled;
+  default: return ConnectError_Io(error);
+  }
+}
+
+static Result socket_close_error(int error) {
+  return error == EINTR ? SocketCloseError_Interrupted : SocketCloseError_Io(error);
+}
+
+static int connect_remote(int fd) {
+  if (!nonblocking(fd))
+    return errno;
+  if (!connect(fd, (struct sockaddr *)&remote, sizeof remote))
+    return 0;
+  if (errno != EINPROGRESS)
+    return errno;
+  int64_t now = milliseconds();
+  if (now < 0 || !wait_ready(fd, POLLOUT, now + 5000))
+    return errno;
   int error = 0;
   socklen_t len = sizeof error;
-  if (!nonblocking(fd) ||
-      (connect(fd, (struct sockaddr *)&remote, sizeof remote) &&
-       (errno != EINPROGRESS ||
-        !wait_ready(fd, POLLOUT, milliseconds() + 5000) ||
-        getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) || error))) {
-    close(fd);
-    return 2;
-  }
+  if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len))
+    return errno;
+  return error;
+}
 
+static ResultPair with_connection(void *ctx,
+                                  intptr_t (*visit)(void *, const TcpStream *)) {
+  ResultPair outcome = {0};
+  int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  if (fd < 0) {
+    outcome.p0 = connect_error(errno);
+    return outcome;
+  }
 #if ALU_OUTBOUND_STREAMS > 1
   static _Thread_local size_t depth;
   Stream *slot = &slots[MAX_STREAMS + depth];
 #else
   Stream *slot = &slots[MAX_STREAMS];
 #endif
-  if (!adopt(fd, slot)) {
-    close(fd);
-    return 2;
+  int error = connect_remote(fd);
+  if (error || !adopt(fd, slot)) {
+    outcome.p0 = connect_error(error ? error : errno);
+    if (close(fd))
+      outcome.p1 = socket_close_error(errno);
+    return outcome;
   }
 #if ALU_OUTBOUND_STREAMS > 1
   depth++;
 #endif
-  intptr_t status = visit(ctx, &slot->token);
+  outcome.p0.value = (uint64_t)visit(ctx, &slot->token);
 #if ALU_OUTBOUND_STREAMS > 1
   depth--;
 #endif
-  return close_stream(slot) ? 2 : status;
+  if (close_stream(slot))
+    outcome.p1 = socket_close_error(errno);
+  return outcome;
 }
 #endif
 #ifdef ALU_LISTEN

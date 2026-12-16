@@ -13,6 +13,7 @@ pub mod wasi;
 
 pub const PREFIX: &str = "zzAluHost";
 pub const SERVE: &str = "zzAluHostServe";
+pub const CONNECTION_RESULTS: &str = "zzAluHostConnectionResults";
 pub const CONNECT: &str = "zzAluHostWithConnection";
 pub const STREAM: &str = "zzAluHostTcpStream";
 pub const SENSOR: &str = "zzAluHostSensorPort";
@@ -111,7 +112,10 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         "zzAluHostMark" => items.contains("zzAluHostMonoNow"),
         "zzAluHostClockError" => any(&["zzAluHostMonoNow", "zzAluHostWallNow"]),
         "zzAluHostNetAccept" => items.contains(SERVE),
-        "zzAluHostNetConnect" => items.contains(CONNECT),
+        CONNECTION_RESULTS
+        | "zzAluHostConnectError"
+        | "zzAluHostSocketCloseError"
+        | "zzAluHostNetConnect" => items.contains(CONNECT),
         "zzAluHostNetClose" => any(&[CONNECT, SERVE]),
         "zzAluHostLineConfigure" => items.contains(LINE),
         "zzAluHostThreads" => items.contains(PARALLEL),
@@ -398,7 +402,13 @@ pub fn emit(
     // Error tags depend on the enums in the linked program. Use the same
     // declaration and variant indices as the Alunan match expressions.
     for (member, family, variants) in program.aliases.enums() {
-        if !matches!(family, "zzAluHostRandomError" | "zzAluHostClockError") {
+        if !matches!(
+            family,
+            "zzAluHostRandomError"
+                | "zzAluHostClockError"
+                | "zzAluHostConnectError"
+                | "zzAluHostSocketCloseError"
+        ) {
             continue;
         }
         let family = name(family);
@@ -675,7 +685,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                     continue;
                 }
                 match sig.name.as_str() {
-                    SERVE | CONNECT => {
+                    SERVE | CONNECTION_RESULTS => {
                         result.push(Request {
                             service: "NetClose",
                             method: Some("close"),

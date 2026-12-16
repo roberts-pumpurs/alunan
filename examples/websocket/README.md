@@ -56,6 +56,9 @@ The client reserves stdout for reply bytes. It writes diagnostics to
 [stderr](../../docs/adr/0125-standard-error.md) after the TCP scope
 returns. Status 1 covers input and WebSocket failures. Status 2 covers
 usage errors, an oversized input, connection setup and cleanup failures.
+The [scope result](../../docs/adr/0126-tcp-scope-results.md) distinguishes
+a refused connection from a reply followed by a failed close. A diagnostic
+can report both a failed exchange and a failed close.
 If the launcher refuses a grant, it exits with status 2 before `main`
 can print a diagnostic. A malformed close can produce status 1 after
 the client has already printed the reply.
@@ -116,8 +119,11 @@ With no arguments the test also compiles a temporary server with
 when shutdown interrupts a close or a partial echo. It checks status
 2 when releasing a rejected socket fails. See the
 [cancellation rules](../../docs/adr/0123-transfer-cancellation.md).
-When testing prebuilt binaries, supply this extra server as the second
-argument to include these checks.
+The [test client](client-close.c) reports an interrupted close after
+consuming its socket. The driver checks the diagnostic and any reply
+bytes after success, a rejected upgrade and a refused connection.
+For prebuilt binaries, pass the test server as the second argument
+and the test client as the third.
 
 The same test server pauses one echo per worker inside `send`.
 It releases the workers only when every one has reached that call.
@@ -148,7 +154,9 @@ for name in server client; do
 done
 xcrun clang -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
     -include shutdown.c target/sanitized/server.c -o target/sanitized/stop
-uv run verify.py target/sanitized target/sanitized/stop
+xcrun clang -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -include client-close.c target/sanitized/client.c -o target/sanitized/close
+uv run verify.py target/sanitized target/sanitized/stop target/sanitized/close
 ```
 
 [Worker lifetimes](../../docs/adr/0082-scoped-parallelism.md),

@@ -38,7 +38,7 @@ fn invalidRead(stream: &TcpStream) -> Int needs NetReceive, NetSend, Stall, Susp
 }
 
 fn main() -> Int needs NetReceive, NetSend, NetConnect, NetClose, Stall, Suspend {
-    let status = withConnection(exchange);
+    let status = match withConnection(exchange) { Ok(n) => n, Err(_) => {return 19;}, };
     if status != 0 { return status; }
-    withConnection(invalidRead)
+    match withConnection(invalidRead) { Ok(n) => n, Err(_) => 20, }
 }

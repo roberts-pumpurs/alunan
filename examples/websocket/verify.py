@@ -38,9 +38,9 @@ def unused_port():
         return sock.getsockname()[1]
 
 
-async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b""):
+async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b"", executable=BIN / "client"):
     address = f"{HOST}:{port}"
-    args = [BIN / "client", address, "/echo", message]
+    args = [executable, address, "/echo", message]
     if binary:
         args.append("--binary")
     proc = await asyncio.create_subprocess_exec(*args, env=dict(BASE, ALUNAN_CONNECT=address),
@@ -57,7 +57,7 @@ async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b
             await proc.wait()
 
 
-async def independent_server():
+async def independent_server(failing_close):
     seen = []
     closes = []
 
@@ -83,7 +83,13 @@ async def independent_server():
         assert await client(port, "--binary-stdin", stdin=payload) == payload
         assert await client(port, "--binary-stdin", stdin=payload + b"x", status=2,
                             diagnostic=b"Standard input exceeds 1 MiB\n") == b""
-    assert seen == ["café", b"abc", b"\xff", b"", payload]
+        if failing_close:
+            assert await client(port, "done", executable=failing_close, status=2,
+                                diagnostic=b"TCP close failed\n") == b"done"
+    expected = ["café", b"abc", b"\xff", b"", payload]
+    if failing_close:
+        expected.append("done")
+    assert seen == expected
     assert closes == [1000] * len(seen), closes
 
     async def wrong_accept(reader, writer):
@@ -96,8 +102,15 @@ async def independent_server():
     async with await asyncio.start_server(wrong_accept, HOST, 0) as bad:
         assert await client(bad.sockets[0].getsockname()[1], "rejected", status=1,
                             diagnostic=b"WebSocket exchange failed\n") == b""
+        if failing_close:
+            assert await client(bad.sockets[0].getsockname()[1], "rejected", executable=failing_close, status=2,
+                                diagnostic=b"WebSocket exchange and TCP close failed\n") == b""
+    if failing_close:
+        assert await client(unused_port(), "refused", executable=failing_close, status=2,
+                            diagnostic=b"TCP connection setup and close failed\n") == b""
+        print("client retained reply, exchange failure and setup failure across interrupted close", flush=True)
     assert await client(unused_port(), "refused", status=2,
-                        diagnostic=b"TCP connection setup or close failed\n") == b""
+                        diagnostic=b"TCP connection refused\n") == b""
 
 
 async def client_protocol_errors():
@@ -659,23 +672,27 @@ async def shutdown_faults(binary):
     print("shutdown sent no extra frame and reported a failed socket release", flush=True)
 
 
-def build_test_server(server):
+def build_test_binary(output, name, header):
     root = Path(__file__).resolve().parent
     compiler = root.parents[1] / "target/debug/alunan"
-    source = subprocess.check_output([compiler, "dump-c", "--locked", "--bin", "server"], cwd=root)
-    subprocess.run(["cc", "-std=c11", "-O1", "-include", root / "shutdown.c",
-                    "-x", "c", "-", "-o", server], input=source, check=True)
+    source = subprocess.check_output([compiler, "dump-c", "--locked", "--bin", name], cwd=root)
+    subprocess.run(["cc", "-std=c11", "-O1", "-include", root / header,
+                    "-x", "c", "-", "-o", output], input=source, check=True)
 
 
 async def main():
     if len(sys.argv) == 1:
         with tempfile.TemporaryDirectory() as work:
             server = Path(work) / "server"
-            await asyncio.to_thread(build_test_server, server)
+            failing_close = Path(work) / "client"
+            await asyncio.to_thread(build_test_binary, server, "server", "shutdown.c")
+            await asyncio.to_thread(build_test_binary, failing_close, "client", "client-close.c")
             await shutdown_faults(server)
-    elif len(sys.argv) == 3:
-        await shutdown_faults(sys.argv[2])
-    await independent_server()
+            await independent_server(failing_close)
+    else:
+        if len(sys.argv) >= 3:
+            await shutdown_faults(sys.argv[2])
+        await independent_server(sys.argv[3] if len(sys.argv) >= 4 else None)
     await client_protocol_errors()
     await blocked_diagnostic()
     await client_shutdown()

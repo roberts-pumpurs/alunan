@@ -29,6 +29,7 @@ subset leaves the rest of a proposal open.
 | 0123 | [Transfer cancellation](adr/0123-transfer-cancellation.md) distinguishes interrupted reads from partial writes. The WebSocket client exits on signals while blocked on either standard pipe. | Cancellation is cooperative. A failed write can leave a partial frame. |
 | 0124 | [Device loans](adr/0124-device-loans.md) preserve controller state across handlers. Startup lends each requested sensor, lamp, event register or interrupt line once. | One virtual route. A binding ends before the foreground reads its flag. General masking windows and physical alias analysis remain open. |
 | 0125 | [Standard error](adr/0125-standard-error.md) has its own effect, counted write and line operation on native and WASI targets. Grep installs both user handlers in source. | A launcher can redirect the two streams to the same destination. |
+| 0126 | [Outbound TCP](adr/0126-tcp-scope-results.md) preserves setup and close failures separately. The client diagnoses both after the socket scope ends. | The callback returns Int. Native I/O codes depend on the target. |
 
 ### What changed after writing the WebSocket pair
 

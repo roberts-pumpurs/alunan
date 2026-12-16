@@ -1,7 +1,17 @@
+// The native scope calls visit only after setup and consumes the descriptor once.
+fn zzAluHostConnectionResults<E: NoRaise>(
+    visit: fn(&zzAluHostTcpStream) -> Int needs E
+) -> (Result<Int, zzAluHostConnectError>, Result<Unit, zzAluHostSocketCloseError>)
+    needs zzAluHostNetConnect, zzAluHostNetClose, Stall, E {
+    let stream = zzAluHostTcpStream { slot: 0 };
+    (Ok(visit(&stream)), Ok(()))
+}
+
 // Caller-owned byte views stay live until the exchange completes.
 fn zzAluHostWithConnection<E: NoRaise>(
     visit: fn(&zzAluHostTcpStream) -> Int needs E
-) -> Int needs zzAluHostNetConnect, zzAluHostNetClose, Stall, E {
-    let stream = zzAluHostTcpStream { slot: 0 };
-    visit(&stream)
+) -> Result<Int, FinishError<Int, zzAluHostConnectError, zzAluHostSocketCloseError>>
+    needs zzAluHostNetConnect, zzAluHostNetClose, Stall, E {
+    let (work, closed) = zzAluHostConnectionResults(visit);
+    finish(move work, move closed)
 }

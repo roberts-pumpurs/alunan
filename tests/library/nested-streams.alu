@@ -4,7 +4,7 @@ use std::net::{withConnection, readExact, sendAll};
 
 fn visit<E: NoRaise>(action: fn(&TcpStream) -> Int needs E) -> Int
     needs NetConnect, NetClose, Stall, E {
-    withConnection(action)
+    match withConnection(action) { Ok(status) => status, Err(_) => 2, }
 }
 
 fn inner(expected: u8, status: Int, stream: &TcpStream) -> Int
@@ -30,7 +30,7 @@ fn outer(stream: &TcpStream) -> Int
 }
 
 fn worker(index: usize, total: usize) -> Int needs NetConnect, NetClose, NetSend, NetReceive, Stall, Suspend {
-    withConnection(outer)
+    visit(outer)
 }
 
 fn main() -> Int needs Threads, NetConnect, NetClose, NetSend, NetReceive, Stall, Suspend {

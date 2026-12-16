@@ -100,6 +100,12 @@ any uncertain progress on the last write.
 
 ## TCP transfers
 
+[withConnection](../../src/adr_0071_host_environments/connect.alu)
+combines the callback status or setup error with the result of close.
+Match [FinishError](../adr/0126-tcp-scope-results.md) to distinguish
+a refused connection, a failure after a reply and two failures in
+the same scope. The callback can return any Int.
+
 `NetReceive.wait(stream)` now returns `Result<Unit, ReadError>`.
 Match `Ok(_)` before reading. An idle connection can report
 [`ReadError.Cancelled`](../adr/0123-transfer-cancellation.md) during shutdown.

@@ -1,5 +1,5 @@
 use core::bytes::{equal, validUtf8};
-use std::net::TcpStream;
+use std::net::{TcpStream, ConnectError};
 use std::net::{withConnection, NetConnect, NetReceive, NetSend, NetClose};
 use std::io::{Stdin, Stdout, Stderr, writeAll};
 use std::random::Entropy;
@@ -39,10 +39,24 @@ fn fail(message: Bytes, status: Int) -> Int needs Stderr {
 fn exchange(host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Int
     needs NetConnect, NetReceive, NetSend, NetClose, Stdout, Stderr, Entropy, Stall, Suspend {
     // Release the socket before waiting for a diagnostic writer.
-    let status = withConnection(bind(connected, host, path, message, binary));
-    if status == 0 { return 0; }
-    if status == 1 { return fail(b"WebSocket exchange failed", status); }
-    fail(b"TCP connection setup or close failed", status)
+    let result = withConnection(bind(connected, host, path, message, binary));
+    match move result {
+        Ok(status) => {
+            if status == 0 { return 0; }
+            fail(b"WebSocket exchange failed", status)
+        },
+        Err(FinishError.Work(cause)) => match move cause {
+            ConnectError.Refused => fail(b"TCP connection refused", 2),
+            ConnectError.TimedOut => fail(b"TCP connection timed out", 2),
+            ConnectError.Cancelled => fail(b"TCP connection cancelled", 2),
+            _: ConnectError => fail(b"TCP connection setup failed", 2),
+        },
+        Err(FinishError.Cleanup(status, _)) => {
+            if status != 0 { return fail(b"WebSocket exchange and TCP close failed", 2); }
+            fail(b"TCP close failed", 2)
+        },
+        Err(FinishError.Both(_, _)) => fail(b"TCP connection setup and close failed", 2),
+    }
 }
 
 fn main(argv: &[Bytes]) -> Int
