@@ -1,0 +1,66 @@
+use std::{fs, path::Path, process::Command};
+
+fn export(file: &Path, item: &str) -> Result<String, String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_alunan"))
+        .arg("dump-lean")
+        .arg(file)
+        .args(["--item", item])
+        .output()
+        .unwrap();
+    if output.status.success() {
+        Ok(String::from_utf8(output.stdout).unwrap())
+    } else {
+        assert!(output.stdout.is_empty());
+        Err(String::from_utf8(output.stderr).unwrap())
+    }
+}
+
+#[test]
+fn rejects_an_unsupported_arm_and_checks_the_whole_root_before_export() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("branch.alu");
+    fs::write(
+        &file,
+        "fn choose(x: u8) -> Bool {
+    if x == 0u8 { return true; }
+    bitAnd(x, 1u8) == 1u8
+}",
+    )
+    .unwrap();
+    let diagnostic = export(&file, "choose").unwrap_err();
+    assert!(
+        diagnostic.contains("bit operations") && diagnostic.contains("branch.alu:3:5"),
+        "{diagnostic}"
+    );
+    fs::write(
+        &file,
+        "fn choose() -> Bool { true }
+fn other() -> Bool { unknown() }",
+    )
+    .unwrap();
+    assert!(export(&file, "choose").unwrap_err().contains("unknown"));
+}
+
+#[test]
+fn source_offsets_and_graph_identity_change_independently() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("yes.alu");
+    let keys = |text| {
+        fs::write(&file, text).unwrap();
+        let data = export(&file, "yes.alu::yes").unwrap();
+        let key = |prefix| {
+            data.lines()
+                .find(|line| line.starts_with(prefix))
+                .unwrap()
+                .to_owned()
+        };
+        (key("-- graph "), key("-- source map "))
+    };
+    let original = keys("fn yes() -> Bool { true }");
+    let moved = keys("// Δ\nfn yes() -> Bool { true }");
+    assert_eq!(original.0, moved.0);
+    assert_ne!(original.1, moved.1);
+    let changed = keys("fn yes() -> Bool { false }");
+    assert_ne!(original.0, changed.0);
+    assert!(export(&file, "no.alu::yes").is_err());
+}

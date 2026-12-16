@@ -2,6 +2,9 @@
 
 Status: Proposed
 
+The [pure function prototype](../0135-checked-lean-export.md) implements
+the first subset and records its limits.
+
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
 ## Context

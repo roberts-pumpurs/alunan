@@ -101,6 +101,10 @@ starting at one. Block and value numbers are local to each function.
 A `p` names a provider parameter and an `h` names a handler installed
 in that function. The dump runs the same checks as `run`.
 
+For a pure function, `target/debug/alunan dump-lean examples/line.alu --item matches`
+prints the checked graph for Lean. See [the supported operations and
+WebSocket proof](docs/adr/0135-checked-lean-export.md).
+
 ## Build a native command
 
 On arm64 macOS, install Apple's Command Line Tools with

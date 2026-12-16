@@ -1,8 +1,9 @@
 # Formal verification
 
-All fourteen decisions are proposals. No command in this series exists
-yet. Start with [the line matcher](../../../examples/line.alu). The
-first end-to-end question is whether report can return success when a
+The [checked export](../0135-checked-lean-export.md) implements the first
+step below. It runs the [line matcher](../../../examples/line.alu) and
+[proves a length check](../../../verification/Version.lean) in the WebSocket
+handshake. The next question is whether report can return success when a
 matching line hits a broken pipe. The later payment example is a protocol
 fixture. There is no payment application in the repository.
 
@@ -18,13 +19,11 @@ fixture. There is no payment application in the repository.
 | Production integration | Add locked package jobs, replay and dependency invalidation. Exercise cold and warm runs before enabling reuse. |
 | Extensions | Take on the stream loop, scheduling and foreign code separately. Each adds assumptions that must appear in the report. |
 
-For a first compiler change, follow
-`rg -n 'before_erasure|Ok\(program\)' src/adr_0036_compiler_architecture`.
-Use the successful program as the export input. Keep the exporter
-independent of the C printer and interpreter. Put small-step semantics
-in the Lean library and keep program data disposable. An implementation
-agent can own the exporter without choosing a Veil version. A separate
-model author can check the retry protocol without a compiler change.
+Run `cargo build --locked` and `python3 tests/lean.py` with Lean 4.36.0.
+The [exporter](../../../src/adr_0102_lean.rs) takes the successful program
+after erasure. The [Lean library](../../../verification/Alunan.lean)
+defines execution. The remaining proposals cover calls, effects, proof
+obligations and protocol models.
 
 ## Decisions
 

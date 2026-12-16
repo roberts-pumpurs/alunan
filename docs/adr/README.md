@@ -209,6 +209,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0100. Formal verification and trust](0100_formal_verification/0100-verification.md)
 * [0101. Executable semantics of checked IR](0100_formal_verification/0101-semantics.md)
 * [0102. Lean extraction](0100_formal_verification/0102-lean.md)
+* [0135. Export a checked function to Lean](0135-checked-lean-export.md)
 * [0103. Proof obligations and automatic discharge](0100_formal_verification/0103-obligations.md)
 * [0104. State machine extraction](0100_formal_verification/0104-machines.md)
 * [0105. Abstraction and refinement proofs](0100_formal_verification/0105-refinement.md)

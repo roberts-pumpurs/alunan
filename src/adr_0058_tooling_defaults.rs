@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]";
+const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]";
 
 #[derive(Default)]
 struct Options {
@@ -20,6 +20,7 @@ struct Options {
     workspace: bool,
     package: Option<String>,
     bin: Option<String>,
+    item: Option<String>,
     target: Option<String>,
     trace: bool,
     locked: bool,
@@ -43,6 +44,9 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
                 if option.replace(value.into()).is_some() {
                     return Err(format!("repeated {flag}"));
                 }
+            }
+            "--item" if cmd == "dump-lean" && opts.item.is_none() => {
+                opts.item = Some(iter.next().and_then(|s| s.to_str()).ok_or(USAGE)?.into());
             }
             "--workspace" => opts.workspace = true,
             "--trace" if cmd == "build" || cmd == "check" => opts.trace = true,
@@ -74,6 +78,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
         && (opts.package.is_some() || opts.bin.is_some() || opts.workspace || opts.locked)
         || opts.package.is_some() && opts.workspace
         || cmd == "explain" && !opts.host
+        || cmd == "dump-lean" && opts.item.is_none()
     {
         return Err(USAGE.into());
     }
@@ -123,7 +128,7 @@ fn check(
     }
     if root.binary.is_some()
         && program.command.is_none()
-        && (graph.is_some() || !matches!(cmd, "check" | "dump-ir"))
+        && (graph.is_some() || !matches!(cmd, "check" | "dump-ir" | "dump-lean"))
     {
         return Err(format!(
             "{}: {}",
@@ -217,7 +222,7 @@ pub fn command() -> Result<u8, String> {
     }
     if !matches!(
         cmd,
-        "check" | "build" | "run" | "dump-c" | "dump-ir" | "explain"
+        "check" | "build" | "run" | "dump-c" | "dump-ir" | "dump-lean" | "explain"
     ) {
         return Err(USAGE.into());
     }
@@ -323,6 +328,11 @@ pub fn command() -> Result<u8, String> {
                     output(&b.report)?;
                 }
             }
+            "dump-lean" => output(&crate::adr_0102_lean::export(
+                program,
+                sources,
+                opts.item.as_deref().ok_or(USAGE)?,
+            )?)?,
             "dump-ir" => output(&program.dump(&sources.text))?,
             "dump-c" => output(&native::emit(program, &sources.text)?)?,
             "build" => {

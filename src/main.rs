@@ -105,6 +105,7 @@ mod adr_0078_interrupts;
 mod adr_0081_execution_restrictions;
 mod adr_0091_cargo_integration;
 mod adr_0092_binding_generation;
+mod adr_0102_lean;
 mod adr_0114_unsigned_bits;
 use adr_0071_host_environments as host;
 use adr_0081_execution_restrictions as restrictions;
