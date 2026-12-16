@@ -5157,3 +5157,30 @@ fn loop_progress_preserves_the_target_across_steps_and_edits() {
     assert!(run.status.success(), "{run:?}");
     assert_eq!(run, invoke(&home.join("clean"), &file, "run", &[]));
 }
+
+#[test]
+fn mutual_tail_reuses_local_proofs_but_follows_edited_destinations_and_sites() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/mutual-tail-redirect.alu");
+    let cycle = include_str!("programs/mutual-tail-redirect-cycle.alu");
+    fs::write(&file, source).unwrap();
+    assert_eq!(trace(home, &file).matches("rerun arithmetic").count(), 3);
+    let prefix = "fn unrelated() -> Bool { false }\n\n";
+    let edited = format!("{prefix}{cycle}");
+    fs::write(&file, &edited).unwrap();
+    let output = invoke(home, &file, "check", &["--trace"]);
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{log}");
+    assert_eq!(log.matches("reuse arithmetic").count(), 3, "{log}");
+    let diagnostic = rejected_edits(home, &file, &edited);
+    assert_eq!(diagnostic.matches("recursive calls decrease").count(), 2);
+    assert!(diagnostic.contains("relay(n, skip)") && diagnostic.contains("start(n, skip)"));
+    assert!(!diagnostic.contains("step(n - 1, skip)"));
+    fs::write(&file, format!("{prefix}{source}")).unwrap();
+    assert_eq!(trace(home, &file).matches("reuse arithmetic").count(), 3);
+    let result = invoke(home, &file, "run", &[]);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result, invoke(&home.join("fresh"), &file, "run", &[]));
+}

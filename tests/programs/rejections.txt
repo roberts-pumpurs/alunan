@@ -126,6 +126,7 @@ mixed-stale.alu cannot prove the byte index is below the slice length
 move-borrowed.alu cannot transfer a borrowed buffer
 mutual-tail-computed-cycle.alu cannot prove recursive calls decrease the unsigned counters in declaration order
 mutual-tail-reachable.alu cannot prove recursive calls decrease the unsigned counters in declaration order
+mutual-tail-redirect-cycle.alu cannot prove recursive calls decrease the unsigned counters in declaration order
 mutual-tail-stalled.alu cannot prove recursive calls decrease the unsigned counters in declaration order
 mutual-tail-subcycle.alu cannot prove recursive calls decrease the unsigned counters in declaration order
 named-lifetime-wrong.alu borrowed bytes could escape their owner, `row.prefix` is outside the declared return sources

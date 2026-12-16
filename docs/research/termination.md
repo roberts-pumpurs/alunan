@@ -357,3 +357,33 @@ target/debug/alunan check tests/programs/loop-progress-sum.alu --trace
 
 The trace shows solver queries on a cold check. A warm check can
 reuse the proof.
+
+## Reusing local decrease proofs
+
+Build each compiler with `cargo build --release --locked`. Run the
+following commands from the checkout containing the updated script.
+Pass the release binary from `031ab6c` for the strict-only cache.
+
+```sh
+python3 docs/research/pilot/tail_cycles.py target/release/alunan --reuse
+python3 docs/research/pilot/tail_cycles.py target/release/alunan --reuse --computed
+```
+
+For each of 729 graphs, check the same file once with an empty home
+and once with the home shared by all edits. Compare status and both
+output streams byte for byte. Repeat with `n - 0` in place of `n`.
+Both compilers agreed with the reference and their own fresh checks
+on all 1,458 inputs. Each row gives median wall time in milliseconds
+on one arm64 Mac with the test suite idle.
+
+| Equal argument | Cache | Fresh | After edit |
+| --- | --- | ---: | ---: |
+| `n` | Strict decreases only | 14.91 | 12.91 |
+| `n` | Classify every call | 15.20 | 4.38 |
+| `n - 0` | Strict decreases only | 19.03 | 16.13 |
+| `n - 0` | Classify every call | 18.16 | 4.39 |
+
+Keep the classification. It saves repeated solver queries when the
+call destination changes but the counter arguments stay the same.
+These graphs reuse a small set of function bodies. The timings say
+little about edits that change the arithmetic in every function.

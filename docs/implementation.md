@@ -862,12 +862,19 @@ for the packaged compiler.
   either side. Reject a step that cycles. Run
   `cargo test --locked loop_progress`.
 
-- [ ] Reuse proofs of nonincreasing mutual tail calls under ADRs
+- [x] [Reuse proofs of nonincreasing mutual tail calls](adr/0038-cache-lifetime.md#mutual-tail-calls) under ADRs
   0038, 0045 and 0061. After classifying calls in
   `adr_0061_constraint_checking.rs`, save the result in
   `adr_0038_cache_lifetime.rs`. Rebuild the cycle check from current
   call sites. Compare warm and clean diagnostics after another function
   changes. Run `cargo test --locked mutual_tail`.
+
+- [ ] Keep both owners when `finish` returns a buffer and a retry
+  handle under ADRs 0014, 0018, 0019 and 0027. Extend scalar recovery
+  in `adr_0018_finish`, `lower/matching.rs`, `interpret.rs` and
+  `adr_0039_native_backend`. Require both releases after propagation,
+  preserve the allocator and inject failures at each allocation.
+  Run `cargo test --locked finish_recovery`.
 
 ### Verification rules
 

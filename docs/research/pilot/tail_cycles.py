@@ -46,7 +46,9 @@ def main():
     parser.add_argument("compiler")
     parser.add_argument("--strict", action="store_true", help="expect a decrease at each recursive call")
     parser.add_argument("--computed", action="store_true", help="pass equal counters as n - 0")
+    parser.add_argument("--reuse", action="store_true", help="compare every edit with a fresh check")
     args = parser.parse_args()
+    warm = []
     times = {key: [] for key in ["strict", "forwarding", "stalled"]}
     with tempfile.TemporaryDirectory() as work:
         source = Path(work) / "cycles.alu"
@@ -62,9 +64,20 @@ def main():
                 result = subprocess.run([args.compiler, "check", source],
                                         env=dict(os.environ, HOME=home), capture_output=True)
                 times[expected].append((perf_counter_ns() - start) / 1e6)
+            if args.reuse:
+                start = perf_counter_ns()
+                edited = subprocess.run(result.args, env=dict(os.environ, HOME=work), capture_output=True)
+                warm.append((perf_counter_ns() - start) / 1e6)
+                if (edited.returncode, edited.stdout, edited.stderr) != (
+                    result.returncode, result.stdout, result.stderr
+                ):
+                    raise RuntimeError((index, source.read_text(), result, edited))
             if (result.returncode != (2 if reject else 0) or result.stdout
                     or (reject and b"cannot prove recursive calls decrease" not in result.stderr)):
                 raise RuntimeError((index, expected, source.read_text(), result))
+    if warm:
+        cold = sum(times.values(), [])
+        print(f"{len(warm)} checks agree, median fresh {median(cold):.2f} ms, edits {median(warm):.2f} ms")
     for group, samples in times.items():
         print(f"{group} {len(samples)} programs, median {median(samples):.2f} ms")
 

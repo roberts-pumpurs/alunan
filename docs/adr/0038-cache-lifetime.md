@@ -102,3 +102,20 @@ All 12 comparisons of status, stdout and stderr with fresh caches
 agreed across `check`, `run` and `build`. The script runs both native
 outputs for each successful build. Upgrading the compiler from
 `73acd2a` to `37c97ee` recomputed both proofs once.
+
+## Mutual tail calls
+
+In [the valid program](../../tests/programs/mutual-tail-redirect.alu),
+`relay` passes `n` to `step`. In [the edit](../../tests/programs/mutual-tail-redirect-cycle.alu)
+it passes the same argument to `start`. The arithmetic proof still
+holds. The new cycle between `start` and `relay` can run forever.
+
+Save one byte per mutual tail call in block order. A zero records
+a strict decrease. A one means the counters can stay equal. Include
+these bytes in the receipt digest. Reject a receipt with changed
+bytes or a different number of calls. On a hit, read each destination
+and source location from the current body. Check for cycles among
+the calls that can pass equal counters.
+
+Run `cargo test --locked mutual_tail`. The [edit comparison](../research/termination.md#reusing-local-decrease-proofs)
+checks the diagnostics against a fresh compiler cache after each change.

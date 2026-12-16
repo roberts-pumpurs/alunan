@@ -292,8 +292,9 @@ reachability even when the argument names stay the same. In
 [the unreachable call](../../tests/programs/mutual-tail-unreachable.alu),
 an unsigned counter cannot be negative. [Changing the guard](../../tests/programs/mutual-tail-reachable.alu)
 allows a cycle at zero.
-A disk proof can skip a strict decrease check. The compiler recomputes
-non-strict transfers and checks the graph on every revision.
+A [disk proof](0038-cache-lifetime.md#mutual-tail-calls) can reuse
+the classification of each call. The compiler checks the graph
+against the current destinations on every revision.
 
 Run `cargo test --locked mutual_tail` and the [graph comparison](../research/termination.md#reachability-before-cycle-detection).
 The check treats each edge independently. It can still reject a cycle

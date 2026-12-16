@@ -337,39 +337,57 @@ pub fn check(
 ) -> Result<Vec<(usize, Span)>> {
     // A cached arithmetic proof says nothing about reachability of a
     // loop exit. Only event loops carrying owners need this extra query.
-    if body.event_loops.values().any(|event| event.owner.is_some()) {
-        return check_with_budget(body, declaration, trace, remaining);
-    }
-    if !body.blocks.values().any(|b| {
-        b.instructions
-            .iter()
-            .any(|i| requirement(&i.op, body.locals[i.dest].0).is_some())
-    }) {
+    let check_exit = body.event_loops.values().any(|event| event.owner.is_some());
+    if !check_exit
+        && !body.blocks.values().any(|b| {
+            b.instructions
+                .iter()
+                .any(|i| requirement(&i.op, body.locals[i.dest].0).is_some())
+        })
+    {
         return Ok(Vec::new());
     }
-    let proof = cache.map(|c| c.arithmetic(body, BUDGET));
-    if proof.as_ref().is_some_and(|p| p.valid()) {
+    // A tail call ends its block. Always read targets and sites from
+    // this revision, even when reusing every local arithmetic proof.
+    let tails: Vec<_> = body
+        .blocks
+        .values()
+        .filter_map(|block| {
+            let inst = block.instructions.last()?;
+            match inst.op {
+                Op::Call(Target::Tail(next), ..) => Some((next, inst.site)),
+                _ => None,
+            }
+        })
+        .collect();
+    let proof = cache
+        .filter(|_| !check_exit)
+        .map(|c| c.arithmetic(body, BUDGET));
+    let forwarding = if let Some(flags) = proof.as_ref().and_then(|p| p.transfers(tails.len())) {
         if let Some(name) = trace {
             eprintln!("reuse arithmetic({name}) graph and proof settings unchanged");
         }
-        return Ok(Vec::new());
-    }
-    if let Some(name) = trace {
-        eprintln!("rerun arithmetic({name}) no matching proof");
-    }
-    let forwarding = check_with_budget(body, declaration, trace, remaining)?;
-    // A receipt asserts all decreases were strict. A non-strict edge
-    // needs a fresh cycle check even if only a different function changed.
-    if !forwarding.is_empty() {
-        return Ok(forwarding);
-    }
-    if let Some(proof) = proof
-        && let Err(error) = proof.publish()
-        && let Some(name) = trace
-    {
-        eprintln!("could not save arithmetic({name}): {error}");
-    }
-    Ok(forwarding)
+        flags
+    } else {
+        if let Some(name) = trace {
+            eprintln!("rerun arithmetic({name}) no matching proof");
+        }
+        let flags = check_with_budget(body, declaration, trace, remaining)?;
+        assert_eq!(flags.len(), tails.len());
+        if let Some(proof) = proof
+            && let Err(error) = proof.publish_transfers(&flags)
+            && let Some(name) = trace
+        {
+            eprintln!("could not save arithmetic({name}): {error}");
+        }
+        flags
+    };
+    Ok(tails
+        .into_iter()
+        .zip(forwarding)
+        .filter(|(_, equal)| *equal)
+        .map(|((next, site), _)| (next, body.sites[site].clone()))
+        .collect())
 }
 
 fn decreases(state: &State, pairs: impl DoubleEndedIterator<Item = (LocalId, LocalId)>) -> Bool {
@@ -449,7 +467,7 @@ fn check_with_budget(
     declaration: &Span,
     trace: Option<&str>,
     budget: Duration,
-) -> Result<Vec<(usize, Span)>> {
+) -> Result<Vec<bool>> {
     let started = Instant::now();
     let fp = Fixedpoint::new();
     let mut params = Params::new();
@@ -519,6 +537,7 @@ fn check_with_budget(
         .collect::<Vec<_>>();
     locals.extend_from_slice(&prior);
     let mut checks = Vec::new();
+    let mut forwarding = Vec::new();
     for (id, block) in body.blocks.iter() {
         let mut state = initial.clone();
         let mut vars = locals.clone();
@@ -607,7 +626,7 @@ fn check_with_budget(
                         )))
                     }
                     // A mutual tail transfer can defer strict progress to a peer.
-                    (Op::CheckDecrease(pairs), Some(Op::Call(Target::Tail(next), ..))) => {
+                    (Op::CheckDecrease(pairs), Some(Op::Call(Target::Tail(_), ..))) => {
                         let changed = Bool::or(
                             &pairs
                                 .iter()
@@ -622,7 +641,9 @@ fn check_with_budget(
                             &Bool::and(&[&bad, &target_bounds, &changed]),
                             &goal,
                         );
-                        Some(Alternative::NonIncreasing(*next, goal))
+                        let slot = forwarding.len();
+                        forwarding.push(false);
+                        Some(Alternative::NonIncreasing(slot, goal))
                     }
                     _ => None,
                 };
@@ -831,7 +852,7 @@ fn check_with_budget(
             "combined target"
         };
         if query(&any, &body.sites[body.blocks[body.entry].site], mode)? == SatResult::Unsat {
-            return Ok(Vec::new());
+            return Ok(forwarding);
         }
     }
     // A failed tuple comparison can force expensive individual queries
@@ -859,7 +880,6 @@ fn check_with_budget(
     // right operand. Diagnose inner expressions before their consumers.
     checks.sort_by_key(|check| check.span.end);
     let mut errors = vec![];
-    let mut forwarding = Vec::new();
     for check in checks {
         let span = check.span;
         let message = check.message;
@@ -875,10 +895,10 @@ fn check_with_budget(
                 Some(Alternative::Repetition(goal)) => {
                     result = query(&goal, &span, "counter repetition")?;
                 }
-                Some(Alternative::NonIncreasing(next, goal)) => {
+                Some(Alternative::NonIncreasing(slot, goal)) => {
                     result = query(&goal, &span, "tuple increase")?;
                     if result == SatResult::Unsat {
-                        forwarding.push((next, span));
+                        forwarding[slot] = true;
                         continue;
                     }
                 }

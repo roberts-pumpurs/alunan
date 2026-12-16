@@ -105,6 +105,9 @@ fn arithmetic_key(body: &Body, budget: Duration, checker: &str) -> blake3::Hash 
                     std::mem::discriminant(target).hash(&mut hash);
                     match target {
                         Target::Function(call) => local_function(call.function).hash(&mut hash),
+                        // The solver only classifies the argument change.
+                        // Cycle checking reads the current destination.
+                        Target::Tail(_) => (),
                         other => other.hash(&mut hash),
                     }
                     (args, bound).hash(&mut hash);
@@ -127,25 +130,52 @@ pub struct Proof {
 
 impl Proof {
     pub fn valid(&self) -> bool {
-        let Ok(info) = self.path.symlink_metadata() else {
-            return false;
-        };
-        if !info.is_file() || info.len() != self.receipt.len() as u64 {
-            return false;
+        self.transfers(0).is_some()
+    }
+
+    // One byte per mutual tail call in graph order. Bind each answer to
+    // this proof so corruption cannot turn equality into strict progress.
+    pub fn transfers(&self, calls: usize) -> Option<Vec<bool>> {
+        let info = self.path.symlink_metadata().ok()?;
+        let size = (self.receipt.len() + calls) as u64;
+        if !info.is_file() || info.len() != size {
+            return None;
         }
-        let Ok(file) = fs::File::open(&self.path) else {
-            return false;
-        };
-        let mut limited = file.take(33);
         let mut data = Vec::new();
-        limited.read_to_end(&mut data).is_ok() && data == self.receipt
+        fs::File::open(&self.path)
+            .ok()?
+            .take(size + 1)
+            .read_to_end(&mut data)
+            .ok()?;
+        if data.len() as u64 != size {
+            return None;
+        }
+        let (digest, flags) = data.split_at(self.receipt.len());
+        if digest != self.digest(flags) || flags.iter().any(|&v| v > 1) {
+            return None;
+        }
+        Some(flags.iter().map(|&v| v == 1).collect())
+    }
+
+    fn digest(&self, flags: &[u8]) -> [u8; 32] {
+        if flags.is_empty() {
+            self.receipt
+        } else {
+            *blake3::keyed_hash(&self.receipt, flags).as_bytes()
+        }
     }
 
     pub fn publish(&self) -> io::Result<()> {
+        self.publish_transfers(&[])
+    }
+
+    pub fn publish_transfers(&self, forwarding: &[bool]) -> io::Result<()> {
+        let flags: Vec<_> = forwarding.iter().copied().map(u8::from).collect();
         let dir = self.path.parent().unwrap();
         fs::create_dir_all(dir)?;
         let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-        temp.write_all(&self.receipt)?;
+        temp.write_all(&self.digest(&flags))?;
+        temp.write_all(&flags)?;
         temp.persist(&self.path)?;
         Ok(())
     }
@@ -154,6 +184,21 @@ impl Proof {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mutual_tail_proof_rejects_truncated_or_changed_progress_flags() {
+        let home = tempfile::tempdir().unwrap();
+        let proof = Cache(home.path().to_owned()).proof(blake3::hash(b"mixed"));
+        proof.publish_transfers(&[false, true]).unwrap();
+        assert_eq!(proof.transfers(2), Some(vec![false, true]));
+        assert!(proof.transfers(1).is_none());
+        let mut bytes = fs::read(&proof.path).unwrap();
+        *bytes.last_mut().unwrap() = 0;
+        fs::write(&proof.path, &bytes).unwrap();
+        assert!(proof.transfers(2).is_none());
+        fs::write(&proof.path, &bytes[..32]).unwrap();
+        assert!(!proof.valid());
+    }
 
     #[test]
     fn disk_cache_separates_checker_versions_and_limits() {

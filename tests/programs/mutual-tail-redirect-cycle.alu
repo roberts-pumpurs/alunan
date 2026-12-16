@@ -1,0 +1,21 @@
+fn start(n: usize, skip: Bool) -> Bool {
+    if n == 0 { return true; }
+    if skip { return step(n - 1, skip); }
+    relay(n, skip)
+}
+
+fn relay(n: usize, skip: Bool) -> Bool {
+    start(n, skip)
+}
+
+fn step(n: usize, skip: Bool) -> Bool {
+    if n == 0 { return false; }
+    start(n - 1, skip)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !start(5, false) { return 1; }
+    if start(5, true) { return 2; }
+    if !start(4, true) { return 3; }
+    0
+}
