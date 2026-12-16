@@ -153,3 +153,43 @@ Do not add a compatibility prelude that silently imports std.
    the same target with identical build settings. Record section sizes,
    retained library definitions and imported host operations. Explain
    each addition and repeat without optimization.
+
+## Prototype evidence
+
+Run `cargo build --locked` and `python3 docs/research/pilot/core_only.py`
+on an arm64 Mac. The [script](../research/pilot/core_only.py) compares
+`explain --host` with the symbols and sections of each executable, then
+runs it. It links the same `dump-c` output twice with Apple Clang and
+debug info off. These are Mach-O section sizes in bytes on macOS 27.0.1
+with Apple Clang 21.0.0. Each pair lists `-O0` first and `-O2` second.
+
+| Program | Code, `__text` | Literals, `__cstring` | Unwind info | Host calls |
+| --- | ---: | ---: | ---: | --- |
+| Empty or unused stdout import | 64 / 8 | 0 / 0 | 96 / 88 | None |
+| Unused stdout permission | 188 / 8 | 0 / 0 | 104 / 88 | None |
+| Matcher alone or beside grow | 580 / 8 | 4 / 0 | 96 / 88 | None |
+| Grow in a fixed arena | 1908 / 8 | 7 / 0 | 120 / 88 | None |
+| Write a line | 2704 / 296 | 5 / 5 | 104 / 88 | write, signal, errno access |
+| [Streaming grep](../../examples/grep.alu) | 6400 / 1596 | 131 / 131 | 120 / 104 | Same plus read, malloc and free |
+
+Without optimization the spare permission retains empty startup and
+cleanup functions. It imports no writer. Both matchers keep `contains`
+and [find](../../src/library/find.alu). Neither links buffer growth.
+Removing `Free<A>` from the unused helper still fails at `Buffer.free`.
+Removing `Free` from its caller fails at `grow`.
+
+The arena program keeps append, release and arena callbacks at `-O0`.
+A separate build counts two requests for 3 and 6 bytes. Nine bytes
+suffice and both blocks get a release call. With eight bytes the
+second request fails and cleanup releases the first block. Clang
+reduces the constant inputs of both matchers and the successful arena
+program to a return at `-O2`.
+
+The line program calls [line](../../src/library/line.alu) and
+[writeAll](../../src/library/writeAll.alu). The provider ignores
+SIGPIPE and checks errno on write failure. Grep also reads input,
+measures its argument with `strlen` and grows the line buffer.
+At `-O2` grep retains the system allocator callbacks and line writer.
+The script lists stack checks and memory copy or clearing routines
+separately in the full import list. The measurements cover these
+programs and toolchain versions. They set no size limit.
