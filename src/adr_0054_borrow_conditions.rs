@@ -298,6 +298,7 @@ mod tests {
             &mut proofs,
             &program.signatures,
             &[],
+            &program.aliases,
         )
         .unwrap_err();
         assert_eq!(&SAFE[error.span.clone()], "left[0]");

@@ -1897,3 +1897,9 @@ fn receiver_fields_survive_layout_changes_and_forwarding_through_helpers() {
     assert!(dump.contains("SearchState only { &count }"), "{dump}");
     assert!(dump.contains("SearchState.hits"), "{dump}");
 }
+
+#[test]
+fn permission_aliases_retain_the_selected_range_of_the_original_array() {
+    compare_sanitized_program("permission-aliases", "ax\n");
+    compare_sanitized_program("permission-effect", "z\n");
+}

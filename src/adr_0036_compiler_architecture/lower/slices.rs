@@ -64,7 +64,7 @@ impl Builder<'_> {
             let Op::Call(_, values, _) = &op else {
                 unreachable!()
             };
-            let source = values[self.signatures[index].from[0]];
+            let source = values[self.signatures[index].from[0].param];
             let bounds = contract.bounds().map(|bound| bound.map(|b| b.bind(values)));
             let pair = self.emit(ty, op, &expr.span);
             for (i, (name, bound)) in names.iter().zip(bounds).enumerate() {

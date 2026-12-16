@@ -132,7 +132,7 @@ pub fn compile_saved(
             remaining: crate::constraints::BUDGET,
             trace,
         };
-        crate::adr_0060_loan_analysis::check(body, &mut proofs, signatures, &program.interfaces)?;
+        crate::adr_0060_loan_analysis::check(body, &mut proofs, signatures, &program.interfaces,&program.aliases)?;
         crate::adr_0044_pure_functions::expand(body, signatures)?;
         let remaining = proofs.remaining;
         let exhausted = program.evaluate_bounds(index, &ready, trace);

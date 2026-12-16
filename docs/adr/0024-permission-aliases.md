@@ -164,3 +164,24 @@ Run the same cases in Alunan. Also check these boundaries.
 
 Storing permission sets as values and returning them from functions
 remain open.
+
+## Compiler coverage
+
+In [the scanner](../../tests/programs/permission-aliases.alu), search
+for `from state.buffer`. The pattern and the line use separate ranges
+of one array. After the call, writing the first pattern byte is legal.
+Writing the last line byte before printing fails. The compiler tracks
+the field through the alias, the split and the method call. Changing
+[the body](../../tests/programs/permission-wrong-source.alu) to return
+the other field fails even when both fields have the same type.
+
+A shared list that names every field still introduces one borrow per
+field. Ordinary `&self` introduces one borrow of the whole receiver.
+The compiler checks both forms before emitting code. The lifetime
+declaration adds no runtime parameter.
+
+Run `cargo test --locked permission_aliases` for direct calls, methods,
+[generic effects](../../tests/programs/permission-effect.alu), wrong
+sources and signature edits. Named lifetimes, exclusive fields and
+borrowing storage owned by a field remain open. A call returning a
+struct of views still keeps every declared source live for each view.

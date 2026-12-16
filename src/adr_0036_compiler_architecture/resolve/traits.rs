@@ -56,10 +56,19 @@ impl Resolved {
             else {
                 return Err(Error::new(header.span.clone(), "a method needs a receiver"));
             };
-            if receiver != "self" || ty.name != "&Self" {
+            let permission = self.defs.aliases.permission(ty).and_then(Ty::record);
+            if receiver != "self" || (ty.name != "&Self" && permission.is_none()) {
                 return Err(Error::new(
                     ty.span.clone(),
                     "start a method with &self or self only { &field }",
+                ));
+            }
+            if let Some(selected) = permission
+                && self.defs.aliases.records.get(selected).root != record.id
+            {
+                return Err(Error::new(
+                    ty.span.clone(),
+                    format!("expected a permission for {name}"),
                 ));
             }
             let short = header.name.clone();

@@ -1,0 +1,7 @@
+struct Row { pattern: Bytes, buffer: Bytes }
+type Access = Row only { &buffer, &pattern };
+
+fn first(row: Access) -> Bytes from row.buffer {
+    if row.buffer.len() == 0 { return row.pattern; }
+    row.buffer
+}

@@ -1,0 +1,32 @@
+type ScanAccess = SearchState only { &buffer, &pattern };
+type Inspect = ScanAccess;
+struct SearchState { file: &str, pattern: Bytes, count: usize, buffer: Bytes }
+
+fn select(state: Inspect) -> Option<&[u8] from state.buffer> {
+    let line = state.buffer;
+    if state.pattern.len() > line.len() { return None; }
+    Some(line)
+}
+
+impl SearchState {
+    fn scan(self: ScanAccess) -> Option<Bytes> from self.buffer {
+        select(self)
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut data = [b'x'; 4];
+    data[2] = b'a';
+    let row = SearchState {
+        pattern: &data[0..2], buffer: &data[2..4], file: "log", count: 0
+    };
+    let { file, ..rest } = move row;
+    let hit = rest.scan();
+    data[0] = b'z';
+    discard match move hit {
+        Some(view) => Stdout.line(view),
+        None => Stdout.line(b"missing"),
+    };
+    data[2] = b'b';
+    0
+}

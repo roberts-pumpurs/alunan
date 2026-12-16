@@ -1033,3 +1033,33 @@ fn receiver_fields_recheck_callers_after_a_signature_edit() {
         }
     }
 }
+
+#[test]
+fn permission_aliases_recheck_source_changes_with_unchanged_function_bodies() {
+    let source = include_str!("programs/permission-aliases.alu");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    for (edit, ok) in [
+        (source.to_owned(), true),
+        (
+            source.replace("from self.buffer", "from {self.buffer, self.pattern}"),
+            false,
+        ),
+        (
+            source.replace("&buffer, &pattern", "&pattern, &buffer"),
+            true,
+        ),
+        (
+            source.replace("from state.buffer", "from state.pattern"),
+            false,
+        ),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        for verb in ["check", "run", "dump-c"] {
+            let cached = invoke(dir.path(), &file, verb, &[]);
+            assert_eq!(cached, invoke(clean.path(), &file, verb, &[]));
+            assert_eq!(cached.status.success(), ok, "{cached:?}");
+        }
+    }
+}

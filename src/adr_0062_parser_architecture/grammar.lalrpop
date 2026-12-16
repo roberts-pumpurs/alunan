@@ -28,9 +28,14 @@ Function: Function = <header:Header> <body:Block> => Function { header, body };
 Generic: Generic = <name:Name> <bound:(":" <BoundName>)?> => Generic { name, bound };
 Header: Header = {
     <start:@L> "fn" <name:Name> <generics:("<" <List<Generic>> ">")?> "(" <params:List<Param>?> ")" "->"
-    <result:ReturnType> <from:("from" <Sources>)?> <needs:("needs" <List<Type>>)?> <end:@R> =>
-        Header { name, generics: generics.unwrap_or_default(), params: params.unwrap_or_default(), result,
-            from: from.unwrap_or_default(), needs: needs.unwrap_or_default(), span: start..end },
+    <output:Output> <needs:("needs" <List<Type>>)?> <end:@R> =>
+        Header { name, generics: generics.unwrap_or_default(), params: params.unwrap_or_default(), result:output.0,
+            from: output.1, needs: needs.unwrap_or_default(), span: start..end },
+};
+Output: (TypeName, Vec<String>) = {
+    <result:ReturnType> <from:("from" <Sources>)?> => (result,from.unwrap_or_default()),
+    <l:@L> <name:Name> "<" <item:Type> "from" <sources:Sources> ">" <r:@R> =>
+        (TypeName { name, args:vec![item], bound:None, span:l..r },sources),
 };
 ReturnType: TypeName = {
     Type,
@@ -47,7 +52,8 @@ SliceResult: TypeName = {
             bound: Some(Bound::Compare { binder, tests: std::iter::once(first).chain(rest).collect() }) },
 };
 MutableBytes: String = "&" "mut" "[" <item:Name> "]" => format!("&mut [{item}]");
-Sources: Vec<String> = { <name:Name> => vec![name], "{" <List<Name>> "}" };
+Source: String = { Name, <param:Name> "." <field:Name> => format!("{param}.{field}") };
+Sources: Vec<String> = { <name:Source> => vec![name], "{" <List<Source>> "}" };
 Capture: (String, TypeName) = <Name> ":" "&" "mut" <CaptureType>;
 CaptureType: TypeName = {
     Type,

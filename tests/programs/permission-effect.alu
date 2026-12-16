@@ -1,0 +1,24 @@
+struct Row { prefix: Bytes, line: Bytes, suffix: Bytes }
+type Access = Row only { &line, &prefix };
+type All = Row only { &prefix, &line, &suffix };
+
+effect Visit<T> {
+    fn visit(row: Access, value: T) -> Bytes from row.line;
+}
+
+handler Read implements Visit<usize> {
+    fn visit(input: Access, value: usize) -> Bytes from input.line { input.line }
+}
+
+fn request(row: All) -> Bytes from row.line needs Visit<usize> {
+    Visit<usize>.visit(row, 5)
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let mut arr = [b'z'; 3];
+    let row = Row { suffix: &arr[2..3], line: &arr[1..2], prefix: &arr[0..1] };
+    let text = handle request(&row) with Read;
+    arr[0] = b'a';
+    discard Stdout.line(text);
+    0
+}

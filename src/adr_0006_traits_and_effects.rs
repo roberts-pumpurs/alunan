@@ -1,4 +1,5 @@
 use crate::{
+    adr_0024_permission_aliases::Contract,
     data::{Signature, Span, Ty},
     diagnostic::{Error, Result},
     effects::{Definitions, Effect, Service},
@@ -35,7 +36,7 @@ impl Families {
     pub fn register(
         defs: &mut Definitions,
         t: &TypeName,
-        templates: &BTreeMap<String, Vec<(Signature, Vec<String>)>>,
+        templates: &BTreeMap<String, Vec<(Signature, Contract)>>,
     ) -> Result<()> {
         let Some(template) = templates.get(&t.name) else {
             return Ok(());
@@ -56,10 +57,9 @@ impl Families {
             if op.result == Ty::Variable {
                 op.result = ty;
             }
-            op.from = crate::adr_0024_permission_aliases::resolve(
-                &op.params, &op.owners, op.result, from, &op.span,
-            )
-            .map_err(|e| e.related(t.span.clone(), "effect used here"))?;
+            op.from = from
+                .resolve(&op, &defs.aliases)
+                .map_err(|e| e.related(t.span.clone(), "effect used here"))?;
             if op.can_raise() {
                 op.outcome()?;
             }

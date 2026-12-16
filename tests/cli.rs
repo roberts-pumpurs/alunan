@@ -1413,3 +1413,62 @@ fn receiver_fields_require_available_fields_at_calls_and_check_the_method_body()
         assert!(error.contains(reason), "{i} expected {reason}: {error}");
     }
 }
+
+#[test]
+fn permission_aliases_check_each_expanded_input_and_result_field() {
+    let source = include_str!("programs/permission-aliases.alu");
+    for (i, (code, reason)) in [
+        (
+            include_str!("programs/permission-wrong-source.alu").to_owned(),
+            "`row.pattern` is outside",
+        ),
+        (
+            source.replace(" from state.buffer", ""),
+            "ambiguous borrow from state",
+        ),
+        (
+            source.replace("from state.buffer", "from state"),
+            "ambiguous borrow from state",
+        ),
+        (
+            source.replace("from state.buffer", "from state.file"),
+            "has no field `file`",
+        ),
+        (
+            source.replace("from self.buffer", "from self.pattern"),
+            "`self.buffer` is outside",
+        ),
+        (
+            source.replace("from self.buffer", "from {self.buffer,self.buffer}"),
+            "duplicate input",
+        ),
+        (
+            source.replace("data[0] =", "data[3] ="),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace(
+                "type Inspect = ScanAccess;",
+                "struct Wrong { access: ScanAccess }",
+            ),
+            "struct field",
+        ),
+        (
+            source.replace("impl SearchState", "struct Wrong { n: usize } impl Wrong"),
+            "expected a permission for Wrong",
+        ),
+        (
+            source.replace("-> Option<Bytes> from self.buffer", "-> ScanAccess"),
+            "parameter or receiver",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let diagnostic = rejection(&format!("permission-alias-{i}"), &code);
+        assert!(
+            diagnostic.contains(reason),
+            "expected {reason}: {diagnostic}"
+        );
+    }
+}

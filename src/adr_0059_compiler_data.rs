@@ -242,7 +242,7 @@ pub struct Signature {
     // Positions of consuming parameters and whether each binding is mutable.
     pub owners: std::collections::BTreeMap<usize, bool>,
     pub result: Ty,
-    pub from: Vec<usize>,
+    pub from: Vec<crate::adr_0024_permission_aliases::Source>,
     pub predicates: Vec<(usize, usize)>,
     pub result_predicate: Option<usize>,
     pub limits: Vec<limits::Parameter>,

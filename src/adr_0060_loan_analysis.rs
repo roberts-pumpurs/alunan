@@ -1,4 +1,5 @@
 use crate::{
+    adr_0024_permission_aliases::Source,
     adr_0053_conditional_borrows::{Conditions, choice},
     adr_0054_borrow_conditions::Proofs,
     adr_0055_disjoint_borrows::{Region, Write},
@@ -55,7 +56,7 @@ impl Loan {
         Ok(())
     }
 }
-type Loans = BTreeMap<(Place, LocalId), Loan>;
+type Loans = BTreeMap<(Place, Place), Loan>;
 
 #[derive(Clone, Default)]
 struct Flow {
@@ -94,7 +95,7 @@ impl Flow {
     }
 }
 
-fn merge_loan(loans: &mut Loans, key: (Place, LocalId), incoming: &Loan) -> bool {
+fn merge_loan(loans: &mut Loans, key: (Place, Place), incoming: &Loan) -> bool {
     let Some(old) = loans.get_mut(&key) else {
         loans.insert(key, incoming.clone());
         return true;
@@ -121,7 +122,7 @@ fn transfer(
     flow: &mut Flow,
     inst: &Instruction,
     body: &Body,
-    from: &[usize],
+    from: &[Source],
     proofs: &mut Proofs,
 ) -> Result<()> {
     if body.locals[inst.dest].0 == Ty::Bool {
@@ -131,7 +132,7 @@ fn transfer(
     if let Op::CheckEscape(view, owner) = inst.op
         && let Some((_, loan)) = loans
             .iter()
-            .find(|((p, root), _)| p.local == view && *root == owner)
+            .find(|((p, root), _)| p.local == view && root.local == owner)
     {
         return Err(Error::new(
             inst.span.clone(),
@@ -147,7 +148,7 @@ fn transfer(
     // and each text source. Indexing keeps only the latter loans.
     if let Op::TextParts(_) = inst.op {
         new.insert(
-            (Place::whole(inst.dest), inst.dest),
+            (Place::whole(inst.dest), Place::whole(inst.dest)),
             Loan {
                 reserved: false,
                 origin: inst.span.clone(),
@@ -161,7 +162,7 @@ fn transfer(
         && exclusive(owner)
     {
         new.insert(
-            (Place::whole(inst.dest), body.storage(owner)),
+            (Place::whole(inst.dest), Place::whole(body.storage(owner))),
             Loan {
                 reserved: false,
                 origin: inst.span.clone(),
@@ -176,11 +177,11 @@ fn transfer(
         );
     }
     if let Op::Call(_, args, _) = &inst.op {
-        for &index in from {
-            let owner = args[index];
+        for source in from {
+            let owner = args[source.param];
             if exclusive(owner) {
                 new.insert(
-                    (Place::whole(inst.dest), body.storage(owner)),
+                    (Place::whole(inst.dest), Place::whole(body.storage(owner))),
                     Loan {
                         reserved: ty == Ty::SlicePair,
                         origin: inst.span.clone(),
@@ -192,7 +193,8 @@ fn transfer(
             }
         }
     }
-    for (&(place, owner), loan) in loans.iter_mut() {
+    for (&(place, origin), loan) in loans.iter_mut() {
+        let owner = origin.local;
         let view = place.local;
         let writable = |ty| {
             matches!(
@@ -268,7 +270,12 @@ fn transfer(
             loan.use_at(&inst.span, body, proofs)?;
             let inherited = match &inst.op {
                 Op::FindText(source, _) => *source == view,
-                Op::Call(_, args, _) => from.iter().any(|&i| args[i] == view),
+                Op::Call(_, args, _) => from.iter().any(|source| {
+                    args[source.param] == view
+                        && (source.field.is_none()
+                            || place.field.is_none()
+                            || source.field == place.field)
+                }),
                 _ => {
                     ty.borrowed_view()
                         || matches!(ty, Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(_))
@@ -294,7 +301,7 @@ fn transfer(
                 if let Op::Record(fields) = &inst.op {
                     for (i, &id) in fields.iter().enumerate() {
                         if id == view {
-                            merge_loan(&mut new, (Place::field(inst.dest, i), owner), &next);
+                            merge_loan(&mut new, (Place::field(inst.dest, i), origin), &next);
                         }
                     }
                 } else {
@@ -312,7 +319,7 @@ fn transfer(
                                 local: inst.dest,
                                 field,
                             },
-                            owner,
+                            origin,
                         ),
                         &next,
                     );
@@ -330,6 +337,7 @@ pub fn check(
     proofs: &mut Proofs,
     functions: &[Signature],
     services: &[crate::effects::Service],
+    aliases: &crate::aliases::Aliases,
 ) -> Result<()> {
     let sig = proofs.signature;
     let params = body
@@ -342,16 +350,27 @@ pub fn check(
     let mut initial = Flow::default();
     for &id in &params {
         if body.locals[id].0.borrowed_view() {
-            initial.loans.insert(
-                (Place::whole(id), id),
-                Loan {
-                    reserved: false,
-                    origin: sig.span.clone(),
-                    when: Conditions::default(),
-                    region: None,
-                    conflicts: BTreeMap::new(),
-                },
-            );
+            let mut insert = |place| {
+                initial.loans.insert(
+                    (place, place),
+                    Loan {
+                        reserved: false,
+                        origin: sig.span.clone(),
+                        when: Conditions::default(),
+                        region: None,
+                        conflicts: BTreeMap::new(),
+                    },
+                );
+            };
+            if let Some(record) = body.locals[id].0.record() {
+                for (i, field) in aliases.records.get(record).fields.iter().enumerate() {
+                    if field.ty.borrowed_view() {
+                        insert(Place::field(id, i));
+                    }
+                }
+            } else {
+                insert(Place::whole(id));
+            }
         }
     }
     let mut incoming = BTreeMap::from([(body.entry, initial)]);
@@ -360,7 +379,7 @@ pub fn check(
         let mut flow = incoming[&id].clone();
         let block = &body.blocks[id];
         for inst in &block.instructions {
-            let from: &[usize] = match &inst.op {
+            let from: &[Source] = match &inst.op {
                 Op::Call(target, ..) => target
                     .signature(functions, services)
                     .map_or(&[], |sig| sig.from.as_slice()),
@@ -373,13 +392,24 @@ pub fn check(
                 if view.local != value {
                     continue;
                 }
-                let source = body.array_owner(owner);
-                if !sig.from.iter().any(|&i| params[i] == source) {
-                    return Err(Error::new(
-                        block.span.clone(),
-                        "borrowed bytes could escape their owner",
-                    )
-                    .related(loan.origin.clone(), "borrow starts here"));
+                let source = body.array_owner(owner.local);
+                if !sig.from.iter().any(|s| {
+                    params[s.param] == source && (s.field.is_none() || s.field == owner.field)
+                }) {
+                    let message = if let Some(i) = owner.field
+                        && let Some(param) = params.iter().position(|&id| id == source)
+                        && let Some(record) = sig.params[param].1.record()
+                    {
+                        let name = &sig.params[param].0;
+                        let field = &aliases.records.get(record).fields[i].name;
+                        format!(
+                            "borrowed bytes could escape their owner, `{name}.{field}` is outside the declared return sources"
+                        )
+                    } else {
+                        "borrowed bytes could escape their owner".to_owned()
+                    };
+                    return Err(Error::new(block.span.clone(), message)
+                        .related(loan.origin.clone(), "borrow starts here"));
                 }
                 loan.use_at(&block.span, body, proofs)?;
             }

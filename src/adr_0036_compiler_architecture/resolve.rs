@@ -1,6 +1,7 @@
 mod callbacks;
 mod traits;
 use crate::adr_0006_traits_and_effects::Families;
+use crate::adr_0024_permission_aliases::Contract;
 pub(super) mod instances;
 use crate::{
     data::{Signature, Span, Ty},
@@ -71,6 +72,7 @@ pub(super) fn scoped_signature(
     };
     let is_variable =
         |t: &TypeName| variable == Some(&t.name) && t.args.is_empty() && t.bound.is_none();
+    let contract = Contract::new(&header, &defs.aliases);
     let Header {
         generics,
         name,
@@ -78,7 +80,7 @@ pub(super) fn scoped_signature(
         params: raw_params,
         needs: raw_needs,
         mut result,
-        from,
+        from: _,
     } = header;
     let mut brands = Vec::new();
     let mut receiver = None;
@@ -151,6 +153,7 @@ pub(super) fn scoped_signature(
                 }
             }
             "&str" => Ty::Text,
+            _ if let Some(permission) = defs.aliases.permission(&t) => permission,
             _ if let Some(crate::syntax::Bound::BorrowFields(fields)) = &t.bound => {
                 let Some(source) = defs.aliases.record(&t.name).filter(|_| t.args.is_empty())
                 else {
@@ -311,21 +314,7 @@ pub(super) fn scoped_signature(
         let bound = defs.aliases.result_bound(&mut result, &params)?;
         (defs.aliases.result_type(&result, &brands)?, bound)
     };
-    let from = if variable.is_some() {
-        // The actual argument decides which parameters contain loans.
-        for name in &from {
-            if !params.iter().any(|(n, _)| n == name) {
-                return Err(Error::new(
-                    span.clone(),
-                    format!("unknown borrow source {name}"),
-                ));
-            }
-        }
-        vec![]
-    } else {
-        crate::adr_0024_permission_aliases::resolve(&params, &owners, result, &from, &span)?
-    };
-    Ok(Signature {
+    let mut sig = Signature {
         callbacks: vec![],
         brands,
         captures: captures.to_vec(),
@@ -333,7 +322,7 @@ pub(super) fn scoped_signature(
         params,
         owners,
         result,
-        from,
+        from: vec![],
         predicates,
         result_predicate,
         limits,
@@ -341,7 +330,9 @@ pub(super) fn scoped_signature(
         result_bound,
         needs,
         span,
-    })
+    };
+    sig.from = contract.resolve(&sig, &defs.aliases)?;
+    Ok(sig)
 }
 
 #[derive(Default)]
@@ -637,7 +628,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                     format!("duplicate operation `{}`", header.name),
                 ));
             }
-            sources.push(header.from.clone());
+            sources.push(Contract::new(&header, &out.defs.aliases));
             let op = scoped_signature(
                 &out.defs,
                 header,

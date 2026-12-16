@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy)]
 enum Alias {
+    Permission(Ty),
     Value(Ty),
     Errors(Errors),
     Predicate(usize),
@@ -28,6 +29,16 @@ pub struct Aliases {
 }
 
 impl Aliases {
+    pub fn permission(&self, t: &TypeName) -> Option<Ty> {
+        if t.args.is_empty()
+            && t.bound.is_none()
+            && let Some(Alias::Permission(ty)) = self.names.get(&t.name)
+        {
+            return Some(*ty);
+        }
+        None
+    }
+
     pub fn record(&self, name: &str) -> Option<crate::adr_0035_library_policies::Record> {
         match self.names.get(name) {
             Some(Alias::Value(Ty::Record(r))) => Some(*r),
@@ -250,6 +261,12 @@ impl Aliases {
     }
 
     pub fn ty(&self, t: &TypeName) -> Result<Ty> {
+        if self.permission(t).is_some() {
+            return Err(Error::new(
+                t.span.clone(),
+                "use a field permission on a parameter or receiver",
+            ));
+        }
         if let Some(Bound::Fields(selection, names)) = &t.bound {
             let source = self.record(&t.name).ok_or_else(|| {
                 Error::new(
@@ -354,6 +371,17 @@ fn dependency<'a>(t: &'a TypeName, pending: &BTreeMap<String, Pending>) -> Optio
 }
 
 fn resolve_type(aliases: &Aliases, mut t: TypeName) -> Result<Alias> {
+    if let Some(Bound::BorrowFields(fields)) = &t.bound {
+        let source = aliases
+            .record(&t.name)
+            .filter(|_| t.args.is_empty())
+            .ok_or_else(|| Error::new(t.span.clone(), "expected a struct before `only`"))?;
+        return crate::adr_0022_receiver_fields::parameter(aliases, source, fields)
+            .map(Alias::Permission);
+    }
+    if let Some(ty) = aliases.permission(&t) {
+        return Ok(Alias::Permission(ty));
+    }
     if let Some(Bound::Predicate {
         binder,
         function,

@@ -8,7 +8,7 @@ impl SearchState {
     fn print(self only { &pattern, &count }, threshold: usize) -> Unit needs Stdout {
         if self.hits() >= threshold { discard Stdout.line(self.pattern); }
     }
-    fn bytes(self only { &pattern }) -> Bytes from self { self.pattern }
+    fn bytes(self only { &pattern }) -> Bytes from self.pattern { self.pattern }
 }
 
 fn length(b: Bytes) -> usize { b.len() }

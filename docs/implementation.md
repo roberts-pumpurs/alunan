@@ -429,8 +429,12 @@ for the packaged compiler.
 - [x] Check [shared field permissions](../tests/programs/receiver-fields.alu)
   in methods and free functions. Run `cargo test --locked receiver_fields`
   for effects, traits, missing fields, stale views and signature edits.
-- [ ] Name a field permission list and keep a returned view tied to
-  one of its fields. Then check exclusive access alongside shared fields.
+- [x] Name [shared field permissions](../tests/programs/permission-aliases.alu)
+  and track each borrowed input through a returned view. Run
+  `cargo test --locked permission_aliases` for reordered fields, methods,
+  generic effects, wrong sources and edits to a return contract.
+- [ ] Preserve disjoint ranges when several return sources use one array.
+  Then check exclusive access alongside shared fields.
 
 ### Verification rules
 
@@ -506,7 +510,7 @@ nothing. Update the row when a test lands.
 | [0023](adr/0023-mixed-field-borrows.md) | Partial. Shared fields work. Exclusive fields remain open. | 0022 | `adr_0023_mixed_field_borrows` | Run all six held-borrow cases for methods and free functions. Distinguish direct field loans from borrowing the whole value first. | Future `cargo test --locked mixed_field_borrows` |
 | [0029](adr/0029-scoped-io.md) | Planned. No scoped file operations or effect aliases. | 0018, 0019, 0035 | `adr_0029_scoped_io` | Require capabilities and effects after alias expansion. Reject alias cycles, invalid literals, symlinks, mount crossings and nonregular targets. Preserve existing bytes and both append and close errors. | Future `cargo test --locked scoped_io` |
 | [0049](adr/0049-typed-raise.md) | Partial. Exact catches on direct calls, operations and named callbacks. At most two result layers. | 0006, 0048 | [`adr_0049_typed_raise`](../src/adr_0049_typed_raise.rs) | Select the nearest catch with the exact error type. Distinguish returned and raised errors of the same type. Reject skipped frees through callbacks. | `cargo test --locked typed_raise` and `cargo test --locked owned_results` |
-| [0024](adr/0024-permission-aliases.md) | Partial. Byte results accept one or several sources. Slice pairs require one exclusive source. Field aliases and named lifetimes remain open. | 0023 | [`adr_0024_permission_aliases`](../src/adr_0024_permission_aliases.rs) | Expand aliases with fresh lifetimes. Keep only the declared sources live. Reject ambiguous results and let a window view outlive its wrapper. | `cargo test --locked result_lifetimes` and future `cargo test --locked permission_aliases` |
+| [0024](adr/0024-permission-aliases.md) | Partial. Byte results accept one or several sources. Slice pairs require one exclusive source. Shared aliases accept field sources. Exclusive permissions and named lifetimes remain open. | 0022, 0023 | [`adr_0024_permission_aliases`](../src/adr_0024_permission_aliases.rs) | Expand aliases with fresh lifetimes. Keep only the declared sources live. Reject ambiguous results and let a window view outlive its wrapper. | `cargo test --locked result_lifetimes` and `cargo test --locked permission_aliases` |
 | [0030](adr/0030-generic-scopes.md) | Planned. Scope arguments cannot vary across calls. | 0006, 0029 | `adr_0030_generic_scopes` | Infer policy from handles through helpers, aliases, handlers and callbacks. Reject mixed scopes for one parameter even with identical rules. Accept independent parameters. | Future `cargo test --locked generic_scopes` |
 | [0050](adr/0050-explicit-propagation.md) | Partial. Open callbacks, operations and direct calls forward Panic and typed raises. Mixed calls require a catch. NoRaise bounds cover named callbacks. | 0009, 0016, 0049 | [`adr_0050_explicit_propagation`](../src/adr_0050_explicit_propagation.rs) | Require `?` for forwarded raises and panics, including open effects. Reject `mixed()?` and `mixed()??`. Catch first and propagate each result separately. | `cargo test --locked mixed_calls`, `cargo test --locked panic` and `cargo test --locked callback_bound` |
 | [0051](adr/0051-error-cleanup.md) | Partial. Result errors, panics and typed raises run scheduled frees. Includes forwarded handler exits. | 0016, 0049, 0052 | [`adr_0051_error_cleanup`](../src/adr_0051_error_cleanup.rs) | Release reached owners in reverse order on escaping errors, raises and panics. Preserve owners on local recovery or success. Reject fallible releases and double moves. | `cargo test --locked errdefer` |
