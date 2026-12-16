@@ -3878,3 +3878,17 @@ fn predicate_alias_preserves_guard_results_in_both_directions() {
         );
     }
 }
+
+#[test]
+fn explicit_discard_propagates_only_the_marked_failure_and_sends_once() {
+    compare_sanitized_program("explicit-discard", "second\n");
+    let exe = executable("discard-failure");
+    sanitized_command("tests/programs/explicit-discard.alu", &exe);
+    let output = Command::new(&exe)
+        .args(["8", "0", "0", "1", "0", "1"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    fs::remove_file(exe).unwrap();
+}

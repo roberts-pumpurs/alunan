@@ -1,0 +1,5 @@
+import "support/database.alu";
+
+fn lose<A>(db: Database<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    discard Database.close(move db, alloc, true);
+}

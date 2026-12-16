@@ -15,6 +15,15 @@ pub fn check_statement(
             "cannot discard an append owner, close or transfer the file",
         ));
     }
+    if let Some(record) = ty.owned_record() {
+        let name = aliases.records.name(record.id);
+        let message = if ty.recovery().is_some() {
+            format!("cannot discard an owner in the error, bind and release or transfer {name}")
+        } else {
+            format!("cannot discard an owner in {name}, release or transfer each owner")
+        };
+        return Err(Error::new(span, message));
+    }
     if ty.holds_buffer() {
         return Err(Error::new(
             span,

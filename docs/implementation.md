@@ -793,10 +793,14 @@ for the packaged compiler.
   evaluation in `interpret.rs`, charge once per distinct predicate and
   byte sequence in each caller. Preserve each diagnostic and recheck
   edited helpers. Run `cargo test --locked literal_predicates`.
-- [ ] Verify explicit discard under ADR 0010 after ADRs 0009 and
+- [x] [Verify explicit discard](adr/0010-discard.md#discarding-a-count-or-an-error) under ADR 0010 after ADRs 0009 and
   0014. Check `adr_0010_discard.rs` against storage pairs and retry
   errors. Count calls and distinguish a discarded error from a
   discarded success with `cargo test --locked explicit_discard`.
+- [ ] Match named I/O errors under ADRs 0009 and 0020. Reuse the
+  constructor names in `adr_0020_pattern_matching.rs` and compare
+  typed and wildcard arms with host errors in the native backend.
+  Run `cargo test --locked io_variant`.
 
 ### Verification rules
 
@@ -849,7 +853,7 @@ nothing. Update the row when a test lands.
 | --- | --- | --- | --- | --- | --- |
 | [0005](adr/0005-suspension.md) | Partial. Signatures constrain calls, trait methods, callbacks and handlers. No scheduler or editor support. | 0001, 0007 | [`adr_0005_suspension`](../src/adr_0005_suspension.rs) | Reject a suspending helper, callback or handler under a non-suspending signature. Accept a blocking reader. | `cargo test --locked suspension_effects` and `cargo test --locked callback_effects` |
 | [0006](adr/0006-traits-and-effects.md) | Shared methods check effects on calls and implementations. A parameterized effect accepts one type or policy. General bounds remain open. | 0001, 0036 | [`adr_0006_traits_and_effects`](../src/adr_0006_traits_and_effects.rs) | Dispatch a matcher by type and an emitter by handler. Distinguish missing trait implementations from wrong effect arguments. | `cargo test --locked matcher_and_emit`, `cargo test --locked policy_effect`, `cargo test --locked trait_effect` and `cargo test --locked host_capability` |
-| [0010](adr/0010-discard.md) | Partial. Rejects discarding buffer and file owners or results that carry them. Other aggregates remain open. | 0009, 0014 | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Reject unused non-unit results and discarded owners. Evaluate `discard` once and propagate only when `?` is present. | `cargo test --locked propagation_skips` and `cargo test --locked owned_results` |
+| [0010](adr/0010-discard.md) | Verified for current types, including owner pairs and retry errors. | 0009, 0014 | [`adr_0010_discard`](../src/adr_0010_discard.rs) | Reject unused non-unit results and discarded owners. Evaluate `discard` once and propagate only when `?` is present. | `cargo test --locked -- explicit_discard propagation_skips owned_results` and [the program corpus](research/pilot/corpus.py) |
 | [0011](adr/0011-memory-safety.md) | Partial. Bounds and local frees checked. Escaping loans and races remain. | 0012, 0014, 0041 | `adr_0011_memory_safety`, `adr_0060_loan_analysis` | Reject dangling views, invalidating resets, uninitialized reads, races and duplicate releases. Run valid native cases under sanitizers without a collector. | `cargo test --locked reject_unsafe_edits` and future `cargo test --locked memory_safety` |
 | [0016](adr/0016-typed-blocks.md) | Partial. Typed blocks, conditional initializers and nested attempts handle Result. Forwarded panic and typed raises cross attempts. | 0009, 0014, 0017 | [`adr_0016_typed_blocks`](../src/adr_0016_typed_blocks.rs) | Send `?` to the nearest typed attempt. Keep return function-wide. Reject bare success, omitted result types and incompatible inner errors. | `cargo test --locked nested_attempts` and `cargo test --locked info_exits` and `cargo test --locked typed_initializer` |
 | [0018](adr/0018-finish.md) | Partial. Work and cleanup failures can carry scalar unions. Cleanup preserves an opened file or a struct containing files. A scalar work result can accompany a retry handle. A pair of storage owners can pass through Cleanup. Separate owners in work and cleanup remain open. | 0014, 0020 | [adr_0018_finish](../src/adr_0018_finish/mod.rs) | Test all four work and cleanup outcomes. Keep same-type errors ordered and preserve the owner after successful work and failed cleanup. | `cargo test --locked work_count`, `cargo test --locked paired_errors`, `cargo test --locked finish_outcomes`, `cargo test --locked finish_owned` and `cargo test --locked -- finish_record finish_union finish_error_unions nested_cause` and `cargo test --locked finish_file`, `cargo test --locked finish_recovery`, `cargo test --locked buffer_pair` |

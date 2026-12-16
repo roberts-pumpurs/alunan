@@ -2107,3 +2107,36 @@ fn stored_allocator_separates_the_borrowed_input_from_owned_storage() {
         );
     }
 }
+
+#[test]
+fn explicit_discard_requires_the_effect_and_accounts_for_the_success_value() {
+    let source = include_str!("programs/explicit-discard.alu");
+    for (name, edit, expected) in [
+        (
+            "unused-count",
+            source.replacen("discard Writer.send", "Writer.send", 1),
+            "unused usize value",
+        ),
+        (
+            "unused-outcome",
+            source.replace(
+                "discard Writer.send(b\"first\");",
+                "Writer.send(b\"first\");",
+            ),
+            "unused Result<usize, WriteError> value",
+        ),
+        (
+            "discard-effect",
+            source.replace("needs Writer", ""),
+            "Writer.send requires Writer",
+        ),
+        (
+            "discard-pair",
+            include_str!("programs/discard-pair.alu").to_owned(),
+            "cannot discard an owner in (Buffer, String)",
+        ),
+    ] {
+        let error = rejection(name, &edit);
+        assert!(error.contains(expected), "{error}");
+    }
+}

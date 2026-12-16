@@ -45,3 +45,21 @@ discards regardless of the return type.
 Use a writer that returns `Err(WriteError.BrokenPipe)`. Place a second write
 after each of the two `discard` statements in separate tests. The version
 with `?` must stop after one call. The other must attempt both writes.
+
+## Discarding a count or an error
+
+Search [explicit-discard.alu](../../tests/programs/explicit-discard.alu)
+for `discard Writer.send`. The two first calls differ by one `?`.
+The handler fails the first request with a broken pipe. With `?`,
+the caller returns the failure after one request. Without it, the
+caller attempts the second write. Its `?` propagates a second failure.
+
+Run `cargo test --locked explicit_discard`. The test checks the request
+count and output in both engines and injects a host write failure in
+the native program. Removing `discard` leaves an unused count or an
+unused result. Removing `needs Writer` still fails at the call.
+
+An [owned pair](../../tests/programs/discard-pair.alu) must transfer
+both values. A [close operation](../../tests/programs/discard-retry.alu)
+returns `Unit` on success but transfers a retry handle on failure.
+The compiler names the owner that would be lost in each case.

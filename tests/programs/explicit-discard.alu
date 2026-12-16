@@ -1,0 +1,39 @@
+effect Writer {
+    fn send(data: Bytes) -> Result<usize, WriteError>;
+}
+
+handler FailFirst(calls: &mut usize) implements Writer {
+    fn send(data: Bytes) -> Result<usize, WriteError> needs Stdout {
+        if calls < 3 { calls += 1; }
+        if calls == 1 { return Err(WriteError.BrokenPipe); }
+        Stdout.line(data)?;
+        Ok(data.len())
+    }
+}
+
+fn sendPair(stop: Bool) -> Result<Unit, WriteError> needs Writer {
+    if stop {
+        discard Writer.send(b"first")?;
+    } else {
+        discard Writer.send(b"first");
+    }
+    discard Writer.send(b"second")?;
+    Ok(())
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut stopped = 0;
+    let first = handle sendPair(true) with FailFirst(&mut stopped);
+    let broken = match move first {
+        Err(_: WriteError) => true,
+        Ok(_) => false,
+    };
+    if !broken || stopped != 1 { return 1; }
+    let mut continued = 0;
+    let second = handle sendPair(false) with FailFirst(&mut continued);
+    if continued != 2 { return 2; }
+    match move second {
+        Ok(_) => 0,
+        Err(_) => 3,
+    }
+}

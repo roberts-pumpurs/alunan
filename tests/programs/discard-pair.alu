@@ -1,0 +1,7 @@
+fn split<A>(left: Buffer<A>, right: String<A>) -> (Buffer<A>, String<A>) {
+    (move left, move right)
+}
+
+fn lose<A>(left: Buffer<A>, right: String<A>) -> Unit {
+    discard split(move left, move right);
+}
