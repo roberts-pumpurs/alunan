@@ -5610,7 +5610,77 @@ fn ownership_model_restores_legal_reads_and_transfers_after_rejected_edits() {
     let arena = include_str!("programs/arena-swap.alu");
     let files = include_str!("programs/grant-transfer.alu");
     let handler = include_str!("programs/handler-cleanup.alu");
+    let branch = include_str!("programs/branch-owner.alu");
+    let fields = include_str!("programs/selected-storage.alu");
+    let pair = include_str!("programs/buffer-pair.alu");
+    let handoff = include_str!("programs/handoff.alu");
+    let recovery = include_str!("programs/recovery-value.alu");
+    let renewal = "fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Free<A> {
+        let mut buffer: Buffer<A> = Buffer.empty();
+        let mut i = 0;
+        while i < 2 { let line = buffer.bytes(); discard line.len(); buffer.clear(); i += 1; }
+        Buffer.free(move buffer, alloc);
+        0
+    }";
     for (good, bad, reason, status) in [
+        (
+            renewal,
+            renewal
+                .replace("let line = buffer.bytes();", "")
+                .replace("while i", "let line = buffer.bytes(); while i"),
+            "invalidate borrowed bytes",
+            0,
+        ),
+        (
+            recovery,
+            recovery
+                .replace("let written = (move outcome)?;", "")
+                .replace(
+                    "let observed",
+                    "let written = (move outcome)?; let observed",
+                ),
+            "use of a moved result",
+            0,
+        ),
+        (
+            branch,
+            branch.replace("b.bytes()", "a.bytes()"),
+            "use of a released buffer or moved buffer",
+            0,
+        ),
+        (
+            branch,
+            branch.replace("return ();", ""),
+            "buffer ownership differs across paths",
+            0,
+        ),
+        (
+            branch,
+            branch.replace("            a.bytes()", "            &part[0..1]"),
+            "borrowed bytes would outlive the array in this branch",
+            0,
+        ),
+        (
+            fields,
+            fields.replace("row.right.clear()", "row.left.clear()"),
+            "invalidate borrowed bytes",
+            0,
+        ),
+        (
+            pair,
+            pair.replace("    defer Buffer.free(move right, alloc);", ""),
+            "without Buffer.free",
+            0,
+        ),
+        (
+            handoff,
+            handoff.replace(
+                "if transfer",
+                "let other: Buffer<A> = Buffer.empty(); if transfer",
+            ),
+            "permanent handoff",
+            134,
+        ),
         (
             handler,
             handler.replace("notify(mark);", "discard flag[0]; notify(mark);"),
@@ -5655,28 +5725,61 @@ fn ownership_model_restores_legal_reads_and_transfers_after_rejected_edits() {
     ] {
         let home = tempfile::tempdir().unwrap();
         let file = home.path().join("source.alu");
-        fs::write(&file, good).unwrap();
-        trace(home.path(), &file);
-        let before = invoke(home.path(), &file, "run", &["x", "y"]);
-        assert!(
-            before.status.code() == Some(status) && before.stderr.is_empty(),
-            "{before:?}"
-        );
-
+        if good == recovery {
+            fs::create_dir(home.path().join("support")).unwrap();
+            fs::write(
+                home.path().join("support/database.alu"),
+                include_str!("programs/support/database.alu"),
+            )
+            .unwrap();
+        }
+        let exe = home.path().join("program");
+        let build_args = ["-o", exe.to_str().unwrap()];
+        let cold = |cmd, args: &[&str]| {
+            let empty = tempfile::tempdir().unwrap();
+            invoke(empty.path(), &file, cmd, args)
+        };
+        let legal = || {
+            fs::write(&file, good).unwrap();
+            let check = invoke(home.path(), &file, "check", &[]);
+            assert!(check.status.success(), "{check:?}");
+            assert_eq!(check, cold("check", &[]));
+            let args = ["x", "y"];
+            let run = invoke(home.path(), &file, "run", &args);
+            assert!(
+                run.status.code() == Some(status) && run.stderr.is_empty(),
+                "{run:?}"
+            );
+            assert_eq!(run, cold("run", &args));
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            for warm in [true, false] {
+                let build = if warm {
+                    invoke(home.path(), &file, "build", &build_args)
+                } else {
+                    cold("build", &build_args)
+                };
+                assert!(build.status.success(), "{build:?}");
+                assert_eq!(run, Command::new(&exe).args(args).output().unwrap());
+                fs::remove_file(&exe).unwrap();
+            }
+            run
+        };
+        let before = legal();
+        if good == ranges {
+            let hits = trace(home.path(), &file);
+            assert!(
+                hits.contains("reuse borrow(update)") && hits.contains("reuse arithmetic(update)"),
+                "{hits}"
+            );
+        }
         let warm = rejected_edits(home.path(), &file, &bad);
         assert!(warm.contains(reason), "{warm}");
-        let clean = tempfile::tempdir().unwrap();
-        assert_eq!(warm, rejected_edits(clean.path(), &file, &bad));
-
-        fs::write(&file, good).unwrap();
-        trace(home.path(), &file);
-        assert_eq!(before, invoke(home.path(), &file, "run", &["x", "y"]));
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        {
-            let exe = home.path().join("program");
-            let build = invoke(home.path(), &file, "build", &["-o", exe.to_str().unwrap()]);
-            assert!(build.status.success(), "{build:?}");
-            assert_eq!(before, Command::new(exe).args(["x", "y"]).output().unwrap());
+        for (verb, args) in [("check", &[][..]), ("run", &[]), ("build", &build_args)] {
+            let out = cold(verb, args);
+            assert_eq!(out.status.code(), Some(2), "{out:?}");
+            assert!(out.stdout.is_empty() && !exe.exists());
+            assert_eq!(out.stderr, warm.as_bytes(), "{verb} after {reason}");
         }
+        assert_eq!(before, legal());
     }
 }

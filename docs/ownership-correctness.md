@@ -39,9 +39,10 @@ macOS with Clang's AddressSanitizer and UndefinedBehaviorSanitizer.
 The tests predict the verdict from the source choices before the
 compiler builds its graph. Both engines matched the expected output
 for every legal case. The [finite model](#one-allocation-and-two-bindings)
-also checks the compiler's verdict and graph for 154 small functions.
-Next, audit the operations that the model leaves out, starting with
-ownership at a branch join.
+checks the compiler's verdict and graph for 154 straight-line functions
+and 74 functions with a branch. The [operation inventory](ownership-operations.md)
+traces all 88 operations and five exits through the compiler. Only the
+fragment below has a proof of preservation.
 
 ## What counts as a failure
 
@@ -211,23 +212,24 @@ source operation, the expected verdict and the observable result for
 each legal path. Keep [memory safety](adr/0011-memory-safety.md)
 open wherever the model still excludes an operation.
 
-- [ ] Inventory every operation and exit in [the typed graph](../src/adr_0059_compiler_data.rs).
-  For each that reads, changes or transfers storage, trace lowering,
-  the relevant checks, erasure and both engines. Record a source case
-  for each effect and investigate any missing case.
-- [ ] For each family, break a valid program and then restore it.
-  Require the same diagnostic and source locations with a warm and
-  empty cache across `check`, `run` and `build`. Use the
-  [incremental tests](../tests/incremental.rs) and
-  [program corpus](research/pilot/corpus.py). The `ownership_model`
-  tests replay a move before the last read, a lost cleanup payload,
-  a write into a nested slice, an escaping callback view, a second
-  close and access to a captured array. They compare diagnostics
-  across commands and rerun the restored sources.
+- [x] Trace each [operation and exit](ownership-operations.md) from
+  lowering through checks and erasure to both engines.
+  `cargo test --locked ownership_model_inventory` checks source
+  sites in 24 programs. Loading imports covers the success read in
+  [recovery-value](../tests/programs/recovery-value.alu). The
+  [branch example](../tests/programs/branch-owner.alu) covers a legal
+  escape check alongside the rejected edit below.
+- [x] Break and restore a valid source for each ownership family.
+  Run `cargo test --locked --test incremental ownership_model`.
+  The [test](../tests/incremental.rs) compares diagnostics including
+  source locations across `check`, `run` and `build`. Each command
+  gets its own empty cache for comparison with the cache retained
+  across edits. On arm64 macOS it executes both builds before the
+  edit and after restoration. A rejection must leave no executable.
 - [x] Start the [formal proof experiment](../IDEAS.md#formal-proofs)
   with the finite model below. Check preservation and exhibit a
   counterexample when release ignores a live view.
-- [ ] Extend the comparison to a branch that moves the owner on
+- [x] Extend the comparison to a branch that moves the owner on
   just one path. Check which binding the program can use at the join.
 
 #### One allocation and two bindings
@@ -266,10 +268,59 @@ The generator allows at most one move, one view with one read and
 two releases. It compares all 154 statement orders that respect
 declaration order with the graph before ownership checks. The compiler
 rejects 149 and preserves the same operations after erasure for the
-five legal functions. This checks a straight-line fragment. It leaves
-joins, multiple views and the general lowering proof open.
+five legal functions.
 
-Record the command that checks each rule. A proof about a model
-applies to the compiler only if lowering preserves the assumptions
-of that model. Keep concurrency, suspension, cancellation and foreign
-calls open until their execution rules exist.
+#### Which owner reaches the join?
+
+Run `cargo test --locked ownership_model_joins`. Each arm can keep
+`a`, move it to `b`, free `a`, move and free `b`, or move and free
+`b` and return. Excluding two returning arms leaves 24 pairs.
+After the branch, try doing nothing, freeing `a`, or reading it
+before freeing it. Two more functions move `a` into a common
+result `b` on both arms and then try each binding. Only `b` works.
+
+The model follows both paths and requires each to be legal. A
+returning arm never reaches the later read. The compiler rejects
+59 of the 74 functions. For the other 15 the test compares both
+paths again after erasure, counting the two moves through a temporary
+into the common result as one transfer.
+
+In [branch-owner](../tests/programs/branch-owner.alu), removing
+`return ()` leaves one path without an owner at the join. Returning
+`&part[0..1]` instead of `a.bytes()` lets a view escape its array.
+Both edits must fail. With the original program, both engines release
+the five-byte block once. With no arguments they print `xx` then
+`saved`. One argument selects `short`. Two arguments select the
+early return and print `saved`.
+
+#### Do cached proofs change a verdict?
+
+The incremental test rejects 14 edits. It runs each original and
+restored program with arguments `x y` and compares the output and
+exit status. The last column gives the observed result for that input.
+
+| Source in [tests/programs](../tests/programs) | Rejected edit | Original and restored |
+| --- | --- | --- |
+| `branch-owner.alu` | Read `a` after moving it to `b`, omit the early return or let `part` escape | Prints `saved` |
+| `selected-storage.alu` | Clear the selected field before reading it | Prints `left` |
+| `selected-storage-loop.alu` | Move the result before the last read | Prints `left` then `right` |
+| [Inline loop](../tests/incremental.rs) | Reuse the view after clearing the buffer | Exits with 0 |
+| `adjacent-write.alu` | Write inside the saved slice | Final lines of the two calls are `..XZY` and `!.XZY` |
+| `buffer-pair.alu` | Omit the deferred release of `right` | Prints `left` then `right` |
+| `finish-split.alu` | Drop the cleanup payload | Prints `ready`, `22` and `1`, exits with 2 |
+| `recovery-value.alu` | Inspect an already moved result | Exits with 0 |
+| `arena-swap.alu` | Return a view of the scratch buffer | Prints `K` after the reset |
+| `grant-transfer.alu` | Close a transferred file again | Exits with 1 when opening fails |
+| `handler-cleanup.alu` | Read an exclusively captured array | Prints `oo` then `X` |
+| `handoff.alu` | Leave another owner live at a permanent call | Aborts with 134 |
+
+Only arithmetic and numeric borrow proofs can be reused. The test
+checks for both cache hits in [adjacent-write](../tests/programs/adjacent-write.alu).
+For a separate comparison across the whole [program corpus](research/pilot/corpus.py),
+run `cargo build --locked --release` then
+`python3 docs/research/pilot/corpus.py` on arm64 macOS.
+
+The proof covers one allocation and one view at a time. Multiple live
+views and the general correspondence between source and graph remain
+open. Concurrency, suspension, cancellation and foreign calls need
+their own execution rules before this model can cover them.

@@ -80,6 +80,16 @@ pub fn compile_saved(
     trace: bool,
     cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
 ) -> Result<Program> {
+    compile_observed(declarations, visibility, trace, cache, |_, _| {})
+}
+
+fn compile_observed(
+    declarations: Vec<crate::syntax::Declaration>,
+    visibility: crate::explicit::sources::Visibility,
+    trace: bool,
+    cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
+    mut before_erasure: impl FnMut(usize, &Body),
+) -> Result<Program> {
     let start = std::time::Instant::now();
     let Graphs {
         defs,
@@ -195,6 +205,7 @@ pub fn compile_saved(
             remaining,
         ).map_err(explain)?;
         transfers.extend(forwarding.into_iter().map(|(to, site)| crate::termination::Transfer { from: index, to, site }));
+        before_erasure(index, body);
         crate::adr_0032_compile_time_enforcement::erase(body, &checks.redundant);
         ready[index] = body.callees().all(|(callee, _)| ready[callee]);
         Ok(checks.literals)
@@ -226,3 +237,6 @@ pub fn compile_saved(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod inventory;
