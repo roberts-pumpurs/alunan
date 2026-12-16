@@ -13,6 +13,17 @@ const INTERFACES: &str = include_str!("services.alu");
 pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
     crate::adr_0074_trusted_declarations::admit()?;
     let mut result = String::new();
+    for (name, def) in [
+        ("PathPolicy", "trait PathPolicy { const pattern: Bytes }\n"),
+        ("OpenError", "enum OpenError { Denied }\n"),
+        ("CloseError", "enum CloseError { Failed }\n"),
+    ] {
+        if items.contains(name)
+            || name != "PathPolicy" && (items.contains("ReadDir") || items.contains("AppendDir"))
+        {
+            result.push_str(def);
+        }
+    }
     for service in INTERFACES.split_inclusive("\n}\n") {
         let name = service
             .split_whitespace()
@@ -30,7 +41,7 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
     Ok(result)
 }
 pub fn native(program: &Program) -> bool {
-    program
+    program.command.is_some_and(|i| program.signatures[i].params.iter().any(|(_,ty)| matches!(ty,Ty::AppendDir(scope) if program.aliases.visibility.modular || scope.read_only))) || program
         .services
         .iter()
         .any(|s| matches!(s, HostService::Native))
@@ -125,6 +136,14 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
         }
     }
     c.push_str(include_str!("native.c"));
+    if program.command.is_some_and(|i| {
+        program.signatures[i]
+            .params
+            .iter()
+            .any(|(_, ty)| matches!(ty, Ty::AppendDir(_)))
+    }) {
+        c.push_str(include_str!("files.c"));
+    }
     if names.contains("Encoding") {
         if !c.contains("static TextResult validate_utf8(") {
             c.push_str(include_str!("../adr_0039_native_backend/utf8.c"));
@@ -141,7 +160,19 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), Stri
         program.signatures[main].result
     );
     for (name, ty) in &program.signatures[main].params {
-        println!("launch {name} {ty:?}");
+        if let Ty::AppendDir(scope) = ty {
+            println!(
+                "launch {name} {} ALUNAN_DIR_{name}={}",
+                if scope.read_only {
+                    "ReadDir"
+                } else {
+                    "AppendDir"
+                },
+                scope.name(&program.aliases, &[])
+            );
+        } else {
+            println!("launch {name} {ty:?}");
+        }
     }
     let mut pending = vec![(main, "main".to_owned())];
     let mut seen = BTreeSet::new();
@@ -166,7 +197,13 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), Stri
             let op = match &inst.op {
                 Op::Read(_) => "Stdin.read",
                 Op::Write(_) => "Stdout.line",
+                Op::FileRead(..) => "FsRead",
                 Op::FileAppend(..) => "FsAppend",
+                Op::OpenFile { dir, .. }
+                    if body.locals[*dir].0.file_policy().unwrap().read_only =>
+                {
+                    "FsOpenRead"
+                }
                 Op::OpenFile { .. } => "FsOpenAppend",
                 Op::CloseFile(..) => "FsClose",
                 Op::Free { .. } => "Free",

@@ -314,6 +314,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::Comptime(..)
         | Op::Failure(_)
         | Op::Read(_)
+        | Op::FileRead(..)
         | Op::ForgetCounter
         | Op::OpenFile { .. }
         | Op::LendFile(_)
@@ -691,6 +692,7 @@ fn check_with_budget(
             if matches!(
                 inst.op,
                 Op::Read(_)
+                    | Op::FileRead(..)
                     | Op::GetByte(..)
                     | Op::Part(..)
                     | Op::BoundLength
@@ -720,7 +722,9 @@ fn check_with_budget(
                     Op::GetByte(bytes, index) => {
                         ok = Bool::and(&[ok, state[*index].lt(&state[*bytes])])
                     }
-                    Op::Read(into) => ok = Bool::and(&[ok, result.le(&state[*into])]),
+                    Op::Read(into) | Op::FileRead(_, into) => {
+                        ok = Bool::and(&[ok, result.le(&state[*into])])
+                    }
                     Op::Call(_, _, Some(bound)) => {
                         ok = Bool::and(&[ok, satisfies(&result, bound, |id| state[id].clone())])
                     }

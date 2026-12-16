@@ -158,7 +158,7 @@ pub fn check(
                     deny(Wait, "write")?;
                     deny(Stdout, "write")?;
                 }
-                Op::OpenFile { .. } | Op::CloseFile(..) | Op::FileAppend(..) => {
+                Op::OpenFile { .. } | Op::CloseFile(..) | Op::FileAppend(..) | Op::FileRead(..) => {
                     deny(Wait, "file operation")?
                 }
                 Op::Append {

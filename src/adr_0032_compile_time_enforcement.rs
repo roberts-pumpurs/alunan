@@ -149,6 +149,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 Op::OpenFile {
                     dir: x, path: y, ..
                 }
+                | Op::FileRead(x, y)
                 | Op::FileAppend(x, y)
                 | Op::Concat(x, y)
                 | Op::Index(x, y)

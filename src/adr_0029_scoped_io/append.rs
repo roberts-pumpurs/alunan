@@ -4,6 +4,8 @@ use crate::adr_0031_grant_identity::{FileScope, Parameter, Role};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
+    OpenRead,
+    Read,
     Open,
     Append,
     Close,
@@ -12,23 +14,37 @@ pub enum Operation {
 impl Operation {
     pub fn name(self) -> &'static str {
         match self {
+            Self::OpenRead => "FsOpenRead",
+            Self::Read => "FsRead",
             Self::Open => "FsOpenAppend",
             Self::Append => "FsAppend",
             Self::Close => "FsClose",
         }
     }
     pub fn parse(name: &str) -> Option<Self> {
-        [Self::Open, Self::Append, Self::Close]
-            .into_iter()
-            .find(|op| op.name() == name)
+        [
+            Self::OpenRead,
+            Self::Read,
+            Self::Open,
+            Self::Append,
+            Self::Close,
+        ]
+        .into_iter()
+        .find(|op| op.name() == name)
     }
 }
 
 pub trait Directory {
+    fn open_read(&self, _path: &[u8]) -> Option<&dyn File> {
+        None
+    }
     fn open_append(&self, path: &[u8]) -> Option<&dyn File>;
 }
 
 pub trait File {
+    fn read(&self, _into: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::PermissionDenied.into())
+    }
     fn append(&self, bytes: &[u8]) -> std::io::Result<()>;
     fn close(&self) -> std::io::Result<()>;
 }
@@ -51,6 +67,9 @@ pub fn matches(pattern: &[u8], path: &[u8]) -> bool {
             && name.starts_with(&rule[..star])
             && name.ends_with(suffix)
     }
+    if !pattern.contains(&b'/') {
+        return component(pattern, path);
+    }
     matches!((split(pattern), split(path)), (Some((dir,file)),Some((a,b))) if component(dir,a) && component(file,b))
 }
 
@@ -70,10 +89,10 @@ pub fn value_type(
 ) -> Result<crate::data::Ty> {
     use crate::data::{Errors, ResultShape, Ty};
     match (ty.name.as_str(), ty.args.as_slice()) {
-        ("AppendFile", _) => Ok(Ty::OwnedFile(policy(defs, ty, parameters)?)),
+        ("AppendFile" | "ReadFile", _) => Ok(Ty::OwnedFile(policy(defs, ty, parameters)?)),
         ("Result", [value, error])
             if ty.bound.is_none()
-                && (value.name == "AppendFile"
+                && (matches!(value.name.as_str(), "AppendFile" | "ReadFile")
                     || defs
                         .aliases
                         .record(&value.name)
@@ -187,7 +206,14 @@ fn policy_arguments(
         defs.constants.get(record, "pattern", &arg.span)?;
         Policy::Named(record.id)
     };
-    Ok(FileScope { policy, grant })
+    Ok(FileScope {
+        policy,
+        grant,
+        read_only: matches!(
+            ty.name.as_str(),
+            "ReadFile" | "&mut ReadFile" | "&ReadDir" | "FsOpenRead" | "FsRead"
+        ),
+    })
 }
 
 #[cfg(test)]

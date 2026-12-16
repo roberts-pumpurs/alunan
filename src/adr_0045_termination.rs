@@ -156,7 +156,7 @@ pub fn stream_loop(
 // A declared permission alone says nothing about whether a helper uses it.
 fn requests_input(op: &Op, bodies: &[Body], services: &[Service]) -> bool {
     match op {
-        Op::Read(_) => true,
+        Op::Read(_) | Op::FileRead(..) => true,
         // A callback can return a constant forever. Sharing the dispatch
         // representation of an operation does not make it an input request.
         Op::Call(Target::Operation { service, .. }, ..) => !services[*service].callback,

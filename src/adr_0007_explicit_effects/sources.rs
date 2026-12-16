@@ -30,6 +30,7 @@ struct Module {
 
 #[derive(Default)]
 pub struct Visibility {
+    pub modular: bool,
     modules: Vec<Module>,
     pub trusted: Option<Span>,
     functions: BTreeMap<String, (Span, bool)>,
@@ -106,9 +107,10 @@ impl Sources {
         let mut visibility = Visibility::default();
         let mut declarations = vec![];
         let mut preceding_lines = 0;
-        for (path, text, end) in krate.files {
+        visibility.modular = true;
+        for (i, (path, text, end)) in krate.files.into_iter().enumerate() {
             let start = sources.text.len();
-            if path == Path::new("std") {
+            if Some(i) == krate.trusted {
                 visibility.trusted = Some(start..start + text.len());
             }
             visibility.modules.push(Module {

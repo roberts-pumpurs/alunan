@@ -25,7 +25,8 @@ pub fn arguments<'a>(aliases: &Aliases, ty: &'a TypeName) -> &'a [TypeName] {
         _ => ty,
     };
     match source.name.as_str() {
-        "AppendFile" | "&mut AppendFile" | "&AppendDir" => &source.args,
+        "AppendFile" | "&mut AppendFile" | "&AppendDir" | "ReadFile" | "&mut ReadFile"
+        | "&ReadDir" => &source.args,
         name if aliases.record(name).is_some_and(|r| r.files.is_some()) => &source.args,
         _ => &[],
     }
@@ -63,6 +64,7 @@ pub fn partition<'a>(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FileScope {
+    pub read_only: bool,
     pub policy: Policy,
     pub grant: Option<usize>,
 }
@@ -78,11 +80,12 @@ impl FileScope {
     }
 
     pub fn accepts_policy(self, actual: Self) -> bool {
-        self.policy.accepts(actual.policy)
+        self.read_only == actual.read_only && self.policy.accepts(actual.policy)
     }
 
     pub fn substitute(self, lookup: impl Fn(usize) -> Self) -> Self {
         Self {
+            read_only: self.read_only,
             policy: match self.policy {
                 Policy::Named(_) => self.policy,
                 Policy::Parameter(i) => lookup(i).policy,

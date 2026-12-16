@@ -279,13 +279,31 @@ impl Program {
             ),
             Op::Read(x) => format!("Stdin.read({})", local(*x)),
             Op::OpenFile { dir, path, .. } => {
-                format!("{}.openAppend({})", local(*dir), local(*path))
+                format!(
+                    "{}.{}({})",
+                    local(*dir),
+                    if body.locals[*dir].0.file_policy().unwrap().read_only {
+                        "openRead"
+                    } else {
+                        "openAppend"
+                    },
+                    local(*path)
+                )
             }
             Op::LendFile(f) if body.locals[*f].0.file_result() => {
                 format!("borrow Ok file from {}", local(*f))
             }
             Op::LendFile(f) => format!("&mut {}", local(*f)),
-            Op::CloseFile(f, _) => format!("AppendFile.close(move {})", local(*f)),
+            Op::CloseFile(f, _) => format!(
+                "{}File.close(move {})",
+                if body.locals[*f].0.file_policy().unwrap().read_only {
+                    "Read"
+                } else {
+                    "Append"
+                },
+                local(*f)
+            ),
+            Op::FileRead(f, x) => format!("{}.read({})", local(*f), local(*x)),
             Op::FileAppend(f, x) => format!("{}.append({})", local(*f), local(*x)),
             Op::Write(x) => format!("Stdout.line({})", local(*x)),
             Op::Ok(x) => format!("Ok({})", local(*x)),

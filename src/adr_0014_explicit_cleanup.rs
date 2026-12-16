@@ -15,7 +15,9 @@ pub fn check(
 ) -> Result<()> {
     let cleanup = |id: LocalId| {
         let ty = body.locals[id].0;
-        if ty.owns_file() {
+        if ty.file_policy().is_some_and(|s| s.read_only) {
+            "ReadFile.close".to_owned()
+        } else if ty.owns_file() {
             "AppendFile.close".to_owned()
         } else if let Some(record) = ty.owned_record() {
             let decl = aliases.records.get(record);
@@ -224,6 +226,7 @@ pub fn check(
                     }
                 }
                 Op::LendFile(buffer)
+                | Op::FileRead(buffer, _)
                 | Op::FileAppend(buffer, _)
                 | Op::CheckLive(buffer)
                 | Op::Append {

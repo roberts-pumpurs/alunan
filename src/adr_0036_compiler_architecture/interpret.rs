@@ -1420,7 +1420,13 @@ impl Program {
                             PathCheck::Proven => true,
                             PathCheck::Checked(_) => unreachable!("checked open before erasure"),
                         })
-                        .and_then(|d| d.open_append(path))
+                        .and_then(|d| {
+                            if body.locals[*dir].0.file_policy().unwrap().read_only {
+                                d.open_read(path)
+                            } else {
+                                d.open_append(path)
+                            }
+                        })
                         .map_or_else(|| Value::plain(Err(*denied)), Value::File)
                     }
                     Op::CloseFile(owner, failed) => {
@@ -1428,6 +1434,21 @@ impl Program {
                             unreachable!()
                         };
                         Value::plain(file.close().map(|()| 0).map_err(|_| *failed))
+                    }
+                    Op::FileRead(file, data) => {
+                        let Value::File(f) = *get(*file) else {
+                            unreachable!("read requires an opened reader")
+                        };
+                        let out = writable(stack, scope.slot(*data));
+                        Value::plain(f.read(out).map_err(|e| Failure::Read(e.kind())).and_then(
+                            |n| {
+                                if n <= out.len() {
+                                    Ok(n)
+                                } else {
+                                    Err(Failure::Read(io::ErrorKind::InvalidData))
+                                }
+                            },
+                        ))
                     }
                     Op::FileAppend(file, data) => {
                         let bytes = get(*data).bytes(stack);

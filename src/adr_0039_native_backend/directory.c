@@ -1,4 +1,4 @@
-typedef struct { Writer writer; int (*close)(void *); } OwnedFile;
+typedef struct { union { Writer writer; Reader reader; }; int (*close)(void *); } OwnedFile;
 typedef struct { void *context; int (*open_append)(void *, Bytes, OwnedFile *); } Directory;
 typedef struct {
     RESULT_HEADER;

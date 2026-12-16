@@ -37,6 +37,11 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     (
         "std::fs",
         &[
+            "PathPolicy",
+            "ReadDir",
+            "ReadFile",
+            "FsOpenRead",
+            "FsRead",
             "AppendDir",
             "AppendFile",
             "OpenError",

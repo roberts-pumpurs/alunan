@@ -644,6 +644,7 @@ fn resolve_field(
         if t.name == "AppendFile" || aliases.record(&t.name).is_some_and(|r| r.files.is_some()) {
             let ty = if t.name == "AppendFile" {
                 Ty::OwnedFile(crate::adr_0031_grant_identity::FileScope {
+                    read_only: false,
                     policy: crate::adr_0030_generic_scopes::Policy::Parameter(0),
                     grant: (parameters.len() == 2).then_some(1),
                 })

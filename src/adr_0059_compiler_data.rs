@@ -398,10 +398,18 @@ impl Ty {
                 return crate::adr_0035_library_policies::capabilities::name(aliases, id, policy);
             }
             Self::AppendDir(r) => {
-                return format!("&AppendDir<{}>", r.name(aliases, file_parameters));
+                return format!(
+                    "&{}Dir<{}>",
+                    if r.read_only { "Read" } else { "Append" },
+                    r.name(aliases, file_parameters)
+                );
             }
             Self::AppendFile(r) | Self::OwnedFile(r) => {
-                return format!("AppendFile<{}>", r.name(aliases, file_parameters));
+                return format!(
+                    "{}File<{}>",
+                    if r.read_only { "Read" } else { "Append" },
+                    r.name(aliases, file_parameters)
+                );
             }
             Self::Allocator(_) => "Allocator",
             Self::Buffer(storage) => storage.name(),
@@ -709,6 +717,7 @@ pub enum Op {
     Write(LocalId),
     LendFile(LocalId),
     FileAppend(LocalId, LocalId),
+    FileRead(LocalId, LocalId),
     OpenFile {
         dir: LocalId,
         path: LocalId,

@@ -107,6 +107,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) if paired(t) => "WideResult",
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
         Ty::Buffer(_) | Ty::SelectedStorage(_, crate::ownership::Access::Exclusive) => "Buffer *",
+        Ty::AppendFile(s) if s.read_only => "Reader",
         Ty::AppendFile(_) => "Writer",
         Ty::OwnedFile(_) => "OwnedFile",
         Ty::Capability(..) => "Capability",
@@ -657,6 +658,14 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             format!("{service}.op{slot}({})", values.join(", "))
         }
         Op::Read(x) => format!("input.call(input.context, {})", local(*x)),
+        Op::LendFile(file) if body.locals[*file].0.file_policy().unwrap().read_only => {
+            let f = local(*file);
+            if body.locals[*file].0.file_result() {
+                format!("{f}.file.reader")
+            } else {
+                format!("{f}.reader")
+            }
+        }
         Op::LendFile(file) if body.locals[*file].0.file_result() => {
             format!("{}.file.writer", local(*file))
         }
@@ -686,7 +695,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 file_failure(failed, "Result")
             )
         }
-        Op::FileAppend(file, data) => {
+        Op::FileRead(file, data) | Op::FileAppend(file, data) => {
             let f = local(*file);
             format!("{f}.call({f}.context, {})", local(*data))
         }
@@ -1364,7 +1373,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     let mut args = Vec::<String>::new();
     let mut files = vec![];
     let mut denied = String::new();
-    for (_, ty) in &program.signatures[entry].params {
+    let mut grants = String::new();
+    let mut release = String::new();
+    for (param, ty) in &program.signatures[entry].params {
         match ty {
             Ty::Arguments => args.push("(Arguments){argv, (size_t)argc}".into()),
             Ty::Allocator(_) => args.push("&system_allocator".into()),
@@ -1379,6 +1390,17 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 files.push(format!("Capability {name}"));
                 denied.push_str(", (Capability){0}");
                 args.push(name);
+            }
+            Ty::AppendDir(scope) if crate::host::native(program) => {
+                let name = format!("root{}", args.len());
+                let open = if scope.read_only {
+                    "grant_read"
+                } else {
+                    "grant_append"
+                };
+                writeln!(grants, "    int {name} = directory_grant(\"ALUNAN_DIR_{param}\"); if ({name} < 0) {{ {release} return 2; }}").unwrap();
+                write!(release, "if (close({name})) failed = 1; ").unwrap();
+                args.push(format!("(Directory){{&{name}, {open}}}"));
             }
             Ty::AppendDir(_) => {
                 let name = format!("dir{}", files.len());
@@ -1435,11 +1457,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             );
         }
         let result = match program.signatures[entry].result {
-            Ty::Unit => "return finish_host(0);",
+            Ty::Unit => "return finish_host(failed ? 2 : 0);",
             Ty::Never => "",
-            _ => "return finish_host(status >= 0 && status <= 255 ? (int)status : 2);",
+            _ => "return finish_host(!failed && status >= 0 && status <= 255 ? (int)status : 2);",
         };
-        writeln!(c,"int main(int argc, char **argv) {{\n    if (!prepare_host()) return 2;\n    {ret}f{entry}({}); {result}\n}}",args.join(", ")).unwrap();
+        writeln!(c,"int main(int argc, char **argv) {{\n    int failed = 0;\n{grants}    if (!prepare_host()) {{ {release} return 2; }}\n    {ret}f{entry}({}); {release} {result}\n}}",args.join(", ")).unwrap();
     } else if files.is_empty() {
         let setup = if program.signatures[entry].needs.contains(&Effect::Stdout)
             || !program.services.is_empty()

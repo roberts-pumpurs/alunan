@@ -106,7 +106,8 @@ impl Translation {
                         field: None,
                     })
                     | Op::Free { buffer: src, .. }
-                    | Op::Read(src) => writes.push((*src, point)),
+                    | Op::Read(src)
+                    | Op::FileRead(_, src) => writes.push((*src, point)),
                     Op::Append {
                         buffer:
                             Place {

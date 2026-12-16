@@ -310,3 +310,60 @@ fn stronger_restrictions_forward_without_changing_the_callback_abi() {
         "both needs and forbids Stdout",
     );
 }
+
+#[test]
+fn directory_grants_check_literals_mode_count_and_host_refusal() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = include_str!("read-file.alu");
+    write(dir, "read.alu", src);
+    ok(dir, &["build", "read.alu", "-o", "read"]);
+    let run = || {
+        Command::new(dir.join("read"))
+            .env("ALUNAN_DIR_config", dir)
+            .output()
+            .unwrap()
+    };
+    assert_eq!(
+        Command::new(dir.join("read"))
+            .env_remove("ALUNAN_DIR_config")
+            .status()
+            .unwrap()
+            .code(),
+        Some(2)
+    );
+    assert_eq!(run().status.code(), Some(1));
+    write(dir, "secrets.toml", "private");
+    symlink("secrets.toml", dir.join("config.toml")).unwrap();
+    assert_eq!(run().status.code(), Some(1));
+    fs::remove_file(dir.join("config.toml")).unwrap();
+    write(dir, "config.toml", "first");
+    assert_eq!(run().stdout, b"first\n");
+    write(
+        dir,
+        "read.alu",
+        &src.replace("openRead(b\"config.toml\")", "openRead(b\"secrets.toml\")"),
+    );
+    err(
+        dir,
+        &["check", "read.alu"],
+        "does not match ConfigOnly.pattern",
+    );
+    write(
+        dir,
+        "read.alu",
+        &src.replace("file.read(&mut into)", "file.append(b\"no\")"),
+    );
+    err(dir, &["check", "read.alu"], "permits only read");
+    write(
+        dir,
+        "read.alu",
+        &src.replace(
+            "let result = chunk",
+            "let old = &buf[0..1]; let result = chunk",
+        )
+        .replace("let closed =", "discard Stdout.line(old); let closed ="),
+    );
+    err(dir, &["check", "read.alu"], "invalidate borrowed bytes");
+}

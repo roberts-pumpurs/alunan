@@ -17,7 +17,8 @@ static int path_matches(Bytes rule, Bytes path) {
     if (!rule.len || !path.len) return 0;
     const uint8_t *p = memchr(rule.data, '/', rule.len);
     const uint8_t *s = memchr(path.data, '/', path.len);
-    if (!p || !s) return 0;
+    if (!p) return name_component(rule, path);
+    if (!s) return 0;
     size_t i = p - rule.data, j = s - path.data;
     return name_component((Bytes){rule.data, i}, (Bytes){path.data, j}) &&
            name_component((Bytes){p + 1, rule.len - i - 1}, (Bytes){s + 1, path.len - j - 1});

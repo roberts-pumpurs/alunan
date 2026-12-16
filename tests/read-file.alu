@@ -1,0 +1,29 @@
+trait PathPolicy { const pattern: Bytes }
+struct ConfigOnly implements PathPolicy { const pattern: Bytes = b"config.toml" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+
+fn chunk<S, G>(file: &mut ReadFile<S, G>, into: &mut [u8])
+    -> Result<{ n: usize | n <= into.len() }, ReadError> needs FsRead<S, G> {
+    file.read(&mut into)
+}
+
+fn main(config: &ReadDir<ConfigOnly>) -> Int
+    needs FsOpenRead<ConfigOnly>, FsRead<ConfigOnly>, FsClose<ConfigOnly>, Stdout {
+    with grant(config) as dir<G> {
+        match dir.openRead(b"config.toml") {
+            Err(_) => 1,
+            Ok(owner) => -> Int {
+                let mut file = move owner;
+                let mut buf = [0u8; 64];
+                let result = chunk(&mut file, &mut buf);
+                let closed = ReadFile.close(move file);
+                match move closed { Ok(_) => {}, Err(_) => { return 3; }, };
+                match move result {
+                    Ok(n) => -> Int { discard Stdout.line(&buf[0..n]); 0 },
+                    Err(_) => 4,
+                }
+            },
+        }
+    }
+}

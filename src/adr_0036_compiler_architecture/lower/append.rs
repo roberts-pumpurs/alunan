@@ -92,7 +92,7 @@ impl Builder<'_> {
         Ok((errors, Failure::Variant(errors, index)))
     }
 
-    pub(super) fn open_append(
+    pub(super) fn open_file(
         &mut self,
         receiver: &Expr,
         method: &str,
@@ -100,16 +100,21 @@ impl Builder<'_> {
         policy: FileScope,
         site: &Span,
     ) -> Result<(Ty, Op)> {
-        if !matches!(method, "openAppend" | "openChecked") || args.len() != 1 {
+        let (directory, operation, open) = if policy.read_only {
+            ("ReadDir", Operation::OpenRead, "openRead")
+        } else {
+            ("AppendDir", Operation::Open, "openAppend")
+        };
+        if (method != open && method != "openChecked") || args.len() != 1 {
             return Err(Error::new(
                 site.clone(),
-                "expected openAppend(path) or openChecked(name)",
+                format!("expected {open}(path) or openChecked(name)"),
             ));
         }
         self.require(
-            &[Effect::File(Operation::Open, policy)],
+            &[Effect::File(operation, policy)],
             site,
-            &format!("AppendDir.{method}"),
+            &format!("{directory}.{method}"),
         )?;
         let dir = self.directory_argument(receiver, Ty::AppendDir(policy))?;
         let path = self.argument(&args[0], Ty::Bytes)?;
@@ -140,7 +145,7 @@ impl Builder<'_> {
             return Ok((
                 ty,
                 Op::Call(
-                    Target::Abstract("AppendDir.openAppend".into()),
+                    Target::Abstract(format!("{directory}.{open}")),
                     vec![dir, path],
                     None,
                 ),
@@ -157,7 +162,7 @@ impl Builder<'_> {
         ))
     }
 
-    pub(super) fn close_file(&self, args: &[Expr], site: &Span) -> Result<(Ty, Op)> {
+    pub(super) fn close_file(&self, class: &str, args: &[Expr], site: &Span) -> Result<(Ty, Op)> {
         let [
             Expr {
                 kind: Kind::Move(name),
@@ -167,20 +172,28 @@ impl Builder<'_> {
         else {
             return Err(Error::new(
                 site.clone(),
-                "AppendFile.close requires an explicit move",
+                format!("{class}.close requires an explicit move"),
             ));
         };
         let (file, _) = self.access(name, span, Access::Exclusive)?;
-        let Ty::OwnedFile(policy) = self.ty(file) else {
+        let Ty::OwnedFile(mut policy) = self.ty(file) else {
             return Err(Error::new(
                 span.clone(),
-                "AppendFile.close requires an owned file",
+                format!("{class}.close requires an owned file"),
             ));
         };
+        if (class == "ReadFile") != policy.read_only {
+            return Err(Error::new(
+                span.clone(),
+                format!("wrong file type for {class}.close"),
+            ));
+        }
+        // Both access modes discharge the same FsClose obligation.
+        policy.read_only = false;
         self.require(
             &[Effect::File(Operation::Close, policy)],
             site,
-            "AppendFile.close",
+            &format!("{class}.close"),
         )?;
         let (errors, failed) = self.file_error("CloseError", "Failed", site)?;
         Ok((
@@ -242,7 +255,7 @@ impl Builder<'_> {
         }
     }
 
-    pub(super) fn file_append(
+    pub(super) fn file_transfer(
         &mut self,
         receiver: &Expr,
         method: &str,
@@ -250,19 +263,27 @@ impl Builder<'_> {
         policy: FileScope,
         site: &Span,
     ) -> Result<(Ty, Op)> {
-        if method != "append" {
+        let (op, action, class) = if policy.read_only {
+            (Operation::Read, "read", "ReadFile")
+        } else {
+            (Operation::Append, "append", "AppendFile")
+        };
+        if method != action {
             return Err(Error::new(
                 site.clone(),
-                format!("a borrowed AppendFile permits only append, found `{method}`"),
+                format!("a borrowed {class} permits only {action}, found `{method}`"),
             ));
         }
         let [data] = args else {
-            return Err(Error::new(site.clone(), "append expects one byte view"));
+            return Err(Error::new(
+                site.clone(),
+                format!("{action} expects one byte view"),
+            ));
         };
         self.require(
-            &[Effect::File(Operation::Append, policy)],
+            &[Effect::File(op, policy)],
             site,
-            "AppendFile.append",
+            &format!("{class}.{action}"),
         )?;
         let start = self.loans.len();
         let Kind::Name(name) = &receiver.kind else {
@@ -270,8 +291,18 @@ impl Builder<'_> {
         };
         let (id, mutable) = self.access(name, &receiver.span, Access::Exclusive)?;
         let file = self.lend_file(id, mutable, name, Ty::AppendFile(policy), &receiver.span)?;
-        let bytes = self.argument(data, Ty::Bytes)?;
+        let result = if policy.read_only {
+            (
+                Ty::READ,
+                Op::FileRead(file, self.argument(data, Ty::ByteArray)?),
+            )
+        } else {
+            (
+                Ty::WRITE,
+                Op::FileAppend(file, self.argument(data, Ty::Bytes)?),
+            )
+        };
         self.loans.truncate(start);
-        Ok((Ty::WRITE, Op::FileAppend(file, bytes)))
+        Ok(result)
     }
 }

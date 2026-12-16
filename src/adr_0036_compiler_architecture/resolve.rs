@@ -30,6 +30,10 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "Buffer"
             | "String"
             | "Arena"
+            | "ReadDir"
+            | "ReadFile"
+            | "FsRead"
+            | "FsOpenRead"
             | "AppendFile"
             | "FsAppend"
             | "FsOpenAppend"
@@ -115,7 +119,7 @@ pub(super) fn scoped_signature(
                 // for a refinement and the policy of a directory input.
                 if bound == "PathPolicy" && raw_params.iter().any(|p| {
                     matches!(p, crate::syntax::Parameter::Value { ty, .. }
-                        if ty.name == "&AppendDir" && ty.args.first().is_some_and(|t| t.name == generic.name))
+                        if matches!(ty.name.as_str(),"&AppendDir" | "&ReadDir") && ty.args.first().is_some_and(|t| t.name == generic.name))
                 }) {
                     brands.push(generic.name.clone());
                 }
@@ -274,12 +278,10 @@ pub(super) fn scoped_signature(
             "&mut u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Exclusive),
             "&u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Shared),
             _ if let Some(cap) = defs.capability(&t, policy.as_ref())? => cap,
-            "&AppendDir" => Ty::AppendDir(append::policy(defs, &t, &file_parameters)?),
-            "&mut AppendFile" => Ty::AppendFile(crate::adr_0029_scoped_io::append::policy(
-                defs,
-                &t,
-                &file_parameters,
-            )?),
+            "&AppendDir" | "&ReadDir" => Ty::AppendDir(append::policy(defs, &t, &file_parameters)?),
+            "&mut AppendFile" | "&mut ReadFile" => Ty::AppendFile(
+                crate::adr_0029_scoped_io::append::policy(defs, &t, &file_parameters)?,
+            ),
             "&mut Arena" if t.args.is_empty() && t.bound.is_none() => Ty::Arena,
             "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
             "&mut Buffer" | "&mut String" => {
@@ -289,7 +291,7 @@ pub(super) fn scoped_signature(
                 owners.insert(params.len(), mutable);
                 Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?)
             }
-            "AppendFile" | "Result" | "(,)" => {
+            "AppendFile" | "ReadFile" | "Result" | "(,)" => {
                 let ty = append::value_type(defs, &t, &brands, &file_parameters)?;
                 if ty.owns_resource() {
                     owners.insert(params.len(), mutable);
@@ -534,11 +536,9 @@ impl Resolved {
                 ("usize", []) => Ty::Usize,
                 ("Buffer" | "String", _) => Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?),
                 ("Arena", []) => Ty::Arena,
-                ("AppendFile", _) => Ty::AppendFile(crate::adr_0029_scoped_io::append::policy(
-                    &self.defs,
-                    &t,
-                    &file_parameters,
-                )?),
+                ("AppendFile" | "ReadFile", _) => Ty::AppendFile(
+                    crate::adr_0029_scoped_io::append::policy(&self.defs, &t, &file_parameters)?,
+                ),
                 ("Allocator", _) => Ty::Allocator(identity::brand(&t, &brands)?),
                 _ => return Err(Error::new(t.span, "unsupported handler capture type")),
             };

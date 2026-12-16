@@ -19,6 +19,7 @@ macro_rules! witnesses {
 }
 
 witnesses!(Op,
+    "tests/read-file.alu" => [FileRead],
     "tests/programs/comptime.alu" => [Comptime],
     "tests/programs/handler-cleanup.alu" => [
         Abort, Constant, Bytes, Copy, CheckLive, CheckCallbackExit, ReserveRelease,

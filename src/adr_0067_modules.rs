@@ -126,6 +126,7 @@ struct Tree {
     facilities: Set<String>,
 }
 pub struct Crate {
+    pub trusted: Option<usize>,
     pub files: Vec<(PathBuf, String, usize)>,
 }
 
@@ -515,7 +516,12 @@ impl Tree {
                 Err(e) => return Err(m.fail(i, e)),
             };
             if let Item::Symbol(s) = item {
-                if s.starts_with("zzAluHost") {
+                if s.starts_with("zzAluHost")
+                    || matches!(
+                        s.as_str(),
+                        "OpenError" | "CloseError" | "PathPolicy" | "ReadDir" | "AppendDir"
+                    )
+                {
                     self.facilities.insert(s.clone());
                 }
                 text.push_str(&m.text[start..a]);
@@ -551,14 +557,15 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
         let m = &tree.modules[id];
         files.push((m.path.clone(), text, m.end));
     }
-    if !tree.facilities.is_empty() {
+    let trusted = (!tree.facilities.is_empty()).then_some(files.len());
+    if trusted.is_some() {
         files.push((
             "std".into(),
             prelude::declarations(&tree.facilities)?,
             files.len() + 1,
         ));
     }
-    Ok(Crate { files })
+    Ok(Crate { files, trusted })
 }
 
 pub fn uses_modules(path: &Path) -> Result<bool> {

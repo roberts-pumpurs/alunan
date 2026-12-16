@@ -1437,20 +1437,21 @@ impl Builder<'_> {
                     && let Some(&(id, _)) = self.names.get(local)
                     && let Ty::AppendDir(policy) = self.ty(id) =>
             {
-                self.open_append(receiver, name, args, policy, span)?
+                self.open_file(receiver, name, args, policy, span)?
             }
             Kind::Method(receiver, name, args)
-                if matches!(&receiver.kind, Kind::Name(n) if n=="AppendFile")
+                if let Kind::Name(n) = &receiver.kind
+                    && matches!(n.as_str(), "AppendFile" | "ReadFile")
                     && name == "close" =>
             {
-                self.close_file(args, span)?
+                self.close_file(n, args, span)?
             }
             Kind::Method(receiver, name, args)
                 if let Kind::Name(local) = &receiver.kind
                     && let Some(&(id, _)) = self.names.get(local)
                     && let Ty::AppendFile(policy) | Ty::OwnedFile(policy) = self.ty(id) =>
             {
-                self.file_append(receiver, name, args, policy, span)?
+                self.file_transfer(receiver, name, args, policy, span)?
             }
             Kind::Method(receiver, name, args)
                 if name == "reset"

@@ -30,6 +30,7 @@ pub fn value(ty: Ty, span: &Span) -> Result<()> {
 pub fn event_loop(body: &Body, head: BlockId, services: &[Service], span: &Span) -> Result<()> {
     if body.blocks[head].instructions.iter().any(|i| match i.op {
         Op::Read(_)
+        | Op::FileRead(..)
         | Op::Write(_)
         | Op::OpenFile { .. }
         | Op::CloseFile(..)

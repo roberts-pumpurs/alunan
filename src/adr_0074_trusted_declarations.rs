@@ -11,12 +11,16 @@ struct Record {
     digest: String,
 }
 const RECORD: &str = include_str!("adr_0071_host_environments/provider.toml");
-const INPUTS: [&str; 5] = [
+const INPUTS: [&str; 9] = [
     include_str!("adr_0071_host_environments/services.alu"),
     include_str!("adr_0071_host_environments/parallel.alu"),
     include_str!("adr_0071_host_environments/native.c"),
     include_str!("adr_0071_host_environments/encoding.c"),
     include_str!("adr_0039_native_backend/utf8.c"),
+    include_str!("adr_0071_host_environments/files.c"),
+    include_str!("adr_0039_native_backend/directory.c"),
+    include_str!("adr_0039_native_backend/path.c"),
+    include_str!("adr_0039_native_backend/runtime.c"),
 ];
 
 pub fn identity() -> blake3::Hash {
