@@ -108,12 +108,13 @@ to see proof timings and definition addresses without invoking Clang.
 Search the C dump for `// search at line` and
 `release(` to follow the checked cleanup paths.
 
-Both engines choose the entry point by its signature. A command receives
-an argument slice and an optional allocator and returns `Int` or `Never`.
-For [stream](examples/stream.alu), the host passes the pattern once.
-For [line](examples/line.alu) and [capture](examples/capture.alu), it
-passes one line and the pattern on each call. Build any of these examples
-with the same command and pass one nonempty pattern without a newline.
+Every executable declares one [root main](docs/adr/0072-program-entry-points.md).
+The launcher calls it once with the inputs it requests.
+[Stream](examples/stream.alu) runs its own read loop.
+[Line](examples/line.alu) and [capture](examples/capture.alu) pass a
+callback to [visitLines](src/library/visitLines.alu). All three
+commands accept one nonempty pattern without a newline. Each command
+checks the pattern and chooses the exit status.
 
 See [the forwarding handler](tests/programs/native-handler.alu) for a
 local handler that counts calls and forwards them to an outer handler.
@@ -201,7 +202,7 @@ write the cache can also forge a successful result.
 ## Try a different handler
 
 `report` requires `Output`. The [matcher](examples/line.alu) defines two
-handlers for it. In `main`, change `with Terminal` to `with BrokenPipe`.
+handlers for it. In `visit`, change `with Terminal` to `with BrokenPipe`.
 Try the per-line example after that edit.
 
 ```sh
@@ -212,7 +213,7 @@ The first matching line triggers a write error and exit status 2.
 A nonmatching line never requests output.
 
 `BrokenPipe` needs no host services, so you can also remove `needs Stdout`
-from `main`. Switch back to `Terminal` with that permission still absent
+from `visit` and `Stdout` from the effects of `main`. Switch back to `Terminal` with that permission still absent
 and `alunan check` points to the handler that requires it.
 See the [effect rules](docs/adr/0001-typed-effects.md) for nested calls.
 

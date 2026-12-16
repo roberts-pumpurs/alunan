@@ -19,6 +19,7 @@ The table includes proposed helpers. Declare effects on
 | core.fmt.formatInto | initialized prefix length | None |
 | io.writeAll and io.line on stdout | Unit | Stdout, Stall |
 | io.readExact on stdin | filled destination | Stdin, Stall |
+| io.visitLines on stdin | whether any visit returned true | Stdin, Stall, Alloc<A>, Free<A> and callback effects |
 | net.readExact on a TcpStream | Unit | NetReceive, Stall, Suspend |
 | net.sendAll on a TcpStream | Unit | NetSend, Stall, Suspend |
 | fs.append on an AppendFile<S> | Unit | FsAppend<S> |
@@ -65,6 +66,21 @@ n bytes. The last request can have written more. A successful zero
 count on nonempty input gives `WriteZero(n)`.
 [line](../../src/library/line.alu) propagates these failures and
 uses [NewlineFailure](../adr/0119-stream-failures.md) for the LF byte.
+
+## Lines on stdin
+
+[visitLines](../../src/library/visitLines.alu) lends each line to a
+callback. It strips one LF and preserves CR, NUL and non-UTF-8 bytes.
+Two adjacent LF bytes delimit an empty line. EOF delivers a final
+nonempty suffix. A read error discards the unfinished line.
+A true reply records a match and scanning continues. The first
+read, allocation or callback error ends the call.
+
+The [matcher](../../examples/line.alu) binds its pattern to `visit`.
+Follow the callback to find the output handler. A complete line in
+one read borrows the 8192-byte chunk. Split lines can grow until
+the supplied allocator refuses a request. Use `readToEnd` for a
+fixed bound on the entire input.
 
 ## File transfers
 

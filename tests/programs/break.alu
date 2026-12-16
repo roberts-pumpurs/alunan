@@ -1,7 +1,7 @@
 use alloc::*;
 use std::io::*;
 
-fn main<A>(pattern: Bytes, a: &mut Allocator<A>)
+fn run<A>(pattern: Bytes, a: &mut Allocator<A>)
     -> Result<Bool, OutOfMemory> needs Alloc<A>, Free<A>, Stdout {
     let mut outer: Buffer<A> = Buffer.empty();
     defer Buffer.free(move outer, a);
@@ -17,4 +17,13 @@ fn main<A>(pattern: Bytes, a: &mut Allocator<A>)
     }
     discard Stdout.line(outer.bytes());
     Ok(true)
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    if argv.len() != 2 { return 2; }
+    match run(argv[1], alloc) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    }
 }

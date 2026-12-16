@@ -344,7 +344,7 @@ mod tests {
             }
         "#;
         let p = compile(source).unwrap();
-        let reporter = p.reporter().unwrap();
+        let reporter = p.reporter("report");
         for (input, failure) in [
             (&b"x"[..], io::ErrorKind::BrokenPipe),
             (b"", io::ErrorKind::StorageFull),
@@ -415,7 +415,7 @@ mod tests {
         let check = format!(
             "{prefix}{}",
             r#"
-            fn main(pattern: Bytes) -> Result<Bool, ReadError | WriteError> needs Stdin, Stdout {
+            fn run(pattern: Bytes) -> Result<Bool, ReadError | WriteError> needs Stdin, Stdout {
                 match search() {
                     Ok(_) => Ok(true),
                     Err(SearchError.Read(e)) => Err(move e),

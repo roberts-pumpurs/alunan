@@ -1,14 +1,16 @@
 use crate::compiler::compile;
 use std::io;
 
-const CAPTURE: &str = include_str!("../../examples/capture.alu");
+fn capture() -> &'static str {
+    crate::compiler::helpers(include_str!("../../examples/capture.alu"))
+}
 
 #[test]
 fn grep_captures_raw_bytes_and_reserves_the_last_byte_for_lf() {
-    let line = include_str!("../../examples/line.alu");
-    assert!(CAPTURE.ends_with(&line[line.find("fn report(").unwrap()..]));
-    let program = compile(CAPTURE).unwrap();
-    let run = program.reporter().unwrap();
+    let line = crate::compiler::helpers(include_str!("../../examples/line.alu"));
+    assert!(capture().ends_with(&line[line.find("fn report(").unwrap()..]));
+    let program = compile(capture()).unwrap();
+    let run = program.reporter("visit");
     let mut stdout = Vec::new();
     for (input, expected) in [
         (&b"\0\xffark\r"[..], Ok(true)),
@@ -17,7 +19,7 @@ fn grep_captures_raw_bytes_and_reserves_the_last_byte_for_lf() {
         (&[b'a'; 8192], Err(io::ErrorKind::StorageFull)),
         (&[b'b'; 8192], Ok(false)),
     ] {
-        assert_eq!(run.report(input, b"a", &mut stdout), expected);
+        assert_eq!(run.report(b"a", input, &mut stdout), expected);
     }
     assert!(stdout.is_empty());
 }
@@ -25,15 +27,14 @@ fn grep_captures_raw_bytes_and_reserves_the_last_byte_for_lf() {
 fn run(source: &str) -> bool {
     compile(source)
         .unwrap()
-        .reporter()
-        .unwrap()
+        .reporter("exercise")
         .report(b"ab", b"c", &mut Vec::new())
         .unwrap()
 }
 
 #[test]
 fn successive_requests_append_and_a_failed_write_leaves_the_prefix_intact() {
-    let (definition, _) = CAPTURE.split_once("fn main").unwrap();
+    let (definition, _) = capture().split_once("fn visit").unwrap();
     let source = format!(
         "{definition}{}",
         "
@@ -43,7 +44,7 @@ fn successive_requests_append_and_a_failed_write_leaves_the_prefix_intact() {
             Output.line(a)?;
             Output.line(b)
         }
-        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
+        fn exercise(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
             let mut out = [99u8; 7];
             let mut n = 0;
             discard handle emit(a, b) with Capture(&mut out, &mut n);
@@ -78,7 +79,7 @@ fn methods_share_state_across_helpers_but_nested_installations_are_independent()
             let fromInner = handle twice() with Counter(&mut inner);
             fromInner == 12 && inner == 12 && Count.current() == 1
         }
-        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
+        fn exercise(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
             let mut outer = 0;
             let ok = handle nested() with Counter(&mut outer);
             Ok(ok && outer == 1 && outer < (handle twice() with Counter(&mut outer)) && outer == 3)
@@ -99,7 +100,7 @@ fn a_method_can_reborrow_its_capture_and_propagate_an_error_after_a_write() {
                 Err(WriteError.BrokenPipe)
             }
         }
-        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
+        fn exercise(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
             let mut n = 0;
             discard handle Emit.send() with CountThenFail(&mut n);
             Ok(n == 1)
@@ -270,7 +271,7 @@ fn a_forwarding_handler_updates_the_correct_slots_in_both_installers() {
             handle tick() with Double(&mut requests);
             requests == 1
         }
-        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
+        fn exercise(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
             let mut ticks = 0;
             let ok = handle decorate() with Counter(&mut ticks);
             Ok(ok && ticks == 2)

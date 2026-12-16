@@ -1093,7 +1093,7 @@ pub fn outbound_slots(program: &Program, entry: usize) -> usize {
 }
 
 pub fn emit(program: &Program, source: &str) -> Result<String, String> {
-    let (entry, protocol) = entry::select(program)?;
+    let entry = program.command.ok_or(crate::compiler::ENTRY_ERROR)?;
     let used = crate::host::reachable(program, entry)
         .into_iter()
         .collect::<BTreeSet<_>>();
@@ -1550,10 +1550,6 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             .unwrap();
         }
         c.push_str("}\n");
-    }
-    if protocol != entry::Protocol::Command {
-        entry::pattern(&mut c, protocol, entry, &program.signatures[entry]);
-        return Ok(c);
     }
     let mut args = Vec::<String>::new();
     let mut files = vec![];

@@ -24,6 +24,7 @@ macro_rules! library {
 pub const SOURCES: &[Source] = &[
     library!("std::net", "readExact", "readExact"; "ReceiveFailure"),
     library!("std::net", "sendAll", "sendAll"; "SendFailure"),
+    library!("std::io", "visitLines", "visitLines"),
     library!("std::io", "line", "line"; "NewlineFailure"),
     library!("std::io", "writeAll", "writeAll"; "WriteFailure"),
     library!("std::io", "stdin", "readExact", "readToEnd"; "InputFailure"),

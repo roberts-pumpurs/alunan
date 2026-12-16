@@ -323,7 +323,6 @@ impl Ty {
     }
     pub const READ: Self = Self::Result(ResultShape::USIZE, Errors::READ);
     pub const WRITE: Self = Self::Result(ResultShape::UNIT, Errors::WRITE);
-    pub const REPORT: Self = Self::Result(ResultShape::BOOL, Errors::WRITE);
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
         self.scoped_name(aliases, &[])
     }

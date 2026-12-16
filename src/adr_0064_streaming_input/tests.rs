@@ -23,7 +23,8 @@ impl Read for ShortReads<'_> {
 #[test]
 fn short_reads_preserve_split_patterns_raw_bytes_and_the_final_line() {
     let draft = include_str!("../../examples/grep.alu");
-    assert!(draft.ends_with(&STREAM[STREAM.find("fn report(").unwrap()..]));
+    let helpers = crate::compiler::helpers(STREAM);
+    assert!(draft.ends_with(&helpers[helpers.find("fn report(").unwrap()..]));
     assert!(draft.contains(&STREAM[..STREAM.find("\n\n").unwrap()]));
     let program = compile(STREAM).unwrap();
     let bytes = b"xxxxxxxarkyyyyyyy\n\nark\0\xff\r\noak\nark ark\nbark";

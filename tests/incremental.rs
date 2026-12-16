@@ -1460,7 +1460,7 @@ fn stored_allocator_rechecks_the_source_and_erases_both_names() {
 }
 
 #[test]
-fn pattern_entries_recheck_edits_that_switch_the_host_protocol() {
+fn commands_recheck_edits_that_switch_the_input_loop_and_handler() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("source.alu");
     let line = include_str!("../examples/line.alu");
@@ -3876,7 +3876,7 @@ fn source_import_keeps_entry_selection_in_the_root_and_handles_cycles_once() {
         let out = invoke(home, &file, cmd, args);
         assert_eq!(out.status.code(), Some(2), "{out:?}");
         assert!(
-            String::from_utf8_lossy(&out.stderr).contains("expected a main or report function"),
+            String::from_utf8_lossy(&out.stderr).contains("expected one root fn main"),
             "{out:?}"
         );
     }

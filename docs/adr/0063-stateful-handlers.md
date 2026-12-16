@@ -13,7 +13,7 @@ rg -n 'handler Capture|with Capture|Output\.line|out\[|used \+=|let mut n' examp
 
 The [collector](../../examples/capture.alu) runs the same `report` as
 the [terminal example](../../examples/line.alu). Follow `Output.line` to
-the handler selected in `main`. A search for `n` alone misses the writes.
+the handler selected in `visit`. A search for `n` alone misses the writes.
 The second argument at the installation site binds `n` to `used` in
 the handler.
 
@@ -108,5 +108,5 @@ the expression made no requests.
 The [tests](../../src/adr_0063_stateful_handlers/tests.rs) cover multiple
 requests, nested handlers, error exits, stale index bounds and a match
 that fills all 8192 bytes including the newline. The [collector](../../examples/capture.alu) starts with an empty buffer
-on each line. A [streaming entry point](0064-streaming-input.md) can
+on each line. A [stream loop](0064-streaming-input.md) can
 keep state across reads.

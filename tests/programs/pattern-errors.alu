@@ -3,7 +3,7 @@ use std::io::*;
 
 enum Issue { Both(PanicInfo, PanicInfo) }
 
-fn main(pattern: Bytes) -> Result<Bool, ReadError | WriteError | Overflow | Full | BoundsError | Utf8Error | Issue | OutOfMemory> {
+fn run(pattern: Bytes) -> Result<Bool, ReadError | WriteError | Overflow | Full | BoundsError | Utf8Error | Issue | OutOfMemory> {
     discard utf8(pattern)?;
     let n = pattern.len();
     if n == 1 { return Err(ReadError.Failed); }
@@ -16,4 +16,20 @@ fn main(pattern: Bytes) -> Result<Bool, ReadError | WriteError | Overflow | Full
     if n == 8 { return Err(OutOfMemory); }
     if n == 9 { return Err(Issue.Both(PanicInfo(3), PanicInfo(7))); }
     Ok(n == 10)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if argv.len() != 2 { return 2; }
+    match run(argv[1]) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_: ReadError) => 3,
+        Err(_: WriteError) => 4,
+        Err(_: Full) => 5,
+        Err(_: Overflow) => 6,
+        Err(_: BoundsError) => 7,
+        Err(_: OutOfMemory) => 8,
+        Err(_: Issue) => 9,
+        Err(e: Utf8Error) => match e.incomplete() { true => 10, false => 11 },
+    }
 }

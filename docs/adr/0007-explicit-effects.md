@@ -80,7 +80,7 @@ struct fields are private to the defining file unless marked `pub`.
 See [retry handles](0019-cleanup-ownership.md#private-fields-on-retry-handles)
 for a struct with a public ticket number and private storage.
 Types, methods, handlers and effects share a single namespace. Only the root file can define
-`main` or supply the pilot's fallback `report` entry point.
+[the command entry](0072-program-entry-points.md) named `main`.
 
 Run `cargo test --locked source_import`. The tests add a dead write
 to each matcher, change the public contract and remove a file.

@@ -2,7 +2,9 @@ use super::compile;
 use crate::effects::HostOutput;
 use std::io;
 
-const LINE: &str = include_str!("../../examples/line.alu");
+fn line() -> &'static str {
+    crate::compiler::helpers(include_str!("../../examples/line.alu"))
+}
 
 fn rejects(source: &str, message: &str, site: &str) {
     let Err(err) = compile(source) else {
@@ -15,10 +17,10 @@ fn rejects(source: &str, message: &str, site: &str) {
 #[test]
 fn report_runs_the_pilot_matcher_on_raw_bytes() {
     let grep = include_str!("../../examples/grep.alu");
-    assert!(grep.ends_with(&LINE[LINE.find("fn report(").unwrap()..]));
-    assert!(grep.contains(&LINE[..LINE.find("\n\n").unwrap()]));
-    let program = compile(LINE).unwrap();
-    let reporter = program.reporter().unwrap();
+    assert!(grep.ends_with(&line()[line().find("fn report(").unwrap()..]));
+    assert!(grep.contains(&line()[..line().find("\n\n").unwrap()]));
+    let program = compile(line()).unwrap();
+    let reporter = program.reporter("visit");
     for (line, needle, expected) in [
         (&b"bark"[..], &b"ark"[..], true),
         (b"ark ark", b"ark", true),
@@ -31,7 +33,7 @@ fn report_runs_the_pilot_matcher_on_raw_bytes() {
         (b"xxx", b"ark", false),
     ] {
         let mut output = Vec::new();
-        assert_eq!(reporter.report(line, needle, &mut output), Ok(expected));
+        assert_eq!(reporter.report(needle, line, &mut output), Ok(expected));
         let want = if expected {
             [line, b"\n"].concat()
         } else {
@@ -44,7 +46,7 @@ fn report_runs_the_pilot_matcher_on_raw_bytes() {
 #[test]
 fn require_effect_at_the_request_and_at_the_call() {
     rejects(
-        &LINE.replace(" needs Output", ""),
+        &line().replace(" needs Output", ""),
         "requires Output",
         "Output.line(line)",
     );
@@ -113,7 +115,7 @@ fn propagation_skips_the_next_request_but_discard_does_not() {
         );
         let p = compile(&source).unwrap();
         let mut handler = BrokenPipe(0);
-        let result = p.reporter().unwrap().report(b"a", b"b", &mut handler);
+        let result = p.reporter("report").report(b"a", b"b", &mut handler);
         assert_eq!(result, Err(io::ErrorKind::BrokenPipe));
         assert_eq!(handler.0, count);
     }
@@ -133,7 +135,7 @@ fn short_circuit_skips_a_fallible_helper() {
     .unwrap();
     let mut handler = BrokenPipe(0);
     assert_eq!(
-        p.reporter().unwrap().report(b"a", b"b", &mut handler),
+        p.reporter("report").report(b"a", b"b", &mut handler),
         Ok(false)
     );
     assert_eq!(handler.0, 0);
@@ -173,7 +175,7 @@ fn reject_unsafe_edits_to_the_real_loop() {
             "start += 1",
         ),
     ] {
-        rejects(&LINE.replace(old, new), message, site);
+        rejects(&line().replace(old, new), message, site);
     }
 }
 
@@ -185,7 +187,7 @@ fn a_loop_cannot_count_a_fresh_local_as_progress() {
         "true",
     );
     rejects(
-        &LINE.replace("i += 1", "i += 0"),
+        &line().replace("i += 1", "i += 0"),
         "loop progress",
         "i < pattern.len() && line[start + i] == pattern[i]",
     );
@@ -224,7 +226,7 @@ fn compound_guards_skip_or_propagate_a_fallible_right_operand() {
         }
     "#;
     let program = compile(src).unwrap();
-    let report = program.reporter().unwrap();
+    let report = program.reporter("report");
     let mut handler = BrokenPipe(0);
     assert_eq!(report.report(b"", b"", &mut handler), Ok(true));
     assert_eq!(handler.0, 0);

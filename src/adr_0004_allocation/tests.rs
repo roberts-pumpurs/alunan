@@ -144,7 +144,7 @@ fn within_capacity_preserves_contents_on_full_and_never_grows() {
         fn put<X>(b: &mut Buffer<X>, bytes: Bytes) -> Result<Unit, Full> {
             appendWithinCapacity(b, bytes)
         }
-        fn main<A>(pattern: Bytes, a: &mut Allocator<A>) -> Result<Bool, Full> needs Free<A> {
+        fn run<A>(pattern: Bytes, a: &mut Allocator<A>) -> Result<Bool, Full> needs Free<A> {
             let mut b: Buffer<A> = Buffer.empty();
             defer Buffer.free(move b, a);
             put(&mut b, pattern)?;
@@ -163,7 +163,7 @@ const TWO: &str = "
         -> Result<Unit, OutOfMemory> needs Alloc<X>, Free<X> {
         appendGrowing(b, part, a)
     }
-    fn main<P, S>(pattern: Bytes, saved: &mut Allocator<P>, scratch: &mut Allocator<S>)
+    fn run<P, S>(pattern: Bytes, saved: &mut Allocator<P>, scratch: &mut Allocator<S>)
         -> Result<Bool, OutOfMemory> needs Alloc<S>, Free<S> {
         let mut line: Buffer<S> = Buffer.empty();
         defer Buffer.free(move line, scratch);
@@ -255,7 +255,7 @@ fn handler_effects_follow_the_captured_allocator_even_if_no_call_grows() {
                 appendGrowing(dest, part, alloc)
             }
         }
-        fn main<P,S>(pattern: Bytes, other: &mut Allocator<P>, saved: &mut Allocator<S>)
+        fn run<P,S>(pattern: Bytes, other: &mut Allocator<P>, saved: &mut Allocator<S>)
             -> Result<Bool, OutOfMemory> needs Alloc<S>, Free<S> {
             let mut buf: Buffer<S> = Buffer.empty();
             defer Buffer.free(move buf, saved);
@@ -291,7 +291,7 @@ fn handler_effects_follow_the_captured_allocator_even_if_no_call_grows() {
 #[test]
 fn deferred_releases_run_in_reverse_order_at_their_lexical_exit() {
     let source = "
-        fn main<A>(pattern: Bytes, a: &mut Allocator<A>) -> Result<Bool, OutOfMemory>
+        fn run<A>(pattern: Bytes, a: &mut Allocator<A>) -> Result<Bool, OutOfMemory>
             needs Alloc<A>, Free<A> {
             let mut first: Buffer<A> = Buffer.empty();
             defer Buffer.free(move first, a);

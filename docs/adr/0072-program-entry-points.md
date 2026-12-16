@@ -4,25 +4,24 @@ Status: Proposed
 
 ## Context
 
-Who reads stdin before grep runs, and who decides that no matches
-means exit status 1?
+Which function reads stdin? Who decides that a miss means exit status 1?
 
 ```sh
-rg -n 'fn main|argv\[|Ok\(false\)|with StandardInput' examples/{line,stream,grep}.alu
-rg -n 'while read_line|if found' src/adr_0000_first_compiler.rs
-rg -n 'stream_with_allocators|fn reporter|name == "report"' src/adr_0036_compiler_architecture/interpret.rs
+rg -n 'fn main|argv\[|Ok\(false\)|with StandardInput|visitLines' examples/{line,stream,grep}.alu
+rg -n 'Stdin.read|visit\(|pending' src/library/visitLines.alu
+target/debug/alunan explain --host examples/line.alu
 ```
 
-The [line pilot](../../examples/line.alu) receives a line from the
-[runner](../../src/adr_0000_first_compiler.rs). The [streaming pilot](../../examples/stream.alu) reads stdin
-itself. The [full grep sketch](../../examples/grep.alu) also interprets
-its arguments and chooses status 1 for a miss.
+[Line](../../examples/line.alu) checks the pattern before it calls
+[visitLines](../../src/library/visitLines.alu). Follow the bound
+callback to see which handler receives a match. [Stream](../../examples/stream.alu)
+installs its own input handler and reads through that handler.
+Both commands map a miss to 1 in source.
 
-The current [interpreter](../../src/adr_0036_compiler_architecture/interpret.rs)
-uses parameter types to select a calling convention. It can even use
-`report` when `main` is absent. A reader must inspect the runner to
-discover how often a function executes. Adding another convention for
-each board would make that search harder.
+Earlier runners inferred a loop from the parameter types. They could
+even run `report` when `main` was absent. One explicit call costs each
+command a few lines of argument and result handling. It also lets a
+reader find every read by following calls from the root.
 
 ## Decision
 
@@ -204,16 +203,27 @@ their ownership modes, startup-only requirements, application effects
 and result conversion separately. Account for startup storage and
 external imports even when the application body uses only core.
 
-## Migrating the pilot
+## Prototype evidence
 
-[Grep](../../examples/grep.alu) validates its arguments, installs both
-user handlers and maps the search result to a status in `main`.
-It declares [standard error](0125-standard-error.md) for diagnostics.
-The interpreter reads the inherited input descriptor on request.
-The standalone line and stream examples still use the
-[pilot conventions](0064-streaming-input.md). Moving the line loop
-and pattern validation into their callers will allow removal of both
-the fallback to `report` and the signature-based choice of runner.
+The [module resolver](../../src/adr_0067_modules.rs) preserves the
+name `main` only for a binary root. The [entry check](../../src/adr_0072_program_entry_points.rs)
+rejects duplicate argument lists and allocators. It names the
+parameter when a device needs an exclusive borrow. The [CLI](../../src/adr_0058_tooling_defaults.rs)
+can check a standalone helper file without an entry. Building a
+command from that file fails before linking.
+
+[Grep](../../examples/grep.alu) declares [standard error](0125-standard-error.md)
+for diagnostics. [Capture](../../examples/capture.alu) reads lines
+without requesting stdout. The [package tests](../../tests/packages.rs)
+call a library function named `main` with a Boolean. Importing that
+function alone cannot launch the binary. Run
+`cargo test --locked pattern_commands` to check byte arguments, empty
+lines, errors and releases after short reads.
+
+The prototype lends [board devices](0124-device-loans.md). It has no
+owned peripheral transfer at launch. A native process status still
+loses the original application result when launcher cleanup fails.
+See [directory inputs](0121-directory-inputs.md) for the release order.
 
 ## Checks for the prototype
 

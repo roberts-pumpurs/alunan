@@ -2016,7 +2016,7 @@ fn stored_allocator_keeps_the_caller_input_after_freeing_both_owners() {
 }
 
 #[test]
-fn pattern_entries_match_interpreted_bytes_diagnostics_and_status() {
+fn pattern_commands_match_run_bytes_diagnostics_and_status() {
     for name in ["line", "stream", "capture"] {
         let path = format!("examples/{name}.alu");
         let exe = executable(name);
@@ -2070,7 +2070,7 @@ fn pattern_entries_match_interpreted_bytes_diagnostics_and_status() {
 }
 
 #[test]
-fn pattern_entries_preserve_typed_errors_and_non_utf8_arguments() {
+fn pattern_commands_preserve_typed_errors_and_non_utf8_arguments() {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
     let path = "tests/programs/pattern-errors.alu";
     let exe = executable("pattern-errors");
@@ -2080,9 +2080,10 @@ fn pattern_entries_preserve_typed_errors_and_non_utf8_arguments() {
         .unwrap();
     assert!(dump.status.success(), "{dump:?}");
     sanitize(&dump.stdout, &exe);
-    for bytes in (1..=11)
+    for (bytes, status) in (1..=11)
         .map(|size| vec![b'x'; size])
         .chain([b"abc\xff".to_vec(), b"x\xe0".to_vec()])
+        .zip([3, 3, 4, 4, 5, 6, 7, 8, 9, 0, 1, 11, 10])
     {
         let pattern = OsStr::from_bytes(&bytes);
         let reference = Command::new(ALUNAN)
@@ -2091,32 +2092,25 @@ fn pattern_entries_preserve_typed_errors_and_non_utf8_arguments() {
             .output()
             .unwrap();
         let native = Command::new(&exe).arg(pattern).output().unwrap();
+        assert_eq!(native.status.code(), Some(status), "{bytes:?}");
         assert_eq!(native, reference, "{bytes:?}");
     }
     fs::remove_file(exe).unwrap();
 }
 
 #[test]
-fn pattern_entries_release_split_lines_on_failed_read_write_or_growth() {
+fn pattern_commands_release_split_lines_on_failed_read_write_or_growth() {
     for name in ["stream", "line"] {
         let path = format!("examples/{name}.alu");
         let exe = executable(&format!("pattern-fail-{name}"));
         sanitized_command(&path, &exe);
-        let read_error = if name == "line" {
-            format!("read failed: {}\n", std::io::Error::from_raw_os_error(5))
-        } else {
-            format!(
-                "read failed: {}\n",
-                std::io::Error::from_raw_os_error(5).kind()
-            )
-        };
         for (args, status, out, err) in [
             ("8 0 0 0 0 1", 0, "bark\n", ""),
             ("4 0 0 0 1 1", 0, "bark\n", ""),
             ("4 1 0 0 1 0", 2, "", "out of memory\n"),
             ("2 2 0 0 2 0", 2, "", "out of memory\n"),
-            ("4 0 2 0 1 0", 2, "", read_error.as_str()),
-            ("4 0 0 1 1 1", 2, "", "write failed: broken pipe\n"),
+            ("4 0 2 0 1 0", 2, "", "read failed\n"),
+            ("4 0 0 1 1 1", 2, "", "write failed\n"),
         ] {
             let result = run(Command::new(&exe).args(args.split_whitespace()), b"bark\n");
             assert_eq!(
@@ -2132,7 +2126,7 @@ fn pattern_entries_release_split_lines_on_failed_read_write_or_growth() {
 }
 
 #[test]
-fn pattern_entries_call_report_once_for_each_line_including_empty_lines() {
+fn pattern_commands_call_report_once_for_each_line_including_empty_lines() {
     let path = "tests/programs/bytes.alu";
     let exe = executable("pattern-report");
     let dump = Command::new(ALUNAN)
@@ -2141,9 +2135,11 @@ fn pattern_entries_call_report_once_for_each_line_including_empty_lines() {
         .unwrap();
     assert!(dump.status.success(), "{dump:?}");
     sanitize(&dump.stdout, &exe);
-    for input in [&b""[..], b"\n", b"\n\n", b"a\r\n\n\xff"] {
+    for (input, calls) in [(&b""[..], 0), (b"\n", 1), (b"\n\n", 2), (b"a\r\n\n\xff", 3)] {
         let reference = run(Command::new(ALUNAN).args(["run", path, "x"]), input);
         let native = run(Command::new(&exe).arg("x"), input);
+        assert_eq!(native.stdout, b"//\0\xff\n\"\\\n".repeat(calls));
+        assert_eq!(native.status.code(), Some(if calls == 0 { 1 } else { 0 }));
         assert_eq!(native, reference);
     }
     fs::remove_file(exe).unwrap();

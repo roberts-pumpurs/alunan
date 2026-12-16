@@ -1,0 +1,48 @@
+use alloc::{Allocator, Buffer, OutOfMemory, appendGrowing};
+use std::io::{Stdin, ReadError, WriteError};
+
+// Visit every line, even after a true reply. Return whether any reply was true.
+// LF ends a line. EOF ends a nonempty suffix. All other bytes belong to the line.
+pub fn visitLines<A, E: NoRaise>(
+    alloc: &mut Allocator<A>,
+    visit: fn(Bytes) -> Result<Bool, WriteError> needs E
+) -> Result<Bool, ReadError | WriteError | OutOfMemory>
+    needs Stdin, Stall, Alloc<A>, Free<A>, E {
+    let mut chunk = [0u8; 8192];
+    let mut pending: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move pending, alloc);
+
+    let mut found = false;
+    loop {
+        let n = Stdin.read(&mut chunk)?;
+        if n == 0 {
+            if pending.len() > 0 && visit(pending.bytes())? {
+                found = true;
+            }
+            return Ok(found);
+        }
+
+        let mut start = 0;
+        let mut i = 0;
+        while i < n {
+            if chunk[i] == 10u8 {
+                if pending.len() == 0 {
+                    if visit(&chunk[start..i])? {
+                        found = true;
+                    }
+                } else {
+                    appendGrowing(&mut pending, &chunk[start..i], alloc)?;
+                    if visit(pending.bytes())? {
+                        found = true;
+                    }
+                    pending.clear();
+                }
+                start = i + 1;
+            }
+            i += 1;
+        }
+        if start < n {
+            appendGrowing(&mut pending, &chunk[start..n], alloc)?;
+        }
+    }
+}

@@ -14,7 +14,7 @@ Include the services a function may request in its type.
 [Declare effects explicitly](0007-explicit-effects.md) on public and
 private functions. Programmers can define their own effects and handlers.
 The [runnable matcher](../../examples/line.alu) defines
-`Output` and chooses a handler in `main`.
+`Output` and chooses a handler in `visit`.
 
 Can a call to `report` write to the terminal? Start with this search.
 
@@ -39,7 +39,7 @@ handler BrokenPipe implements Output {
     }
 }
 
-fn main(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Stdout {
+fn visit(pattern: Bytes, line: Bytes) -> Result<Bool, WriteError> needs Stdout {
     handle report(line, pattern) with Terminal
 }
 ```
@@ -48,7 +48,7 @@ The signature of `report` says `needs Output`. Follow `with Terminal`
 to its `line` method. The method requests the host's `Stdout` service.
 The caller must declare that requirement even if no input matches.
 Change `with Terminal` to `with BrokenPipe` and remove `needs Stdout`
-from `main`. A match now returns a [write error](0009-recoverable-errors.md)
+from `visit`. A match now returns a [write error](0009-recoverable-errors.md)
 without calling the host. A miss returns `Ok(false)` in both versions.
 
 ### What the compiler checks

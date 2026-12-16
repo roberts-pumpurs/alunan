@@ -494,7 +494,7 @@ mod tests {
 
     #[test]
     fn predicate_guards_follow_the_checked_argument_on_every_path() {
-        let source = include_str!("../tests/programs/predicate.alu");
+        let source = crate::compiler::helpers(include_str!("../tests/programs/predicate.alu"));
         for s in [
             source.to_owned(),
             source
@@ -502,7 +502,7 @@ mod tests {
                 .replace("forward(checked)", "forward(a)"),
         ] {
             let program = compile(&s).unwrap();
-            let report = program.reporter().unwrap();
+            let report = program.reporter("report");
             assert_eq!(report.report(b"", b"x", &mut vec![]), Ok(false));
             assert_eq!(report.report(b"x", b"", &mut vec![]), Ok(true));
         }
@@ -520,7 +520,7 @@ mod tests {
 
     #[test]
     fn predicate_guards_require_a_total_pure_function_and_checked_inputs() {
-        let source = include_str!("../tests/programs/predicate.alu");
+        let source = crate::compiler::helpers(include_str!("../tests/programs/predicate.alu"));
         for (s, reason) in [
             (
                 source.replace("Bool { s.len() > 0 }", "Bool needs Stall { s.len() > 0 }"),
@@ -528,7 +528,10 @@ mod tests {
             ),
             (source.replace("s.len() > 0", "present(s)"), "recursive"),
             (source.replace("present(s) };", "present(t) };"), "binder"),
-            (source.replace("a: Bytes", "a: Nonempty"), "host arguments"),
+            (
+                source.replace("fn report(a: Bytes", "fn main(a: Nonempty"),
+                "host arguments",
+            ),
         ] {
             let err = compile(&s).err().unwrap();
             assert!(err.message.contains(reason), "{err:?}");

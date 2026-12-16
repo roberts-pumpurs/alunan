@@ -85,10 +85,6 @@ impl Visibility {
                 .map_or(usize::MAX, |m| m.start)
     }
 
-    pub fn root_report(&self, sig: &crate::data::Signature) -> bool {
-        sig.name == "report" && (self.modules.is_empty() || self.module(&sig.span) == 0)
-    }
-
     pub fn check(&self, name: &str, site: &Span) -> Result<()> {
         let Some((decl, public)) = self.functions.get(name) else {
             return Ok(());
@@ -122,6 +118,17 @@ impl Visibility {
 }
 
 impl Sources {
+    pub fn load_root(
+        root: &crate::adr_0068_packages::Root,
+        graph: Option<&crate::adr_0068_packages::Graph>,
+    ) -> std::result::Result<(Self, Vec<Declaration>, Visibility), String> {
+        if graph.is_some() || crate::adr_0067_modules::uses_modules(&root.file)? {
+            Self::from_crate(crate::adr_0067_modules::load(root, graph)?)
+        } else {
+            Self::load(&root.file)
+        }
+    }
+
     pub fn from_crate(
         krate: crate::adr_0067_modules::Crate,
     ) -> std::result::Result<(Self, Vec<Declaration>, Visibility), String> {

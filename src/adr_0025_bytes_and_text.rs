@@ -1,22 +1,8 @@
-use std::io::{self, BufRead};
-
 // Only checked text reaches this operation. A continuation byte is
 // the only position inside the input where a new character cannot start.
 pub fn range(text: &[u8], start: usize, end: usize) -> bool {
     let boundary = |i: usize| i == text.len() || text[i] & 0xc0 != 0x80;
     start <= end && end <= text.len() && boundary(start) && boundary(end)
-}
-
-/// A final unterminated line is still a line. Preserve CR, NUL and non-UTF-8 data.
-pub fn read_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<bool> {
-    line.clear();
-    if input.read_until(b'\n', line)? == 0 {
-        return Ok(false);
-    }
-    if line.last() == Some(&b'\n') {
-        line.pop();
-    }
-    Ok(true)
 }
 
 #[cfg(test)]
@@ -25,10 +11,10 @@ mod tests {
 
     #[test]
     fn literals_are_borrowed_bytes_with_known_lengths() {
-        let source = include_str!("../tests/programs/bytes.alu");
+        let source = crate::compiler::helpers(include_str!("../tests/programs/bytes.alu"));
         let p = compile(source).unwrap();
         let mut out = Vec::new();
-        assert_eq!(p.reporter().unwrap().report(b"", b"", &mut out), Ok(true));
+        assert_eq!(p.reporter("report").report(b"", b"", &mut out), Ok(true));
         assert_eq!(out, b"//\0\xff\n\"\\\n");
         let err = compile(&source.replace("bytes[4]", "bytes[7]"))
             .err()

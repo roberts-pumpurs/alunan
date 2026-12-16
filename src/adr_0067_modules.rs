@@ -137,6 +137,7 @@ impl Module {
 
 #[derive(Default)]
 struct Tree {
+    binary: bool,
     modules: Vec<Module>,
     libraries: Map<PathBuf, usize>,
     stack: Set<PathBuf>,
@@ -407,7 +408,7 @@ impl Tree {
                     } else {
                         Space::Type
                     };
-                    let symbol = if id == 0 && name == "main" && kind == "fn" {
+                    let symbol = if self.binary && id == 0 && name == "main" && kind == "fn" {
                         name.clone()
                     } else {
                         format!("zzAlu{}_{name}", 2 * id + space as usize)
@@ -705,7 +706,10 @@ impl Tree {
 }
 
 pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
-    let mut tree = Tree::default();
+    let mut tree = Tree {
+        binary: root.binary.is_some(),
+        ..Tree::default()
+    };
     tree.load(&root.file, None)?;
     if let Some(g) = graph {
         let node = &g.nodes[&root.package];

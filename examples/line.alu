@@ -1,3 +1,4 @@
+use alloc::*;
 use std::io::*;
 
 effect Output {
@@ -16,7 +17,7 @@ handler BrokenPipe implements Output {
     }
 }
 
-fn main(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Stdout {
+fn visit(pattern: Bytes, line: Bytes) -> Result<Bool, WriteError> needs Stdout {
     handle report(line, pattern) with Terminal
 }
 
@@ -46,4 +47,25 @@ fn matches(line: Bytes, pattern: Bytes) -> Bool {
         start += 1;
     }
     false
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
+    needs Stdin, Stdout, Stderr, Stall, Alloc<A>, Free<A> {
+    if argv.len() != 2 { return fail(b"usage: line PATTERN"); }
+    let pattern = argv[1];
+    if pattern.len() == 0 || matches(pattern, b"\n") {
+        return fail(b"expected a nonempty pattern without a newline");
+    }
+    match visitLines(alloc, bind(visit, pattern)) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_: ReadError) => fail(b"read failed"),
+        Err(_: WriteError) => fail(b"write failed"),
+        Err(_: OutOfMemory) => fail(b"out of memory"),
+    }
+}
+
+fn fail(message: Bytes) -> Int needs Stderr {
+    discard Stderr.line(message);
+    2
 }

@@ -23,7 +23,7 @@ handler Terminal implements Output {
     }
 }
 
-fn main<A>(pattern: Bytes, alloc: &mut Allocator<A>)
+fn run<A>(pattern: Bytes, alloc: &mut Allocator<A>)
     -> Result<Bool, ReadError | WriteError | OutOfMemory>
     needs Stdin, Stdout, Stall, Alloc<A>, Free<A> {
     handle (handle search(pattern, alloc) with StandardInput) with Terminal
@@ -97,4 +97,25 @@ fn matches(line: Bytes, pattern: Bytes) -> Bool {
         start += 1;
     }
     false
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
+    needs Stdin, Stdout, Stderr, Stall, Alloc<A>, Free<A> {
+    if argv.len() != 2 { return fail(b"usage: stream PATTERN"); }
+    let pattern = argv[1];
+    if pattern.len() == 0 || matches(pattern, b"\n") {
+        return fail(b"expected a nonempty pattern without a newline");
+    }
+    match run(pattern, alloc) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_: ReadError) => fail(b"read failed"),
+        Err(_: WriteError) => fail(b"write failed"),
+        Err(_: OutOfMemory) => fail(b"out of memory"),
+    }
+}
+
+fn fail(message: Bytes) -> Int needs Stderr {
+    discard Stderr.line(message);
+    2
 }

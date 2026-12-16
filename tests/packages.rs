@@ -1771,11 +1771,17 @@ fn chip_launch_lends_each_device_once_and_preserves_the_provider_boundary() {
             "fn main(a: &mut Lamp, b: &mut Lamp) -> Unit {}",
             "only one Lamp",
         ),
-        ("fn main(port: &SensorPort) -> Unit {}", "launch inputs"),
-        ("fn main(lamp: Lamp) -> Unit {}", "launch inputs"),
+        (
+            "fn main(port: &SensorPort) -> Unit {}",
+            "must borrow the device as &mut SensorPort",
+        ),
+        (
+            "fn main(lamp: Lamp) -> Unit {}",
+            "must borrow the device as &mut Lamp",
+        ),
         (
             "struct Imitation { lost: Bool } fn main(port: &mut Imitation) -> Unit {}",
-            "launch inputs",
+            "requests an application record",
         ),
         (
             "fn main() -> Unit { let port = SensorPort { lost: false }; }",
@@ -2850,4 +2856,71 @@ fn main() -> Int needs Out, Stall {
         &src.replace("needs Out, Stall", "needs Stall"),
     );
     err(dir, &["check", "-p", "app"], "requires Stdout");
+}
+
+#[test]
+fn only_a_binary_root_declaration_selects_main() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(
+        dir,
+        "shared/src/lib.alu",
+        "pub fn main(flag: Bool) -> Bool { flag }",
+    );
+    write(
+        dir,
+        "app/src/main.alu",
+        "fn main() -> Int { if api::main(true) { return 0; } 1 }",
+    );
+    ok(dir, &["check", "--workspace"]);
+    ok(dir, &["run", "-p", "app"]);
+    for source in [
+        "pub use api::main;",
+        "mod child { pub fn main() -> Unit {} }",
+        "fn report() -> Unit {}",
+    ] {
+        write(dir, "app/src/main.alu", source);
+        for action in ["check", "build", "run"] {
+            err(dir, &[action, "-p", "app"], "expected one root fn main");
+        }
+    }
+}
+
+#[test]
+fn standalone_entry_contract_is_checked_before_launch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let path = "program.alu";
+    write(
+        dir,
+        path,
+        "use std::io::*; fn report(a: Bytes, b: Bytes) -> Result<Bool, WriteError> { Ok(true) }",
+    );
+    ok(dir, &["check", path]);
+    for action in ["build", "dump-c", "run"] {
+        err(dir, &[action, path], "expected one root fn main");
+    }
+    for (source, reason) in [
+        (
+            "fn main(pattern: Bytes) -> Int { 0 }",
+            "main parameter `pattern` has type Bytes",
+        ),
+        (
+            "fn main() -> Bool { true }",
+            "main must return Unit, Int or Never",
+        ),
+        (
+            "fn main(x: &[Bytes], y: &[Bytes]) -> Unit {}",
+            "`x` and `y` both request the single argument list",
+        ),
+        (
+            "use alloc::*; fn main<A,B>(x: &mut Allocator<A>, y: &mut Allocator<B>) -> Unit {}",
+            "`x` and `y` both request the single allocator",
+        ),
+    ] {
+        write(dir, path, source);
+        for action in ["check", "build", "dump-c", "run"] {
+            err(dir, &[action, path], reason);
+        }
+    }
 }

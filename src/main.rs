@@ -99,6 +99,7 @@ mod adr_0068_packages;
 mod adr_0069_compilation_targets;
 mod adr_0070_core_by_default;
 mod adr_0071_host_environments;
+mod adr_0072_program_entry_points;
 mod adr_0074_trusted_declarations;
 mod adr_0078_interrupts;
 mod adr_0081_execution_restrictions;

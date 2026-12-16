@@ -91,7 +91,7 @@ fn both_commands_show_the_conflict_and_the_handler_borrow() {
         handler Table(size: &mut usize) implements Read {
             fn at(i: usize) -> usize { size }
         }
-        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
+        fn exercise(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
             let mut n = 0;
             let x = handle Read.at(n)
                 with Table(&mut n);
@@ -125,7 +125,7 @@ fn streaming_main_reassembles_a_match_across_the_read_boundary() {
 
 #[test]
 fn check_and_run_reject_an_unprotected_allocation_error() {
-    let source = "fn main<A>(pattern: Bytes, a: &mut Allocator<A>)
+    let source = "fn exercise<A>(pattern: Bytes, a: &mut Allocator<A>)
         -> Result<Bool, OutOfMemory> needs Alloc<A>, Free<A> {
         let mut b: Buffer<A> = Buffer.empty();
         appendGrowing(&mut b, pattern, a)?;

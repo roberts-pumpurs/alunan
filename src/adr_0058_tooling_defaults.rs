@@ -86,25 +86,16 @@ struct Checked {
     program: compiler::Program,
 }
 
-fn check(
-    hints: bool,
-    root: Root,
-    graph: Option<&Graph>,
-    opts: &Options,
-) -> Result<Checked, String> {
-    let modules = graph.is_some() || crate::adr_0067_modules::uses_modules(&root.file)?;
-    let (sources, declarations, visibility) = if modules {
-        Sources::from_crate(crate::adr_0067_modules::load(&root, graph)?)?
-    } else {
-        Sources::load(&root.file)?
-    };
+fn check(cmd: &str, root: Root, graph: Option<&Graph>, opts: &Options) -> Result<Checked, String> {
+    let (sources, declarations, visibility) = Sources::load_root(&root, graph)?;
+    let modules = visibility.modular;
     let cache = crate::adr_0038_cache_lifetime::Cache::for_source(&root.file);
     let program = compiler::compile_observed(
         declarations,
         visibility,
         opts.trace,
         cache.as_ref(),
-        Some((&sources, hints)),
+        Some((&sources, cmd == "check")),
         |_, _| {},
     )
     .map_err(|e| {
@@ -118,14 +109,14 @@ fn check(
     if !modules {
         crate::adr_0070_core_by_default::check_flat(&sources)?;
     }
-    if modules
-        && root.binary.is_some()
+    if root.binary.is_some()
         && program.command.is_none()
-        && (graph.is_some() || program.signatures.iter().any(|f| f.name == "main"))
+        && (graph.is_some() || !matches!(cmd, "check" | "dump-ir"))
     {
         return Err(format!(
-            "{}: expected one root fn main with launch inputs and result Unit, Int or Never",
-            root.file.display()
+            "{}: {}",
+            root.file.display(),
+            compiler::ENTRY_ERROR
         ));
     }
     Ok(Checked {
@@ -242,7 +233,7 @@ pub fn command() -> Result<u8, String> {
     }
     let checked = roots
         .into_iter()
-        .map(|r| check(cmd == "check", r, graph.as_ref(), &opts))
+        .map(|r| check(cmd, r, graph.as_ref(), &opts))
         .collect::<Result<Vec<_>, _>>()?;
     for unit in &checked {
         let Checked {

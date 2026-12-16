@@ -8,7 +8,16 @@ type Bytes = &[u8];
 
 fn read() -> Result<Unit, Io> { Err(ReadError.Failed) }
 
-fn main(pattern: Line) -> Result<Bool, All> {
+fn run(pattern: Line) -> Result<Bool, All> {
     read()?;
     Ok(false)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if argv.len() != 2 { return 2; }
+    match run(argv[1]) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    }
 }

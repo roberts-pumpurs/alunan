@@ -20,12 +20,11 @@ A read error exits through `?` before that last report.
 
 ## Decision
 
-Call `main` once per stream. The runner supplies the pattern and,
-when declared, an [allocator](0004-allocation.md#runnable-prototype).
-Alunan chooses when to read, splits the stream into lines and remembers
-whether any matched. The Rust runner validates the pattern and maps
-the result to the process exit status. The two-argument
-[line matcher](../../examples/line.alu) still runs once per line.
+Call [main](0072-program-entry-points.md) once. It requests the argument
+list and an [allocator](0004-allocation.md#runnable-prototype), validates
+the pattern and chooses an exit status. The [stream example](../../examples/stream.alu)
+owns the read loop. The [line matcher](../../examples/line.alu)
+passes a callback to [visitLines](../../src/library/visitLines.alu).
 
 Keep `Input` in Alunan. Its signature is the one in the
 [full pilot](../../examples/grep.alu).

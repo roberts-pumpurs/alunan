@@ -139,7 +139,7 @@ order and retain cleanup errors. Optional acquisition belongs in a
 fallible source operation so its failure is visible.
 
 An allocator parameter requires an actual allocator. The
-[streaming runner](0064-streaming-input.md) can supply its system
+[command launcher](0072-program-entry-points.md) can supply its system
 allocator when requested. A board program can instead create an arena
 over caller storage. Neither an `alloc` import nor an `Alloc` effect
 selects a global heap.

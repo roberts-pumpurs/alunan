@@ -1,4 +1,4 @@
-"""Compare the CLI entry protocols on every checked-in Alunan fixture."""
+"""Compare run and build on every standalone pilot fixture."""
 
 import os
 import subprocess as sp
@@ -37,6 +37,9 @@ def compare(path, exe, reason):
                 for line in check[2].splitlines())
     if check[:2] != (0, b"") or not hints or dump[0] != 0:
         raise AssertionError((path, check, dump[2]))
+    explain = run([ALU, "explain", "--host", path])
+    if explain[0] != 0 or not explain[1].startswith(b"entry main\n"):
+        raise AssertionError((path, explain))
     if build != (0, b"", b""):
         raise AssertionError((path, build))
     for args, data in CASES:

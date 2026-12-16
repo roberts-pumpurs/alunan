@@ -1,7 +1,9 @@
 use crate::compiler::compile;
 use std::io;
 
-const MATCHER: &str = include_str!("../../examples/line.alu");
+fn matcher() -> &'static str {
+    crate::compiler::helpers(include_str!("../../examples/line.alu"))
+}
 
 fn reject(source: &str, message: &str) -> crate::diagnostic::Error {
     let Err(err) = compile(source) else {
@@ -16,16 +18,18 @@ fn reject(source: &str, message: &str) -> crate::diagnostic::Error {
 
 #[test]
 fn broken_pipe_only_fails_on_a_match_and_requires_no_stdout() {
-    let source = MATCHER.replace("with Terminal", "with BrokenPipe").replace(
-        "Result<Bool, WriteError> needs Stdout",
-        "Result<Bool, WriteError>",
-    );
+    let source = matcher()
+        .replace("with Terminal", "with BrokenPipe")
+        .replace(
+            "Result<Bool, WriteError> needs Stdout",
+            "Result<Bool, WriteError>",
+        );
     let program = compile(&source).unwrap();
-    let run = program.reporter().unwrap();
+    let run = program.reporter("visit");
     let mut bytes = vec![];
-    assert_eq!(run.report(b"oak", b"ark", &mut bytes), Ok(false));
+    assert_eq!(run.report(b"ark", b"oak", &mut bytes), Ok(false));
     assert_eq!(
-        run.report(b"bark", b"ark", &mut bytes),
+        run.report(b"ark", b"bark", &mut bytes),
         Err(io::ErrorKind::BrokenPipe)
     );
     assert!(bytes.is_empty());
@@ -34,7 +38,7 @@ fn broken_pipe_only_fails_on_a_match_and_requires_no_stdout() {
 #[test]
 fn request_dispatch_uses_names_and_declared_argument_order() {
     let source = "
-        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
+        fn exercise(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
             Ok(handle choose(a, b) with First)
         }
         fn choose(a: Bytes, b: Bytes) -> Bool needs Choice {
@@ -50,12 +54,12 @@ fn request_dispatch_uses_names_and_declared_argument_order() {
         }";
     let p = compile(source).unwrap();
     assert_eq!(
-        p.reporter().unwrap().report(b"abc", b"d", &mut Vec::new()),
+        p.reporter("exercise").report(b"abc", b"d", &mut Vec::new()),
         Ok(true)
     );
     let p = compile(&source.replace("{ first }", "{ other }")).unwrap();
     assert_eq!(
-        p.reporter().unwrap().report(b"abc", b"d", &mut Vec::new()),
+        p.reporter("exercise").report(b"abc", b"d", &mut Vec::new()),
         Ok(false)
     );
 }
@@ -72,13 +76,13 @@ fn nearest_handler_applies_only_to_the_handled_expression() {
             let first = handle read() with No;
             !first && read()
         }
-        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
+        fn exercise(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
             Ok(handle inner() with Yes)
         }",
     )
     .unwrap();
     assert_eq!(
-        p.reporter().unwrap().report(b"", b"", &mut Vec::new()),
+        p.reporter("exercise").report(b"", b"", &mut Vec::new()),
         Ok(true)
     );
 }
@@ -94,12 +98,12 @@ fn method_requirements_bind_in_the_installers_scope() {
         fn check() -> Bool needs Gate { Gate.allow() }
         fn inner() -> Bool needs Gate { handle check() with No }
         fn install() -> Bool needs Flag { handle inner() with Check }
-        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
+        fn exercise(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
             Ok(handle install() with Yes)
         }";
     let p = compile(source).unwrap();
     assert_eq!(
-        p.reporter().unwrap().report(b"", b"", &mut Vec::new()),
+        p.reporter("exercise").report(b"", b"", &mut Vec::new()),
         Ok(true)
     );
     let bad = source.replace("install() -> Bool needs Flag", "install() -> Bool");
@@ -109,17 +113,17 @@ fn method_requirements_bind_in_the_installers_scope() {
 
 #[test]
 fn installation_cannot_hide_host_permissions() {
-    let pure = MATCHER.replace(
+    let pure = matcher().replace(
         "Result<Bool, WriteError> needs Stdout",
         "Result<Bool, WriteError>",
     );
     let err = reject(&pure, "Terminal.line requires Stdout");
     assert_eq!(&pure[err.span], "Terminal");
     reject(
-        &MATCHER.replace("needs Stdout {\n        Stdout", "{\n        Stdout"),
+        &matcher().replace("needs Stdout {\n        Stdout", "{\n        Stdout"),
         "Stdout.line requires Stdout",
     );
-    let allocating = MATCHER.replace(
+    let allocating = matcher().replace(
         "needs Stdout {\n        Stdout",
         "needs Stdout, Alloc {\n        Stdout",
     );
@@ -174,7 +178,7 @@ fn only_an_installed_handler_discharges_a_request() {
         reject(&format!("{service} fn f() -> Bool {{ {body} }}"), reason);
     }
     reject(
-        &format!("{service} fn main() -> Bool needs F {{ F.f(true) }}"),
+        &format!("{service} fn main() -> Unit needs F {{ discard F.f(true); }}"),
         "requires a handler for F",
     );
 }
@@ -198,12 +202,12 @@ fn forwarding_reorders_services_and_skips_host_permissions() {
         handler B implements Right { fn pick() -> Bool { false } }
         fn compare() -> Bool needs Stdout, Right, Alloc, Left { Left.pick() && !Right.pick() }
         fn relay() -> Bool needs Left, Alloc, Right, Stdout { compare() }
-        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> needs Stdout, Alloc {
+        fn exercise(a: Bytes, b: Bytes) -> Result<Bool, WriteError> needs Stdout, Alloc {
             Ok(handle (handle relay() with A) with B)
         }";
     let p = compile(source).unwrap();
     assert_eq!(
-        p.reporter().unwrap().report(b"", b"", &mut Vec::new()),
+        p.reporter("exercise").report(b"", b"", &mut Vec::new()),
         Ok(true)
     );
 }
@@ -231,7 +235,7 @@ fn propagate_a_handler_failure_after_the_handled_expression() {
         handler Fail implements Save {
             fn write() -> Result<Unit, WriteError> { Err(WriteError.BrokenPipe) }
         }
-        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> needs Stdout {
+        fn exercise(a: Bytes, b: Bytes) -> Result<Bool, WriteError> needs Stdout {
             (handle Save.write() with Fail)?;
             Stdout.line(a)?;
             Ok(true)
@@ -239,7 +243,7 @@ fn propagate_a_handler_failure_after_the_handled_expression() {
     let p = compile(source).unwrap();
     let mut output = Vec::new();
     assert_eq!(
-        p.reporter().unwrap().report(b"abc", b"d", &mut output),
+        p.reporter("exercise").report(b"abc", b"d", &mut output),
         Err(io::ErrorKind::BrokenPipe)
     );
     assert!(output.is_empty());
@@ -253,12 +257,12 @@ fn a_decorator_forwards_the_same_effect_to_the_outer_handler() {
         handler Invert implements Flag {
             fn get() -> Bool needs Flag { !Flag.get() }
         }
-        fn main(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
+        fn exercise(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
             Ok(handle (handle Flag.get() with Invert) with Yes)
         }";
     let p = compile(source).unwrap();
     assert_eq!(
-        p.reporter().unwrap().report(b"", b"", &mut Vec::new()),
+        p.reporter("exercise").report(b"", b"", &mut Vec::new()),
         Ok(false)
     );
     reject(

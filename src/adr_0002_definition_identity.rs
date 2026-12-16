@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn definition_addresses_survive_renames_and_select_both_saved_versions() {
-        let line = include_str!("../examples/line.alu");
+        let line = crate::compiler::helpers(include_str!("../examples/line.alu"));
         let first = &line[line.find("fn report(").unwrap()..];
         let first = first.replace("Output", "Stdout");
         let renamed = first
@@ -338,8 +338,8 @@ mod tests {
         assert_ne!(before, after);
         assert_ne!(address(&old, "matches"), address(&new, "accepts"));
         let versions = std::collections::HashMap::from([
-            (before, old.reporter().unwrap()),
-            (after, new.reporter().unwrap()),
+            (before, old.reporter("report")),
+            (after, new.reporter("report")),
         ]);
         for (key, found, expected) in [(before, true, "bark\n"), (after, false, "")] {
             let mut out = vec![];
@@ -351,10 +351,10 @@ mod tests {
 
     #[test]
     fn definition_addresses_include_contracts_and_installed_handlers() {
-        let line = include_str!("../examples/line.alu");
+        let line = crate::compiler::helpers(include_str!("../examples/line.alu"));
         let a = compile(line).unwrap();
         let b = compile(&line.replace("with Terminal", "with BrokenPipe")).unwrap();
-        assert_ne!(address(&a, "main"), address(&b, "main"));
+        assert_ne!(address(&a, "visit"), address(&b, "visit"));
         assert_eq!(address(&a, "report"), address(&b, "report"));
         let f = |sig: &str| address(&compile(&format!("fn f{sig} {{ true }}")).unwrap(), "f");
         assert_ne!(f("(a: Bool) -> Bool"), f("(a: Bytes) -> Bool"));

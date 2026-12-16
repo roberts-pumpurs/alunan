@@ -102,7 +102,12 @@ fn ownership_model_inventory_checks_source_sites_across_erasure() {
         "CheckPredicate",
     ];
     for &(path, kinds) in Op::CASES.iter().chain(Exit::CASES) {
-        let (_, declarations, visibility) = Sources::load(path.as_ref()).unwrap();
+        let root = crate::adr_0068_packages::Root {
+            file: path.into(),
+            package: Default::default(),
+            binary: Some("inventory".into()),
+        };
+        let (_, declarations, visibility) = Sources::load_root(&root, None).unwrap();
         let mut before = Sites::new();
         let program = compile_observed(
             declarations,

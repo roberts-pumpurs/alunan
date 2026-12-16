@@ -92,24 +92,7 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
     } else {
         names.extend(["__libc_start_main", "__errno_location", "__tls_get_addr"]);
     }
-    let entry = if let Some(i) = program.command {
-        i
-    } else {
-        // The two standalone search runners accept an argv pattern
-        // and print diagnostics. The line runner buffers partial lines.
-        names.extend([
-            "strlen",
-            "fprintf",
-            "signal",
-            if darwin { "__stderrp" } else { "stderr" },
-        ]);
-        if let Some(i) = program.stream_entry(1) {
-            i
-        } else {
-            names.extend(["read", "strerror", "malloc", "free"]);
-            program.reporter_entry()?
-        }
-    };
+    let entry = program.command.ok_or(crate::compiler::ENTRY_ERROR)?;
     for (_, ty) in &program.signatures[entry].params {
         match ty {
             Ty::Arguments => {

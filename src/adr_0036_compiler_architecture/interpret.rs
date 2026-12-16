@@ -430,32 +430,21 @@ impl HostService {
     }
 }
 
+#[cfg(test)]
 pub struct Reporter<'p> {
     program: &'p Program,
     entry: usize,
 }
 
+#[cfg(test)]
 impl Reporter<'_> {
-    #[cfg(test)]
     pub fn report(
         &self,
-        line: &[u8],
-        pattern: &[u8],
+        first: &[u8],
+        second: &[u8],
         output: &mut dyn HostOutput,
     ) -> Result<bool, io::ErrorKind> {
-        self.report_outcome(line, pattern, output, &mut io::sink())
-            .unwrap()
-    }
-
-    pub fn report_outcome(
-        &self,
-        line: &[u8],
-        pattern: &[u8],
-        output: &mut dyn HostOutput,
-        diagnostics: &mut dyn HostOutput,
-    ) -> Result<Result<bool, io::ErrorKind>, Aborted> {
-        Ok(self
-            .program
+        self.program
             .execute(
                 self.entry,
                 Scope {
@@ -465,14 +454,15 @@ impl Reporter<'_> {
                     providers: &[],
                     body: &self.program.bodies[self.entry],
                 },
-                &mut vec![Value::Bytes(line), Value::Bytes(pattern)],
+                &mut vec![Value::Bytes(first), Value::Bytes(second)],
                 &mut [],
                 &mut Io {
                     input: &mut io::empty(),
                     output,
-                    diagnostics,
+                    diagnostics: &mut io::sink(),
                 },
-            )?
+            )
+            .unwrap()
             .result()
             .map(|n| n != 0)
             .map_err(|error| match error.outer() {
@@ -480,7 +470,7 @@ impl Reporter<'_> {
                 Failure::WriteBinding => io::ErrorKind::InvalidData,
                 Failure::WriteCancelled => io::Error::from(rustix::io::Errno::CANCELED).kind(),
                 _ => unreachable!("checked WriteError result"),
-            }))
+            })
     }
 }
 
@@ -602,19 +592,7 @@ impl Program {
         output: &mut dyn HostOutput,
         allocators: &mut [&mut dyn Allocator],
     ) -> Option<Result<bool, Failure>> {
-        self.stream_outcome(pattern, input, output, &mut io::sink(), allocators)
-            .map(Result::unwrap)
-    }
-
-    pub fn stream_outcome(
-        &self,
-        pattern: &[u8],
-        input: &mut dyn io::Read,
-        output: &mut dyn HostOutput,
-        diagnostics: &mut dyn HostOutput,
-        allocators: &mut [&mut dyn Allocator],
-    ) -> Option<Result<Result<bool, Failure>, Aborted>> {
-        let entry = self.stream_entry(allocators.len())?;
+        let entry = self.signatures.iter().position(|f| f.name == "run")?;
         let mut stack = vec![Value::Bytes(pattern)];
         stack.extend((0..self.signatures[entry].params.len() - 1).map(Value::Allocator));
         let scope = Scope {
@@ -633,19 +611,23 @@ impl Program {
                 &mut Io {
                     input,
                     output,
-                    diagnostics,
+                    diagnostics: &mut io::sink(),
                 },
             )
-            .map(|v| v.result().map(|n| n != 0).map_err(Fault::outer)),
+            .unwrap()
+            .result()
+            .map(|n| n != 0)
+            .map_err(Fault::outer),
         )
     }
 
-    pub fn reporter(&self) -> Result<Reporter<'_>, &'static str> {
-        let entry = self.reporter_entry()?;
-        Ok(Reporter {
+    #[cfg(test)]
+    pub fn reporter(&self, name: &str) -> Reporter<'_> {
+        let entry = self.signatures.iter().position(|f| f.name == name).unwrap();
+        Reporter {
             program: self,
             entry,
-        })
+        }
     }
 
     fn execute<'a>(

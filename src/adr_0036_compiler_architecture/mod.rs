@@ -9,6 +9,9 @@ use crate::{
     effects::{Effect, HostService},
 };
 
+pub const ENTRY_ERROR: &str =
+    "expected one root fn main with launch inputs and result Unit, Int or Never";
+
 pub struct Program {
     pub(crate) aliases: crate::aliases::Aliases,
     pub signatures: Vec<Signature>,
@@ -16,6 +19,12 @@ pub struct Program {
     pub command: Option<usize>,
     pub services: Vec<HostService>,
     pub interfaces: Vec<crate::effects::Service>,
+}
+
+// Isolate the functions under test from their command's library imports.
+#[cfg(test)]
+pub fn helpers(source: &str) -> &str {
+    source.split_once("\nfn main<").unwrap().0
 }
 
 #[cfg(test)]
@@ -52,10 +61,7 @@ fn lower_declarations(
     let instances = resolve::instances::resolve(&mut defs, &mut signatures, &trees)?;
     for sig in &signatures {
         if sig.can_raise() {
-            if sig.name == "main"
-                || (defs.aliases.visibility.root_report(sig)
-                    && !signatures.iter().any(|s| s.name == "main"))
-            {
+            if sig.name == "main" {
                 return Err(Error::new(
                     sig.span.clone(),
                     format!(
@@ -117,49 +123,24 @@ pub(crate) fn compile_observed(
             }
         }
     }
-    let main = signatures.iter().find(|f| f.name == "main");
-    if let Some(main) = main.or_else(|| {
-        signatures
-            .iter()
-            .find(|f| defs.aliases.visibility.root_report(f))
-    }) && (!main.predicates.is_empty() || !main.limits.is_empty())
-    {
-        return Err(Error::new(
-            main.span.clone(),
-            "host arguments must be validated by the entry point",
-        ));
-    }
-    let command = signatures.iter().position(|f| {
-        let mut arguments = false;
-        let mut allocator = false;
-        f.name == "main"
-            && matches!(f.result, Ty::Int | Ty::Never | Ty::Unit)
-            && f.callbacks.is_empty()
-            && f.params.iter().all(|(_, ty)| match ty {
-                Ty::Arguments => !std::mem::replace(&mut arguments, true),
-                Ty::Allocator(_) => !std::mem::replace(&mut allocator, true),
-                Ty::AppendFile(_) | Ty::AppendDir(_) | Ty::Capability(..) => true,
-                Ty::SelfRef(..) => crate::host::device(&defs.aliases, *ty).is_some(),
-                _ => false,
-            })
-    });
+    let command = signatures.iter().position(|f| f.name == "main");
     let mut services = Vec::new();
-    if let Some(main) = main {
+    if let Some(index) = command {
+        let main = &signatures[index];
+        crate::adr_0072_program_entry_points::check(main, &defs.aliases)?;
         for &effect in &main.needs {
             if let Effect::User(index) = effect {
                 let service = &defs.services[index];
-                let host = command
-                    .and_then(|_| HostService::bind(&defs, index))
-                    .ok_or_else(|| {
-                        Error::new(
-                            main.span.clone(),
-                            format!("main requires a handler for {}", service.name),
-                        )
-                        .related(
-                            service.operations[0].span.clone(),
-                            "no matching host service for this declaration",
-                        )
-                    })?;
+                let host = HostService::bind(&defs, index).ok_or_else(|| {
+                    Error::new(
+                        main.span.clone(),
+                        format!("main requires a handler for {}", service.name),
+                    )
+                    .related(
+                        service.operations[0].span.clone(),
+                        "no matching host service for this declaration",
+                    )
+                })?;
                 services.push(host);
             }
         }

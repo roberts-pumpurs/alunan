@@ -1,7 +1,23 @@
+use alloc::*;
 use std::io::*;
 
 fn report(line: Bytes, pattern: Bytes) -> Result<Bool, WriteError> needs Stdout {
     let bytes = b"//\0\xff\n\"\\";
     Stdout.line(bytes)?;
     Ok(bytes[4] == b'\n' && bytes[3] == b'\xFF' && b"".len() == 0)
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
+    needs Stdin, Stdout, Stall, Alloc<A>, Free<A> {
+    if argv.len() != 2 { return 2; }
+    let pattern = argv[1];
+    match visitLines(alloc, bind(visit, pattern)) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    }
+}
+
+fn visit(pattern: Bytes, line: Bytes) -> Result<Bool, WriteError> needs Stdout {
+    report(line, pattern)
 }

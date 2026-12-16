@@ -60,12 +60,10 @@ read that same graph.
       arguments and out-of-bounds slices.
 - [x] Require `Stall` for the stream loop and propagate it through calls.
 
-The [runner](../src/adr_0000_first_compiler.rs) selects the input protocol
-by signature. For the pilot it passes raw arguments and an allocator.
-Alunan validates the pattern and sets the status. It calls the streaming entry once with a pattern and
-an optional system allocator. For the two-argument `main` or a standalone
-`report(Bytes, Bytes) -> Result<Bool, WriteError>`, both hosts supply one
-line at a time. The [native host](../src/adr_0039_native_backend/lines.c)
+The [runner](../src/adr_0000_first_compiler.rs) calls
+[one root main](adr/0072-program-entry-points.md). The grep examples
+request raw arguments and an allocator. They validate the pattern and
+set the exit status. [visitLines](../src/library/visitLines.alu)
 borrows complete lines and buffers partial lines across reads.
 Rust allocates the interpreter frames and their arrays outside Alunan's
 effect checks. Exit status is 0 for a match, 1 for no match and 2 for an error.
@@ -507,10 +505,10 @@ for the packaged compiler.
 - [x] [Store an input beside two owners](../tests/programs/stored-allocator.alu).
   Run `cargo test --locked stored_allocator` for field writes, early
   releases and attempts to return a view of the wrong storage.
-- [x] Run the stream and per-line entry signatures on the native backend.
-  Run `cargo test --locked pattern_entries` for byte and diagnostic
-  comparisons, cleanup under injected failures and edits that change
-  entry signatures.
+- [x] Call one root main for the stream and line examples.
+  Run `cargo test --locked pattern_commands` for byte and diagnostic
+  comparisons and cleanup under injected failures. Run
+  `cargo test --locked standalone_entry_contract` for invalid inputs.
 - [x] Compare both engines across the checked-in program corpus.
   Run `cargo build --locked --release` then
   `python3 docs/research/pilot/corpus.py` on arm64 macOS.
@@ -969,11 +967,11 @@ nothing. Update the row when a test lands.
 | [0028](adr/0028-resource-effects.md) | Prototype verified for allocation, release and reset on fixed storage. | 0027 | [`adr_0028_resource_effects`](../src/adr_0028_resource_effects.rs) | Allow release alone. Require both effects for replacement. Check captured releases through callbacks. Reset once on read failure and reject reset inside a live scope. | `cargo test --locked growth_requires_an_explicit`, `cargo test --locked arena_` |
 | [0052](adr/0052-defer.md) | Partial. Named releases can consume buffers, strings, structs, storage pairs and owning results. Swaps preserve the scheduled release. Deferred functions take one owner and its allocator. | 0013, 0014, 0028 | [`adr_0052_defer`](../src/adr_0052_defer.rs) | Check reverse order on fallthrough, return, `?`, loop exit, panic and raise. Skip abort. Reject a competing move or a returned view into freed storage. | `cargo test --locked deferred_releases_run_in_reverse_order`, `cargo test --locked deferred_owner` and `cargo test --locked storage_swap`, `cargo test --locked named_release` |
 | [0063](adr/0063-stateful-handlers.md) | A handler and its caller can write disjoint sibling slices. Both must be bound before installation. | 0001, 0012 | [`adr_0063_stateful_handlers`](../src/adr_0063_stateful_handlers/mod.rs) | Keep captures exclusive through argument evaluation. Preserve writes across errors, permit nested reborrows, forget stale bounds and reject overflow at 8192 bytes plus a newline. | `cargo test --locked adr_0063_stateful_handlers`, `cargo test --locked handler_slices` and `cargo test --locked handler_sibling` |
-| [0064](adr/0064-streaming-input.md) | Both engines verified with command, stream and per-line signatures. | 0034, 0045, 0063 | [`adr_0064_streaming_input`](../src/adr_0064_streaming_input/mod.rs) | Run once per stream. Check the count against the named destination. Retry interruption, reject impossible counts, preserve split lines and stop after failed reads or writes. | `cargo test --locked adr_0064_streaming_input` |
+| [0064](adr/0064-streaming-input.md) | Commands choose their input loop in Alunan. | 0034, 0045, 0063 | [`adr_0064_streaming_input`](../src/adr_0064_streaming_input/mod.rs) | Run once per stream. Check the count against the named destination. Retry interruption, reject impossible counts, preserve split lines and stop after failed reads or writes. | `cargo test --locked adr_0064_streaming_input` |
 | [0060](adr/0060-loan-analysis.md) | Partial. Verified for byte views, alias reads and whole writes on the common subset. Alunan handles path conditions and byte ranges. | 0012, 0059 | [`adr_0060_loan_analysis`](../src/adr_0060_loan_analysis.rs) | Track origins across derived views, joins, back edges and error exits. Mark borrow, conflict and last use. Compare loan and access with Polonius. Measure both engines on clean and edited functions. | `cargo test --locked adr_0060_loan_analysis` and [release timings](research/polonius.md) |
 | [0053](adr/0053-conditional-borrows.md) | Partial. Boolean guards narrow views, subslices and named field loans. Fresh byte and scalar field references retain guards through if and match. Shared and mutable references preserve the selected buffer or string loan through the last read of a derived view. | 0060 | [`adr_0053_conditional_borrows`](../src/adr_0053_conditional_borrows.rs) | Accept grep's joined view. Reject an early clear through a derived view. Distinguish the same immutable Boolean from another binding or iteration in both `if` and `match`. | `cargo test --locked adr_0053_conditional_borrows` and `cargo test --locked -- byte_choice selected_field`, `cargo test --locked selected_storage` |
 | [0000](adr/0000-first-compiler.md) | Partial. Both engines pass the pilot in a fresh clone. | 0020, 0025, 0034, 0053, 0064 | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Run unchanged grep from a clean checkout in both engines. Compare bytes, diagnostics, status and failure cleanup with docs/grep.md. | `cargo test --locked --test cli` and `cargo test --locked grep_pilot` |
-| [0039](adr/0039-native-backend.md) | Prototype verified on arm64 macOS. C11 handles commands, streams, per-line entries and borrowed handler state. | 0000, 0036 | [`adr_0039_native_backend`](../src/adr_0039_native_backend/mod.rs) | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | `cargo test --locked --test native_grep` |
+| [0039](adr/0039-native-backend.md) | Prototype verified on arm64 macOS. C11 handles command launch and borrowed handler state. | 0000, 0036 | [`adr_0039_native_backend`](../src/adr_0039_native_backend/mod.rs) | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | `cargo test --locked --test native_grep` |
 | [0058](adr/0058-tooling-defaults.md) | Verified for single files and imported functions. Both Clang optimization levels pass the pilot. | 0036, 0039 | [`adr_0058_tooling_defaults`](../src/adr_0058_tooling_defaults.rs) | Reject a hidden write before check, run or build can succeed. Compare diagnostics after cache deletion and a line shift. Compare native behavior at -O0 and -O2. | `cargo test --locked -- tooling_defaults native_grep_matches incremental_edits` |
 | [0040](adr/0040-compiler-distribution.md) | Partial. [Local archive](../scripts/build-macos.sh) verified on one Mac. | 0039 | [`adr_0040_compiler_distribution`](../src/adr_0040_compiler_distribution.rs) | Package compiler and library for arm64 macOS. Check and interpret without developer tools. Trace Clang and SDK versions via xcrun. Diagnose missing tools. Run the standalone executable on a clean Mac. | `cargo test --locked --test distribution`, `scripts/build-macos.sh` and clean Mac run |
 

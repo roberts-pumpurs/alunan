@@ -42,18 +42,14 @@ the target, compiler versions and flags in [native cache inputs](0038-cache-life
 
 ## Entry points
 
-Both engines [select the entry point](../../src/adr_0000_first_compiler.rs)
-by its checked signature. A command owns argument validation and exit
-status. For a stream or a line reporter, the host checks the pattern
-and maps a match, a miss and an error to status 0, 1 and 2.
-
-Search for `run_lines` in the C dump of [line](../../examples/line.alu).
-A complete line can borrow the read buffer until the call returns.
-The host releases its partial line at end of input or on a failed read,
-write or allocation. In [stream](../../examples/stream.alu) the caller
-passes the pattern once and Alunan owns the read loop. Run
-`cargo test --locked pattern_entries` to compare both protocols and
-count requests and releases with short reads.
+Both engines call [one root main](0072-program-entry-points.md).
+The command validates arguments and chooses the exit status.
+Search for `visitLines` in the C dump of [line](../../examples/line.alu).
+Follow the source locations to [the library loop](../../src/library/visitLines.alu).
+Complete lines borrow the read buffer. A deferred release frees the
+partial line at EOF or after a failed read, write or allocation.
+Run `cargo test --locked pattern_commands` to count requests and
+releases with short reads.
 
 ## Why start here?
 

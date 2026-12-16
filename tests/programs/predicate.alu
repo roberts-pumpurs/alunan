@@ -1,3 +1,4 @@
+use alloc::*;
 use std::io::*;
 
 type Nonempty = { s: Bytes | present(s) };
@@ -8,4 +9,19 @@ fn report(a: Bytes, b: Bytes) -> Result<Bool, WriteError> {
     if !present(a) { return Ok(false); }
     let checked: Nonempty = a;
     Ok(forward(checked))
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
+    needs Stdin, Stall, Alloc<A>, Free<A> {
+    if argv.len() != 2 { return 2; }
+    let pattern = argv[1];
+    match visitLines(alloc, bind(visit, pattern)) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    }
+}
+
+fn visit(pattern: Bytes, line: Bytes) -> Result<Bool, WriteError> {
+    report(line, pattern)
 }

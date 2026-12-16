@@ -122,6 +122,13 @@ pub fn device(aliases: &crate::aliases::Aliases, ty: Ty) -> Option<&'static str>
     let Ty::SelfRef(record, Some(_)) = ty else {
         return None;
     };
+    device_name(aliases, record)
+}
+
+pub fn device_name(
+    aliases: &crate::aliases::Aliases,
+    record: crate::adr_0035_library_policies::Record,
+) -> Option<&'static str> {
     let decl = aliases.records.get(record);
     if !aliases.visibility.toolchain(&decl.span) {
         return None;
@@ -728,7 +735,7 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
     use std::fmt::Write;
     let backend = current().backend;
     let mut out = String::new();
-    let main = program.command.ok_or("expected command entry main")?;
+    let main = program.command.ok_or(crate::compiler::ENTRY_ERROR)?;
     writeln!(
         out,
         "entry main\ntarget {target}\nresult {:?}",

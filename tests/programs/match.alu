@@ -6,12 +6,21 @@ fn choose(x: Bytes) -> Result<Bool, ReadError | WriteError> {
     Ok(x.len() == 2)
 }
 
-fn main(x: Bytes) -> Result<Bool, WriteError> {
+fn run(x: Bytes) -> Result<Bool, WriteError> {
     let result = choose(x);
     match move result {
         Ok(true) => Ok(false),
         Ok(false) => Ok(true),
         Err(e: WriteError) => Err(move e),
         Err(e: ReadError) => Ok(true),
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if argv.len() != 2 { return 2; }
+    match run(argv[1]) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
     }
 }
