@@ -2337,3 +2337,26 @@ fn ownership_model_protects_the_capture_and_both_live_cleanup_scopes() {
     assert!(err.message.contains("permanent handoff"), "{err:?}");
     assert_eq!(&handoff[err.span], "stop()");
 }
+
+#[test]
+fn ownership_model_branch_releases_the_owner_on_each_reaching_path() {
+    let program = compile(include_str!("../../tests/programs/branch-owner.alu")).unwrap();
+    for (n, expected) in ["xx\nsaved\n", "short\n", "saved\n"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut alloc = Counting::default();
+        let mut output = vec![];
+        let status = program.command(
+            &[b"x".as_slice(); 3][..=n],
+            &mut io::empty(),
+            &mut output,
+            &mut vec![],
+            &mut alloc,
+        );
+        assert_eq!(status, Some(0));
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(alloc.requests, [5]);
+        assert_eq!(alloc.released, [b"saved"]);
+    }
+}

@@ -4334,3 +4334,16 @@ fn ownership_model_native_traces_cleanup_across_catches_and_abort() {
         }
     }
 }
+
+#[test]
+fn ownership_model_native_branch_releases_the_owner_on_each_reaching_path() {
+    check_release_order(
+        "tests/programs/branch-owner.alu",
+        "5",
+        &[
+            ("8 0 0 0 1 2 --", 0, "1", "xx\nsaved\n"),
+            ("8 0 0 0 1 1 -- x", 0, "1", "short\n"),
+            ("8 0 0 0 1 1 -- x y", 0, "1", "saved\n"),
+        ],
+    );
+}

@@ -108,34 +108,113 @@ fn ownership_model_each_permitted_step_preserves_unique_ownership_and_live_views
     assert!(!borrowed.apply(Free(0)).valid());
 }
 
-// The probe has one owned parameter, at most one move into b, and
-// exactly one read of each declared view. Refuse an unfamiliar lowering.
-fn steps(body: &Body) -> Vec<Step> {
-    assert_eq!(body.blocks.len(), 1);
-    let block = &body.blocks[body.entry];
+// Follow the selected arm through the join. The only possible guard
+// is the third parameter. A conditional result moves a temporary into
+// a common slot in each arm, so both instructions implement one move.
+fn steps(body: &Body, mut flag: Option<bool>) -> Vec<Step> {
+    let mut block = body.entry;
     let mut bindings = vec![body.locals.iter().next().unwrap().0];
     let mut view = None;
     let mut steps = vec![];
-    for inst in &block.instructions {
-        let binding = |id| bindings.iter().position(|&b| b == id).unwrap();
-        steps.push(match inst.op {
-            Op::BufferView(owner) => {
-                view = Some(inst.dest);
-                Borrow(binding(owner))
+    for _ in 0..body.blocks.len() {
+        let code = &body.blocks[block];
+        for inst in &code.instructions {
+            let binding = |id| bindings.iter().position(|&b| b == id).unwrap();
+            steps.push(match inst.op {
+                Op::BufferView(owner) => {
+                    view = Some(inst.dest);
+                    Borrow(binding(owner))
+                }
+                Op::Len(id) if Some(id) == view => LastUse,
+                Op::MoveBuffer(owner) if binding(owner) == 1 => {
+                    assert_eq!(steps.last(), Some(&Move));
+                    bindings[1] = inst.dest;
+                    continue;
+                }
+                Op::MoveBuffer(owner) => {
+                    assert_eq!(binding(owner), 0);
+                    bindings.push(inst.dest);
+                    Move
+                }
+                Op::Free { buffer, .. } => Free(binding(buffer)),
+                Op::Constant(0) if code.exit == Exit::Return(Some(inst.dest)) => continue,
+                _ => panic!("unexpected instruction at {:?}", body.sites[inst.site]),
+            });
+        }
+        block = match code.exit {
+            Exit::Branch { test, yes, no } => {
+                assert_eq!(test, body.locals.iter().nth(2).unwrap().0);
+                if flag.take().unwrap() { yes } else { no }
             }
-            Op::Len(id) if Some(id) == view => LastUse,
-            Op::MoveBuffer(owner) => {
-                assert_eq!(binding(owner), 0);
-                bindings.push(inst.dest);
-                Move
+            Exit::Jump(next) => next,
+            Exit::Return(_) => {
+                assert!(flag.is_none());
+                steps.push(Return);
+                return steps;
             }
-            Op::Free { buffer, .. } => Free(binding(buffer)),
-            _ => panic!("unexpected instruction at {:?}", body.sites[inst.site]),
-        });
+            _ => panic!("unexpected exit"),
+        };
     }
-    assert!(matches!(block.exit, Exit::Return(None)));
-    steps.push(Return);
-    steps
+    panic!("cycle in a loop-free probe")
+}
+
+fn check(source: &str, paths: &[(Option<bool>, Vec<Step>)]) -> bool {
+    let graph = lower_source(source).unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+    for (flag, expected) in paths {
+        assert_eq!(
+            &steps(&graph.functions[0].body, *flag),
+            expected,
+            "{source}"
+        );
+    }
+    let legal = paths.iter().all(|(_, path)| {
+        let mut state = ENTRY;
+        path.iter().all(|&step| {
+            if !state.permits(step) {
+                return false;
+            }
+            state = state.apply(step);
+            true
+        })
+    });
+    match compile(source) {
+        Ok(program) => {
+            assert!(legal, "accepted {source}");
+            for (flag, expected) in paths {
+                assert_eq!(&steps(&program.bodies[0], *flag), expected, "{source}");
+            }
+        }
+        Err(err) => {
+            assert!(
+                !legal
+                    && [
+                        "moved buffer",
+                        "without Buffer.free",
+                        "invalidate borrowed bytes",
+                        "buffer ownership differs across paths"
+                    ]
+                    .iter()
+                    .any(|reason| err.message.contains(reason)),
+                "{source}\n{err:?}"
+            );
+        }
+    }
+    legal
+}
+
+fn statements(path: &[Step]) -> String {
+    path.iter()
+        .map(|step| match step {
+            Borrow(0) => "let v = a.bytes();\n",
+            Borrow(1) => "let v = b.bytes();\n",
+            LastUse => "discard v.len();\n",
+            Move => "let b = move a;\n",
+            Free(0) => "Buffer.free(move a, alloc);\n",
+            Free(1) => "Buffer.free(move b, alloc);\n",
+            Return => "return ();\n",
+            _ => unreachable!(),
+        })
+        .collect()
 }
 
 #[test]
@@ -166,53 +245,62 @@ fn ownership_model_straight_line_programs_match_before_and_after_erasure() {
         if unread {
             continue;
         }
-        let mut source =
-            "fn check<A>(a: Buffer<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {\n"
-                .to_owned();
-        for step in &path {
-            source.push_str(match step {
-                Borrow(0) => "let v = a.bytes();\n",
-                Borrow(1) => "let v = b.bytes();\n",
-                LastUse => "discard v.len();\n",
-                Move => "let b = move a;\n",
-                Free(0) => "Buffer.free(move a, alloc);\n",
-                Free(1) => "Buffer.free(move b, alloc);\n",
-                _ => unreachable!(),
-            });
-        }
-        source.push('}');
+        let source = format!(
+            "fn check<A>(a: Buffer<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {{\n{}}}",
+            statements(&path)
+        );
         let mut expected = path;
         expected.push(Return);
-        let graph = lower_source(&source).unwrap_or_else(|e| panic!("{source}\n{e:?}"));
-        assert_eq!(steps(&graph.functions[0].body), expected, "{source}");
-        let mut state = ENTRY;
-        let legal = expected.iter().all(|&step| {
-            if !state.permits(step) {
-                return false;
+        counts[usize::from(check(&source, &[(None, expected)]))] += 1;
+    }
+    assert_eq!(counts, [149, 5]);
+}
+
+#[test]
+fn ownership_model_joins_keep_only_the_binding_owned_on_each_reaching_path() {
+    const HEADER: &str =
+        "fn check<A>(a: Buffer<A>, alloc: &mut Allocator<A>, flag: Bool) -> Unit needs Free<A>";
+    let arms: &[&[Step]] = &[
+        &[],
+        &[Move],
+        &[Free(0)],
+        &[Move, Free(1)],
+        &[Move, Free(1), Return],
+    ];
+    let mut counts = [0; 2];
+    for &yes in arms {
+        for &no in arms {
+            if yes.ends_with(&[Return]) && no.ends_with(&[Return]) {
+                continue;
             }
-            state = state.apply(step);
-            true
-        });
-        counts[usize::from(legal)] += 1;
-        match compile(&source) {
-            Ok(program) => {
-                assert!(legal, "accepted {source}");
-                assert_eq!(steps(&program.bodies[0]), expected, "{source}");
-            }
-            Err(err) => {
-                assert!(
-                    !legal
-                        && [
-                            "moved buffer",
-                            "without Buffer.free",
-                            "invalidate borrowed bytes"
-                        ]
-                        .iter()
-                        .any(|reason| err.message.contains(reason)),
-                    "{source}\n{err:?}"
+            for tail in [&[][..], &[Free(0)], &[Borrow(0), LastUse, Free(0)]] {
+                let source = format!(
+                    "{HEADER} {{\nif flag {{ {} }} else {{ {} }}\n{} }}",
+                    statements(yes),
+                    statements(no),
+                    statements(tail)
                 );
+                let paths = [(true, yes), (false, no)].map(|(flag, arm)| {
+                    let mut path = arm.to_vec();
+                    if !path.ends_with(&[Return]) {
+                        path.extend_from_slice(tail);
+                        path.push(Return);
+                    }
+                    (Some(flag), path)
+                });
+                counts[usize::from(check(&source, &paths))] += 1;
             }
         }
     }
-    assert_eq!(counts, [149, 5]);
+    for i in [0, 1] {
+        let tail = [Borrow(i), LastUse, Free(i)];
+        let source = format!(
+            "{HEADER} {{ let b = if flag {{ move a }} else {{ move a }}; {} }}",
+            statements(&tail)
+        );
+        let paths =
+            [true, false].map(|flag| (Some(flag), vec![Move, Borrow(i), LastUse, Free(i), Return]));
+        counts[usize::from(check(&source, &paths))] += 1;
+    }
+    assert_eq!(counts, [59, 15]);
 }
