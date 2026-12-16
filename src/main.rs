@@ -44,7 +44,7 @@ mod adr_0026_owned_strings;
 mod adr_0027_allocator_identity;
 mod adr_0028_resource_effects;
 #[doc = include_str!("../docs/adr/0029-scoped-io.md")]
-mod adr_0029_scoped_io {}
+mod adr_0029_scoped_io;
 #[doc = include_str!("../docs/adr/0030-generic-scopes.md")]
 mod adr_0030_generic_scopes {}
 #[doc = include_str!("../docs/adr/0031-grant-identity.md")]

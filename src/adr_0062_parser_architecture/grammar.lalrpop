@@ -1,4 +1,4 @@
-use super::{binary, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Initializer, Issue, Kind, LimitExpr, StateArg, Statement, Stmt, Token, TypeName};
+use super::{binary, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Initializer, Issue, Kind, LimitExpr, Need, StateArg, Statement, Stmt, Token, TypeName};
 use crate::data::{Binary, Ty};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
@@ -27,6 +27,8 @@ pub Declaration: Declaration = {
     <l:@L> "type" <name:Name> "<" <brand:Name> ">" "=" <ty:Type> ";" <r:@R> =>
         Declaration::Alias { name, brand:Some(brand), parameter:None, ty, span:l..r },
     <f:Function> => Declaration::Function(f),
+    <l:@L> "effects" <name:Name> <parameter:("<" <Name> ">")?> "=" <members:List<Type>> ";" <r:@R> =>
+        Declaration::Effects { name, parameter, members, span: l..r },
     <l:@L> "effect" <name:Name> <parameter:("<" <Name> ">")?> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
         Declaration::Effect { name, parameter, operations, span: l..r },
     <l:@L> "handler" <name:Name> <brands:("<" <List<Name>> ">")?> <captures:("(" <List<Capture>> ")")?> "implements" <effect:NamedType> <r:@R> "{" <methods:Function*> "}" =>
@@ -50,7 +52,7 @@ Header: Header = {
     <start:@L> "fn" <name:Name> <generics:("<" <List<Generic>> ">")?> "(" <params:List<Param>?> ")" "->"
     <output:Output> <needs:("needs" <List<Type>>)?> <end:@R> =>
         Header { name, generics: generics.unwrap_or_default(), params: params.unwrap_or_default(), result:output.0,
-            from: output.1, needs: needs.unwrap_or_default(), span: start..end },
+            from: output.1, needs: needs.unwrap_or_default().into_iter().map(|ty| Need { ty, alias:None }).collect(), span: start..end },
 };
 Output: (TypeName, Vec<String>) = {
     <result:ReturnType> <from:("from" <Sources>)?> => (result,from.unwrap_or_default()),
@@ -355,6 +357,7 @@ extern {
         "struct" => Token::Fixed("struct"),
         "enum" => Token::Fixed("enum"),
         "fn" => Token::Fixed("fn"),
+        "effects" => Token::Fixed("effects"),
         "effect" => Token::Fixed("effect"),
         "handler" => Token::Fixed("handler"),
         "implements" => Token::Fixed("implements"),

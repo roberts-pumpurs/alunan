@@ -292,7 +292,8 @@ pub(super) fn scoped_signature(
         }
     }
     let mut needs = Vec::new();
-    for t in raw_needs {
+    let mut explicit = Vec::new();
+    for crate::syntax::Need { ty: t, alias } in raw_needs {
         let effect = if t.name == "Raise" {
             let [arg] = t.args.as_slice() else {
                 return Err(Error::new(t.span, "Raise requires one error type"));
@@ -321,8 +322,16 @@ pub(super) fn scoped_signature(
                 ));
             }
         };
+        // Overlapping sets can supply the same resolved permission.
+        // Repeating a directly written effect is still a source error.
+        if alias.is_none() {
+            if explicit.contains(&effect) {
+                return Err(Error::new(t.span, "duplicate effect"));
+            }
+            explicit.push(effect);
+        }
         if needs.contains(&effect) {
-            return Err(Error::new(t.span, "duplicate effect"));
+            continue;
         }
         if let Some(member) = effect.raised()
             && needs.iter().any(|e: &Effect| e.raised() == Some(member))
@@ -527,6 +536,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     let mut functions = Vec::new();
     let mut handlers = Vec::new();
     let mut traits = Vec::new();
+    let mut sets = crate::adr_0029_scoped_io::Sets::default();
     let mut implementations = Vec::new();
     // Name lookup must not depend on the order of declarations in the file.
     for declaration in declarations {
@@ -540,6 +550,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
             Declaration::Struct { name, span, .. }
             | Declaration::Enum { name, span, .. }
             | Declaration::Alias { name, span, .. }
+            | Declaration::Effects { name, span, .. }
             | Declaration::Effect { name, span, .. }
             | Declaration::Handler { name, span, .. } => (name, span),
         };
@@ -627,6 +638,14 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 methods,
                 span,
             } => handlers.push((name, brands, captures, effect, methods, span)),
+            Declaration::Effects {
+                name,
+                parameter,
+                members,
+                span,
+            } => {
+                sets.declare(name, parameter, members, span);
+            }
             Declaration::Effect {
                 name,
                 parameter,
@@ -651,6 +670,27 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     }
     crate::aliases::resolve(&mut out.defs.aliases, aliases, &functions)?;
     out.defs.aliases.resolve_payloads(payloads)?;
+    let sets = sets.resolve(&out.defs)?;
+    for header in functions
+        .iter_mut()
+        .map(|f| &mut f.header)
+        .chain(services.iter_mut().flat_map(|(_, _, _, _, ops)| ops))
+        .chain(
+            handlers
+                .iter_mut()
+                .flat_map(|(_, _, _, _, methods, _)| methods.iter_mut().map(|f| &mut f.header)),
+        )
+        .chain(traits.iter_mut().flat_map(|(_, methods, _)| methods))
+    {
+        sets.expand(header)?;
+    }
+    for declaration in &mut implementations {
+        if let Declaration::Impl { methods, .. } = declaration {
+            for method in methods {
+                sets.expand(&mut method.header)?;
+            }
+        }
+    }
     let mut templates = std::collections::BTreeMap::new();
     for (span, name, parameter, id, operations) in services {
         let mut sources = vec![];
@@ -698,11 +738,11 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     for (_, _, _, effect, methods, _) in &handlers {
         Families::register(&mut out.defs, effect, &templates)?;
         for need in methods.iter().flat_map(|f| &f.header.needs) {
-            Families::register(&mut out.defs, need, &templates)?;
+            need.register(&mut out.defs, &templates)?;
         }
     }
     for need in functions.iter().flat_map(|f| &f.header.needs) {
-        Families::register(&mut out.defs, need, &templates)?;
+        need.register(&mut out.defs, &templates)?;
     }
     for declaration in &implementations {
         if let Declaration::Impl {
@@ -712,7 +752,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
         } = declaration
         {
             for need in methods.iter().flat_map(|f| &f.header.needs) {
-                Families::register(&mut out.defs, need, &templates)?;
+                need.register(&mut out.defs, &templates)?;
             }
         }
     }

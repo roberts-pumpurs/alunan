@@ -1,0 +1,7 @@
+effects Storage<X> = Alloc<X>, Free<X>;
+
+fn wrong<P, S>(saved: &mut Allocator<P>, scratch: &mut Allocator<S>) -> Unit needs Storage<S> {
+    let mut buffer: Buffer<P> = Buffer.empty();
+    discard appendGrowing(&mut buffer, b"saved", saved);
+    Buffer.free(move buffer, saved);
+}

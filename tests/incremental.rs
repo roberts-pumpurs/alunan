@@ -1417,3 +1417,24 @@ fn arena_brands_erase_but_exclusive_access_is_rechecked() {
         "already borrowed",
     );
 }
+
+#[test]
+fn effect_sets_recheck_a_widened_contract_and_erase_alias_names() {
+    let source = include_str!("programs/effect-sets.alu");
+    let explicit = source
+        .replace(
+            "needs PrintWith<A>",
+            "needs Alloc<A>, Free<A>, Emit<Bytes>, Stdout",
+        )
+        .replace("needs Output<Bytes>", "needs Emit<Bytes>, Stdout")
+        .replace(
+            "needs Growth<A>, Terminal",
+            "needs Alloc<A>, Free<A>, Stdout",
+        )
+        .replace("needs Terminal", "needs Stdout");
+    let wider = source.replace(
+        "Output<Bytes>, Terminal;",
+        "Output<Bytes>, Terminal, Reset;",
+    );
+    compare_erased_names(source, &explicit, &wider, "report requires Reset");
+}

@@ -1,0 +1,39 @@
+effects LogWriter = Output<Bytes>, Terminal;
+effects Output<T> = Emit<T>, Terminal;
+effects Growth<A> = Alloc<A>, Free<A>;
+effects PrintWith<S> = Growth<S>, LogWriter;
+
+effect Emit<T> {
+    fn send(line: T) -> Unit;
+}
+
+handler Console implements Emit<Bytes> {
+    fn send(line: Bytes) -> Unit needs Terminal {
+        discard Stdout.line(line);
+    }
+}
+
+fn display(line: Bytes) -> Unit needs Output<Bytes> {
+    Emit.send(line);
+}
+
+fn forward<E: NoRaise>(send: fn(Bytes) needs E, text: Bytes) -> Unit needs E {
+    send(text);
+}
+
+fn report<A>(pool: &mut Allocator<A>) -> Result<Unit, OutOfMemory> needs PrintWith<A> {
+    let line = String.concat(&["found"], pool)?;
+    defer String.free(move line, pool);
+    forward(display, bytes(line.asStr()));
+    Ok(())
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Growth<A>, Terminal {
+    let result = handle report(alloc) with Console;
+    match move result {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+
+effects Terminal = Stdout;

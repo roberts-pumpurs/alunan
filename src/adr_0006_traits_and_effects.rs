@@ -12,6 +12,19 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Families(BTreeMap<String, Vec<(Ty, usize)>>);
 
+impl crate::syntax::Need {
+    pub fn register(
+        &self,
+        defs: &mut Definitions,
+        templates: &BTreeMap<String, Vec<(Signature, Contract)>>,
+    ) -> Result<()> {
+        Families::register(defs, &self.ty, templates).map_err(|error| match &self.alias {
+            Some(site) => error.related(site.clone(), "effect alias declared here"),
+            None => error,
+        })
+    }
+}
+
 impl Families {
     pub fn declare(&mut self, name: &str) {
         self.0.insert(name.into(), Vec::new());

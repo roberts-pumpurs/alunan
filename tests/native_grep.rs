@@ -2209,3 +2209,28 @@ static int sizes[] = {{{sizes}}};
         fs::remove_file(exe).unwrap();
     }
 }
+
+#[test]
+fn effect_sets_charge_the_expanded_permissions_through_handlers_and_callbacks() {
+    let source = "tests/programs/effect-sets.alu";
+    let exe = executable("effect-sets");
+    sanitized_command(source, &exe);
+    let reference = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    for (args, status, expected) in [
+        ("8 0 0 0 1 1", 0, "found\n"),
+        ("8 1 0 0 1 0", 1, ""),
+        ("8 0 0 1 1 1", 0, ""),
+    ] {
+        let native = Command::new(&exe)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert_eq!(native.stdout, expected.as_bytes());
+        assert!(native.stderr.is_empty());
+        if args == "8 0 0 0 1 1" {
+            assert_eq!(native, reference);
+        }
+    }
+    fs::remove_file(exe).unwrap();
+}

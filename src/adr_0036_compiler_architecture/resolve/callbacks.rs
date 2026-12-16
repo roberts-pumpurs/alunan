@@ -130,6 +130,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         let declared = header
             .needs
             .iter()
+            .map(|need| &need.ty)
             .filter(|t| t.name == *variable && t.args.is_empty() && t.bound.is_none())
             .count();
         if declared != 1
@@ -147,9 +148,10 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         }
     }
     header.generics.retain(|g| !variables.contains(&g.name));
-    header
-        .needs
-        .retain(|t| !variables.contains(&t.name) || !t.args.is_empty() || t.bound.is_some());
+    header.needs.retain(|need| {
+        let t = &need.ty;
+        !variables.contains(&t.name) || !t.args.is_empty() || t.bound.is_some()
+    });
     let mut sig = signature(defs, header, &[])?;
     sig.callbacks = callbacks;
     Ok(sig)

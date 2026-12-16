@@ -169,3 +169,24 @@ the type checker to prove that one glob includes another.
    through a callback and with another scope using the same glob.
 5. Fail both append and close. Expect one close attempt and
    `FinishError.Both`. Check the same behavior with the alias expanded.
+
+## Effect sets in the compiler
+
+Search for `PrintWith` in [the output example](../../tests/programs/effect-sets.alu).
+Follow `Growth<S>` to the two storage permissions. `LogWriter` includes
+`Terminal` twice, once through `Output<Bytes>`. Both references name the
+same permission. The program still has to install `Console` for
+`Emit<Bytes>` and pass the allocator explicitly.
+
+The [resolver](../../src/adr_0029_scoped_io.rs) checks every alias,
+including unused declarations. It rejects cycles and expands the
+members before checking handlers and calls. An alias can take one
+named argument. `Growth<A>` and `Growth<B>` stay distinct when the
+caller supplies different allocator identities. Overlapping aliases
+share one provider per resolved effect. Repeating an effect twice
+directly in `needs` still reports a duplicate.
+
+Run `cargo test --locked effect_sets`. Adding `Reset` to `LogWriter`
+makes the call to `report` fail. Writing the expanded permissions by
+hand produces identical C. The example uses an in-memory string and
+standard output. It does not exercise filesystem grants.

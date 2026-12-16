@@ -131,6 +131,18 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
         {
             tokens[i].1 = Token::Constructor(name);
         }
+        // Keep `effects` as an ordinary name outside a set declaration.
+        if matches!(
+            &tokens[i..],
+            [
+                (_, Token::Name("effects"), _),
+                (_, Token::Name(_), _),
+                (_, Token::Fixed("=" | "<"), _),
+                ..
+            ]
+        ) {
+            tokens[i].1 = Token::Fixed("effects");
+        }
         match tokens[i].1 {
             Token::Name(word @ ("only" | "without" | "allocator" | "as")) => {
                 tokens[i].1 = Token::Fixed(word)

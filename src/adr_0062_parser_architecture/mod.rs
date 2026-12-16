@@ -51,6 +51,12 @@ pub enum Declaration {
         span: Span,
     },
     Function(Function),
+    Effects {
+        name: String,
+        parameter: Option<String>,
+        members: Vec<TypeName>,
+        span: Span,
+    },
     Effect {
         name: String,
         parameter: Option<String>,
@@ -93,13 +99,18 @@ pub struct Generic {
     pub bound: Option<(String, Span)>,
 }
 
+pub struct Need {
+    pub ty: TypeName,
+    pub alias: Option<Span>,
+}
+
 pub struct Header {
     pub generics: Vec<Generic>,
     pub name: String,
     pub params: Vec<Parameter>,
     pub result: TypeName,
     pub from: Vec<String>,
-    pub needs: Vec<TypeName>,
+    pub needs: Vec<Need>,
     pub span: Span,
 }
 
@@ -303,7 +314,8 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
         for (i, (_, token, _)) in remaining.iter().enumerate().skip(1) {
             match token {
                 Token::Fixed(
-                    "trait" | "impl" | "struct" | "enum" | "type" | "effect" | "handler",
+                    "trait" | "impl" | "struct" | "enum" | "type" | "effects" | "effect"
+                    | "handler",
                 ) => {
                     end = i;
                     break;

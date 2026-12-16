@@ -1,0 +1,4 @@
+effects Terminal = Stdout, Output;
+effects Output = Write<Bytes>;
+effects Write<T> = Terminal, Emit<T>;
+effect Emit<T> { fn send(value: T) -> Unit; }

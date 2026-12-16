@@ -21,6 +21,8 @@ copy-owner.alu cannot copy a buffer or allocator
 count-index.alu cannot prove the required count bound
 cyclic.alu cyclic type alias through Both
 early-clear.alu exclusive access would invalidate borrowed bytes
+effect-cycle.alu cyclic effect alias through Output
+effect-wrong.alu appendGrowing requires Alloc<P>
 emit-wrong.alu report requires Emit<usize>
 empty-ptr.alu cannot prove the view is nonempty for `.ptr`, guard the borrow with `.len() > 0`
 enum-missing.alu missing match arm for Err(PatternError.Newline)
