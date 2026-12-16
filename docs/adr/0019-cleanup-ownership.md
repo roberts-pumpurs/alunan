@@ -94,3 +94,24 @@ release per successful request. This models descriptor reuse in
 Alunan. It does not open a host file or make a scalar descriptor
 an opaque resource. Returning a database or a retry handle in the
 error still needs support.
+
+## Fallible acquisition
+
+In [the acquisition program](../../tests/programs/acquire.alu),
+`acquire` returns `Result<File<A>, OutOfMemory>`. The success value
+owns a scratch buffer. Its allocator identity survives forwarding,
+`?` and `match move`. The interpreter moves the record into the result.
+Native code stores the record inside the result so its buffer header
+survives the call. On error, `errdefer` frees the scratch buffer and
+the caller receives no file.
+
+The caller can inspect the file through `match &next` and update it
+through `match &mut next`. A view of the scratch bytes keeps the result
+borrowed until the last use of the view. Moving the result transfers
+the obligation to the success binding. The compiler rejects
+[abandoning that binding](../../tests/programs/acquire-abandoned.alu).
+
+Run `cargo test --locked acquisition`. The tests inject each allocation
+failure and a failed write. They also move the write error exit ahead
+of close and compare clean and cached diagnostics. This implementation
+covers structs that own storage and contain no borrowed views.

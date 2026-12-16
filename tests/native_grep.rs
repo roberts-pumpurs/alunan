@@ -2433,3 +2433,31 @@ fn failed_close_preserves_the_replacement_and_reports_both_errors() {
         assert_eq!(native.stdout, reference.stdout);
     }
 }
+
+#[test]
+fn acquisition_keeps_the_header_alive_and_closes_every_successful_file() {
+    let source = "tests/programs/acquire.alu";
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("acquire");
+    sanitized_command(source, &exe);
+    let reference = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert!(reference.status.success(), "{reference:?}");
+    for (args, status, expected) in [
+        ("8 0 0 0 2 1", 0, "data\n"),
+        ("8 1 0 0 1 0", 1, ""),
+        ("8 0 0 1 1 1", 2, ""),
+        ("8 2 0 0 2 1", 3, "data\n"),
+    ] {
+        let native = Command::new(&exe)
+            .env("ALUNAN_TEST_FIRST_SIZE", "4")
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert_eq!(native.stdout, expected.as_bytes());
+        assert!(native.stderr.is_empty());
+        if status == 0 {
+            assert_eq!(native, reference);
+        }
+    }
+}

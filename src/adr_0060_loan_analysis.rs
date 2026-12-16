@@ -173,6 +173,7 @@ fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         Op::FindText(x, y) => return std::slice::from_ref(x).iter().copied().chain(Some(*y)),
         Op::LendFields(x, _)
         | Op::Field(x, _)
+        | Op::FieldView(x, _)
         | Op::Part(x, _)
         | Op::Concat(x, _)
         | Op::Slice(x, ..)
@@ -347,6 +348,9 @@ fn transfer(
         );
     };
     match &inst.op {
+        Op::Payload(src) if matches!(ty, Ty::SelfRef(..)) => {
+            lend(Place::whole(*src), Place::whole(inst.dest))
+        }
         Op::FieldView(src, i) => lend(Place::field(*src, *i), Place::whole(inst.dest)),
         Op::Copy(src) | Op::LendFields(src, _)
             if let Ty::SelfRef(record, _) | Ty::Fields(record, _) = ty =>
@@ -412,7 +416,9 @@ fn transfer(
         let mutable = loan.reserved || writable(body.locals[view].0);
         let reads = match &inst.op {
             Op::LendFields(_, indices) => place.field.is_none_or(|i| indices.contains(&i)),
-            Op::Field(_, i) => ty.borrowed_view() && place.field.is_none_or(|f| f == *i),
+            Op::Field(_, i) | Op::FieldView(_, i) => {
+                ty.borrowed_view() && place.field.is_none_or(|f| f == *i)
+            }
             Op::Take(src) => body.locals[*src].0.borrowed_view(),
             _ => true,
         } && view_inputs(&inst.op).any(|x| x == view);

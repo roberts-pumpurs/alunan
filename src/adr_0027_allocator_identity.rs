@@ -23,13 +23,16 @@ pub fn parameter(ty: Ty) -> Option<usize> {
     match ty {
         Ty::Buffer(storage) | Ty::Result(Success::Buffer(storage), _) => Some(storage.brand),
         Ty::Allocator(i) => Some(i),
-        Ty::Record(r) | Ty::SelfRef(r, _) | Ty::Fields(r, _) => r.brand,
+        Ty::Record(r)
+        | Ty::Result(Success::Record(r), _)
+        | Ty::SelfRef(r, _)
+        | Ty::Fields(r, _) => r.brand,
         _ => None,
     }
 }
 
 pub fn mismatch(expected: Ty, actual: Ty, names: &[String]) -> Option<String> {
-    if let (Ty::Record(want), Ty::Record(got)) = (expected, actual)
+    if let (Some(want), Some(got)) = (expected.owned_record(), actual.owned_record())
         && want.id == got.id
         && want.brand != got.brand
     {
@@ -93,6 +96,10 @@ pub fn instantiate(
         Ty::Record(mut record) if record.brand.is_some() => {
             record.brand = record.brand.map(|i| bindings[i].as_ref().unwrap().0);
             Ty::Record(record)
+        }
+        Ty::Result(Success::Record(mut record), errors) => {
+            record.brand = record.brand.map(|i| bindings[i].as_ref().unwrap().0);
+            Ty::Result(Success::Record(record), errors)
         }
         Ty::Buffer(i) => Ty::Buffer(substitute(i)),
         Ty::Result(Success::Buffer(i), errors) => {

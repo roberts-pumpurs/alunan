@@ -205,6 +205,7 @@ impl Value<'_> {
                 | Self::Slice { .. }
                 | Self::FieldView { .. }
                 | Self::OwnedSuccess(_)
+                | Self::Record(_)
                 | Self::NestedSuccess(_)
         ) {
             return Ok(0);
@@ -654,7 +655,8 @@ impl Program {
                         stack[scope.slot(*x)].take_owned()
                     }
                     Op::Copy(x) | Op::Take(x)
-                        if body.locals[*x].0.buffer_result()
+                        if (body.locals[*x].0.buffer_result()
+                            || body.locals[*x].0.record_result())
                             && !matches!(body.locals[instr.dest].0, Ty::BorrowedError(_)) =>
                     {
                         stack[scope.slot(*x)].take_owned()
@@ -668,6 +670,12 @@ impl Program {
                             unreachable!("checked nested success")
                         };
                         Value::Result(*inner)
+                    }
+                    Op::Payload(id) if matches!(body.locals[instr.dest].0, Ty::SelfRef(..)) => {
+                        Value::Receiver(scope.slot(*id))
+                    }
+                    Op::Payload(id) if body.locals[*id].0.record_result() => {
+                        stack[scope.slot(*id)].take_owned()
                     }
                     Op::Payload(id) if body.locals[*id].0.buffer_result() => {
                         let Value::OwnedSuccess(owner) = stack[scope.slot(*id)].take_owned() else {
@@ -966,7 +974,7 @@ impl Program {
                         )?
                     }
                     Op::WrapError(src, c) => {
-                        let value = if body.locals[*src].0.buffer_result() {
+                        let value = if body.locals[*src].0.holds_buffer() {
                             stack[scope.slot(*src)].take_owned()
                         } else {
                             get(*src).copy()
@@ -1015,6 +1023,9 @@ impl Program {
                     Op::Ok(value) if body.locals[instr.dest].0.nested_result() => {
                         Value::NestedSuccess(get(*value).result())
                     }
+                    Op::Ok(value) if body.locals[instr.dest].0.record_result() => {
+                        stack[scope.slot(*value)].take_owned()
+                    }
                     Op::Ok(value) if matches!(body.locals[*value].0, Ty::Buffer(_)) => {
                         Value::OwnedSuccess(std::mem::take(stack[scope.slot(*value)].buffer()))
                     }
@@ -1054,6 +1065,8 @@ impl Program {
                     Ok(n) => {
                         stack[scope.slot(dest)] = if body.locals[result].0.text_result() {
                             get(result).copy()
+                        } else if body.locals[result].0.record_result() {
+                            stack[scope.slot(result)].take_owned()
                         } else if body.locals[result].0.buffer_result() {
                             let Value::OwnedSuccess(owner) = stack[scope.slot(result)].take_owned()
                             else {

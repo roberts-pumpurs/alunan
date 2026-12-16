@@ -235,7 +235,7 @@ pub(super) fn scoped_signature(
             }
             "Result" => {
                 let ty = defs.aliases.result_type(&t, &brands)?;
-                if ty.buffer_result() {
+                if ty.holds_buffer() {
                     owners.insert(params.len(), mutable);
                 }
                 ty

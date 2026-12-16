@@ -1,0 +1,7 @@
+struct File<A> { scratch: Buffer<A> }
+fn abandon<A>(opened: Result<File<A>, ReadError>) -> Int {
+    match move opened {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}

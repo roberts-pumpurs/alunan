@@ -1537,3 +1537,17 @@ fn failed_close_rechecks_a_retry_after_the_transfer() {
         "use of a moved struct",
     );
 }
+
+#[test]
+fn acquisition_rechecks_a_new_exit_before_close() {
+    let source = include_str!("programs/acquire.alu");
+    compare_erased_names(
+        source,
+        &source.replace("pending", "opened"),
+        &source.replace(
+            "File.close(move file, alloc);\n    (move result)?;",
+            "(move result)?;\n    File.close(move file, alloc);",
+        ),
+        "releasing or transferring field `scratch`",
+    );
+}

@@ -112,13 +112,17 @@ impl Builder<'_> {
             // Consume an owned Result once before projecting several
             // error fields. A borrowed arm keeps the original owner.
             let mut input = value;
-            if let Test::Result(case, Success::Buffer(_)) = case {
+            if let Test::Result(case, Success::Buffer(_) | Success::Record(_)) = case {
                 let ignored = bindings.iter().all(|n| n == "_");
                 match case {
                     Case::Ok(_) if ignored && borrow.is_none() => {
                         return Err(Error::new(
                             arm.span.clone(),
-                            "cannot discard a buffer owner in Ok(_), bind and release it",
+                            if self.ty(value).record_result() {
+                                "cannot discard an owned struct in Ok(_), bind and release or transfer it"
+                            } else {
+                                "cannot discard a buffer owner in Ok(_), bind and release it"
+                            },
                         ));
                     }
                     Case::Wrapped(_) if case.binds_owner() => {
@@ -166,6 +170,14 @@ impl Builder<'_> {
                         self.body.borrowed_buffers.insert(id, value);
                         id
                     }
+                    Test::Result(Case::Ok(_), Success::Record(r)) if borrow.is_some() => {
+                        let writes = if exclusive {
+                            self.defs.aliases.writes.intern((0..r.width).collect())
+                        } else {
+                            None
+                        };
+                        self.emit(Ty::SelfRef(r, writes), Op::Payload(value), &arm.span)
+                    }
                     Test::Result(Case::Ok(_), success) => {
                         self.emit(success.ty(), Op::Payload(value), &arm.span)
                     }
@@ -187,7 +199,7 @@ impl Builder<'_> {
                         self.emit(error_type(e), Op::Copy(value), &arm.span)
                     }
                 };
-                let mutable = exclusive && matches!(self.ty(id), Ty::Buffer(_));
+                let mutable = exclusive && matches!(self.ty(id), Ty::Buffer(_) | Ty::SelfRef(..));
                 self.names.insert(name.clone(), (id, mutable));
             }
             let arm_value = self.expression(&arm.value, expected)?;

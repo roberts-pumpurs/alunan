@@ -14,7 +14,7 @@ pub fn check(
 ) -> Result<()> {
     let cleanup = |id: LocalId| {
         let ty = body.locals[id].0;
-        if let Ty::Record(record) = ty {
+        if let Some(record) = ty.owned_record() {
             let decl = aliases.records.get(record);
             let name = &decl
                 .fields
@@ -137,7 +137,7 @@ pub fn check(
                         live.remove(src);
                     }
                 }
-                Op::Copy(src)
+                Op::Copy(src) | Op::Payload(src)
                     if matches!(body.locals[inst.dest].0, Ty::Receiver(..) | Ty::SelfRef(..)) =>
                 {
                     check_use(*src)?

@@ -1317,3 +1317,48 @@ fn failed_close_releases_storage_once_even_as_the_descriptor_changes_hands() {
         assert_eq!(allocator.released, vec![b"data".to_vec(); releases]);
     }
 }
+
+#[test]
+fn acquisition_transfers_the_struct_only_on_success_and_cleans_up_on_write_failure() {
+    struct Closed;
+    impl crate::effects::HostOutput for Closed {
+        fn line(&mut self, _: &[u8]) -> io::Result<()> {
+            Err(ErrorKind::BrokenPipe.into())
+        }
+    }
+    let p = compile(include_str!("../../tests/programs/acquire.alu")).unwrap();
+    for (failure, write_fails, status, count) in [
+        (None, false, 0, 2),
+        (Some(1), false, 1, 1),
+        (None, true, 2, 1),
+        (Some(2), false, 3, 2),
+    ] {
+        let mut alloc = Counting {
+            fail_at: failure,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        let mut closed = Closed;
+        let code = p.command(
+            &[b"test"],
+            &mut io::empty(),
+            if write_fails { &mut closed } else { &mut out },
+            &mut vec![],
+            &mut alloc,
+        );
+        assert_eq!(code, Some(status));
+        assert_eq!(alloc.requests, vec![4; count]);
+        assert_eq!(
+            alloc.released,
+            vec![b"data".to_vec(); count - usize::from(failure.is_some())]
+        );
+        assert_eq!(
+            out,
+            if status == 0 || status == 3 {
+                &b"data\n"[..]
+            } else {
+                b""
+            }
+        );
+    }
+}

@@ -41,6 +41,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         },
         Ty::ByteRef(crate::ownership::Access::Shared) => "const uint8_t *",
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
+        Ty::Result(Success::Record(r), _) => return format!("RecordResult{}", r.id).into(),
         Ty::Result(Success::Text, _) => "TextResult",
         Ty::Result(Success::Nested(_, e), _) if e.paired() => "WideNestedResult",
         Ty::Result(Success::Nested(..), _) => "NestedResult",
@@ -253,6 +254,10 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Copy(x) => forward(local(*x), body.locals[*x].0, body.locals[inst.dest].0),
         Op::Take(x) | Op::MoveBuffer(x) => local(*x),
         Op::Payload(x) if body.locals[*x].0.nested_result() => format!("{}.inner", local(*x)),
+        Op::Payload(x) if matches!(body.locals[inst.dest].0, Ty::SelfRef(..)) => {
+            format!("&{}.record", local(*x))
+        }
+        Op::Payload(x) if body.locals[*x].0.record_result() => format!("{}.record", local(*x)),
         Op::Payload(x) if body.locals[*x].0.buffer_result() => format!("&{}.buffer", local(*x)),
         Op::Payload(x) if body.locals[*x].0.text_result() => format!("{}.text", local(*x)),
         Op::NoView => "(Bytes){NULL, 0}".into(),
@@ -406,6 +411,11 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 ty(body.locals[inst.dest].0)
             )
         }
+        Op::Ok(x) if body.locals[inst.dest].0.record_result() => format!(
+            "({}){{.error=OK, .record={}}}",
+            ty(body.locals[inst.dest].0),
+            local(*x)
+        ),
         Op::Ok(x) if body.locals[inst.dest].0.buffer_result() => {
             format!(
                 "({}){{.error=OK, .buffer=*{}}}",
@@ -506,6 +516,8 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
             let x = local(result);
             let payload = if body.locals[result].0.text_result() {
                 format!("{x}.text")
+            } else if body.locals[result].0.record_result() {
+                format!("{x}.record")
             } else if body.locals[result].0.buffer_result() {
                 format!("&{x}.buffer")
             } else if body.locals[result].0.nested_result() {
@@ -670,11 +682,15 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         .iter()
         .flat_map(|&i| program.bodies[i].locals.values().map(|l| l.0));
     let mut values = BTreeSet::new();
+    let mut results = BTreeSet::new();
     let mut projections = BTreeSet::new();
     let mut arena = false;
     for layout in locals.chain(parameters) {
         arena |= layout == Ty::Arena;
-        if let Ty::Fields(record, writes) = layout {
+        if let Ty::Result(Success::Record(record), _) = layout {
+            results.insert(record.id);
+            values.insert(record.id);
+        } else if let Ty::Fields(record, writes) = layout {
             projections.insert((record.id, writes));
         } else if let Some(record) = layout.record() {
             values.insert(record.id);
@@ -725,6 +741,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 }
             }
             writeln!(c, "}} {};", ty(layout)).unwrap();
+            if matches!(layout, Ty::Record(_)) && results.contains(&i) {
+                writeln!(c, "typedef struct {{ uint32_t error; uint16_t variant; uint8_t cause, next_cause; union {{ struct {{ size_t value, second; }}; R{i} record; }}; }} RecordResult{i};").unwrap();
+            }
         }
     }
     let operations = || {

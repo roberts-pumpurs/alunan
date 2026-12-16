@@ -1,0 +1,62 @@
+struct File<A> { scratch: Buffer<A>, descriptor: usize }
+
+fn acquire<A>(alloc: &mut Allocator<A>) -> Result<File<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"data", alloc)?;
+    Ok(File { scratch: move buffer, descriptor: 7 })
+}
+
+impl<S> File<S> {
+    fn mark(&mut self) -> Unit { self.descriptor = 8; }
+
+    fn close(file: File<S>, alloc: &mut Allocator<S>) -> Unit needs Free<S> {
+        let { scratch, descriptor } = move file;
+        Buffer.free(move scratch, alloc);
+    }
+}
+
+fn forward<S>(pending: Result<File<S>, OutOfMemory>) -> Result<File<S>, OutOfMemory> {
+    move pending
+}
+
+fn read<A>(alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | WriteError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let pending = acquire(alloc);
+    let file = forward(move pending)?;
+    let result = Stdout.line(file.scratch.bytes());
+    File.close(move file, alloc);
+    (move result)?;
+    Ok(())
+}
+
+fn inspect<A>(file: File<A>, alloc: &mut Allocator<A>) -> Int needs Free<A> {
+    let valid = file.descriptor == 8 && file.scratch.len() == 4;
+    File.close(move file, alloc);
+    if valid { 0 } else { 4 }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let result = read(alloc);
+    let code: Int = match move result {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: WriteError) => 2,
+    };
+    if code != 0 { return code; }
+    let mut next = acquire(alloc);
+    let valid = match &next {
+        Ok(file) => file.scratch.len() == 4 && file.descriptor == 7,
+        Err(_) => true,
+    };
+    discard match &mut next {
+        Ok(file) => file.mark(),
+        Err(_) => (),
+    };
+    let status: Int = match move next {
+        Ok(file) => inspect(move file, alloc),
+        Err(_) => 3,
+    };
+    if valid { status } else { 5 }
+}

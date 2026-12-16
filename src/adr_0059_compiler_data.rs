@@ -58,6 +58,7 @@ impl View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Success {
     Text,
+    Record(crate::adr_0035_library_policies::Record),
     Buffer(Storage),
     Scalar(Scalar),
     Nested(Scalar, Errors),
@@ -88,6 +89,7 @@ impl Success {
             Ty::U8 => Self::U8,
             Ty::Usize => Self::USIZE,
             Ty::Buffer(brand) => Self::Buffer(brand),
+            Ty::Record(r) if r.brand.is_some() && !r.borrowed => Self::Record(r),
             Ty::Result(Self::Scalar(s), e) => Self::Nested(s, e),
             _ => return None,
         })
@@ -97,6 +99,7 @@ impl Success {
         match self {
             Self::Text => Ty::Text,
             Self::Buffer(brand) => Ty::Buffer(brand),
+            Self::Record(r) => Ty::Record(r),
             Self::Nested(s, e) => Ty::Result(Self::Scalar(s), e),
             Self::Scalar(s) => s.ty(),
         }
@@ -144,7 +147,16 @@ impl Ty {
             || matches!(self, Self::Record(record) if record.borrowed)
     }
     pub fn holds_buffer(self) -> bool {
-        self.storage().is_some() || matches!(self, Self::Record(r) if r.brand.is_some())
+        self.storage().is_some() || self.owned_record().is_some()
+    }
+    pub fn owned_record(self) -> Option<crate::adr_0035_library_policies::Record> {
+        match self {
+            Self::Record(r) | Self::Result(Success::Record(r), _) if r.brand.is_some() => Some(r),
+            _ => None,
+        }
+    }
+    pub fn record_result(self) -> bool {
+        matches!(self, Self::Result(Success::Record(_), _))
     }
     pub fn storage(self) -> Option<Storage> {
         match self {

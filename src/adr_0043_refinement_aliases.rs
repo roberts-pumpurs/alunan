@@ -249,6 +249,20 @@ impl Aliases {
         }
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()
+            && t.bound.is_none()
+            && self.record(&value.name).is_some_and(|r| r.brand.is_some())
+        {
+            let payload = self.result_type(value, brands)?;
+            let Some(success @ Success::Record(_)) = Success::from_value(payload) else {
+                return Err(Error::new(
+                    value.span.clone(),
+                    "a struct in a Result must own storage and contain no borrowed views",
+                ));
+            };
+            return Ok(Ty::Result(success, Errors::parse(error, self)?));
+        }
+        if t.name == "Result"
+            && let [value, error] = t.args.as_slice()
             && matches!(value.name.as_str(), "Buffer" | "String")
             && value.bound.is_none()
             && t.bound.is_none()

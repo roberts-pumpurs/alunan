@@ -1512,15 +1512,24 @@ impl Builder<'_> {
         let mut values = Vec::new();
         for (index, (_, ty)) in callee.params.iter().enumerate() {
             let arg = argument(index);
-            if let Ty::Result(Success::Buffer(want), errors) = *ty {
+            if let Ty::Result(want, errors) = *ty
+                && ty.holds_buffer()
+            {
                 // A move produces a fresh Result slot. Match the shape here,
                 // then infer its allocator alongside the other arguments.
                 let expected = matches!(&arg.kind, Kind::Call(n, _) if n == "Ok").then_some(*ty);
                 let value = self.expr_with_type(arg, expected)?;
                 let actual = self.ty(value);
-                if !matches!(actual, Ty::Result(Success::Buffer(got), e)
-                    if got.view == want.view && errors == e)
-                {
+                let matches = match (want, actual) {
+                    (Success::Buffer(want), Ty::Result(Success::Buffer(got), e)) => {
+                        got.view == want.view && errors == e
+                    }
+                    (Success::Record(want), Ty::Result(Success::Record(got), e)) => {
+                        got.id == want.id && errors == e
+                    }
+                    _ => false,
+                };
+                if !matches {
                     return Err(Error::new(
                         arg.span.clone(),
                         format!(
@@ -1918,7 +1927,7 @@ impl Builder<'_> {
                 Success::INT | Success::USIZE => Errors::READ,
                 Success::U8 => Errors::BOUNDS,
                 Success::Text => Errors::UTF8,
-                Success::Buffer(_) => Errors::MEMORY,
+                Success::Buffer(_) | Success::Record(_) => Errors::MEMORY,
                 Success::Nested(_, errors) => errors,
             };
             let errors = match expected {
