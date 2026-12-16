@@ -24,3 +24,4 @@ debug = false
 
 [dev-dependencies]
 polonius-engine = "=0.13.0"
+salsa = { version = "=0.28.7", default-features = false, features = ["macros", "inventory"] }

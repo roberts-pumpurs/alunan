@@ -2208,3 +2208,29 @@ fn handler_sibling_rechecks_the_active_capture_after_a_boundary_edit() {
     assert_eq!(new.stdout, b".RL...\n");
     assert_eq!(new, invoke(&home.join("clean"), &file, "run", &[]));
 }
+
+#[test]
+fn incremental_moves_report_the_current_sites_on_all_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/struct-after-move.alu");
+    let fixed = source.replace(
+        "consume(move number)",
+        "let saved = copy number; consume(move saved)",
+    );
+    fs::write(&file, &fixed).unwrap();
+    assert!(invoke(dir.path(), &file, "check", &[]).status.success());
+    let first = rejected_edits(dir.path(), &file, source);
+    assert!(first.contains("source.alu:7:5") && first.contains("first moved here"));
+    let shifted = format!(
+        "// line\n{}",
+        source.replace("number.value", "// shift\n    number.value")
+    );
+    let current = rejected_edits(dir.path(), &file, &shifted);
+    assert!(
+        current.contains("source.alu:9:5") && current.contains("first moved here"),
+        "{current}"
+    );
+    fs::write(&file, fixed).unwrap();
+    assert!(invoke(dir.path(), &file, "check", &[]).status.success());
+}

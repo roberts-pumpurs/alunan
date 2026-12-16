@@ -58,7 +58,8 @@ mod adr_0034_general_refinements;
 mod adr_0035_library_policies;
 mod adr_0036_compiler_architecture;
 #[doc = include_str!("../docs/adr/0037-incremental-compilation.md")]
-mod adr_0037_incremental_compilation {}
+#[cfg(test)]
+mod adr_0037_incremental_compilation;
 mod adr_0038_cache_lifetime;
 mod adr_0039_native_backend;
 mod adr_0040_compiler_distribution;

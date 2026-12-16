@@ -1,5 +1,5 @@
 use crate::{
-    data::{Body, LocalId, Op, Span, Ty},
+    data::{BlockId, Body, LocalId, Op, Place, Span, Ty},
     diagnostic::{Error, Result},
     syntax::{Expr, Kind},
 };
@@ -73,67 +73,114 @@ pub fn moved_owner(expr: &Expr) -> Result<&str> {
     }
 }
 
-// A binding is unavailable if any incoming path moved it. Executing a
-// fresh definition in a loop makes that slot available again.
-pub fn check(body: &crate::data::Body) -> Result<()> {
-    use crate::data::Op;
-    use std::collections::BTreeMap;
-    let mut incoming = BTreeMap::from([(body.entry, BTreeMap::<LocalId, Span>::new())]);
-    let mut work = vec![body.entry];
-    while let Some(id) = work.pop() {
-        let block = &body.blocks[id];
-        let mut moved = incoming[&id].clone();
-        for inst in &block.instructions {
-            moved.remove(&inst.dest);
-            if let Op::Take(src)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Step {
+    dest: LocalId,
+    source: Option<LocalId>,
+    take: bool,
+}
+
+// Keep the instruction order. Even a definition without a source
+// can make a previously moved slot available on a loop back edge.
+pub(crate) fn steps(body: &Body, block: BlockId) -> impl Iterator<Item = Step> + '_ {
+    body.blocks[block].instructions.iter().map(|inst| {
+        let source = match inst.op {
+            Op::Take(src)
             | Op::IsSome(src)
             | Op::IsMember(src, _)
             | Op::IsCase(src, _)
             | Op::BorrowPlace(src)
             | Op::LendFields(src, _)
             | Op::StoreField(src, _, _)
-            | Op::Clear(crate::data::Place {
+            | Op::Clear(Place {
                 local: src,
                 field: Some(_),
             })
             | Op::Append {
                 buffer:
-                    crate::data::Place {
+                    Place {
                         local: src,
                         field: Some(_),
                     },
                 ..
             }
             | Op::FieldView(src, _)
-            | Op::Field(src, _)
-            | Op::Copy(src) = inst.op
-            {
-                if matches!(inst.op, Op::Copy(_))
-                    && !matches!(body.locals[src].0, Ty::Record(_) | Ty::Union(_))
-                {
-                    continue;
-                }
-                if let Some(first) = moved.get(&src) {
-                    let reason = if matches!(body.locals[src].0, Ty::OwnedFile(_)) {
-                        "use of a closed or moved file"
-                    } else if matches!(body.locals[src].0, Ty::Record(_)) {
-                        "use of a moved struct"
-                    } else if matches!(body.locals[src].0, Ty::Union(_)) {
-                        "use of a moved union"
-                    } else if matches!(body.locals[src].0, Ty::Optional(_)) {
-                        "use of a moved Option"
-                    } else {
-                        "use of a moved result"
-                    };
-                    return Err(Error::new(inst.span.clone(), reason)
-                        .related(first.clone(), "first moved here"));
-                }
-                if matches!(inst.op, Op::Take(_)) {
-                    moved.insert(src, inst.span.clone());
-                }
+            | Op::Field(src, _) => Some(src),
+            Op::Copy(src) if matches!(body.locals[src].0, Ty::Record(_) | Ty::Union(_)) => {
+                Some(src)
+            }
+            _ => None,
+        };
+        Step {
+            dest: inst.dest,
+            source,
+            take: matches!(inst.op, Op::Take(_)),
+        }
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Site {
+    block: BlockId,
+    instruction: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Conflict {
+    local: LocalId,
+    first: Site,
+    later: Site,
+}
+
+impl Conflict {
+    pub(crate) fn diagnostic(self, body: &Body) -> Error {
+        let span = |site: Site| {
+            body.blocks[site.block].instructions[site.instruction]
+                .span
+                .clone()
+        };
+        let reason = match body.locals[self.local].0 {
+            Ty::OwnedFile(_) => "use of a closed or moved file",
+            Ty::Record(_) => "use of a moved struct",
+            Ty::Union(_) => "use of a moved union",
+            Ty::Optional(_) => "use of a moved Option",
+            _ => "use of a moved result",
+        };
+        Error::new(span(self.later), reason).related(span(self.first), "first moved here")
+    }
+}
+
+// A binding is unavailable if any incoming path moved it.
+pub(crate) fn analyze<I, S>(entry: BlockId, block: impl Fn(BlockId) -> (I, S)) -> Option<Conflict>
+where
+    I: Iterator<Item = Step>,
+    S: Iterator<Item = BlockId>,
+{
+    use std::collections::BTreeMap;
+    let mut incoming = BTreeMap::from([(entry, BTreeMap::<LocalId, Site>::new())]);
+    let mut work = vec![entry];
+    while let Some(id) = work.pop() {
+        let (instructions, successors) = block(id);
+        let mut moved = incoming[&id].clone();
+        for (instruction, step) in instructions.enumerate() {
+            moved.remove(&step.dest);
+            let Some(local) = step.source else { continue };
+            let site = Site {
+                block: id,
+                instruction,
+            };
+            if let Some(&first) = moved.get(&local) {
+                return Some(Conflict {
+                    local,
+                    first,
+                    later: site,
+                });
+            }
+            if step.take {
+                moved.insert(local, site);
             }
         }
-        for next in block.exit.successors() {
+        for next in successors {
             if let Some(old) = incoming.get_mut(&next) {
                 let before = old.len();
                 old.extend(moved.clone());
@@ -146,7 +193,27 @@ pub fn check(body: &crate::data::Body) -> Result<()> {
             work.push(next);
         }
     }
-    Ok(())
+    None
+}
+
+pub fn check(body: &Body) -> Result<()> {
+    // Only Take can add an entry to the moved set.
+    if !body
+        .blocks
+        .values()
+        .flat_map(|b| &b.instructions)
+        .any(|i| matches!(i.op, Op::Take(_)))
+    {
+        return Ok(());
+    }
+    check_flow(body)
+}
+
+pub(crate) fn check_flow(body: &Body) -> Result<()> {
+    let conflict = analyze(body.entry, |id| {
+        (steps(body, id), body.blocks[id].exit.successors())
+    });
+    conflict.map_or(Ok(()), |problem| Err(problem.diagnostic(body)))
 }
 
 #[cfg(test)]

@@ -97,3 +97,16 @@ per-function design against a clean check before adding finer queries.
   a previous inconclusive result cannot mask a successful retry.
 - Keep a reused caller and run it after the prefix edit. It must use
   the new matcher. Delete the database and repeat the run.
+
+## Move checks
+
+A move error records two instruction sites. Resolve both ranges in
+the current body when constructing the diagnostic. This lets a query
+reuse an error across two independent line shifts.
+
+The [comparison on lowered programs](../research/incremental-compilation.md#move-checking-on-real-functions)
+found that preparing Salsa inputs for moves alone cost more than
+repeating the pass. Run the direct check in standalone commands.
+Skip the traversal when no instruction can move an aggregate. Continue
+to measure other queries separately. Arithmetic and numeric borrow
+proofs already benefit from [disk reuse](0038-cache-lifetime.md).

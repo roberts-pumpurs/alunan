@@ -105,3 +105,50 @@ The [session experiment](compiler-sessions.md) measures a fresh command
 separately. Before saving results between commands, identify which
 expensive checks save enough time to cover loading, validating and
 writing the cache.
+
+## Move checking on real functions
+
+Run from the root with the compiler's locked dependencies.
+
+```sh
+cargo test --locked incremental_moves -- --nocapture
+cargo test --locked --release --bin alunan move_query_cost -- --ignored --nocapture
+```
+
+The [experiment](../../src/adr_0037_incremental_compilation.rs) uses
+Salsa 0.28.7 and the compiler's [move analysis](../../src/adr_0013_moves_and_copies.rs).
+Each revision goes through the Alunan parser, resolution and lowering.
+The driver matches functions by unique name and assigns fresh inputs
+when that match is ambiguous. It compares block successors and the
+definitions, reads and transfers at each instruction. A change to these
+inputs invalidates the function's move query. Both checkers use the same
+transfer rules.
+
+At the start of this experiment, 933 functions from the examples and
+test programs reached lowering. The direct and tracked checks produced
+identical diagnostics for all of them before and after a line shift.
+In [the invalid program](../../tests/programs/struct-after-move.alu),
+inserting a comment above the function and another above the final read
+ran zero queries. Both labels moved to the new lines. Copying the
+struct before passing it to `consume` reran one query and cleared the
+error. Renaming, deleting and restoring the function each gave the
+expected result. Changing grep to prefix matching reran one of six
+queries.
+
+The table reports median nanoseconds per move pass, including the time
+to prepare and compare inputs. It excludes parsing, lowering and other
+checks. Each row rotates the four implementations for 10 warmups and
+101 timed samples on an M4 Pro. The edits alternate the original and
+changed graphs. Each sample checks its output against direct analysis.
+
+| Workload | Direct, skip bodies without moves | Direct, all bodies | Salsa, reused database | Salsa, fresh database |
+| --- | ---: | ---: | ---: | ---: |
+| Grep unchanged | 2208 | 5458 | 6583 | 15292 |
+| Grep prefix edit | 1917 | 4875 | 6583 | 12666 |
+| Move error and repair | 417 | 500 | 1416 | 3000 |
+
+Keep direct analysis for moves. Only `Op::Take` can add a local to
+the moved set. Checking for that instruction before walking the graph
+saved more time than remembering the answer. Keep Salsa as a test
+dependency for this comparison. The driver still lowers every body.
+The experiment does not measure reuse of parsing or name resolution.
