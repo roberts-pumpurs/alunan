@@ -265,7 +265,7 @@ fn the_host_retries_interruption_and_rejects_an_impossible_count() {
     let mut reader = InvalidReader(true);
     assert_eq!(
         super::read(&mut reader, &mut [0; 1]),
-        Err(Failure::Read(ErrorKind::InvalidData))
+        Err(Failure::ReadBinding)
     );
 }
 

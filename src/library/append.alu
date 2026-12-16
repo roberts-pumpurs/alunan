@@ -6,7 +6,7 @@ pub fn append<S>(file: &mut AppendFile<S>, data: Bytes) -> Result<Unit, WriteErr
     let mut at = 0;
     while at < data.len() {
         let n = file.appendSome(&data[at..data.len()])?;
-        if n == 0 { return Err(WriteError.Full); }
+        if n == 0 { return Err(WriteError.WriteZero); }
         at += n;
     }
     Ok(())

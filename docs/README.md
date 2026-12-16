@@ -162,6 +162,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0116. TCP transfer errors](adr/0116-tcp-transfer-errors.md) | Accepted for the prototype | Report the confirmed prefix and cause of a failed TCP transfer. |
 | [0117. Signed record results](adr/0117-signed-record-results.md) | Accepted for the prototype | Preserve signed 64-bit comparisons and return records without borrowed fields. |
 | [0118. Clock domains](adr/0118-clock-domains.md) | Accepted for the prototype | Separate wall time from monotonic marks and reject unrepresentable readings. |
+| [0119. Stream failures](adr/0119-stream-failures.md) | Accepted for the prototype | Preserve confirmed bytes and distinguish payload failures from newline failures. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

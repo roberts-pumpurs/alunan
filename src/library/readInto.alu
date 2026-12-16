@@ -1,0 +1,7 @@
+use std::fs::{ReadFile, FsRead};
+use std::io::ReadError;
+
+pub fn readInto<S>(file: &mut ReadFile<S>, dest: &mut [u8])
+    -> Result<{ n: usize | n <= dest.len() }, ReadError> needs FsRead<S> {
+    file.read(&mut dest)
+}

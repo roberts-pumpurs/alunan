@@ -27,6 +27,30 @@ static int memcmp(const void *a, const void *b, size_t n) {
 #include <unistd.h>
 #endif
 
+// A native error keeps its errno until the caller matches a portable cause.
+// The component and board ABIs have no errno namespace.
+#ifdef ALU_FREESTANDING
+enum { IO_DENIED=1, IO_WOULD_BLOCK, IO_ENCODING, IO_PIPE, IO_FULL, IO_QUOTA };
+#else
+enum { IO_DENIED=EACCES, IO_WOULD_BLOCK=EAGAIN, IO_ENCODING=EILSEQ,
+       IO_PIPE=EPIPE, IO_FULL=ENOSPC, IO_QUOTA=EDQUOT };
+#endif
+#define IO_ZERO (SIZE_MAX - 2)
+#define IO_BINDING (SIZE_MAX - 1)
+static uint64_t write_cause(uint64_t code) {
+#ifndef ALU_FREESTANDING
+    if (code == EPERM) return IO_DENIED;
+#endif
+    return code;
+}
+static uint64_t read_cause(uint64_t code) {
+    switch (write_cause(code)) {
+    case IO_DENIED: return IO_DENIED;
+    case IO_WOULD_BLOCK: case IO_ENCODING: case IO_BINDING: case SIZE_MAX: return code;
+    default: return 0;
+    }
+}
+
 typedef struct { const uint8_t *data; size_t len; } Bytes;
 typedef struct { const Bytes *data; size_t len; } TextParts;
 typedef struct { char **data; size_t len; } Arguments;
@@ -77,13 +101,19 @@ static Bytes argument(Arguments argv, size_t i) {
     return (Bytes){(const uint8_t *)argv.data[i], strlen(argv.data[i])};
 }
 
+static int input_fd = STDIN_FILENO, output_fd = STDOUT_FILENO, diagnostics_fd = STDERR_FILENO;
 static Result read_input(void *context, Array dest) {
     if (!dest.len) return (Result){0};
+    if (*(int *)context < 0) return (Result){.error=READ_ERROR, .value=IO_BINDING};
     ssize_t n;
     do {
         n = read(*(int *)context, dest.data, dest.len);
     } while (n < 0 && errno == EINTR);
     if (n < 0) return (Result){.error=READ_ERROR, .value=errno};
+    if ((size_t)n > dest.len) {
+        if (context == &input_fd) input_fd = -1;
+        return (Result){.error=READ_ERROR, .value=IO_BINDING};
+    }
     return (Result){.error=OK, .value=(size_t)n};
 }
 
@@ -92,6 +122,7 @@ static int write_all(int fd, const uint8_t *data, size_t len) {
         ssize_t n = write(fd, data, len);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) return n == 0 ? EIO : errno;
+        if ((size_t)n > len) return EIO;
         data += n;
         len -= (size_t)n;
     }
@@ -105,7 +136,6 @@ static Result write_line(void *context, Bytes bytes) {
     return (Result){.error=error ? WRITE_ERROR : OK, .value=error};
 }
 
-static int input_fd = STDIN_FILENO, output_fd = STDOUT_FILENO, diagnostics_fd = STDERR_FILENO;
 static Reader input = {&input_fd, read_input};
 static Writer output = {&output_fd, write_line};
 static Writer diagnostics = {&diagnostics_fd, write_line};
@@ -154,8 +184,10 @@ static Result append_some(Writer writer, Bytes data) {
         r = writer.call(writer.context, data);
         if (!r.error) r.value = data.len;
     }
-    if (!r.error && (!r.value || r.value > data.len))
-        return (Result){.error=WRITE_ERROR, .value=EIO};
+    if (!r.error && r.value > data.len)
+        return (Result){.error=WRITE_ERROR, .value=IO_BINDING};
+    if (!r.error && !r.value)
+        return (Result){.error=WRITE_ERROR, .value=IO_ZERO};
     return r;
 }
 #endif

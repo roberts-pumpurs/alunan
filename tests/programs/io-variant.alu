@@ -18,6 +18,10 @@ fn inspect(result: Result<Unit, Io>) -> Int {
         Err(error: ReadError) => match move error {
             ReadError.Failed => 3,
             ReadError.LineTooLong => 4,
+            ReadError.WouldBlock => 6,
+            ReadError.Denied => 7,
+            ReadError.Encoding => 8,
+            ReadError.BindingError => 9,
         },
         Err(_: WriteError) => 5,
         Ok(_) => 0,
@@ -38,6 +42,7 @@ fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Stdin, Stdout,
     let input: Int = match Stdin.read(&mut bytes) {
         Err(ReadError.Failed) => 11,
         Err(ReadError.LineTooLong) => 12,
+        Err(_) => 13,
         Ok(_) => 0,
     };
     if input != 0 { return input; }

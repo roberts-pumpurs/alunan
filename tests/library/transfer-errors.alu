@@ -1,6 +1,6 @@
 use std::net::{TcpStream, NetSend, NetReceive, NetConnect, NetClose, withConnection};
 use std::net::{readExact, ReceiveFailure, sendAll, SendFailure};
-use std::io::WriteError;
+use std::io::{ReadError, WriteError};
 
 fn exchange(stream: &TcpStream) -> Int needs NetReceive, NetSend, Stall, Suspend {
     let mut buffer = [0u8; 8];
@@ -16,11 +16,29 @@ fn exchange(stream: &TcpStream) -> Int needs NetReceive, NetSend, Stall, Suspend
         Err(_) => {return 6;}, Ok(_) => {return 7;},
     };
     match sendAll(stream, b"abcde") {
-        Err(SendFailure.WriteZero(n)) => { if n == 0 {return 0;} 8 },
-        Err(_) => 9, Ok(_) => 10,
+        Err(SendFailure.WriteZero(n)) => { if n != 0 {return 8;} },
+        Err(_) => {return 9;}, Ok(_) => {return 10;},
+    };
+    match NetSend.write(stream, b"bad") {
+        Err(WriteError.BindingError) => {}, Err(_) => {return 11;}, Ok(_) => {return 12;},
+    };
+    match NetReceive.read(stream, &mut buffer) {
+        Err(ReadError.BindingError) => 0, Err(_) => 13, Ok(_) => 14,
+    }
+}
+
+fn invalidRead(stream: &TcpStream) -> Int needs NetReceive, NetSend, Stall, Suspend {
+    let mut buffer = [0u8; 8];
+    match NetReceive.read(stream, &mut buffer) {
+        Err(ReadError.BindingError) => {}, Err(_) => {return 15;}, Ok(_) => {return 16;},
+    };
+    match NetSend.write(stream, b"again") {
+        Err(WriteError.BindingError) => 0, Err(_) => 17, Ok(_) => 18,
     }
 }
 
 fn main() -> Int needs NetReceive, NetSend, NetConnect, NetClose, Stall, Suspend {
-    withConnection(exchange)
+    let status = withConnection(exchange);
+    if status != 0 { return status; }
+    withConnection(invalidRead)
 }

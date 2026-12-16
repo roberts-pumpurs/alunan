@@ -1,29 +1,32 @@
-use std::fs::{ReadFile, AppendFile, FsRead, FsAppend};
+use std::fs::{ReadFile, AppendFile, FsRead, FsAppend, readInto};
+use std::io::{ReadError, WriteError};
 
-pub enum CopyError { Empty, Input(usize), Output(usize), TooLarge(usize) }
+pub enum CopyError { Empty, Input(usize, ReadError), Output(usize, WriteError), TooLarge(usize) }
 
 pub fn copy<S, D>(source: &mut ReadFile<S>, dest: &mut AppendFile<D>, scratch: &mut [u8])
     -> Result<usize, CopyError> needs FsRead<S>, FsAppend<D>, Stall {
     if scratch.len() == 0 { return Err(CopyError.Empty); }
     let mut total = 0;
     loop {
-        let count = match source.read(&mut scratch) {
+        let count = match readInto(source, &mut scratch) {
             Ok(n) => n,
-            Err(_) => { return Err(CopyError.Input(total)); },
+            Err(e) => { return Err(CopyError.Input(total, move e)); },
         };
         if count == 0 { return Ok(total); }
+        // Check the whole prefix before committing any of it to the destination.
+        let end = match checkedAdd(total, count) {
+            Ok(n) => n,
+            Err(_) => { return Err(CopyError.TooLarge(total)); },
+        };
         let mut at = 0;
         while at < count {
             let n = match dest.appendSome(&scratch[at..count]) {
                 Ok(n) => n,
-                Err(_) => { return Err(CopyError.Output(total)); },
+                Err(e) => { return Err(CopyError.Output(total + at, move e)); },
             };
-            if n == 0 { return Err(CopyError.Output(total)); }
-            total = match checkedAdd(total, n) {
-                Ok(t) => t,
-                Err(_) => { return Err(CopyError.TooLarge(total)); },
-            };
+            if n == 0 { return Err(CopyError.Output(total + at, WriteError.WriteZero)); }
             at += n;
         }
+        total = end;
     }
 }

@@ -43,9 +43,10 @@ producer and checks the future. Failure retires the stream.
 
 The command waits synchronously. Wasmtime must drive pending operations.
 For 0.3 the runner enables p3 and component-model-more-async-builtins.
-The Alunan interface currently collapses stream errors into ReadError
-and WriteError. It cannot distinguish encoding failure from a broken
-pipe. Host traps end execution outside this interface.
+The [stream errors](0119-stream-failures.md) distinguish a broken pipe
+from an encoding failure on 0.3. On 0.2 a closed output gives BrokenPipe.
+A last-operation-failed result carries an opaque resource. Drop it once.
+Host traps end execution outside this interface.
 
 Run `python3 tests/wasi.py` after `cargo build --locked` with the
 [weather tools](../../examples/weather/README.md#run-the-cross-target-checks)

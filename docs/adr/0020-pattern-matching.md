@@ -290,12 +290,12 @@ propagates it.
 
 In [io-variant.alu](../../tests/programs/io-variant.alu), `inspect`
 checks the write variants inside `Err` and the read variants on
-a bound error. `ReadError.Failed` covers host read failures.
-`ReadError.LineTooLong` identifies an explicit line limit failure.
-Together they cover `ReadError`.
+a bound error. `ReadError.LineTooLong` identifies an explicit line
+limit failure. [ADR 0119](0119-stream-failures.md) adds named host
+causes. `ReadError.Failed` covers the remaining read failures.
 
 `WriteError.BrokenPipe` and `WriteError.Full` cover broken pipes and
-full storage. A host can also deny permission. The [incomplete
+full storage. A host can also report an unnamed error. The [incomplete
 writer](../../tests/programs/io-variant-missing.alu) needs an arm
 such as `Err(_: WriteError)` for the other failures. Put specific
 cases first. An earlier arm for the whole type would make them

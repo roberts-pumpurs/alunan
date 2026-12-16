@@ -10,6 +10,7 @@ sources = {
     "core": "fn main() -> Unit {}",
     "bits": Path("tests/programs/unsigned-bits.alu").read_text(),
     "signed": Path("tests/programs/signed-record.alu").read_text(),
+    "io": Path("tests/library/wasi-io.alu").read_text(),
     "clock": Path("tests/library/clock-boundaries.alu").read_text(),
     "widths": """fn main() -> Int {
     let n = match checkedAdd(0xFFFFFFFFu64, 1u64) { Ok(x) => x, Err(_) => {return 1;}, };
@@ -25,6 +26,11 @@ fn main() -> Int needs Stdin {
 }""",
     "line": """use std::io::*;
 fn main() -> Unit needs Stdout { discard Stdout.line(b"hi"); }""",
+    "library-line": """use std::io::{line, Stdout};
+fn main() -> Int needs Stdout, Stall {
+    match line(b"hi") { Ok(_) => {}, Err(_) => {return 1;}, };
+    match line(b"") { Ok(_) => 0, Err(_) => 2, }
+}""",
     "streams": Path("tests/library/streams.alu").read_text(),
 }
 
@@ -42,10 +48,12 @@ def verify(tmp, profile, version):
         "bits": set(),
         "signed": set(),
         "clock": clocks,
+        "io": io | {"cli/stdin", "cli/stdout"},
         "widths": set(),
         "codecs": set(),
         "early": io | {"cli/stdin"},
         "line": io | {"cli/stdout"},
+        "library-line": io | {"cli/stdout"},
         "streams": io | clocks | {"cli/stdin", "cli/stdout", "random/random"},
     }
     for name, source in sources.items():
@@ -58,24 +66,26 @@ def verify(tmp, profile, version):
         imports = set(re.findall(r"^\s*import ([^;]+);", wit, re.MULTILINE))
         assert imports == {f"wasi:{item}@{version}" for item in uses[name]}, wit
         cmd = [alu, "run", "--target", target, src]
-        if name == "clock":
-            # Run the actual adapter with clock readings that a live host
-            # cannot supply on demand. The streams case uses real clocks.
-            modules = tmp / profile
+        if name in {"clock", "io"}:
+            # Supply controlled failures through the compiled adapter.
+            modules = tmp / f"{profile}-{name}"
             modules.mkdir()
             run("wasm-tools", "component", "unbundle", "--threshold", "0",
                 "--module-dir", modules, component, "-o", tmp / "unbundled")
-            run("node", "tests/wasi-clocks.mjs", version, *modules.glob("*.wasm"))
+            script = "wasi-clocks.mjs" if name == "clock" else "wasi-io.mjs"
+            run("node", Path("tests") / script, version, *modules.glob("*.wasm"))
         elif name == "early":
             assert run(*cmd, data=b"skip" * 8192) == b""
         elif name == "line":
             assert run(*cmd) == b"hi\n"
+        elif name == "library-line":
+            assert run(*cmd) == b"hi\n\n"
         elif name == "streams":
             for data in [b"", b"\x00", bytes(range(256)) * 4096 + b"\xff"]:
                 assert run(*cmd, data=data) == data
         else:
             assert run(*cmd) == b""
-    print(target, "imports, core codecs, early exit, binary streams, clocks and entropy passed")
+    print(target, "imports, core codecs, early exit, binary streams, transfer failures, clocks and entropy passed")
 
 
 with tempfile.TemporaryDirectory() as work:

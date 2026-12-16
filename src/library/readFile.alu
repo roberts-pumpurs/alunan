@@ -1,4 +1,4 @@
-use std::fs::{ReadDir, ReadFile, FsOpenRead, FsRead, FsClose, OpenError, CloseError};
+use std::fs::{ReadDir, ReadFile, FsOpenRead, FsRead, FsClose, OpenError, CloseError, readInto};
 use std::io::ReadError;
 use alloc::{Allocator, Buffer, OutOfMemory, appendGrowing};
 
@@ -10,7 +10,7 @@ fn load<S, A>(file: &mut ReadFile<S>, alloc: &mut Allocator<A>)
     errdefer Buffer.free(move buf, alloc);
     let mut scratch = [0u8; 4096];
     loop {
-        let n = file.read(&mut scratch)?;
+        let n = readInto(file, &mut scratch)?;
         if n == 0 { return Ok(move buf); }
         discard checkedAdd(buf.len(), n)?;
         appendGrowing(&mut buf, &scratch[0..n], alloc)?;

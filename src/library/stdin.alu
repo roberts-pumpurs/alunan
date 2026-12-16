@@ -1,13 +1,13 @@
-use std::io::Stdin;
+use std::io::{Stdin, ReadError};
 
-pub enum InputFailure { Read(usize), UnexpectedEof(usize), TooLong }
+pub enum InputFailure { Read(usize, ReadError), UnexpectedEof(usize), TooLong }
 
 fn readUntilFull(data: &mut [u8]) -> Result<{ n: usize | n <= data.len() }, InputFailure> needs Stdin, Stall {
     let mut at = 0;
     while at < data.len() {
         let n = match Stdin.read(&mut data[at..data.len()]) {
             Ok(n) => n,
-            Err(_) => { return Err(InputFailure.Read(at)); },
+            Err(e) => { return Err(InputFailure.Read(at, move e)); },
         };
         if n == 0 { return Ok(at); }
         at += n;
@@ -31,6 +31,6 @@ pub fn readToEnd(data: &mut [u8]) -> Result<{ n: usize | n <= data.len() }, Inpu
             if count == 0 { return Ok(data.len()); }
             return Err(InputFailure.TooLong);
         },
-        Err(_) => Err(InputFailure.Read(data.len())),
+        Err(e) => Err(InputFailure.Read(data.len(), move e)),
     }
 }

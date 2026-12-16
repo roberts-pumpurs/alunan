@@ -170,13 +170,12 @@ fn scoped_workers_require_grants_and_cannot_share_handler_state() {
     let dir = tmp.path();
     let source = r#"
 use std::thread::{Threads,parallel};
-use std::io::Stdout;
-fn work(i: usize, n: usize) -> Int needs Stdout {
+use std::io::{Stdout, line};
+fn work(i: usize, n: usize) -> Int needs Stdout, Stall {
     if i >= n { return 1; }
-    discard Stdout.line(b"worker");
-    0
+    match line(b"worker") { Ok(_) => 0, Err(_) => 2, }
 }
-fn main() -> Int needs Threads, Stdout { parallel(work) }
+fn main() -> Int needs Threads, Stdout, Stall { parallel(work) }
 "#;
     write(dir, "workers.alu", source);
     ok(dir, &["build", "workers.alu", "-o", "jobs"]);
@@ -399,6 +398,37 @@ fn provider_failures_reach_the_caller_through_the_library() {
         include_str!("library/provider-errors.alu"),
         include_str!("library/provider-errors.c"),
     )
+    .status()
+    .unwrap();
+    assert!(status.success(), "{status}");
+}
+
+#[test]
+fn stdio_failures_preserve_the_prefix_cause_and_newline_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = with_faults(
+        dir.path(),
+        include_str!("library/io-errors.alu"),
+        include_str!("library/io-errors.c"),
+    )
+    .status()
+    .unwrap();
+    assert!(status.success(), "{status}");
+}
+
+#[test]
+fn copy_reports_the_confirmed_prefix_on_each_side_of_a_short_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    write(path, "config.toml", "");
+    write(path, "app/today.log", "");
+    let status = with_faults(
+        path,
+        include_str!("library/copy-errors.alu"),
+        include_str!("library/copy-errors.c"),
+    )
+    .env("ALUNAN_DIR_input", path)
+    .env("ALUNAN_DIR_logs", path)
     .status()
     .unwrap();
     assert!(status.success(), "{status}");
@@ -680,7 +710,7 @@ fn library_transfers_stop_at_the_boundary_and_reject_early_eof() {
         dir,
         "bytes.alu",
         r#"
-use std::io::{readExact, readToEnd, writeAll, InputFailure, WriteFailure, Stdin, Stdout};
+use std::io::{readExact, readToEnd, writeAll, InputFailure, WriteFailure, WriteError, Stdin, Stdout};
 use std::random::{Entropy, fillAll};
 fn main() -> Int needs Stdin, Stdout, Entropy, Stall {
     let mut buf = [0u8;513];
@@ -694,7 +724,10 @@ fn main() -> Int needs Stdin, Stdout, Entropy, Stall {
     match writeAll(b"") { Ok(_) => {}, Err(_) => {return 4;}, };
     match writeAll(&buf[0..3]) {
         Ok(_) => {},
-        Err(WriteFailure.Uncertain(n)) => { if n == 0 { return 7; } return 8; },
+        Err(WriteFailure.Uncertain(n, e)) => {
+            if n != 0 { return 8; }
+            match move e { WriteError.BrokenPipe => {return 7;}, _: WriteError => {return 8;}, }
+        },
         Err(_) => {return 5;},
     };
     let count = match readToEnd(&mut buf[0..2]) {

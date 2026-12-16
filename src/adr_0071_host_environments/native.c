@@ -32,18 +32,28 @@ static size_t Threads_count(void *ctx) {
   return n > 0 ? (size_t)n : 0;
 #endif
 }
+static _Atomic _Bool invalid_output;
 static Result Stdout_line(void *ctx, Bytes src) {
+  if (atomic_load(&invalid_output))
+    return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
   return write_line(&output_fd, src);
 }
 static Result Stdout_write(void *ctx, Bytes src) {
   if (!src.len)
     return (Result){0};
+  if (atomic_load(&invalid_output))
+    return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
   ssize_t n;
   do
     n = write(STDOUT_FILENO, src.data, src.len);
   while (n < 0 && errno == EINTR);
-  return n > 0 ? (Result){.value = (size_t)n}
-               : (Result){.error = WRITE_ERROR, .value = n < 0 ? errno : EIO};
+  if (n < 0)
+    return (Result){.error = WRITE_ERROR, .value = errno};
+  if ((size_t)n > src.len) {
+    atomic_store(&invalid_output, 1);
+    return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
+  }
+  return (Result){.value = (size_t)n};
 }
 #ifdef ALU_RandomError
 static Result Entropy_fill(void *ctx, Array dest) {

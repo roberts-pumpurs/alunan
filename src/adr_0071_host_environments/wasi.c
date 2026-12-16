@@ -73,6 +73,8 @@ static WallNowResult WallNow_now(void *ctx) {
 
 enum State { NEW, OPEN, CLOSED, FAILED };
 static enum State in_state, out_state;
+static Result input_failure = {.error = READ_ERROR};
+static Result output_failure = {.error = WRITE_ERROR};
 static uint32_t input_handle, output_handle;
 #ifndef P3
 typedef struct {
@@ -116,12 +118,14 @@ static Result receive(Array dest) {
     return (Result){.value = r.bytes.len};
   }
   finish_input();
-  if (r.failed && r.error.tag)
+  if (r.failed == 1 && r.error.tag == 1)
     return (Result){0};
-  if (r.failed)
+  if (r.failed == 1 && !r.error.tag)
     drop_error(r.error.error);
+  else
+    input_failure.value = IO_BINDING;
   in_state = FAILED;
-  return (Result){.error = READ_ERROR};
+  return input_failure;
 }
 static _Bool send_chunk(Bytes src) {
   if (out_state == NEW) {
@@ -132,8 +136,12 @@ static _Bool send_chunk(Bytes src) {
   write_chunk(output_handle, src.data, src.len, &r);
   if (!r.failed)
     return 1;
-  if (!r.error.tag)
+  if (r.failed == 1 && !r.error.tag)
     drop_error(r.error.error);
+  else if (r.failed == 1 && r.error.tag == 1)
+    output_failure.value = IO_PIPE;
+  else
+    output_failure.value = IO_BINDING;
   drop_output(output_handle);
   return 0;
 }
@@ -168,12 +176,27 @@ uint32_t output_result(uint32_t, Outcome *);
 IMPORT("cli/stdout", "[future-drop-readable-1]write-via-stream")
 void drop_output_result(uint32_t);
 static uint32_t pending;
+// wasi:cli/types.error-code in wasip3.wit.
+static size_t cause(uint8_t code) {
+  switch (code) {
+  case 0:
+    return 0;
+  case 1:
+    return IO_ENCODING;
+  case 2:
+    return IO_PIPE;
+  default:
+    return IO_BINDING;
+  }
+}
 static void finish_input(void) {
   drop_input(input_handle);
   Outcome r;
   uint32_t status = input_result(pending, &r);
   drop_input_result(pending);
   in_state = status == 0 && !r.failed ? CLOSED : FAILED;
+  if (!status && r.failed)
+    input_failure.value = cause(r.code);
 }
 static Result receive(Array dest) {
   if (in_state == NEW) {
@@ -185,33 +208,51 @@ static Result receive(Array dest) {
   }
   uint32_t status = read_stream(input_handle, dest.data, dest.len);
   size_t n = status >> 4;
-  if ((status & 15) != 0 || !n) {
+  uint32_t end = status & 15;
+  if (end || !n || n > dest.len) {
     finish_input();
-    if ((status & 15) != 1)
+    if (n > dest.len || end > 2 || (!end && !n)) {
+      in_state = FAILED;
+      input_failure.value = IO_BINDING;
+      return input_failure;
+    }
+    if (end == 2)
       in_state = FAILED;
   }
-  return (Result){.error = !n && in_state == FAILED ? READ_ERROR : OK,
-                  .value = n};
+  // Bytes delivered with a terminal status precede the future's result.
+  if (!n && in_state == FAILED)
+    return input_failure;
+  return (Result){.value = n};
 }
 static _Bool send_chunk(Bytes src) {
   uint64_t pair = new_stream();
   uint32_t future = open_output((uint32_t)pair);
   uint32_t writer = pair >> 32;
-  while (src.len) {
+  uint32_t end = 0;
+  while (src.len && !end) {
     uint32_t status = write_stream(writer, src.data, src.len);
     size_t n = status >> 4;
-    if (!n || n > src.len)
+    end = status & 15;
+    if (n > src.len || end > 2 || (!end && !n)) {
+      output_failure.value = IO_BINDING;
       break;
+    }
     src.data += n;
     src.len -= n;
-    if (status & 15)
-      break;
   }
   drop_output(writer);
   Outcome r;
   uint32_t status = output_result(future, &r);
   drop_output_result(future);
-  return !src.len && status == 0 && !r.failed;
+  if (output_failure.value == IO_BINDING || status)
+    return 0;
+  if (r.failed) {
+    output_failure.value = cause(r.code);
+    return 0;
+  }
+  if (end == 1 && src.len)
+    output_failure.value = IO_PIPE;
+  return !src.len && end != 2;
 }
 #endif
 
@@ -219,7 +260,7 @@ static Result read_input(void *ctx, Array dest) {
   if (!dest.len || in_state == CLOSED)
     return (Result){0};
   if (in_state == FAILED)
-    return (Result){.error = READ_ERROR};
+    return input_failure;
   if (dest.len > LIMIT)
     dest.len = LIMIT;
   return receive(dest);
@@ -232,7 +273,7 @@ static Result Stdout_write(void *ctx, Bytes src) {
   if (out_state != FAILED && send_chunk(src))
     return (Result){.value = src.len};
   out_state = FAILED;
-  return (Result){.error = WRITE_ERROR};
+  return output_failure;
 }
 static Result Stdout_line(void *ctx, Bytes src) {
   while (src.len) {
@@ -243,7 +284,7 @@ static Result Stdout_line(void *ctx, Bytes src) {
     src.len -= r.value;
   }
   Result end = Stdout_write(ctx, (Bytes){(const uint8_t *)"\n", 1});
-  return (Result){.error = end.error};
+  return end.error ? end : (Result){0};
 }
 static Reader input = {NULL, read_input};
 static Writer output = {NULL, Stdout_line};

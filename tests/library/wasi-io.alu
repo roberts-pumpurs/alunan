@@ -1,0 +1,40 @@
+use std::io::{Stdin, Stdout, ReadError, WriteError, readExact, WriteFailure, line};
+
+fn main() -> Int needs Stdin, Stdout, Stall {
+    let mut tag = [0u8; 1];
+    match readExact(&mut tag) { Ok(_) => {}, Err(_) => {return 1;}, };
+    let mut buffer = [0u8; 2];
+    if tag[0] != b'b' {
+        match readExact(&mut buffer) { Ok(_) => {}, Err(_) => {return 2;}, };
+        if buffer[1] != b'y' {return 3;}
+    }
+    let mut i = 0;
+    while i < 2 {
+        match Stdin.read(&mut buffer) {
+            Err(ReadError.BindingError) => {if tag[0] != b'b' {return 4;}},
+            Err(ReadError.Encoding) => {if tag[0] != b'e' {return 5;}},
+            Err(ReadError.Failed) => {if tag[0] != b'p' {return 6;}},
+            Err(_) => {return 7;}, Ok(_) => {return 8;},
+        };
+        i += 1;
+    }
+    let data = [97u8; 4097];
+    match line(&data[0..data.len()]) {
+        Err(WriteFailure.Uncertain(n, e)) => {
+            if n != 4096 {return 9;}
+            match move e {
+                WriteError.BrokenPipe => {if tag[0] != b'p' {return 10;}},
+                WriteError.Encoding => {if tag[0] != b'e' {return 11;}},
+                WriteError.BindingError => {if tag[0] != b'b' {return 12;}},
+                _: WriteError => {return 13;},
+            };
+        },
+        Err(_) => {return 14;}, Ok(_) => {return 15;},
+    };
+    match Stdout.write(b"again") {
+        Err(WriteError.BrokenPipe) => {if tag[0] == b'p' {return 0;} 16},
+        Err(WriteError.Encoding) => {if tag[0] == b'e' {return 0;} 17},
+        Err(WriteError.BindingError) => {if tag[0] == b'b' {return 0;} 18},
+        Err(_) => 19, Ok(_) => 20,
+    }
+}

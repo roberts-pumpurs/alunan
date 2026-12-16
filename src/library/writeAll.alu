@@ -1,13 +1,13 @@
-use std::io::Stdout;
+use std::io::{Stdout, WriteError};
 
-pub enum WriteFailure { Uncertain(usize), WriteZero(usize) }
+pub enum WriteFailure { Uncertain(usize, WriteError), WriteZero(usize) }
 
 pub fn writeAll(data: Bytes) -> Result<Unit, WriteFailure> needs Stdout, Stall {
     let mut at = 0;
     while at < data.len() {
         let n = match Stdout.write(&data[at..data.len()]) {
             Ok(n) => n,
-            Err(_) => { return Err(WriteFailure.Uncertain(at)); },
+            Err(e) => { return Err(WriteFailure.Uncertain(at, move e)); },
         };
         if n == 0 { return Err(WriteFailure.WriteZero(at)); }
         at += n;

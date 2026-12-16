@@ -214,6 +214,26 @@ fn file_failure(failure: &Failure, layout: &str) -> String {
     format!("({layout}){{.error={},.value={index}}}", tag(*member))
 }
 
+fn io_code(failure: Failure) -> &'static str {
+    use std::io::ErrorKind::*;
+    match failure {
+        Failure::LineTooLong => "SIZE_MAX",
+        Failure::ReadBinding | Failure::WriteBinding => "IO_BINDING",
+        Failure::Read(kind) | Failure::Write(kind) => match kind {
+            PermissionDenied => "IO_DENIED",
+            WouldBlock => "IO_WOULD_BLOCK",
+            InvalidData => "IO_ENCODING",
+            BrokenPipe => "IO_PIPE",
+            StorageFull => "IO_FULL",
+            WriteZero => "IO_ZERO",
+            QuotaExceeded => "IO_QUOTA",
+            Other => "0",
+            _ => unreachable!("no constructor for this I/O failure"),
+        },
+        _ => unreachable!("expected an I/O failure"),
+    }
+}
+
 fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let local = |id| binding(id, captures);
     let scalar_bits = |id: LocalId| {
@@ -510,14 +530,16 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                     c.index + 1
                 ),
                 Case::Io(io) => {
-                    use crate::recover::IoVariant;
-                    let test = match io {
-                        IoVariant::Failed => "!= SIZE_MAX",
-                        IoVariant::LineTooLong => "== SIZE_MAX",
-                        IoVariant::BrokenPipe => "== EPIPE",
-                        IoVariant::Full => "== ENOSPC",
+                    let classify = if io.member() == Errors::READ {
+                        "read_cause"
+                    } else {
+                        "write_cause"
                     };
-                    format!("{x}.error == {} && {x}.value {test}", tag(io.member()))
+                    format!(
+                        "{x}.error == {} && {classify}({x}.value) == {}",
+                        tag(io.member()),
+                        io_code(io.1)
+                    )
                 }
                 Case::Variant(e, index) => {
                     format!(
@@ -806,10 +828,10 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                     payload = index.to_string();
                     (variant_tag.as_str(), payload.as_str())
                 }
-                Failure::Read(_) => ("READ_ERROR", "0"),
-                Failure::LineTooLong => ("READ_ERROR", "SIZE_MAX"),
-                Failure::Write(std::io::ErrorKind::BrokenPipe) => ("WRITE_ERROR", "EPIPE"),
-                Failure::Write(_) => ("WRITE_ERROR", "ENOSPC"),
+                Failure::Read(_) | Failure::LineTooLong | Failure::ReadBinding => {
+                    ("READ_ERROR", io_code(*failure))
+                }
+                Failure::Write(_) | Failure::WriteBinding => ("WRITE_ERROR", io_code(*failure)),
                 Failure::OutOfMemory => ("OUT_OF_MEMORY", "0"),
                 Failure::Full => ("FULL", "0"),
                 Failure::Overflow => ("OVERFLOW", "0"),

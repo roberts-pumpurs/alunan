@@ -97,6 +97,8 @@ pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
         };
         use crate::stream::Failure;
         result.map_err(|error| match error {
+            Failure::ReadBinding => "read failed: invalid provider count".into(),
+            Failure::WriteBinding => "write failed: invalid provider count".into(),
             Failure::Read(kind) => format!("read failed: {kind}"),
             Failure::Write(kind) => format!("write failed: {kind}"),
             Failure::OutOfMemory => "out of memory".to_owned(),

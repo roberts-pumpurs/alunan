@@ -2,23 +2,23 @@
 
 ## Work from the caller down
 
-Start with [streaming grep](../../examples/stream.alu). Search for
-`Stdout.line` and follow [HostOutput](../../src/adr_0001_typed_effects/mod.rs).
-The Rust implementation currently calls write_all twice. Move both the
-loop and newline choice into the library. Keep the existing Output.line
-service so a memory handler still needs no stdout permission.
+Start with [line](../../src/library/line.alu) and follow its call to
+[writeAll](../../src/library/writeAll.alu). The library chooses the
+newline and loops over short writes. The original [streaming grep](../../examples/stream.alu)
+uses the older `Stdout.line` adapter through an Output handler.
+A memory handler can implement that same interface without stdout
+permission.
 
-The [first milestone](contracts.md) selects the initial host operations. Everything below composes those operations in ordinary Alunan.
-All names are proposed library names. Use explicit declarations on
+The [first milestone](contracts.md) selects the initial host operations.
+The table includes proposed helpers. Declare effects on
 [private helpers too](../adr/0007-explicit-effects.md).
 
 | Library function | Result on success | Required effects |
 | --- | --- | --- |
 | core.bytes.find, splitAt, checkedAdd | index, borrowed views or checked value | None |
 | core.fmt.formatInto | initialized prefix length | None |
-| io.writeAll on stdout | Unit | Stdout |
-| Stdout.line | Unit | Stdout |
-| io.readExact on stdin | filled destination | Stdin |
+| io.writeAll and io.line on stdout | Unit | Stdout, Stall |
+| io.readExact on stdin | filled destination | Stdin, Stall |
 | net.readExact on a TcpStream | Unit | NetReceive, Stall, Suspend |
 | net.sendAll on a TcpStream | Unit | NetSend, Stall, Suspend |
 | fs.append on an AppendFile<S> | Unit | FsAppend<S> |
@@ -41,19 +41,28 @@ additional allocation requirements on every caller.
 
 The [input helpers](../../src/library/stdin.alu) take a mutable slice.
 Use `readExact` when another message can follow. It stops as soon as
-the slice fills. `UnexpectedEof(n)` and `Read(n)` report the initialized
+the slice fills. `UnexpectedEof(n)` and `Read(n, cause)` report the initialized
 prefix. Use `readToEnd` for one complete input. Its success count fits
 the slice by construction. A full buffer requires a one-byte probe for
 EOF. If the probe consumes a byte, the call returns `TooLong`. The
 [WebSocket client](../../examples/websocket/src/bin/client.alu) uses
 this distinction to reject oversized messages before connecting.
 
-[writeAll](../../src/library/writeAll.alu) returns `Uncertain(n)` when
-the host reports an error after confirming n bytes. The last request
-can have written more. A successful zero count on nonempty input gives
-`WriteZero(n)`. The host adapter still hides the underlying cause.
-The [transfer test](../../tests/packages.rs) covers early EOF, the
-boundary between consecutive reads, overflow and a closed pipe.
+[writeAll](../../src/library/writeAll.alu) returns
+`Uncertain(n, cause)` when the host reports an error after confirming
+n bytes. The last request can have written more. A successful zero
+count on nonempty input gives `WriteZero(n)`.
+[line](../../src/library/line.alu) propagates these failures and
+uses [NewlineFailure](../adr/0119-stream-failures.md) for the LF byte.
+
+## File transfers
+
+[readInto](../../src/library/readInto.alu) makes one request. The
+checker carries the upper bound on the count into
+[readFile](../../src/library/readFile.alu) and [copy](../../src/library/copy.alu).
+Copy rejects empty scratch before either request. A failure carries
+the confirmed count and the read or write cause. The count excludes
+any uncertain progress on the last write.
 
 ## TCP transfers
 

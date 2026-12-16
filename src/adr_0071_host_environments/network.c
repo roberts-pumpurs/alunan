@@ -33,6 +33,7 @@ typedef struct {
   TcpStream token;
   int fd;
   size_t received, buffered;
+  _Bool invalid;
   uint8_t bytes[16384];
   int64_t deadline;
 #ifdef ALU_LISTEN
@@ -132,6 +133,7 @@ static int adopt(int fd, Stream *slot) {
   }
   slot->token.f0 = slot - slots;
   slot->fd = fd;
+  slot->invalid = 0;
   slot->buffered = slot->received = 0;
   slot->deadline = milliseconds() + 10000;
   return 1;
@@ -342,7 +344,7 @@ static void fair_turn(Stream *s) {
 }
 static _Bool NetReceive_wait(void *ctx, const TcpStream *stream) {
   Stream *s = resolve_stream(stream);
-  if (atomic_load(&stopping))
+  if (s->invalid || atomic_load(&stopping))
     return 0;
   if (s->received < s->buffered)
     return 1;
@@ -355,6 +357,8 @@ static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
   if (!dest.len)
     return (Result){0};
   Stream *s = resolve_stream(stream);
+  if (s->invalid)
+    return (Result){.error = READ_ERROR, .value = IO_BINDING};
   if (s->fd < 0)
     return (Result){.error = READ_ERROR, .value = EBADF};
   if (s->received == s->buffered) {
@@ -364,6 +368,10 @@ static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
       fair_turn(s);
       ssize_t n = recv(s->fd, s->bytes, sizeof s->bytes, 0);
       if (n >= 0) {
+        if ((size_t)n > sizeof s->bytes) {
+          s->invalid = 1;
+          return (Result){.error = READ_ERROR, .value = IO_BINDING};
+        }
         s->received = 0;
         s->buffered = (size_t)n;
         s->deadline = milliseconds() + 30000;
@@ -388,14 +396,21 @@ static Result NetSend_write(void *ctx, const TcpStream *stream, Bytes bytes) {
   if (!bytes.len)
     return (Result){0};
   Stream *s = resolve_stream(stream);
+  if (s->invalid)
+    return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
   if (s->fd < 0)
     return (Result){.error = WRITE_ERROR, .value = EBADF};
   int64_t until = milliseconds() + 3000;
   for (;;) {
     fair_turn(s);
     ssize_t n = send(s->fd, bytes.data, bytes.len, 0);
-    if (n >= 0)
+    if (n >= 0) {
+      if ((size_t)n > bytes.len) {
+        s->invalid = 1;
+        return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
+      }
       return (Result){.value = (size_t)n};
+    }
     if (errno == EINTR)
       continue;
     if (errno == EAGAIN && stream_ready(s, POLLOUT, until))

@@ -52,8 +52,8 @@ impl Case {
                 c.member == actual && c.index == i
             }
             (Self::Err(member), Err(error)) => member.contains(match error {
-                Failure::Read(_) | Failure::LineTooLong => Errors::READ,
-                Failure::Write(_) => Errors::WRITE,
+                Failure::Read(_) | Failure::ReadBinding | Failure::LineTooLong => Errors::READ,
+                Failure::Write(_) | Failure::WriteBinding => Errors::WRITE,
                 Failure::OutOfMemory => Errors::MEMORY,
                 Failure::Full => Errors::FULL,
                 Failure::Overflow => Errors::OVERFLOW,
@@ -241,8 +241,8 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         if !errors.contains(member) {
             continue;
         }
-        // Every failed host read is ReadError.Failed. Writers can also
-        // report permissions and other errors without a named constructor.
+        // ReadError.Failed covers remaining read failures. Writers still
+        // need an arm for errors with no named constructor.
         if member != Errors::READ {
             remaining.push(Case::Err(member));
         }

@@ -73,8 +73,8 @@ static Result append_prefix(void *ctx, Bytes src) {
   do
     n = write((int)(intptr_t)ctx, src.data, src.len);
   while (n < 0 && errno == EINTR);
-  return n > 0 ? (Result){.value = (size_t)n}
-               : (Result){.error = WRITE_ERROR, .value = n < 0 ? errno : EIO};
+  return n >= 0 ? (Result){.value = (size_t)n}
+                : (Result){.error = WRITE_ERROR, .value = errno};
 }
 static Result append_regular(void *ctx, Bytes src) {
   int err = write_all((int)(intptr_t)ctx, src.data, src.len);

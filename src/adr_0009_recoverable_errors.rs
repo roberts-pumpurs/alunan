@@ -204,35 +204,47 @@ pub fn success_type(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum IoVariant {
-    Failed,
-    LineTooLong,
-    BrokenPipe,
-    Full,
-}
+pub struct IoVariant(&'static str, pub crate::stream::Failure);
 
 impl IoVariant {
-    pub const ALL: [Self; 4] = [
-        Self::Failed,
-        Self::LineTooLong,
-        Self::BrokenPipe,
-        Self::Full,
-    ];
+    pub const ALL: [Self; 14] = {
+        use crate::stream::Failure::*;
+        use std::io::ErrorKind::*;
+        [
+            Self("Failed", Read(Other)),
+            Self("LineTooLong", LineTooLong),
+            Self("WouldBlock", Read(WouldBlock)),
+            Self("Denied", Read(PermissionDenied)),
+            Self("Encoding", Read(InvalidData)),
+            Self("BindingError", ReadBinding),
+            Self("BrokenPipe", Write(BrokenPipe)),
+            Self("Full", Write(StorageFull)),
+            Self("WriteZero", Write(WriteZero)),
+            Self("Quota", Write(QuotaExceeded)),
+            Self("WouldBlock", Write(WouldBlock)),
+            Self("Denied", Write(PermissionDenied)),
+            Self("Encoding", Write(InvalidData)),
+            Self("BindingError", WriteBinding),
+        ]
+    };
 
     pub fn member(self) -> Errors {
-        match self {
-            Self::Failed | Self::LineTooLong => Errors::READ,
-            Self::BrokenPipe | Self::Full => Errors::WRITE,
+        use crate::stream::Failure;
+        match self.1 {
+            Failure::Write(_) | Failure::WriteBinding => Errors::WRITE,
+            _ => Errors::READ,
         }
     }
 
     pub fn name(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Failed => ("ReadError", "Failed"),
-            Self::LineTooLong => ("ReadError", "LineTooLong"),
-            Self::BrokenPipe => ("WriteError", "BrokenPipe"),
-            Self::Full => ("WriteError", "Full"),
-        }
+        (
+            if self.member() == Errors::WRITE {
+                "WriteError"
+            } else {
+                "ReadError"
+            },
+            self.0,
+        )
     }
 
     pub fn named(family: &str, variant: &str) -> Option<Self> {
@@ -241,22 +253,12 @@ impl IoVariant {
             .find(|v| v.name() == (family, variant))
     }
 
-    fn failure(self) -> crate::stream::Failure {
-        use crate::stream::Failure;
-        use std::io::ErrorKind;
-        match self {
-            Self::Failed => Failure::Read(ErrorKind::Other),
-            Self::LineTooLong => Failure::LineTooLong,
-            Self::BrokenPipe => Failure::Write(ErrorKind::BrokenPipe),
-            Self::Full => Failure::Write(ErrorKind::StorageFull),
-        }
-    }
-
     pub fn matches(self, error: crate::stream::Failure) -> bool {
-        match self {
-            Self::Failed => matches!(error, crate::stream::Failure::Read(_)),
-            _ => self.failure() == error,
-        }
+        use crate::stream::Failure::Read;
+        self.1 == error
+            || self.1 == Read(std::io::ErrorKind::Other)
+                && matches!(error, Read(_))
+                && !Self::ALL.iter().any(|v| v.1 == error)
     }
 }
 
@@ -299,7 +301,7 @@ pub fn failure(
     if let Some(io) = IoVariant::named(family, variant)
         && errors.contains(io.member())
     {
-        return Ok(io.failure());
+        return Ok(io.1);
     }
     match (family, variant) {
         ("OutOfMemory", "") if errors.contains(Errors::MEMORY) => Ok(Failure::OutOfMemory),

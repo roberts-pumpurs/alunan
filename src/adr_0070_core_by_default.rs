@@ -21,6 +21,7 @@ macro_rules! library {
 pub const SOURCES: &[Source] = &[
     library!("std::net", "readExact", "readExact", "ReceiveFailure"),
     library!("std::net", "sendAll", "sendAll", "SendFailure"),
+    library!("std::io", "line", "line", "NewlineFailure"),
     library!("std::io", "writeAll", "writeAll", "WriteFailure"),
     library!("std::io", "stdin", "readExact", "readToEnd", "InputFailure"),
     library!("std::random", "fillAll", "fillAll"),
@@ -28,6 +29,7 @@ pub const SOURCES: &[Source] = &[
     library!("std::fs", "copy", "copy", "CopyError"),
     library!("std::fs", "record", "record", "RecordError"),
     library!("std::fs", "recordSynced", "recordSynced", "SyncedError"),
+    library!("std::fs", "readInto", "readInto"),
     library!("std::fs", "readFile", "readFile"),
     library!("std::time", "elapsed", "elapsed"),
     library!("std::time", "elapsedSince", "elapsedSince"),

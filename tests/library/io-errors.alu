@@ -1,0 +1,56 @@
+use std::io::{Stdin, Stdout, ReadError, WriteError, InputFailure, WriteFailure, NewlineFailure};
+use std::io::{readExact, readToEnd, line, writeAll};
+
+fn main() -> Int needs Stdin, Stdout, Stall {
+    let mut buffer = [0u8; 4];
+    match readExact(&mut buffer) {
+        Err(InputFailure.Read(n, e)) => {
+            if n != 2 || buffer[1] != b'b' {return 1;}
+            match move e { ReadError.WouldBlock => {}, _: ReadError => {return 2;}, };
+        },
+        Err(_) => {return 3;}, Ok(_) => {return 4;},
+    };
+    match readToEnd(&mut buffer) {
+        Err(InputFailure.Read(n, e)) => {
+            if n != 4 || buffer[3] != b'f' {return 5;}
+            match move e { ReadError.Denied => {}, _: ReadError => {return 6;}, };
+        },
+        Err(_) => {return 7;}, Ok(_) => {return 8;},
+    };
+    match Stdin.read(&mut buffer) {
+        Err(ReadError.BindingError) => {}, Err(_) => {return 9;}, Ok(_) => {return 10;},
+    };
+    match Stdin.read(&mut buffer) {
+        Err(ReadError.BindingError) => {}, Err(_) => {return 11;}, Ok(_) => {return 12;},
+    };
+    match line(b"first") {
+        Err(WriteFailure.Uncertain(n, e)) => {
+            if n != 2 {return 13;}
+            match move e { WriteError.BrokenPipe => {}, _: WriteError => {return 14;}, };
+        },
+        Err(_) => {return 15;}, Ok(_) => {return 16;},
+    };
+    match line(b"next") {
+        Err(NewlineFailure.Uncertain(e)) => {
+            match move e { WriteError.Full => {}, _: WriteError => {return 17;}, };
+        },
+        Err(_) => {return 18;}, Ok(_) => {return 19;},
+    };
+    match line(b"") {
+        Err(NewlineFailure.WriteZero) => {}, Err(_) => {return 20;}, Ok(_) => {return 21;},
+    };
+    match line(b"zero") {
+        Err(WriteFailure.WriteZero(n)) => {if n != 1 {return 22;}},
+        Err(_) => {return 23;}, Ok(_) => {return 24;},
+    };
+    match writeAll(b"bad") {
+        Err(WriteFailure.Uncertain(n, e)) => {
+            if n != 0 {return 25;}
+            match move e { WriteError.BindingError => {}, _: WriteError => {return 26;}, };
+        },
+        Err(_) => {return 27;}, Ok(_) => {return 28;},
+    };
+    match Stdout.write(b"again") {
+        Err(WriteError.BindingError) => 0, Err(_) => 29, Ok(_) => 30,
+    }
+}

@@ -1,0 +1,56 @@
+use std::fs::{ReadDir, ReadFile, AppendDir, AppendFile, FsOpenRead, FsOpenAppend, FsRead, FsAppend, FsClose, PathPolicy, copy, CopyError};
+use std::io::{ReadError, WriteError};
+
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Config implements PathPolicy { const pattern: Bytes = b"config.toml" }
+
+fn transfers<S, D>(source: &mut ReadFile<S>, dest: &mut AppendFile<D>) -> Int
+    needs FsRead<S>, FsAppend<D>, Stall {
+    let mut scratch = [0u8; 5];
+    match copy(source, dest, &mut scratch[0..0]) {
+        Err(CopyError.Empty) => {}, Err(_) => {return 1;}, Ok(_) => {return 2;},
+    };
+    match copy(source, dest, &mut scratch) {
+        Err(CopyError.Input(n, e)) => {
+            if n != 5 {return 3;}
+            match move e { ReadError.WouldBlock => {}, _: ReadError => {return 4;}, };
+        },
+        Err(_) => {return 5;}, Ok(_) => {return 6;},
+    };
+    match copy(source, dest, &mut scratch) {
+        Err(CopyError.Output(n, e)) => {
+            if n != 7 {return 7;}
+            match move e { WriteError.Quota => {}, _: WriteError => {return 8;}, };
+        },
+        Err(_) => {return 9;}, Ok(_) => {return 10;},
+    };
+    match copy(source, dest, &mut scratch) {
+        Err(CopyError.Output(n, e)) => {
+            if n != 0 {return 11;}
+            match move e { WriteError.WriteZero => {}, _: WriteError => {return 12;}, };
+        },
+        Err(_) => {return 13;}, Ok(_) => {return 14;},
+    };
+    match copy(source, dest, &mut scratch) {
+        Err(CopyError.Output(n, e)) => {
+            if n != 0 {return 15;}
+            match move e { WriteError.BindingError => 0, _: WriteError => 16, }
+        },
+        Err(_) => 17, Ok(_) => 18,
+    }
+}
+
+fn main(input: &ReadDir<Config>, logs: &AppendDir<Logs>) -> Int
+    needs FsOpenRead<Config>, FsRead<Config>, FsClose<Config>, FsOpenAppend<Logs>, FsAppend<Logs>, FsClose<Logs>, Stall {
+    let mut source = match input.openRead(b"config.toml") {
+        Ok(f) => move f, Err(_) => -> ReadFile<Config> { return 19; },
+    };
+    let mut dest = match logs.openAppend(b"app/today.log") {
+        Ok(f) => move f, Err(_) => -> AppendFile<Logs> { discard ReadFile.close(move source); return 20; },
+    };
+    let status = transfers(&mut source, &mut dest);
+    let output = AppendFile.close(move dest);
+    let inputClosed = ReadFile.close(move source);
+    match move output { Ok(_) => {}, Err(_) => {return 21;}, };
+    match move inputClosed { Ok(_) => status, Err(_) => 22, }
+}

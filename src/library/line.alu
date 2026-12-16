@@ -1,0 +1,14 @@
+use std::io::{Stdout, WriteError, WriteFailure, writeAll};
+
+pub enum NewlineFailure { Uncertain(WriteError), WriteZero }
+
+pub fn line(data: Bytes) -> Result<Unit, WriteFailure | NewlineFailure> needs Stdout, Stall {
+    writeAll(data)?;
+    match Stdout.write(b"\n") {
+        Ok(n) => {
+            if n == 0 { return Err(NewlineFailure.WriteZero); }
+            Ok(())
+        },
+        Err(e) => Err(NewlineFailure.Uncertain(move e)),
+    }
+}

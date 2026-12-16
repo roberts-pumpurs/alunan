@@ -489,6 +489,7 @@ impl Reporter<'_> {
             .map(|n| n != 0)
             .map_err(|error| match error.outer() {
                 Failure::Write(kind) => kind,
+                Failure::WriteBinding => io::ErrorKind::InvalidData,
                 _ => unreachable!("checked WriteError result"),
             }))
     }
@@ -1471,7 +1472,7 @@ impl Program {
                                 if n <= out.len() {
                                     Ok(n)
                                 } else {
-                                    Err(Failure::Read(io::ErrorKind::InvalidData))
+                                    Err(Failure::ReadBinding)
                                 }
                             },
                         ))
@@ -1493,13 +1494,15 @@ impl Program {
                                 Value::File(f) => f.append_some(bytes),
                                 _ => unreachable!("checked append handle"),
                             }
-                            .and_then(|n| match n {
-                                0 => Err(io::ErrorKind::WriteZero.into()),
-                                n if n > bytes.len() => Err(io::ErrorKind::InvalidData.into()),
-                                n => Ok(n),
-                            })
                         };
-                        Value::plain(result.map_err(|e| Failure::Write(e.kind())))
+                        Value::plain(match result {
+                            Err(e) => Err(Failure::Write(e.kind())),
+                            Ok(n) if n > bytes.len() => Err(Failure::WriteBinding),
+                            Ok(0) if !bytes.is_empty() => {
+                                Err(Failure::Write(io::ErrorKind::WriteZero))
+                            }
+                            Ok(n) => Ok(n),
+                        })
                     }
                     Op::FileAppend(file, data) => {
                         let bytes = get(*data).bytes(stack);
