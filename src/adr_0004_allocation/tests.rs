@@ -1062,3 +1062,8 @@ fn field_writes_reuse_capacity_and_keep_both_releases_explicit() {
 fn field_growth_charges_the_caller_and_preserves_partial_success() {
     check_record_storage(include_str!("../../tests/programs/field-growth.alu"));
 }
+
+#[test]
+fn method_growth_releases_allocations_made_before_and_after_a_split() {
+    check_record_storage(include_str!("../../tests/programs/method-growth.alu"));
+}

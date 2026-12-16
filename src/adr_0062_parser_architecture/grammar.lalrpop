@@ -7,11 +7,13 @@ pub Declaration: Declaration = {
     <l:@L> "trait" <name:Name> <r:@R> "{" <methods:(<Header> ";")*> "}" =>
         Declaration::Trait {name,methods,span:l..r},
     <l:@L> "impl" <bound:Name> "for" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
-        Declaration::Impl {lifetimes:vec![], arguments:vec![], bound:Some(bound),record,methods,span:l..r},
+        Declaration::Impl {brand:None,lifetimes:vec![], arguments:vec![], bound:Some(bound),record,methods,span:l..r},
     <l:@L> "impl" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
-        Declaration::Impl {lifetimes:vec![], arguments:vec![], bound:None,record,methods,span:l..r},
+        Declaration::Impl {brand:None,lifetimes:vec![], arguments:vec![], bound:None,record,methods,span:l..r},
+    <l:@L> "impl" "<" <brand:Name> ">" <record:Name> "<" <argument:BoundName> ">" <r:@R> "{" <methods:Function*> "}" =>
+        Declaration::Impl {brand:Some((brand,argument)),lifetimes:vec![],arguments:vec![],bound:None,record,methods,span:l..r},
     <l:@L> "impl" "<" <lifetimes:List<Lifetime>> ">" <record:Name> "<" <arguments:List<Lifetime>> ">" <r:@R> "{" <methods:Function*> "}" =>
-        Declaration::Impl {lifetimes,arguments,bound:None,record,methods,span:l..r},
+        Declaration::Impl {brand:None,lifetimes,arguments,bound:None,record,methods,span:l..r},
     <l:@L> "struct" <name:Name> <params:StructParameters?> <marker:("implements" <Name>)?> "{" <fields:Fields<FieldType>> "}" <r:@R> => {
         let (brand, lifetimes) = params.unwrap_or_default();
         Declaration::Struct {name,brand,lifetimes,marker,fields,span:l..r}

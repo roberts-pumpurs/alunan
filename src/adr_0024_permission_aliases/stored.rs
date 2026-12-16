@@ -73,6 +73,7 @@ pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
     for declaration in declarations {
         let Declaration::Impl {
             bound: None,
+            brand: None,
             record,
             lifetimes,
             arguments,

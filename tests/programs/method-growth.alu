@@ -1,0 +1,32 @@
+struct State<A> { data: Buffer<A>, label: String<A>, count: usize }
+
+impl<S> State<S> {
+    fn fill(self only { &mut data }, scratch: &mut Allocator<S>) -> Unit needs Alloc<S>, Free<S> {
+        discard appendGrowing(&mut self.data, b"data", scratch);
+    }
+
+    fn prepare(&mut self, scratch: &mut Allocator<S>) -> Unit needs Alloc<S>, Free<S> {
+        self.fill(scratch);
+    }
+
+    fn rename(self only { &mut label }, text: &str, scratch: &mut Allocator<S>) -> Unit needs Alloc<S>, Free<S> {
+        discard self.label.appendGrowing(text, scratch);
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let buffer: Buffer<A> = Buffer.empty();
+    let text: String<A> = String.empty();
+    let mut state = State { data: move buffer, label: move text, count: 0 };
+    state.prepare(alloc);
+    let { count, ..pending } = move state;
+    let mut row = move pending;
+    let view = row.data.bytes();
+    row.rename("label", alloc);
+    discard Stdout.line(view);
+    discard Stdout.line(bytes(row.label.asStr()));
+    let { data, label } = move row;
+    Buffer.free(move data, alloc);
+    String.free(move label, alloc);
+    0
+}

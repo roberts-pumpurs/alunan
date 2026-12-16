@@ -38,6 +38,7 @@ impl Resolved {
     pub(super) fn inherent(
         &mut self,
         name: String,
+        brand: Option<String>,
         methods: Vec<Function>,
         span: Span,
     ) -> Result<()> {
@@ -48,8 +49,25 @@ impl Resolved {
         if self.defs.aliases.records.get(record).root != record.id {
             return Err(Error::new(span, "declare methods on the original struct"));
         }
+        if brand.is_some() && record.brand.is_none() {
+            return Err(Error::new(
+                span,
+                format!("{name} has no allocator identity"),
+            ));
+        }
+        let mut receiver_type = record;
+        receiver_type.brand = brand.as_ref().map(|_| 0);
         for mut method in methods {
             let header = &mut method.header;
+            if let Some(name) = &brand {
+                header.generics.insert(
+                    0,
+                    crate::syntax::Generic {
+                        name: name.clone(),
+                        bound: None,
+                    },
+                );
+            }
             let Some(Parameter::Value {
                 name: receiver, ty, ..
             }) = header.params.first_mut()
@@ -86,9 +104,9 @@ impl Resolved {
                 ));
             }
             header.name = format!("{name}.{short}");
-            let sig = scoped_signature(&self.defs, method.header, &[], Scope::Method(record))?;
-            if !sig.brands.is_empty()
-                || sig.slices.is_some()
+            let sig =
+                scoped_signature(&self.defs, method.header, &[], Scope::Method(receiver_type))?;
+            if sig.slices.is_some()
                 || sig
                     .params
                     .iter()
@@ -96,7 +114,7 @@ impl Resolved {
             {
                 return Err(Error::new(
                     sig.span,
-                    "methods currently require a non-generic signature without slice pairs",
+                    "methods cannot take trait parameters or return slice pairs",
                 ));
             }
             let function = self.add(sig, method.body);

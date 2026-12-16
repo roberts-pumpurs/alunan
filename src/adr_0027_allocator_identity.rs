@@ -341,3 +341,27 @@ mod field_growth {
         .unwrap();
     }
 }
+
+#[cfg(test)]
+mod method_growth {
+    use crate::compiler::compile;
+
+    #[test]
+    fn method_parameters_can_supply_an_independent_allocator() {
+        let program = "
+            struct State<A> { data: Buffer<A>, n: usize }
+            impl<S> State<S> {
+                fn copyTo<P>(self only { &data }, dst: &mut Buffer<P>, pool: &mut Allocator<P>) -> Unit needs Alloc<P>, Free<P> {
+                    discard appendGrowing(dst, self.data.bytes(), pool);
+                }
+            }
+            fn save<X,Y>(state: &State<Y>, dst: &mut Buffer<X>, pool: &mut Allocator<X>) -> Unit needs Alloc<X>, Free<X> {
+                state.copyTo(dst, pool);
+            }";
+        compile(program).unwrap();
+        let err = compile(&program.replace("pool: &mut Allocator<X>", "pool: &mut Allocator<Y>"))
+            .err()
+            .unwrap();
+        assert!(err.message.contains("expected X, found Y"), "{err:?}");
+    }
+}

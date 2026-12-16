@@ -1967,3 +1967,8 @@ fn field_writes_preserve_the_other_field_when_one_request_fails() {
 fn field_growth_preserves_disjoint_views_and_frees_after_each_failure() {
     check_record_storage("field-growth");
 }
+
+#[test]
+fn method_growth_uses_the_field_in_the_remaining_owner() {
+    check_record_storage("method-growth");
+}

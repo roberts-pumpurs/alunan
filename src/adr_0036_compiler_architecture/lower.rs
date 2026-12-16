@@ -31,6 +31,27 @@ enum BlockKind {
     Attempt(Ty),
 }
 
+impl Signature {
+    // Only ordinary arguments occupy value slots. Keep source positions
+    // for diagnostics and allocator substitutions.
+    fn argument_at<'a>(
+        &self,
+        receiver: Option<&'a Expr>,
+        args: &'a [Expr],
+        index: usize,
+    ) -> &'a Expr {
+        let position = self
+            .callbacks
+            .iter()
+            .fold(index, |pos, cb| pos + usize::from(cb.position <= pos));
+        match receiver {
+            Some(receiver) if position == 0 => receiver,
+            Some(_) => &args[position - 1],
+            None => &args[position],
+        }
+    }
+}
+
 type LibraryBody = (Signature, Vec<Stmt>);
 
 struct Builder<'a> {
@@ -1417,14 +1438,7 @@ impl Builder<'_> {
         span: &Span,
     ) -> Result<Vec<LocalId>> {
         let offset = usize::from(receiver.is_some());
-        let argument = |index| {
-            let position = callee.argument_position(index);
-            if position < offset {
-                receiver.unwrap()
-            } else {
-                &args[position - offset]
-            }
-        };
+        let argument = |index| callee.argument_at(receiver, args, index);
         let count = callee.params.len() + callee.callbacks.len() - offset;
         if args.len() != count {
             let noun = if count == 1 { "argument" } else { "arguments" };
@@ -1901,7 +1915,7 @@ impl Builder<'_> {
             let types = values
                 .iter()
                 .enumerate()
-                .map(|(i, &id)| (self.ty(id), &args[callee.argument_position(i)].span))
+                .map(|(i, &id)| (self.ty(id), &callee.argument_at(receiver, args, i).span))
                 .collect::<Vec<_>>();
             let (result, effects) = crate::identity::instantiate(callee, self.function, &types)?;
             (result, std::borrow::Cow::Owned(effects))

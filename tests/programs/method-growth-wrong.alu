@@ -1,0 +1,11 @@
+struct State<A> { data: Buffer<A>, count: usize }
+
+impl<S> State<S> {
+    fn append(self only { &mut data }, bytes: Bytes, pool: &mut Allocator<S>) -> Unit needs Alloc<S>, Free<S> {
+        discard appendGrowing(&mut self.data, bytes, pool);
+    }
+}
+
+fn wrong<P, Q>(state: &mut State<Q>, pool: &mut Allocator<P>) -> Unit needs Alloc<P>, Free<P> {
+    state.append(b"other", pool);
+}

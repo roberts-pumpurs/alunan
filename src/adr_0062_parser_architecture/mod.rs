@@ -22,6 +22,7 @@ pub enum Declaration {
         span: Span,
     },
     Impl {
+        brand: Option<(String, (String, Span))>,
         lifetimes: Vec<(String, Span)>,
         arguments: Vec<(String, Span)>,
         bound: Option<String>,

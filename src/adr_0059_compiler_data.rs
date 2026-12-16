@@ -285,14 +285,6 @@ impl Signature {
                 .map(|p| p.1)
                 .eq(op.params.iter().map(|p| p.1))
     }
-
-    // Only ordinary arguments occupy value slots. Keep source positions
-    // for diagnostics and allocator substitutions.
-    pub fn argument_position(&self, index: usize) -> usize {
-        self.callbacks
-            .iter()
-            .fold(index, |pos, cb| pos + usize::from(cb.position <= pos))
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

@@ -1265,12 +1265,24 @@ fn field_growth_rechecks_a_lost_brand_and_erases_its_name() {
     let src = include_str!("programs/field-growth.alu");
     let renamed = src.replace("<P>", "<Pool>");
     let erased = src.replace("&mut State<P>", "&mut State");
+    compare_brand_edits(src, &renamed, &erased, "name the allocator identity");
+}
+
+#[test]
+fn method_growth_rechecks_the_impl_argument_and_erases_its_name() {
+    let src = include_str!("programs/method-growth.alu");
+    let renamed = src.replace("<S>", "<Scratch>");
+    let wrong = src.replace("impl<S> State<S>", "impl<S> State<T>");
+    compare_brand_edits(src, &renamed, &wrong, "expected allocator identity `S`");
+}
+
+fn compare_brand_edits(src: &str, renamed: &str, invalid: &str, reason: &str) {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("source.alu");
     fs::write(&file, src).unwrap();
     let baseline = invoke(dir.path(), &file, "dump-c", &[]);
     assert!(baseline.status.success(), "{baseline:?}");
-    for (edit, ok) in [(&renamed, true), (&erased, false), (&renamed, true)] {
+    for (edit, ok) in [(renamed, true), (invalid, false), (renamed, true)] {
         fs::write(&file, edit).unwrap();
         let clean = tempfile::tempdir().unwrap();
         let cached = invoke(dir.path(), &file, "dump-c", &[]);
@@ -1279,9 +1291,7 @@ fn field_growth_rechecks_a_lost_brand_and_erases_its_name() {
             assert_eq!(cached, baseline);
         } else {
             assert_eq!(cached.status.code(), Some(2));
-            assert!(
-                String::from_utf8_lossy(&cached.stderr).contains("name the allocator identity")
-            );
+            assert!(String::from_utf8_lossy(&cached.stderr).contains(reason));
         }
     }
 }

@@ -228,7 +228,17 @@ pub(super) fn scoped_signature(
         if let Ty::SelfRef(record, _) | Ty::Fields(record, _) = &mut parameter {
             // A permission can hide its owner's allocator. Never use the
             // declaration's local index as a brand in this signature.
-            record.brand = if t.args.is_empty() {
+            record.brand = if let Scope::Method(receiver) = scope
+                && params.is_empty()
+            {
+                if receiver.brand.is_some() && record.brand.is_none() {
+                    return Err(Error::new(
+                        t.span,
+                        "the receiver selects no owned storage, declare this method in an impl without an allocator identity",
+                    ));
+                }
+                receiver.brand
+            } else if t.args.is_empty() {
                 None
             } else if record.brand.is_some() {
                 Some(identity::brand(&t, &brands)?)
@@ -717,6 +727,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     for declaration in implementations {
         let Declaration::Impl {
             bound,
+            brand,
             record,
             methods,
             span,
@@ -728,7 +739,18 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
         if let Some(bound) = bound {
             out.implement(bound, record, methods, span)?;
         } else {
-            out.inherent(record, methods, span)?;
+            let brand = if let Some((declared, (used, site))) = brand {
+                if declared != used {
+                    return Err(Error::new(
+                        site,
+                        format!("expected allocator identity `{declared}` on {record}"),
+                    ));
+                }
+                Some(declared)
+            } else {
+                None
+            };
+            out.inherent(record, brand, methods, span)?;
         }
     }
     out.defs.aliases.validate(&out.signatures)?;

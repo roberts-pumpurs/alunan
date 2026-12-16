@@ -138,4 +138,20 @@ On a concrete value the compiler looks for an inherent method first.
 A trait bound selects that trait's method. Bind a constructed value
 before calling a method. See [mixed field borrows](0023-mixed-field-borrows.md)
 for exclusive permissions. Inherent methods can [forward raises](0050-explicit-propagation.md#method-calls).
-Generic methods remain open.
+
+## Allocator identity on a receiver
+
+Search [the method example](../../tests/programs/method-growth.alu) for
+`impl<S> State<S>`. The caller lends `label` to `rename` after moving
+`count` out of the struct. The signature requires `Allocator<S>` for
+growth. Passing [another allocator](../../tests/programs/method-growth-wrong.alu)
+fails at that argument. The diagnostic also marks the receiver that
+fixed `S`. A separate method parameter can name a different allocator
+when copying bytes into another owner's storage.
+
+Declare methods that need only a scalar field in `impl State`. A
+remainder with just that field carries no allocator identity.
+Run `cargo test --locked method_growth` to check the split, both
+allocation failures and the two release paths. Renaming `S` leaves
+the generated C unchanged. Trait bounds on method type parameters
+remain open.

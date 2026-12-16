@@ -1855,3 +1855,53 @@ fn field_growth_requires_the_identity_even_when_forwarded() {
         );
     }
 }
+
+#[test]
+fn method_growth_checks_the_receiver_and_points_to_the_allocator_argument() {
+    let bad = include_str!("programs/method-growth-wrong.alu");
+    let good = include_str!("programs/method-growth.alu");
+    let diagnostic = rejection("method-growth", bad);
+    for text in [
+        "State.append: expected Q, found P",
+        "identity fixed by this argument",
+        "state.append(b\"other\", pool)",
+    ] {
+        assert!(diagnostic.contains(text), "{diagnostic}");
+    }
+    for (edit, reason) in [
+        (
+            good.replace("impl<S> State<S>", "impl<S> State<A>"),
+            "expected allocator identity `S`",
+        ),
+        (
+            good.replace("fn fill(", "fn fill<S>("),
+            "duplicate allocator identity",
+        ),
+        (
+            good.replace("self only { &mut label }", "self only { &mut count }"),
+            "receiver selects no owned storage",
+        ),
+        (
+            good.replace("self only { &mut label }", "&mut self"),
+            "lacks required field `count`",
+        ),
+        (
+            good.replace("row.rename(\"label\", alloc);", "row.fill(alloc);"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            good.replace("needs Alloc<S>, Free<S>", "needs Alloc<S>"),
+            "Free<S>",
+        ),
+        (
+            String::from("struct Count { n: usize } impl<S> Count<S> {}"),
+            "Count has no allocator identity",
+        ),
+    ] {
+        let diagnostic = rejection("method-growth", &edit);
+        assert!(
+            diagnostic.contains(reason),
+            "{diagnostic} expected {reason}"
+        );
+    }
+}
