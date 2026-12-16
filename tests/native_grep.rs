@@ -1640,6 +1640,7 @@ fn compound_guards_check_the_right_operand_only_after_a_false_left_operand() {
 
 #[test]
 fn literal_predicates_need_no_runtime_validation() {
+    compare_sanitized_program("literal-repeat", "abc\nabc\nabc\n");
     compare_sanitized_program("literal-pattern", "one\ntwo\nthree\n");
     let dump = Command::new(ALUNAN)
         .args(["dump-c", "tests/programs/literal-pattern.alu"])

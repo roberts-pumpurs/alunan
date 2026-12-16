@@ -789,10 +789,14 @@ for the packaged compiler.
   under ADRs 0012, 0034 and 0060. Check both guard directions in
   `lower.rs` and reject invalidated views and different inputs.
   Run `cargo test --locked -- predicate_alias polonius_matches`.
-- [ ] Check repeated literals under ADRs 0034 and 0037. With bounded
+- [x] [Check repeated literals](adr/0034-general-refinements.md#repeated-literals) under ADRs 0034 and 0037. With bounded
   evaluation in `interpret.rs`, charge once per distinct predicate and
   byte sequence in each caller. Preserve each diagnostic and recheck
   edited helpers. Run `cargo test --locked literal_predicates`.
+- [ ] Verify explicit discard under ADR 0010 after ADRs 0009 and
+  0014. Check `adr_0010_discard.rs` against storage pairs and retry
+  errors. Count calls and distinguish a discarded error from a
+  discarded success with `cargo test --locked explicit_discard`.
 
 ### Verification rules
 

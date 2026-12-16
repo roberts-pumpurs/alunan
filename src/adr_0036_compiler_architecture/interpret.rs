@@ -1524,34 +1524,47 @@ impl Program {
             steps: 4096,
             ..Work::default()
         };
-        Error::collect(checks.into_iter().map(|check| {
+        // A caller pays for each pure predicate and byte sequence once.
+        // Keep source sites out of the answer so every failed use gets a label.
+        let mut answers = std::collections::HashMap::new();
+        Error::collect(checks.iter().map(|check| {
             let f = &self.signatures[check.predicate];
-            let answer =
-                self.bounded_answer(check.predicate, vec![Value::Bytes(&check.bytes)], &mut work);
-            if trace {
-                eprintln!(
-                    "evaluate predicate {} on {} literal bytes: {:?}",
-                    f.name,
-                    check.bytes.len(),
-                    answer.map(|n| n != 0)
-                );
-            }
-            let message = match answer {
-                Some(0) => format!("{} rejects this byte literal", f.name),
-                Some(_) => return Ok(()),
-                None if work.exhausted => format!(
-                    "inconclusive literal check for {}: evaluation budget exhausted",
-                    f.name
-                ),
-                None => format!(
-                    "inconclusive literal check for {}: use an explicit guard",
-                    f.name
-                ),
+            let message = answers
+                .entry((check.predicate, check.bytes.as_ref()))
+                .or_insert_with(|| {
+                    let answer = self.bounded_answer(
+                        check.predicate,
+                        vec![Value::Bytes(&check.bytes)],
+                        &mut work,
+                    );
+                    if trace {
+                        eprintln!(
+                            "evaluate predicate {} on {} literal bytes: {:?}",
+                            f.name,
+                            check.bytes.len(),
+                            answer.map(|n| n != 0)
+                        );
+                    }
+                    Some(match answer {
+                        Some(0) => format!("{} rejects this byte literal", f.name),
+                        Some(_) => return None,
+                        None if work.exhausted => format!(
+                            "inconclusive literal check for {}: evaluation budget exhausted",
+                            f.name
+                        ),
+                        None => format!(
+                            "inconclusive literal check for {}: use an explicit guard",
+                            f.name
+                        ),
+                    })
+                });
+            let Some(message) = message else {
+                return Ok(());
             };
-            let mut error = Error::new(check.literal.clone(), message)
+            let mut error = Error::new(check.literal.clone(), message.clone())
                 .related(f.span.clone(), "predicate declared here");
             if check.literal != check.site {
-                error = error.related(check.site, "this use requires the predicate");
+                error = error.related(check.site.clone(), "this use requires the predicate");
             }
             Err(error)
         }))

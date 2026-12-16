@@ -216,3 +216,28 @@ proves the predicate for the selected value alone. Even an unused
 reads the stale view and fails. Run `cargo test --locked predicate_alias`
 to compare diagnostics after edits and generated C with and without
 the extra names.
+
+## Repeated literals
+
+Search [literal-repeat.alu](../../tests/programs/literal-repeat.alu)
+for `Token`. The two spellings `b"abc"` and `b"a\x62c"` give `valid`
+the same input. Charge the caller once for that evaluation. The
+`Header` annotation still requires a call to `header`. Each caller
+starts with a fresh budget and an empty table. Keep the span of each
+use so that [both rejected literals](../../tests/programs/literal-repeat-invalid.alu)
+get a diagnostic after an edit to `permitted`.
+
+Run `cargo test --locked literal_predicates`. To compare with the
+release compiler at `708436a`, save that binary as `/tmp/before` and run
+
+```sh
+cargo build --locked --release
+python3 docs/research/pilot/literals.py /tmp/before target/release/alunan
+```
+
+With two equal 128-byte inputs, the second call used to exhaust the
+4,096-step budget. The compiler now accepts the program. Both versions
+run out of steps with two different 128-byte inputs. For equal 96-byte
+inputs, median warm check time over 21 runs on the M4 Pro was 4.14 ms
+before and 4.18 ms after. The change saves proof steps. The timings
+give no reason to persist these answers across commands.

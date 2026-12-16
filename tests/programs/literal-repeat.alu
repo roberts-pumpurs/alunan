@@ -1,0 +1,25 @@
+type Token = { x: Bytes | valid(x) };
+type Header = { x: Bytes | header(x) };
+
+fn permitted(c: u8) -> Bool { c != b'!' }
+
+fn valid(x: Bytes) -> Bool {
+    let mut i = 0;
+    while i < x.len() {
+        if !permitted(x[i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn header(x: Bytes) -> Bool { x.len() > 0 && x[0] == b'a' }
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let first: Token = b"abc";
+    let second: Token = b"a\x62c";
+    let label: Header = b"abc";
+    discard Stdout.line(first);
+    discard Stdout.line(second);
+    discard Stdout.line(label);
+    0
+}

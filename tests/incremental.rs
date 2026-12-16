@@ -603,6 +603,73 @@ fn map_err_rechecks_payload_types_and_variant_order() {
 }
 
 #[test]
+fn literal_predicates_share_work_only_for_equal_inputs_in_one_caller() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/literal-repeat.alu");
+    fs::write(&file, source).unwrap();
+    let first = trace(home, &file);
+    assert_eq!(
+        first.matches("evaluate predicate valid").count(),
+        1,
+        "{first}"
+    );
+    assert_eq!(
+        first.matches("evaluate predicate header").count(),
+        1,
+        "{first}"
+    );
+
+    let two_callers = format!(
+        r#"{source}
+        fn another() -> Token {{ b"abc" }}
+    "#
+    );
+    fs::write(&file, two_callers).unwrap();
+    assert_eq!(
+        trace(home, &file)
+            .matches("evaluate predicate valid")
+            .count(),
+        2
+    );
+
+    let repeated = source
+        .replace(r#"b"a\x62c""#, r#"b"abc""#)
+        .replace("abc", &"a".repeat(128));
+    fs::write(&file, &repeated).unwrap();
+    trace(home, &file);
+    for (edit, message, count) in [
+        (
+            include_str!("programs/literal-repeat-invalid.alu").to_owned(),
+            "valid rejects this byte literal",
+            2,
+        ),
+        (
+            source.replace("== b'a'", "== b'z'"),
+            "header rejects this byte literal",
+            1,
+        ),
+        (
+            repeated.replacen(&"a".repeat(128), &"b".repeat(128), 1),
+            "evaluation budget exhausted",
+            2,
+        ),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let cached = invoke(home, &file, "check", &[]);
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(cached, invoke(clean.path(), &file, "check", &[]));
+        assert_eq!(cached.status.code(), Some(2));
+        let errors = String::from_utf8(cached.stderr).unwrap();
+        assert_eq!(errors.matches(message).count(), count, "{errors}");
+        if count == 2 && message.starts_with("valid") {
+            assert!(errors.contains("let first:") && errors.contains("let second:"));
+        }
+    }
+}
+
+#[test]
 fn literal_predicates_follow_edits_to_a_transitive_callee() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();

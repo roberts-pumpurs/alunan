@@ -98,6 +98,7 @@ inline-retry-wrong.alu allocator identity mismatch in consume: expected S, found
 joined-bound-handler.alu cannot prove the required count bound
 joined-bound-stale.alu cannot prove the required count bound
 literal-invalid.alu valid rejects this byte literal
+literal-repeat-invalid.alu valid rejects this byte literal
 literal-underflow.alu cannot prove the required count bound
 loop-stalled.alu cannot prove loop progress on every back edge
 map-err-missing.alu cannot propagate WriteError here
