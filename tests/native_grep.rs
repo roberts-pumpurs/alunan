@@ -3923,3 +3923,8 @@ fn io_variant_distinguishes_named_and_other_host_failures() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn length_guard_preserves_only_the_loop_choice_and_write_conditions() {
+    check_guarded_output("length-guard", 3, &["L\nL\nR\nR\nR\nR"]);
+}

@@ -4668,3 +4668,43 @@ fn mutual_tail_computed_transfer_requires_nonincrease_and_a_strict_return_path()
     let underflow = source.replace("if step > n { return false; }", "");
     assert!(rejected_edits(home, &file, &underflow).contains("subtraction stays nonnegative"));
 }
+
+#[test]
+fn length_guard_rechecks_the_source_view_and_the_boundary() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let good = include_str!("programs/length-guard.alu");
+    fs::write(&file, good).unwrap();
+    trace(home, &file);
+    assert!(trace(home, &file).contains("reuse borrow(select)"));
+    let generated = invoke(home, &file, "dump-c", &[]);
+    assert!(generated.status.success());
+    for (edit, witness) in [
+        (
+            include_str!("programs/length-guard-other.alu").to_owned(),
+            "data.len() = 0, other.len() = 1, mid = 1",
+        ),
+        (
+            good.replace("data.len() < mid", "data.len() <= mid"),
+            "data.len() = 0, mid = 0",
+        ),
+        (
+            include_str!("programs/length-guard-clear.alu").to_owned(),
+            "mid = 1",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(
+            diagnostic.contains(witness)
+                && diagnostic.contains("borrow starts here")
+                && diagnostic.contains("this use still needs the bytes"),
+            "{diagnostic}"
+        );
+    }
+    fs::write(&file, good).unwrap();
+    assert_eq!(
+        generated,
+        invoke(&home.join("restored"), &file, "dump-c", &[])
+    );
+}

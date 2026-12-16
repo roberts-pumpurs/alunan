@@ -1,0 +1,8 @@
+fn select<A>(data: &mut Buffer<A>, mid: usize) -> Unit needs Stdout {
+    let mut left = [b'L'; 1];
+    let mut right = [b'R'; 1];
+    let line = if mid <= data.len() { &left[0..1] } else { &right[0..1] };
+    data.clear();
+    if data.len() < mid { left[0] = b'x'; }
+    discard Stdout.line(line);
+}

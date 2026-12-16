@@ -18,8 +18,8 @@ borrow-result-stale.alu exclusive access would invalidate borrowed bytes
 buffer-pair-identity.alu both owners in a pair must use the same allocator
 buffer-pair-lost.alu cannot discard an owner in a pair, bind and release or transfer each owner
 buffer-pair-stale.alu exclusive access would invalidate borrowed bytes
-byte-alias.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for i = 0, j = 0)
-byte-choice-conflict.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint
+byte-alias.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for data.len() = 1, i = 0, j = 0)
+byte-choice-conflict.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for data.len() = 2)
 callback-bound-panic.alu callback `write` declares Panic, which violates NoRaise
 callback-files-swapped.alu file policy mismatch forwarding store: expected T, found S
 callback-lifetime-wrong.alu callback `pick` does not match the parameter `f`
@@ -80,9 +80,9 @@ guard-either.alu cannot prove valid for this argument on every path
 guard-width-overlap.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for count = 4294967296)
 guarded-byte-past-end.alu cannot prove the byte index is below the slice length
 guarded-snapshot-reset.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for mid = 1)
-handler-sibling-overlap.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for mid = 1)
+handler-sibling-overlap.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for data.len() = 1, mid = 1)
 handler-skips-free.alu owner may leave scope without Buffer.free
-handler-slices-overlap.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for mid = 1)
+handler-slices-overlap.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for data.len() = 1, mid = 1)
 handoff-dead-break.alu free or transfer the buffer before this permanent handoff, cannot establish a reachable break
 handoff-file-dead.alu close or transfer the file before this permanent handoff, cannot establish a reachable break
 handoff-leak.alu free or transfer the buffer before this permanent handoff
@@ -100,6 +100,8 @@ inline-retry-wrong.alu allocator identity mismatch in consume: expected S, found
 io-variant-missing.alu missing match arm for Err(error: WriteError)
 joined-bound-handler.alu cannot prove the required count bound
 joined-bound-stale.alu cannot prove the required count bound
+length-guard-clear.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for mid = 1)
+length-guard-other.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint (numeric guards overlap for data.len() = 0, other.len() = 1, mid = 1)
 literal-invalid.alu valid rejects this byte literal
 literal-repeat-invalid.alu valid rejects this byte literal
 literal-underflow.alu cannot prove the required count bound

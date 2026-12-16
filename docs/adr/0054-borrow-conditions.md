@@ -113,3 +113,24 @@ operand, its width or a range endpoint can require a new proof.
 Run `cargo test --locked guard_width` for all 36 pairs of comparison
 operators at each width, edits with cached proofs and both execution
 paths. Run `cargo test --locked disk_cache` for edits to unrelated bytes.
+
+## Repeated length guards
+
+In [length-guard.alu](../../tests/programs/length-guard.alu), can
+the loop write to `left` while `line` borrows it? Search for
+`saved`. Both names refer to `data`, so `data.len() < mid` and
+`mid <= saved.len()` cannot both hold. The compiler tracks the
+length even when the comparisons run on every iteration. It also
+knows the lengths of fixed arrays, literals and lists of text parts.
+
+[Changing the source](../../tests/programs/length-guard-other.alu)
+allows a conflict with lengths zero and one at `mid = 1`.
+[Clearing a buffer](../../tests/programs/length-guard-clear.alu)
+between two length reads can change the second answer. Each call
+to `buffer.len()` creates a fresh view.
+
+Run `cargo test --locked length_guard`. The native code has three
+branches, one each for the loop, the choice and the write. Comparing
+`alunan check` with `b011e30` on all 471 previous test programs
+preserved every exit status. Four diagnostics gained a length
+alongside the conflicting indices or writes.

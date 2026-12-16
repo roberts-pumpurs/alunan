@@ -95,9 +95,11 @@ for f in examples/*.alu; do
 done
 ```
 
-A separate checkout at `708436a` passed 776 tests in each profile,
+A separate checkout at `b011e30` passed 783 tests in each profile,
 all examples, and 14 system grep comparisons plus six argument cases
-per engine. See [the distribution checks](../scripts/build-macos.sh)
+per engine. The [program corpus](research/pilot/corpus.py) passed
+1,048 execution comparisons and 213 expected rejections at that revision.
+See [the distribution checks](../scripts/build-macos.sh)
 for the packaged compiler.
 
 ### Pilot work log
@@ -805,10 +807,15 @@ for the packaged compiler.
   direct counter forwarding. Check expressions in `adr_0061_constraint_checking.rs`
   and reject every cycle without a strict decrease in `adr_0045_termination.rs`.
   Run `cargo test --locked mutual_tail` and [the graph comparison](research/termination.md#computed-arguments).
-- [ ] Relate repeated length guards under ADR 0054 after loan
+- [x] [Relate repeated length guards](adr/0054-borrow-conditions.md#repeated-length-guards) under ADR 0054 after loan
   selection in ADR 0053. In `adr_0054_borrow_conditions.rs` recognize
   the same immutable view through a loop. Keep distinct views and
   fresh buffer reads independent. Run `cargo test --locked length_guard`.
+- [ ] Use parameter contracts in borrow checks under ADRs 0043 and
+  0054. Reuse plain comparisons from the signature in
+  `adr_0054_borrow_conditions.rs` and keep every alternative in a
+  disjunction. Run `cargo test --locked borrow_contract` to check
+  edits that weaken the promise or violate it at the call.
 
 ### Verification rules
 
@@ -871,7 +878,7 @@ nothing. Update the row when a test lands.
 | [0042](adr/0042-reusable-indices.md) | Prototype verified. An ordinary Alunan helper returns the requested offset on success. | 0034, 0041 | [`adr_0042_reusable_indices`](../src/adr_0042_reusable_indices.rs) | Check the requested index once across ordered lengths. Reject substituted zero, unrelated lengths and reuse after a shorter refill. Emit a single integer. | `cargo test --locked reusable_indices` |
 | [0043](adr/0043-refinement-aliases.md) | Prototype verified. Multiple same-width counter arguments, equality, comparisons, conjunctions and byte policies work. | 0034, 0041 | [`adr_0043_refinement_aliases`](../src/adr_0043_refinement_aliases.rs) | Resolve binders before substitution. Distinguish an 8192-byte count from index 8191. Preserve old limits across assignment. Compare inline and alias C and invalidate edited contracts. | `cargo test --locked refinement_aliases`, `cargo test --locked reusable_indices`, `cargo test --locked policy_refinement` |
 | [0046](adr/0046-never.md) | Prototype verified. Permanent calls and event loops require transfer or release. | 0014, 0045 | [`adr_0046_never`](../src/adr_0046_never.rs) | Accept a nonreturning event loop. Reject fallthrough, reachable returns and a stalled inner scan. Require `Stall` on a wrapper that can also return. Reject a stranded buffer or file. Count closes before abort. | `cargo test --locked adr_0046_never` and `cargo test --locked handoff` |
-| [0054](adr/0054-borrow-conditions.md) | Partial. Unsigned guards cover u8, u32, u64 and usize definitions outside cycles. Loop-carried relationships remain conservative. | 0053, 0061 | [`adr_0054_borrow_conditions`](../src/adr_0054_borrow_conditions.rs) | Accept complementary and transitive guards. Reject equality overlap, a missing comparison, reassignment and exhausted proofs. Emit no extra native guard. | `cargo test --locked adr_0054_borrow_conditions`, `cargo test --locked guarded_view`, `cargo test --locked guarded_snapshot`, `cargo test --locked guard_width` |
+| [0054](adr/0054-borrow-conditions.md) | Partial. Unsigned guards cover u8, u32, u64 and usize definitions outside cycles. Stable view lengths survive loops. Loop-carried relationships remain conservative. | 0053, 0061 | [`adr_0054_borrow_conditions`](../src/adr_0054_borrow_conditions.rs) | Accept complementary and transitive guards. Reject equality overlap, a missing comparison, reassignment and exhausted proofs. Emit no extra native guard. | `cargo test --locked adr_0054_borrow_conditions`, `cargo test --locked guarded_view`, `cargo test --locked guarded_snapshot`, `cargo test --locked guard_width`, `cargo test --locked length_guard` |
 | [0057](adr/0057-contract-diagnostics.md) | Partial. Collect missing predicates, unsafe arithmetic sites and independent body errors. Collect top-level name errors and errors across function and handler signatures. Type and effect aliases report independent failures within each phase. Later phases require valid prerequisites. | 0034, 0059 | [`adr_0057_contract_diagnostics`](../src/adr_0057_contract_diagnostics.rs) | Mark the return and declaration for a broken promise. Mark every failing caller for a weakened promise, including unused helpers. Distinguish unknown facts from proven violations. | `cargo test --locked both_commands_show_the_conflict`, `cargo test --locked contract_diagnostics`, `cargo test --locked resolution_diagnostics` and `cargo test --locked source_import` |
 | [0019](adr/0019-cleanup-ownership.md) | Partial. Close can return a count on success and a private retry handle on failure. Append handles are consumed on either close outcome. A failed cleanup can return a retry handle through `finish`. | 0014, 0018 | [`adr_0019_cleanup_ownership`](../src/adr_0019_cleanup_ownership.rs) | Simulate descriptor reuse after close fails. Never retry a consumed file. Allow only operations on the returned owner and reject dropping a pending close. | `cargo test --locked failed_close`, `cargo test --locked acquisition`, `cargo test --locked pending_close`, `cargo test --locked scoped_io_open`, `cargo test --locked private_field`, `cargo test --locked recovery_value`, `cargo test --locked recovery_pair`, `cargo test --locked finish_recovery`, `cargo test --locked inline_retry` |
 | [0022](adr/0022-receiver-fields.md) | Partial. Methods and free functions check per-field access. Named field borrows work within a function. | 0012, 0021 | [`adr_0022_receiver_fields`](../src/adr_0022_receiver_fields.rs) | Permit `hits` on a remainder with count. Reject missing fields, undeclared helper access and conflicts on the listed fields. | `cargo test --locked receiver_fields` and `cargo test --locked method_growth`, `cargo test --locked private_field` |

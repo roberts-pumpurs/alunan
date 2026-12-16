@@ -26,6 +26,15 @@ enum Input<'a> {
     Derived(&'a Op),
 }
 
+// A view contributes its length. A mutable buffer has no stable
+// length of its own. Each BufferView instruction takes a fresh snapshot.
+fn sequence(ty: Ty) -> bool {
+    matches!(
+        ty,
+        Ty::Bytes | Ty::Text | Ty::Arguments | Ty::TextParts | Ty::ByteArray
+    )
+}
+
 // A proof about a count above u32::MAX can change after a type edit.
 // Store the domain in the same input that the cache hashes.
 fn maximum(ty: Ty) -> Option<u64> {
@@ -34,6 +43,7 @@ fn maximum(ty: Ty) -> Option<u64> {
         Ty::U32 => Some(u32::MAX.into()),
         Ty::U64 => Some(u64::MAX),
         Ty::Usize => Some(usize::MAX as u64),
+        _ if sequence(ty) => Some(usize::MAX as u64),
         _ => None,
     }
 }
@@ -72,14 +82,21 @@ fn inputs<'a>(body: &'a Body, signature: &'a Signature) -> BTreeMap<LocalId, Inp
             if !defined.insert(id) || matches!(inst.op, Op::ForgetCounter) {
                 inputs.remove(&id);
                 unstable.insert(id);
-            } else if let Op::Constant(n) = inst.op {
-                inputs.insert(id, Input::Constant(n));
-            } else if !repeated.contains(&block) {
-                inputs.insert(id, Input::Snapshot(max));
+                continue;
+            }
+            let value = match &inst.op {
+                Op::Constant(n) | Op::Array(_, n) => Some(Input::Constant(*n)),
+                Op::Bytes(bytes) => Some(Input::Constant(bytes.len())),
+                Op::TextParts(parts) => Some(Input::Constant(parts.len())),
+                _ if !repeated.contains(&block) => Some(Input::Snapshot(max)),
+                _ => None,
+            };
+            if let Some(value) = value {
+                inputs.insert(id, value);
             }
             if matches!(
                 inst.op,
-                Op::Binary(Binary::Add | Binary::Sub, ..) | Op::Copy(_)
+                Op::Binary(Binary::Add | Binary::Sub, ..) | Op::Copy(_) | Op::Len(_)
             ) {
                 derived.insert(id, &inst.op);
             }
@@ -92,7 +109,7 @@ fn inputs<'a>(body: &'a Body, signature: &'a Signature) -> BTreeMap<LocalId, Inp
             continue;
         }
         let stable = match op {
-            Op::Copy(x) => inputs.contains_key(x),
+            Op::Copy(x) | Op::Len(x) => inputs.contains_key(x),
             Op::Binary(_, x, y) => inputs.contains_key(x) && inputs.contains_key(y),
             _ => unreachable!(),
         };
@@ -146,7 +163,7 @@ impl Proofs<'_> {
                 && let Some(Input::Derived(op)) = stable.get(&id)
             {
                 match **op {
-                    Op::Copy(x) => pending.push(x),
+                    Op::Copy(x) | Op::Len(x) => pending.push(x),
                     Op::Binary(_, x, y) => pending.extend([x, y]),
                     _ => unreachable!(),
                 }
@@ -195,7 +212,7 @@ impl Proofs<'_> {
         for (&dest, input) in &stable {
             let Input::Derived(op) = *input else { continue };
             let value = match *op {
-                Op::Copy(x) => term(x),
+                Op::Copy(x) | Op::Len(x) => term(x),
                 Op::Binary(Binary::Add, x, y) => term(x) + term(y),
                 Op::Binary(Binary::Sub, x, y) => term(x) - term(y),
                 _ => unreachable!(),
@@ -265,7 +282,15 @@ impl Proofs<'_> {
                             let Input::Parameter(name, _) = stable[id] else {
                                 return None;
                             };
-                            Some(format!("{name} = {}", model.eval(x, true)?.as_u64()?))
+                            let suffix = if sequence(body.locals[*id].0) {
+                                ".len()"
+                            } else {
+                                ""
+                            };
+                            Some(format!(
+                                "{name}{suffix} = {}",
+                                model.eval(x, true)?.as_u64()?
+                            ))
                         })
                         .collect::<Vec<_>>();
                     if !values.is_empty() {
@@ -421,5 +446,37 @@ mod snapshots {
             assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
             assert_eq!(&source[err.span], "left[0]");
         }
+    }
+}
+
+#[cfg(test)]
+mod lengths {
+    use crate::compiler::compile;
+
+    #[test]
+    fn length_guard_uses_fixed_lengths_and_separates_fresh_views_inside_a_loop() {
+        let source = include_str!("../tests/programs/length-guard.alu");
+        for (init, limit) in [("b\"xy\"", 2), ("[0u8; 3]", 3), ("&[\"a\", \"b\"]", 2)] {
+            let code = source
+                .replace("let saved = data;", &format!("let fixed = {init};"))
+                .replace("data.len() < mid", &format!("fixed.len() < {limit}"))
+                .replace("mid <= saved.len()", "true");
+            compile(&code).unwrap();
+            let wrong = code.replace("fixed.len() <", "fixed.len() <=");
+            let error = compile(&wrong).err().unwrap();
+            assert!(
+                error.message.contains("invalidate borrowed bytes"),
+                "{error:?}"
+            );
+        }
+        let fresh = source.replace("let saved = data;", "").replace(
+            "let line =",
+            "let saved = if i == 0 { data } else { other }; let line =",
+        );
+        let error = compile(&fresh).err().unwrap();
+        assert!(
+            error.message.contains("invalidate borrowed bytes"),
+            "{error:?}"
+        );
     }
 }
