@@ -237,7 +237,12 @@ impl Builder<'_> {
                 } else {
                     self.emit(Ty::Record(r), Op::Payload(value), &arm.span)
                 };
-                self.split_storage_pair(pair, names, borrow.map(|(_, access)| access), &arm.span)?;
+                self.split_storage_pair(
+                    pair,
+                    names,
+                    borrow.map(|(_, access)| (access, exclusive)),
+                    &arm.span,
+                )?;
                 &[][..]
             } else {
                 bindings

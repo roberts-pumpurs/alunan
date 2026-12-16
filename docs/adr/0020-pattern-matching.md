@@ -84,6 +84,21 @@ keeps the result borrowed through its last use. Run
 `cargo test --locked pair_pattern` to check all three access modes,
 coverage and cleanup after each allocation failure.
 
+## Reborrowing a pair
+
+Search [the swap example](../../tests/programs/pair-reborrow.alu)
+for `let both = &mut pair`. The reference already permits writes.
+The next line lends each position separately. After the swap, the
+writer observes `right` before `left`. The deferred release takes
+the pair in that same order. Declaring a [shared reference](../../tests/programs/pair-reborrow-shared.alu)
+with `let mut` cannot give it write permission.
+
+Run `cargo test --locked pair_reborrow`. The tests check release
+order after a failed write and reject a view used after the swap.
+They also compare the C emitted for [a pair of results](../../tests/programs/borrow-pair.alu)
+before and after adding its type to the binding. Both declarations
+permit the same borrows and produce identical C.
+
 ## Checks for the prototype
 
 1. Remove the `Both` arm from `exitCode`. Report the missing case even

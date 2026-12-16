@@ -200,6 +200,26 @@ pub fn lower(
     })
 }
 
+fn check_mutable_binding(ty: Ty, span: &Span) -> Result<()> {
+    if ty.is_counter()
+        || matches!(
+            ty,
+            Ty::Bool
+                | Ty::Buffer(_)
+                | Ty::OwnedFile(_)
+                | Ty::Record(_)
+                | Ty::ResultPair(_)
+                | Ty::Result(..)
+        )
+    {
+        return Ok(());
+    }
+    Err(Error::new(
+        span.clone(),
+        "this type does not support mutable bindings",
+    ))
+}
+
 impl Builder<'_> {
     fn binding(&self, name: &str, site: &Span) -> Result<()> {
         if self
@@ -521,22 +541,8 @@ impl Builder<'_> {
                             &self.brands,
                             &self.file_parameters,
                         )?;
-                        if *mutable
-                            && !matches!(
-                                expected,
-                                Ty::Usize
-                                    | Ty::U32
-                                    | Ty::U64
-                                    | Ty::Bool
-                                    | Ty::Record(_)
-                                    | Ty::OwnedFile(_)
-                                    | Ty::Result(..)
-                            )
-                        {
-                            return Err(Error::new(
-                                s.span.clone(),
-                                "this type does not support mutable bindings",
-                            ));
+                        if *mutable {
+                            check_mutable_binding(expected, &s.span)?;
                         }
                         let value = self.expect(init, expected)?;
                         if matches!(init.kind, Kind::Copy(_) | Kind::If(..)) {
@@ -565,24 +571,8 @@ impl Builder<'_> {
                         self.expr(value)?
                     } else {
                         let src = self.expr(value)?;
-                        if *mutable
-                            && !matches!(
-                                self.ty(src),
-                                Ty::Usize
-                                    | Ty::U32
-                                    | Ty::U64
-                                    | Ty::Bool
-                                    | Ty::Buffer(_)
-                                    | Ty::OwnedFile(_)
-                                    | Ty::Record(_)
-                                    | Ty::ResultPair(_)
-                                    | Ty::Result(..)
-                            )
-                        {
-                            return Err(Error::new(
-                                s.span.clone(),
-                                "expected a mutable counter, Bool, array, buffer or Result",
-                            ));
+                        if *mutable {
+                            check_mutable_binding(self.ty(src), &s.span)?;
                         }
                         if matches!(
                             self.ty(src),

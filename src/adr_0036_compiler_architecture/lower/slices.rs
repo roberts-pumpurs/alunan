@@ -120,7 +120,7 @@ impl Builder<'_> {
         &mut self,
         pair: LocalId,
         names: &[String; 2],
-        borrow: Option<Access>,
+        borrow: Option<(Access, bool)>,
         span: &Span,
     ) -> Result<()> {
         let decl = self
@@ -139,9 +139,7 @@ impl Builder<'_> {
                 continue;
             }
             let value = match borrow {
-                Some(access) => {
-                    self.borrow_field(pair, access == Access::Exclusive, i, access, span)?
-                }
+                Some((access, mutable)) => self.borrow_field(pair, mutable, i, access, span)?,
                 None => self.field_value(pair, i, &decl.fields[i], span),
             };
             self.names.insert(name.clone(), (value, false));
@@ -169,7 +167,8 @@ impl Builder<'_> {
                 ));
             }
             let access = if matches!(expr.kind, Kind::Borrow(_)) {
-                if !mutable {
+                // Storage projections check each field's write permission.
+                if !storage && !mutable {
                     return Err(Error::new(
                         expr.span.clone(),
                         format!("declare `{name}` with let mut to borrow it exclusively"),
@@ -186,7 +185,7 @@ impl Builder<'_> {
                 ));
             }
             if storage {
-                return self.split_storage_pair(pair, names, Some(access), span);
+                return self.split_storage_pair(pair, names, Some((access, mutable)), span);
             }
             for (i, binding) in names.iter().enumerate() {
                 if binding == "_" {

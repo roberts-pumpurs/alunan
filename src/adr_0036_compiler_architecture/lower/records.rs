@@ -344,6 +344,16 @@ impl Builder<'_> {
             && !(mutable && matches!(ty, Ty::Record(_)))
             && aliases.writes.access(ty.writes(), i) != Access::Exclusive
         {
+            if decl.positional {
+                return Err(Error::new(
+                    site.clone(),
+                    if matches!(ty, Ty::Record(_)) {
+                        "borrowing this pair exclusively requires a mutable owner, declare it with `let mut`"
+                    } else {
+                        "cannot borrow a shared pair exclusively, take the original reference with `&mut`"
+                    },
+                ));
+            }
             return Err(Error::new(
                 site.clone(),
                 format!(

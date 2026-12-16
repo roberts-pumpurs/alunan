@@ -1,0 +1,8 @@
+fn clear<A>(pair: (Buffer<A>, Buffer<A>)) -> (Buffer<A>, Buffer<A>) {
+    let mut both = &pair;
+    let (a, _) = &mut both;
+    a.*.clear();
+    move pair
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

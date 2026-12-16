@@ -3820,3 +3820,18 @@ fn named_release_keeps_the_owning_result_until_the_last_write() {
         ],
     );
 }
+
+#[test]
+fn pair_reborrow_swaps_both_blocks_before_deferred_release() {
+    check_release_order(
+        "tests/programs/pair-reborrow.alu",
+        "4",
+        &[
+            ("8 1 0 0 1 0", 1, "", ""),
+            ("8 2 0 0 2 0", 1, "1", ""),
+            ("8 0 0 1 2 1", 2, "21", ""),
+            ("8 0 0 2 2 2", 2, "21", "right\n"),
+            ("8 0 0 0 2 2", 0, "21", "right\nleft\n"),
+        ],
+    );
+}

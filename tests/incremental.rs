@@ -4327,3 +4327,49 @@ fn named_release_checks_the_owner_parameter_and_the_allocator_together() {
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }
+
+#[test]
+fn pair_reborrow_preserves_permissions_and_ignores_redundant_type_annotations() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/borrow-pair.alu");
+    fs::write(&file, source).unwrap();
+    let inferred = invoke(home, &file, "dump-c", &[]);
+    assert!(inferred.status.success());
+    let typed = source.replace(
+        "mut outcomes =",
+        "mut outcomes: (Result<usize, Overflow>, Result<u8, BoundsError>) =",
+    );
+    fs::write(&file, typed).unwrap();
+    assert_eq!(invoke(home, &file, "dump-c", &[]), inferred);
+    assert_eq!(invoke(&home.join("clean"), &file, "dump-c", &[]), inferred);
+    let output = invoke(home, &file, "run", &[]);
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"abc\n");
+    let source = include_str!("programs/pair-reborrow.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    let output = invoke(home, &file, "run", &[]);
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"right\nleft\n");
+    for (edit, reason) in [
+        (
+            include_str!("programs/pair-reborrow-shared.alu").to_owned(),
+            "cannot borrow a shared pair exclusively",
+        ),
+        (source.replace("let mut pair:", "let pair:"), "mutable"),
+        (
+            source
+                .replace("Buffer.swap", "let old = a.*.bytes(); Buffer.swap")
+                .replace(
+                    "let (first, last) = &pair;",
+                    "discard old.len(); let (first, last) = &pair;",
+                ),
+            "exclusive access would invalidate borrowed bytes",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

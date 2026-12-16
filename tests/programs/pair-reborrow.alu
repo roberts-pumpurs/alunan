@@ -1,0 +1,37 @@
+fn release<A>(pair: (Buffer<A>, Buffer<A>), alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    let (first, last) = move pair;
+    Buffer.free(move first, alloc);
+    Buffer.free(move last, alloc);
+}
+
+fn build<A>(alloc: &mut Allocator<A>) -> Result<(Buffer<A>, Buffer<A>), OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut left: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move left, alloc);
+    appendGrowing(&mut left, b"left", alloc)?;
+    let mut right: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move right, alloc);
+    appendGrowing(&mut right, b"right", alloc)?;
+    Ok((move left, move right))
+}
+
+fn send<A>(alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | WriteError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let mut pair: (Buffer<A>, Buffer<A>) = build(alloc)?;
+    defer release(move pair, alloc);
+    let both = &mut pair;
+    let (a, b) = &mut both;
+    Buffer.swap(&mut a.*, &mut b.*);
+    let (first, last) = &pair;
+    Stdout.line(first.*.bytes())?;
+    Stdout.line(last.*.bytes())?;
+    Ok(())
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match send(alloc) {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: WriteError) => 2,
+    }
+}
