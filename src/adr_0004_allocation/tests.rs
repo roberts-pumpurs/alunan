@@ -2035,3 +2035,57 @@ fn selected_storage_append_replaces_only_the_destination_on_success() {
         );
     }
 }
+
+#[path = "../../tests/support/cleanup.rs"]
+mod cleanup;
+
+#[test]
+fn ownership_model_requires_one_move_per_owner_on_each_exit() {
+    let mut accepted = 0;
+    let mut rejected = 0;
+    for case in cleanup::cases() {
+        let source = &case.source;
+        let result = compile(source);
+        if !case.errors.is_empty() {
+            let err = result.err().unwrap_or_else(|| panic!("accepted {source}"));
+            assert!(
+                case.errors
+                    .iter()
+                    .any(|message| err.message.contains(message)),
+                "{source}\n{err:?}"
+            );
+            rejected += 1;
+            continue;
+        }
+        let program = result.unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+        accepted += 1;
+        for run in cleanup::runs(case.success_order) {
+            let mut alloc = Counting {
+                fail_at: (run.fail_alloc != 0).then_some(run.fail_alloc),
+                ..Default::default()
+            };
+            let mut output = FailingLine(0, run.fail_write, vec![]);
+            let status = program.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut output,
+                &mut vec![],
+                &mut alloc,
+            );
+            assert_eq!(status, Some(run.status), "{source}");
+            assert_eq!(output.0, run.writes, "{source}");
+            assert_eq!(output.2, run.output.as_bytes(), "{source}");
+            assert_eq!(alloc.requests, [1, 2][..run.requests], "{source}");
+            assert_eq!(
+                alloc
+                    .released
+                    .iter()
+                    .map(|block| block[0])
+                    .collect::<Vec<_>>(),
+                run.releases.as_bytes(),
+                "{source}"
+            );
+        }
+    }
+    println!("{rejected} rejected, {accepted} valid cleanup plans");
+}

@@ -4141,3 +4141,77 @@ fn selected_storage_append_keeps_the_prefix_if_growth_fails() {
         ],
     );
 }
+
+#[path = "support/field_loans.rs"]
+mod field_loans;
+
+#[test]
+fn ownership_model_native_selected_fields_match_each_concrete_path() {
+    let suite = field_loans::suite(|_| {});
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("choices.alu");
+    fs::write(&file, &suite.program).unwrap();
+    let exe = dir.path().join("choices");
+    sanitized_command(file.to_str().unwrap(), &exe);
+    for (n, expected) in suite.output.iter().enumerate() {
+        let native = Command::new(&exe)
+            .env("ALUNAN_TEST_RELEASE_ORDER", "21")
+            .args([
+                "8",
+                "0",
+                "0",
+                "0",
+                "2",
+                &expected.lines().count().to_string(),
+                "--",
+            ])
+            .args(vec!["x"; n])
+            .output()
+            .unwrap();
+        assert!(native.status.success(), "{native:?}");
+        suite.check_output(n, &native.stdout);
+        assert!(native.stderr.is_empty());
+    }
+}
+
+#[path = "support/cleanup.rs"]
+mod cleanup;
+
+#[test]
+fn ownership_model_native_cleanup_releases_the_expected_allocations() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("cleanup.alu");
+    let exe = dir.path().join("cleanup");
+    for case in cleanup::cases() {
+        if !case.errors.is_empty() {
+            continue;
+        }
+        fs::write(&file, &case.source).unwrap();
+        sanitized_command(file.to_str().unwrap(), &exe);
+        for run in cleanup::runs(case.success_order) {
+            let native = Command::new(&exe)
+                .env("ALUNAN_TEST_RELEASE_ORDER", run.releases)
+                .args(
+                    [
+                        8,
+                        run.fail_alloc,
+                        0,
+                        run.fail_write,
+                        run.requests,
+                        run.writes,
+                    ]
+                    .map(|n| n.to_string()),
+                )
+                .output()
+                .unwrap();
+            assert_eq!(
+                native.status.code(),
+                Some(i32::from(run.status)),
+                "{}\n{native:?}",
+                case.source
+            );
+            assert_eq!(native.stdout, run.output.as_bytes(), "{}", case.source);
+            assert!(native.stderr.is_empty(), "{native:?}");
+        }
+    }
+}

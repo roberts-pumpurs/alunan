@@ -4,6 +4,9 @@ Start with the [build and run commands](../README.md#run-the-grep-matcher).
 Run `cargo test --locked` from the repository root. If CMake is missing
 and you have uv, prefix the Cargo command with `uv run --no-project --with cmake`.
 
+Follow the [ownership correctness roadmap](ownership-correctness.md) for
+checks that span multiple language decisions.
+
 ## Check and run grep
 
 - [x] Parse the [runnable matcher](../examples/line.alu) directly from source.

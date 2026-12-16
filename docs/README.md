@@ -23,6 +23,9 @@ The [language complexity audit](complexity-audit.md) inventories the
 syntax, groups the first 36 ADRs by implementation stage and gives runnable
 checks for parsing and cleanup.
 
+The [ownership correctness roadmap](ownership-correctness.md) tracks
+which borrow and cleanup rules have independent checks.
+
 ## Architecture decision records
 
 | Record | Status | Scope |

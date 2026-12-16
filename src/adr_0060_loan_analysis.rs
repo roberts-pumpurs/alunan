@@ -1048,3 +1048,62 @@ mod field_storage {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/support/field_loans.rs"]
+mod field_loans;
+
+#[test]
+fn ownership_model_checks_selected_fields_through_the_last_read() {
+    use crate::{allocation::System, compiler::compile};
+    let mut rejected = 0;
+    let suite = field_loans::suite(|source| {
+        rejected += 1;
+        let err = compile(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert!(
+            err.message.contains("invalidate borrowed bytes"),
+            "{source}\n{err:?}"
+        );
+        let origin = err
+            .labels()
+            .iter()
+            .find(|(_, label)| label == "borrow starts here")
+            .unwrap();
+        let borrow = &source[origin.0.clone()];
+        let conflict = &source[err.span.clone()];
+        assert!(
+            origin.0.start < source.find("let line").unwrap()
+                && err.span.start > source.find("let q").unwrap()
+                && conflict.starts_with("&mut row.")
+                && borrow.contains("row.")
+                && borrow.split('.').next_back() == conflict.split('.').next_back(),
+            "{source}\n{err:?}"
+        );
+        assert!(
+            err.labels()
+                .iter()
+                .any(|(span, _)| &source[span.clone()] == "Stdout.line(part)"),
+            "{source}\n{err:?}"
+        );
+    });
+    let program = compile(&suite.program)
+        .unwrap_or_else(|e| panic!("{}", e.render("choices.alu", &suite.program)));
+    for n in 0..suite.output.len() {
+        let mut out = vec![];
+        let status = program.command(
+            &[b"x".as_slice(); 4][..=n],
+            &mut std::io::empty(),
+            &mut out,
+            &mut vec![],
+            &mut System,
+        );
+        assert_eq!(status, Some(0));
+        suite.check_output(n, &out);
+    }
+    println!(
+        "{rejected} rejected, {} valid field choices",
+        suite.output[0].lines().count() / 3
+    );
+}
