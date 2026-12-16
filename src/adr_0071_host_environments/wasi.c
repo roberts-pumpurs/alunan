@@ -15,27 +15,30 @@ allocate_list(void *old, size_t prev, size_t align, size_t size) {
   return scratch;
 }
 #endif
+#ifdef ALU_RandomError
 IMPORT("random/random", "get-random-bytes")
 void random_bytes(uint64_t, Array *);
-static _Bool Entropy_fill(void *ctx, Array dest) {
+static Result Entropy_fill(void *ctx, Array dest) {
   if (dest.len > 256)
-    return 0;
+    return RandomError_Range;
   while (dest.len) {
     Array bytes;
     random_bytes(dest.len, &bytes);
     if (!bytes.len || bytes.len > dest.len)
-      return 0;
+      return RandomError_BindingError;
 #ifndef P3
     if (bytes.len != dest.len)
-      return 0;
+      return RandomError_BindingError;
 #endif
     memcpy(dest.data, bytes.data, bytes.len);
     dest.data += bytes.len;
     dest.len -= bytes.len;
   }
-  return 1;
+  return (Result){0};
 }
+#endif
 
+#ifdef ALU_ClockError
 IMPORT("clocks/monotonic-clock", "now") uint64_t monotonic(void);
 static Result MonoNow_now(void *ctx) { return (Result){.value = monotonic()}; }
 typedef struct {
@@ -51,10 +54,13 @@ static Result WallNow_now(void *ctx) {
   Instant t;
   wall(&t);
   // Negative P3 seconds also exceed the unsigned nanosecond limit.
-  if (t.nanos >= 1000000000 || t.seconds > (UINT64_MAX - t.nanos) / 1000000000)
-    return (Result){.error = READ_ERROR};
+  if (t.nanos >= 1000000000)
+    return ClockError_BindingError;
+  if (t.seconds > (UINT64_MAX - t.nanos) / 1000000000)
+    return ClockError_Range;
   return (Result){.value = t.seconds * 1000000000 + t.nanos};
 }
+#endif
 
 enum State { NEW, OPEN, CLOSED, FAILED };
 static enum State in_state, out_state;

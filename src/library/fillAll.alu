@@ -1,12 +1,12 @@
-use std::random::Entropy;
+use std::random::{Entropy, RandomError};
 
-pub fn fillAll(dest: &mut [u8]) -> Bool needs Entropy, Stall {
+pub fn fillAll(dest: &mut [u8]) -> Result<Unit, RandomError> needs Entropy, Stall {
     let mut at = 0;
     while at < dest.len() {
         let mut n = dest.len() - at;
         if n > 256 { n = 256; }
-        if !Entropy.fill(&mut dest[at..at + n]) { return false; }
+        Entropy.fill(&mut dest[at..at + n])?;
         at += n;
     }
-    true
+    Ok(())
 }

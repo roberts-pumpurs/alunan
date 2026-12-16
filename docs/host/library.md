@@ -53,6 +53,22 @@ can have written more. A successful zero count on nonempty input gives
 The [transfer test](../../tests/packages.rs) covers early EOF, the
 boundary between consecutive reads, overflow and a closed pipe.
 
+## Random bytes and elapsed time
+
+[Entropy.fill](../../src/adr_0071_host_environments/services.alu) returns
+`RandomError.Range` before touching a slice longer than 256 bytes.
+[fillAll](../../src/library/fillAll.alu) splits larger requests and
+propagates the first failure. Discard the whole output on error.
+The [WebSocket client](../../examples/websocket/src/frames.alu) obtains
+the mask before writing the header.
+
+[elapsedSince](../../src/library/elapsedSince.alu) passes through the
+clock's error. [elapsed](../../src/library/elapsed.alu) reports
+`ClockError.Reversed` when the end precedes the start.
+The [fault test](../../tests/library/provider-errors.alu) replaces
+the native calls in a test executable. It checks a failed second
+chunk, an invalid time fraction and a denied clock request.
+
 ## Transfer algorithms
 
 * writeAll holds the remaining suffix and a confirmed byte count. Call
@@ -84,9 +100,6 @@ boundary between consecutive reads, overflow and a closed pipe.
   progress on failure, including whether the final request is uncertain.
   Use checked totals. The read cursor can advance beyond bytes written.
   Reject empty scratch before either request. No implicit close or sync.
-* fillAll takes consecutive chunks of at most 256 bytes. On error
-  invalidate the requested output as a whole. A deterministic test
-  generator can implement a user service. It cannot issue Entropy.
 
 ## Example review
 

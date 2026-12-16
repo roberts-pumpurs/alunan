@@ -44,21 +44,40 @@ static Result Stdout_write(void *ctx, Bytes src) {
   return n > 0 ? (Result){.value = (size_t)n}
                : (Result){.error = WRITE_ERROR, .value = n < 0 ? errno : EIO};
 }
-static _Bool Entropy_fill(void *ctx, Array dest) {
-  return dest.len <= 256 && (!dest.len || getentropy(dest.data, dest.len) == 0);
+#ifdef ALU_RandomError
+static Result Entropy_fill(void *ctx, Array dest) {
+  if (dest.len > 256)
+    return RandomError_Range;
+  if (!dest.len || getentropy(dest.data, dest.len) == 0)
+    return (Result){0};
+  if (errno == EPERM || errno == EACCES)
+    return RandomError_Denied;
+  if (errno == ENOSYS)
+    return RandomError_Unsupported;
+  return RandomError_Io(errno);
 }
+#endif
+#ifdef ALU_ClockError
 static Result clock_ns(clockid_t clock) {
   struct timespec t;
-  if (clock_gettime(clock, &t))
-    return (Result){.error = READ_ERROR, .value = errno};
-  if (t.tv_nsec < 0 || t.tv_nsec >= 1000000000 || t.tv_sec < 0 ||
+  if (clock_gettime(clock, &t)) {
+    if (errno == EPERM || errno == EACCES)
+      return ClockError_Denied;
+    if (errno == EINVAL || errno == ENOSYS)
+      return ClockError_Unsupported;
+    return ClockError_Io(errno);
+  }
+  if (t.tv_nsec < 0 || t.tv_nsec >= 1000000000)
+    return ClockError_BindingError;
+  if (t.tv_sec < 0 ||
       (uint64_t)t.tv_sec > (UINT64_MAX - (uint64_t)t.tv_nsec) / 1000000000)
-    return (Result){.error = READ_ERROR, .value = ERANGE};
+    return ClockError_Range;
   return (Result){.value =
                       (uint64_t)t.tv_sec * 1000000000 + (uint64_t)t.tv_nsec};
 }
 static Result MonoNow_now(void *ctx) { return clock_ns(CLOCK_MONOTONIC); }
 static Result WallNow_now(void *ctx) { return clock_ns(CLOCK_REALTIME); }
+#endif
 
 #ifdef ALU_PARALLEL
 #include <pthread.h>

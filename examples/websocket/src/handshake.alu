@@ -188,7 +188,8 @@ pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes) -> Bool need
     let mut salt = [0u8; 16];
     let mut key = [0u8; 24];
     let mut proof = [0u8; 28];
-    Entropy.fill(&mut salt) && encode(&salt[0..16], &mut key)
+    match Entropy.fill(&mut salt) { Ok(_) => {}, Err(_) => {return false;}, };
+    encode(&salt[0..16], &mut key)
         && digest(&key[0..24], &mut proof)
         && sendAll(stream, b"GET ") && sendAll(stream, path) && sendAll(stream, b" HTTP/1.1\r\nHost: ") && sendAll(stream, host)
         && sendAll(stream, b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")

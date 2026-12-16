@@ -1,0 +1,20 @@
+use std::random::{Entropy, RandomError, fillAll};
+use std::time::{ClockError, WallNow, MonoNow, elapsedSince};
+// Put a local error before the provider enums so their tags change.
+enum Local { Other }
+fn main() -> Int needs Entropy, WallNow, MonoNow, Stall {
+    let mut buffer = [0u8; 513];
+    match fillAll(&mut buffer) {
+        Err(RandomError.Io(code)) => { if code != 99 {return 1;} },
+        Err(_) => {return 2;}, Ok(_) => {return 3;},
+    };
+    if buffer[255] != 1u8 || buffer[512] != 0u8 {return 4;}
+    match WallNow.now() {
+        Err(ClockError.BindingError) => {},
+        Err(_) => {return 5;}, Ok(_) => {return 6;},
+    };
+    match elapsedSince(0u64) {
+        Err(ClockError.Denied) => 0,
+        Err(_) => 7, Ok(_) => 8,
+    }
+}

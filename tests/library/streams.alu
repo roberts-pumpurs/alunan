@@ -1,12 +1,17 @@
 use std::io::{Stdin, Stdout, writeAll};
-use std::random::{Entropy, fillAll};
+use std::random::{Entropy, fillAll, RandomError};
 use std::time::{WallNow, MonoNow, elapsedSince};
 
 fn main() -> Int needs Stdin, Stdout, WallNow, MonoNow, Entropy, Stall {
     let start = match MonoNow.now() { Ok(n) => n, Err(_) => {return 1;}, };
     match WallNow.now() { Ok(_) => {}, Err(_) => {return 2;}, };
     let mut buffer = [0u8; 8193];
-    if !fillAll(&mut buffer) { return 3; }
+    match Entropy.fill(&mut buffer) {
+        Err(RandomError.Range) => {},
+        Err(_) => {return 9;},
+        Ok(_) => {return 10;},
+    };
+    match fillAll(&mut buffer) { Ok(_) => {}, Err(_) => {return 3;}, };
     loop {
         let n = match Stdin.read(&mut buffer) { Ok(n) => n, Err(_) => {return 4;}, };
         if n == 0 { break; }

@@ -62,7 +62,9 @@ The POSIX provider implements the operations behind the eleven
 [first milestone requests](host/contracts.md#operation-list). Some
 interfaces still differ from the proposal. Both clocks return unsigned
 nanoseconds. The wall clock rejects times before the Unix epoch.
-Entropy.fill returns Bool. The [standard stream helpers](host/library.md#bounded-standard-input-and-output)
+The [provider tests](../tests/library/provider-errors.alu) distinguish
+clock failures from entropy failures and check the cause after a partial
+fill. The [standard stream helpers](host/library.md#bounded-standard-input-and-output)
 and file copy report confirmed progress. TCP helpers still return Bool.
 The adapters do not expose all portable causes. The [directory launch decision](adr/0085-directory-launch.md)
 defines the platform-specific confinement checks. The wider

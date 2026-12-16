@@ -1,3 +1,9 @@
+enum zzAluHostRandomError {
+    Range, Denied, Unsupported, BindingError, Io(usize)
+}
+enum zzAluHostClockError {
+    Reversed, Range, Denied, Unsupported, BindingError, Io(usize)
+}
 effect zzAluHostNetAccept {
     fn next() -> Result<usize, ReadError>;
 }
@@ -19,13 +25,13 @@ effect zzAluHostThreads {
     fn stopping() -> Bool;
 }
 effect zzAluHostEntropy {
-    fn fill(dest: &mut [u8]) -> Bool;
+    fn fill(dest: &mut [u8]) -> Result<Unit, zzAluHostRandomError>;
 }
 effect zzAluHostWallNow {
-    fn now() -> Result<u64, ReadError>;
+    fn now() -> Result<u64, zzAluHostClockError>;
 }
 effect zzAluHostMonoNow {
-    fn now() -> Result<u64, ReadError>;
+    fn now() -> Result<u64, zzAluHostClockError>;
 }
 effect zzAluHostStdout {
     fn line(data: Bytes) -> Result<Unit, WriteError>;

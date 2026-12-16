@@ -266,11 +266,22 @@ fn counted_output_entropy_and_monotonic_time() {
         "app.alu",
         r#"
 use std::time::{WallNow, MonoNow};
-use std::random::Entropy;
+use std::random::{Entropy, RandomError};
 use std::io::Stdout;
 fn main() -> Int needs WallNow, MonoNow, Entropy, Stdout {
     let mut dest = [0u8;257];
-    if Entropy.fill(&mut dest) || !Entropy.fill(&mut dest[0..256]) { return 1; }
+    match Entropy.fill(&mut dest) {
+        Err(RandomError.Range) => {},
+        Err(_) => {return 1;},
+        Ok(_) => {return 9;},
+    };
+    let mut i = 0;
+    while i < dest.len() {
+        if dest[i] != 0u8 { return 10; }
+        i += 1;
+    }
+    match Entropy.fill(&mut dest[0..0]) { Ok(_) => {}, Err(_) => {return 11;}, };
+    match Entropy.fill(&mut dest[0..256]) { Ok(_) => {}, Err(_) => {return 12;}, };
     let a = match MonoNow.now() { Ok(n) => n, Err(_) => { return 2; }, };
     let b = match MonoNow.now() { Ok(n) => n, Err(_) => { return 3; }, };
     if b < a { return 4; }
@@ -283,6 +294,30 @@ fn main() -> Int needs WallNow, MonoNow, Entropy, Stdout {
 }"#,
     );
     assert_eq!(ok(dir, &["run", "app.alu"]).stdout, b"ok");
+}
+
+#[test]
+fn provider_failures_reach_the_caller_through_the_library() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(
+        dir,
+        "caller.alu",
+        include_str!("library/provider-errors.alu"),
+    );
+    write(dir, "faults.c", include_str!("library/provider-errors.c"));
+    let c = ok(dir, &["dump-c", "caller.alu"]);
+    fs::write(dir.join("caller.c"), c.stdout).unwrap();
+    let built = Command::new("cc")
+        .current_dir(dir)
+        .args([
+            "-std=c11", "-include", "faults.c", "caller.c", "-o", "caller",
+        ])
+        .status()
+        .unwrap();
+    assert!(built.success());
+    let status = Command::new(dir.join("caller")).status().unwrap();
+    assert!(status.success(), "{status}");
 }
 
 #[test]
@@ -550,7 +585,7 @@ use std::io::{readExact, readToEnd, writeAll, InputFailure, WriteFailure, Stdin,
 use std::random::{Entropy, fillAll};
 fn main() -> Int needs Stdin, Stdout, Entropy, Stall {
     let mut buf = [0u8;513];
-    if !fillAll(&mut buf) { return 1; }
+    match fillAll(&mut buf) { Ok(_) => {}, Err(_) => {return 1;}, };
     match readExact(&mut buf[0..0]) { Ok(_) => {}, Err(_) => {return 1;}, };
     match readExact(&mut buf[0..3]) {
         Ok(_) => {},

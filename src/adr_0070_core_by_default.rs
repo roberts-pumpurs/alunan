@@ -29,7 +29,7 @@ pub const SOURCES: &[Source] = &[
     library!("std::fs", "record", "record", "RecordError"),
     library!("std::fs", "recordSynced", "recordSynced", "SyncedError"),
     library!("std::fs", "readFile", "readFile"),
-    library!("std::time", "elapsed", "elapsed", "ClockError"),
+    library!("std::time", "elapsed", "elapsed"),
     library!("std::time", "elapsedSince", "elapsedSince"),
     library!("std::hal::i2c", "i2c", "BusError", "I2cWriteRead"),
     library!("core::bytes", "find", "find"),
@@ -103,8 +103,8 @@ const LIBRARIES: &[(&str, &[&str])] = &[
         ],
     ),
     ("std::thread", &["Threads", "parallel"]),
-    ("std::time", &["MonoNow", "WallNow"]),
-    ("std::random", &["Entropy"]),
+    ("std::time", &["MonoNow", "WallNow", "ClockError"]),
+    ("std::random", &["Entropy", "RandomError"]),
     (
         "std::fs",
         &[

@@ -48,6 +48,9 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
             .nth(1)
             .ok_or("missing service name")?;
         if items.contains(name)
+            || name == "zzAluHostRandomError" && items.contains("zzAluHostEntropy")
+            || name == "zzAluHostClockError"
+                && (items.contains("zzAluHostMonoNow") || items.contains("zzAluHostWallNow"))
             || name == "zzAluHostNetAccept" && items.contains(SERVE)
             || name == "zzAluHostNetConnect" && items.contains(CONNECT)
             || name == "zzAluHostNetClose" && (items.contains(CONNECT) || items.contains(SERVE))
@@ -231,6 +234,27 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
         }
         c.push_str(include_str!("chip_a.c"));
         return bindings;
+    }
+    // Error tags depend on the enums in the linked program. Use the same
+    // declaration and variant indices as the Alunan match expressions.
+    for (member, family, variants) in program.aliases.enums() {
+        if !matches!(family, "zzAluHostRandomError" | "zzAluHostClockError") {
+            continue;
+        }
+        let family = name(family);
+        c.push_str(&format!("\n#define ALU_{family}\n"));
+        let tag = member.tag();
+        for (index, variant) in variants.iter().enumerate() {
+            let constructor = if program.aliases.payload(member, index).is_some() {
+                format!(
+                    "(n) ((Result){{.error={tag},.variant={},.value=(n)}})",
+                    index + 1
+                )
+            } else {
+                format!(" ((Result){{.error={tag},.value={index}}})")
+            };
+            c.push_str(&format!("#define {family}_{variant}{constructor}\n"));
+        }
     }
     if let crate::adr_0069_compilation_targets::Backend::Wasi(version) =
         crate::adr_0069_compilation_targets::current().backend

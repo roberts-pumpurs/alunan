@@ -33,7 +33,8 @@ pub fn sendServer(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSe
 pub fn sendClient(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Stall, Entropy, Suspend {
     let mut mask = [0u8; 4];
     let mut buf = [0u8; 16384];
-    if !Entropy.fill(&mut mask) || !prefix(stream, code, data.len(), true) || !sendAll(stream, &mask[0..4]) {
+    match Entropy.fill(&mut mask) { Ok(_) => {}, Err(_) => {return false;}, };
+    if !prefix(stream, code, data.len(), true) || !sendAll(stream, &mask[0..4]) {
         return false;
     }
     let mut at = 0;
