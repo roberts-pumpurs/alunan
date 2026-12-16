@@ -295,63 +295,53 @@ impl Aliases {
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()
             && t.bound.is_none()
+            && let Some(crate::adr_0019_cleanup_ownership::Recovery {
+                owner,
+                reason,
+                work,
+            }) = crate::adr_0019_cleanup_ownership::recovery(error)
         {
-            let finish = match (error.name.as_str(), error.args.as_slice()) {
-                ("FinishError", [work, cause, cleanup])
-                    if cleanup.name == "(,)" && error.bound.is_none() =>
-                {
-                    Some((work, cause, cleanup))
-                }
-                _ => None,
+            let payload = self.result_type(owner, brands)?;
+            let Some(ResultShape::Record(record)) = ResultShape::from_value(payload) else {
+                return Err(Error::new(
+                    owner.span.clone(),
+                    "a recovery handle must own storage and contain no borrowed views",
+                ));
             };
-            let pair = finish.map_or(error, |(_, _, cleanup)| cleanup);
-            if pair.name == "(,)"
-                && pair.bound.is_none()
-                && let [owner, reason] = pair.args.as_slice()
-            {
-                let payload = self.result_type(owner, brands)?;
-                let Some(ResultShape::Record(record)) = ResultShape::from_value(payload) else {
-                    return Err(Error::new(
-                        owner.span.clone(),
-                        "a recovery handle must own storage and contain no borrowed views",
-                    ));
-                };
-                let errors = Errors::parse(reason, self)?;
-                let Some(ResultShape::Scalar(scalar)) = ResultShape::from_value(self.ty(value)?)
-                else {
-                    return Err(Error::new(
-                        value.span.clone(),
-                        "expected a scalar success value with a cleanup owner",
-                    ));
-                };
-                if !self.leaf(errors) {
-                    return Err(Error::new(
-                        reason.span.clone(),
-                        "a cleanup owner requires one error type without payloads",
-                    ));
-                }
-                let errors = if let Some((work, cause, _)) = finish {
-                    let Some(work) = ResultShape::from_value(self.ty(work)?) else {
-                        return Err(Error::new(
-                            work.span.clone(),
-                            "expected a scalar work value",
-                        ));
-                    };
-                    let cleanup = Ty::Result(
-                        ResultShape::Recovery(record, crate::data::Scalar::Unit),
-                        errors,
-                    );
-                    let (args, _) = crate::adr_0018_finish::Arguments::from_results(
-                        Ty::Result(work, Errors::parse(cause, self)?),
-                        cleanup,
-                        &error.span,
-                    )?;
-                    self.finish.intern(args, self, &error.span)?
-                } else {
-                    errors
-                };
-                return Ok(Ty::Result(ResultShape::Recovery(record, scalar), errors));
+            let errors = Errors::parse(reason, self)?;
+            let Some(ResultShape::Scalar(scalar)) = ResultShape::from_value(self.ty(value)?) else {
+                return Err(Error::new(
+                    value.span.clone(),
+                    "expected a scalar success value with a cleanup owner",
+                ));
+            };
+            if !self.leaf(errors) {
+                return Err(Error::new(
+                    reason.span.clone(),
+                    "a cleanup owner requires one error type without payloads",
+                ));
             }
+            let errors = if let Some((work, cause)) = work {
+                let Some(work) = ResultShape::from_value(self.ty(work)?) else {
+                    return Err(Error::new(
+                        work.span.clone(),
+                        "expected a scalar work value",
+                    ));
+                };
+                let cleanup = Ty::Result(
+                    ResultShape::Recovery(record, crate::data::Scalar::Unit),
+                    errors,
+                );
+                let (args, _) = crate::adr_0018_finish::Arguments::from_results(
+                    Ty::Result(work, Errors::parse(cause, self)?),
+                    cleanup,
+                    &error.span,
+                )?;
+                self.finish.intern(args, self, &error.span)?
+            } else {
+                errors
+            };
+            return Ok(Ty::Result(ResultShape::Recovery(record, scalar), errors));
         }
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()

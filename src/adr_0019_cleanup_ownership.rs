@@ -1,8 +1,33 @@
 use crate::{
     data::{Signature, Span, Ty},
     diagnostic::{Error, Result},
-    syntax::{Expr, Kind},
+    syntax::{Expr, Kind, TypeName},
 };
+
+// The ticket's allocator can appear only in the error. Both signature
+// resolution and callback identity collection must see the same owner.
+pub struct Recovery<'a> {
+    pub owner: &'a TypeName,
+    pub reason: &'a TypeName,
+    pub work: Option<(&'a TypeName, &'a TypeName)>,
+}
+
+pub fn recovery(error: &TypeName) -> Option<Recovery<'_>> {
+    let (pair, work) = match (error.name.as_str(), error.args.as_slice()) {
+        ("FinishError", [value, cause, cleanup]) if error.bound.is_none() => {
+            (cleanup, Some((value, cause)))
+        }
+        _ => (error, None),
+    };
+    match (pair.name.as_str(), pair.args.as_slice()) {
+        ("(,)", [owner, reason]) if pair.bound.is_none() => Some(Recovery {
+            owner,
+            reason,
+            work,
+        }),
+        _ => None,
+    }
+}
 
 // A consuming call spells out the transfer in its ordinary arguments.
 // Only a borrowed method supplies a receiver from the left of the dot.

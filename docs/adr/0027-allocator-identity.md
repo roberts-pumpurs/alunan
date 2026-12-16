@@ -252,3 +252,17 @@ permitted identity across 324 combinations. The direct writer and
 [the handler version](../../tests/programs/callback-allocator.alu)
 request three bytes and then seven. Failure on the second request
 leaves `one` available for output and cleanup.
+
+## Callbacks with a retry handle
+
+Search [the callback example](../../tests/programs/finish-recovery-callback.alu)
+for `verify: fn`. Its only use of allocator `A` is in the retry handle
+inside `FinishError`. The callback can change the success type from
+a count to a flag. The ticket still belongs to `A`.
+
+The first callback check only looked at the success type and a direct
+error pair. It missed the ticket inside the combined error and rejected
+a valid declaration. Both checks now use the same
+[lookup](../../src/adr_0019_cleanup_ownership.rs).
+Run `cargo test --locked finish_recovery_callback` for direct close,
+retry, allocation failure and a [different allocator](../../tests/programs/finish-recovery-callback-wrong.alu).

@@ -7,10 +7,9 @@ use std::collections::BTreeSet;
 
 fn storage_argument<'a>(defs: &Definitions, ty: &'a TypeName) -> Option<&'a str> {
     let source = match (ty.name.as_str(), ty.args.as_slice()) {
-        ("Result", [value, error]) => match (error.name.as_str(), error.args.as_slice()) {
-            ("(,)", [owner, _]) => owner,
-            _ => value,
-        },
+        ("Result", [value, error]) => {
+            crate::adr_0019_cleanup_ownership::recovery(error).map_or(value, |pair| pair.owner)
+        }
         _ => ty,
     };
     let [arg] = source.args.as_slice() else {

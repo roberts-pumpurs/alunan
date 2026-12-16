@@ -3730,3 +3730,8 @@ fn finish_recovery_keeps_the_count_or_work_error_alongside_the_ticket() {
 fn slice_results_import_preserves_subrange_writes_through_the_library_call() {
     compare_sanitized_program("split-result-import", "cdef\n<A!cdef>\n");
 }
+
+#[test]
+fn finish_recovery_callback_releases_the_original_allocation() {
+    check_database_close("tests/programs/finish-recovery-callback.alu");
+}

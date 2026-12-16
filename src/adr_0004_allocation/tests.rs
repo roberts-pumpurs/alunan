@@ -1699,3 +1699,8 @@ fn database_outcomes(program: &str, statuses: &[u8]) {
         }
     }
 }
+
+#[test]
+fn finish_recovery_callback_preserves_the_private_ticket_allocation() {
+    check_database_close("finish-recovery-callback");
+}

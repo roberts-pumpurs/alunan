@@ -4132,3 +4132,31 @@ fn slice_results_import_uses_the_contract_and_runs_the_current_body() {
         "{conflict}"
     );
 }
+
+#[test]
+fn finish_recovery_callback_requires_the_declared_allocator_and_exit_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    fs::write(
+        home.join("support/database.alu"),
+        include_str!("programs/support/database.alu"),
+    )
+    .unwrap();
+    let src = include_str!("programs/finish-recovery-callback.alu");
+    fs::write(&file, src).unwrap();
+    trace(home, &file);
+    let mismatch = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/finish-recovery-callback-wrong.alu"),
+    );
+    assert!(
+        mismatch.contains("allocator identity mismatch in verify: expected B, found A")
+            && mismatch.contains("callback declared here"),
+        "{mismatch}"
+    );
+    let exit = rejected_edits(home, &file, &src.replace("E: NoRaise", "E"));
+    assert!(exit.contains("a Result callback can also raise"), "{exit}");
+}

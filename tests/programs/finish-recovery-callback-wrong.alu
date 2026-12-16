@@ -1,0 +1,12 @@
+import "support/database.alu";
+
+fn forward<A, B>(
+    result: Result<usize, FinishError<usize, ReadError, (PendingClose<A>, CloseError)>>,
+    other: &mut Allocator<B>,
+    verify: fn(Result<usize, FinishError<usize, ReadError, (PendingClose<B>, CloseError)>>)
+        -> Result<Bool, FinishError<usize, ReadError, (PendingClose<B>, CloseError)>>)
+    -> Result<Bool, FinishError<usize, ReadError, (PendingClose<B>, CloseError)>> {
+    verify(move result)
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

@@ -1,0 +1,42 @@
+import "support/database.alu";
+
+fn verified<S>(result: Result<usize, FinishError<usize, ReadError, (PendingClose<S>, CloseError)>>)
+    -> Result<Bool, FinishError<usize, ReadError, (PendingClose<S>, CloseError)>> {
+    let count = (move result)?;
+    Ok(count == 4)
+}
+
+fn forward<A, E: NoRaise>(
+    result: Result<usize, FinishError<usize, ReadError, (PendingClose<A>, CloseError)>>,
+    verify: fn(Result<usize, FinishError<usize, ReadError, (PendingClose<A>, CloseError)>>)
+        -> Result<Bool, FinishError<usize, ReadError, (PendingClose<A>, CloseError)>> needs E)
+    -> Result<Bool, FinishError<usize, ReadError, (PendingClose<A>, CloseError)>> needs E {
+    verify(move result)
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    let opened = openDatabase(alloc);
+    match move opened {
+        Err(_) => 1,
+        Ok(db) => {
+            let count: Result<usize, ReadError> = Ok(db.size());
+            let closed = Database.close(move db, alloc, argv.len() < 2);
+            let result = finish(move count, move closed);
+            match forward(move result, verified) {
+                Ok(true) => 0,
+                Ok(false) => 3,
+                Err(FinishError.Work(_)) => 4,
+                Err(FinishError.Cleanup(n, failure)) => {
+                    let (ticket, _) = move failure;
+                    PendingClose.retry(move ticket, alloc);
+                    if n == 4 { 2 } else { 5 }
+                },
+                Err(FinishError.Both(_, failure)) => {
+                    let (ticket, _) = move failure;
+                    PendingClose.retry(move ticket, alloc);
+                    6
+                },
+            }
+        },
+    }
+}
