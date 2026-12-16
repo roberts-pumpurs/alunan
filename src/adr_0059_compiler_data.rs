@@ -560,7 +560,7 @@ pub enum Op {
     StoreField(LocalId, usize, LocalId),
     ForgetField(LocalId, usize),
     Inject(LocalId, Scalar),
-    IsMember(LocalId, Scalar),
+    IsMember(LocalId, crate::unions::Scalars),
     IsCase(LocalId, crate::patterns::Case),
     Payload(LocalId),
     PanicCode(LocalId),

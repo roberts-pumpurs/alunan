@@ -1,0 +1,12 @@
+type Flag = Bool | u8;
+
+fn read(result: Result<Flag | Float, Overflow>) -> Bool {
+    match &result {
+        Ok(value: Flag) => match move value {
+            b: Bool => b,
+            n: u8 => n == 1u8,
+        },
+        Ok(_) => false,
+        Err(_) => false,
+    }
+}

@@ -1,0 +1,7 @@
+type Flag = Bool | u8;
+fn read(r: Result<Flag | Float, Overflow>) -> Bool {
+    match move r {
+        Ok(_: Flag) => true,
+        Err(_) => false,
+    }
+}

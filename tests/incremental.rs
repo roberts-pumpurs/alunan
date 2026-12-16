@@ -3232,3 +3232,47 @@ fn match_cause_keeps_nested_patterns_exhaustive_across_edits() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(home, &file, "run", &[]), valid);
 }
+
+#[test]
+fn ok_member_checks_alias_members_and_reachability_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/ok-member.alu");
+    fs::write(&file, source).unwrap();
+    let original = invoke(home, &file, "run", &[]);
+    assert!(original.status.success(), "{original:?}");
+    let missing = include_str!("programs/ok-member-missing.alu");
+    assert!(rejected_edits(home, &file, missing).contains("missing match arm for Ok(_: Float)"));
+    for (from, to, reason) in [
+        ("Ok(n: Count)", "Ok(n: Int)", "unreachable"),
+        (
+            "Ok(value: Small)",
+            "Ok(_) => false, Ok(value: Small)",
+            "unreachable",
+        ),
+        (
+            "Ok(value: Wide)",
+            "Ok(_: Flag) => false, Ok(value: Wide)",
+            "unreachable",
+        ),
+        ("flag: Flag", "_: Small => false, flag: Flag", "unreachable"),
+        ("flag: Flag", "flag: Wide", "invalid union member Wide"),
+        ("Ok(n: Count)", "Ok(n: Bytes)", "invalid union member Bytes"),
+        (
+            "match &result",
+            "match move result",
+            "use of a moved result",
+        ),
+    ] {
+        let edited = source.replace(from, to);
+        let message = rejected_edits(home, &file, &edited);
+        assert!(message.contains(reason), "{message}");
+    }
+    let stale = "type Flag = Bool | u8; fn read(f: Flag) -> Bool {
+        let saved = move f; match &f { _: Flag => true }
+    }";
+    assert!(rejected_edits(home, &file, stale).contains("use of a moved union"));
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]), original);
+}

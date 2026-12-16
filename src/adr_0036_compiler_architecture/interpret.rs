@@ -780,14 +780,21 @@ impl Program {
                     Op::Copy(x) | Op::Take(x) => get(*x).copy(),
                     Op::Inject(id, member) => Value::Union(*member, get(*id).scalar()),
                     Op::IsMember(id, member) => Value::Scalar(usize::from(
-                        matches!(get(*id), Value::Union(s, _) if s == member),
+                        matches!(get(*id), Value::Union(s, _) if member.contains(*s)),
                     )),
                     Op::Payload(id) if matches!(body.locals[instr.dest].0, Ty::Union(_)) => {
                         get(*id).copy()
                     }
                     Op::Payload(id) if let Value::Union(_, n) = get(*id) => Value::Scalar(*n),
                     Op::IsCase(id, case) => {
-                        Value::Scalar(case.matches(get(*id).result().map_err(Fault::outer)) as usize)
+                        let value = get(*id);
+                        let tag = match value {
+                            Value::Union(s, _) => Some(*s),
+                            _ => None,
+                        };
+                        Value::Scalar(
+                            case.matches(value.result().map_err(Fault::outer), tag) as usize
+                        )
                     }
                     Op::Payload(id) if body.locals[*id].0.nested_result() => {
                         let Value::NestedSuccess(inner) = get(*id) else {

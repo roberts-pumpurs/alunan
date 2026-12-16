@@ -4,11 +4,13 @@ use crate::{
     diagnostic::{Error, Result},
     stream::Failure,
     syntax::{Arm, Pattern},
+    unions::Scalars,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Case {
     Ok(Option<bool>),
+    OkMember(Scalars),
     Err(Errors),
     Variant(Errors, usize),
     Wrapped(crate::recover::Constructor),
@@ -32,8 +34,13 @@ impl Case {
         }
     }
 
-    pub fn matches(self, result: std::result::Result<usize, Failure>) -> bool {
+    pub fn matches(
+        self,
+        result: std::result::Result<usize, Failure>,
+        tag: Option<crate::data::Scalar>,
+    ) -> bool {
         match (self, result) {
+            (Self::OkMember(group), Ok(_)) => tag.is_some_and(|s| group.contains(s)),
             (Self::Ok(value), Ok(n)) => value.is_none_or(|b| b == (n != 0)),
             (Self::Variant(member, index), Err(Failure::Variant(actual, i))) => {
                 member == actual && index == i
@@ -59,6 +66,7 @@ impl Case {
     pub fn name(self, aliases: &Aliases, direct: bool) -> String {
         let pattern = match self {
             Self::Ok(Some(b)) => return format!("Ok({b})"),
+            Self::OkMember(group) => return format!("Ok(_: {})", group.shape().ty().name(aliases)),
             Self::Ok(None) => return "Ok(_)".into(),
             Self::Err(e) => format!("error: {}", e.name(aliases)),
             Self::Wrapped(c) => {
@@ -85,11 +93,32 @@ impl Case {
 
 #[derive(Clone, Copy)]
 pub enum Test {
-    Member(crate::data::Scalar),
+    Member(Scalars),
     Some(Ty),
     None,
     Bool(bool),
     Result(Case, Option<ResultShape>),
+}
+
+fn members(aliases: &Aliases, set: Scalars, name: &str, span: &Span) -> Result<Scalars> {
+    let ty = aliases.ty(&crate::syntax::TypeName {
+        name: name.to_owned(),
+        args: vec![],
+        bound: None,
+        span: span.clone(),
+    })?;
+    ResultShape::from_value(ty)
+        .and_then(Scalars::from_shape)
+        .filter(|&group| set.includes(group))
+        .ok_or_else(|| {
+            Error::new(
+                span.clone(),
+                format!(
+                    "invalid union member {name} for {}",
+                    Ty::Union(set).name(aliases)
+                ),
+            )
+        })
 }
 
 pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<Vec<Test>> {
@@ -103,19 +132,16 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
                     "expected a union pattern such as value: Int",
                 ));
             };
-            let member = aliases.ty(&crate::syntax::TypeName {
-                name: name.clone(),
-                args: vec![],
-                bound: None,
-                span: arm.span.clone(),
-            })?;
-            let Some(index) = remaining.iter().position(|s| s.ty() == member) else {
+            let group = members(aliases, set, name, &arm.span)?;
+            let before = remaining.len();
+            remaining.retain(|&s| !group.contains(s));
+            if before == remaining.len() {
                 return Err(Error::new(
                     arm.span.clone(),
                     format!("unreachable or invalid union member {name}"),
                 ));
-            };
-            cases.push(Test::Member(remaining.remove(index)));
+            }
+            cases.push(Test::Member(group));
         }
         if let Some(missing) = remaining.first() {
             return Err(Error::new(
@@ -197,6 +223,10 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
     };
     let mut remaining = match success {
         Some(ResultShape::BOOL) => vec![Case::Ok(Some(true)), Case::Ok(Some(false))],
+        Some(ResultShape::Union(set)) => set
+            .members()
+            .map(|s| Case::OkMember(Scalars::one(s)))
+            .collect(),
         Some(_) => vec![Case::Ok(None)],
         None => vec![],
     };
@@ -228,6 +258,9 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
     let mut cases = vec![];
     for arm in arms {
         let case = match (success, arm.variant.as_deref(), &arm.pattern) {
+            (Some(ResultShape::Union(set)), Some("Ok"), Pattern::Binding(_, Some(name))) => {
+                Case::OkMember(members(aliases, set, name, &arm.span)?)
+            }
             (Some(_), Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
             (Some(_), Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
             (Some(ResultShape::Recovery(_)), Some("Err"), Pattern::Pair(_)) => Case::Err(errors),
@@ -262,7 +295,8 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
         }
         let before = remaining.len();
         remaining.retain(|c| match (case, *c) {
-            (Case::Ok(None), Case::Ok(_)) => false,
+            (Case::Ok(None), Case::Ok(_) | Case::OkMember(_)) => false,
+            (Case::OkMember(group), Case::OkMember(member)) => !group.includes(member),
             (Case::Err(group), Case::Err(e) | Case::Variant(e, _)) => !group.contains(e),
             (Case::Err(group), Case::Wrapped(c)) => !group.contains(c.member),
             _ => *c != case,
@@ -680,6 +714,45 @@ mod causes {
             let code = source.replace("match move problem", replacement);
             let error = compile(&code).err().unwrap();
             assert!(error.message.contains(reason), "{error:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod nested_ownership {
+    use crate::compiler::compile;
+
+    #[test]
+    fn ok_member_preserves_borrows_on_groups_and_nested_results() {
+        let group = "type Flag = Bool | u8;
+            fn read(result: Result<Flag | Float, Overflow>) -> Bool {
+                match &result {
+                    Ok(value: Flag) => match &value { b: Bool => b, n: u8 => n == 1u8 },
+                    Ok(_) => false, Err(_) => false,
+                }
+            }";
+        let nested = "fn read(result: Result<Result<Bool, ReadError>, Overflow>) -> Bool {
+            match &result {
+                Ok(value) => match &value { Ok(b) => b, Err(_) => false },
+                Err(_) => false,
+            }
+        }";
+        compile(&group.replace("match &value", "match copy value")).unwrap();
+        for src in [group, nested] {
+            compile(src).unwrap();
+            let moved = src.replace("match &value", "match move value");
+            compile(&moved.replace("match &result", "match move result")).unwrap();
+            for mode in ["&result", "&mut result"] {
+                let code = moved.replace(
+                    "match &result",
+                    &format!(
+                        "let mut slot = move result; match {}",
+                        mode.replace("result", "slot")
+                    ),
+                );
+                let error = compile(&code).err().unwrap();
+                assert!(error.message.contains("already borrowed"), "{error:?}");
+            }
         }
     }
 }

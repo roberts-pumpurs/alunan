@@ -107,7 +107,9 @@ pub(crate) fn steps(body: &Body, block: BlockId) -> impl Iterator<Item = Step> +
             }
             | Op::FieldView(src, _)
             | Op::Field(src, _) => Some(src),
-            Op::CheckLive(src) if matches!(body.locals[src].0, Ty::Error(_)) => Some(src),
+            Op::CheckLive(src) if matches!(body.locals[src].0, Ty::Error(_) | Ty::Union(_)) => {
+                Some(src)
+            }
             Op::Copy(src)
                 if matches!(
                     body.locals[src].0,

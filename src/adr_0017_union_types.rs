@@ -39,9 +39,13 @@ impl Scalars {
         Ok(set.shape().ty())
     }
 
+    pub fn one(member: Scalar) -> Self {
+        Self(1 << member as u8)
+    }
+
     pub fn from_shape(shape: ResultShape) -> Option<Self> {
         match shape {
-            ResultShape::Scalar(s) => Some(Self(1 << s as u8)),
+            ResultShape::Scalar(s) => Some(Self::one(s)),
             ResultShape::Union(set) => Some(set),
             _ => None,
         }

@@ -3442,3 +3442,8 @@ fn match_block_preserves_releases_after_an_early_exit() {
 fn match_cause_inspects_a_borrow_and_then_moves_the_nested_error() {
     compare_sanitized_program("match-cause", "");
 }
+
+#[test]
+fn ok_member_distinguishes_error_tags_and_preserves_narrowed_values() {
+    compare_sanitized_program("ok-member", "");
+}

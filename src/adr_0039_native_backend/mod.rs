@@ -152,6 +152,14 @@ fn union_payload(result: String, dest: Ty) -> String {
     )
 }
 
+fn member_test(tag: &str, group: crate::unions::Scalars) -> String {
+    group
+        .members()
+        .map(|s| format!("{tag} == {}", s as u8))
+        .collect::<Vec<_>>()
+        .join(" || ")
+}
+
 fn literal(bytes: &[u8]) -> String {
     let data = bytes
         .iter()
@@ -403,7 +411,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             *member as u8,
             scalar_bits(*id)
         ),
-        Op::IsMember(id, member) => format!("{}.tag == {}", local(*id), *member as u8),
+        Op::IsMember(id, group) => member_test(&format!("{}.tag", local(*id)), *group),
         Op::SetInfoExit(x, kind) => {
             let variant = u8::from(*kind == InfoExit::Raise);
             format!(
@@ -420,6 +428,14 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             let input = body.locals[*x].0;
             let x = local(*x);
             match case {
+                Case::OkMember(group) if matches!(input, Ty::Result(ResultShape::Union(set), _) if set == *group) =>
+                {
+                    format!("{x}.error == OK")
+                }
+                Case::OkMember(group) => format!(
+                    "{x}.error == OK && ({})",
+                    member_test(&format!("{x}.variant"), *group)
+                ),
                 Case::Ok(None) => format!("{x}.error == OK"),
                 Case::Ok(Some(b)) => format!("{x}.error == OK && {x}.value == {}", *b as u8),
                 Case::Wrapped(c) => format!(

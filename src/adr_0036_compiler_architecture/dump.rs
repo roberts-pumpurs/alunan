@@ -168,7 +168,9 @@ impl Program {
             Op::Copy(x) => format!("copy {}", local(*x)),
             Op::Take(x) | Op::MoveBuffer(x) => format!("move {}", local(*x)),
             Op::Inject(x, s) => format!("union {} as {}", local(*x), s.ty().name(&self.aliases)),
-            Op::IsMember(x, s) => format!("{} is {}", local(*x), s.ty().name(&self.aliases)),
+            Op::IsMember(x, s) => {
+                format!("{} is {}", local(*x), s.shape().ty().name(&self.aliases))
+            }
             Op::IsCase(x, c) => format!(
                 "{} is {}",
                 local(*x),

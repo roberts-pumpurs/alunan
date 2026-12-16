@@ -206,3 +206,27 @@ even when a single variant needs no runtime test.
 Run `cargo test --locked match_cause` for edits to a nested enum,
 a missing payload, a typed binding outside the union, and transfers
 through a borrowed or owned match.
+
+## Selecting a success by type
+
+Can a failed read reach the numeric arm in
+[ok-member.alu](../../tests/programs/ok-member.alu)? Search for
+`Ok(n: Int)` and `Issue.Empty`. Both have tag zero. The match checks
+for success before interpreting that tag as a scalar type.
+
+A type pattern can select one scalar or a group. Search for
+`Ok(value: Small)`, then follow `type Small` and `type Flag`. The
+arm accepts a Boolean, a byte or a 32-bit unsigned integer. The
+next match narrows `value` again with `flag: Flag`. Each binding
+has the type named in its pattern. The first matching arm wins.
+`Ok(_)` covers all remaining successes.
+
+A borrowed match lets you read a scalar. To keep a group of scalars
+after the match, use `copy value`. The checker rejects [moving the
+group](../../tests/programs/ok-member-borrow.alu) through either
+kind of borrow. A nested result stays borrowed too.
+
+Run `cargo test --locked ok_member` to check all eight scalars,
+two colliding error tags and [a missing Float](../../tests/programs/ok-member-missing.alu).
+The checker rejects a group outside the input type and an arm whose
+members earlier arms already covered.

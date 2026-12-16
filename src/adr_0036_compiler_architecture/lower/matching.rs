@@ -56,7 +56,7 @@ impl Builder<'_> {
                     "borrowed match expects a Result, Option, union or error",
                 ));
             }
-            if exclusive || error {
+            if exclusive || error || matches!(self.ty(id), Ty::Union(_)) {
                 self.emit(Ty::Unit, Op::CheckLive(id), &input.span);
             }
             self.loans.push(Loan {
@@ -192,6 +192,7 @@ impl Builder<'_> {
                     _ => {}
                 }
             }
+            let arm_depth = self.loans.len();
             // Read the cleanup error before transferring the first field.
             for (index, name) in bindings.iter().enumerate().rev() {
                 if name == "_" {
@@ -245,7 +246,12 @@ impl Builder<'_> {
                     Test::Result(Case::Ok(_), success) => {
                         self.emit(success.unwrap().ty(), Op::Payload(value), &arm.span)
                     }
-                    Test::Member(s) => self.emit(s.ty(), Op::Payload(value), &arm.span),
+                    Test::Member(s) if matches!(s.shape(), ResultShape::Union(_)) => {
+                        self.emit(s.shape().ty(), Op::Copy(value), &arm.span)
+                    }
+                    Test::Member(s) | Test::Result(Case::OkMember(s), _) => {
+                        self.emit(s.shape().ty(), Op::Payload(value), &arm.span)
+                    }
                     Test::Some(ty) => self.emit(ty, Op::Payload(value), &arm.span),
                     Test::None | Test::Bool(_) | Test::Result(Case::Variant(..), _) => {
                         unreachable!("literal pattern has no binding")
@@ -262,6 +268,15 @@ impl Builder<'_> {
                         self.emit(error_type(e), Op::Copy(value), &arm.span)
                     }
                 };
+                // A scalar can be read by value. A nested aggregate stays
+                // borrowed even when its native representation fits in a word.
+                if borrow.is_some() && matches!(self.ty(id), Ty::Union(_) | Ty::Result(..)) {
+                    self.loans.push(Loan {
+                        place: Place::whole(id),
+                        access: Access::Shared,
+                        span: arm.span.clone(),
+                    });
+                }
                 let mutable = exclusive && matches!(self.ty(id), Ty::Buffer(_) | Ty::SelfRef(..));
                 self.names.insert(name.clone(), (id, mutable));
             }
@@ -273,6 +288,7 @@ impl Builder<'_> {
                     self.check_selected_scope(value, owner, site)?;
                 }
             }
+            self.loans.truncate(arm_depth);
             if returned {
                 self.current = next;
                 continue;
