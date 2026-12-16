@@ -1,0 +1,70 @@
+enum CloseError { Failed }
+type Combined = FinishError<Int, ReadError, CloseError>;
+
+struct File<A> { descriptor: usize, scratch: Buffer<A> }
+
+effect Close {
+    fn release(descriptor: usize) -> Result<Unit, CloseError>;
+}
+
+handler Reuse(slots: &mut [u8], calls: &mut usize) implements Close {
+    fn release(descriptor: usize) -> Result<Unit, CloseError> {
+        if calls < 2 { calls += 1; }
+        if descriptor >= slots.len() { return Err(CloseError.Failed); }
+        if slots[descriptor] == b'a' {
+            slots[descriptor] = b'b';
+            return Err(CloseError.Failed);
+        }
+        slots[descriptor] = 0u8;
+        Ok(())
+    }
+}
+
+impl<S> File<S> {
+    fn read(&self) -> Result<Int, ReadError> {
+        if self.scratch.len() == 0 { return Err(ReadError.Failed); }
+        Ok(7)
+    }
+
+    fn close(file: File<S>, alloc: &mut Allocator<S>) -> Result<Unit, CloseError>
+        needs Close, Free<S> {
+        let { descriptor, scratch } = move file;
+        Buffer.free(move scratch, alloc);
+        Close.release(descriptor)
+    }
+}
+
+fn search<A>(file: File<A>, alloc: &mut Allocator<A>) -> Result<Int, Combined>
+    needs Close, Free<A> {
+    let work = file.read();
+    let closed = File.close(move file, alloc);
+    finish(move work, move closed)
+}
+
+fn verify<A>(alloc: &mut Allocator<A>, failRead: Bool, failClose: Bool) -> Bool
+    needs Alloc<A>, Free<A> {
+    let mut scratch: Buffer<A> = Buffer.empty();
+    if !failRead { discard appendGrowing(&mut scratch, b"data", alloc); }
+    let file = File { descriptor: 1, scratch: move scratch };
+    let mut slots = [b'z'; 2];
+    if failClose { slots[1] = b'a'; }
+    let mut calls = 0;
+    let result = handle search(move file, alloc) with Reuse(&mut slots, &mut calls);
+    if calls != 1 { return false; }
+    if slots[0] != b'z' { return false; }
+    if failClose && slots[1] != b'b' || !failClose && slots[1] != 0u8 { return false; }
+    match move result {
+        Ok(n) => !failRead && !failClose && n == 7,
+        Err(Combined.Work(_)) => failRead && !failClose,
+        Err(Combined.Cleanup(n, _)) => !failRead && failClose && n == 7,
+        Err(Combined.Both(_, _)) => failRead && failClose,
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    if !verify(alloc, true, true) { return 1; }
+    if !verify(alloc, true, false) { return 2; }
+    if !verify(alloc, false, true) { return 3; }
+    if !verify(alloc, false, false) { return 4; }
+    0
+}

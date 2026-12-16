@@ -29,7 +29,7 @@ mod adr_0017_union_types;
 #[doc = include_str!("../docs/adr/0018-finish.md")]
 mod adr_0018_finish;
 #[doc = include_str!("../docs/adr/0019-cleanup-ownership.md")]
-mod adr_0019_cleanup_ownership {}
+mod adr_0019_cleanup_ownership;
 mod adr_0020_pattern_matching;
 #[doc = include_str!("../docs/adr/0021-typed-remainders.md")]
 mod adr_0021_typed_remainders;

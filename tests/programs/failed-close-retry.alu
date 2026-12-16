@@ -1,0 +1,18 @@
+enum CloseError { Failed }
+struct File<A> { scratch: Buffer<A> }
+
+impl<A> File<A> {
+    fn close(file: File<A>, alloc: &mut Allocator<A>) -> Result<Unit, CloseError> needs Free<A> {
+        let { scratch } = move file;
+        Buffer.free(move scratch, alloc);
+        Err(CloseError.Failed)
+    }
+}
+
+fn retry<A>(file: File<A>, alloc: &mut Allocator<A>) -> Result<Unit, CloseError> needs Free<A> {
+    let closed = File.close(move file, alloc);
+    match move closed {
+        Ok(_) => Ok(()),
+        Err(_) => File.close(move file, alloc),
+    }
+}

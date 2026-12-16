@@ -1294,3 +1294,26 @@ fn arena_rejects_views_after_deferred_cleanup_even_inside_a_collection() {
         assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
     }
 }
+
+#[test]
+fn failed_close_releases_storage_once_even_as_the_descriptor_changes_hands() {
+    let p = compile(include_str!("../../tests/programs/failed-close.alu")).unwrap();
+    for (fail_at, status, requests, releases) in
+        [(None, 0, 2, 2), (Some(1), 3, 1, 0), (Some(2), 4, 2, 1)]
+    {
+        let mut allocator = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let code = p.command(
+            &[b"test"],
+            &mut io::empty(),
+            &mut vec![],
+            &mut vec![],
+            &mut allocator,
+        );
+        assert_eq!(code, Some(status));
+        assert_eq!(allocator.requests, vec![4; requests]);
+        assert_eq!(allocator.released, vec![b"data".to_vec(); releases]);
+    }
+}

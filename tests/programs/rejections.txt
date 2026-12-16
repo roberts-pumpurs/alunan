@@ -28,6 +28,7 @@ empty-ptr.alu cannot prove the view is nonempty for `.ptr`, guard the borrow wit
 enum-missing.alu missing match arm for Err(PatternError.Newline)
 errdefer-leak.alu owner may leave scope without Buffer.free
 escaping-arm.alu borrowed bytes would outlive the array in this branch
+failed-close-retry.alu use of a moved struct
 false-minimum.alu cannot prove the required count bound
 field-growth-wrong.alu allocator identity mismatch in fill: expected S, found P
 field-storage-stale.alu exclusive access would invalidate borrowed bytes

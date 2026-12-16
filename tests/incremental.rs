@@ -1522,3 +1522,18 @@ fn scoped_paths_recheck_the_literal_after_changing_its_glob() {
         "pathMatches<Logs> rejects this byte literal",
     );
 }
+
+#[test]
+fn failed_close_rechecks_a_retry_after_the_transfer() {
+    let src = include_str!("programs/failed-close.alu");
+    compare_erased_names(
+        src,
+        &src.replace("file: File<S>", "owner: File<S>")
+            .replace("= move file;", "= move owner;"),
+        &src.replace(
+            "let closed = File.close(move file, alloc);",
+            "let closed = File.close(move file, alloc); discard File.close(move file, alloc);",
+        ),
+        "use of a moved struct",
+    );
+}

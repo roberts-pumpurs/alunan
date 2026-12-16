@@ -75,12 +75,19 @@ impl Resolved {
                 return Err(Error::new(header.span.clone(), "a method needs a receiver"));
             };
             let permission = self.defs.aliases.permission(ty).and_then(Ty::record);
-            if receiver != "self"
-                || (!matches!(ty.name.as_str(), "&Self" | "&mut Self") && permission.is_none())
+            let consuming = ty.bound.is_none()
+                && self
+                    .defs
+                    .aliases
+                    .record(&ty.name)
+                    .is_some_and(|r| r.id == record.id);
+            if !consuming
+                && (receiver != "self"
+                    || (!matches!(ty.name.as_str(), "&Self" | "&mut Self") && permission.is_none()))
             {
                 return Err(Error::new(
                     ty.span.clone(),
-                    "start a method with &self or self only { &field }",
+                    format!("start a method with &self, self only {{ &field }} or an owned {name}"),
                 ));
             }
             if let Some(selected) = permission
@@ -106,6 +113,12 @@ impl Resolved {
             header.name = format!("{name}.{short}");
             let sig =
                 scoped_signature(&self.defs, method.header, &[], Scope::Method(receiver_type))?;
+            if consuming && sig.params[0].1 != Ty::Record(receiver_type) {
+                return Err(Error::new(
+                    sig.span,
+                    format!("the first parameter must own the {name} declared by this impl"),
+                ));
+            }
             if sig.slices.is_some()
                 || sig
                     .params

@@ -451,34 +451,41 @@ impl Builder<'_> {
         Ok(self.emit(target, op, site))
     }
 
-    pub(super) fn inherent_method(&self, receiver: &Expr, name: &str) -> Option<(usize, Expr)> {
+    pub(super) fn inherent_method(
+        &self,
+        receiver: &Expr,
+        name: &str,
+    ) -> Result<Option<(usize, Option<Expr>)>> {
         let Kind::Name(local) = &receiver.kind else {
-            return None;
+            return Ok(None);
         };
-        let &(id, _) = self.names.get(local)?;
-        let (Ty::Record(record) | Ty::Fields(record, _) | Ty::SelfRef(record, _)) = self.ty(id)
-        else {
-            return None;
+        let binding = self.names.get(local);
+        let root = if let Some(&(id, _)) = binding {
+            let (Ty::Record(record) | Ty::Fields(record, _) | Ty::SelfRef(record, _)) = self.ty(id)
+            else {
+                return Ok(None);
+            };
+            self.defs.aliases.records.get(record).root
+        } else if let Some(record) = self.defs.aliases.record(local) {
+            record.id
+        } else {
+            return Ok(None);
         };
-        let root = self.defs.aliases.records.get(record).root;
-        let method = self
+        let Some(method) = self
             .defs
             .methods
             .iter()
-            .find(|m| m.root == root && m.name == name)?;
-        let callee = &self.signatures[method.function];
-        let kind = if callee.params[0].1.writes().is_some() {
-            Kind::Borrow(local.clone())
-        } else {
-            Kind::Shared(local.clone())
+            .find(|m| m.root == root && m.name == name)
+        else {
+            return Ok(None);
         };
-        Some((
-            method.function,
-            Expr {
-                kind,
-                span: receiver.span.clone(),
-            },
-        ))
+        let argument = crate::adr_0019_cleanup_ownership::receiver(
+            &self.signatures[method.function],
+            local,
+            &receiver.span,
+            binding.is_some(),
+        )?;
+        Ok(Some((method.function, argument)))
     }
 }
 

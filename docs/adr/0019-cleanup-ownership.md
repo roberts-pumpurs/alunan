@@ -70,3 +70,27 @@ the result, propagate it, combine it with the work result using
    Accept a query through the database returned in the error.
 3. Reject ordinary reads through a `PendingClose`. Accept a retry that
    moves it. If the retry fails, reject discarding the returned owner.
+
+## Consuming methods
+
+Search [the descriptor simulation](../../tests/programs/failed-close.alu)
+for `File.close(move file, alloc)`. Its first parameter owns the file.
+The compiler treats the call as a transfer even on the failure path.
+There is no implicit move in `file.close(alloc)`. Calling
+`file.read()` borrows the file through `&self`.
+
+The program defines `File<A>` as a descriptor number and an owned
+scratch buffer. The buffer carries the cleanup obligation. A handler
+models the descriptor table. On close failure, it replaces file
+`a` with file `b` in the same slot before returning the error.
+The program verifies that the replacement survives and counts one
+close in each of the four read and close outcomes. The compiler
+rejects [retrying the consumed file](../../tests/programs/failed-close-retry.alu)
+at the second move.
+
+Run `cargo test --locked failed_close`. The interpreter and native
+tests also fail each scratch allocation in turn. Both verify one
+release per successful request. This models descriptor reuse in
+Alunan. It does not open a host file or make a scalar descriptor
+an opaque resource. Returning a database or a retry handle in the
+error still needs support.

@@ -26,10 +26,10 @@ impl Builder<'_> {
                 (function, None, args)
             }
             Kind::Method(receiver, name, args) => {
-                let Some((function, receiver)) = self.inherent_method(receiver, name) else {
+                let Some((function, receiver)) = self.inherent_method(receiver, name)? else {
                     return Ok(None);
                 };
-                (function, Some(receiver), args)
+                (function, receiver, args)
             }
             _ => return Ok(None),
         };

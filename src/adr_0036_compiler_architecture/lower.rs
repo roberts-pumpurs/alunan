@@ -1198,6 +1198,8 @@ impl Builder<'_> {
             Kind::Method(receiver, name, args) => {
                 if let Some(effect) = self.request_effect(receiver)? {
                     self.request(effect, name, args, span)?
+                } else if let Some((function, receiver)) = self.inherent_method(receiver, name)? {
+                    self.function_call(function, receiver.as_ref(), args, span, Route::Bare)?
                 } else if let Kind::Name(local) = &receiver.kind
                     && let Some(&(id, _)) = self.names.get(local)
                     && matches!(
@@ -1205,12 +1207,8 @@ impl Builder<'_> {
                         Ty::Receiver(..) | Ty::Record(_) | Ty::SelfRef(..) | Ty::Fields(..)
                     )
                 {
-                    if let Some((function, receiver)) = self.inherent_method(receiver, name) {
-                        self.function_call(function, Some(&receiver), args, span, Route::Bare)?
-                    } else {
-                        self.lookup(local, &receiver.span)?;
-                        self.trait_method(id, name, args, span)?
-                    }
+                    self.lookup(local, &receiver.span)?;
+                    self.trait_method(id, name, args, span)?
                 } else if args.is_empty()
                     && matches!(name.as_str(), "bytes" | "asStr" | "len" | "clear")
                     && let Some(view) = self.storage_method(receiver, name, span)?

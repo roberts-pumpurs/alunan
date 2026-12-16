@@ -2413,3 +2413,23 @@ fn scoped_paths_match_unix_bytes_with_no_runtime_literal_check() {
         assert_eq!(native.stderr, vec![b'M'; 1 + usize::from(n > 0)]);
     }
 }
+
+#[test]
+fn failed_close_preserves_the_replacement_and_reports_both_errors() {
+    let src = "tests/programs/failed-close.alu";
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("close");
+    sanitized_command(src, &exe);
+    let reference = Command::new(ALUNAN).args(["run", src]).output().unwrap();
+    assert!(reference.status.success(), "{reference:?}");
+    for (args, status) in [("8 0 0 0 2 0", 0), ("8 1 0 0 1 0", 3), ("8 2 0 0 2 0", 4)] {
+        let native = Command::new(&exe)
+            .env("ALUNAN_TEST_FIRST_SIZE", "4")
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert_eq!(native.stderr, reference.stderr);
+        assert_eq!(native.stdout, reference.stdout);
+    }
+}
