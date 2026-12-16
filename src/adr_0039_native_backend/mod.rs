@@ -562,8 +562,14 @@ fn prototype(sig: &Signature, i: usize, method: bool) -> String {
 
 // Each operation receives its own typed environment. An installation
 // stores addresses of caller slots and the providers visible outside it.
-fn interfaces(c: &mut String, program: &Program, methods: &BTreeSet<usize>) {
-    for (i, service) in program.interfaces.iter().enumerate() {
+fn interfaces(
+    c: &mut String,
+    program: &Program,
+    methods: &BTreeSet<usize>,
+    required: &BTreeSet<usize>,
+) {
+    for &i in required {
+        let service = &program.interfaces[i];
         writeln!(c, "// {}\ntypedef struct {{", service.name).unwrap();
         for (slot, op) in service.operations.iter().enumerate() {
             let mut args = vec![std::borrow::Cow::Borrowed("void *")];
@@ -645,11 +651,18 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         }
     }
     let mut c = String::from(include_str!("runtime.c"));
-    // Service interfaces are emitted even when no body calls them.
-    let signatures = program
-        .interfaces
+    // An installation needs its interface even if the body never
+    // requests it. Abstract policy interfaces have no runtime users.
+    let required = used
         .iter()
-        .flat_map(|s| &s.operations)
+        .flat_map(|&i| {
+            services(&program.signatures[i])
+                .chain(program.bodies[i].installations.iter().map(|h| h.service))
+        })
+        .collect::<BTreeSet<_>>();
+    let signatures = required
+        .iter()
+        .flat_map(|&i| &program.interfaces[i].operations)
         .chain(used.iter().map(|&i| &program.signatures[i]));
     let parameters =
         signatures.flat_map(|sig| sig.params.iter().map(|(_, ty)| *ty).chain([sig.result]));
@@ -742,6 +755,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         &mut c,
         program,
         &methods.union(&callbacks).copied().collect(),
+        &required,
     );
     let lines = source
         .match_indices('\n')

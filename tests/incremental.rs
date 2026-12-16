@@ -1478,3 +1478,14 @@ fn policy_generic_rechecks_the_contract_and_erases_the_type_alias() {
         "unknown policy type",
     );
 }
+
+#[test]
+fn policy_effect_rechecks_the_forwarded_handler_after_an_alias_edit() {
+    let source = include_str!("programs/policy-effect.alu");
+    compare_erased_names(
+        source,
+        &source.replace("needs Posting<S>", "needs Publish<S>"),
+        &source.replace("Posting<App>, Publish<Audit>", "Posting<App>"),
+        "relay<Audit> requires Publish<Audit>",
+    );
+}

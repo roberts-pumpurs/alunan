@@ -2293,3 +2293,8 @@ fn policy_generic_forwards_constants_and_catches_empty_prefix_errors() {
     compare_sanitized_program("policy-generic", "app/hits\naudit/hits\n");
     compare_sanitized_program("policy-generic-raise", "");
 }
+
+#[test]
+fn policy_effect_uses_each_handler_for_its_own_policy_despite_identical_bytes() {
+    compare_sanitized_program("policy-effect", "metrics\napp/hits\naudit\napp/hits\n");
+}

@@ -214,6 +214,7 @@ pub fn resolve(
             let mut changed = false;
             if let Some(record) = policy {
                 sig.policy.as_mut().unwrap().record = Some(record);
+                Families::specialize(defs, &mut sig.needs, record);
                 sig.name = format!("{}<{}>", sig.name, defs.aliases.records.get(record).name);
                 changed = true;
             }

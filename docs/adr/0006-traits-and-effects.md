@@ -101,5 +101,24 @@ The prototype supports one shared, trait-bound receiver per helper.
 Methods take values and return an unrefined scalar without effects.
 A concrete receiver can call a method directly if only one implemented
 trait defines it. The [borrowed matcher](../../tests/programs/matcher-view.alu)
-exercises both call forms. Mutable receivers, associated constants and
-general type parameters remain open.
+exercises both call forms. Mutable receivers and general type parameters
+remain open. [Policy traits](0035-library-policies.md) can require
+associated byte constants.
+
+## Choosing a handler by policy
+
+In [the forwarding program](../../tests/programs/policy-effect.alu),
+search for `relay<Audit>`. The alias `Posting<S>` expands to
+`Publish<S>`. Following `send<S>` leads to `Publish<T>.send`.
+The original type argument selects the handler that implements
+`Publish<Audit>`. A second policy with the same prefix still needs
+its own handler.
+
+Run `cargo test --locked policy_effect`. If a helper needs both
+`Publish<T>` and `Publish<Metrics>`, a call with `T = Metrics`
+passes one provider. A call with `T = Audit` passes two. Both
+execution paths use the same provider order. The compiler checks
+forwarding in unused helpers and rejects [the wrong provider](../../tests/programs/policy-effect-wrong.alu)
+at the call. A generic policy can select an effect whose operations
+take ordinary values. Passing the policy itself as a value through
+the operation still requires a concrete type.

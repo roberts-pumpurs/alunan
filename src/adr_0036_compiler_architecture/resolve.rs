@@ -319,7 +319,7 @@ pub(super) fn scoped_signature(
             };
             crate::adr_0049_typed_raise::effect(&defs.aliases, arg)?
         } else if defs.families.contains(&t.name) {
-            Families::applied(defs, &t)?
+            Families::applied(defs, &t, policy.as_ref())?
         } else if let Some(effect) = defs.effect(&t.name).filter(|_| t.bound.is_none()) {
             effect
         } else {
@@ -437,7 +437,7 @@ impl Resolved {
         span: Span,
     ) -> Result<()> {
         let id = if self.defs.families.contains(&effect.name) {
-            let Effect::User(id) = Families::applied(&self.defs, &effect)? else {
+            let Effect::User(id) = Families::applied(&self.defs, &effect, None)? else {
                 unreachable!()
             };
             id
@@ -793,13 +793,15 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
         }
     }
     for (_, _, _, effect, methods, _) in &handlers {
-        Families::register(&mut out.defs, effect, &templates)?;
+        Families::register(&mut out.defs, effect, &templates, None)?;
         for need in methods.iter().flat_map(|f| &f.header.needs) {
-            need.register(&mut out.defs, &templates)?;
+            need.register(&mut out.defs, &[], &templates)?;
         }
     }
-    for need in functions.iter().flat_map(|f| &f.header.needs) {
-        need.register(&mut out.defs, &templates)?;
+    for f in &functions {
+        for need in &f.header.needs {
+            need.register(&mut out.defs, &f.header.generics, &templates)?;
+        }
     }
     for declaration in &implementations {
         if let Declaration::Impl {
@@ -809,7 +811,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
         } = declaration
         {
             for need in methods.iter().flat_map(|f| &f.header.needs) {
-                need.register(&mut out.defs, &templates)?;
+                need.register(&mut out.defs, &[], &templates)?;
             }
         }
     }

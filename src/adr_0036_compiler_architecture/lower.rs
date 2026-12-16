@@ -1657,9 +1657,12 @@ impl Builder<'_> {
 
     fn request_effect(&self, receiver: &Expr) -> Result<Option<Effect>> {
         match &receiver.kind {
-            Kind::Applied(t) => {
-                crate::adr_0006_traits_and_effects::Families::applied(self.defs, t).map(Some)
-            }
+            Kind::Applied(t) => crate::adr_0006_traits_and_effects::Families::applied(
+                self.defs,
+                t,
+                self.function.policy.as_ref(),
+            )
+            .map(Some),
             Kind::Name(n) if self.defs.families.contains(n) => self
                 .defs
                 .families
@@ -1677,7 +1680,10 @@ impl Builder<'_> {
         args: &[Expr],
         span: &Span,
     ) -> Result<(Ty, Op)> {
-        let name = format!("{}.{member}", self.defs.name(effect));
+        let name = format!(
+            "{}.{member}",
+            crate::resources::describe(self.defs, self.function, effect)
+        );
         if matches!(
             (effect, member),
             (Effect::Stdin, "read") | (Effect::Stdout, "line")

@@ -1,9 +1,10 @@
 use crate::{
     adr_0024_permission_aliases::Contract,
+    adr_0035_library_policies::{Record, constants::Parameter},
     data::{Signature, Span, Ty},
     diagnostic::{Error, Result},
     effects::{Definitions, Effect, Service},
-    syntax::TypeName,
+    syntax::{Generic, TypeName},
 };
 use std::collections::BTreeMap;
 
@@ -16,9 +17,18 @@ impl crate::syntax::Need {
     pub fn register(
         &self,
         defs: &mut Definitions,
+        generics: &[Generic],
         templates: &BTreeMap<String, Vec<(Signature, Contract)>>,
     ) -> Result<()> {
-        Families::register(defs, &self.ty, templates).map_err(|error| match &self.alias {
+        let policy = generics
+            .iter()
+            .find(|g| {
+                g.bound
+                    .as_ref()
+                    .is_some_and(|(b, _)| defs.constants.contains(b))
+            })
+            .map(|g| g.name.as_str());
+        Families::register(defs, &self.ty, templates, policy).map_err(|error| match &self.alias {
             Some(site) => error.related(site.clone(), "effect alias declared here"),
             None => error,
         })
@@ -34,10 +44,17 @@ impl Families {
         self.0.contains_key(name)
     }
 
-    fn argument(defs: &Definitions, t: &TypeName) -> Result<Ty> {
+    fn argument(defs: &Definitions, t: &TypeName, policy: Option<(&str, Ty)>) -> Result<Ty> {
         if let [argument] = t.args.as_slice()
             && t.bound.is_none()
         {
+            if let Some((name, ty)) = policy
+                && argument.name == name
+                && argument.args.is_empty()
+                && argument.bound.is_none()
+            {
+                return Ok(ty);
+            }
             return defs.aliases.ty(argument);
         }
         Err(Error::new(
@@ -50,17 +67,31 @@ impl Families {
         defs: &mut Definitions,
         t: &TypeName,
         templates: &BTreeMap<String, Vec<(Signature, Contract)>>,
+        policy: Option<&str>,
     ) -> Result<()> {
         let Some(template) = templates.get(&t.name) else {
             return Ok(());
         };
-        let ty = Self::argument(defs, t)?;
+        let ty = Self::argument(defs, t, policy.map(|name| (name, Ty::Variable)))?;
         let entries = defs.families.0.get_mut(&t.name).unwrap();
         if entries.iter().any(|&(other, _)| other == ty) {
             return Ok(());
         }
         let mut operations = vec![];
         for (op, from) in template {
+            if ty == Ty::Variable
+                && (op.result == Ty::Variable
+                    || op.params.iter().any(|(_, kind)| *kind == Ty::Variable))
+            {
+                return Err(Error::new(
+                    t.span.clone(),
+                    "a policy can select a handler but cannot supply an operation value type",
+                )
+                .related(
+                    op.span.clone(),
+                    "operation uses its type argument as a value",
+                ));
+            }
             let mut op = op.clone();
             for (_, kind) in &mut op.params {
                 if *kind == Ty::Variable {
@@ -87,14 +118,64 @@ impl Families {
         Ok(())
     }
 
-    pub fn applied(defs: &Definitions, t: &TypeName) -> Result<Effect> {
+    // A helper has at most one policy parameter. All forwarding calls
+    // have already checked its bound. Only concrete instantiations need
+    // a provider for a particular nominal record.
+    pub fn specialize(defs: &mut Definitions, needs: &mut Vec<Effect>, record: Record) {
+        let ty = Ty::Record(record);
+        for effect in needs.iter_mut() {
+            let Effect::User(id) = *effect else { continue };
+            let Some((name, entries)) = defs
+                .families
+                .0
+                .iter_mut()
+                .find(|(_, entries)| entries.contains(&(Ty::Variable, id)))
+            else {
+                continue;
+            };
+            let concrete = if let Some((_, index)) = entries.iter().find(|(t, _)| *t == ty) {
+                *index
+            } else {
+                let index = defs.services.len();
+                defs.services.push(Service {
+                    callback: false,
+                    name: format!("{name}<{}>", ty.name(&defs.aliases)),
+                    operations: defs.services[id].operations.clone(),
+                });
+                entries.push((ty, index));
+                index
+            };
+            *effect = Effect::User(concrete);
+        }
+        // Publish<T> and Publish<Metrics> coincide for T = Metrics.
+        let mut unique = Vec::new();
+        for effect in needs.drain(..) {
+            if !unique.contains(&effect) {
+                unique.push(effect);
+            }
+        }
+        *needs = unique;
+    }
+
+    pub fn symbolic(&self, id: usize) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(_, entries)| entries.contains(&(Ty::Variable, id)))
+            .map(|(name, _)| name.as_str())
+    }
+
+    pub fn applied(defs: &Definitions, t: &TypeName, policy: Option<&Parameter>) -> Result<Effect> {
         let Some(entries) = defs.families.0.get(&t.name) else {
             return Err(Error::new(
                 t.span.clone(),
                 format!("expected a parameterized effect, found {}", t.name),
             ));
         };
-        let ty = Self::argument(defs, t)?;
+        let ty = Self::argument(
+            defs,
+            t,
+            policy.map(|p| (p.name.as_str(), p.record.map_or(Ty::Variable, Ty::Record))),
+        )?;
         entries
             .iter()
             .find(|(kind, _)| *kind == ty)
@@ -105,7 +186,11 @@ impl Families {
                     format!(
                         "{}<{}> requires a matching handler or needs declaration",
                         t.name,
-                        ty.name(&defs.aliases)
+                        if ty == Ty::Variable {
+                            t.args[0].name.clone()
+                        } else {
+                            ty.name(&defs.aliases)
+                        }
                     ),
                 )
             })
@@ -160,6 +245,81 @@ mod tests {
             err.message.contains(reason),
             "{err:?} expected {reason}\n{src}"
         );
+    }
+
+    #[test]
+    fn policy_effect_requires_the_declared_policy_through_forwarding() {
+        let src = include_str!("../tests/programs/policy-effect.alu");
+        reject(
+            include_str!("../tests/programs/policy-effect-wrong.alu"),
+            "log<Logs> requires Publish<Logs>",
+        );
+        for (old, new, expected) in [
+            (
+                "Posting<App>, Publish<Audit>",
+                "Posting<App>",
+                "relay<Audit> requires Publish<Audit>",
+            ),
+            (
+                "needs Posting<S>",
+                "needs Posting<App>",
+                "send requires Publish<S>",
+            ),
+            (
+                "Publish<T>.send",
+                "Publish<Audit>.send",
+                "requires Publish<Audit>",
+            ),
+            (
+                "fn both",
+                "fn unused<P: TopicPolicy>(msg: Bytes) -> Unit { send<P>(msg); } fn both",
+                "send requires Publish<P>",
+            ),
+            (
+                "fn both",
+                "effect Emit<P> { fn emit(value: P) -> Unit; } fn unused<P: TopicPolicy>() -> Unit needs Emit<P> {} fn both",
+                "cannot supply an operation value type",
+            ),
+            (
+                "fn both",
+                r#"struct Extra implements TopicPolicy { const prefix: Bytes = b"" const label: Bytes = b"" } fn unused() -> Unit { send<Extra>(b""); } fn both"#,
+                "send<Extra> requires Publish<Extra>",
+            ),
+        ] {
+            reject(&src.replace(old, new), expected);
+        }
+    }
+
+    #[test]
+    fn policy_effect_merges_overlapping_permissions_after_specialization() {
+        let src = include_str!("../tests/programs/policy-effect.alu")
+            .replace("needs Posting<S>", "needs Publish<Metrics>, Posting<S>")
+            .replace("Publish<T>.send", "Publish.send");
+        let p = compile(&src).unwrap();
+        let relay = |name| {
+            p.signatures
+                .iter()
+                .find(|s| s.name == name)
+                .unwrap()
+                .needs
+                .len()
+        };
+        assert_eq!(relay("relay<Metrics>"), 1);
+        assert_eq!(relay("relay<Audit>"), 2);
+        let c = crate::adr_0039_native_backend::emit(&p, &src).unwrap();
+        assert_eq!(c.matches("// Publish<").count(), 2);
+        let mut out = vec![];
+        assert_eq!(
+            p.command(
+                &[b"x"],
+                &mut std::io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut crate::allocation::System
+            ),
+            Some(0)
+        );
+        assert_eq!(out, b"metrics\napp/hits\naudit\napp/hits\n");
     }
 
     #[test]

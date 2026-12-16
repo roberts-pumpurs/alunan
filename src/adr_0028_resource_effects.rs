@@ -15,6 +15,12 @@ pub fn allowed(needs: &[Effect], effect: Effect) -> bool {
 pub fn describe(defs: &Definitions, caller: &Signature, effect: Effect) -> String {
     let name = defs.name(effect);
     match effect {
+        Effect::User(id)
+            if let Some(policy) = &caller.policy
+                && let Some(family) = defs.families.symbolic(id) =>
+        {
+            format!("{family}<{}>", policy.name)
+        }
         Effect::Raise(member) => format!("Raise<{}>", member.name(&defs.aliases)),
         Effect::Alloc(Some(i)) | Effect::Free(Some(i)) => caller
             .brands
