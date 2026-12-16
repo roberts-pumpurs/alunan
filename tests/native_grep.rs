@@ -2174,36 +2174,8 @@ fn arena_releases_each_successful_request_before_reset_and_on_copy_failure() {
         ),
     ] {
         let path = format!("tests/programs/{name}.alu");
-        let dump = Command::new(ALUNAN)
-            .args(["dump-c", &path])
-            .output()
-            .unwrap();
-        assert!(dump.status.success(), "{dump:?}");
-        let c = String::from_utf8(dump.stdout).unwrap();
-        let arena = include_str!("../src/adr_0039_native_backend/arena.c");
-        let (prefix, body) = c.split_once(arena).unwrap();
-        let requests = sizes.len();
-        let counters = include_str!("native_arena.c");
-        let host = include_str!("native_host.c");
-        let sizes = sizes
-            .iter()
-            .map(i32::to_string)
-            .collect::<Vec<_>>()
-            .join(", ");
-        let instrumented = format!(
-            r#"#define main run_program
-{prefix}{arena}
-static int sizes[] = {{{sizes}}};
-{counters}
-{body}
-{host}
-"#
-        );
-        let instrumented = instrumented.replace("return status;", &format!(
-            "assert(!live_blocks && local_requests == {requests} && local_frees == {releases} && local_resets == 1); return status;"
-        ));
         let exe = executable(name);
-        sanitize(instrumented.as_bytes(), &exe);
+        sanitized_arena(&path, sizes, releases, 1, &exe);
         let reference = Command::new(ALUNAN).args(["run", &path]).output().unwrap();
         for &(args, status, expected) in host_cases {
             let native = Command::new(&exe)
@@ -2967,7 +2939,7 @@ fn check_directory(program: &str, dynamic: bool) {
 mod grants;
 
 #[test]
-fn grant_identity_preserves_operations_and_erases_the_binding() {
+fn ownership_model_native_grant_identity_preserves_operations_and_erases_the_binding() {
     let tmp = tempfile::tempdir().unwrap();
     let src = tmp.path().join("test.alu");
     let exe = tmp.path().join("test");
@@ -3005,7 +2977,7 @@ fn grant_identity_preserves_operations_and_erases_the_binding() {
         );
         sanitize(host.as_bytes(), &exe);
         for (fail, status, trace) in outcomes {
-            let out = Command::new(&exe).arg(fail.to_string()).output().unwrap();
+            let out = Command::new(&exe).arg(&fail).output().unwrap();
             assert_eq!(out.status.code(), Some(status.into()), "{out:?}");
             assert_eq!(out.stdout, trace.as_bytes());
             assert!(out.stderr.is_empty(), "{out:?}");
@@ -4247,4 +4219,118 @@ fn ownership_model_native_writes_preserve_nested_aliases() {
     fs::write(&file, source).unwrap();
     let args = format!("8 0 0 0 0 {} --", output.lines().count());
     check_release_order(file.to_str().unwrap(), "0", &[(&args, 0, "", &output)]);
+}
+
+fn sanitized_arena(
+    path: &str,
+    sizes: &[i32],
+    releases: usize,
+    resets: usize,
+    exe: &std::path::Path,
+) {
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", path])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let c = String::from_utf8(dump.stdout).unwrap();
+    let arena = include_str!("../src/adr_0039_native_backend/arena.c");
+    let (prefix, body) = c.split_once(arena).unwrap();
+    let counters = include_str!("native_arena.c");
+    let host = include_str!("native_host.c").replace(
+        "return status;",
+        &format!("check_arena({releases}, {resets}); return status;"),
+    );
+    let sizes = sizes
+        .iter()
+        .map(i32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let instrumented = format!(
+        r#"#define main run_program
+{prefix}{arena}
+static int sizes[] = {{{sizes}}};
+{counters}
+{body}
+{host}
+"#
+    );
+    sanitize(instrumented.as_bytes(), exe);
+}
+
+#[test]
+fn ownership_model_native_arena_releases_follow_swapped_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("arena.alu");
+    let exe = dir.path().join("arena");
+    let source = include_str!("programs/arena-swap.alu");
+    // Requests 1 and 5 hold the marker and the new contents after reset.
+    // Request 4 replaces the block now in a, or fails with three bytes.
+    for (capacity, cases) in [
+        (3, [("3251", "a\nb\nnew\nK\n"), ("2351", "b\na\nnew\nK\n")]),
+        (
+            4,
+            [("23451", "a+\nb\nnew\nK\n"), ("32451", "b+\na\nnew\nK\n")],
+        ),
+    ] {
+        fs::write(
+            &file,
+            source.replace("fixed(4)", &format!("fixed({capacity})")),
+        )
+        .unwrap();
+        sanitized_arena(
+            file.to_str().unwrap(),
+            &[1, 1, 1, 2, 3],
+            cases[0].0.len(),
+            2,
+            &exe,
+        );
+        for (swap, (order, output)) in cases.into_iter().enumerate() {
+            let native = Command::new(&exe)
+                .env("ALUNAN_TEST_ARENA_ORDER", order)
+                .args(["8", "0", "0", "0", "0", "4", "--"])
+                .args((swap == 1).then_some("swap"))
+                .output()
+                .unwrap();
+            assert!(native.status.success(), "{native:?}");
+            assert_eq!(native.stdout, output.as_bytes());
+            assert!(native.stderr.is_empty(), "{native:?}");
+        }
+    }
+}
+
+#[path = "support/exit_scopes.rs"]
+mod exit_scopes;
+
+#[test]
+fn ownership_model_native_traces_cleanup_across_catches_and_abort() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("exits.alu");
+    let exe = dir.path().join("exits");
+    for source in exit_scopes::programs() {
+        fs::write(&file, source).unwrap();
+        let dump = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        let harness = format!(
+            "#define main run_program\n#define TRACE_RELEASES\n{}\n{}",
+            String::from_utf8(dump.stdout).unwrap(),
+            include_str!("abort_host.c")
+        );
+        sanitize(harness.as_bytes(), &exe);
+        for (n, (status, events)) in exit_scopes::RUNS.into_iter().enumerate() {
+            let native = Command::new(&exe).args(vec!["x"; n]).output().unwrap();
+            assert_eq!(
+                native.status.code(),
+                Some(status.unwrap_or(134).into()),
+                "{native:?}"
+            );
+            assert_eq!(native.stdout, events.as_bytes());
+            let hooks = if status.is_some() { "AAFFE" } else { "AA" };
+            assert_eq!(native.stderr, hooks.as_bytes());
+        }
+    }
 }

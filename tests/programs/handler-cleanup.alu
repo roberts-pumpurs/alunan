@@ -1,0 +1,50 @@
+enum Issue { Invalid }
+effect Mark { fn put() -> Unit; }
+
+handler Record(dest: &mut [u8]) implements Mark {
+    fn put() -> Unit {
+        if dest.len() > 0 { dest[0] = b'X'; }
+    }
+}
+
+fn mark() -> Unit needs Mark { Mark.put(); }
+
+fn notify<E: NoRaise>(f: fn() -> Unit needs E) -> Unit needs E { f() }
+
+fn verify(n: usize, bytes: Bytes) -> Unit needs Panic, Raise<Issue>, Abort {
+    if n == 1 { panic(PanicInfo(7)); }
+    if n == 2 { Raise.raise(Issue.Invalid); }
+    if n == 4 { abort(); }
+    discard bytes.len();
+}
+
+fn invoke<E>(n: usize, bytes: Bytes, f: fn(usize, Bytes) -> Unit needs E) -> Unit needs E {
+    f(n, bytes)?
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout, Abort {
+    let mut outer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move outer, alloc);
+    discard appendGrowing(&mut outer, b"oo", alloc);
+    let mut flag = [b'.'; 1];
+    let outcome = attempt -> Result<Unit, PanicInfo | Issue> {
+        let mut inner: Buffer<A> = Buffer.empty();
+        defer Buffer.free(move inner, alloc);
+        discard appendGrowing(&mut inner, b"ii", alloc);
+        handle -> Unit {
+            notify(mark);
+            let checked = handle (handle invoke(argv.len(), inner.bytes(), verify)
+                with CatchPanic) with Catch<Issue>;
+            discard (move checked)??;
+            ()
+        } with Record(&mut flag);
+        Ok(())
+    };
+    discard Stdout.line(outer.bytes());
+    discard Stdout.line(&flag[0..1]);
+    match move outcome {
+        Err(_: PanicInfo) => 1,
+        Err(Issue.Invalid) => 2,
+        Ok(_) => 0,
+    }
+}

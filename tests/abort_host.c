@@ -9,6 +9,11 @@ static uint8_t *request(void *ctx, size_t size) {
 
 static void release_block(void *ctx, uint8_t *data) {
     assert(write(2, "F", 1) == 1);
+#ifdef TRACE_RELEASES
+    assert(write(1, "-", 1) == 1);
+    assert(write(1, data, 2) == 2);
+    assert(write(1, "\n", 1) == 1);
+#endif
     system_release(ctx, data);
 }
 

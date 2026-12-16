@@ -11,6 +11,8 @@ pub trait Allocator {
 pub struct Fixed {
     capacity: usize,
     remaining: std::cell::Cell<usize>,
+    #[cfg(test)]
+    live: std::cell::RefCell<std::collections::HashSet<*const u8>>,
 }
 
 impl Fixed {
@@ -18,10 +20,17 @@ impl Fixed {
         Self {
             capacity,
             remaining: std::cell::Cell::new(capacity),
+            #[cfg(test)]
+            live: Default::default(),
         }
     }
 
     pub fn reset(&self) {
+        #[cfg(test)]
+        assert!(
+            self.live.borrow().is_empty(),
+            "reset with live arena blocks"
+        );
         self.remaining.set(self.capacity);
     }
 }
@@ -34,11 +43,18 @@ impl Allocator for &Fixed {
             .checked_sub(capacity)
             .ok_or(Failure::OutOfMemory)?;
         let block = System.allocate(capacity)?;
+        #[cfg(test)]
+        assert!(self.live.borrow_mut().insert(block.as_ptr()));
         self.remaining.set(left);
         Ok(block)
     }
 
     fn free(&mut self, block: Vec<u8>) {
+        #[cfg(test)]
+        assert!(
+            self.live.borrow_mut().remove(&block.as_ptr()),
+            "block belongs to another arena or was already released"
+        );
         drop(block);
     }
 }

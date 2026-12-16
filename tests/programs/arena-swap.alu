@@ -1,0 +1,38 @@
+fn view(data: Bytes) -> Bytes from data { data }
+
+fn through(data: Bytes, read: fn<'a>(&'a [u8]) -> &'a [u8]) -> Bytes from data {
+    read(data)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Alloc, Free, Reset, Stdout {
+    let mut keep = Arena.fixed(1);
+    let mut pool = Arena.fixed(4);
+    with allocator(keep) as saved<K> {
+        let mut marker: Buffer<K> = Buffer.empty();
+        defer Buffer.free(move marker, saved);
+        discard appendGrowing(&mut marker, b"K", saved);
+        let line = with allocator(pool) as scratch<S> {
+            let mut a: Buffer<S> = Buffer.empty();
+            let mut b: Buffer<S> = Buffer.empty();
+            defer Buffer.free(move a, scratch);
+            defer Buffer.free(move b, scratch);
+            discard appendGrowing(&mut a, b"a", scratch);
+            discard appendGrowing(&mut b, b"b", scratch);
+            if argv.len() > 1 { Buffer.swap(&mut a, &mut b); }
+            discard appendGrowing(&mut a, b"+", scratch);
+            discard Stdout.line(a.bytes());
+            discard Stdout.line(b.bytes());
+            through(marker.bytes(), view)
+        };
+        pool.reset();
+        with allocator(pool) as scratch<S> {
+            let mut c: Buffer<S> = Buffer.empty();
+            defer Buffer.free(move c, scratch);
+            discard appendGrowing(&mut c, b"new", scratch);
+            discard Stdout.line(c.bytes());
+        };
+        discard Stdout.line(line);
+    };
+    keep.reset();
+    0
+}

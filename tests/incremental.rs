@@ -5607,7 +5607,31 @@ fn ownership_model_restores_legal_reads_and_transfers_after_rejected_edits() {
     let borrowed = include_str!("programs/selected-storage-loop.alu");
     let finish = include_str!("programs/finish-split.alu");
     let ranges = include_str!("programs/adjacent-write.alu");
+    let arena = include_str!("programs/arena-swap.alu");
+    let files = include_str!("programs/grant-transfer.alu");
+    let handler = include_str!("programs/handler-cleanup.alu");
     for (good, bad, reason, status) in [
+        (
+            handler,
+            handler.replace("notify(mark);", "discard flag[0]; notify(mark);"),
+            "already mutably borrowed",
+            0,
+        ),
+        (
+            files,
+            files.replace(
+                "Err(Combined.Cleanup(_, _)) => 3,",
+                "Err(Combined.Cleanup(_, _)) => -> Int { discard AppendFile.close(move file); 3 },",
+            ),
+            "closed or moved file",
+            1,
+        ),
+        (
+            arena,
+            arena.replace("through(marker.bytes(), view)", "through(a.bytes(), view)"),
+            "invalidate borrowed bytes",
+            0,
+        ),
         (
             borrowed,
             borrowed

@@ -2167,3 +2167,173 @@ fn forward<A>(row: Row<A>) -> Result<(Buffer<A>, Buffer<A>), WriteError> needs S
     );
     assert_eq!(&stranded[err.span], "?");
 }
+
+#[test]
+fn ownership_model_arena_growth_keeps_the_other_pool_live_across_reset() {
+    let source = include_str!("../../tests/programs/arena-swap.alu");
+    for (capacity, outputs) in [
+        (3, ["a\nb\nnew\nK\n", "b\na\nnew\nK\n"]),
+        (4, ["a+\nb\nnew\nK\n", "b+\na\nnew\nK\n"]),
+    ] {
+        let program = compile(&source.replace("fixed(4)", &format!("fixed({capacity})"))).unwrap();
+        for (swap, expected) in outputs.iter().enumerate() {
+            let mut host = Counting::default();
+            let mut out = vec![];
+            let status = program.command(
+                &[b"test".as_slice(), b"swap"][..=swap],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut host,
+            );
+            assert_eq!(status, Some(0));
+            assert_eq!(out, expected.as_bytes());
+            assert!(host.requests.is_empty() && host.released.is_empty());
+        }
+    }
+}
+
+#[test]
+fn ownership_model_rejects_mixed_pools_and_escaping_callback_views() {
+    let source = include_str!("../../tests/programs/arena-swap.alu");
+    for (before, after, reason) in [
+        ("move a, scratch", "move a, saved", "expected S, found K"),
+        ("b\"+\", scratch", "b\"+\", saved", "expected S, found K"),
+        (
+            "&mut a, &mut b",
+            "&mut marker, &mut b",
+            "expected K, found S",
+        ),
+        ("let mut a:", "pool.reset(); let mut a:", "already borrowed"),
+    ] {
+        let bad = source.replace(before, after);
+        let err = compile(&bad)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {bad}"));
+        assert!(err.message.contains(reason), "{err:?}");
+    }
+    for name in ["a", "b"] {
+        let origin = format!("{name}.bytes()");
+        for view in [
+            format!("view({origin})"),
+            format!("through({origin}, view)"),
+        ] {
+            let bad = source.replace("through(marker.bytes(), view)", &view);
+            let err = compile(&bad)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {bad}"));
+            assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
+            assert_eq!(
+                &bad[err.span.clone()],
+                format!("Buffer.free(move {name}, scratch)")
+            );
+            let start = bad.rfind(&origin).unwrap();
+            assert!(
+                err.labels()
+                    .iter()
+                    .any(|(span, label)| label == "borrow starts here"
+                        && *span == (start..start + origin.len())),
+                "{err:?}"
+            );
+        }
+    }
+}
+
+#[path = "../../tests/support/exit_scopes.rs"]
+mod exit_scopes;
+
+#[test]
+fn ownership_model_observes_releases_before_and_after_the_recovery_code() {
+    use crate::effects::HostOutput;
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    struct Trace {
+        events: RefCell<Vec<u8>>,
+        requests: std::cell::Cell<usize>,
+    }
+
+    impl HostOutput for &Trace {
+        fn line(&mut self, data: &[u8]) -> io::Result<()> {
+            self.events.borrow_mut().line(data)
+        }
+    }
+
+    impl Allocator for &Trace {
+        fn allocate(&mut self, size: usize) -> Result<Vec<u8>, Failure> {
+            self.requests.set(self.requests.get() + 1);
+            System.allocate(size)
+        }
+
+        fn free(&mut self, block: Vec<u8>) {
+            self.events.borrow_mut().push(b'-');
+            self.line(&block).unwrap();
+            System.free(block);
+        }
+    }
+
+    for source in exit_scopes::programs() {
+        let program = compile(&source).unwrap();
+        for (n, (status, events)) in exit_scopes::RUNS.into_iter().enumerate() {
+            let trace = Trace::default();
+            let result = program
+                .command_outcome(
+                    &[b"x".as_slice(); 4][..=n],
+                    &mut io::empty(),
+                    &mut &trace,
+                    &mut vec![],
+                    &mut &trace,
+                )
+                .unwrap();
+            assert_eq!(result.ok(), status, "{source}");
+            assert_eq!(trace.requests.get(), 2);
+            assert_eq!(trace.events.into_inner(), events.as_bytes(), "{source}");
+        }
+    }
+}
+
+#[test]
+fn ownership_model_protects_the_capture_and_both_live_cleanup_scopes() {
+    let source = exit_scopes::SOURCE;
+    for (bad, reason) in [
+        (
+            source.replace("notify(mark);", "discard flag[0]; notify(mark);"),
+            "already mutably borrowed",
+        ),
+        (
+            source
+                .replace("let outcome =", "let saved = &flag[0..1]; let outcome =")
+                .replace("Stdout.line(&flag[0..1])", "Stdout.line(saved)"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace("defer Buffer.free(move inner, alloc);", ""),
+            "without Buffer.free",
+        ),
+        (
+            source.replace("defer Buffer.free(move outer, alloc);", ""),
+            "without Buffer.free",
+        ),
+        (
+            exit_scopes::programs()[1].replace("errdefer Buffer.free(move inner, alloc);", ""),
+            "ownership differs across paths",
+        ),
+    ] {
+        let err = compile(&bad)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {bad}"));
+        assert!(err.message.contains(reason), "{err:?}");
+    }
+    let handoff = source
+        .replace("Stdout, Abort {", "Stdout, Abort, Stall {")
+        .replace(
+            "notify(mark);",
+            "if argv.len() == 4 { stop(); } notify(mark);",
+        )
+        + "\nfn stop() -> Never needs Abort { abort() }";
+    let err = compile(&handoff)
+        .err()
+        .expect("handoff stranded both buffers");
+    assert!(err.message.contains("permanent handoff"), "{err:?}");
+    assert_eq!(&handoff[err.span], "stop()");
+}

@@ -175,7 +175,7 @@ mod tests {
     const HANDLER: &str = include_str!("../tests/programs/grant-handler.alu");
     struct Log<'a> {
         events: &'a RefCell<String>,
-        fail: char,
+        fail: &'a str,
         write: char,
         close: char,
     }
@@ -183,14 +183,14 @@ mod tests {
         fn append(&self, data: &[u8]) -> io::Result<()> {
             assert_eq!(data, b"event");
             self.events.borrow_mut().push(self.write);
-            if self.fail == self.write {
+            if self.fail.contains(self.write) {
                 return Err(io::ErrorKind::StorageFull.into());
             }
             Ok(())
         }
         fn close(&self) -> io::Result<()> {
             self.events.borrow_mut().push(self.close);
-            if self.fail == self.close {
+            if self.fail.contains(self.close) {
                 return Err(io::ErrorKind::Other.into());
             }
             Ok(())
@@ -205,12 +205,16 @@ mod tests {
                 _ => panic!("unexpected path {path:?}"),
             };
             log.events.borrow_mut().push(id);
-            if log.fail == id { None } else { Some(log) }
+            if log.fail.contains(id) {
+                None
+            } else {
+                Some(log)
+            }
         }
     }
 
     #[test]
-    fn grant_identity_preserves_siblings_and_closes_every_successful_open() {
+    fn ownership_model_grant_identity_closes_every_successful_open() {
         for grants::Case {
             source: src,
             outcomes: cases,
@@ -221,7 +225,7 @@ mod tests {
                 let events = RefCell::default();
                 let file = |write, close| Log {
                     events: &events,
-                    fail,
+                    fail: &fail,
                     write,
                     close,
                 };
@@ -241,6 +245,71 @@ mod tests {
                 assert_eq!(events.into_inner(), trace);
             }
         }
+    }
+
+    #[test]
+    fn ownership_model_grant_transfers_consume_even_on_close_failure() {
+        let source = include_str!("../tests/programs/grant-transfer.alu");
+        for (arm, status) in [
+            ("Ok(_)", 0),
+            ("Err(Combined.Work(_))", 2),
+            ("Err(Combined.Cleanup(_, _))", 3),
+            ("Err(Combined.Both(_, _))", 4),
+        ] {
+            let bad = source.replace(
+                &format!("{arm} => {status},"),
+                &format!("{arm} => -> Int {{ discard AppendFile.close(move file); {status} }},"),
+            );
+            let err = compile(&bad)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {bad}"));
+            assert!(err.message.contains("closed or moved file"), "{err:?}");
+            assert!(err.span.start > bad.find("match finish").unwrap());
+        }
+        for (before, after, reason) in [
+            (
+                "let { first }",
+                "discard AppendFile.close(move second); let { first }",
+                "closed or moved file",
+            ),
+            (
+                "let initial = send(move first, data);",
+                "let initial: Int = 0;",
+                "without AppendFile.close",
+            ),
+            (
+                "let { first } = move rest;",
+                "let { first, ..rest2 } = move files;",
+                "moved struct",
+            ),
+            (
+                "deliver(move files,",
+                "discard AppendFile.close(move hits); deliver(move files,",
+                "closed or moved file",
+            ),
+        ] {
+            let bad = source.replace(before, after);
+            let err = compile(&bad)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {bad}"));
+            assert!(err.message.contains(reason), "{err:?}");
+        }
+        let escape = source
+            .replace("with grant(logs)", "let files = with grant(logs)")
+            .replace("let files = Pair", "Pair")
+            .replace(
+                "move errors };\n        deliver(move files, argv[1])\n    }",
+                "move errors }\n    };\n    deliver(move files, argv[1])",
+            );
+        let err = compile(&escape).err().expect("pair escaped its grant");
+        assert!(
+            err.message.contains("grant `G` cannot leave this scope"),
+            "{err:?}"
+        );
+        assert_eq!(
+            &escape[err.span],
+            "Pair { first: move hits, second: move errors }"
+        );
     }
 
     #[test]
