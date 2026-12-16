@@ -18,7 +18,8 @@ pub fn progress(
     span: Span,
 ) -> Result<()> {
     for s in body {
-        if let Statement::Increment(name, value) = &s.kind
+        if let Statement::Increment(place, value) = &s.kind
+            && let Kind::Name(name) = &place.kind
             && let Some(&(counter, _)) = outer.get(name)
             && matches!(value.kind, Kind::Constant(1.., Ty::Usize))
             && graph

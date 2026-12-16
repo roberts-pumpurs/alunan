@@ -8,7 +8,7 @@ impl Builder<'_> {
         match &arg.kind {
             Kind::Shared(name) => {
                 let (id, _) = self.lookup(name, &arg.span)?;
-                let (Ty::Record(record) | Ty::SelfRef(record)) = self.ty(id) else {
+                let (Ty::Record(record) | Ty::SelfRef(record, _)) = self.ty(id) else {
                     return Err(Error::new(
                         arg.span.clone(),
                         format!("expected a struct implementing {}", contract.name),
@@ -27,7 +27,7 @@ impl Builder<'_> {
                     .related(decl.span.clone(), "receiver type declared here"));
                 }
                 self.loans.push(Loan {
-                    local: id,
+                    place: Place::whole(id),
                     access: Access::Shared,
                     span: arg.span.clone(),
                 });
@@ -56,13 +56,13 @@ impl Builder<'_> {
         let start = self.loans.len();
         let receiver = match self.ty(receiver) {
             Ty::Receiver(..) => receiver,
-            Ty::Fields(_) => {
+            Ty::Fields(..) => {
                 return Err(Error::new(
                     span.clone(),
                     format!("cannot call {name} through a partial receiver"),
                 ));
             }
-            Ty::Record(record) | Ty::SelfRef(record) => {
+            Ty::Record(record) | Ty::SelfRef(record, _) => {
                 let mut candidates = self.defs.traits.iter().enumerate().filter(|(_, t)| {
                     t.methods.iter().any(|m| m.name == name)
                         && t.implementations.iter().any(|i| i.record.id == record.id)
@@ -85,7 +85,7 @@ impl Builder<'_> {
                     ));
                 }
                 self.loans.push(Loan {
-                    local: receiver,
+                    place: Place::whole(receiver),
                     access: Access::Shared,
                     span: span.clone(),
                 });

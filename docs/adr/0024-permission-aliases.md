@@ -182,8 +182,9 @@ declaration adds no runtime parameter.
 
 Run `cargo test --locked permission_aliases` for direct calls, methods,
 [generic effects](../../tests/programs/permission-effect.alu), wrong
-sources and signature edits. Named lifetimes, exclusive fields and
-borrowing storage owned by a field remain open. A call returning a
+sources and signature edits. [Mixed aliases](../../tests/programs/mixed-fields.alu) can update
+a counter while returning a view. Named lifetimes and borrowing
+storage owned by a field remain open. A call returning a
 struct of views still keeps every declared source live for each view.
 
 [Two sources](../../tests/programs/permission-ranges.alu) can share

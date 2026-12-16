@@ -210,19 +210,29 @@ impl Builder<'_> {
     fn lookup(&self, name: &str, span: &Span) -> Result<(LocalId, bool)> {
         self.access(name, span, Access::Shared)
     }
-    fn access(&self, name: &str, span: &Span, access: Access) -> Result<(LocalId, bool)> {
+    fn binding_info(&self, name: &str, span: &Span) -> Result<(LocalId, bool)> {
         let binding = self
             .names
             .get(name)
             .copied()
             .ok_or_else(|| Error::new(span.clone(), format!("unknown variable `{name}`")))?;
-        crate::ownership::check(&self.loans, binding.0, access, name, span)?;
+        stateful::check_access(&self.body, &self.active, binding.0, name, span)?;
+        Ok(binding)
+    }
+    fn access(&self, name: &str, span: &Span, access: Access) -> Result<(LocalId, bool)> {
+        let binding = self.binding_info(name, span)?;
+        crate::ownership::check(&self.loans, Place::whole(binding.0), access, name, span)?;
         let mut current = binding.0;
         while let Some(&parent) = self.body.slice_parents.get(current) {
-            crate::ownership::check(&self.loans, parent, Access::Shared, name, span)?;
+            crate::ownership::check(
+                &self.loans,
+                Place::whole(parent),
+                Access::Shared,
+                name,
+                span,
+            )?;
             current = parent;
         }
-        stateful::check_access(&self.body, &self.active, binding.0, name, span)?;
         Ok(binding)
     }
     fn sequence(&mut self, expr: &Expr) -> Result<LocalId> {
@@ -401,7 +411,12 @@ impl Builder<'_> {
                         self.initialize_buffer(ty, init, &s.span)?
                     } else {
                         let expected = self.defs.aliases.result_type(ty, &self.function.brands)?;
-                        if *mutable && !matches!(expected, Ty::Usize | Ty::Bool | Ty::Result(..)) {
+                        if *mutable
+                            && !matches!(
+                                expected,
+                                Ty::Usize | Ty::Bool | Ty::Record(_) | Ty::Result(..)
+                            )
+                        {
                             return Err(Error::new(
                                 s.span.clone(),
                                 "this type does not support mutable bindings",
@@ -430,7 +445,11 @@ impl Builder<'_> {
                             if *mutable
                                 && !matches!(
                                     self.ty(src),
-                                    Ty::Usize | Ty::Bool | Ty::Buffer(_) | Ty::Result(..)
+                                    Ty::Usize
+                                        | Ty::Bool
+                                        | Ty::Buffer(_)
+                                        | Ty::Record(_)
+                                        | Ty::Result(..)
                                 )
                             {
                                 return Err(Error::new(
@@ -449,7 +468,11 @@ impl Builder<'_> {
                             if *mutable
                                 && !matches!(
                                     self.ty(id),
-                                    Ty::Bool | Ty::Usize | Ty::Buffer(_) | Ty::Result(..)
+                                    Ty::Bool
+                                        | Ty::Usize
+                                        | Ty::Buffer(_)
+                                        | Ty::Record(_)
+                                        | Ty::Result(..)
                                 )
                             {
                                 return Err(Error::new(
@@ -502,6 +525,10 @@ impl Builder<'_> {
                             place.span.clone(),
                             "use `.ptr.* = value` to write the first byte",
                         ));
+                    }
+                    if let Kind::Member(base, field) = &place.kind {
+                        self.store_field(base, field, rhs, false, &place.span)?;
+                        continue;
                     }
                     if let Kind::Deref(reference) = &place.kind {
                         let id = self.byte_reference(reference, Access::Exclusive)?;
@@ -561,7 +588,17 @@ impl Builder<'_> {
                     let value = self.expect(rhs, Ty::U8)?;
                     self.emit(Ty::Unit, Op::Store(id, index, value), &place.span);
                 }
-                Statement::Increment(name, expr) => {
+                Statement::Increment(place, expr) => {
+                    if let Kind::Member(base, field) = &place.kind {
+                        self.store_field(base, field, expr, true, &s.span)?;
+                        continue;
+                    }
+                    let Kind::Name(name) = &place.kind else {
+                        return Err(Error::new(
+                            place.span.clone(),
+                            "expected a local counter or field",
+                        ));
+                    };
                     let (dest, mutable) = self.lookup(name, &s.span)?;
                     if !mutable {
                         return Err(Error::new(
@@ -879,7 +916,7 @@ impl Builder<'_> {
                 }
                 if matches!(
                     self.ty(id),
-                    Ty::SelfRef(_) | Ty::Fields(_) | Ty::Receiver(..)
+                    Ty::SelfRef(..) | Ty::Fields(..) | Ty::Receiver(..)
                 ) {
                     return Err(Error::new(span.clone(), "cannot move a shared receiver"));
                 }
@@ -1061,13 +1098,13 @@ impl Builder<'_> {
                     && let Some(&(id, _)) = self.names.get(local)
                     && matches!(
                         self.ty(id),
-                        Ty::Receiver(..) | Ty::Record(_) | Ty::SelfRef(_) | Ty::Fields(_)
+                        Ty::Receiver(..) | Ty::Record(_) | Ty::SelfRef(..) | Ty::Fields(..)
                     )
                 {
-                    self.lookup(local, &receiver.span)?;
                     if let Some(method) = self.inherent_method(id, local, name, args, span)? {
                         method
                     } else {
+                        self.lookup(local, &receiver.span)?;
                         self.trait_method(id, name, args, span)?
                     }
                 } else if name == "mapErr" {
@@ -1405,7 +1442,7 @@ impl Builder<'_> {
                     value
                 };
                 self.loans.push(Loan {
-                    local: owner,
+                    place: Place::whole(owner),
                     access: Access::Exclusive,
                     span: arg.span.clone(),
                 });
@@ -1429,6 +1466,15 @@ impl Builder<'_> {
                 &argument(param).span,
             );
         }
+        // The call can update exactly these fields, even if it raises.
+        for i in start..self.loans.len() {
+            let loan = &self.loans[i];
+            if loan.access == Access::Exclusive
+                && let Some(field) = loan.place.field
+            {
+                self.emit(Ty::Unit, Op::ForgetField(loan.place.local, field), span);
+            }
+        }
         self.loans.truncate(start);
         Ok(values)
     }
@@ -1436,7 +1482,7 @@ impl Builder<'_> {
     fn argument(&mut self, arg: &Expr, ty: Ty) -> Result<LocalId> {
         let span = &arg.span;
         match (&arg.kind, ty) {
-            (_, Ty::Fields(_) | Ty::SelfRef(_)) => self.lend_fields(arg, ty),
+            (_, Ty::Fields(..) | Ty::SelfRef(..)) => self.lend_fields(arg, ty),
             (_, Ty::Receiver(bound, _)) => self.trait_argument(bound, arg),
             (_, Ty::ByteRef(mode)) => self.element_argument(arg, mode),
             (_, Ty::Allocator(_)) => Ok(self.resource(arg, buffers::Resource::Allocator)?.0),
@@ -1482,7 +1528,7 @@ impl Builder<'_> {
                     return Err(Error::new(span.clone(), "expected a mutable byte array"));
                 }
                 self.loans.push(Loan {
-                    local: id,
+                    place: Place::whole(id),
                     access: Access::Exclusive,
                     span: span.clone(),
                 });
@@ -1497,7 +1543,7 @@ impl Builder<'_> {
                 let start = self.expect(start, Ty::Usize)?;
                 let end = self.expect(end, Ty::Usize)?;
                 self.loans.push(Loan {
-                    local: array,
+                    place: Place::whole(array),
                     access: Access::Shared,
                     span: span.clone(),
                 });

@@ -1,0 +1,44 @@
+type Small = { n: usize | n < 4 };
+struct Row { n: Small, ch: u8, enabled: Bool, file: &str }
+type WriteCount = Row only { &mut n };
+type WriteByte = Row only { &mut ch, &enabled };
+
+fn change(count: WriteCount, byte: WriteByte) -> Unit {
+    if byte.enabled {
+        count.n = 2;
+        byte.ch = b'k';
+    }
+}
+
+impl Row {
+    fn update(self only { &enabled, &mut n, &mut ch }) -> Unit {
+        change(&mut self, &mut self);
+    }
+}
+
+effect Update {
+    fn update(row: Row only { &mut ch, &enabled, &mut n }) -> Unit;
+}
+
+handler Apply implements Update {
+    fn update(row: Row only { &enabled, &mut n, &mut ch }) -> Unit {
+        row.update();
+    }
+}
+
+fn apply(row: Row only { &mut n, &mut ch, &enabled }, visit: fn(WriteCount, WriteByte)) -> Unit {
+    visit(&mut row, &mut row);
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let state = Row { n: 0, ch: b'x', enabled: true, file: "log" };
+    let { file, ..rest } = move state;
+    let mut row = move rest;
+    handle Update.update(&mut row) with Apply;
+    if row.n != 2 || row.ch != b'k' { return 1; }
+    row.ch = b'y';
+    row.n = 0;
+    apply(&mut row, change);
+    let data = [b'k'; 4];
+    if data[row.n] == row.ch && row.n == 2 { 0 } else { 2 }
+}

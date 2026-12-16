@@ -1472,3 +1472,71 @@ fn permission_aliases_check_each_expanded_input_and_result_field() {
         );
     }
 }
+
+#[test]
+fn mixed_field_borrows_enforce_writes_and_bounds_in_all_commands() {
+    let source = include_str!("programs/mixed-fields.alu");
+    let forward = include_str!("programs/mixed-forward.alu");
+    for (i, (code, reason)) in [
+        (
+            include_str!("programs/mixed-stale.alu").to_owned(),
+            "byte index",
+        ),
+        (
+            source.replace("let mut state", "let state"),
+            "mutable binding",
+        ),
+        (
+            source.replace("scanLine(&mut state)", "scanLine(&state)"),
+            "with `&mut`",
+        ),
+        (
+            source.replace("&mut count", "&count"),
+            "`&mut count` permission",
+        ),
+        (
+            source.replace("state.count += 1", "state.pattern = b\"\""),
+            "`&mut pattern` permission",
+        ),
+        (
+            source.replace("&mut count", "&mut count, &count"),
+            "duplicate field",
+        ),
+        (
+            source.replace("pattern[0] = b'b'", "buffer[0] = b'b'"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace(
+                "if state.count < line.len() { state.count += 1; }",
+                "state.count += 1;",
+            ),
+            "sum fits usize",
+        ),
+        (
+            source.replace("fn reset(&mut self)", "fn reset(self: &mut Self<Unknown>)"),
+            "without type arguments",
+        ),
+        (
+            forward.replace("count.n = 2", "count.n = 4"),
+            "cannot prove",
+        ),
+        (
+            forward.replace("row.n = 0;", "let other = move row; row.n = 0;"),
+            "moved struct",
+        ),
+        (
+            forward.replace("let { file, ..rest }", "let { ch, ..rest }"),
+            "lacks required field `ch`",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let diagnostic = rejection(&format!("mixed-fields-{i}"), &code);
+        assert!(
+            diagnostic.contains(reason),
+            "expected {reason}: {diagnostic}"
+        );
+    }
+}

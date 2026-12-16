@@ -1,0 +1,12 @@
+struct Cursor { next: usize, active: Bool }
+impl Cursor {
+    fn skip(self only { &mut next }) -> Unit { self.next = 2; }
+}
+fn read(bytes: Bytes) -> u8 {
+    let mut cursor = Cursor { active: true, next: 0 };
+    if cursor.next < bytes.len() {
+        cursor.skip();
+        return bytes[cursor.next];
+    }
+    0u8
+}

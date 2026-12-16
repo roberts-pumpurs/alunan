@@ -82,7 +82,7 @@ impl Builder<'_> {
             ));
         }
         self.loans.push(Loan {
-            local: id,
+            place: Place::whole(id),
             access: expected,
             span: arg.span.clone(),
         });

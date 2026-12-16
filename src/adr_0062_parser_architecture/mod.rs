@@ -99,7 +99,7 @@ pub struct Header {
 pub type LimitClause = Vec<(LimitExpr, Binary, LimitExpr)>;
 
 pub enum Bound {
-    BorrowFields(Vec<(String, crate::data::Span)>),
+    BorrowFields(Vec<crate::adr_0023_mixed_field_borrows::Field>),
     Fields(
         crate::adr_0021_typed_remainders::Selection,
         Vec<(String, crate::data::Span)>,
@@ -217,7 +217,7 @@ pub enum Statement {
     Annotated(String, bool, TypeName, Expr),
     Defer(crate::defer::Timing, Expr),
     Store(Expr, Expr),
-    Increment(String, Expr),
+    Increment(Expr, Expr),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
     While(Expr, Vec<Stmt>),
     Break,

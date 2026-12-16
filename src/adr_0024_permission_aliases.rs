@@ -70,7 +70,7 @@ impl Contract {
         let mut from = Vec::new();
         let mut add = |param: usize, field: Option<&str>| {
             let (name, ty) = &sig.params[param];
-            let field = if let Ty::Fields(record) | Ty::SelfRef(record) = *ty
+            let field = if let Ty::Fields(record, _) | Ty::SelfRef(record, _) = *ty
                 && self.lists.contains(&param)
             {
                 let record = aliases.records.get(record);

@@ -207,6 +207,20 @@ struct Io<'a> {
     diagnostics: &'a mut dyn HostOutput,
 }
 
+fn field_slot(stack: &[Value<'_>], mut slot: usize, mut field: usize) -> (usize, usize) {
+    loop {
+        match &stack[slot] {
+            Value::Receiver(parent) => slot = *parent,
+            Value::Fields(parent, indices) => {
+                field = indices[field];
+                slot = *parent;
+            }
+            Value::Record(_) => return (slot, field),
+            _ => unreachable!("checked struct"),
+        }
+    }
+}
+
 fn writable<'a>(stack: &'a mut [Value<'_>], slot: usize) -> &'a mut [u8] {
     // Slice creation flattens every derived offset to its backing array.
     let (parent, range) = match stack[slot] {
@@ -560,25 +574,26 @@ impl Program {
                     }
                     Op::LendFields(src, indices) => Value::Fields(scope.slot(*src), indices),
                     Op::Field(src, index) => {
-                        let mut record = get(*src);
-                        let mut field = *index;
-                        loop {
-                            match record {
-                                Value::Receiver(slot) => record = &stack[*slot],
-                                Value::Fields(slot, indices) => {
-                                    field = indices[field];
-                                    record = &stack[*slot];
-                                }
-                                Value::Record(fields) => break fields[field].copy(),
-                                _ => unreachable!("checked struct"),
-                            }
-                        }
+                        let (slot, field) = field_slot(stack, scope.slot(*src), *index);
+                        let Value::Record(fields) = &stack[slot] else {
+                            unreachable!()
+                        };
+                        fields[field].copy()
+                    }
+                    Op::StoreField(src, index, rhs) => {
+                        let value = get(*rhs).copy();
+                        let (slot, field) = field_slot(stack, scope.slot(*src), *index);
+                        let Value::Record(fields) = &mut stack[slot] else {
+                            unreachable!()
+                        };
+                        fields[field] = value;
+                        Value::Scalar(0)
                     }
                     Op::Constant(n) => Value::Scalar(*n),
                     Op::Copy(x)
                         if matches!(
                             body.locals[instr.dest].0,
-                            Ty::Receiver(..) | Ty::SelfRef(_)
+                            Ty::Receiver(..) | Ty::SelfRef(..)
                         ) && matches!(body.locals[*x].0, Ty::Record(_)) =>
                     {
                         Value::Receiver(scope.slot(*x))
@@ -726,6 +741,7 @@ impl Program {
                     | Op::CheckCallbackExit(_)
                     | Op::ReserveRelease(_)
                     | Op::CheckLive(_)
+                    | Op::ForgetField(..)
                     | Op::ForgetCounter
                     | Op::BoundLiteral(_)
                     | Op::BoundCall(..)

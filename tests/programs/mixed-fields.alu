@@ -1,0 +1,47 @@
+struct SearchState { file: &str, count: usize, pattern: Bytes, buffer: Bytes }
+type ScanAccess = SearchState only { &pattern, &buffer, &mut count };
+
+impl SearchState {
+    fn hits(self only { &count }) -> usize { self.count }
+    fn reset(&mut self) -> Unit { self.count = 0; }
+
+    fn scan(self: ScanAccess) -> Option<&[u8] from self.buffer> {
+        scanLine(&mut self)
+    }
+}
+
+fn scanLine(state: ScanAccess) -> Option<Bytes> from state.buffer {
+    let line = state.buffer;
+    let pattern = state.pattern;
+    if line.len() == 0 || pattern.len() == 0 { return None; }
+    if line[0] != pattern[0] { return None; }
+    if state.count < line.len() { state.count += 1; }
+    Some(line)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut pattern = [b'a'; 1];
+    let mut buffer = [b'a'; 2];
+    let mut state = SearchState {
+        pattern: &pattern[0..1], buffer: &buffer[0..2], count: 8, file: "log"
+    };
+    state.reset();
+    let line = state.buffer;
+    let first = state.scan();
+    if state.hits() != 1 { return 1; }
+    let second = scanLine(&mut state);
+    if state.hits() != 2 { return 2; }
+    pattern[0] = b'b';
+    state.count = 0;
+    discard Stdout.line(line);
+    discard match move first {
+        Some(view) => Stdout.line(view),
+        None => Stdout.line(b"missing"),
+    };
+    discard match move second {
+        Some(view) => Stdout.line(view),
+        None => Stdout.line(b"missing"),
+    };
+    buffer[0] = b'b';
+    if state.hits() == 0 { 0 } else { 3 }
+}

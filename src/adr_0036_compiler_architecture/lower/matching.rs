@@ -37,7 +37,7 @@ impl Builder<'_> {
                 self.emit(Ty::Unit, Op::CheckLive(id), &input.span);
             }
             self.loans.push(Loan {
-                local: id,
+                place: Place::whole(id),
                 access: mode,
                 span: input.span.clone(),
             });

@@ -136,6 +136,6 @@ Run `cargo test --locked receiver_fields`. The tests cover [effect requests](../
 and [forwarding to a trait helper](../../tests/programs/receiver-trait.alu).
 On a concrete value the compiler looks for an inherent method first.
 A trait bound selects that trait's method. Bind a constructed value
-before calling a method. Inherent methods currently support shared
-receivers and ordinary effects. Exclusive permissions, generic methods
-and forwarding raises from inherent methods remain open.
+before calling a method. See [mixed field borrows](0023-mixed-field-borrows.md)
+for exclusive permissions. Generic methods and forwarding raises from
+inherent methods remain open.

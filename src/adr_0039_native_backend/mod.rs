@@ -15,9 +15,11 @@ fn paired(t: Ty) -> bool {
 
 fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
     match t {
-        Ty::Fields(r) => return format!("P{}", r.id).into(),
+        Ty::Fields(r, None) => return format!("P{}", r.id).into(),
+        Ty::Fields(r, Some(id)) => return format!("P{}_{id}", r.id).into(),
+        Ty::SelfRef(r, Some(_)) => return format!("R{} *", r.id).into(),
         Ty::Record(r) => return format!("R{}", r.id).into(),
-        Ty::Receiver(_, Some(r)) | Ty::SelfRef(r) => return format!("const R{} *", r.id).into(),
+        Ty::Receiver(_, Some(r)) | Ty::SelfRef(r, _) => return format!("const R{} *", r.id).into(),
         Ty::Receiver(_, None) | Ty::Variable => unreachable!("uninstantiated effect"),
         Ty::Never => "void",
         Ty::Bool => "_Bool",
@@ -188,18 +190,27 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             let fields = indices
                 .iter()
                 .map(|i| match body.locals[*src].0 {
-                    Ty::Fields(_) => format!("{base}.f{i}"),
-                    Ty::SelfRef(_) => format!("&{base}->f{i}"),
+                    Ty::Fields(..) => format!("{base}.f{i}"),
+                    Ty::SelfRef(..) => format!("&{base}->f{i}"),
                     _ => format!("&{base}.f{i}"),
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
             format!("({}){{{fields}}}", ty(body.locals[inst.dest].0))
         }
-        Op::Field(x, i) if matches!(body.locals[*x].0, Ty::Fields(_)) => {
+        Op::StoreField(x, i, v) => {
+            let base = local(*x);
+            let dst = match body.locals[*x].0 {
+                Ty::Fields(..) => format!("*{base}.f{i}"),
+                Ty::SelfRef(..) => format!("{base}->f{i}"),
+                _ => format!("{base}.f{i}"),
+            };
+            return format!("{dst} = {};", local(*v));
+        }
+        Op::Field(x, i) if matches!(body.locals[*x].0, Ty::Fields(..)) => {
             format!("*{}.f{i}", local(*x))
         }
-        Op::Field(x, i) if matches!(body.locals[*x].0, Ty::SelfRef(_)) => {
+        Op::Field(x, i) if matches!(body.locals[*x].0, Ty::SelfRef(..)) => {
             format!("{}->f{i}", local(*x))
         }
         Op::Field(x, i) if matches!(body.locals[inst.dest].0, Ty::Buffer(_)) => {
@@ -207,7 +218,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::Field(x, i) => format!("{}.f{i}", local(*x)),
         Op::Copy(x)
-            if matches!(body.locals[inst.dest].0, Ty::Receiver(..) | Ty::SelfRef(_))
+            if matches!(body.locals[inst.dest].0, Ty::Receiver(..) | Ty::SelfRef(..))
                 && matches!(body.locals[*x].0, Ty::Record(_)) =>
         {
             format!("&{}", local(*x))
@@ -425,6 +436,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         | Op::SnapshotLimit(_)
         | Op::AssumeLimit(..)
         | Op::CheckLimit(..)
+        | Op::ForgetField(..)
         | Op::ForgetCounter
         | Op::CheckPredicate(..) => {
             unreachable!("proof instructions erased")
@@ -619,16 +631,18 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         .flat_map(|b| b.locals.values().map(|l| l.0))
         .chain(parameters)
         .filter_map(|ty| match ty {
-            Ty::Fields(r) => Some(r.id),
+            Ty::Fields(r, writes) => Some((r.id, writes)),
             _ => None,
         })
         .collect::<BTreeSet<_>>();
     for (i, record) in program.aliases.records.all().enumerate() {
         writeln!(c, "// {}", record.name).unwrap();
-        for borrowed in [false, true] {
-            if borrowed && !projections.contains(&i) {
-                continue;
-            }
+        let types = std::iter::once(Ty::Record(record.record(i, 0))).chain(
+            projections
+                .range((i, None)..=(i, Some(usize::MAX)))
+                .map(|&(_, writes)| Ty::Fields(record.record(i, 0), writes)),
+        );
+        for layout in types {
             c.push_str("typedef struct {\n");
             if record.fields.is_empty() {
                 c.push_str("    uint8_t unit;\n");
@@ -640,14 +654,20 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 } else {
                     ty(field.ty)
                 };
-                if borrowed {
-                    writeln!(c, "    const {field_ty} *f{index}; // {}", field.name).unwrap();
+                if let Ty::Fields(_, writes) = layout {
+                    let qualifier = if program.aliases.writes.access(writes, index)
+                        == crate::ownership::Access::Shared
+                    {
+                        "const "
+                    } else {
+                        ""
+                    };
+                    writeln!(c, "    {qualifier}{field_ty} *f{index}; // {}", field.name).unwrap();
                 } else {
                     writeln!(c, "    {field_ty} f{index}; // {}", field.name).unwrap();
                 }
             }
-            let prefix = if borrowed { "P" } else { "R" };
-            writeln!(c, "}} {prefix}{i};").unwrap();
+            writeln!(c, "}} {};", ty(layout)).unwrap();
         }
     }
     let operations = || {

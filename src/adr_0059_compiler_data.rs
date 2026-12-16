@@ -8,8 +8,8 @@ pub type Span = Range<usize>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ty {
     Receiver(usize, Option<crate::adr_0035_library_policies::Record>),
-    SelfRef(crate::adr_0035_library_policies::Record),
-    Fields(crate::adr_0035_library_policies::Record),
+    SelfRef(crate::adr_0035_library_policies::Record, Option<usize>),
+    Fields(crate::adr_0035_library_policies::Record, Option<usize>),
     Record(crate::adr_0035_library_policies::Record),
     Variable,
     Never,
@@ -115,9 +115,10 @@ impl Scalar {
 impl Ty {
     pub fn record(self) -> Option<crate::adr_0035_library_policies::Record> {
         match self {
-            Self::Record(r) | Self::Fields(r) | Self::SelfRef(r) | Self::Receiver(_, Some(r)) => {
-                Some(r)
-            }
+            Self::Record(r)
+            | Self::Fields(r, _)
+            | Self::SelfRef(r, _)
+            | Self::Receiver(_, Some(r)) => Some(r),
             _ => None,
         }
     }
@@ -129,8 +130,8 @@ impl Ty {
         matches!(
             self,
             Self::Receiver(..)
-                | Self::Fields(_)
-                | Self::SelfRef(_)
+                | Self::Fields(..)
+                | Self::SelfRef(..)
                 | Self::Text
                 | Self::Bytes
                 | Self::Arguments
@@ -159,18 +160,28 @@ impl Ty {
     pub const REPORT: Self = Self::Result(Success::BOOL, Errors::WRITE);
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
         match self {
-            Self::Fields(r) => {
+            Self::Fields(r, writes) | Self::SelfRef(r, writes @ Some(_)) => {
                 let decl = aliases.records.get(r);
                 let fields = decl
                     .fields
                     .iter()
-                    .map(|f| format!("&{}", f.name))
+                    .enumerate()
+                    .map(|(i, f)| {
+                        let mode = if aliases.writes.access(writes, i)
+                            == crate::ownership::Access::Exclusive
+                        {
+                            "mut "
+                        } else {
+                            ""
+                        };
+                        format!("&{mode}{}", f.name)
+                    })
                     .collect::<Vec<_>>()
                     .join(", ");
                 return format!("{} only {{ {fields} }}", aliases.records.root_name(r));
             }
             Self::Receiver(_, None) => "&M",
-            Self::Receiver(_, Some(r)) | Self::SelfRef(r) => {
+            Self::Receiver(_, Some(r)) | Self::SelfRef(r, None) => {
                 return format!("&{}", aliases.records.get(r).name);
             }
             Self::Record(record) => return aliases.records.get(record).name.clone(),
@@ -377,6 +388,8 @@ pub enum Op {
     Copy(LocalId),
     Take(LocalId),
     LendFields(LocalId, Vec<usize>),
+    StoreField(LocalId, usize, LocalId),
+    ForgetField(LocalId, usize),
     IsCase(LocalId, crate::patterns::Case),
     Payload(LocalId),
     PanicCode(LocalId),

@@ -124,7 +124,7 @@ pub fn check(
                     }
                 }
                 Op::Copy(src)
-                    if matches!(body.locals[inst.dest].0, Ty::Receiver(..) | Ty::SelfRef(_)) =>
+                    if matches!(body.locals[inst.dest].0, Ty::Receiver(..) | Ty::SelfRef(..)) =>
                 {
                     check_use(*src)?
                 }

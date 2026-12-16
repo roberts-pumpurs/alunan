@@ -14,14 +14,37 @@ pub struct Method {
     pub function: usize,
 }
 
-pub fn parameter(aliases: &Aliases, source: Record, fields: &[(String, Span)]) -> Result<Ty> {
-    let selected = aliases.records.select(source, Selection::Only, fields)?;
-    // If the list names every field, a whole shared reference already
+pub fn parameter(
+    aliases: &Aliases,
+    source: Record,
+    fields: &[crate::adr_0023_mixed_field_borrows::Field],
+) -> Result<Ty> {
+    let names = fields
+        .iter()
+        .map(|(field, _)| field.clone())
+        .collect::<Vec<_>>();
+    let selected = aliases.records.select(source, Selection::Only, &names)?;
+    let decl = aliases.records.get(selected);
+    let writes = aliases.writes.intern(
+        decl.fields
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| {
+                fields
+                    .iter()
+                    .any(|((name, _), access)| {
+                        *name == f.name && *access == crate::ownership::Access::Exclusive
+                    })
+                    .then_some(i)
+            })
+            .collect(),
+    );
+    // If the list names every field, a whole reference already
     // has exactly these permissions and supports whole-receiver calls.
     if aliases.records.get(selected).root == selected.id {
-        Ok(Ty::SelfRef(selected))
+        Ok(Ty::SelfRef(selected, writes))
     } else {
-        Ok(Ty::Fields(selected))
+        Ok(Ty::Fields(selected, writes))
     }
 }
 

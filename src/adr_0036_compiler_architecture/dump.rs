@@ -116,6 +116,15 @@ impl Program {
                     .join(", ");
                 format!("{} {{ {fields} }}", t.name)
             }
+            Op::StoreField(x, index, v) => {
+                let r = body.locals[*x].0.record().unwrap();
+                format!(
+                    "{}.{} = {}",
+                    local(*x),
+                    self.aliases.records.get(r).fields[*index].name,
+                    local(*v)
+                )
+            }
             Op::Field(x, index) => {
                 let record = body.locals[*x].0.record().unwrap();
                 format!(
@@ -226,6 +235,7 @@ impl Program {
             | Op::CheckCallbackExit(_)
             | Op::ReserveRelease(_)
             | Op::CheckLive(_)
+            | Op::ForgetField(..)
             | Op::ForgetCounter => unreachable!("proof instructions erased"),
         }
     }

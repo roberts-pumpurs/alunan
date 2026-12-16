@@ -62,12 +62,15 @@ CaptureType: TypeName = {
 };
 Borrow: StateArg =
     <l:@L> "&" "mut" <name:Name> <r:@R> => StateArg { name, span: l..r };
-SharedFields: Vec<(String,crate::data::Span)> = "{" <first:SharedField> <rest:("," <SharedField>)*> ","? "}" =>
+BorrowedFields: Vec<crate::adr_0023_mixed_field_borrows::Field> = "{" <first:BorrowedField> <rest:("," <BorrowedField>)*> ","? "}" =>
     std::iter::once(first).chain(rest).collect();
-SharedField: (String,crate::data::Span) = "&" <BoundName>;
+BorrowedField: crate::adr_0023_mixed_field_borrows::Field = "&" <m:"mut"?> <field:BoundName> =>
+    (field, if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared});
 Param: Parameter = {
-    <l:@L> <name:Name> "only" <fields:SharedFields> <r:@R> =>
+    <l:@L> <name:Name> "only" <fields:BorrowedFields> <r:@R> =>
         Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:Some(Bound::BorrowFields(fields)),span:l..r}},
+    <l:@L> "&" "mut" <name:Name> <r:@R> =>
+        Parameter::Value {mutable:false,name,ty:TypeName{name:"&mut Self".into(),args:vec![],bound:None,span:l..r}},
     <l:@L> "&" <name:Name> <r:@R> =>
         Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:None,span:l..r}},
     <m:"mut"?> <name:Name> ":" <ty:ParameterType> => Parameter::Value { mutable:m.is_some(), name, ty },
@@ -88,7 +91,7 @@ OwnedFields: Vec<(String,crate::data::Span)> = "{" <fields:(<BoundName> ",")*> <
 FieldSet: Bound = {
     "only" <fields:OwnedFields> => Bound::Fields(crate::adr_0021_typed_remainders::Selection::Only, fields),
     "without" <fields:OwnedFields> => Bound::Fields(crate::adr_0021_typed_remainders::Selection::Without,fields),
-    "only" <fields:SharedFields> => Bound::BorrowFields(fields),
+    "only" <fields:BorrowedFields> => Bound::BorrowFields(fields),
 };
 Type: TypeName = {
     <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <selection:FieldSet> <r:@R> =>
@@ -171,7 +174,7 @@ Simple: Statement = {
     "errdefer" <e:Expr> => Statement::Defer(crate::defer::Timing::OnError,e),
     "let" <m:"mut"?> <name:Name> "=" <value:Initializer> => Statement::Let(name, m.is_some(), value),
     <place:Postfix> "=" <rhs:Expr> => Statement::Store(place, rhs),
-    <name:Name> "+=" <step:Expr> => Statement::Increment(name, step),
+    <place:Postfix> "+=" <step:Expr> => Statement::Increment(place, step),
     "return" <e:Expr> => Statement::Return(e),
     <discard:"discard"?> <e:Expr> => Statement::Eval(e, discard.is_some()),
 };

@@ -1063,3 +1063,23 @@ fn permission_aliases_recheck_source_changes_with_unchanged_function_bodies() {
         }
     }
 }
+
+#[test]
+fn mixed_field_borrows_recheck_the_callers_index_when_a_method_can_change_it() {
+    let bad = include_str!("programs/mixed-stale.alu");
+    let good = bad
+        .replace("&mut next", "&mut active")
+        .replace("self.next = 2", "self.active = false");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    for (edit, ok) in [(good.as_str(), true), (bad, false), (&good, true)] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        let cached = invoke(dir.path(), &file, "check", &[]);
+        assert_eq!(cached, invoke(clean.path(), &file, "check", &[]));
+        assert_eq!(cached.status.success(), ok, "{cached:?}");
+        if !ok {
+            assert!(String::from_utf8_lossy(&cached.stderr).contains("byte index"));
+        }
+    }
+}

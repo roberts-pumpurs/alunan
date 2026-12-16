@@ -1,5 +1,5 @@
 use crate::{
-    data::{LocalId, Span},
+    data::{Place, Span},
     diagnostic::{Error, Result},
 };
 
@@ -10,22 +10,20 @@ pub enum Access {
 }
 
 // Direct call arguments cannot escape. A later argument can borrow the
-// same local only if both accesses are shared, even across nested calls.
+// same field only if both accesses are shared, even across nested calls.
 pub struct Loan {
-    pub local: LocalId,
+    pub place: Place,
     pub access: Access,
     pub span: Span,
 }
 
-pub fn check(
-    loans: &[Loan],
-    local: LocalId,
-    access: Access,
-    name: &str,
-    span: &Span,
-) -> Result<()> {
+pub fn check(loans: &[Loan], place: Place, access: Access, name: &str, span: &Span) -> Result<()> {
     if let Some(first) = loans.iter().find(|loan| {
-        loan.local == local && (loan.access == Access::Exclusive || access == Access::Exclusive)
+        loan.place.local == place.local
+            && (loan.place.field.is_none()
+                || place.field.is_none()
+                || loan.place.field == place.field)
+            && (loan.access == Access::Exclusive || access == Access::Exclusive)
     }) {
         return Err(
             Error::new(span.clone(), format!("`{name}` is already borrowed"))

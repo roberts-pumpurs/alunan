@@ -18,6 +18,7 @@ enum Alias {
 
 #[derive(Default)]
 pub struct Aliases {
+    pub writes: crate::adr_0023_mixed_field_borrows::WriteSets,
     pub finish: crate::adr_0018_finish::Instances,
     wrappers: std::collections::HashSet<Errors>,
     pub records: crate::adr_0021_typed_remainders::Records,

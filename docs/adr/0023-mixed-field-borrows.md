@@ -113,3 +113,23 @@ missing `buffer`.
 
 [ADR 0024](0024-permission-aliases.md) defines how to name these field
 lists and tie a returned borrow to one field.
+
+## Checked calls
+
+Search [the scanner](../../tests/programs/mixed-fields.alu) for
+`&mut count`. Both calls can write the count while the caller keeps
+a copy of the buffer view. Replacing the pattern byte before printing
+works because the return source is `state.buffer`. Replacing a byte
+of that buffer fails. The guard on the increment proves the sum fits.
+
+[The forwarding example](../../tests/programs/mixed-forward.alu)
+passes different fields of a remainder to one helper. A callback
+and an effect handler both change the original fields. The compiler
+checks the field's declared bound at every assignment. At a call,
+it forgets earlier values of fields the callee can change. Keeping
+those facts would let [this method](../../tests/programs/mixed-stale.alu)
+move an index past the end of the input after the caller checked it.
+
+Run `cargo test --locked mixed_field_borrows`. Field assignment currently
+accepts scalar values. Binding a reference to a field or a whole record
+for later use remains open.

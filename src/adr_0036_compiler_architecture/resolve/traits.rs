@@ -57,7 +57,9 @@ impl Resolved {
                 return Err(Error::new(header.span.clone(), "a method needs a receiver"));
             };
             let permission = self.defs.aliases.permission(ty).and_then(Ty::record);
-            if receiver != "self" || (ty.name != "&Self" && permission.is_none()) {
+            if receiver != "self"
+                || (!matches!(ty.name.as_str(), "&Self" | "&mut Self") && permission.is_none())
+            {
                 return Err(Error::new(
                     ty.span.clone(),
                     "start a method with &self or self only { &field }",
@@ -192,7 +194,8 @@ impl Resolved {
                 .related(decl.span.clone(), "trait method declared here"));
             }
             sig.name = format!("{bound}<{name}>.{}", sig.name);
-            sig.params.insert(0, ("self".into(), Ty::SelfRef(record)));
+            sig.params
+                .insert(0, ("self".into(), Ty::SelfRef(record, None)));
             slots[slot] = Some(self.add(sig, f.body));
         }
         let methods = slots

@@ -39,21 +39,7 @@ impl Builder<'_> {
             } else {
                 self.expect(value, field.ty)?
             };
-            match &field.requirement {
-                Some(Requirement::Bound(contract)) => {
-                    let op = Op::CheckLimit(input, contract.bound.bind(&[]));
-                    let proof = self.emit(Ty::Unit, op, &value.span);
-                    self.body.limit_sites.insert(proof, contract.site.clone());
-                }
-                Some(Requirement::Predicate(index)) => {
-                    self.emit(
-                        Ty::Unit,
-                        Op::CheckPredicate(input, *index, PredicateSite::Value),
-                        &value.span,
-                    );
-                }
-                None => {}
-            }
+            self.require_field(&field.requirement, input, &value.span);
             values[index] = Some(input);
         }
         if let Some(i) = values.iter().position(Option::is_none) {
@@ -70,6 +56,27 @@ impl Builder<'_> {
         ))
     }
 
+    fn require_field(&mut self, requirement: &Option<Requirement>, value: LocalId, site: &Span) {
+        match requirement {
+            Some(Requirement::Bound(contract)) => {
+                let proof = self.emit(
+                    Ty::Unit,
+                    Op::CheckLimit(value, contract.bound.bind(&[])),
+                    site,
+                );
+                self.body.limit_sites.insert(proof, contract.site.clone());
+            }
+            Some(Requirement::Predicate(index)) => {
+                self.emit(
+                    Ty::Unit,
+                    Op::CheckPredicate(value, *index, PredicateSite::Value),
+                    site,
+                );
+            }
+            None => {}
+        }
+    }
+
     pub(super) fn project(&mut self, base: &Expr, field: &str, span: &Span) -> Result<LocalId> {
         if let Kind::Move(name) = &base.kind {
             return Err(Error::new(
@@ -80,11 +87,12 @@ impl Builder<'_> {
             ));
         }
         let id = if let Kind::Name(name) = &base.kind {
-            self.lookup(name, &base.span)?.0
+            self.binding_info(name, &base.span)?.0
         } else {
             self.expr(base)?
         };
-        let (Ty::Record(record) | Ty::SelfRef(record) | Ty::Fields(record)) = self.ty(id) else {
+        let (Ty::Record(record) | Ty::SelfRef(record, _) | Ty::Fields(record, _)) = self.ty(id)
+        else {
             return Err(Error::new(
                 span.clone(),
                 "expected a struct field or an operation call",
@@ -92,6 +100,13 @@ impl Builder<'_> {
         };
         let decl = self.defs.aliases.records.get(record);
         let index = decl.index(field, span)?;
+        crate::ownership::check(
+            &self.loans,
+            Place::field(id, index),
+            Access::Shared,
+            field,
+            span,
+        )?;
         if decl.fields[index].ty.holds_buffer() {
             return Err(Error::new(
                 span.clone(),
@@ -195,17 +210,99 @@ impl Builder<'_> {
 }
 
 impl Builder<'_> {
+    fn check_field(
+        &self,
+        id: LocalId,
+        mutable: bool,
+        i: usize,
+        access: Access,
+        site: &Span,
+    ) -> Result<()> {
+        let ty = self.ty(id);
+        let aliases = &self.defs.aliases;
+        let decl = aliases.records.get(ty.record().unwrap());
+        let field = &decl.fields[i].name;
+        if access == Access::Exclusive
+            && !mutable
+            && aliases.writes.access(ty.writes(), i) != Access::Exclusive
+        {
+            return Err(Error::new(
+                site.clone(),
+                format!(
+                    "writing `{field}` requires a mutable binding or `&mut {field}` permission"
+                ),
+            ));
+        }
+        crate::ownership::check(&self.loans, Place::field(id, i), access, field, site)
+    }
+
+    pub(super) fn store_field(
+        &mut self,
+        base: &Expr,
+        field: &str,
+        rhs: &Expr,
+        increment: bool,
+        site: &Span,
+    ) -> Result<()> {
+        let Kind::Name(name) = &base.kind else {
+            return Err(Error::new(
+                site.clone(),
+                "write through a named struct or receiver",
+            ));
+        };
+        let (id, mutable) = self.binding_info(name, site)?;
+        let (Ty::Record(record) | Ty::SelfRef(record, _) | Ty::Fields(record, _)) = self.ty(id)
+        else {
+            return Err(Error::new(site.clone(), "expected a struct or receiver"));
+        };
+        let decl = self.defs.aliases.records.get(record);
+        let i = decl.index(field, site)?;
+        self.check_field(id, mutable, i, Access::Exclusive, site)?;
+        let field = &decl.fields[i];
+        if !matches!(field.ty, Ty::Usize | Ty::Int | Ty::U8 | Ty::Bool) {
+            return Err(Error::new(
+                site.clone(),
+                "field assignment currently requires a scalar",
+            ));
+        }
+        if increment && field.ty != Ty::Usize {
+            return Err(Error::new(site.clone(), "expected a usize counter"));
+        }
+        let value = self.expect(rhs, field.ty)?;
+        let value = if increment {
+            let current = self.field_value(id, i, field, site);
+            self.emit(Ty::Usize, Op::Binary(Binary::Add, current, value), site)
+        } else {
+            value
+        };
+        self.require_field(&field.requirement, value, site);
+        self.emit(Ty::Unit, Op::StoreField(id, i, value), site);
+        Ok(())
+    }
+
     pub(super) fn lend_fields(&mut self, arg: &Expr, target: Ty) -> Result<LocalId> {
         let site = &arg.span;
-        let (Kind::Shared(name) | Kind::Name(name)) = &arg.kind else {
+        let (Kind::Shared(name) | Kind::Name(name) | Kind::Borrow(name)) = &arg.kind else {
             return Err(Error::new(site.clone(), "borrow the struct with `&`"));
         };
-        let (id, _) = self.lookup(name, site)?;
+        let (id, mutable) = self.binding_info(name, site)?;
         let ty = self.ty(id);
-        let (Ty::Record(source) | Ty::SelfRef(source) | Ty::Fields(source)) = ty else {
+        let (Ty::Record(source) | Ty::SelfRef(source, _) | Ty::Fields(source, _)) = ty else {
             return Err(Error::new(site.clone(), "expected a struct receiver"));
         };
-        if matches!(ty, Ty::Record(_)) && !matches!(arg.kind, Kind::Shared(_)) {
+        if target.writes().is_some()
+            && (matches!(arg.kind, Kind::Shared(_))
+                || matches!(ty, Ty::Record(_)) && !matches!(arg.kind, Kind::Borrow(_)))
+        {
+            return Err(Error::new(
+                site.clone(),
+                "borrow the mutable fields with `&mut`",
+            ));
+        }
+        if target.writes().is_none()
+            && (matches!(arg.kind, Kind::Borrow(_))
+                || matches!(ty, Ty::Record(_)) && !matches!(arg.kind, Kind::Shared(_)))
+        {
             return Err(Error::new(site.clone(), "borrow the struct with `&`"));
         }
         let indices =
@@ -223,9 +320,18 @@ impl Builder<'_> {
                         error
                     }
                 })?;
+        for (i, &field) in indices.iter().enumerate() {
+            let access = self.defs.aliases.writes.access(target.writes(), i);
+            self.check_field(id, mutable, field, access, site)?;
+            self.loans.push(Loan {
+                place: Place::field(id, field),
+                access,
+                span: site.clone(),
+            });
+        }
         let op = match target {
-            Ty::SelfRef(r) => {
-                if r.id != source.id || matches!(ty, Ty::Fields(_)) {
+            Ty::SelfRef(r, _) => {
+                if r.id != source.id || matches!(ty, Ty::Fields(..)) {
                     return Err(Error::new(
                         site.clone(),
                         format!(
@@ -236,14 +342,9 @@ impl Builder<'_> {
                 }
                 Op::Copy(id)
             }
-            Ty::Fields(_) => Op::LendFields(id, indices),
+            Ty::Fields(..) => Op::LendFields(id, indices),
             _ => unreachable!(),
         };
-        self.loans.push(Loan {
-            local: id,
-            access: Access::Shared,
-            span: site.clone(),
-        });
         Ok(self.emit(target, op, site))
     }
 
@@ -255,7 +356,8 @@ impl Builder<'_> {
         args: &[Expr],
         span: &Span,
     ) -> Result<Option<(Ty, Op)>> {
-        let (Ty::Record(record) | Ty::Fields(record) | Ty::SelfRef(record)) = self.ty(id) else {
+        let (Ty::Record(record) | Ty::Fields(record, _) | Ty::SelfRef(record, _)) = self.ty(id)
+        else {
             return Ok(None);
         };
         let root = self.defs.aliases.records.get(record).root;
@@ -269,7 +371,11 @@ impl Builder<'_> {
         };
         let callee = &self.signatures[method.function];
         let receiver = Expr {
-            kind: Kind::Shared(local.to_owned()),
+            kind: if callee.params[0].1.writes().is_some() {
+                Kind::Borrow(local.to_owned())
+            } else {
+                Kind::Shared(local.to_owned())
+            },
             span: span.clone(),
         };
         let values = self

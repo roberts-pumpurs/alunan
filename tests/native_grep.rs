@@ -1904,3 +1904,9 @@ fn permission_aliases_retain_the_selected_range_of_the_original_array() {
     compare_sanitized_program("permission-ranges", "a\nb\n");
     compare_sanitized_program("permission-effect", "z\n");
 }
+
+#[test]
+fn mixed_field_borrows_update_the_original_through_calls_and_remainders() {
+    compare_sanitized_program("mixed-fields", "aa\naa\naa\n");
+    compare_sanitized_program("mixed-forward", "");
+}

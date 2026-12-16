@@ -49,6 +49,15 @@ impl State {
     }
 
     fn assign(&mut self, inst: &Instruction, result: Int, vars: &mut Vec<Int>) {
+        match inst.op {
+            Op::StoreField(src, i, rhs) => self.fields[src][i] = self[rhs].clone(),
+            Op::ForgetField(src, i) => {
+                let field = Int::fresh_const("changed_field");
+                vars.push(field.clone());
+                self.fields[src][i] = field;
+            }
+            _ => {}
+        }
         if let Some(fields) = self.fields.get(inst.dest) {
             let next = match &inst.op {
                 Op::LendFields(src, indices) => indices
@@ -220,6 +229,8 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::Clear(_)
         | Op::Append { .. }
         | Op::ByteRef(..)
+        | Op::StoreField(..)
+        | Op::ForgetField(..)
         | Op::StoreByte(..)
         | Op::Store(..)
         | Op::CheckPredicate(..)

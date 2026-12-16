@@ -3,7 +3,7 @@ use super::{
     Ty,
 };
 use crate::{
-    data::{Exit, Storage, View},
+    data::{Exit, Place, Storage, View},
     defer::{Release, Timing},
 };
 
@@ -104,7 +104,7 @@ impl Builder<'_> {
             _ => return Err(Error::new(arg.span.clone(), "expected a mutable buffer")),
         };
         self.loans.push(Loan {
-            local: id,
+            place: Place::whole(id),
             access: Access::Exclusive,
             span: arg.span.clone(),
         });
@@ -200,7 +200,7 @@ impl Builder<'_> {
                 ));
             }
             self.loans.push(Loan {
-                local: id,
+                place: Place::whole(id),
                 access: Access::Exclusive,
                 span: dest.span.clone(),
             });
@@ -337,7 +337,7 @@ impl Builder<'_> {
             ));
         }
         self.loans.push(Loan {
-            local: buffer,
+            place: Place::whole(buffer),
             access: Access::Shared,
             span: span.clone(),
         });

@@ -140,6 +140,16 @@ pub(super) fn scoped_signature(
                 Ty::Receiver(*id, None)
             }
             _ if is_variable(&t) => Ty::Variable,
+            "&mut Self"
+                if let Scope::Method(record) = scope
+                    && params.is_empty() =>
+            {
+                if !t.args.is_empty() || t.bound.is_some() {
+                    return Err(Error::new(t.span, "use `&mut self` without type arguments"));
+                }
+                let writes = defs.aliases.writes.intern((0..record.width).collect());
+                Ty::SelfRef(record, writes)
+            }
             "&Self"
                 if let Scope::Method(record) = scope
                     && params.is_empty() =>
@@ -148,7 +158,7 @@ pub(super) fn scoped_signature(
                     Some(crate::syntax::Bound::BorrowFields(fields)) => {
                         crate::adr_0022_receiver_fields::parameter(&defs.aliases, record, fields)?
                     }
-                    None => Ty::SelfRef(record),
+                    None => Ty::SelfRef(record, None),
                     _ => return Err(Error::new(t.span, "expected a receiver field list")),
                 }
             }
@@ -168,7 +178,7 @@ pub(super) fn scoped_signature(
                 && t.args.is_empty()
                 && t.bound.is_none() =>
             {
-                Ty::SelfRef(record)
+                Ty::SelfRef(record, None)
             }
             _ if let Some(constraint) = defs.aliases.parameter_bound(&t, &param, &params)? => {
                 limits.push(constraint);
@@ -177,6 +187,16 @@ pub(super) fn scoped_signature(
             _ if let Some(predicate) = defs.aliases.predicate(&t) => {
                 predicates.push((params.len(), predicate));
                 Ty::Bytes
+            }
+            _ if let Some(record) = t
+                .name
+                .strip_prefix("&mut ")
+                .and_then(|n| defs.aliases.record(n))
+                && t.args.is_empty()
+                && t.bound.is_none() =>
+            {
+                let writes = defs.aliases.writes.intern((0..record.width).collect());
+                Ty::SelfRef(record, writes)
             }
             "&mut [u8]" => Ty::ByteArray,
             "&mut u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Exclusive),
