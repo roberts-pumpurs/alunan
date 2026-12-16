@@ -1,0 +1,7 @@
+// Caller-owned byte views stay live until the exchange completes.
+fn zzAluHostWithConnection<E: NoRaise>(
+    visit: fn(&zzAluHostTcpStream) -> Int needs E
+) -> Int needs zzAluHostNetConnect, zzAluHostNetClose, Stall, E {
+    let stream = zzAluHostTcpStream { slot: 0 };
+    visit(&stream)
+}

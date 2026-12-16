@@ -699,7 +699,15 @@ pub fn readable(message: &str) -> String {
         {
             word
         } else if let Some(word) = after.strip_prefix("Host") {
-            word
+            if ["Parallel", "WithLine", "WithConnection", "Serve"]
+                .iter()
+                .any(|name| word.starts_with(name))
+            {
+                out.push(word.as_bytes()[0].to_ascii_lowercase() as char);
+                &word[1..]
+            } else {
+                word
+            }
         } else if let Some((number, word)) = after.split_once('_')
             && number.parse::<usize>().is_ok()
         {

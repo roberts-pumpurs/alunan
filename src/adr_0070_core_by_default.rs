@@ -62,6 +62,9 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     (
         "std::net",
         &[
+            "TcpStream",
+            "serve",
+            "withConnection",
             "NetAccept",
             "NetConnect",
             "NetReceive",
@@ -135,6 +138,8 @@ pub fn resolve(path: &str) -> Result<String, String> {
     {
         return Ok(match (m, name) {
             ("std::board::chipA", "withLine") => crate::host::LINE.into(),
+            ("std::net", "serve") => crate::host::SERVE.into(),
+            ("std::net", "withConnection") => crate::host::CONNECT.into(),
             ("std::thread", "parallel") => crate::host::PARALLEL.into(),
             ("std::io", "Stdout")
             | (

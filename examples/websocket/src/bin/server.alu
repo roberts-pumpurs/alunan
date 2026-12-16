@@ -1,56 +1,30 @@
-use std::net::{NetAccept, NetReceive, NetSend, NetClose};
+use std::net::TcpStream;
+use std::net::{serve, NetAccept, NetReceive, NetSend, NetClose};
 use std::encoding::Encoding;
-use std::io::ReadError;
 use std::thread::{Threads, parallel};
 use websocket::{Peer, acceptUpgrade, receive, sendServer};
 
 handler Echo implements Peer {
-    fn send(code: u8, data: Bytes) -> Bool needs NetSend, Encoding, Stall {
-        sendServer(code, data)
+    fn send(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Encoding, Stall, Suspend {
+        sendServer(stream, code, data)
     }
-    fn deliver(code: u8, data: Bytes) -> Bool needs NetSend, Encoding, Stall {
-        sendServer(code, data)
-    }
-}
-
-fn connection(event: usize) -> Bool needs NetReceive, NetSend, Encoding, Threads, Stall {
-    if event == 1 { return acceptUpgrade(); }
-    if event == 3 {
-        discard sendServer(8u8, b"\x03\xe9");
-        return false;
-    }
-    let result = handle receive(false) with Echo;
-    match move result {
-        Ok(more) => more,
-        Err(_) => {
-            if Threads.stopping() { discard sendServer(8u8, b"\x03\xe9"); }
-            false
-        },
+    fn deliver(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Encoding, Stall, Suspend {
+        sendServer(stream, code, data)
     }
 }
 
-fn serve() -> Result<Unit, ReadError>
-    needs NetAccept, NetReceive, NetSend, NetClose, Encoding, Threads, Stall {
-    loop {
-        let accepted = NetAccept.next()?;
-        if accepted == 0 { break; }
-        if connection(accepted) {
-            if !NetAccept.park() { return Err(ReadError.Failed); }
-        } else {
-            if !NetClose.close() { return Err(ReadError.Failed); }
-        }
-    }
-    Ok(())
+fn connection(stream: &TcpStream) -> Unit
+    needs NetReceive, NetSend, Encoding, Threads, Stall, Suspend {
+    if !acceptUpgrade(stream) { return (); }
+    discard handle receive(stream, false) with Echo;
+    if Threads.stopping() { discard sendServer(stream, 8u8, b"\x03\xe9"); }
 }
 
 fn worker(index: usize, total: usize) -> Int
-    needs NetAccept, NetReceive, NetSend, NetClose, Encoding, Threads, Stall {
-    match serve() {
-        Ok(_) => 0,
-        Err(_) => 2,
-    }
+    needs NetAccept, NetReceive, NetSend, NetClose, Encoding, Threads, Stall, Suspend {
+    serve(connection)
 }
 
-fn main() -> Int needs Threads, NetAccept, NetReceive, NetSend, NetClose, Encoding, Stall {
+fn main() -> Int needs Threads, NetAccept, NetReceive, NetSend, NetClose, Encoding, Stall, Suspend {
     parallel(worker)
 }

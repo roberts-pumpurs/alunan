@@ -862,7 +862,10 @@ pub fn resolve(
                 &[],
                 parameter.as_ref().map_or(Scope::Source, Scope::Effect),
             )?;
-            if op.needs.iter().any(|e| e.raised().is_none()) {
+            if op.needs.iter().any(|e| {
+                e.raised().is_none()
+                    && !(*e == Effect::Suspend && out.defs.aliases.visibility.toolchain(&op.span))
+            }) {
                 return Err(Error::new(
                     op.span,
                     "declare handler requirements on the implementation, only Panic and Raise change operation exits",

@@ -136,28 +136,53 @@ pub fn stream_loop(
     services: &[Service],
     span: &Span,
 ) -> Result<()> {
-    let block = &body.blocks[head];
-    // A matched read can attach progress to its error. As with ?, its
-    // failure edge must leave the function before another iteration.
-    let read = match block.exit {
-        Exit::Propagate { result, .. } => Some(result),
-        Exit::Branch { test, no, .. } if matches!(body.blocks[no].exit, Exit::Return(_)) => {
-            block.instructions.iter().find_map(|inst| match inst.op {
-                Op::IsCase(value, crate::patterns::Case::Ok(None)) if inst.dest == test => {
-                    Some(value)
-                }
-                _ => None,
-            })
+    // A guard may exit before reading. Remove all checked input edges.
+    // No remaining path may start another iteration of this loop.
+    let mut pending = vec![head];
+    let mut visited = std::collections::BTreeSet::new();
+    let mut found = false;
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id) {
+            continue;
         }
-        _ => None,
-    };
-    if let Some(result) = read
-        && body.locals[result].0 == Ty::READ
-        && block
-            .instructions
-            .iter()
-            .any(|inst| inst.dest == result && requests_input(&inst.op, bodies, services))
-    {
+        let block = &body.blocks[id];
+        // A matched read can attach progress to its error. As with ?, its
+        // failure edge must leave the function before another iteration.
+        let read = match block.exit {
+            Exit::Propagate { result, .. } => Some(result),
+            Exit::Branch { test, no, .. } if matches!(body.blocks[no].exit, Exit::Return(_)) => {
+                block.instructions.iter().find_map(|inst| match inst.op {
+                    Op::IsCase(value, crate::patterns::Case::Ok(None)) if inst.dest == test => {
+                        Some(value)
+                    }
+                    _ => None,
+                })
+            }
+            _ => None,
+        };
+        if let Some(result) = read
+            && body.locals[result].0 == Ty::READ
+            && block
+                .instructions
+                .iter()
+                .any(|inst| inst.dest == result && requests_input(&inst.op, bodies, services))
+        {
+            found = true;
+            continue;
+        }
+        for next in block.exit.successors() {
+            if next == head {
+                return Err(Error::new(
+                    span.clone(),
+                    "expected an unconditional read before repeating the stream loop",
+                ));
+            }
+            if next > head {
+                pending.push(next);
+            }
+        }
+    }
+    if found {
         return Ok(());
     }
     Err(Error::new(
@@ -457,6 +482,26 @@ mod tests {
                 .contains("unconditional read")
         );
         compile(&s.replace("Ok(0)", "Stdin.read(&mut b)")).unwrap();
+    }
+
+    #[test]
+    fn stream_guard_can_exit_but_cannot_skip_input_on_a_back_edge() {
+        let src = "fn read(done: Bool) -> Result<usize, ReadError> needs Stdin, Stall {
+            let mut b=[0u8;1];
+            loop {
+                if done { return Ok(0); }
+                discard Stdin.read(&mut b)?;
+            }
+        }";
+        compile(src).unwrap();
+        let skipped = src
+            .replace("if done { return Ok(0); }", "if done {")
+            .replace(
+                "discard Stdin.read(&mut b)?;",
+                "discard Stdin.read(&mut b)?; }",
+            );
+        let err = compile(&skipped).err().unwrap();
+        assert!(err.message.contains("unconditional read"), "{err:?}");
     }
 
     #[test]

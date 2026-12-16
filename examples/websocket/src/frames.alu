@@ -1,14 +1,15 @@
+use std::net::TcpStream;
 use std::net::{NetReceive, NetSend, readExact, sendAll};
 use std::io::ReadError;
 use std::encoding::Encoding;
 use std::random::Entropy;
 
 pub effect Peer {
-    fn send(code: u8, data: Bytes) -> Bool;
-    fn deliver(code: u8, data: Bytes) -> Bool;
+    fn send(stream: &TcpStream, code: u8, data: Bytes) -> Bool;
+    fn deliver(stream: &TcpStream, code: u8, data: Bytes) -> Bool;
 }
 
-fn prefix(code: u8, n: usize, masked: Bool) -> Bool needs NetSend, Stall, Encoding {
+fn prefix(stream: &TcpStream, code: u8, n: usize, masked: Bool) -> Bool needs NetSend, Stall, Encoding, Suspend {
     let mut head = [0u8; 10];
     let opcode = Encoding.number(code);
     if opcode > 15 { return false; }
@@ -17,24 +18,24 @@ fn prefix(code: u8, n: usize, masked: Bool) -> Bool needs NetSend, Stall, Encodi
     if masked { flag = 128; }
     if n < 126 {
         head[1] = Encoding.low(flag + n);
-        return sendAll(&head[0..2]);
+        return sendAll(stream, &head[0..2]);
     }
     if n <= 65535 {
         head[1] = Encoding.low(flag + 126);
-        return Encoding.put(&mut head[2..4], n) && sendAll(&head[0..4]);
+        return Encoding.put(&mut head[2..4], n) && sendAll(stream, &head[0..4]);
     }
     head[1] = Encoding.low(flag + 127);
-    Encoding.put(&mut head[2..10], n) && sendAll(&head[0..10])
+    Encoding.put(&mut head[2..10], n) && sendAll(stream, &head[0..10])
 }
 
-pub fn sendServer(code: u8, data: Bytes) -> Bool needs NetSend, Stall, Encoding {
-    prefix(code, data.len(), false) && sendAll(data)
+pub fn sendServer(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Stall, Encoding, Suspend {
+    prefix(stream, code, data.len(), false) && sendAll(stream, data)
 }
 
-pub fn sendClient(code: u8, data: Bytes) -> Bool needs NetSend, Stall, Encoding, Entropy {
+pub fn sendClient(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Stall, Encoding, Entropy, Suspend {
     let mut mask = [0u8; 4];
     let mut buf = [0u8; 16384];
-    if !Entropy.fill(&mut mask) || !prefix(code, data.len(), true) || !sendAll(&mask[0..4]) {
+    if !Entropy.fill(&mut mask) || !prefix(stream, code, data.len(), true) || !sendAll(stream, &mask[0..4]) {
         return false;
     }
     let mut at = 0;
@@ -44,7 +45,7 @@ pub fn sendClient(code: u8, data: Bytes) -> Bool needs NetSend, Stall, Encoding,
         if count == 0 || count > 16384 || count > data.len() - at { return false; }
         if !Encoding.copyBytes(&mut buf[0..count], &data[at..at + count])
             || !Encoding.xorCycle(&mut buf[0..count], &mask[0..4])
-            || !sendAll(&buf[0..count]) { return false; }
+            || !sendAll(stream, &buf[0..count]) { return false; }
         at += count;
     }
     true
@@ -60,42 +61,42 @@ fn validClose(data: Bytes) -> Bool needs Encoding {
 
 enum LengthError { Malformed, Truncated }
 
-fn length(second: u8) -> Result<usize, LengthError> needs NetReceive, Stall, Encoding {
+fn length(stream: &TcpStream, second: u8) -> Result<usize, LengthError> needs NetReceive, Stall, Encoding, Suspend {
     let mut n = Encoding.number(second);
     if n >= 128 { n -= 128; }
     if n < 126 { return Ok(n); }
     let mut ext = [0u8; 8];
     if n == 126 {
-        if !readExact(&mut ext[0..2]) { return Err(LengthError.Truncated); }
+        if !readExact(stream, &mut ext[0..2]) { return Err(LengthError.Truncated); }
         let count = Encoding.big(&ext[0..2]);
         if count < 126 { return Err(LengthError.Malformed); }
         return Ok(count);
     }
-    if !readExact(&mut ext) { return Err(LengthError.Truncated); }
+    if !readExact(stream, &mut ext) { return Err(LengthError.Truncated); }
     let count = Encoding.big(&ext[0..8]);
     if ext[0] >= 128u8 || count < 65536 { return Err(LengthError.Malformed); }
     Ok(count)
 }
 
-fn payload(data: &mut [u8], masked: Bool) -> Bool needs NetReceive, Stall, Encoding {
+fn payload(stream: &TcpStream, data: &mut [u8], masked: Bool) -> Bool needs NetReceive, Stall, Encoding, Suspend {
     let mut mask = [0u8; 4];
-    if masked && !readExact(&mut mask) { return false; }
-    if !readExact(&mut data) { return false; }
+    if masked && !readExact(stream, &mut mask) { return false; }
+    if !readExact(stream, &mut data) { return false; }
     !masked || Encoding.xorCycle(&mut data, &mask[0..4])
 }
 
-fn fail(reason: Bytes) -> Result<Bool, ReadError> needs Peer {
-    discard Peer.send(8u8, reason);
+fn fail(stream: &TcpStream, reason: Bytes) -> Result<Bool, ReadError> needs Peer, Suspend {
+    discard Peer.send(stream, 8u8, reason);
     Ok(false)
 }
 
 // Controls use independent storage. A ping cannot overwrite a fragmented message.
-fn control(code: u8, data: Bytes) -> Bool needs Peer {
-    if code == 9u8 { return Peer.send(10u8, data); }
+fn control(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs Peer, Suspend {
+    if code == 9u8 { return Peer.send(stream, 10u8, data); }
     code == 10u8
 }
 
-pub fn receive(client: Bool) -> Result<Bool, ReadError> needs Peer, Encoding, NetReceive, Stall {
+pub fn receive(stream: &TcpStream, client: Bool) -> Result<Bool, ReadError> needs Peer, Encoding, NetReceive, Stall, Suspend {
     let mut message = [0u8; 1048576];
     let mut small = [0u8; 125];
     let mut head = [0u8; 2];
@@ -103,51 +104,50 @@ pub fn receive(client: Bool) -> Result<Bool, ReadError> needs Peer, Encoding, Ne
     let mut kind = 0;
     let mut closing = false;
     loop {
-        let got = NetReceive.read(&mut head[0..1])?;
-        if got == 0 || !readExact(&mut head[1..2]) { return Ok(false); }
+        if !client && kind == 0 && !NetReceive.wait(stream) { return Ok(false); }
+        let got = NetReceive.read(stream, &mut head[0..1])?;
+        if got == 0 || !readExact(stream, &mut head[1..2]) { return Ok(false); }
         let fin = head[0] >= 128u8;
         let masked = head[1] >= 128u8;
-        if masked == client { return fail(b"\x03\xea"); }
+        if masked == client { return fail(stream, b"\x03\xea"); }
         let mut raw = Encoding.number(head[0]);
         if raw >= 128 { raw -= 128; }
-        if raw > 10 || (raw > 2 && raw < 8) { return fail(b"\x03\xea"); }
+        if raw > 10 || (raw > 2 && raw < 8) { return fail(stream, b"\x03\xea"); }
         let code = Encoding.low(raw);
-        let n = match length(head[1]) {
+        let n = match length(stream, head[1]) {
             Ok(size) => size,
-            Err(LengthError.Malformed) => { return fail(b"\x03\xea"); },
+            Err(LengthError.Malformed) => { return fail(stream, b"\x03\xea"); },
             Err(LengthError.Truncated) => { return Ok(false); },
         };
         if code >= 8u8 {
-            if !fin || n > 125 { return fail(b"\x03\xea"); }
-            if !payload(&mut small[0..n], masked) { return Ok(false); }
+            if !fin || n > 125 { return fail(stream, b"\x03\xea"); }
+            if !payload(stream, &mut small[0..n], masked) { return Ok(false); }
             let data = &small[0..n];
             if code == 8u8 {
-                if !validClose(data) { return fail(b"\x03\xea"); }
-                if n >= 2 && !Encoding.utf8(&small[2..n]) { return fail(b"\x03\xef"); }
+                if !validClose(data) { return fail(stream, b"\x03\xea"); }
+                if n >= 2 && !Encoding.utf8(&small[2..n]) { return fail(stream, b"\x03\xef"); }
                 if closing { return Ok(true); }
-                discard Peer.send(8u8, data);
+                discard Peer.send(stream, 8u8, data);
                 return Ok(false);
             }
-            if !control(code, data) { return Ok(false); }
-            if !client && kind == 0 { return Ok(true); }
+            if !control(stream, code, data) { return Ok(false); }
         } else {
             if code == 0u8 {
-                if kind == 0 { return fail(b"\x03\xea"); }
+                if kind == 0 { return fail(stream, b"\x03\xea"); }
             } else {
-                if kind != 0 { return fail(b"\x03\xea"); }
+                if kind != 0 { return fail(stream, b"\x03\xea"); }
                 kind = raw;
             }
-            if used > 1048576 || n > 1048576 - used { return fail(b"\x03\xf1"); }
-            if !payload(&mut message[used..used + n], masked) { return Ok(false); }
+            if used > 1048576 || n > 1048576 - used { return fail(stream, b"\x03\xf1"); }
+            if !payload(stream, &mut message[used..used + n], masked) { return Ok(false); }
             used += n;
             if fin {
                 if used > 1048576 { return Ok(false); }
                 let data = &message[0..used];
-                if kind == 1 && !Encoding.utf8(data) { return fail(b"\x03\xef"); }
-                if !closing && !Peer.deliver(Encoding.low(kind), data) { return Ok(false); }
-                if !client { return Ok(true); }
-                if !closing {
-                    if !Peer.send(8u8, b"\x03\xe8") { return Ok(false); }
+                if kind == 1 && !Encoding.utf8(data) { return fail(stream, b"\x03\xef"); }
+                if !closing && !Peer.deliver(stream, Encoding.low(kind), data) { return Ok(false); }
+                if client && !closing {
+                    if !Peer.send(stream, 8u8, b"\x03\xe8") { return Ok(false); }
                     closing = true;
                 }
                 used = 0;

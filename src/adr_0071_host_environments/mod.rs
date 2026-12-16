@@ -8,6 +8,9 @@ use crate::{
 use std::collections::BTreeSet;
 
 pub const PREFIX: &str = "zzAluHost";
+pub const SERVE: &str = "zzAluHostServe";
+pub const CONNECT: &str = "zzAluHostWithConnection";
+pub const STREAM: &str = "zzAluHostTcpStream";
 pub const LINE: &str = "zzAluHostWithLine";
 pub const PARALLEL: &str = "zzAluHostParallel";
 const INTERFACES: &str = concat!(include_str!("services.alu"), include_str!("chip_a.alu"));
@@ -33,17 +36,32 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
             result.push_str(def);
         }
     }
+    if items
+        .iter()
+        .any(|s| s.starts_with("zzAluHostNet") || matches!(s.as_str(), STREAM | SERVE | CONNECT))
+    {
+        result.push_str(include_str!("stream.alu"));
+    }
     for service in INTERFACES.split_inclusive("\n}\n") {
         let name = service
             .split_whitespace()
             .nth(1)
             .ok_or("missing service name")?;
         if items.contains(name)
+            || name == "zzAluHostNetAccept" && items.contains(SERVE)
+            || name == "zzAluHostNetConnect" && items.contains(CONNECT)
+            || name == "zzAluHostNetClose" && (items.contains(CONNECT) || items.contains(SERVE))
             || name == "zzAluHostLineConfigure" && items.contains(LINE)
             || name == "zzAluHostThreads" && items.contains(PARALLEL)
         {
             result.push_str(service);
         }
+    }
+    if items.contains(SERVE) {
+        result.push_str(include_str!("serve.alu"));
+    }
+    if items.contains(CONNECT) {
+        result.push_str(include_str!("connect.alu"));
     }
     if items.contains(LINE) {
         result.push_str(include_str!("line.alu"));
@@ -84,6 +102,14 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
             if let Op::Call(Target::Operation { service, .. }, ..) = &inst.op {
                 let svc = &program.interfaces[*service];
+                if matches!(name(&svc.name), "NetAccept" | "NetConnect" | "NetClose")
+                    && visibility.toolchain(&svc.operations[0].span)
+                {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "socket acquisition and close require serve or withConnection",
+                    ));
+                }
                 if svc.name == "zzAluHostLineConfigure"
                     && visibility.toolchain(&svc.operations[0].span)
                     && !line(sig, visibility)
@@ -97,13 +123,24 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
             let Op::Call(Target::Function(call), ..) = &inst.op else {
                 continue;
             };
-            if !trusted(&program.signatures[call.function], visibility) {
+            let target = &program.signatures[call.function];
+            let serving = target.name == SERVE && visibility.toolchain(&target.span);
+            if !serving && !trusted(target, visibility) {
                 continue;
             }
             let fail = |msg| crate::diagnostic::Error::new(body.sites[inst.site].clone(), msg);
             let Some(Provider::Local(slot)) = call.providers.last() else {
-                return Err(fail("parallel requires a named worker"));
+                return Err(fail(if serving {
+                    "serve requires a named connection callback"
+                } else {
+                    "parallel requires a named worker"
+                }));
             };
+            if !body.installations[*slot].captures.is_empty() {
+                return Err(fail(
+                    "workers and concurrent connections require an unbound callback",
+                ));
+            }
             let entry = body.installations[*slot].methods[0].function;
             let mut pending = vec![entry];
             let mut visited = BTreeSet::new();
@@ -111,7 +148,16 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 if !visited.insert(i) {
                     continue;
                 }
-                if trusted(&program.signatures[i], visibility) {
+                let callee = &program.signatures[i];
+                if serving
+                    && visibility.toolchain(&callee.span)
+                    && matches!(callee.name.as_str(), SERVE | CONNECT)
+                {
+                    return Err(fail(
+                        "a connection callback cannot start another socket scope",
+                    ));
+                }
+                if trusted(callee, visibility) {
                     return Err(fail("a worker cannot start another parallel group"));
                 }
                 pending.extend(program.bodies[i].callees().map(|(f, _)| f));
@@ -119,7 +165,7 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
             let worker = &program.signatures[entry];
             for effect in &worker.needs {
                 let allowed = match *effect {
-                    Effect::Stall | Effect::Stdout => true,
+                    Effect::Stall | Effect::Suspend | Effect::Stdout => true,
                     Effect::User(i) => {
                         let service = &program.interfaces[i];
                         service.name.starts_with(PREFIX)
@@ -146,6 +192,17 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
     let mut bindings = BTreeSet::new();
     for &i in used {
         let sig = &program.signatures[i];
+        if program.aliases.visibility.toolchain(&sig.span) {
+            match sig.name.as_str() {
+                SERVE => {
+                    names.insert("NetAccept");
+                }
+                CONNECT => {
+                    names.insert("NetConnect");
+                }
+                _ => {}
+            }
+        }
         if trusted(sig, &program.aliases.visibility) {
             names.insert("Parallel");
         }
@@ -205,6 +262,10 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
         }
     }
     c.push_str(include_str!("native.c"));
+    if names.iter().any(|s| s.starts_with("Net")) {
+        c.push_str(include_str!("network.c"));
+    }
+    c.push_str(include_str!("launch.c"));
     if program.command.is_some_and(|i| {
         program.signatures[i]
             .params
@@ -265,6 +326,19 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
         let sig = &program.signatures[i];
         let body = &program.bodies[i];
         writeln!(out, "reachable {chain} at {}", locate(&sig.span)).unwrap();
+        if program.aliases.visibility.toolchain(&sig.span)
+            && matches!(sig.name.as_str(), SERVE | CONNECT)
+        {
+            operations.insert(
+                if sig.name == SERVE {
+                    "NetAccept.next"
+                } else {
+                    "NetConnect.open"
+                }
+                .to_owned(),
+            );
+            operations.insert("NetClose.close".to_owned());
+        }
         if trusted(sig, &program.aliases.visibility) {
             operations.insert("Threads.parallel".to_owned());
         }
@@ -326,7 +400,7 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
             pending.push((next, format!("{chain} -> {label}")));
         }
     }
-    if native(program) {
+    if native(program) || target.starts_with("wasm32-wasi") && !operations.is_empty() {
         writeln!(
             out,
             "provider {target} v1 {}",
@@ -340,8 +414,8 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
             "NetAccept.next" => "ALUNAN_LISTEN=IPv4:port",
             "NetConnect.open" => "ALUNAN_CONNECT=IPv4:port",
             n if n.starts_with("Encoding.") => "local storage only",
-            "NetReceive.read" | "NetSend.write" | "NetClose.close" | "NetAccept.park" => {
-                "current worker stream"
+            "NetReceive.read" | "NetReceive.wait" | "NetSend.write" | "NetClose.close" => {
+                "scoped TcpStream loan"
             }
             n if chip_service(n.split('.').next().unwrap()) => "virtual Chip A, fixed register",
             _ => "launcher or explicit provider",

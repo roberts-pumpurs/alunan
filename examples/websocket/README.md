@@ -1,5 +1,10 @@
 # WebSocket echo client and server
 
+Start with the [server](src/bin/server.alu) and [client](src/bin/client.alu).
+Both pass a borrowed TcpStream to the [upgrade](src/handshake.alu)
+and [frame loop](src/frames.alu). The [network provider](../../src/adr_0071_host_environments/network.c)
+owns the sockets, switches tasks and handles backpressure.
+
 Use an arm64 Mac with the Command Line Tools installed. From the repository root run
 
 ```sh
@@ -64,8 +69,16 @@ reader through a 32 MiB transfer and checks 36 shutdown close codes.
 A second slow reader stays blocked during shutdown. The test checks
 that the process joins its workers within four seconds. Linux uses
 the process affinity mask. Darwin uses the online CPU count.
-Each worker can park 32 streams. A partial message or blocked write
-can delay other streams on the same worker.
+Each worker can serve 32 streams. The test fills all 576 slots on
+18 CPUs and checks that client 577 waits until one stream closes.
+Allow at least 600 open files per process for this run. Check the
+limit with `ulimit -n` before starting the test.
+
+A partial message or blocked write
+suspends one connection. The test also interleaves fragmented messages
+across more peers than workers, then finishes them in reverse order.
+On Linux restrict the process to one CPU to check that a single worker
+keeps the other connections moving.
 
 To test the generated C with AddressSanitizer and UndefinedBehaviorSanitizer run
 
@@ -79,6 +92,7 @@ done
 uv run verify.py target/sanitized
 ```
 
-[Worker lifetimes](../../docs/adr/0082-scoped-parallelism.md) and
-[stream ownership](../../docs/adr/0083-scoped-streams.md) describe the
+[Worker lifetimes](../../docs/adr/0082-scoped-parallelism.md),
+[stream ownership](../../docs/adr/0083-scoped-streams.md) and
+[connection scheduling](../../docs/adr/0089-connection-scheduling.md) describe the
 limits on resource use and the shutdown sequence.

@@ -1,0 +1,61 @@
+# 0089. Suspend a connection without stopping its worker
+
+Status: Accepted for the prototype
+
+## Question
+
+If one client stops reading and another sends half a frame, can a
+third client finish an exchange on the same CPU?
+
+```sh
+rg -n 'interleaved|blocked_reader|partial upgrades' examples/websocket/verify.py
+rg -n 'park\(|switch_task|poll\(|munmap' src/adr_0071_host_environments/network.c
+```
+
+The [Alunan server](../../examples/websocket/src/bin/server.alu)
+declares Suspend. Follow reads and writes to the
+[provider](../../src/adr_0071_host_environments/network.c) to see
+where execution can switch. The earlier implementation parked a
+connection only between messages. A blocked transfer then occupied
+an entire worker.
+
+## Decision
+
+A [worker](0082-scoped-parallelism.md) serves up to 32 live connections.
+Run one scoped callback per accepted stream. It keeps its stack,
+read-ahead bytes and array storage while suspended. Reserve 1 MiB of
+stack with a guard page, 16 KiB for input and the compiler's array
+bound rounded up to a page. Map the stack and arrays at admission.
+Unmap them after the callback returns to the dispatcher. The memory
+cost scales with active peers. A full worker stops accepting. The
+client uses a separate outbound slot.
+
+A blocked receive or send yields to poll. Resume on readiness, error,
+deadline or shutdown. Give a busy connection a turn of at most 64
+socket attempts before yielding. This is cooperative. A computation
+that never calls the provider can still monopolize a worker. Tasks
+never migrate. The provider saves and restores the compiler's array
+cursor when switching stacks. Sharing that cursor would let another
+connection overwrite a suspended message.
+
+The program waits without an idle timeout between messages. The first
+read has ten seconds to make progress. Subsequent reads restart a
+30-second deadline on receipt. A blocked write gets three seconds.
+A successful short transfer advances the caller by the confirmed
+count. The echo loop finishes one reply before reading another message.
+The kernel buffers and bounded input window apply backpressure.
+
+SIGINT and SIGTERM set an atomic flag. Poll checks it at least once
+per 100 ms timeout, subject to scheduling. Stop admission and resume
+all blocked callbacks. The server attempts close code 1001 for upgraded
+peers. A blocked peer may miss it. Close descriptors, retire task
+storage, join workers and close the listener. There is no forced
+cancellation of arbitrary user code.
+
+The native implementation uses ucontext on the three tested POSIX
+targets. Apple's implementation is deprecated. A new backend needs
+its own evidence for stack switching and sanitizer integration.
+The [live test](../../examples/websocket/verify.py) leaves partial
+upgrades open and completes fragmented messages in reverse order.
+On Linux run it with one permitted CPU to exercise all paths on a
+single worker, including progress while a 32 MiB transfer is blocked.

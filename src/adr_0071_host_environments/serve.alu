@@ -1,0 +1,7 @@
+// The provider calls visit once per accepted connection and closes on return.
+fn zzAluHostServe<E: NoRaise>(visit: fn(&zzAluHostTcpStream) -> Unit needs E) -> Int
+    needs zzAluHostNetAccept, zzAluHostNetClose, Stall, Suspend, E {
+    let stream = zzAluHostTcpStream { slot: 0 };
+    visit(&stream);
+    0
+}

@@ -2214,6 +2214,14 @@ impl Builder<'_> {
         let op = &service.operations[slot];
         let name = format!("{}.{}", service.name, op.name);
         let provider = self.require(&[Effect::User(id)], span, &name)?[0];
+        if op.needs.contains(&Effect::Suspend) {
+            // Provider operations have no body edge in the call graph.
+            if !self.function.needs.contains(&Effect::Suspend) {
+                return Err(Error::new(span.clone(), format!("{name} requires Suspend"))
+                    .related(op.span.clone(), "this operation may suspend"));
+            }
+            self.require(&[Effect::Suspend], span, &name)?;
+        }
         if op.can_raise() {
             crate::adr_0050_explicit_propagation::check(&self.defs.aliases, op, span, &route)?;
             if route == Route::Catch {

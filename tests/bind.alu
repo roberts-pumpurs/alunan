@@ -1,0 +1,23 @@
+use std::io::Stdout;
+fn write(data: Bytes, yes: Bool) -> Unit needs Stdout {
+    if yes { discard Stdout.line(data); }
+}
+
+fn twice<E: NoRaise>(action: fn(Bool) -> Unit needs E) -> Unit needs E {
+    action(true);
+    action(false);
+    action(true);
+}
+
+fn forward<E: NoRaise>(action: fn(Bool) -> Unit needs E) -> Unit needs E {
+    twice(action);
+}
+
+fn emit(data: Bytes) -> Unit needs Stdout {
+    forward(bind(write, data));
+}
+
+fn main() -> Unit needs Stdout {
+    emit(b"first");
+    emit(b"second");
+}

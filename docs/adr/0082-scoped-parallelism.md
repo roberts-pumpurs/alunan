@@ -29,7 +29,7 @@ This guarantees neither core affinity nor simultaneous CPU occupancy.
 
 The [checker](../../src/adr_0071_host_environments/mod.rs) accepts a
 named function with two usize inputs, an Int result and no escaping
-raise. It permits Stall, Stdout and the admitted thread-safe services.
+raise. It permits Stall, Suspend, Stdout and the admitted thread-safe services.
 Reject forwarded callbacks of unknown origin and user effects crossing
 this boundary. Reject nested parallel groups, including calls through
 helpers. A worker can install a local handler. No application

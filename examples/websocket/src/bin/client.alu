@@ -1,43 +1,47 @@
-use std::net::{NetConnect, NetReceive, NetSend, NetClose};
+use std::net::TcpStream;
+use std::net::{withConnection, NetConnect, NetReceive, NetSend, NetClose};
 use std::encoding::Encoding;
 use std::io::{Stdin, Stdout, writeAll};
 use std::random::Entropy;
 use websocket::{Peer, requestUpgrade, receive, sendClient};
 
 handler Client implements Peer {
-    fn send(code: u8, data: Bytes) -> Bool needs NetSend, Entropy, Encoding, Stall {
-        sendClient(code, data)
+    fn send(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Entropy, Encoding, Stall, Suspend {
+        sendClient(stream, code, data)
     }
-    fn deliver(code: u8, data: Bytes) -> Bool needs Stdout, Stall {
+    fn deliver(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs Stdout, Stall {
         writeAll(data)
     }
 }
 
-fn exchange(host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Bool
-    needs Encoding, Entropy, NetSend, NetReceive, Stdout, Stall {
-    if !requestUpgrade(host, path) { return false; }
+fn exchange(stream: &TcpStream, host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Bool
+    needs Encoding, Entropy, NetSend, NetReceive, Stdout, Stall, Suspend {
+    if !requestUpgrade(stream, host, path) { return false; }
     if binary {
-        if !sendClient(2u8, message) { return false; }
+        if !sendClient(stream, 2u8, message) { return false; }
     } else {
-        if !Encoding.utf8(message) || !sendClient(1u8, message) { return false; }
+        if !Encoding.utf8(message) || !sendClient(stream, 1u8, message) { return false; }
     }
-    let result = handle receive(true) with Client;
+    let result = handle receive(stream, true) with Client;
     match move result {
         Ok(done) => done,
         Err(_) => false,
     }
 }
 
-fn connect(host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Int
-    needs NetConnect, NetReceive, NetSend, NetClose, Stdout, Entropy, Encoding, Stall {
-    if !NetConnect.open() { return 2; }
-    let ok = exchange(host, path, message, binary);
-    if NetClose.close() && ok { return 0; }
+fn connected(host: Bytes, path: Bytes, data: Bytes, binary: Bool, stream: &TcpStream) -> Int
+    needs NetReceive, NetSend, Stdout, Entropy, Encoding, Stall, Suspend {
+    if exchange(stream, host, path, data, binary) { return 0; }
     1
 }
 
+fn connect(host: Bytes, path: Bytes, data: Bytes, binary: Bool) -> Int
+    needs NetConnect, NetReceive, NetSend, NetClose, Stdout, Entropy, Encoding, Stall, Suspend {
+    withConnection(bind(connected, host, path, data, binary))
+}
+
 fn main(argv: &[Bytes]) -> Int
-    needs NetConnect, NetReceive, NetSend, NetClose, Stdin, Stdout, Entropy, Encoding, Stall {
+    needs NetConnect, NetReceive, NetSend, NetClose, Stdin, Stdout, Entropy, Encoding, Stall, Suspend {
     if argv.len() < 4 || argv.len() > 5 { return 2; }
     if argv.len() == 5 && !Encoding.equal(argv[4], b"--binary") { return 2; }
     if argv.len() == 4 && Encoding.equal(argv[3], b"--binary-stdin") {

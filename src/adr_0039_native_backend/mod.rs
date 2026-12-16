@@ -896,11 +896,15 @@ fn return_type(result: Ty) -> std::borrow::Cow<'static, str> {
 }
 
 fn prototype(sig: &Signature, i: usize, method: bool) -> String {
+    adapter_prototype(sig, i, method, 0)
+}
+fn adapter_prototype(sig: &Signature, i: usize, method: bool, bound: usize) -> String {
+    let i = adapter(i, bound);
     let mut args = Vec::new();
     if method {
         args.push("void *context".to_owned());
     }
-    for (n, (_, t)) in sig.params.iter().enumerate() {
+    for (n, (_, t)) in sig.params.iter().enumerate().skip(bound) {
         args.push(format!("{} v{}", ty(*t), n + sig.captures.len()));
     }
     if !method {
@@ -974,11 +978,24 @@ fn interfaces(
     }
 }
 
-fn installations(c: &mut String, body: &Body, captures: usize) {
+fn adapter(i: usize, bound: usize) -> String {
+    if bound == 0 {
+        i.to_string()
+    } else {
+        format!("{i}_bind{bound}")
+    }
+}
+
+fn installations(c: &mut String, body: &Body, captures: usize, program: &Program) {
     for (slot, installer) in body.installations.iter().enumerate() {
         let mut methods = Vec::new();
         for call in &installer.methods {
-            let i = call.function;
+            let bound = if program.interfaces[installer.service].callback {
+                installer.captures.len()
+            } else {
+                0
+            };
+            let i = adapter(call.function, bound);
             let mut fields = installer
                 .captures
                 .iter()
@@ -1022,18 +1039,29 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         let body = &program.bodies[i];
         pending.extend(body.callees().map(|(callee, _)| callee));
         for h in &body.installations {
-            let targets = if program.interfaces[h.service].callback {
-                &mut callbacks
-            } else {
-                &mut methods
-            };
-            targets.extend(h.methods.iter().map(|call| call.function));
+            for call in &h.methods {
+                if program.interfaces[h.service].callback {
+                    callbacks.insert((call.function, h.captures.len()));
+                } else {
+                    methods.insert(call.function);
+                }
+            }
         }
     }
     use crate::adr_0069_compilation_targets::{Backend, current};
     let mut c = String::new();
     if matches!(current().backend, Backend::Thumb | Backend::Wasi(_)) {
         c.push_str("#define ALU_FREESTANDING\n");
+    }
+    let serving = used.iter().any(|&i| {
+        program.signatures[i].name == crate::host::SERVE
+            && program
+                .aliases
+                .visibility
+                .toolchain(&program.signatures[i].span)
+    });
+    if serving && current().backend == Backend::Darwin {
+        c.push_str("#define _XOPEN_SOURCE 700\n#define _DARWIN_C_SOURCE\n");
     }
     c.push_str(include_str!("runtime.c"));
     writeln!(c,"_Static_assert(sizeof(void*) == {} && sizeof(size_t) == sizeof(void*) && sizeof(intptr_t) == sizeof(void*) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, \"unexpected target layout\");",crate::adr_0069_compilation_targets::current().bits/8).unwrap();
@@ -1165,6 +1193,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 }
             }
             writeln!(c, "}} {};", ty(layout)).unwrap();
+            if matches!(layout, Ty::Record(_)) && record.name == crate::host::STREAM {
+                writeln!(c, "typedef R{i} TcpStream;").unwrap();
+            }
             if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, RecoveryLayout::Pair)) {
                 writeln!(
                     c,
@@ -1218,19 +1249,29 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     if operations().any(|op| matches!(op, Op::SliceText(..) | Op::FindText(..))) {
         c.push_str(include_str!("text.c"));
     }
+    let peak = arrays::peak(program, entry);
+    if serving {
+        writeln!(
+            c,
+            "#define ALU_FRAME_BYTES {peak}\nstatic _Thread_local uint8_t *next_frame;"
+        )
+        .unwrap();
+    }
     let bindings = if crate::host::native(program) || matches!(current().backend, Backend::Wasi(_))
     {
         crate::host::emit(program, &used, &mut c)
     } else {
         BTreeSet::new()
     };
-    let peak = arrays::peak(program, entry);
-    let reserve = peak > 1024 * 1024 || peak > 0 && current().bits == 32;
+    let reserve = peak > 1024 * 1024 || peak > 0 && (serving || current().bits == 32);
     if reserve
         && crate::host::native(program)
         && matches!(current().backend, Backend::Darwin | Backend::Linux(_))
     {
-        writeln!(c,"static _Thread_local uint8_t arrays[{peak}];\nstatic _Thread_local uint8_t *next_frame;").unwrap();
+        writeln!(c, "static _Thread_local uint8_t arrays[{peak}];").unwrap();
+        if !serving {
+            c.push_str("static _Thread_local uint8_t *next_frame;\n");
+        }
     } else if reserve {
         writeln!(
             c,
@@ -1241,7 +1282,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     interfaces(
         &mut c,
         program,
-        &methods.union(&callbacks).copied().collect(),
+        &methods
+            .iter()
+            .copied()
+            .chain(callbacks.iter().filter(|(_, n)| *n == 0).map(|(i, _)| *i))
+            .collect(),
         &required,
     );
     let lines = source
@@ -1264,15 +1309,32 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     }
     // A named function can also be called directly. An adapter unpacks
     // the callback's enclosing handlers without changing its normal ABI.
-    for i in callbacks {
+    for (i, bound) in callbacks {
         let sig = &program.signatures[i];
+        let id = adapter(i, bound);
+        if bound > 0 {
+            c.push_str("typedef struct {\n");
+            for (n, (_, t)) in sig.params[..bound].iter().enumerate() {
+                writeln!(c, "    const {} *v{n};", ty(*t)).unwrap();
+            }
+            for (slot, service) in services(sig).enumerate() {
+                writeln!(c, "    S{service} s{slot};").unwrap();
+            }
+            writeln!(c, "}} E{id};").unwrap();
+        }
         let mut args = (0..sig.params.len())
-            .map(|n| format!("v{n}"))
+            .map(|n| {
+                if n < bound {
+                    format!("*((E{id} *)context)->v{n}")
+                } else {
+                    format!("v{n}")
+                }
+            })
             .collect::<Vec<_>>();
         args.extend(
             services(sig)
                 .enumerate()
-                .map(|(slot, _)| format!("((E{i} *)context)->s{slot}")),
+                .map(|(slot, _)| format!("((E{id} *)context)->s{slot}")),
         );
         let ret = if sig.result == Ty::Never {
             ""
@@ -1282,7 +1344,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         writeln!(
             c,
             "{} {{ {ret}f{i}({}); }}",
-            prototype(sig, i, true),
+            adapter_prototype(sig, i, true, bound),
             args.join(", ")
         )
         .unwrap();
@@ -1298,6 +1360,18 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             prototype(&program.signatures[i], i, methods.contains(&i))
         )
         .unwrap();
+        if program.aliases.visibility.toolchain(&sig.span)
+            && matches!(sig.name.as_str(), crate::host::SERVE | crate::host::CONNECT)
+        {
+            let slot = services(sig).count() - 1;
+            let action = if sig.name == crate::host::SERVE {
+                "serve_connections"
+            } else {
+                "with_connection"
+            };
+            writeln!(c, "    return {action}(s{slot}.ctx0, s{slot}.op0);\n}}").unwrap();
+            continue;
+        }
         if crate::host::line(sig, &program.aliases.visibility) {
             c.push_str(include_str!("../adr_0071_host_environments/line.inc"));
             c.push_str("}\n");
@@ -1360,7 +1434,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         if frame {
             writeln!(c, "    next_frame = frame + {offset};").unwrap();
         }
-        installations(&mut c, body, captures);
+        installations(&mut c, body, captures, program);
         writeln!(c, "    goto {};", label(body.entry)).unwrap();
         for (id, block) in body.blocks.iter() {
             writeln!(c, "{}:", label(id)).unwrap();

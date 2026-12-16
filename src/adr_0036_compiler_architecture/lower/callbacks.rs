@@ -67,8 +67,21 @@ impl<'a> Builder<'a> {
         values: &[LocalId],
         caught: bool,
     ) -> Result<Provider> {
-        let Kind::Name(name) = &arg.kind else {
-            return Err(Error::new(arg.span.clone(), "expected a named callback"));
+        let (name, bound) = match &arg.kind {
+            Kind::Name(name) => (name, &[][..]),
+            Kind::Call(bind, args)
+                if bind == "bind"
+                    && args.len() >= 2
+                    && let Kind::Name(name) = &args[0].kind =>
+            {
+                (name, &args[1..])
+            }
+            _ => {
+                return Err(Error::new(
+                    arg.span.clone(),
+                    "expected a named callback or bind(function, parameter)",
+                ));
+            }
         };
         let expected = &self.defs.services[formal.service].operations[0];
         let caller_policy = |i: usize| scopes::file(self.ty(values[formal.file_inputs[i]]));
@@ -105,6 +118,12 @@ impl<'a> Builder<'a> {
                 )
         };
         if let Some((actual, provider)) = self.callback(name) {
+            if !bound.is_empty() {
+                return Err(Error::new(
+                    arg.span.clone(),
+                    "bind requires a named function, not a forwarded callback",
+                ));
+            }
             if caught && !matches!(actual.effects, CallbackEffects::Pure) {
                 return Err(Error::new(
                     arg.span.clone(),
@@ -181,6 +200,68 @@ impl<'a> Builder<'a> {
         if actual.policy.is_some() || !actual.callbacks.is_empty() {
             return Err(contract_mismatch(actual, &actual.span));
         }
+        // A bound input is passed before the callback's own arguments.
+        // Parameter views already outlive the whole activation. Local views
+        // need a new loan spanning the enclosing call and are excluded here.
+        let mut captures = Vec::new();
+        let mut partial;
+        let actual = if bound.is_empty() {
+            actual
+        } else {
+            if !actual.from.is_empty()
+                || !actual.owners.is_empty()
+                || !actual.limits.is_empty()
+                || !actual.predicates.is_empty()
+                || actual.slices.is_some()
+                || actual.result_bound.is_some()
+                || !actual.file_parameters.is_empty()
+                || !actual.brands.is_empty()
+                || bound.len() > actual.params.len()
+            {
+                return Err(Error::new(
+                    arg.span.clone(),
+                    "bind requires an unrefined callback with an independent result",
+                ));
+            }
+            partial = actual.clone();
+            for (expr, (_, ty)) in bound.iter().zip(partial.params.drain(..bound.len())) {
+                let Kind::Name(value) = &expr.kind else {
+                    return Err(Error::new(
+                        expr.span.clone(),
+                        "bind expects an immutable parameter",
+                    ));
+                };
+                let (id, mutable) = self.lookup(value, &expr.span)?;
+                let position = id.into_raw().into_u32() as usize;
+                if mutable
+                    || !(self.function.captures.len()
+                        ..self.function.captures.len() + self.function.params.len())
+                        .contains(&position)
+                    || !matches!(
+                        ty,
+                        Ty::Bytes
+                            | Ty::Arguments
+                            | Ty::Bool
+                            | Ty::Usize
+                            | Ty::Int
+                            | Ty::U8
+                            | Ty::U32
+                            | Ty::U64
+                            | Ty::Float
+                    )
+                {
+                    return Err(Error::new(
+                        expr.span.clone(),
+                        "bind expects an immutable byte view or scalar parameter",
+                    ));
+                }
+                if self.ty(id) != ty {
+                    return Err(self.mismatch(&expr.span, ty, self.ty(id)));
+                }
+                captures.push(id);
+            }
+            &partial
+        };
         let expected = scopes::callback(expected, caller_policy);
         let mut policies = vec![None; actual.file_parameters.len()];
         for ((_, ty), (_, expected)) in actual.params.iter().zip(&expected.params) {
@@ -255,7 +336,7 @@ impl<'a> Builder<'a> {
         }
         self.body.installations.push(Installation {
             service: formal.service,
-            captures: vec![],
+            captures,
             methods: vec![Call {
                 function,
                 providers,

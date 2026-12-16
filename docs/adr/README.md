@@ -65,6 +65,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0055. Disjoint byte borrows](0055-disjoint-borrows.md)
 * [0056. Mutable slice results](0056-slice-results.md)
 * [0080. Callback lifetimes](0080-callback-lifetimes.md)
+* [0088. Bound callbacks](0088-bound-callbacks.md)
 
 ### Effects and handlers
 
@@ -112,6 +113,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0035. Library policies](0035-library-policies.md)
 * [0064. Streaming input](0064-streaming-input.md)
 * [0083. Scoped streams](0083-scoped-streams.md)
+* [0089. Connection scheduling](0089-connection-scheduling.md)
 * [0085. Directory launch](0085-directory-launch.md)
 
 ### Program composition

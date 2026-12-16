@@ -294,7 +294,7 @@ semantics, including any refusal. They do not imply target availability.
 | `NamespaceChange` | Namespace | Scoped | [Native](native-operations.md#identity-policy-and-administration) |
 | `NetAccept` | Listener | Scoped | [Native](native-operations.md#network-and-device-access) |
 | `NetBind` | Socket | Scoped | [Native](native-operations.md#network-and-device-access) |
-| `NetClose` | ActiveStream | Scoped | [Worker stream](../adr/0083-scoped-streams.md) |
+| `NetClose` | TcpStream | Scoped | [Scoped stream](../adr/0083-scoped-streams.md) |
 | `NetConnect` | Socket | Scoped | [Native](native-operations.md#network-and-device-access) |
 | `NetDetach` | Association | Scoped | [Native](native-operations.md#network-and-device-access) |
 | `NetDisconnect` | Connection | Scoped | [Native](native-operations.md#network-and-device-access) |
@@ -606,7 +606,7 @@ The language-only allocator, arena and handler values appear above.
 | LegacyDescriptor | FdAllocate, FdClose, FdFlags, FdRead, FdRenumber, FdRestrict, FdSeek, FdTell, FdWrite |
 | Link | FsReadLink |
 | Listener | NetAccept |
-| ActiveStream | NetClose |
+| TcpStream | NetClose |
 | WorkerGroup | Threads |
 | LoaderView | DyldNotifyPorts |
 | LocalDomain | SocketPair |

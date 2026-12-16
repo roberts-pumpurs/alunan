@@ -176,8 +176,7 @@ async def invalid_headers(port):
 
 
 async def parallel_handshakes(port, pid, workers):
-    # A worker cannot park a half-read upgrade. Seeing all descriptors
-    # at this barrier proves every worker accepted a connection.
+    # Leave an incomplete HTTP request per CPU, then exchange a full message.
     peers = await asyncio.gather(*(asyncio.open_connection(HOST, port) for _ in range(workers)))
     try:
         for _, writer in peers:
@@ -187,7 +186,8 @@ async def parallel_handshakes(port, pid, workers):
                 break
             await asyncio.sleep(.02)
         else:
-            raise AssertionError("not all workers accepted a partial handshake")
+            raise AssertionError("partial upgrades were not accepted")
+        assert await asyncio.wait_for(client(port, "independent"), 3) == b"independent"
         for _, writer in peers:
             writer.write(b"\n")
         replies = await asyncio.wait_for(asyncio.gather(
@@ -197,7 +197,69 @@ async def parallel_handshakes(port, pid, workers):
         for _, writer in peers:
             writer.close()
         await asyncio.gather(*(writer.wait_closed() for _, writer in peers))
-    print(f"all {workers} workers completed simultaneous upgrades", flush=True)
+    print(f"{workers} partial upgrades allowed a separate exchange", flush=True)
+
+
+async def interleaved(port, workers):
+    # At least two of these messages must share a worker. Finish them in
+    # reverse order to expose a shared array cursor or read-ahead buffer.
+    peers = await asyncio.gather(*(raw(port) for _ in range(workers + 1)))
+    try:
+        for i, (_, writer) in enumerate(peers):
+            prefix = bytes([i % 251]) * 1048575
+            writer.write(frame(2, prefix))
+            writer.write(frame(137, b"?"))
+        for reader, _ in peers:
+            assert await asyncio.wait_for(reader.readexactly(3), 4) == b"\x8a\x01?"
+        assert await asyncio.wait_for(client(port, "another"), 3) == b"another"
+        for i in reversed(range(len(peers))):
+            reader, writer = peers[i]
+            writer.write(frame(128, b"!"))
+            assert await reader.readexactly(10) == b"\x82\x7f" + struct.pack("!Q", 1048576)
+            assert await reader.readexactly(1048576) == bytes([i % 251]) * 1048575 + b"!"
+    finally:
+        for _, writer in peers:
+            writer.close()
+        await asyncio.gather(*(writer.wait_closed() for _, writer in peers))
+    print("interleaved 1 MiB messages retained their own storage", flush=True)
+
+
+async def capacity(port, pid, workers):
+    # No worker can take a 33rd socket. Fill every slot with a partial
+    # request before admitting another client, even on a single CPU.
+    limit = workers * 32
+    peers = []
+    queued = None
+    try:
+        for _ in range(workers):
+            group = await asyncio.gather(*(asyncio.open_connection(HOST, port) for _ in range(32)))
+            peers.extend(group)
+            for _, writer in group:
+                writer.write(upgrade()[:-1])
+        for _ in range(80):
+            if len(descriptors(pid)) == limit + 1:
+                break
+            await asyncio.sleep(.025)
+        else:
+            raise AssertionError(f"only {len(descriptors(pid))-1} of {limit} slots filled")
+        queued = asyncio.create_task(client(port, "queued"))
+        await asyncio.sleep(.2)
+        assert not queued.done(), "admitted a connection over the worker limit"
+        reader, writer = peers.pop()
+        writer.write(b"\n")
+        assert (await reader.readuntil(b"\r\n\r\n")).startswith(b"HTTP/1.1 101")
+        writer.write(frame(136, b"\x03\xe8"))
+        assert await reader.readexactly(4) == b"\x88\x02\x03\xe8"
+        writer.close()
+        await writer.wait_closed()
+        assert await asyncio.wait_for(queued, 4) == b"queued"
+    finally:
+        if queued and not queued.done():
+            queued.cancel()
+            await asyncio.gather(queued, return_exceptions=True)
+        for _, writer in peers:
+            writer.transport.abort()
+    print(f"{limit} occupied slots across {workers} workers, queued client admitted on release", flush=True)
 
 
 async def framing(port):
@@ -250,12 +312,11 @@ async def blocked_reader(port):
         await asyncio.gather(producer, return_exceptions=True)
 
 
-async def slow_reader(port, uri, workers):
+async def slow_reader(port, uri):
     async with blocked_reader(port) as (reader, writer, producer):
-        if workers > 1:
-            async with connect(uri, proxy=None) as peer:
-                await peer.send("other connection")
-                assert await asyncio.wait_for(peer.recv(), 2) == "other connection"
+        async with connect(uri, proxy=None) as peer:
+            await peer.send("other connection")
+            assert await asyncio.wait_for(peer.recv(), 2) == "other connection"
         writer.transport.resume_reading()
         for _ in range(256):
             assert await reader.readexactly(10) == b"\x82\x7f" + struct.pack("!Q", 131072)
@@ -297,8 +358,9 @@ async def exercise(port, proc):
         workers = os.sysconf("SC_NPROCESSORS_ONLN")
         threads = subprocess.check_output(["ps", "-M", "-p", str(proc.pid)], text=True).splitlines()[1:]
     assert len(threads) == workers + 1, (len(threads), workers)
-    print(f"{workers} workers plus launcher", flush=True)
-    await parallel_handshakes(port,proc.pid,workers)
+    print(f"worker count {workers}, plus launcher", flush=True)
+    await parallel_handshakes(port, proc.pid, workers)
+    await capacity(port, proc.pid, workers)
     await invalid_headers(port)
     assert await client(port, "hello") == b"hello"
     async with connect(uri, proxy=None) as peer:
@@ -313,8 +375,9 @@ async def exercise(port, proc):
     assert await asyncio.gather(*(p.recv() for p in peers)) == [f"worker {i}" for i in range(len(peers))]
     await asyncio.gather(*(p.close() for p in peers))
     print(f"{len(peers)} concurrent peers passed", flush=True)
-    await slow_reader(port, uri, workers)
-    print("32 MiB slow reader resumed" + (", other connection progressed" if workers > 1 else ""), flush=True)
+    await interleaved(port, workers)
+    await slow_reader(port, uri)
+    print("32 MiB slow reader resumed, other connection progressed", flush=True)
     for _ in range(40):
         _, writer = await raw(port)
         writer.write(b"\x82\xfe")
@@ -325,17 +388,15 @@ async def exercise(port, proc):
     print("only listener remains after disconnects", flush=True)
     live = await asyncio.gather(*(connect(uri, proxy=None) for _ in range(2 * workers)))
     async with blocked_reader(port):
-        if workers > 1:
-            reader, partial = await asyncio.open_connection(HOST, port)
-            partial.write(b"GET /")
-            await partial.drain()
-            await asyncio.sleep(.1)
+        reader, partial = await asyncio.open_connection(HOST, port)
+        partial.write(b"GET /")
+        await partial.drain()
+        await asyncio.sleep(.1)
         proc.send_signal(signal.SIGTERM)
         assert await asyncio.wait_for(proc.wait(), 4) == 0
-        if workers > 1:
-            await asyncio.wait_for(reader.read(), 1)
-            partial.close()
-            await partial.wait_closed()
+        await asyncio.wait_for(reader.read(), 1)
+        partial.close()
+        await partial.wait_closed()
     await asyncio.gather(*(peer.wait_closed() for peer in live))
     assert all(p.close_code == 1001 for p in live), [p.close_code for p in live]
     print(f"shutdown interrupted a blocked write and closed {len(live)} peers with 1001", flush=True)

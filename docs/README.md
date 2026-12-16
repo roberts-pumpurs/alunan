@@ -127,11 +127,13 @@ driver and interrupt APIs to the rules they depend on.
 | [0080. Callback lifetimes](adr/0080-callback-lifetimes.md) | Proposed | Lend a fresh view on each callback invocation and check which references can survive the call. |
 | [0081. Execution restrictions](adr/0081-execution-restrictions.md) | Proposed | Exclude waiting, suspension and unbounded work through calls, handlers and cleanup. |
 | [0082. Scoped parallelism](adr/0082-scoped-parallelism.md) | Accepted for the prototype | Join a named worker per online CPU and reject shared handler state. |
-| [0083. Scoped streams](adr/0083-scoped-streams.md) | Accepted for the prototype | Limit TCP operations to a granted endpoint and the current worker's stream. |
+| [0083. Scoped streams](adr/0083-scoped-streams.md) | Accepted for the prototype | Limit TCP operations to a granted endpoint and an explicit stream loan. |
 | [0084. Trait effect bounds](adr/0084-trait-effect-bounds.md) | Accepted for the prototype | Keep each method's declared upper bound when a selected body needs fewer services. |
 | [0085. Directory launch](adr/0085-directory-launch.md) | Accepted for the prototype | Open the granted root before entry and separate append, sync and consuming close. |
 | [0086. Virtual board](adr/0086-virtual-board.md) | Accepted for the prototype | Check a linked Thumb image against a scripted register interface. |
 | [0087. WASI commands](adr/0087-wasi-commands.md) | Accepted for the prototype | Link only the required services and settle pending stream operations on return. |
+| [0088. Bound callbacks](adr/0088-bound-callbacks.md) | Accepted for the prototype | Supply immutable parameters to a named function for one enclosing call. |
+| [0089. Connection scheduling](adr/0089-connection-scheduling.md) | Accepted for the prototype | Run other connections when a network operation suspends. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

@@ -249,7 +249,9 @@ fn unused_service_is_not_a_launch_grant_and_missing_effect_is_rejected() {
     write(
         dir,
         "app.alu",
-        "use std::net::NetAccept; fn main() -> Unit needs NetAccept { discard NetAccept.next(); }",
+        "use std::net::{NetAccept, TcpStream, NetClose, serve};
+         fn visit(s: &TcpStream) -> Unit {}
+         fn main() -> Int needs NetAccept, NetClose, Stall, Suspend { serve(visit) }",
     );
     let report = ok(dir, &["explain", "--host", "app.alu"]);
     assert!(String::from_utf8_lossy(&report.stdout).contains("ALUNAN_LISTEN"));
@@ -773,7 +775,7 @@ fn wasi_profiles_reject_sockets_and_directory_grants_before_linking() {
     write(
         path,
         "socket.alu",
-        "use std::net::NetConnect; fn main() -> Unit needs NetConnect {discard NetConnect.open();}",
+        "use std::net::NetConnect; fn main() -> Unit needs NetConnect {}",
     );
     for target in ["wasm32-wasip2", "wasm32-wasip3"] {
         ok(path, &["check", "io.alu", "--target", target]);
@@ -831,6 +833,86 @@ fn main() -> Unit needs LineConfigure, OverrunAck {
         write(path, "irq.alu", &invalid);
         for cmd in ["check", "build", "run"] {
             err(path, &[cmd, "irq.alu", "--target", target], diagnostic);
+        }
+    }
+}
+
+#[test]
+fn scoped_callback_inputs_survive_forwarding_and_repeated_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let src = include_str!("bind.alu");
+    write(path, "bind.alu", src);
+    let expected = b"first\nfirst\nsecond\nsecond\n";
+    assert_eq!(ok(path, &["run", "bind.alu"]).stdout, expected);
+    ok(path, &["build", "bind.alu", "-o", "bound"]);
+    let run = Command::new(path.join("bound")).output().unwrap();
+    assert!(run.status.success());
+    assert_eq!(run.stdout, expected);
+    for (invalid, diagnostic) in [
+        (
+            src.replace(
+                "    forward(bind(write, data));",
+                "    let local = b\"local\"; forward(bind(write, local));",
+            ),
+            "immutable byte view or scalar parameter",
+        ),
+        (
+            src.replace(
+                "fn emit(data: Bytes) -> Unit needs Stdout",
+                "fn emit(data: Bytes) -> Unit",
+            ),
+            "requires Stdout",
+        ),
+        (
+            src.replace("data: Bytes, yes", "data: Bool, yes")
+                .replace("Stdout.line(data)", "Stdout.line(b\"a\")"),
+            "expected Bool",
+        ),
+    ] {
+        write(path, "bind.alu", &invalid);
+        err(path, &["check", "bind.alu"], diagnostic);
+    }
+}
+
+#[test]
+fn socket_loans_require_the_provider_and_explicit_suspension() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let prefix = "use std::net::{TcpStream as Loan, NetReceive, NetSend, NetClose};";
+    for (action, diagnostic) in [
+        (
+            "fn fake() -> Unit { let socket = Loan { slot: 1 }; }",
+            "private",
+        ),
+        (
+            "fn inspect(socket: &Loan) -> usize { socket.slot }",
+            "private",
+        ),
+        (
+            "fn escape(socket: &Loan) -> Loan { move socket }",
+            "cannot move a shared receiver",
+        ),
+        (
+            "fn send(socket: &Loan) -> Unit needs NetSend { discard NetSend.write(socket,b\"x\"); }",
+            "requires Suspend",
+        ),
+        (
+            "fn wait(socket: &Loan) -> Unit needs NetReceive forbids Suspend { discard NetReceive.wait(socket); }",
+            "requires Suspend",
+        ),
+        (
+            "fn release(socket: &Loan) -> Unit needs NetClose { discard NetClose.close(socket); }",
+            "require serve or withConnection",
+        ),
+    ] {
+        write(
+            path,
+            "loan.alu",
+            &format!("{prefix} {action} fn main() -> Unit {{}}"),
+        );
+        for cmd in ["check", "build", "run"] {
+            err(path, &[cmd, "loan.alu"], diagnostic);
         }
     }
 }

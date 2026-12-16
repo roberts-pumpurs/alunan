@@ -1,3 +1,4 @@
+use std::net::TcpStream;
 use core::bytes::find;
 use std::net::{NetReceive, NetSend, readExact, sendAll};
 use std::encoding::Encoding;
@@ -26,10 +27,10 @@ fn validKey(key: Bytes) -> Bool {
     last == b'A' || last == b'Q' || last == b'g' || last == b'w'
 }
 
-fn line(into: &mut [u8]) -> usize needs NetReceive, Stall {
+fn line(stream: &TcpStream, into: &mut [u8]) -> usize needs NetReceive, Stall, Suspend {
     let mut i = 0;
     while i < into.len() {
-        if !readExact(&mut into[i..i + 1]) { return 0; }
+        if !readExact(stream, &mut into[i..i + 1]) { return 0; }
         if into[i] == 10u8 {
             if i == 0 || into[i - 1] != 13u8 { return 0; }
             return i + 1;
@@ -116,9 +117,9 @@ fn opening(first: Bytes, client: Bool) -> Bool needs Encoding {
     Encoding.equal(&first[0..4], b"GET ") && validTarget(&first[4..first.len() - 9]) && Encoding.equal(&first[first.len() - 9..first.len()], b" HTTP/1.1")
 }
 
-fn headers(client: Bool, proof: &mut [u8]) -> Bool needs Encoding, NetReceive, Stall {
+fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8]) -> Bool needs Encoding, NetReceive, Stall, Suspend {
     let mut buf = [0u8; 8192];
-    let first = line(&mut buf);
+    let first = line(stream, &mut buf);
     if first < 2 || first > 8192 || !opening(&buf[0..first - 2], client) { return false; }
     let mut left = 16384;
     let mut connection = false;
@@ -127,7 +128,7 @@ fn headers(client: Bool, proof: &mut [u8]) -> Bool needs Encoding, NetReceive, S
     let mut host = client;
     let mut found = false;
     while left > 0 {
-        let len = line(&mut buf);
+        let len = line(stream, &mut buf);
         if len < 2 || len > 8192 || len > left { return false; }
         if len == 2 { return host && version && connection && upgrade && found; }
         left -= len;
@@ -167,24 +168,24 @@ fn headers(client: Bool, proof: &mut [u8]) -> Bool needs Encoding, NetReceive, S
     false
 }
 
-pub fn acceptUpgrade() -> Bool needs Encoding, NetReceive, NetSend, Stall {
+pub fn acceptUpgrade(stream: &TcpStream) -> Bool needs Encoding, NetReceive, NetSend, Stall, Suspend {
     let mut proof = [0u8; 28];
-    if !headers(false, &mut proof) {
-        discard sendAll(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    if !headers(stream, false, &mut proof) {
+        discard sendAll(stream, b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
         return false;
     }
-    sendAll(b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: ")
-        && sendAll(&proof[0..28]) && sendAll(b"\r\n\r\n")
+    sendAll(stream, b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: ")
+        && sendAll(stream, &proof[0..28]) && sendAll(stream, b"\r\n\r\n")
 }
 
-pub fn requestUpgrade(host: Bytes, path: Bytes) -> Bool needs Entropy, Encoding, NetReceive, NetSend, Stall {
+pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes) -> Bool needs Entropy, Encoding, NetReceive, NetSend, Stall, Suspend {
     if !validHost(host) || !validTarget(path) { return false; }
     let mut salt = [0u8; 16];
     let mut key = [0u8; 24];
     let mut proof = [0u8; 28];
     Entropy.fill(&mut salt) && Encoding.base64(&salt[0..16], &mut key)
         && digest(&key[0..24], &mut proof)
-        && sendAll(b"GET ") && sendAll(path) && sendAll(b" HTTP/1.1\r\nHost: ") && sendAll(host)
-        && sendAll(b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")
-        && sendAll(&key[0..24]) && sendAll(b"\r\n\r\n") && headers(true, &mut proof)
+        && sendAll(stream, b"GET ") && sendAll(stream, path) && sendAll(stream, b" HTTP/1.1\r\nHost: ") && sendAll(stream, host)
+        && sendAll(stream, b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")
+        && sendAll(stream, &key[0..24]) && sendAll(stream, b"\r\n\r\n") && headers(stream, true, &mut proof)
 }

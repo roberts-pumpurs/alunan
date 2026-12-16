@@ -16,7 +16,31 @@ subset leaves the rest of a proposal open.
 | 0073, 0075, 0076 | [Weather](../examples/weather/README.md) composes station, script, board and chip packages. A generic probe driver runs with both an empty effect argument and ProbeRead. | Chip A has one fixed instance per service. General peripheral ownership and physical alias analysis remain open. |
 | 0077, 0078 | [Virtual board](adr/0086-virtual-board.md) checks linked ARM startup, register accesses, acknowledgement mask, stack budget and a scoped callback on IRQ0. | No physical interrupt, DMA or nested interrupt guarantee. |
 | 0079, 0080, 0081 | [Trait effect bounds](adr/0084-trait-effect-bounds.md), [fresh reborrows](../tests/fresh.alu) and [execution restrictions](../src/adr_0081_execution_restrictions.rs) run in the checker. | Independent fixed sets per method and [multiple receivers](../tests/duplex.alu). Callbacks use named functions. No general closure storage. |
-| 0082, 0083 | [WebSocket peers](../examples/websocket/README.md) use joined workers, scoped TCP, counted transfers, random masks, control frames and bounded message storage. | Plain IPv4 TCP. Each worker services one active stream at a time. No general shared-memory task API. |
+| 0082, 0083 | [WebSocket peers](../examples/websocket/README.md) use joined workers, scoped TCP, counted transfers, random masks, control frames and bounded message storage. | Plain IPv4 TCP. Each worker can serve 32 simultaneous connections. No general shared-memory task API. |
+
+### What changed after writing the WebSocket pair
+
+The [earlier stream interface](adr/0083-scoped-streams.md) selected
+a socket through worker state. The [server](../examples/websocket/src/bin/server.alu)
+now receives a loan and passes it through the protocol to every I/O
+operation. An incomplete frame used to hold up other connections.
+The [scheduler](adr/0089-connection-scheduling.md) now saves the stack
+and array cursor of each suspended connection. The test pauses
+fragmented messages after 1,048,575 bytes and finishes them in reverse
+order. It also checks progress on a single permitted CPU.
+
+The admission test fills all 32 slots per worker, then releases one
+stream. The queued client completed its exchange after the release
+with 576 streams on macOS and 256 on both Linux targets. The same
+test passed with 32 and 64 streams under restricted Linux CPU affinity.
+
+The [client](../examples/websocket/src/bin/client.alu) uses
+[bind](adr/0088-bound-callbacks.md) to carry immutable parameters.
+The network provider knows nothing about command arguments or message
+formats. Binding a new local view still needs a loan rule. The
+[frame parser](../examples/websocket/src/frames.alu) now reports
+malformed and truncated lengths as separate errors. The earlier
+implementation reserved two integers above the maximum message size.
 
 ### Host and library evidence
 
@@ -45,7 +69,7 @@ standalone fixtures. The two workspaces have their own live checks.
 
 | Target | Evidence |
 | --- | --- |
-| aarch64-apple-darwin | [WebSocket test](../examples/websocket/verify.py) in a normal build and with AddressSanitizer and UndefinedBehaviorSanitizer. All 18 workers reached the partial upgrade barrier, 72 peers exchanged messages, a 32 MiB transfer resumed and 36 live peers received close code 1001. Only the listener remained after abrupt disconnects. The process exited and the port rebound. |
+| aarch64-apple-darwin | [WebSocket test](../examples/websocket/verify.py) in a normal build and with AddressSanitizer and UndefinedBehaviorSanitizer. The process started 18 workers. A client completed an exchange during 18 partial upgrades. Then 72 peers exchanged messages, a 32 MiB transfer resumed and 36 live peers received close code 1001. Only the listener remained after abrupt disconnects. The process exited and the port rebound. |
 | aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu | The same client and server suite ran in isolated Linux containers with eight online CPUs, 32 concurrent peers and 16 live peers at shutdown. Docker Desktop translated the x86-64 run on Apple silicon. With Linux arm64 restricted to CPU 0 or CPUs 0 and 2, the server started one and two workers respectively. |
 | wasm32-wasip2, wasm32-wasip3 | Wasmtime executed both [station commands](../examples/weather/verify.py). The components export the corresponding versioned run interface and import no services. The [WASI checks](../tests/wasi.py) also verify exact imports, clocks, entropy, early input release and a 1,048,577-byte round trip under [both profiles](adr/0087-wasi-commands.md). |
 | thumbv6m-none-eabi | The same script loaded the linked firmware into Unicorn and checked 80 register traces with four IRQ0 schedules. No hardware was flashed. |
