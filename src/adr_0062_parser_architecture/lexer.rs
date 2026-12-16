@@ -4,6 +4,7 @@ use crate::diagnostic::Error;
 pub enum Token<'a> {
     Fixed(&'a str),
     TypeOpen,
+    CallOpen,
     Constructor(&'a str),
     Name(&'a str),
     Lifetime(&'a str),
@@ -14,6 +15,13 @@ pub enum Token<'a> {
 }
 
 pub type Spanned<'a> = (usize, Token<'a>, usize);
+
+fn is_name(t: &Token<'_>) -> bool {
+    matches!(
+        t,
+        Token::Name(_) | Token::Fixed("only" | "without" | "as" | "allocator")
+    )
+}
 
 pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
     let mut tokens = Vec::new();
@@ -160,10 +168,17 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             }
             Token::Fixed("<") => angles.push(i),
             Token::Fixed(">") => {
-                if let Some(open) = angles.pop()
-                    && matches!(tokens.get(i + 1), Some((_, Token::Fixed("."), _)))
-                {
+                let Some(open) = angles.pop() else { continue };
+                if matches!(tokens.get(i + 1), Some((_, Token::Fixed("."), _))) {
                     tokens[open].1 = Token::TypeOpen;
+                } else if open >= 2
+                    && i == open + 2
+                    && matches!(tokens.get(i + 1), Some((_, Token::Fixed("("), _)))
+                    && !matches!(tokens[open - 2].1, Token::Fixed("fn" | "handler" | "impl"))
+                    && is_name(&tokens[open - 1].1)
+                    && is_name(&tokens[open + 1].1)
+                {
+                    tokens[open].1 = Token::CallOpen;
                 }
             }
             // A type argument can include a braced refinement or field set.

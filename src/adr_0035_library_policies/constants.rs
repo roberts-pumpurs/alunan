@@ -11,18 +11,93 @@ pub struct Declaration {
 
 #[derive(Default)]
 pub struct Constants {
+    contracts: BTreeMap<String, BTreeMap<String, Span>>,
     // Look up by the same nominal record ID used by parameterized effects.
     // Two policies with the same bytes can still require different handlers.
     values: BTreeMap<usize, Values>,
 }
 
+#[derive(Clone)]
+pub struct Parameter {
+    pub name: String,
+    pub contract: String,
+    pub record: Option<Record>,
+}
+
 struct Values {
+    contract: String,
     name: String,
     span: Span,
     fields: BTreeMap<String, Arc<[u8]>>,
 }
 
 impl Constants {
+    pub fn contains(&self, name: &str) -> bool {
+        self.contracts.contains_key(name)
+    }
+
+    pub fn instantiate(
+        &self,
+        aliases: &Aliases,
+        parameter: &Parameter,
+        caller: Option<&Parameter>,
+        argument: &(String, Span),
+    ) -> Result<Option<Record>> {
+        let (name, site) = argument;
+        if let Some(actual) = caller.filter(|p| p.name == *name) {
+            if actual.contract != parameter.contract {
+                return Err(Error::new(
+                    site.clone(),
+                    format!("expected {}, found {}", parameter.contract, actual.contract),
+                ));
+            }
+            return Ok(actual.record);
+        }
+        let record = aliases
+            .record(name)
+            .ok_or_else(|| Error::new(site.clone(), format!("unknown policy type `{name}`")))?;
+        if self
+            .values
+            .get(&record.id)
+            .is_none_or(|v| v.contract != parameter.contract)
+        {
+            return Err(Error::new(
+                site.clone(),
+                format!("{name} does not implement {}", parameter.contract),
+            )
+            .related(
+                aliases.records.get(record).span.clone(),
+                "type declared here",
+            ));
+        }
+        Ok(Some(record))
+    }
+
+    pub fn projection(
+        &self,
+        parameter: &Parameter,
+        field: &str,
+        span: &Span,
+    ) -> Result<crate::data::Op> {
+        use crate::data::{Op, Target};
+        if !self.contracts[&parameter.contract].contains_key(field) {
+            return Err(Error::new(
+                span.clone(),
+                format!("{} has no constant `{field}`", parameter.contract),
+            ));
+        }
+        if let Some(record) = parameter.record {
+            return Ok(Op::Bytes(self.get(record, field, span)?.unwrap()));
+        }
+        // Check the generic body with an unknown byte view. Only specialized
+        // calls, with the actual constant in place, reach either engine.
+        Ok(Op::Call(
+            Target::Abstract(format!("{}.{field}", parameter.contract)),
+            vec![],
+            None,
+        ))
+    }
+
     pub fn get(&self, record: Record, field: &str, span: &Span) -> Result<Option<Arc<[u8]>>> {
         let Some(values) = self.values.get(&record.id) else {
             return Ok(None);
@@ -39,7 +114,6 @@ impl Constants {
 }
 
 pub fn resolve(aliases: &Aliases, declarations: Vec<Declaration>) -> Result<Constants> {
-    let mut contracts = BTreeMap::new();
     let mut constants = Constants::default();
     for decl in &declarations {
         let mut fields = BTreeMap::new();
@@ -65,14 +139,14 @@ pub fn resolve(aliases: &Aliases, declarations: Vec<Declaration>) -> Result<Cons
             }
         }
         if decl.contract.is_none() {
-            contracts.insert(decl.name.clone(), fields);
+            constants.contracts.insert(decl.name.clone(), fields);
         }
     }
     for decl in declarations {
         let Some(contract) = decl.contract else {
             continue;
         };
-        let expected = contracts.get(&contract).ok_or_else(|| {
+        let expected = constants.contracts.get(&contract).ok_or_else(|| {
             Error::new(
                 decl.span.clone(),
                 format!("unknown constant trait `{contract}`"),
@@ -106,6 +180,7 @@ pub fn resolve(aliases: &Aliases, declarations: Vec<Declaration>) -> Result<Cons
         constants.values.insert(
             record.id,
             Values {
+                contract,
                 name: decl.name,
                 span: decl.span,
                 fields,
@@ -118,6 +193,74 @@ pub fn resolve(aliases: &Aliases, declarations: Vec<Declaration>) -> Result<Cons
 #[cfg(test)]
 mod tests {
     use crate::compiler::compile;
+
+    #[test]
+    fn policy_generic_checks_the_template_even_with_nonempty_implementations() {
+        let src = include_str!("../../tests/programs/policy-generic.alu");
+        for (old, new, expected) in [
+            (
+                "send<App>",
+                "send",
+                "requires a policy implementing TopicPolicy",
+            ),
+            ("send<App>", "send<Missing>", "unknown policy type"),
+            (
+                "startsWith(raw, S.prefix)",
+                "S.prefix[0] == 0u8",
+                "cannot prove the byte index",
+            ),
+            ("S.prefix", "S.wrong", "no constant `wrong`"),
+            (
+                "fn main",
+                "type Bad = { text: Bytes | topicMatches(text) }; fn main",
+                "expected an effect-free predicate",
+            ),
+            (
+                "fn main",
+                "fn take(test: fn(Bytes) -> Bool) -> Unit {} fn unused() -> Unit { take(topicMatches); } fn main",
+                "does not match the parameter",
+            ),
+            (
+                "startsWith(raw, S.prefix)",
+                "startsWith<Metrics>(raw, S.prefix)",
+                "takes no policy argument",
+            ),
+            (
+                "fn main",
+                "fn unused<S: TopicPolicy>() -> u8 { S.prefix[0] } fn main",
+                "cannot prove the byte index",
+            ),
+            (
+                "fn main",
+                "trait Other { const prefix: Bytes } fn unused<A: Other>() -> Bool { topicMatches<A>(A.prefix) } fn main",
+                "expected TopicPolicy, found Other",
+            ),
+        ] {
+            let error = compile(&src.replace(old, new))
+                .err()
+                .unwrap_or_else(|| panic!("accepted {new}"));
+            assert!(
+                error.message.contains(expected),
+                "{error:?} expected {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn policy_generic_shares_instances_only_for_aliases() {
+        let src = include_str!("../../tests/programs/policy-generic.alu");
+        let p = compile(src).unwrap();
+        let c = crate::adr_0039_native_backend::emit(&p, src).unwrap();
+        for name in ["send", "topicMatches"] {
+            for policy in ["Audit", "Metrics"] {
+                assert_eq!(
+                    c.matches(&format!("// {name}<{policy}> at line")).count(),
+                    1
+                );
+            }
+            assert_eq!(c.matches(&format!("// {name}")).count(), 2);
+        }
+    }
 
     #[test]
     fn policy_constants_check_members_and_nominal_effects_even_in_unused_code() {

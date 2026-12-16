@@ -92,6 +92,7 @@ impl Eligibility<'_> {
             return Err(reject("cyclic helper dependency"));
         }
         if !sig.needs.is_empty()
+            || sig.policy.is_some()
             || !sig.callbacks.is_empty()
             || !body.installations.is_empty()
             || sig.result != Ty::Usize

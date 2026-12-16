@@ -17,6 +17,7 @@ pub struct Instance {
 
 struct Site<'a> {
     name: &'a str,
+    policy: Option<&'a (String, Span)>,
     span: &'a Span,
     args: &'a [Expr],
 }
@@ -60,9 +61,14 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
                 expression(part, sites);
             }
         }
-        Kind::Call(name, args) => {
+        Kind::Call(name, args) | Kind::PolicyCall(name, _, args) => {
             sites.push(Site {
                 name,
+                policy: if let Kind::PolicyCall(_, arg, _) = &expr.kind {
+                    Some(arg)
+                } else {
+                    None
+                },
                 args,
                 span: &expr.span,
             });
@@ -150,11 +156,6 @@ pub fn resolve(
             ..Instance::default()
         })
         .collect();
-    if !signatures.iter().any(|s| !s.callbacks.is_empty())
-        || !signatures.iter().any(Signature::can_raise)
-    {
-        return Ok(instances);
-    }
     let names = signatures
         .iter()
         .enumerate()
@@ -169,16 +170,53 @@ pub fn resolve(
             let Some(&base) = names.get(site.name) else {
                 continue;
             };
-            if signatures[base].callbacks.is_empty()
-                || signatures[caller]
-                    .callbacks
-                    .iter()
-                    .any(|cb| cb.name == site.name)
+            if signatures[caller]
+                .callbacks
+                .iter()
+                .any(|cb| cb.name == site.name)
             {
+                if site.policy.is_some() {
+                    return Err(Error::new(
+                        site.span.clone(),
+                        "a callback takes no policy argument",
+                    ));
+                }
+                continue;
+            }
+            let policy = match (&signatures[base].policy, site.policy) {
+                (Some(p), Some(arg)) => defs.constants.instantiate(
+                    &defs.aliases,
+                    p,
+                    signatures[caller].policy.as_ref(),
+                    arg,
+                )?,
+                (None, Some((_, site))) => {
+                    return Err(Error::new(
+                        site.clone(),
+                        "this function takes no policy argument",
+                    ));
+                }
+                (Some(p), None) => {
+                    return Err(Error::new(
+                        site.span.clone(),
+                        format!(
+                            "{} requires a policy implementing {}",
+                            site.name, p.contract
+                        ),
+                    ));
+                }
+                (None, None) => None,
+            };
+            if policy.is_none() && signatures[base].callbacks.is_empty() {
                 continue;
             }
             let mut sig = signatures[base].clone();
             let mut changed = false;
+            if let Some(record) = policy {
+                sig.policy.as_mut().unwrap().record = Some(record);
+                sig.name = format!("{}<{}>", sig.name, defs.aliases.records.get(record).name);
+                changed = true;
+            }
             for cb in &mut sig.callbacks {
                 let Some(Expr {
                     kind: Kind::Name(name),
@@ -223,6 +261,7 @@ pub fn resolve(
             }
             let key = (
                 base,
+                policy.map(|r| r.id),
                 sig.callbacks
                     .iter()
                     .map(|cb| cb.service)

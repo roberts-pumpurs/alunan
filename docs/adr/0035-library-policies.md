@@ -289,3 +289,23 @@ only the audit prefix to `b"audit/"`, the test counts a second call
 when the first check passes. The two handlers retain their own labels
 in both builds. These local handlers demonstrate effect identity.
 The host still needs to issue capabilities for external publishers.
+
+## Generic matchers
+
+Search for `send<` in [the generic program](../../tests/programs/policy-generic.alu).
+Follow `topicMatches<T>` to `S.prefix`, then check the matching
+`implements TopicPolicy` declaration. The compiler checks the body
+once with an unknown prefix. Even an unused helper must prove that
+the prefix has a byte before reading byte zero. A length guard on
+`S.prefix` covers later reads of that constant.
+
+Each concrete call names its policy. The compiler emits one copy of
+the helper per policy type used. `send<App>` and `send<Metrics>` share
+a copy. The call carries no policy argument at runtime. A type that
+[implements a different trait](../../tests/programs/policy-generic-wrong.alu)
+fails even if it supplies the same member.
+
+Run `cargo test --locked policy_generic`. The [guarded read](../../tests/programs/policy-generic-raise.alu)
+returns the first byte for `Metrics` and raises `BoundsError` for the
+empty prefix. The tests compare the interpreter with sanitized native
+code and compare cached checks with clean checks after a type edit.

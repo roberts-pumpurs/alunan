@@ -1,0 +1,34 @@
+trait TopicPolicy { const prefix: Bytes }
+struct Metrics implements TopicPolicy { const prefix: Bytes = b"app/" }
+struct Audit implements TopicPolicy { const prefix: Bytes = b"audit/" }
+type App = Metrics;
+
+fn startsWith(raw: Bytes, prefix: Bytes) -> Bool {
+    let mut i = 0;
+    while i < prefix.len() {
+        if i >= raw.len() || raw[i] != prefix[i] { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn topicMatches<S: TopicPolicy>(raw: Bytes) -> Bool {
+    startsWith(raw, S.prefix)
+}
+
+fn send<T: TopicPolicy>(topic: Bytes) -> Unit needs Stdout {
+    if topicMatches<T>(topic) {
+        discard Stdout.line(topic);
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    send<App>(b"app/hits");
+    send<Metrics>(b"audit/miss");
+    send<Audit>(b"audit/hits");
+    if argv.len() > 1 {
+        send<Metrics>(argv[1]);
+        send<Audit>(argv[1]);
+    }
+    0
+}

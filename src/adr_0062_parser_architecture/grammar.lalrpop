@@ -292,6 +292,8 @@ Pattern: Pattern = {
 PostfixKind: Kind = {
     <name:"constructor"> "{" <fields:Fields<Expr>> "}" =>
         Kind::Construct(name.into(),fields),
+    <name:Name> "call-open" <policy:BoundName> ">" <args:Arguments> =>
+        Kind::PolicyCall(name, policy, args),
     <l:@L> <name:Name> "type-open" <arg:Type> ">" <r:@R> =>
         Kind::Applied(TypeName { name, args:vec![arg], bound:None,span:l..r }),
     "&" "[" <items:List<Expr>?> "]" => Kind::TextParts(items.unwrap_or_default()),
@@ -335,6 +337,7 @@ extern {
     type Location = usize;
     type Error = &'static str;
     enum Token<'input> {
+        "call-open" => Token::CallOpen,
         "type-open" => Token::TypeOpen,
         "lifetime" => Token::Lifetime(<&'input str>),
         "identifier" => Token::Name(<&'input str>),

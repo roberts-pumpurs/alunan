@@ -136,7 +136,8 @@ impl Builder<'_> {
                     format!("expected a function, found `{name}`"),
                 )
             })?;
-        if !actual.brands.is_empty()
+        if actual.policy.is_some()
+            || !actual.brands.is_empty()
             || !actual.callbacks.is_empty()
             || !actual.matches_operation(expected)
         {

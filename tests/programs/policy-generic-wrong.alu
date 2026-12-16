@@ -1,0 +1,5 @@
+trait PathPolicy { const prefix: Bytes }
+trait TopicPolicy { const prefix: Bytes }
+struct Logs implements PathPolicy { const prefix: Bytes = b"app/" }
+fn empty<S: TopicPolicy>() -> Bool { S.prefix.len() == 0 }
+fn wrong() -> Bool { empty<Logs>() }

@@ -2287,3 +2287,9 @@ fn policy_constants_share_checks_without_sharing_handlers() {
         }
     }
 }
+
+#[test]
+fn policy_generic_forwards_constants_and_catches_empty_prefix_errors() {
+    compare_sanitized_program("policy-generic", "app/hits\naudit/hits\n");
+    compare_sanitized_program("policy-generic-raise", "");
+}

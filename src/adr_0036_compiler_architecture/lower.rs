@@ -66,6 +66,7 @@ struct Builder<'a> {
     signatures: &'a [Signature],
     function: &'a Signature,
     brands: Vec<String>,
+    policy_values: HashMap<String, LocalId>,
     names: HashMap<String, (LocalId, bool)>,
     body: Body,
     current: BlockId,
@@ -105,6 +106,7 @@ pub fn lower(
         signatures,
         function,
         brands: function.brands.clone(),
+        policy_values: HashMap::new(),
         names: HashMap::new(),
         body: Body {
             held: Default::default(),
@@ -187,6 +189,17 @@ pub fn lower(
 
 impl Builder<'_> {
     fn binding(&self, name: &str, site: &Span) -> Result<()> {
+        if self
+            .function
+            .policy
+            .as_ref()
+            .is_some_and(|p| p.name == name)
+        {
+            return Err(Error::new(
+                site.clone(),
+                format!("binding shadows policy parameter `{name}`"),
+            ));
+        }
         // Library locals have their own namespace. A caller can declare
         // an effect with the same spelling as a library parameter.
         if self.instance.library {
@@ -1423,6 +1436,12 @@ impl Builder<'_> {
                 }
                 let failure = recover::failure(&self.defs.aliases, arg, errors)?;
                 (ty, Op::Failure(failure))
+            }
+            Kind::PolicyCall(name, _, args) => {
+                let function = self.target(name, span).ok_or_else(|| {
+                    Error::new(span.clone(), format!("unknown function `{name}`"))
+                })?;
+                self.function_call(function, None, args, span, Route::Bare)?
             }
             Kind::Call(name, args) => self.call(name, args, span, expected)?,
         };

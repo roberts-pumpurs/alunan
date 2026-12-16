@@ -229,6 +229,7 @@ pub enum Kind {
     Member(Box<Expr>, String),
     Method(Box<Expr>, String, Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
+    PolicyCall(String, (String, Span), Vec<Expr>),
     Call(String, Vec<Expr>),
     Try(Box<Expr>, Span),
 }

@@ -1,0 +1,14 @@
+trait TopicPolicy { const prefix: Bytes }
+struct Metrics implements TopicPolicy { const prefix: Bytes = b"app/" }
+struct Unknown implements TopicPolicy { const prefix: Bytes = b"" }
+fn first<T: TopicPolicy>() -> u8 needs Raise<BoundsError> {
+    if T.prefix.len() == 0 { Raise.raise(BoundsError); }
+    T.prefix[0]
+}
+fn main(argv: &[Bytes]) -> Int {
+    let a = handle first<Metrics>() with Catch<BoundsError>;
+    let b = handle first<Unknown>() with Catch<BoundsError>;
+    let good = match move a { Ok(letter) => letter == b'a', Err(_) => false };
+    let bad = match move b { Ok(_) => false, Err(_) => true };
+    if good && bad { 0 } else { 1 }
+}

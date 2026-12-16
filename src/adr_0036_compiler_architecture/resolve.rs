@@ -85,8 +85,27 @@ pub(super) fn scoped_signature(
     } = header;
     let mut brands = Vec::new();
     let mut receiver = None;
+    let mut policy = None;
     for generic in generics {
         if let Some((bound, span)) = generic.bound {
+            if defs.constants.contains(&bound) {
+                if policy.is_some()
+                    || !matches!(scope, Scope::Source)
+                    || name == "main"
+                    || !captures.is_empty()
+                {
+                    return Err(Error::new(
+                        span,
+                        "expected one constant trait bound on an ordinary helper",
+                    ));
+                }
+                policy = Some(crate::adr_0035_library_policies::constants::Parameter {
+                    name: generic.name,
+                    contract: bound,
+                    record: None,
+                });
+                continue;
+            }
             if let Some(id) = defs.traits.iter().position(|t| t.name == bound) {
                 if receiver.is_some()
                     || !captures.is_empty()
@@ -363,7 +382,16 @@ pub(super) fn scoped_signature(
         let bound = defs.aliases.result_bound(&mut result, &params)?;
         (defs.aliases.result_type(&result, &brands)?, bound)
     };
+    if let Some(p) = &policy
+        && (brands.contains(&p.name) || params.iter().any(|(n, _)| *n == p.name))
+    {
+        return Err(Error::new(
+            span,
+            format!("duplicate policy parameter `{}`", p.name),
+        ));
+    }
     let mut sig = Signature {
+        policy,
         callbacks: vec![],
         brands,
         captures: captures.to_vec(),

@@ -17,7 +17,9 @@ impl Builder<'_> {
         route: Route,
     ) -> Result<Option<(usize, Ty, Op)>> {
         let (function, receiver, args) = match &expr.kind {
-            Kind::Call(name, args) if self.callback(name).is_none() => {
+            Kind::Call(name, args) | Kind::PolicyCall(name, _, args)
+                if self.callback(name).is_none() =>
+            {
                 let Some(function) = self.target(name, &expr.span) else {
                     return Ok(None);
                 };

@@ -31,7 +31,8 @@ impl Program {
             .or_else(|| self.signatures.iter().position(|f| f.name == "report"))
             .ok_or("expected a main or report function")?;
         let sig = &self.signatures[entry];
-        if !sig.callbacks.is_empty()
+        if sig.policy.is_some()
+            || !sig.callbacks.is_empty()
             || !sig
                 .params
                 .iter()

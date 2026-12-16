@@ -1467,3 +1467,14 @@ fn policy_constants_recheck_edited_rules_even_when_the_alias_stays_the_same() {
         }
     }
 }
+
+#[test]
+fn policy_generic_rechecks_the_contract_and_erases_the_type_alias() {
+    let source = include_str!("programs/policy-generic.alu");
+    compare_erased_names(
+        source,
+        &source.replace("send<App>", "send<Metrics>"),
+        &source.replace("send<App>", "send<Missing>"),
+        "unknown policy type",
+    );
+}

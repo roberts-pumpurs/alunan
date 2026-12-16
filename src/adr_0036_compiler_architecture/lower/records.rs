@@ -87,6 +87,26 @@ impl Builder<'_> {
             ));
         }
         let id = if let Kind::Name(name) = &base.kind {
+            if let Some(parameter) = self.function.policy.as_ref().filter(|p| p.name == *name) {
+                // Each constant is immutable across every path. Make one
+                // definition dominate all reads so a length guard on
+                // S.prefix also proves the following S.prefix[i].
+                if let Some(&value) = self.policy_values.get(field) {
+                    return Ok(value);
+                }
+                let op = self.defs.constants.projection(parameter, field, span)?;
+                let dest = self.local(Ty::Bytes);
+                self.body.blocks[self.body.entry].instructions.insert(
+                    0,
+                    Instruction {
+                        dest,
+                        op,
+                        span: span.clone(),
+                    },
+                );
+                self.policy_values.insert(field.to_owned(), dest);
+                return Ok(dest);
+            }
             if !self.names.contains_key(name)
                 && let Some(record) = self.defs.aliases.record(name)
                 && let Some(bytes) = self.defs.constants.get(record, field, span)?
