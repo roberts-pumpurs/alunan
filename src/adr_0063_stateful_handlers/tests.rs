@@ -229,3 +229,62 @@ fn a_forwarding_handler_updates_the_correct_slots_in_both_installers() {
     );
     assert!(run(&source));
 }
+
+const SLICES: &str = include_str!("../../tests/programs/handler-slices.alu");
+
+#[test]
+fn handler_slices_require_disjoint_bytes_in_both_capture_orders() {
+    let ranges = (0..=3)
+        .flat_map(|start| (start..=3).map(move |end| start..end))
+        .collect::<Vec<_>>();
+    let definitions = SLICES.split("fn fill").next().unwrap();
+    for a in &ranges {
+        for b in &ranges {
+            for args in ["&mut a, &mut b", "&mut b, &mut a"] {
+                let src = format!(
+                    "{definitions}
+                    fn test() -> Unit {{
+                        let mut root = [0u8; 5];
+                        let data = &mut root[1..4];
+                        let a = &mut data[{a:?}];
+                        let b = &mut data[{b:?}];
+                        handle mark() with Two({args});
+                    }}"
+                );
+                if a.clone().any(|i| b.contains(&i)) {
+                    reject(&src, "ranges are disjoint");
+                } else {
+                    compile(&src).unwrap_or_else(|e| panic!("{src}: {e:?}"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn handler_slices_keep_ancestors_and_the_active_call_exclusive() {
+    for args in ["&mut a, &mut a", "&mut data, &mut a", "&mut a, &mut data"] {
+        reject(&SLICES.replace("&mut a, &mut b", args), "twice");
+    }
+    for name in ["data", "a", "b"] {
+        reject(
+            &SLICES.replace("handle mark()", &format!("discard handle {name}.len()")),
+            "already mutably borrowed",
+        );
+    }
+    let overlap = include_str!("../../tests/programs/handler-slices-overlap.alu");
+    reject(overlap, "ranges are disjoint");
+    reject(
+        &overlap.replace("handle mark()", "handle Mark.put()"),
+        "ranges are disjoint",
+    );
+    let split = include_str!("../../tests/programs/split-result.alu")
+        .split("fn useBoth")
+        .next()
+        .unwrap();
+    let pair = SLICES.replace(
+        "let a = &mut data[0..mid];\n        let b = &mut data[mid..data.len()];",
+        "let (a, b) = splitAt(&mut data, mid);",
+    );
+    compile(&format!("{split}{pair}")).unwrap();
+}

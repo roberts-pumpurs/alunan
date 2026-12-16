@@ -1,0 +1,29 @@
+effect Mark {
+    fn put() -> Unit;
+}
+
+handler Two(left: &mut [u8], right: &mut [u8]) implements Mark {
+    fn put() -> Unit {
+        if left.len() > 0 { left[0] = b'L'; }
+        if right.len() > 0 { right[0] = b'R'; }
+    }
+}
+
+fn mark() -> Unit needs Mark {
+    Mark.put();
+}
+
+fn fill(data: &mut [u8], mid: usize) -> Unit {
+    if mid <= data.len() {
+        let a = &mut data[0..mid];
+        let b = &mut data[mid..data.len()];
+        handle mark() with Two(&mut a, &mut b);
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut data = [b'.'; 6];
+    fill(&mut data[1..5], argv.len());
+    discard Stdout.line(&data[0..6]);
+    0
+}

@@ -2674,3 +2674,33 @@ fn callback_owner_returns_storage_by_value_and_closes_it_once() {
         ],
     );
 }
+
+#[test]
+fn handler_slices_write_only_inside_the_installed_views() {
+    let source = "tests/programs/handler-slices.alu";
+    let exe = executable("handler-slices");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let code = std::str::from_utf8(&dump.stdout).unwrap();
+    // Two nonempty checks and the source guard on mid.
+    assert_eq!(code.matches("; else goto ").count(), 3);
+    sanitize(&dump.stdout, &exe);
+    for (n, expected) in [".LR...", ".L.R..", ".L..R.", ".L....", "......"]
+        .iter()
+        .enumerate()
+    {
+        let args = vec!["x"; n];
+        let reference = Command::new(ALUNAN)
+            .args(["run", source])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(reference.status.success(), "{reference:?}");
+        assert_eq!(reference.stdout, format!("{expected}\n").as_bytes());
+        assert_eq!(Command::new(&exe).args(args).output().unwrap(), reference);
+    }
+    fs::remove_file(exe).unwrap();
+}

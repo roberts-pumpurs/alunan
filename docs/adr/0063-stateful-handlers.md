@@ -43,15 +43,20 @@ if the line will not fit. Other handlers can choose a different policy.
 
 ## Implementation and limits
 
-The [borrow check](../../src/adr_0063_stateful_handlers/mod.rs) compares
-backing arrays during lowering. A named mutable slice can supply
-a capture. Its parent and siblings stay reserved for the whole
-expression. The
-[interpreter](../../src/adr_0036_compiler_architecture/interpret.rs)
-resolves each capture to the installing frame's slot. It needs no
-runtime borrow flags. [Loan analysis](0060-loan-analysis.md) checks
-uses before and after the installation. The compiler still rejects
-two captures of disjoint ranges in the same array.
+In [handler-slices.alu](../../tests/programs/handler-slices.alu),
+`Two` borrows the prefix and suffix of one array. The
+[installer](../../src/adr_0063_stateful_handlers/mod.rs) rejects the
+same binding twice and a parent paired with its child. For sibling
+slices, [loan analysis](0060-loan-analysis.md) keeps both borrows live
+through installation and checks [their ranges](0055-disjoint-borrows.md).
+An [overlap](../../tests/programs/handler-slices-overlap.alu) can occur
+when `mid` is one. The caller still gives up direct access to the
+entire backing array until the expression ends.
+
+Run `cargo test --locked handler_slices`. The tests compare all 100
+pairs of ranges in a three-byte array with their byte sets in both
+argument orders. Native code keeps the three guards in the source.
+It needs no test for overlap.
 
 Handlers can borrow `usize` counters, fixed byte arrays and
 [buffers with their allocators](0004-allocation.md#runnable-prototype).

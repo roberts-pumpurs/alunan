@@ -34,6 +34,14 @@ pub fn check_access(
     Ok(())
 }
 
+// Never lend a view together with its parent, in either argument order.
+// For separate views, CheckLive at installation keeps both loans live
+// through the second borrow. ADR 0060 checks their actual byte ranges.
+fn contains(body: &Body, parent: LocalId, child: LocalId) -> bool {
+    std::iter::successors(Some(child), |&id| body.slice_parents.get(id).copied())
+        .any(|id| id == parent)
+}
+
 pub fn bind(
     aliases: &crate::aliases::Aliases,
     handler: &Handler,
@@ -79,7 +87,7 @@ pub fn bind(
         }
         if let Some(first) = ids
             .iter()
-            .position(|&other| body.array_owner(other) == body.array_owner(id))
+            .position(|&other| contains(body, id, other) || contains(body, other, id))
         {
             return Err(
                 Error::new(span.clone(), format!("cannot borrow `{name}` twice"))
