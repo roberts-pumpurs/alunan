@@ -188,3 +188,29 @@ copies loans, conditions and conflicts around the loop after the last
 use. Measure the effect of dropping those loans before choosing an
 engine. The translation covers byte views and whole writes. It cannot
 decide whether two guarded writes overlap.
+
+## Stop carrying loans after their last possible use
+
+The [backward pass](../../src/adr_0060_loan_analysis.rs) starts with
+the views each successor needs. It removes each definition and adds
+its inputs, including named field references that lowering rewrote
+to the original slot. It repeats until the sets stop changing. The
+forward pass then drops loans for views absent at the next block.
+It keeps every field of a live record.
+
+Run `cargo test --locked live_views -- --nocapture` to compare exact
+diagnostics with pruning on and off. The first run covered 562 function
+graphs in the examples and test programs that passed lowering. The
+release command above times both versions in the same process.
+
+| Input | Pruned, µs | Unpruned, µs | Hybrid, µs | DatafrogOpt, µs |
+| --- | ---: | ---: | ---: | ---: |
+| All six grep functions | 45.50 | 691.71 | 55.92 | 81.17 |
+| Derived view | 23.50 | 874.25 | 17.29 | 31.58 |
+| Clear before derived use | 21.63 | 25.75 | 37.04 | 35.58 |
+
+Keep Alunan's checker in production. Hybrid saved about 6 µs on the
+valid edit. It took longer on the other two inputs and still needs
+Alunan's path conditions, byte ranges and last-use diagnostics.
+Keep Polonius as a test dependency. These timings cover loan analysis
+alone. They do not predict the speedup of a full compiler invocation.

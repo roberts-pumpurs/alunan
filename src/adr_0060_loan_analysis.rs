@@ -10,7 +10,8 @@ use crate::{
     data::*,
     diagnostic::{Error, Result},
 };
-use std::collections::BTreeMap;
+use la_arena::ArenaMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 // Each view may point into several owners after a join. An invalidating
 // access matters only if a later use can still reach that loan.
@@ -158,6 +159,85 @@ fn merge_loan(loans: &mut Loans, key: (Place, Origin), incoming: &Loan) -> bool 
     changed
 }
 
+// Keep the backward pass and the forward conflict check in agreement.
+// Field selection can narrow these inputs during the forward pass.
+fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
+    let inputs: &[LocalId] = match op {
+        Op::Call(_, args, _) | Op::TextParts(args) | Op::Record(args) => args,
+        Op::Pair(args) => args,
+        Op::FindText(x, y) => return std::slice::from_ref(x).iter().copied().chain(Some(*y)),
+        Op::LendFields(x, _)
+        | Op::Field(x, _)
+        | Op::Part(x, _)
+        | Op::Concat(x, _)
+        | Op::Slice(x, ..)
+        | Op::ByteRef(x, _)
+        | Op::LoadByte(x)
+        | Op::StoreByte(x, _)
+        | Op::GetByte(x, _)
+        | Op::Index(x, _)
+        | Op::Read(x)
+        | Op::Take(x)
+        | Op::SliceText(x, ..)
+        | Op::Utf8(x)
+        | Op::Ok(x)
+        | Op::WrapError(x, _)
+        | Op::Payload(x)
+        | Op::SnapshotLimit(x)
+        | Op::Copy(x)
+        | Op::Len(x)
+        | Op::Write(x)
+        | Op::CheckPredicate(x, ..)
+        | Op::Store(x, ..)
+        | Op::CheckLive(x)
+        | Op::Append { bytes: x, .. } => std::slice::from_ref(x),
+        _ => &[],
+    };
+    inputs.iter().copied().chain(None)
+}
+
+// A loan needs to cross an edge only if some path reads the view
+// before its next definition. Keep all fields of a live record.
+fn live_views(body: &Body) -> ArenaMap<BlockId, BTreeSet<LocalId>> {
+    let mut live = ArenaMap::<BlockId, BTreeSet<LocalId>>::new();
+    loop {
+        let mut changed = false;
+        for (id, block) in body.blocks.iter().rev() {
+            let mut needed = BTreeSet::new();
+            for next in block.exit.successors() {
+                if let Some(inputs) = live.get(next) {
+                    needed.extend(inputs);
+                }
+            }
+            match block.exit {
+                Exit::Return(Some(x)) | Exit::Propagate { result: x, .. } => {
+                    needed.insert(x);
+                }
+                _ => {}
+            }
+            for inst in block.instructions.iter().rev() {
+                needed.remove(&inst.dest);
+                needed.extend(body.held.via(inst.dest));
+                if let Op::CheckEscape(view, _) = inst.op {
+                    needed.insert(view);
+                }
+                needed.extend(view_inputs(&inst.op).filter(|&x| {
+                    let ty = body.locals[x].0;
+                    ty.borrowed_view()
+                        || matches!(ty, Ty::ByteArray | Ty::SlicePair | Ty::ByteRef(_))
+                }));
+            }
+            if live.get(id) != Some(&needed) {
+                live.insert(id, needed);
+                changed = true;
+            }
+        }
+        if !changed {
+            return live;
+        }
+    }
+}
+
 fn transfer(
     flow: &mut Flow,
     inst: &Instruction,
@@ -276,48 +356,30 @@ fn transfer(
             )
         };
         let mutable = loan.reserved || writable(body.locals[view].0);
-        let (reads, writes) = match &inst.op {
-            Op::LendFields(src, indices) => (
-                *src == view && place.field.is_none_or(|i| indices.contains(&i)),
-                false,
-            ),
-            Op::Record(parts) | Op::TextParts(parts) => (parts.contains(&view), false),
-            Op::Concat(parts, _) => (*parts == view, false),
-            Op::Pair(parts) => (parts.contains(&view), false),
-            Op::Field(record, i) => (
-                ty.borrowed_view() && *record == view && place.field.is_none_or(|f| f == *i),
-                false,
-            ),
-            Op::Part(pair, _) => (*pair == view, false),
-            Op::Call(_, args, _) => (
-                args.contains(&view),
-                exclusive(owner) && args.iter().any(|&arg| body.storage(arg) == owner),
-            ),
-            Op::Append { buffer, bytes, .. } => (*bytes == view, body.storage(*buffer) == owner),
-            Op::Slice(id, ..) | Op::ByteRef(id, _) => {
-                (*id == view, *id == owner && (mutable || writable(ty)))
+        let reads = match &inst.op {
+            Op::LendFields(_, indices) => place.field.is_none_or(|i| indices.contains(&i)),
+            Op::Field(_, i) => ty.borrowed_view() && place.field.is_none_or(|f| f == *i),
+            Op::Take(src) => body.locals[*src].0.borrowed_view(),
+            _ => true,
+        } && view_inputs(&inst.op).any(|x| x == view);
+        let writes = match &inst.op {
+            Op::Call(_, args, _) => {
+                exclusive(owner) && args.iter().any(|&arg| body.storage(arg) == owner)
             }
-            Op::LoadByte(id) | Op::StoreByte(id, _) => (*id == view, false),
-            Op::GetByte(id, _) | Op::Index(id, _) => (*id == view, *id == owner && mutable),
-            Op::Array(crate::moves::ArrayInit::Copy(id), _) => (false, *id == owner && mutable),
-            Op::Read(id) => (*id == view, *id == owner),
-            Op::FindText(text, pattern) => (*text == view || *pattern == view, false),
-            Op::Take(id) if body.locals[*id].0.borrowed_view() => (*id == view, false),
-            Op::SliceText(id, ..)
-            | Op::Utf8(id)
-            | Op::Ok(id)
-            | Op::WrapError(id, _)
-            | Op::Payload(id)
-            | Op::SnapshotLimit(id)
-            | Op::Copy(id)
-            | Op::Len(id)
-            | Op::Write(id)
-            | Op::CheckPredicate(id, ..) => (*id == view, false),
-            Op::Take(id) | Op::MoveBuffer(id) | Op::Clear(id) | Op::Free { buffer: id, .. } => {
-                (false, body.storage(*id) == owner)
-            }
-            Op::Store(id, ..) | Op::CheckLive(id) => (*id == view, body.storage(*id) == owner),
-            _ => (false, false),
+            Op::Slice(id, ..) | Op::ByteRef(id, _) => *id == owner && (mutable || writable(ty)),
+            Op::GetByte(id, _)
+            | Op::Index(id, _)
+            | Op::Array(crate::moves::ArrayInit::Copy(id), _) => *id == owner && mutable,
+            Op::Read(id) => *id == owner,
+            Op::Take(id) if body.locals[*id].0.borrowed_view() => false,
+            Op::Append { buffer: id, .. }
+            | Op::Take(id)
+            | Op::MoveBuffer(id)
+            | Op::Clear(id)
+            | Op::Free { buffer: id, .. }
+            | Op::Store(id, ..)
+            | Op::CheckLive(id) => body.storage(*id) == owner,
+            _ => false,
         };
         if writes {
             let overlap = loan.region.clone().map(|view| {
@@ -417,6 +479,17 @@ pub fn check(
     services: &[crate::effects::Service],
     aliases: &crate::aliases::Aliases,
 ) -> Result<()> {
+    analyze::<true>(body, proofs, functions, services, aliases)
+}
+
+fn analyze<const PRUNE: bool>(
+    body: &Body,
+    proofs: &mut Proofs,
+    functions: &[Signature],
+    services: &[crate::effects::Service],
+    aliases: &crate::aliases::Aliases,
+) -> Result<()> {
+    let live = PRUNE.then(|| live_views(body));
     let sig = proofs.signature;
     let params = body
         .locals
@@ -522,6 +595,10 @@ pub fn check(
                     // A propagated error carries only an offset and a tag.
                     out.loans.retain(|(view, _), _| view.local != result);
                 }
+            }
+            if let Some(live) = &live {
+                out.loans
+                    .retain(|(view, _), _| live[next].contains(&view.local));
             }
             if let Some(guard) = choice(block, next)
                 && !out.assume(guard)

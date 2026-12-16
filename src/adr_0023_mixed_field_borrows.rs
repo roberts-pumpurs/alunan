@@ -59,6 +59,9 @@ impl Held {
     pub fn get(&self, local: LocalId) -> Option<&Loan> {
         self.loans.get(local).map(|(_, loan)| loan)
     }
+    pub fn via(&self, dest: LocalId) -> Option<LocalId> {
+        self.via.get(dest).copied()
+    }
     pub fn root(&self, local: LocalId) -> LocalId {
         self.get(local).map_or(local, |loan| loan.place.local)
     }
@@ -105,7 +108,7 @@ impl Held {
         view: LocalId,
         loan: &Loan,
     ) -> Event {
-        if let Some(&via) = self.via.get(inst.dest) {
+        if let Some(via) = self.via(inst.dest) {
             if via == view {
                 return Event::Use;
             }

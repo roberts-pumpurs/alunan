@@ -37,10 +37,11 @@ an owner are separate obligations.
 5. Use `polonius-engine` as a reference in development for cases
    with shared semantics. Compare the conflicting access and loan.
    Test Alunan's extra rules independently.
-6. Measure direct engine integration against our own analysis before
-   choosing the production implementation. Include fact generation,
-   checking and diagnostics for the same functions. Compare clean
-   checks and single-function edits.
+6. Ship Alunan's checker. Compute which views each block can read
+   before their next definition. Propagate loans for those views across
+   each incoming edge. The [comparison on grep](../research/polonius.md)
+   includes fact generation, checking and diagnostics for all six
+   functions and for edits to `search`.
 7. Build the compiler with stable Rust. Keep Rust compiler internals
    and nightly out of the build. The optional [nightly comparison](../research/conditional-borrows.md)
    tests how Rust treats the same examples.
@@ -59,4 +60,4 @@ The reference engine can miss the error if both checkers receive
 incomplete facts. Keep source examples with independent expectations.
 
 [ADR 0061](0061-constraint-checking.md) assigns unresolved mathematical
-questions to Z3. The choice of production loan engine remains open.
+questions to Z3.

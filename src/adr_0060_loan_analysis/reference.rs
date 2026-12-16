@@ -180,13 +180,13 @@ impl Translation {
     }
 }
 
-fn direct(graph: &Graphs, i: usize) -> Option<Error> {
+fn direct<const PRUNE: bool>(graph: &Graphs, i: usize) -> Option<Error> {
     let mut proofs = Proofs {
         signature: &graph.signatures[i],
         remaining: crate::constraints::BUDGET,
         trace: false,
     };
-    super::check(
+    super::analyze::<PRUNE>(
         &graph.functions[i].body,
         &mut proofs,
         &graph.signatures,
@@ -236,13 +236,41 @@ fn cases() -> Vec<(String, Option<(&'static str, &'static str)>)> {
 }
 
 #[test]
+fn live_views_preserve_diagnostics_on_source_programs() {
+    let mut functions = 0;
+    for dir in ["examples", "tests/programs"] {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|ext| ext != "alu") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&path).unwrap();
+            let Ok(graph) = lower_source(&src) else {
+                continue;
+            };
+            for (i, sig) in graph.signatures.iter().enumerate() {
+                assert_eq!(
+                    direct::<true>(&graph, i),
+                    direct::<false>(&graph, i),
+                    "{path:?} {}",
+                    sig.name
+                );
+                functions += 1;
+            }
+        }
+    }
+    assert!(functions > 100);
+    println!("compared {functions} function graphs");
+}
+
+#[test]
 fn polonius_matches_the_borrow_and_access_on_typed_graphs() {
     for (case, (src, expected)) in cases().into_iter().enumerate() {
         let graph = lower_source(&src).unwrap();
         let mut found = vec![];
         for (i, function) in graph.functions.iter().enumerate() {
             let translation = Translation::new(&function.body);
-            let actual = direct(&graph, i).map(|err| {
+            let actual = direct::<true>(&graph, i).map(|err| {
                 let origin = err
                     .labels()
                     .iter()
@@ -309,14 +337,16 @@ fn polonius_cost() {
             points += tx.spans.len();
             loans += tx.loans.len();
         }
-        let mut samples = [vec![], vec![], vec![]];
+        let mut samples: [Vec<_>; 4] = Default::default();
         for round in 0..=61 {
-            for turn in 0..3 {
-                let mode = (round + turn) % 3;
+            for turn in 0..4 {
+                let mode = (round + turn) % 4;
                 let start = Instant::now();
                 for &i in &indices {
                     let diagnostic = if mode == 0 {
-                        direct(&graph, i)
+                        direct::<true>(&graph, i)
+                    } else if mode == 3 {
+                        direct::<false>(&graph, i)
                     } else {
                         let tx = Translation::new(&graph.functions[i].body);
                         let method = if mode == 1 {
@@ -342,7 +372,7 @@ fn polonius_cost() {
             times[30] as f64 / 1000.0
         });
         println!(
-            "{name}: {} functions, {points} points, {loans} loans, median us [direct, Hybrid, DatafrogOpt] = {micros:?}",
+            "{name}: {} functions, {points} points, {loans} loans, median us [direct, Hybrid, DatafrogOpt, unpruned] = {micros:?}",
             indices.len()
         );
     }

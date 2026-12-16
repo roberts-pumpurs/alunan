@@ -448,8 +448,11 @@ for the packaged compiler.
 - [x] Compare [both loan checkers](research/polonius.md) on grep and
   single-function edits. Run `cargo test --locked polonius_` to compare
   the borrow and conflict spans and test a missing dependency.
-- [ ] Stop copying dead loans around loops. Compare diagnostics before
-  and after pruning, then repeat the release measurements.
+- [x] Drop dead loans on block edges. Run `cargo test --locked live_views`
+  for exact diagnostics with and without pruning. Repeat the
+  [release comparison](research/polonius.md) after changing the checker.
+- [ ] Check explicit forwarding and catches on inherent methods, including
+  writes through the receiver.
 
 ### Verification rules
 
@@ -489,7 +492,7 @@ nothing. Update the row when a test lands.
 | [0052](adr/0052-defer.md) | Partial. Only `Buffer.free` can be deferred. | 0013, 0014, 0028 | [`adr_0052_defer`](../src/adr_0052_defer.rs) | Check reverse order on fallthrough, return, `?`, loop exit, panic and raise. Skip abort. Reject a competing move or a returned view into freed storage. | `cargo test --locked deferred_releases_run_in_reverse_order` and future `cargo test --locked adr_0052_defer` |
 | [0063](adr/0063-stateful-handlers.md) | Prototype verified for whole locals. Derived views need loan analysis. | 0001, 0012 | [`adr_0063_stateful_handlers`](../src/adr_0063_stateful_handlers/mod.rs) | Keep captures exclusive through argument evaluation. Preserve writes across errors, permit nested reborrows, forget stale bounds and reject overflow at 8192 bytes plus a newline. | `cargo test --locked adr_0063_stateful_handlers` |
 | [0064](adr/0064-streaming-input.md) | Interpreter verified with both entry signatures. | 0034, 0045, 0063 | [`adr_0064_streaming_input`](../src/adr_0064_streaming_input/mod.rs) | Run once per stream. Check the count against the named destination. Retry interruption, reject impossible counts, preserve split lines and stop after failed reads or writes. | `cargo test --locked adr_0064_streaming_input` |
-| [0060](adr/0060-loan-analysis.md) | Partial. Polonius agrees on 26 function graphs. Choosing the production engine remains. | 0012, 0059 | [`adr_0060_loan_analysis`](../src/adr_0060_loan_analysis.rs) | Track origins across derived views, joins, back edges and error exits. Mark borrow, conflict and last use. Compare loan and access with Polonius. Measure both engines on clean and edited functions. | `cargo test --locked adr_0060_loan_analysis` |
+| [0060](adr/0060-loan-analysis.md) | Partial. Verified for byte views and whole writes on the common subset. Alunan handles path conditions and byte ranges. | 0012, 0059 | [`adr_0060_loan_analysis`](../src/adr_0060_loan_analysis.rs) | Track origins across derived views, joins, back edges and error exits. Mark borrow, conflict and last use. Compare loan and access with Polonius. Measure both engines on clean and edited functions. | `cargo test --locked adr_0060_loan_analysis` and [release timings](research/polonius.md) |
 | [0053](adr/0053-conditional-borrows.md) | Partial. Boolean guards narrow views, subslices and named field loans. Conditional reference bindings remain open. | 0060 | [`adr_0053_conditional_borrows`](../src/adr_0053_conditional_borrows.rs) | Accept grep's joined view. Reject an early clear through a derived view. Distinguish the same immutable Boolean from another binding or iteration in both `if` and `match`. | `cargo test --locked adr_0053_conditional_borrows` |
 | [0000](adr/0000-first-compiler.md) | Partial. Both engines pass the pilot in a fresh clone. | 0020, 0025, 0034, 0053, 0064 | [`adr_0000_first_compiler`](../src/adr_0000_first_compiler.rs) | Run unchanged grep from a clean checkout in both engines. Compare bytes, diagnostics, status and failure cleanup with docs/grep.md. | `cargo test --locked --test cli` and `cargo test --locked grep_pilot` |
 | [0039](adr/0039-native-backend.md) | Partial. C11 supports command entries, host services and borrowed handler state. Legacy entry protocols remain interpreted. | 0000, 0036 | [`adr_0039_native_backend`](../src/adr_0039_native_backend/mod.rs) | Emit source-mapped C11 from checked blocks in evaluation order. Compare pilot bytes, errors, status, requests and releases with interpretation under Clang and sanitizers. Measure build time and size. | `cargo test --locked --test native_grep` |
