@@ -21,6 +21,7 @@ callback-owner-lost.alu owner may leave scope without String.free
 callback-result-open.alu bridge returns a Result and the forwarded callback can raise, require `F: NoRaise`
 callback-skips-free.alu a callback can raise before Buffer.free, schedule cleanup before the call
 callback-storage-wrong.alu allocator identity mismatch in store: expected X, found Y
+checked-open-missing.alu cannot prove pathMatches<Audit> for this argument on every path
 conditional-conflict.alu exclusive access would invalidate borrowed bytes
 contract-callers.alu cannot prove present for this argument on every path
 contract-returns.alu cannot prove the read count fits the destination

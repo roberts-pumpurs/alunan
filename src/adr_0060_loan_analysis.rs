@@ -170,7 +170,9 @@ fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
     let inputs: &[LocalId] = match op {
         Op::Call(_, args, _) | Op::TextParts(args) | Op::Record(args) => args,
         Op::Pair(args) | Op::Recovery(args) => args,
-        Op::FindText(x, y) => return std::slice::from_ref(x).iter().copied().chain(Some(*y)),
+        Op::MatchesPath(x, y) | Op::FindText(x, y) => {
+            return std::slice::from_ref(x).iter().copied().chain(Some(*y));
+        }
         Op::LendFields(x, _)
         | Op::Field(x, _)
         | Op::FieldView(x, _)

@@ -612,6 +612,7 @@ impl Program {
                         Op::Constant(_)
                             | Op::Bytes(_)
                             | Op::Len(_)
+                            | Op::MatchesPath(..)
                             | Op::Index(..)
                             | Op::Slice(..)
                             | Op::Copy(_)
@@ -755,6 +756,13 @@ impl Program {
                         } else {
                             Value::NoView
                         }
+                    }
+                    Op::MatchesPath(rule, path) => {
+                        let (rule, path) = (get(*rule).bytes(stack), get(*path).bytes(stack));
+                        if BOUNDED {
+                            work.charge(rule.len() + path.len())?;
+                        }
+                        Value::Scalar(usize::from(append::matches(rule, path)))
                     }
                     Op::FindText(text, pattern) => {
                         let source = get(*text);
@@ -1131,10 +1139,10 @@ impl Program {
                             unreachable!()
                         };
                         let path = get(*path).bytes(stack);
-                        host.filter(|_| {
-                            pattern
-                                .as_ref()
-                                .is_none_or(|(_, p)| append::matches(p, path))
+                        host.filter(|_| match pattern {
+                            PathCheck::Raw(_, rule) => append::matches(rule, path),
+                            PathCheck::Proven => true,
+                            PathCheck::Checked(_) => unreachable!("checked open before erasure"),
                         })
                         .and_then(|d| d.open_append(path))
                         .map_or_else(|| Value::plain(Err(*denied)), Value::File)

@@ -2991,3 +2991,45 @@ fn grant_identity_preserves_operations_and_erases_the_binding() {
         }
     }
 }
+
+#[path = "support/paths.rs"]
+mod paths;
+
+#[test]
+fn checked_open_counts_matchers_and_checks_each_host_decision() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("paths.alu");
+    let mut binaries = std::collections::HashMap::new();
+    for case in paths::cases() {
+        let exe = tmp.path().join(format!("paths{}", binaries.len()));
+        let binary = binaries.entry(case.source).or_insert_with_key(|source| {
+            fs::write(&src, source).unwrap();
+            let dump = Command::new(ALUNAN)
+                .arg("dump-c")
+                .arg(&src)
+                .output()
+                .unwrap();
+            assert!(dump.status.success(), "{dump:?}");
+            let c = String::from_utf8(dump.stdout).unwrap();
+            let matcher = "static int path_matches(Bytes rule, Bytes path) {";
+            if case.checks == 0 {
+                assert!(!c.contains("path_matches"));
+            }
+            let counted = c.replace(matcher, &format!("{matcher} fputc('M', stderr);"));
+            let host = format!(
+                "#define ALUNAN_EMBEDDED\n#include <stdio.h>\n{counted}\n{}",
+                include_str!("path_host.c")
+            );
+            sanitize(host.as_bytes(), &exe);
+            exe
+        });
+        let result = Command::new(binary)
+            .arg(case.path)
+            .arg(case.fail.to_string())
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(case.status.into()), "{result:?}");
+        assert_eq!(result.stdout, case.trace.as_bytes());
+        assert_eq!(result.stderr, vec![b'M'; case.checks]);
+    }
+}

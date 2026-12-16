@@ -42,10 +42,7 @@ impl Signature {
         args: &'a [Expr],
         index: usize,
     ) -> &'a Expr {
-        let position = self
-            .callbacks
-            .iter()
-            .fold(index, |pos, cb| pos + usize::from(cb.position <= pos));
+        let position = self.argument_position(index);
         match receiver {
             Some(receiver) if position == 0 => receiver,
             Some(_) => &args[position - 1],
@@ -1729,14 +1726,19 @@ impl Builder<'_> {
             );
             self.body.limit_sites.insert(proof, contract.site.clone());
         }
+        let directory = callee.path_input().map(|i| argument(i).span.clone());
         for &(param, predicate) in &callee.predicates {
+            let site = match (predicate, &directory) {
+                (crate::aliases::policies::Predicate::Policy(_, record), Some(span))
+                    if record == callee.policy.as_ref().unwrap().record =>
+                {
+                    PredicateSite::Directory(span.clone())
+                }
+                _ => PredicateSite::Value,
+            };
             self.emit(
                 Ty::Unit,
-                Op::CheckPredicate(
-                    values[param],
-                    predicate.index(&self.defs.aliases),
-                    PredicateSite::Value,
-                ),
+                Op::CheckPredicate(values[param], predicate.index(&self.defs.aliases), site),
                 &argument(param).span,
             );
         }
@@ -2082,6 +2084,18 @@ impl Builder<'_> {
                 ));
             }
             return self.operation(callback.service, 0, provider, name, args, span);
+        }
+        if name == "matchesPath" && self.target(name, span).is_none() {
+            let [rule, raw] = args else {
+                return Err(Error::new(
+                    span.clone(),
+                    "expected matchesPath(pattern, name)",
+                ));
+            };
+            return Ok((
+                Ty::Bool,
+                Op::MatchesPath(self.expect(rule, Ty::Bytes)?, self.expect(raw, Ty::Bytes)?),
+            ));
         }
         if matches!(name, "appendGrowing" | "appendWithinCapacity") {
             return self.append(None, name, args, span);

@@ -304,6 +304,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::SliceText(x, a, b) => {
             format!("slice_text({}, {}, {})", local(*x), local(*a), local(*b))
         }
+        Op::MatchesPath(x, y) => format!("path_matches({}, {})", local(*x), local(*y)),
         Op::FindText(x, y) => format!("find_text({}, {})", local(*x), local(*y)),
         Op::Utf8(x) => format!("validate_utf8({})", local(*x)),
         Op::Utf8Incomplete(x) => format!("{}.error == UTF8_INCOMPLETE", local(*x)),
@@ -458,8 +459,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             let denial = file_failure(denied, "OpenResult");
             let open = format!("open_append({}, {path}, {denial})", local(*dir));
             match pattern {
-                None => open,
-                Some((_, rule)) => format!(
+                PathCheck::Proven => open,
+                PathCheck::Checked(_) => unreachable!("checked open before erasure"),
+                PathCheck::Raw(_, rule) => format!(
                     "path_matches({}, {path}) ? {open} : {denial}",
                     literal(rule)
                 ),
@@ -881,6 +883,18 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             .flat_map(|b| &b.instructions)
             .map(|i| &i.op)
     };
+    if operations().any(|op| {
+        matches!(
+            op,
+            Op::MatchesPath(..)
+                | Op::OpenFile {
+                    pattern: PathCheck::Raw(..),
+                    ..
+                }
+        )
+    }) {
+        c.push_str(include_str!("path.c"));
+    }
     if operations().any(|op| matches!(op, Op::Concat(..))) {
         c.push_str(include_str!("strings.c"));
     }

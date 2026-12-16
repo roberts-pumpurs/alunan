@@ -128,6 +128,10 @@ impl Translation {
                             }
                         }
                     }
+                    Op::MatchesPath(pattern, name) => {
+                        read(*pattern);
+                        read(*name);
+                    }
                     Op::Len(src)
                     | Op::OpenFile { path: src, .. }
                     | Op::FileAppend(_, src)

@@ -53,7 +53,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 false
             }
             Op::OpenFile { pattern, .. } if redundant.contains(&inst.dest) => {
-                *pattern = None;
+                *pattern = PathCheck::Proven;
                 true
             }
             Op::Call(..) if redundant.contains(&inst.dest) => {
@@ -140,6 +140,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::Index(x, y)
                 | Op::CheckedAdd(x, y)
                 | Op::WrappingAdd(x, y)
+                | Op::MatchesPath(x, y)
                 | Op::FindText(x, y)
                 | Op::GetByte(x, y)
                 | Op::Binary(_, x, y)

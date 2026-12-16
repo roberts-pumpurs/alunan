@@ -137,7 +137,12 @@ pub fn compile_saved(
         interfaces: defs.services,
         aliases: defs.aliases,
     };
-    let rules = crate::adr_0033_checked_paths::Rules::classify(&program.aliases, &program.bodies);
+    let rules = crate::adr_0033_checked_paths::Rules::classify(
+        &program.aliases,
+        &program.signatures,
+        &program.bodies,
+        &defs.constants,
+    );
     let mut ready = vec![false; program.bodies.len()];
     let literals = Error::collect(order.into_iter().map(|index| {
         let signatures = &program.signatures;

@@ -1,4 +1,6 @@
-use crate::data::{Body, Exit, LocalId, Op, Place, PredicateSite, Signature, Span, Target, Ty};
+use crate::data::{
+    Body, Exit, LocalId, Op, PathCheck, Place, PredicateSite, Signature, Span, Target, Ty,
+};
 use crate::diagnostic::{Error, Result};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -149,19 +151,46 @@ pub fn check(
                     facts.insert(dest, Evidence::literal(inst.dest));
                 }
                 Op::OpenFile {
-                    path,
-                    pattern: Some((record, rule)),
-                    ..
+                    path, dir, pattern, ..
                 } => {
-                    // A join may introduce a dynamic origin after an earlier
-                    // visit saw only literals. Keep the host call on every path.
+                    let rule = match pattern {
+                        PathCheck::Proven => unreachable!("checked before erasure"),
+                        PathCheck::Raw(r, p) | PathCheck::Checked(Some((r, p))) => Some((*r, p)),
+                        PathCheck::Checked(None) => None,
+                    };
+                    let policy = rule.map(|(r, _)| r);
+                    let evidence = facts.get(&Place::whole(*path));
+                    // A join may introduce new dynamic bytes. A literal can
+                    // discharge its own obligation only for a known pattern.
                     redundant.remove(&inst.dest);
-                    let Some(evidence) = facts.get(&Place::whole(*path)) else {
+                    let proven = evidence.is_some_and(|e| {
+                        !e.0.is_empty()
+                            && e.0.iter().all(|(origin, known)| {
+                                matches!(origin, Origin::Literal(_)) && policy.is_some()
+                                    || known.iter().any(|&p| rules.proves_path(p, policy))
+                            })
+                    });
+                    if proven {
+                        redundant.insert(inst.dest);
+                    } else if matches!(pattern, PathCheck::Checked(_)) {
+                        let scope = body.locals[*dir].0.file_policy().unwrap();
+                        let name = scope.policy.name(aliases, &sig.file_parameters);
+                        let mut err = Error::new(
+                            inst.span.clone(),
+                            format!("openChecked requires a name checked against {name}.pattern"),
+                        )
+                        .related(sig.span.clone(), format!("directory policy is {name}"));
+                        if let Some(pred) = evidence.and_then(|e| e.0.values().flatten().min()) {
+                            err = err.related(
+                                functions[*pred].span.clone(),
+                                "this predicate does not establish the required path rule on every path",
+                            );
+                        }
+                        errors.push(err);
+                    }
+                    let (Some(evidence), Some((record, rule))) = (evidence, rule) else {
                         continue;
                     };
-                    if !evidence.0.contains_key(&Origin::Dynamic) {
-                        redundant.insert(inst.dest);
-                    }
                     let invalid = evidence
                         .0
                         .keys()
@@ -175,7 +204,7 @@ pub fn check(
                         })
                         .min_by_key(|span| span.start);
                     if let Some(literal) = invalid {
-                        let name = &aliases.records.get(*record).name;
+                        let name = &aliases.records.get(record).name;
                         return Err(Error::new(
                             literal.clone(),
                             format!("path does not match {name}.pattern"),
@@ -196,7 +225,9 @@ pub fn check(
                                     bytes: bytes.clone(),
                                     site: match site {
                                         PredicateSite::Return => sig.span.clone(),
-                                        PredicateSite::Value => inst.span.clone(),
+                                        PredicateSite::Value | PredicateSite::Directory(_) => {
+                                            inst.span.clone()
+                                        }
                                     },
                                     literal: literal.clone(),
                                 });
@@ -204,7 +235,7 @@ pub fn check(
                         continue;
                     }
                     let f = &functions[*pred];
-                    let error = match site {
+                    let mut error = match site {
                         PredicateSite::Return => Error::new(
                             inst.span.clone(),
                             format!(
@@ -217,12 +248,35 @@ pub fn check(
                             "declared return type requires this predicate",
                         )
                         .related(f.span.clone(), "check this predicate before returning"),
-                        PredicateSite::Value => Error::new(
+                        PredicateSite::Value | PredicateSite::Directory(_) => Error::new(
                             inst.span.clone(),
                             format!("cannot prove {} for this argument on every path", f.name),
                         )
                         .related(f.span.clone(), "check this predicate before the call"),
                     };
+                    if let PredicateSite::Directory(span) = site {
+                        error = error
+                            .related(span.clone(), format!("this directory requires {}", f.name));
+                        if let Some(known) = facts
+                            .get(&Place::whole(*arg))
+                            .and_then(|e| e.0.values().flatten().filter(|&&i| i != *pred).min())
+                        {
+                            let guard =
+                                body.blocks
+                                    .values()
+                                    .flat_map(|b| &b.instructions)
+                                    .find(|i| {
+                                        matches!(&i.op, Op::Call(Target::Function(call),args,_)
+                                    if call.function == *known && args.first() == Some(arg))
+                                    });
+                            if let Some(guard) = guard {
+                                error = error.related(
+                                    guard.span.clone(),
+                                    format!("this check establishes {}", functions[*known].name),
+                                );
+                            }
+                        }
+                    }
                     errors.push(error);
                 }
                 Op::Call(target, ..) if body.locals[inst.dest].0 == Ty::Bytes => {

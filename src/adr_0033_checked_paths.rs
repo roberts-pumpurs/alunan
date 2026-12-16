@@ -1,6 +1,11 @@
 //! Keep declaration identity in proofs. Compare executable rules only to
 //! decide which explicit calls the two execution paths can omit.
-use crate::{aliases::Aliases, data::*};
+use crate::{
+    adr_0030_generic_scopes::Policy,
+    adr_0035_library_policies::{Record, constants::Constants},
+    aliases::Aliases,
+    data::*,
+};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
@@ -38,13 +43,82 @@ impl PartialEq for Rule<'_> {
 
 impl Eq for Rule<'_> {}
 
-pub struct Rules(Vec<Option<usize>>);
+impl Signature {
+    pub fn path_input(&self) -> Option<usize> {
+        self.policy.as_ref()?;
+        self.params.iter().position(
+            |(_, ty)| matches!(ty, Ty::AppendDir(scope) if self.binds_path_policy(scope.policy)),
+        )
+    }
+
+    pub fn binds_path_policy(&self, policy: Policy) -> bool {
+        matches!(policy, Policy::Parameter(i) if self.policy.as_ref().is_some_and(|p|
+            p.contract == "PathPolicy" && self.file_parameters[i].name == p.name))
+    }
+}
+
+// Only a direct invocation of the byte matcher with the policy's own
+// pattern and the original parameter can replace an open's spelling check.
+fn path_rule(sig: &Signature, body: &Body, constants: &Constants) -> bool {
+    let Some(policy) = &sig.policy else {
+        return false;
+    };
+    if policy.contract != "PathPolicy"
+        || !sig.captures.is_empty()
+        || !sig.needs.is_empty()
+        || !sig.callbacks.is_empty()
+        || !matches!(sig.params.as_slice(), [(_, Ty::Bytes)])
+        || sig.result != Ty::Bool
+        || body.blocks.len() != 1
+    {
+        return false;
+    }
+    let block = &body.blocks[body.entry];
+    let [pattern, test] = block.instructions.as_slice() else {
+        return false;
+    };
+    let Op::MatchesPath(rule, raw) = test.op else {
+        return false;
+    };
+    if rule != pattern.dest
+        || Some(raw) != body.locals.iter().next().map(|(id, _)| id)
+        || block.exit != Exit::Return(Some(test.dest))
+    {
+        return false;
+    }
+    match (policy.record, &pattern.op) {
+        (Some(r), Op::Bytes(bytes)) => {
+            matches!(constants.get(r, "pattern", &pattern.span), Ok(Some(p)) if p == *bytes)
+        }
+        (None, Op::Call(Target::Abstract(field), args, None)) => {
+            field == "PathPolicy.pattern" && args.is_empty()
+        }
+        _ => false,
+    }
+}
+
+pub struct Rules {
+    classes: Vec<Option<usize>>,
+    paths: HashMap<usize, Option<Record>>,
+}
 
 impl Rules {
-    pub fn classify(aliases: &Aliases, bodies: &[Body]) -> Self {
+    pub fn classify(
+        aliases: &Aliases,
+        signatures: &[Signature],
+        bodies: &[Body],
+        constants: &Constants,
+    ) -> Self {
+        let paths: HashMap<_, _> = signatures
+            .iter()
+            .zip(bodies)
+            .enumerate()
+            .filter(|(_, (sig, body))| path_rule(sig, body, constants))
+            .map(|(i, (sig, _))| (i, sig.policy.as_ref().unwrap().record))
+            .collect();
         let mut classes = vec![None; bodies.len()];
         let mut rules = HashMap::new();
-        for index in aliases.predicates() {
+        for index in aliases.predicates().chain(paths.keys().copied()) {
             let body = &bodies[index];
             // Neither the handler environment nor the borrowed buffer map
             // is part of the instruction stream compared above.
@@ -56,15 +130,19 @@ impl Rules {
                 };
             classes[index] = Some(class);
         }
-        Self(classes)
+        Self { classes, paths }
+    }
+
+    pub fn proves_path(&self, predicate: usize, policy: Option<Record>) -> bool {
+        self.paths.get(&predicate) == Some(&policy)
     }
 
     pub fn contains(&self, function: usize) -> bool {
-        self.0[function].is_some()
+        self.classes[function].is_some()
     }
 
     pub fn same(&self, first: usize, second: usize) -> bool {
-        self.0[first].is_some() && self.0[first] == self.0[second]
+        self.classes[first].is_some() && self.classes[first] == self.classes[second]
     }
 }
 

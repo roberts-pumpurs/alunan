@@ -109,6 +109,14 @@ pub(super) fn scoped_signature(
                         "expected one constant trait bound on an ordinary helper",
                     ));
                 }
+                // One PathPolicy parameter can supply both a constant
+                // for a refinement and the policy of a directory input.
+                if bound == "PathPolicy" && raw_params.iter().any(|p| {
+                    matches!(p, crate::syntax::Parameter::Value { ty, .. }
+                        if ty.name == "&AppendDir" && ty.args.first().is_some_and(|t| t.name == generic.name))
+                }) {
+                    brands.push(generic.name.clone());
+                }
                 policy = Some(crate::adr_0035_library_policies::constants::Parameter {
                     name: generic.name,
                     contract: bound,

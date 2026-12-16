@@ -299,8 +299,11 @@ once with an unknown prefix. Even an unused helper must prove that
 the prefix has a byte before reading byte zero. A length guard on
 `S.prefix` covers later reads of that constant.
 
-Each concrete call names its policy. The compiler emits one copy of
-the helper per policy type used. `send<App>` and `send<Metrics>` share
+These topic calls name their policies. A helper taking
+[`dir: &AppendDir<S, G>`](../../tests/programs/checked-open.alu) can
+instead infer `S: PathPolicy` from the directory. An explicit type
+argument must agree with it. The compiler emits one copy of the
+helper per policy type used. `send<App>` and `send<Metrics>` share
 a copy. The call carries no policy argument at runtime. A type that
 [implements a different trait](../../tests/programs/policy-generic-wrong.alu)
 fails even if it supplies the same member.

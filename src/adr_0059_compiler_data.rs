@@ -346,6 +346,12 @@ pub struct Signature {
 }
 
 impl Signature {
+    pub fn argument_position(&self, index: usize) -> usize {
+        self.callbacks
+            .iter()
+            .fold(index, |pos, cb| pos + usize::from(cb.position <= pos))
+    }
+
     pub fn matches_operation(&self, op: &Self) -> bool {
         self.result == op.result
             && self.slices.as_ref().map(|s| s.bounds()) == op.slices.as_ref().map(|s| s.bounds())
@@ -449,10 +455,26 @@ impl Target {
     }
 }
 
-#[derive(PartialEq, Eq, Hash, Clone, Copy)]
+#[derive(PartialEq, Eq, Hash)]
 pub enum PredicateSite {
     Value,
+    Directory(Span),
     Return,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+pub enum PathCheck {
+    Raw(
+        crate::adr_0035_library_policies::Record,
+        std::sync::Arc<[u8]>,
+    ),
+    Checked(
+        Option<(
+            crate::adr_0035_library_policies::Record,
+            std::sync::Arc<[u8]>,
+        )>,
+    ),
+    Proven,
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -475,6 +497,7 @@ pub enum Op {
     IsSome(LocalId),
     SliceText(LocalId, LocalId, LocalId),
     FindText(LocalId, LocalId),
+    MatchesPath(LocalId, LocalId),
     Utf8(LocalId),
     Utf8Offset(LocalId),
     Utf8Incomplete(LocalId),
@@ -544,10 +567,7 @@ pub enum Op {
     OpenFile {
         dir: LocalId,
         path: LocalId,
-        pattern: Option<(
-            crate::adr_0035_library_policies::Record,
-            std::sync::Arc<[u8]>,
-        )>,
+        pattern: PathCheck,
         denied: crate::stream::Failure,
     },
     CloseFile(LocalId, crate::stream::Failure),

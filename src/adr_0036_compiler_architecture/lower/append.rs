@@ -100,22 +100,42 @@ impl Builder<'_> {
         policy: FileScope,
         site: &Span,
     ) -> Result<(Ty, Op)> {
-        if method != "openAppend" || args.len() != 1 {
+        if !matches!(method, "openAppend" | "openChecked") || args.len() != 1 {
             return Err(Error::new(
                 site.clone(),
-                "AppendDir permits only openAppend(path)",
+                "expected openAppend(path) or openChecked(name)",
             ));
         }
         self.require(
             &[Effect::File(Operation::Open, policy)],
             site,
-            "AppendDir.openAppend",
+            &format!("AppendDir.{method}"),
         )?;
         let dir = self.directory_argument(receiver, Ty::AppendDir(policy))?;
         let path = self.argument(&args[0], Ty::Bytes)?;
         let (errors, denied) = self.file_error("OpenError", "Denied", site)?;
         let ty = Ty::Result(ResultShape::File(policy), errors);
-        let Some(record) = self.instance.directory(policy.policy) else {
+        let rule = if let Some(record) = self.instance.directory(policy.policy) {
+            let pattern = self
+                .defs
+                .constants
+                .get(record, "pattern", site)?
+                .expect("PathPolicy declaration");
+            Some((record, pattern))
+        } else {
+            None
+        };
+        let pattern = if method == "openChecked" {
+            if rule.is_none() && !self.function.binds_path_policy(policy.policy) {
+                return Err(Error::new(
+                    site.clone(),
+                    "openChecked requires a directory policy bound by PathPolicy",
+                ));
+            }
+            PathCheck::Checked(rule)
+        } else if let Some((record, pattern)) = rule {
+            PathCheck::Raw(record, pattern)
+        } else {
             return Ok((
                 ty,
                 Op::Call(
@@ -125,17 +145,12 @@ impl Builder<'_> {
                 ),
             ));
         };
-        let rule = self
-            .defs
-            .constants
-            .get(record, "pattern", site)?
-            .expect("PathPolicy declaration");
         Ok((
             ty,
             Op::OpenFile {
                 dir,
                 path,
-                pattern: Some((record, rule)),
+                pattern,
                 denied,
             },
         ))

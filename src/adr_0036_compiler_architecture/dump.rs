@@ -164,6 +164,7 @@ impl Program {
             Op::SliceText(x, a, b) => {
                 format!("sliceText({}, {}, {})", local(*x), local(*a), local(*b))
             }
+            Op::MatchesPath(x, y) => format!("matchesPath({}, {})", local(*x), local(*y)),
             Op::FindText(x, y) => format!("findText({}, {})", local(*x), local(*y)),
             Op::Utf8(x) => format!("utf8({})", local(*x)),
             Op::Utf8Offset(x) => format!("{}.offset()", local(*x)),

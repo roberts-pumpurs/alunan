@@ -285,6 +285,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::UnwrapError(..)
         | Op::Concat(..)
         | Op::IsSome(_)
+        | Op::MatchesPath(..)
         | Op::SliceText(..)
         | Op::FindText(..)
         | Op::Utf8(_)

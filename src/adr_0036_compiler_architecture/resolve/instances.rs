@@ -20,11 +20,13 @@ pub struct Instance {
 
 #[derive(Default)]
 struct Sites<'a> {
+    grants: Vec<(&'a str, &'a str)>,
     calls: Vec<Site<'a>>,
     annotations: Vec<&'a TypeName>,
 }
 
 struct Site<'a> {
+    grants: Vec<(&'a str, &'a str)>,
     name: &'a str,
     policy: Option<&'a (String, Span)>,
     span: &'a Span,
@@ -74,6 +76,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
         }
         Kind::Call(name, args) | Kind::PolicyCall(name, _, args) => {
             sites.calls.push(Site {
+                grants: sites.grants.clone(),
                 name,
                 policy: if let Kind::PolicyCall(_, arg, _) = &expr.kind {
                     Some(arg)
@@ -93,9 +96,17 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
                 expression(a, sites);
             }
         }
-        Kind::Block { body, .. }
-        | Kind::AllocatorScope { body, .. }
-        | Kind::GrantScope { body, .. } => calls(body, sites),
+        Kind::Block { body, .. } | Kind::AllocatorScope { body, .. } => calls(body, sites),
+        Kind::GrantScope {
+            directory,
+            handle,
+            body,
+            ..
+        } => {
+            sites.grants.push((&handle.0, &directory.0));
+            calls(body, sites);
+            sites.grants.pop();
+        }
         Kind::Match(input, arms) => {
             expression(input, sites);
             for arm in arms {
@@ -156,6 +167,51 @@ fn interface(defs: &mut Definitions, base: usize, needs: Vec<Effect>) -> usize {
         operations: vec![op],
     });
     id
+}
+
+// Directory arguments are names. A grant changes the identity of
+// the handle while retaining the policy of the original input.
+fn infer_directory(
+    caller: &Signature,
+    callee: &Signature,
+    site: &Site<'_>,
+) -> Result<Option<Record>> {
+    use crate::adr_0030_generic_scopes::Policy;
+    let input = callee.path_input().map(|i| callee.argument_position(i));
+    let Some(Expr {
+        kind: Kind::Name(name),
+        span,
+    }) = input.and_then(|i| site.args.get(i))
+    else {
+        return Err(Error::new(
+            site.span.clone(),
+            format!(
+                "{} requires a policy implementing {}",
+                site.name,
+                callee.policy.as_ref().unwrap().contract
+            ),
+        ));
+    };
+    let mut source = name.as_str();
+    for &(handle, original) in site.grants.iter().rev() {
+        if source == handle {
+            source = original;
+        }
+    }
+    let Some((_, Ty::AppendDir(scope))) = caller.params.iter().find(|(n, _)| n == source) else {
+        return Err(Error::new(
+            span.clone(),
+            "expected an AppendDir argument to infer the path policy",
+        ));
+    };
+    match scope.policy {
+        Policy::Named(record) => Ok(Some(record)),
+        p if caller.binds_path_policy(p) => Ok(caller.policy.as_ref().unwrap().record),
+        _ => Err(Error::new(
+            span.clone(),
+            "declare a PathPolicy bound on the directory policy",
+        )),
+    }
 }
 
 fn specialize(defs: &mut Definitions, sig: &mut Signature, record: Record) {
@@ -252,17 +308,18 @@ pub fn resolve(
                         "this function takes no policy argument",
                     ));
                 }
-                (Some(p), None) => {
-                    return Err(Error::new(
-                        site.span.clone(),
-                        format!(
-                            "{} requires a policy implementing {}",
-                            site.name, p.contract
-                        ),
-                    ));
-                }
+                (Some(_), None) => infer_directory(&signatures[caller], &signatures[base], &site)?,
                 (None, None) => None,
             };
+            if let Some((_, span)) = site.policy
+                && signatures[base].path_input().is_some()
+                && infer_directory(&signatures[caller], &signatures[base], &site)? != policy
+            {
+                return Err(Error::new(
+                    span.clone(),
+                    "explicit path policy differs from the directory argument",
+                ));
+            }
             if policy.is_none() && signatures[base].callbacks.is_empty() {
                 continue;
             }
@@ -326,6 +383,7 @@ pub fn resolve(
                 let id = signatures.len();
                 signatures.push(sig);
                 instances.push(Instance {
+                    directories: sig_directories(&signatures[id]),
                     library: false,
                     source: base,
                     ..Instance::default()
@@ -337,6 +395,16 @@ pub fn resolve(
         caller += 1;
     }
     Ok(instances)
+}
+
+fn sig_directories(sig: &Signature) -> Vec<(usize, Record)> {
+    let Some(record) = sig.policy.as_ref().and_then(|p| p.record) else {
+        return vec![];
+    };
+    (0..sig.file_parameters.len())
+        .filter(|&i| sig.binds_path_policy(crate::adr_0030_generic_scopes::Policy::Parameter(i)))
+        .map(|i| (i, record))
+        .collect()
 }
 
 impl Instance {
@@ -378,6 +446,11 @@ impl Directories {
             if let Ty::AppendDir(scope) = *formal
                 && let Policy::Parameter(i) = scope.policy
             {
+                if sig.binds_path_policy(scope.policy) {
+                    // This specialization already follows the inferred
+                    // policy, including all predicates used by the body.
+                    continue;
+                }
                 let Ty::AppendDir(p) = actual else {
                     unreachable!("checked directory argument")
                 };
@@ -394,7 +467,7 @@ impl Directories {
         *target = *self.0.entry(key).or_insert_with(|| {
             let id = signatures.len();
             let mut instance = instances[base].clone();
-            instance.directories = bindings;
+            instance.directories.extend(bindings);
             instances.push(instance);
             signatures.push(signatures[base].clone());
             id

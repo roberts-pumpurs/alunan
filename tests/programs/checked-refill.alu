@@ -1,0 +1,28 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+
+fn accepts<S: PathPolicy>(raw: Bytes) -> Bool {
+    matchesPath(S.pattern, raw)
+}
+
+fn main(argv: &[Bytes], dir: &AppendDir<Logs>) -> Int needs FsOpenAppend<Logs>, FsClose<Logs> {
+    let mut data = [b'x'; 7];
+    data[1] = b'/';
+    data[3] = b'.';
+    data[4] = b'l';
+    data[5] = b'o';
+    data[6] = b'g';
+    let raw = &data[0..7];
+    if !accepts<Logs>(raw) { return 1; }
+    let opened = dir.openChecked(raw);
+    data[2] = b'y';
+    match move opened {
+        Err(_) => 2,
+        Ok(file) => match AppendFile.close(move file) {
+            Err(_) => 3,
+            Ok(_) => 0,
+        },
+    }
+}

@@ -1,0 +1,42 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Audit implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+type ScopedPath<P: PathPolicy> = { name: Bytes | pathMatches<P>(name) };
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects Access<S> = FsOpenAppend<S>, FsClose<S>;
+
+fn pathMatches<S: PathPolicy>(raw: Bytes) -> Bool {
+    matchesPath(S.pattern, raw)
+}
+
+fn openChecked<S: PathPolicy, G>(dir: &AppendDir<S, G>, name: ScopedPath<S>)
+    -> Result<AppendFile<S, G>, OpenError> needs FsOpenAppend<S, G> {
+    dir.openChecked(name)
+}
+
+fn visit<T: PathPolicy, G>(dir: &AppendDir<T, G>, path: ScopedPath<T>)
+    -> Result<Unit, OpenError | CloseError> needs FsOpenAppend<T, G>, FsClose<T, G> {
+    let file = openChecked(dir, path)?;
+    Ok(AppendFile.close(move file)?)
+}
+
+fn main(argv: &[Bytes], logs: &AppendDir<Logs>, audit: &AppendDir<Audit>)
+    -> Int needs Access<Logs>, Access<Audit> {
+    if argv.len() < 2 { return 5; }
+    let raw = argv[1];
+    if !pathMatches<Logs>(raw) { return 1; }
+    with grant(logs) as first<A> {
+        match visit(first, raw) {
+            Err(OpenError.Denied) => 2,
+            Err(CloseError.Failed) => 4,
+            Ok(_) => with grant(audit) as next<B> {
+                match visit(next, raw) {
+                    Err(OpenError.Denied) => 3,
+                    Err(CloseError.Failed) => 4,
+                    Ok(_) => 0,
+                }
+            },
+        }
+    }
+}

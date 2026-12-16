@@ -225,5 +225,41 @@ under the address and undefined behavior sanitizers. The interpreter
 must agree on output and status. Cached and clean builds must agree
 on the checked graph and generated C after each edit.
 
-The example uses plain byte predicates. Generic path policies, grants
-and host opens still need independent tests.
+## Checked opens in the compiler
+
+Search for `visit(` in [checked-open.alu](../../tests/programs/checked-open.alu).
+The directory argument fixes the policy and grant. Both `visit` and
+`openChecked` take a name refined by that policy. Only the directory
+supplies authority. The [missing guard](../../tests/programs/checked-open-missing.alu)
+fails at the second call. The diagnostic marks the directory and the
+earlier guard for the other policy.
+
+The file library can wrap the same byte operation that a raw open uses.
+
+```text
+fn pathMatches<S: PathPolicy>(raw: Bytes) -> Bool {
+    matchesPath(S.pattern, raw)
+}
+```
+
+The [checker](../../src/adr_0033_checked_paths.rs) recognizes a direct
+return of the byte matcher applied to the policy pattern and the original
+parameter. The wrapper can have any name. Replacing the result with
+`true`, testing a different view or defining a local `matchesPath` that
+always succeeds cannot justify a checked open. For a different algorithm,
+use `openAppend` so the file library checks the bytes itself.
+
+Run `cargo test --locked checked_open`. The interpreter uses an allocator
+that fails the test on any request. The native test counts calls to
+[the matcher](../../src/adr_0039_native_backend/path.c) under the address
+and undefined behavior sanitizers. A valid literal emits no matcher.
+With two equal patterns, the dynamic name passes one spelling check
+and reaches two host opens. Denying the second leaves the first file
+closed. Changing only the audit pattern to `security/*.log` makes
+`api/hits.log` fail the second spelling check before either open.
+A failed first guard skips the second matcher.
+
+[The refill example](../../tests/programs/checked-refill.alu) changes the
+backing array after the open and before close. Moving that write before
+the open invalidates the borrowed name. The host must consume the name
+during the call. A returned file keeps no reference to it.

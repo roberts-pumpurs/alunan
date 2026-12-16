@@ -1838,3 +1838,46 @@ fn grant_identity_rechecks_a_second_binding_of_the_same_directory() {
         "grant mismatch in appendPair: expected A, found B",
     );
 }
+
+#[test]
+fn checked_open_rechecks_changed_pattern_guard_and_predicate_body() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let good = include_str!("programs/checked-open.alu");
+    let missing = include_str!("programs/checked-open-missing.alu");
+    let changed = good.replace(
+        "struct Audit implements PathPolicy { const pattern: Bytes = b\"*/*.log\"",
+        "struct Audit implements PathPolicy { const pattern: Bytes = b\"security/*.log\"",
+    );
+    let liar = good.replace("matchesPath(S.pattern, raw)", "true");
+    for (i, (source, count)) in [
+        (good, 1),
+        (&changed, 2),
+        (missing, 0),
+        (&liar, 0),
+        (good, 1),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fs::write(&file, source).unwrap();
+        let out = invoke(dir.path(), &file, "dump-c", &[]);
+        assert_eq!(
+            out,
+            invoke(&dir.path().join(format!("clean{i}")), &file, "dump-c", &[])
+        );
+        if count == 0 {
+            assert_eq!(out.status.code(), Some(2));
+            assert_eq!(out, invoke(dir.path(), &file, "check", &[]));
+        } else {
+            assert!(out.status.success(), "{out:?}");
+            assert_eq!(
+                String::from_utf8(out.stdout)
+                    .unwrap()
+                    .matches(" = path_matches(")
+                    .count(),
+                count
+            );
+        }
+    }
+}
