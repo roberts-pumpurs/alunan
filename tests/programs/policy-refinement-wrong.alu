@@ -1,0 +1,14 @@
+trait TopicPolicy { const prefix: Bytes }
+struct Logs implements TopicPolicy { const prefix: Bytes = b"x" }
+struct Audit implements TopicPolicy { const prefix: Bytes = b"x" }
+
+fn matches<S: TopicPolicy>(raw: Bytes) -> Bool {
+    S.prefix.len() > 0 && raw.len() > 0 && raw[0] == S.prefix[0]
+}
+
+type Topic<S: TopicPolicy> = { p: Bytes | matches<S>(p) };
+
+fn log(topic: Topic<Logs>) -> Unit {}
+fn wrong(raw: Bytes) -> Unit {
+    if matches<Audit>(raw) { log(raw); }
+}

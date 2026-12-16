@@ -205,7 +205,7 @@ pub(super) fn scoped_signature(
                 limits.push(constraint);
                 crate::aliases::limits::base(&t)
             }
-            _ if let Some(predicate) = defs.aliases.predicate(&t) => {
+            _ if let Some(predicate) = defs.predicate(&t, policy.as_ref())? => {
                 predicates.push((params.len(), predicate));
                 Ty::Bytes
             }
@@ -366,7 +366,7 @@ pub(super) fn scoped_signature(
     let result_predicate = if is_variable(&result) {
         None
     } else {
-        defs.aliases.predicate(&result)
+        defs.predicate(&result, policy.as_ref())?
     };
     let (result, result_bound) = if is_variable(&result) {
         (Ty::Variable, None)
@@ -564,6 +564,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     let mut functions = Vec::new();
     let mut handlers = Vec::new();
     let mut constants = vec![];
+    let mut policy_aliases = vec![];
     let mut traits = Vec::new();
     let mut sets = crate::adr_0029_scoped_io::Sets::default();
     let mut implementations = Vec::new();
@@ -580,6 +581,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
             Declaration::Function(f) => (&f.header.name, &f.header.span),
             Declaration::Struct { name, span, .. }
             | Declaration::Enum { name, span, .. }
+            | Declaration::PolicyAlias { name, span, .. }
             | Declaration::Alias { name, span, .. }
             | Declaration::Effects { name, span, .. }
             | Declaration::Effect { name, span, .. }
@@ -663,6 +665,13 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 .defs
                 .aliases
                 .declare_enum(name, variants, &mut payloads, span)?,
+            Declaration::PolicyAlias {
+                name,
+                parameter,
+                contract,
+                ty,
+                span,
+            } => policy_aliases.push((name, parameter, contract, ty, span)),
             Declaration::Alias {
                 name,
                 brand: Some(brand),
@@ -727,6 +736,11 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     out.defs.aliases.resolve_payloads(payloads)?;
     out.defs.constants =
         crate::adr_0035_library_policies::constants::resolve(&out.defs.aliases, constants)?;
+    for (name, parameter, contract, ty, span) in policy_aliases {
+        out.defs
+            .aliases
+            .declare_policy(name, parameter, contract, ty, span)?;
+    }
     let sets = sets.resolve(&out.defs)?;
     for header in functions
         .iter_mut()

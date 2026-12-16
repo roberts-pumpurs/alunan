@@ -56,6 +56,13 @@ pub enum Declaration {
         variants: Vec<Variant>,
         span: Span,
     },
+    PolicyAlias {
+        name: String,
+        parameter: String,
+        contract: String,
+        ty: TypeName,
+        span: Span,
+    },
     Alias {
         name: String,
         brand: Option<String>,
@@ -140,6 +147,7 @@ pub enum Bound {
     Predicate {
         binder: String,
         function: String,
+        policy: Option<(String, Span)>,
         argument: String,
     },
     Compare {

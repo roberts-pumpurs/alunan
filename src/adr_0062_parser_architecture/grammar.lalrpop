@@ -30,6 +30,8 @@ pub Declaration: Declaration = {
         Declaration::Alias { name, brand:None, parameter, ty, span: l..r },
     <l:@L> "type" <name:Name> "<" <brand:Name> ">" "=" <ty:Type> ";" <r:@R> =>
         Declaration::Alias { name, brand:Some(brand), parameter:None, ty, span:l..r },
+    <l:@L> "type" <name:Name> "<" <parameter:Name> ":" <contract:Name> ">" "=" <ty:Type> ";" <r:@R> =>
+        Declaration::PolicyAlias { name, parameter, contract, ty, span:l..r },
     <f:Function> => Declaration::Function(f),
     <l:@L> "effects" <name:Name> <parameter:("<" <Name> ">")?> "=" <members:List<Type>> ";" <r:@R> =>
         Declaration::Effects { name, parameter, members, span: l..r },
@@ -163,9 +165,9 @@ Type: TypeName = {
     <l:@L> "{" <binder:Name> ":" <name:Name> "|" <first:LimitClause> <rest:("&&" <LimitClause>)*> "}" <r:@R> =>
         TypeName { name, args: vec![], span: l..r,
             bound: Some(Bound::Compare { binder, tests: std::iter::once(first).chain(rest).collect() }) },
-    <l:@L> "{" <binder:Name> ":" <name:Name> "|" <function:Name> "(" <argument:Name> ")" "}" <r:@R> =>
+    <l:@L> "{" <binder:Name> ":" <name:Name> "|" <function:Name> <policy:("call-open" <BoundName> ">")?> "(" <argument:Name> ")" "}" <r:@R> =>
         TypeName { name, args: vec![], span: l..r,
-            bound: Some(Bound::Predicate { binder, function, argument }) },
+            bound: Some(Bound::Predicate { binder, function, policy, argument }) },
 };
 AliasParam: (String, String) = <Name> ":" <Name>;
 LimitClause: crate::syntax::LimitClause = {

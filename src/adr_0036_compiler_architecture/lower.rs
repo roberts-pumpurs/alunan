@@ -445,7 +445,9 @@ impl Builder<'_> {
                         let proof = self.emit(Ty::Unit, Op::CheckLimit(value, bound), &init.span);
                         self.body.limit_sites.insert(proof, site);
                         self.emit(base, Op::Copy(value), &s.span)
-                    } else if let Some(predicate) = self.defs.aliases.predicate(ty) {
+                    } else if let Some(predicate) =
+                        self.defs.predicate(ty, self.function.policy.as_ref())?
+                    {
                         if *mutable {
                             return Err(Error::new(
                                 s.span.clone(),
@@ -455,7 +457,11 @@ impl Builder<'_> {
                         let value = self.expect(init, Ty::Bytes)?;
                         self.emit(
                             Ty::Unit,
-                            Op::CheckPredicate(value, predicate, PredicateSite::Value),
+                            Op::CheckPredicate(
+                                value,
+                                predicate.index(&self.defs.aliases),
+                                PredicateSite::Value,
+                            ),
                             &init.span,
                         );
                         self.emit(Ty::Bytes, Op::Copy(value), &s.span)
@@ -846,7 +852,11 @@ impl Builder<'_> {
                     if let Some(predicate) = self.function.result_predicate {
                         self.emit(
                             Ty::Unit,
-                            Op::CheckPredicate(id, predicate, PredicateSite::Return),
+                            Op::CheckPredicate(
+                                id,
+                                predicate.index(&self.defs.aliases),
+                                PredicateSite::Return,
+                            ),
                             &expr.span,
                         );
                     }
@@ -1563,7 +1573,11 @@ impl Builder<'_> {
         for &(param, predicate) in &callee.predicates {
             self.emit(
                 Ty::Unit,
-                Op::CheckPredicate(values[param], predicate, PredicateSite::Value),
+                Op::CheckPredicate(
+                    values[param],
+                    predicate.index(&self.defs.aliases),
+                    PredicateSite::Value,
+                ),
                 &argument(param).span,
             );
         }

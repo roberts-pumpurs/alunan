@@ -111,7 +111,7 @@ pub fn check(
         facts
             .entry(Place::whole(params[i]))
             .or_default()
-            .establish(predicate);
+            .establish(predicate.index(aliases));
     }
     // A projection has one definition. A guard on row.text also
     // establishes the fact for a later projection of that field.
@@ -195,7 +195,10 @@ pub fn check(
                         .signature(functions, services)
                         .and_then(|callee| callee.result_predicate)
                     {
-                        facts.entry(dest).or_default().establish(predicate);
+                        facts
+                            .entry(dest)
+                            .or_default()
+                            .establish(predicate.index(aliases));
                     }
                 }
                 Op::Call(Target::Function(call), args, _) if rules.contains(call.function) => {

@@ -1489,3 +1489,14 @@ fn policy_effect_rechecks_the_forwarded_handler_after_an_alias_edit() {
         "relay<Audit> requires Publish<Audit>",
     );
 }
+
+#[test]
+fn policy_refinement_rechecks_a_literal_when_the_type_changes_its_prefix() {
+    let source = include_str!("programs/policy-refinement.alu");
+    compare_erased_names(
+        source,
+        &source.replace("send<App>", "send<Metrics>"),
+        &source.replacen("b\"app/\"", "b\"api/\"", 1),
+        "topicMatches<Metrics> rejects this byte literal",
+    );
+}

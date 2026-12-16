@@ -1,0 +1,74 @@
+trait TopicPolicy {
+    const prefix: Bytes;
+    const label: Bytes;
+}
+
+type App = Metrics;
+struct Metrics implements TopicPolicy {
+    const prefix: Bytes = b"app/";
+    const label: Bytes = b"metrics";
+}
+struct Audit implements TopicPolicy {
+    const label: Bytes = b"audit";
+    const prefix: Bytes = b"app/";
+}
+
+effect Publish<S> {
+    fn send(topic: Bytes) -> Unit;
+}
+
+handler Log implements Publish<Metrics> {
+    fn send(topic: Bytes) -> Unit needs Stdout {
+        discard Stdout.line(App.label);
+        discard Stdout.line(topic);
+    }
+}
+handler Record implements Publish<Audit> {
+    fn send(topic: Bytes) -> Unit needs Stdout {
+        discard Stdout.line(Audit.label);
+        discard Stdout.line(topic);
+    }
+}
+
+fn startsWith(raw: Bytes, prefix: Bytes) -> Bool {
+    let mut i = 0;
+    while i < prefix.len() {
+        if i >= raw.len() || raw[i] != prefix[i] { return false; }
+        i += 1;
+    }
+    true
+}
+
+effects Posting<P> = Publish<P>;
+
+fn topicMatches<S: TopicPolicy>(raw: Bytes) -> Bool {
+    startsWith(raw, S.prefix)
+}
+
+type Topic<S: TopicPolicy> = { p: Bytes | topicMatches<S>(p) };
+
+fn send<T: TopicPolicy>(topic: Topic<T>) -> Unit needs Publish<T> {
+    Publish<T>.send(topic);
+}
+
+fn relay<S: TopicPolicy>(topic: Bytes) -> Unit needs Posting<S> {
+    if topicMatches<S>(topic) {
+        let checked: Topic<S> = topic;
+        send<S>(checked);
+    }
+}
+
+fn both(raw: Bytes) -> Unit needs Posting<App>, Publish<Audit> {
+    if !topicMatches<App>(raw) { return (); }
+    send<Metrics>(raw);
+    if topicMatches<Audit>(raw) { send<Audit>(raw); }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    handle send<App>(b"app/hits") with Log;
+    handle relay<Audit>(b"app/hits") with Record;
+    if argv.len() > 1 {
+        handle (handle both(argv[1]) with Log) with Record;
+    }
+    0
+}

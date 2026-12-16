@@ -1,4 +1,5 @@
 pub mod limits;
+pub mod policies;
 use crate::adr_0035_library_policies::Requirement;
 use crate::recover::{Field, Payload};
 use crate::{
@@ -18,6 +19,7 @@ enum Alias {
 
 #[derive(Default)]
 pub struct Aliases {
+    pub policies: policies::Policies,
     pub writes: crate::adr_0023_mixed_field_borrows::WriteSets,
     pub finish: crate::adr_0018_finish::Instances,
     wrappers: std::collections::HashSet<Errors>,
@@ -188,7 +190,7 @@ impl Aliases {
         None
     }
 
-    pub fn predicates(&self) -> impl Iterator<Item = usize> {
+    fn plain_predicates(&self) -> impl Iterator<Item = usize> {
         let aliases = self.names.values().filter_map(|alias| match alias {
             Alias::Predicate(i) => Some(*i),
             _ => None,
@@ -203,24 +205,22 @@ impl Aliases {
         aliases.chain(fields)
     }
 
+    pub fn predicates(&self) -> impl Iterator<Item = usize> {
+        self.plain_predicates().chain(self.policies.indices())
+    }
+
     pub fn validate(&self, signatures: &[crate::data::Signature]) -> Result<()> {
-        for index in self.predicates() {
+        for index in self.plain_predicates() {
             let f = &signatures[index];
-            if !matches!(f.params.as_slice(), [(_, Ty::Bytes)])
-                || f.result != Ty::Bool
-                || !f.needs.is_empty()
-                || f.policy.is_some()
-                || !f.callbacks.is_empty()
-                || !f.predicates.is_empty()
-                || !f.limits.is_empty()
-            {
+            if f.policy.is_some() {
                 return Err(Error::new(
                     f.span.clone(),
-                    "expected an effect-free predicate from Bytes to Bool",
+                    "expected an effect-free predicate from Bytes to Bool, supply the policy parameter",
                 ));
             }
+            validate_shape(f)?;
         }
-        Ok(())
+        self.policies.validate(signatures)
     }
 
     pub fn result_type(&self, t: &TypeName, brands: &[String]) -> Result<Ty> {
@@ -387,9 +387,16 @@ fn resolve_type(aliases: &Aliases, mut t: TypeName) -> Result<Alias> {
     if let Some(Bound::Predicate {
         binder,
         function,
+        policy,
         argument,
     }) = &t.bound
     {
+        if let Some((_, span)) = policy {
+            return Err(Error::new(
+                span.clone(),
+                "declare a policy parameter on the refinement alias",
+            ));
+        }
         if binder != argument {
             return Err(Error::new(
                 t.span,
@@ -558,6 +565,22 @@ pub fn resolve(
             return Err(Error::new(span, format!("cannot redefine {name}")));
         }
         aliases.names.insert(name, alias);
+    }
+    Ok(())
+}
+
+fn validate_shape(f: &crate::data::Signature) -> Result<()> {
+    if !matches!(f.params.as_slice(), [(_, Ty::Bytes)])
+        || f.result != Ty::Bool
+        || !f.needs.is_empty()
+        || !f.callbacks.is_empty()
+        || !f.predicates.is_empty()
+        || !f.limits.is_empty()
+    {
+        return Err(Error::new(
+            f.span.clone(),
+            "expected an effect-free predicate from Bytes to Bool",
+        ));
     }
     Ok(())
 }

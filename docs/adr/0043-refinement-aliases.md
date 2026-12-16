@@ -125,3 +125,21 @@ also checks a two-argument alias. The checker resolves each name to
 its parameter position before it substitutes the caller's arguments.
 Run `cargo test --locked reusable_indices` to check the equality and
 upper bound independently.
+
+## Refinements with a policy argument
+
+In [the topic program](../../tests/programs/policy-refinement.alu),
+search for `Topic<T>`. The alias applies `topicMatches` to the same
+policy and byte view. The compiler checks the generic function with
+an unknown prefix. A literal inside that function needs a guard if
+its validity depends on the prefix. At a call with a concrete type,
+the compiler can evaluate the predicate on the literal.
+
+A guard for [a different policy](../../tests/programs/policy-refinement-wrong.alu)
+cannot justify a call, even if the policies currently agree. When
+both guards appear in source, the compiler can reuse one evaluation
+for identical rules. Changing one prefix separates the evaluations.
+
+Run `cargo test --locked policy_refinement`. The tests cover parameters,
+local annotations and returned views. A program that uses a matcher
+only in a type gets the same literal checks and emits no matcher code.

@@ -3,6 +3,8 @@
 //! ordinary service requirements bound at the caller, as before.
 use super::*;
 use crate::{
+    adr_0035_library_policies::Record,
+    aliases::policies::Predicate,
     data::Span,
     syntax::{Expr, Initializer, Kind, Statement},
 };
@@ -15,6 +17,12 @@ pub struct Instance {
     pub targets: HashMap<Span, usize>,
 }
 
+#[derive(Default)]
+struct Sites<'a> {
+    calls: Vec<Site<'a>>,
+    annotations: Vec<&'a TypeName>,
+}
+
 struct Site<'a> {
     name: &'a str,
     policy: Option<&'a (String, Span)>,
@@ -22,7 +30,7 @@ struct Site<'a> {
     args: &'a [Expr],
 }
 
-fn calls<'a>(tree: &'a [Stmt], sites: &mut Vec<Site<'a>>) {
+fn calls<'a>(tree: &'a [Stmt], sites: &mut Sites<'a>) {
     for stmt in tree {
         match &stmt.kind {
             Statement::Let(_, _, Initializer::If(test, yes, no)) | Statement::If(test, yes, no) => {
@@ -33,13 +41,15 @@ fn calls<'a>(tree: &'a [Stmt], sites: &mut Vec<Site<'a>>) {
             Statement::Let(_, _, Initializer::Value(e))
             | Statement::Split(_, _, e)
             | Statement::Unpack(_, e)
-            | Statement::Annotated(_, _, _, e)
             | Statement::Defer(_, e)
-            | Statement::Increment(_, e)
             | Statement::Return(e)
             | Statement::Eval(e, _)
             | Statement::Tail(e) => expression(e, sites),
-            Statement::Store(a, b) => {
+            Statement::Annotated(_, _, ty, e) => {
+                sites.annotations.push(ty);
+                expression(e, sites);
+            }
+            Statement::Increment(a, b) | Statement::Store(a, b) => {
                 expression(a, sites);
                 expression(b, sites);
             }
@@ -54,7 +64,7 @@ fn calls<'a>(tree: &'a [Stmt], sites: &mut Vec<Site<'a>>) {
     }
 }
 
-fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
+fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
     match &expr.kind {
         Kind::TextParts(parts) => {
             for part in parts {
@@ -62,7 +72,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Vec<Site<'a>>) {
             }
         }
         Kind::Call(name, args) | Kind::PolicyCall(name, _, args) => {
-            sites.push(Site {
+            sites.calls.push(Site {
                 name,
                 policy: if let Kind::PolicyCall(_, arg, _) = &expr.kind {
                     Some(arg)
@@ -145,6 +155,18 @@ fn interface(defs: &mut Definitions, base: usize, needs: Vec<Effect>) -> usize {
     id
 }
 
+fn specialize(defs: &mut Definitions, sig: &mut Signature, record: Record) {
+    sig.policy.as_mut().unwrap().record = Some(record);
+    for (_, predicate) in &mut sig.predicates {
+        predicate.specialize(record);
+    }
+    if let Some(predicate) = &mut sig.result_predicate {
+        predicate.specialize(record);
+    }
+    Families::specialize(defs, &mut sig.needs, record);
+    sig.name = format!("{}<{}>", sig.name, defs.aliases.records.get(record).name);
+}
+
 pub fn resolve(
     defs: &mut Definitions,
     signatures: &mut Vec<Signature>,
@@ -163,10 +185,45 @@ pub fn resolve(
         .collect::<HashMap<_, _>>();
     let mut variants = HashMap::new();
     let mut caller = 0;
+    let mut checks: Vec<_> = defs
+        .services
+        .iter()
+        .flat_map(|s| &s.operations)
+        .flat_map(Signature::checks)
+        .collect();
     while caller < instances.len() {
-        let mut sites = vec![];
+        let mut sites = Sites::default();
         calls(&trees[instances[caller].source], &mut sites);
-        for site in sites {
+        let source = &signatures[caller];
+        checks.extend(source.checks());
+        for annotation in sites.annotations {
+            checks.extend(defs.predicate(annotation, source.policy.as_ref())?);
+        }
+        // A literal or a returned view can require a matcher even when
+        // there is no explicit call to it. Use the same instance for both.
+        for check in checks.drain(..) {
+            let Predicate::Policy(base, Some(record)) = check else {
+                continue;
+            };
+            let target = *variants
+                .entry((base, Some(record.id), vec![]))
+                .or_insert_with(|| {
+                    let mut sig = signatures[base].clone();
+                    specialize(defs, &mut sig, record);
+                    let id = signatures.len();
+                    signatures.push(sig);
+                    instances.push(Instance {
+                        source: base,
+                        ..Instance::default()
+                    });
+                    id
+                });
+            defs.aliases
+                .policies
+                .instances
+                .insert((base, record.id), target);
+        }
+        for site in sites.calls {
             let Some(&base) = names.get(site.name) else {
                 continue;
             };
@@ -213,9 +270,7 @@ pub fn resolve(
             let mut sig = signatures[base].clone();
             let mut changed = false;
             if let Some(record) = policy {
-                sig.policy.as_mut().unwrap().record = Some(record);
-                Families::specialize(defs, &mut sig.needs, record);
-                sig.name = format!("{}<{}>", sig.name, defs.aliases.records.get(record).name);
+                specialize(defs, &mut sig, record);
                 changed = true;
             }
             for cb in &mut sig.callbacks {

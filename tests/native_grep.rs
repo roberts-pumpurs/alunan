@@ -2298,3 +2298,48 @@ fn policy_generic_forwards_constants_and_catches_empty_prefix_errors() {
 fn policy_effect_uses_each_handler_for_its_own_policy_despite_identical_bytes() {
     compare_sanitized_program("policy-effect", "metrics\napp/hits\naudit\napp/hits\n");
 }
+
+#[test]
+fn policy_refinement_checks_only_dynamic_inputs_and_reuses_equal_prefixes() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("topic.alu");
+    let exe = dir.path().join("topic");
+    let source = include_str!("programs/policy-refinement.alu");
+    for same in [true, false] {
+        let changed = source.replace(
+            "b\"audit\";\n    const prefix: Bytes = b\"app/\"",
+            "b\"audit\";\n    const prefix: Bytes = b\"audit/\"",
+        );
+        fs::write(&src, if same { source } else { &changed }).unwrap();
+        count_prefix_checks(&src, &exe);
+        for arg in ["app", "app/", "audit/hits", "app/test"] {
+            let reference = Command::new(ALUNAN)
+                .arg("run")
+                .arg(&src)
+                .arg(arg)
+                .output()
+                .unwrap();
+            let native = Command::new(&exe).arg(arg).output().unwrap();
+            let mut out = String::from("metrics\napp/hits\n");
+            if same {
+                out += "audit\napp/hits\n";
+            }
+            // One explicit guard in relay and the first guard in both.
+            let mut calls = 2;
+            if arg.starts_with("app/") {
+                out += &format!("metrics\n{arg}\n");
+                if same {
+                    out += &format!("audit\n{arg}\n");
+                } else {
+                    calls += 1;
+                }
+            }
+            assert!(reference.status.success(), "{reference:?}");
+            assert!(reference.stderr.is_empty());
+            assert_eq!(native.status, reference.status);
+            assert_eq!(reference.stdout, out.as_bytes());
+            assert_eq!(native.stdout, reference.stdout);
+            assert_eq!(native.stderr, vec![b'M'; calls], "{arg} same={same}");
+        }
+    }
+}
