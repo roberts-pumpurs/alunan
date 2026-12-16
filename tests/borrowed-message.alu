@@ -1,0 +1,45 @@
+enum Fault { Empty }
+struct Message { data: Bytes, count: usize }
+
+impl Message {
+    fn bytes(&self) -> Bytes from self { self.data }
+}
+
+fn parse(data: Bytes) -> Result<Message, Fault> from data {
+    if data.len() == 0 { return Err(Fault.Empty); }
+    Ok(Message { data: data, count: data.len() })
+}
+
+fn forward(input: Bytes) -> Result<Message, Fault> from input {
+    let message = parse(input)?;
+    Ok(move message)
+}
+
+fn check() -> Result<Bool, Fault> {
+    let mut buf = [1u8; 3];
+    let message = forward(&buf[0..2])?;
+    buf[2] = 4u8;
+    let data = message.bytes();
+    if data.len() != 2 || data[0] != 1u8 { return Ok(false); }
+    buf[0] = 3u8;
+    let result = forward(&buf[0..1]);
+    match &result {
+        Ok(value) => { if value.count != 1 { return Ok(false); } },
+        Err(_) => { return Ok(false); },
+    };
+    match move result {
+        Ok(value) => Ok(value.data.len() == 1 && value.data[0] == 3u8),
+        Err(_) => Ok(false),
+    }
+}
+
+fn main() -> Int {
+    match forward(b"") {
+        Ok(_) => { return 1; },
+        Err(Fault.Empty) => {},
+    };
+    match check() {
+        Ok(pass) => { if pass { 0 } else { 2 } },
+        Err(_) => 3,
+    }
+}

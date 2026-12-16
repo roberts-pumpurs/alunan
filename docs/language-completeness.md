@@ -35,6 +35,7 @@ subset leaves the rest of a proposal open.
 | 0128 | The [hex decoder](../examples/rust-hex/README.md) writes into an exclusive loan and returns [typed error codes](adr/0128-rust-error-codes.md) through `?`. | Rust imports take one byte slice or [fixed array](adr/0090_rust_support/0093-types-and-ownership.md#fixed-size-inputs) and return a u32 or a [fixed byte array](adr/0090_rust_support/0093-types-and-ownership.md#fixed-size-results). A fallible call can return a u32 error. Operation-specific error types remain open. |
 | 0129 | [Enum methods](adr/0129-enum-methods.md) copy a fieldless value into `self`. WebSocket opcodes classify control frames and close codes encode their own payloads. | Receivers can be named values, variants or fields of named records. Bind other expressions first. |
 | 0130 | The [median command](../examples/rust-median/README.md) opts into the [Rust system allocator](adr/0130-rust-system-allocator.md). The compiler checks every incoming path after Cargo unifies features. Linked tests count releases and force both recoverable and fatal allocation failures. | Only Rust owns the allocated memory. No Alunan owner crosses the call. |
+| 0131 | [MessageState.finish](../examples/websocket/src/frames.alu) returns a [borrowed Message](adr/0131-borrowed-record-results.md) through Result. Both handlers read the same validated payload through a shared loan. | A result record can carry views or own resources. Combining them in one record remains open. |
 
 ### What changed after writing the WebSocket pair
 

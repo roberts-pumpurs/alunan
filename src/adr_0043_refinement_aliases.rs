@@ -449,7 +449,7 @@ impl Aliases {
             let Some(success @ ResultShape::Record(_)) = ResultShape::from_value(payload) else {
                 return Err(Error::new(
                     value.span.clone(),
-                    "a struct in a Result cannot contain borrowed views",
+                    "a struct in a Result cannot both own storage and borrow views",
                 ));
             };
             return Ok(Ty::Result(
@@ -583,10 +583,10 @@ impl Aliases {
             ("Float", []) => Ok(Ty::Float),
             ("usize", []) => Ok(Ty::Usize),
             ("Result", [value, err]) => {
-                let success = ResultShape::from_value(self.ty(value)?).ok_or_else(|| {
+                let success = ResultShape::success(self.ty(value)?).ok_or_else(|| {
                     Error::new(
                         value.span.clone(),
-                        "expected a scalar, scalar union, struct without borrowed views or supported nested Result",
+                        "expected a scalar, scalar union, supported struct or supported nested Result",
                     )
                 })?;
                 Ok(Ty::Result(success, Errors::parse(err, self)?))

@@ -2,14 +2,14 @@ use std::net::{TcpStream, ReceiveFailure};
 use std::io::ReadError;
 use std::net::{serve, NetAccept, NetReceive, NetSend, NetClose};
 use std::thread::{Threads, parallel};
-use websocket::{Peer, Role, Opcode, CloseCode, acceptUpgrade, receive, sendServer};
+use websocket::{Peer, Message, Role, Opcode, CloseCode, acceptUpgrade, receive, sendServer};
 
 handler Echo implements Peer {
     fn send(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
         match sendServer(stream, opcode, data) { Ok(_) => true, Err(_) => false, }
     }
-    fn deliver(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
-        match sendServer(stream, opcode, data) { Ok(_) => true, Err(_) => false, }
+    fn deliver(stream: &TcpStream, message: &Message) -> Bool needs NetSend, Stall, Suspend {
+        match sendServer(stream, message.opcode(), message.data()) { Ok(_) => true, Err(_) => false, }
     }
 }
 

@@ -21,9 +21,16 @@ impl CloseCode {
     }
 }
 
+pub struct Message { opcode: Opcode, data: Bytes }
+
+impl Message {
+    pub fn opcode(&self) -> Opcode { self.opcode }
+    pub fn data(&self) -> Bytes from self { self.data }
+}
+
 pub effect Peer {
     fn send(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool;
-    fn deliver(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool;
+    fn deliver(stream: &TcpStream, message: &Message) -> Bool;
 }
 
 pub enum FrameError { Length }
@@ -191,14 +198,14 @@ impl MessageState {
         Ok(end)
     }
 
-    fn finish(&mut self, data: Bytes) -> Result<Opcode, IncomingError> {
+    fn finish(&mut self, data: Bytes) -> Result<Message, IncomingError> from data {
         let kind = self.fragment;
         self.fragment = Fragment.Idle;
         self.used = 0;
         if kind == Fragment.Text && !validUtf8(data) { return Err(IncomingError.InvalidText); }
         match kind {
-            Fragment.Text => Ok(Opcode.Text),
-            Fragment.Binary => Ok(Opcode.Binary),
+            Fragment.Text => Ok(Message { opcode: Opcode.Text, data: data }),
+            Fragment.Binary => Ok(Message { opcode: Opcode.Binary, data: data }),
             Fragment.Idle => Err(IncomingError.Protocol),
         }
     }
@@ -224,9 +231,9 @@ impl Session {
         Ok(Outcome.PeerClosed)
     }
 
-    fn onMessage(&mut self, stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs Peer, Suspend {
+    fn onMessage(&mut self, stream: &TcpStream, message: &Message) -> Bool needs Peer, Suspend {
         if self.close == CloseState.Sent { return true; }
-        if !Peer.deliver(stream, opcode, data) { return false; }
+        if !Peer.deliver(stream, &message) { return false; }
         if self.role == Role.Client {
             if !Peer.send(stream, Opcode.Close, CloseCode.Normal.payload()) { return false; }
             self.close = CloseState.Sent;
@@ -269,8 +276,8 @@ impl Session {
                 let end = state.append(stream, self.role, &frame, &mut message)?;
                 if frame.fin {
                     let data = &message[0..end];
-                    let opcode = state.finish(data)?;
-                    if !self.onMessage(stream, opcode, data) { return Ok(Outcome.Failed); }
+                    let complete = state.finish(data)?;
+                    if !self.onMessage(stream, &complete) { return Ok(Outcome.Failed); }
                 }
             }
         }

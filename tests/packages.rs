@@ -513,6 +513,67 @@ fn clock_kinds_and_private_readings_survive_cached_edits() {
 }
 
 #[test]
+fn borrowed_record_results_keep_their_source_through_propagation_and_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let source = include_str!("borrowed-message.alu");
+    write(path, "main.alu", source);
+    ok(path, &["run", "main.alu"]);
+    ok(path, &["build", "main.alu", "-o", "message"]);
+    assert!(
+        Command::new(path.join("message"))
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    for (before, after) in [
+        ("buf[2] = 4u8", "buf[1] = 4u8"),
+        (
+            "let data = message.bytes();",
+            "let data = message.bytes(); buf[0] = 5u8;",
+        ),
+        ("match &result {", "buf[0] = 5u8; match &result {"),
+        ("match move result {", "buf[0] = 5u8; match move result {"),
+    ] {
+        write(path, "main.alu", &source.replace(before, after));
+        err(path, &["check", "main.alu"], "invalidate borrowed bytes");
+    }
+    for body in [
+        "let mut local = [0u8; 1]; Ok(Message { data: &local[0..1], count: 1 })",
+        "let mut local = [0u8; 1]; forward(&local[0..1])",
+        "let mut local = [0u8; 1]; let m = forward(&local[0..1])?; Ok(move m)",
+        "forward(other)",
+        "match forward(other) { Ok(m) => Ok(move m), Err(e) => Err(move e), }",
+    ] {
+        let f = format!(
+            "fn bad(input: Bytes, other: Bytes) -> Result<Message, Fault> from input {{ {body} }}"
+        );
+        write(path, "main.alu", &format!("{source}\n{f}"));
+        err(
+            path,
+            &["check", "main.alu"],
+            "borrowed bytes could escape their owner",
+        );
+    }
+    write(
+        path,
+        "main.alu",
+        r#"use alloc::*;
+struct Mixed<A> { data: Buffer<A>, line: Bytes }
+enum Fault { Empty }
+fn bad<A>(state: Mixed<A>) -> Result<Mixed<A>, Fault> from state {
+    Ok(move state)
+}"#,
+    );
+    err(
+        path,
+        &["check", "main.alu"],
+        "cannot both own storage and borrow views",
+    );
+}
+
+#[test]
 fn signed_record_results_keep_signed_order_and_fresh_fields_on_wasm32() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
@@ -526,11 +587,6 @@ fn signed_record_results_keep_signed_order_and_fresh_fields_on_wasm32() {
             "literal does not fit i64",
         ),
         ("fn bad(n: i64) -> Bool { n < 1u64 }", "expected i64"),
-        (
-            "struct View { data: Bytes } enum E { Bad }
-          fn bad(d: Bytes) -> Result<View, E> { Ok(View { data: d }) }",
-            "without borrowed views",
-        ),
         (
             r#"fn bad(n: i64) -> u8 { if n < 0 {return b""[0];} 0u8 }"#,
             "cannot prove the byte index",

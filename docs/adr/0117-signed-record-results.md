@@ -43,9 +43,10 @@ mark in a loop introduces fresh field values on every successful
 iteration. A bound on the first reading cannot justify indexing
 with the next one.
 
-The checker does not yet track borrowed record fields through a
-result. [finish](0018-finish.md) retains its existing set of work
-values. A plain record cannot take the place of a cleanup owner.
+[ADR 0131](0131-borrowed-record-results.md) extends this rule to
+records with borrowed fields and no resource owners.
+[finish](0018-finish.md) retains its existing set of work values.
+A plain record cannot take the place of a cleanup owner.
 
 Run `cargo test --locked signed_record_results` for rejection cases.
 The [WASI checks](../../tests/wasi.py) run the signed record program

@@ -3,14 +3,14 @@ use std::net::{TcpStream, ConnectError};
 use std::net::{withConnection, NetConnect, NetReceive, NetSend, NetClose};
 use std::io::{Stdin, Stdout, Stderr, writeAll};
 use std::random::Entropy;
-use websocket::{Peer, Role, Opcode, Outcome, requestUpgrade, receive, sendClient};
+use websocket::{Peer, Message, Role, Opcode, Outcome, requestUpgrade, receive, sendClient};
 
 handler Client implements Peer {
     fn send(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs NetSend, Entropy, Stall, Suspend {
         match sendClient(stream, opcode, data) { Ok(_) => true, Err(_) => false, }
     }
-    fn deliver(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs Stdout, Stall {
-        match writeAll(data) { Ok(_) => true, Err(_) => false, }
+    fn deliver(stream: &TcpStream, message: &Message) -> Bool needs Stdout, Stall {
+        match writeAll(message.data()) { Ok(_) => true, Err(_) => false, }
     }
 }
 

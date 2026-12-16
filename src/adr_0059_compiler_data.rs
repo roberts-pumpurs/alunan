@@ -152,6 +152,15 @@ impl ResultShape {
     pub const U8: Self = Self::Scalar(Scalar::U8);
     pub const USIZE: Self = Self::Scalar(Scalar::Usize);
 
+    // A Result can carry the caller's views on its success path. Keep the
+    // narrower conversion for cleanup owners and implicit control exits.
+    pub fn success(value: Ty) -> Option<Self> {
+        match value {
+            Ty::Record(r) if !value.owns_resource() => Some(Self::Record(r)),
+            _ => Self::from_value(value),
+        }
+    }
+
     pub fn from_value(value: Ty) -> Option<Self> {
         Some(match value {
             Ty::Enum(id) => Self::Enum(id),
@@ -267,7 +276,7 @@ impl Ty {
                 | Self::TextParts
                 | Self::Optional(_)
         ) || self.text_result()
-            || matches!(self, Self::Record(record) if record.borrowed)
+            || matches!(self, Self::Record(record) | Self::Result(ResultShape::Record(record), _) if record.borrowed)
     }
     pub fn file_result(self) -> bool {
         matches!(self, Self::Result(ResultShape::File(_), _))

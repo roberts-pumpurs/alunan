@@ -2659,7 +2659,7 @@ impl Builder<'_> {
                 }
                 return Ok((ty, Op::Ok(value)));
             }
-            let success = ResultShape::from_value(self.ty(value)).ok_or_else(|| {
+            let success = ResultShape::success(self.ty(value)).ok_or_else(|| {
                 Error::new(
                     span.clone(),
                     format!(

@@ -761,7 +761,7 @@ fn analyze<const PRUNE: bool>(
             {
                 if success == next {
                     out.forget(dest);
-                    if body.locals[result].0.text_result() {
+                    if body.locals[result].0.borrowed_view() {
                         out.loans.retain(|(view, _), _| view.local != dest);
                         for (&(view, owner), loan) in &flow.loans {
                             if view.local == result {
@@ -769,8 +769,8 @@ fn analyze<const PRUNE: bool>(
                             }
                         }
                     }
-                } else if body.locals[result].0.text_result() {
-                    // A propagated error carries only an offset and a tag.
+                } else if body.locals[result].0.borrowed_view() {
+                    // Only the success path carries the borrowed payload.
                     out.loans.retain(|(view, _), _| view.local != result);
                 }
             }

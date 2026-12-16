@@ -20,6 +20,12 @@ control frames and encode close codes. Follow `MessageState.next` to
 see which fragments may follow a text frame. Even an empty first
 fragment starts a message. The session uses a separate buffer for
 control frames and tracks whether it has sent a close.
+
+`MessageState.finish` checks UTF-8 after the last text fragment.
+It returns a [borrowed Message](../../docs/adr/0131-borrowed-record-results.md)
+that keeps the payload and opcode together. Only complete text and
+binary messages reach `Peer.deliver`. The server echoes the bytes
+directly from the receive buffer. The client writes them to stdout.
 The client succeeds only on `Outcome.CloseConfirmed`.
 
 In the upgrade, `UpgradeHeaders.record` handles headers shared by

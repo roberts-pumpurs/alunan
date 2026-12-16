@@ -174,6 +174,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0128. Rust error codes](adr/0128-rust-error-codes.md) | Accepted for the prototype | Return Rust u32 errors as RustError.Code and keep mutations on either outcome. |
 | [0129. Enum methods](adr/0129-enum-methods.md) | Accepted for the prototype | Copy a fieldless enum into a method through `self`. |
 | [0130. Rust system allocator](adr/0130-rust-system-allocator.md) | Accepted for the native prototype | Require the root to select Rust's allocator and every incoming dependency edge to permit allocation. |
+| [0131. Borrowed record results](adr/0131-borrowed-record-results.md) | Accepted for the prototype | Keep input views live through a successful Result and its extracted fields. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
