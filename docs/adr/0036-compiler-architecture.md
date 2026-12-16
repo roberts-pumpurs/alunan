@@ -96,6 +96,6 @@ This decision adds no language syntax.
   loop. Require a diagnostic naming the owner, the failing call and
   the skipped declaration. Move `pending.clear()` before the last
   use of `line` and require a borrow error.
-- If we try [compile-time evaluation](0003-compile-time-evaluation.md),
-  reuse the interpreter with known inputs, no remaining effects and a
+- For [compile-time evaluation](0003-compile-time-evaluation.md),
+  reuse the interpreter with literal inputs, no declared effects and a
   step limit. Compare the result against ordinary execution.

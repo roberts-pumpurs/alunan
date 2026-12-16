@@ -104,8 +104,8 @@ type CopyCount(a: usize, b: usize) = { n: usize | n <= a && n <= b }
    can evaluate a qualifying call within the existing work limit.
    If evaluation runs out of steps, the contract may still suffice.
    Distinguish an inconclusive check from a demonstrated violation
-   and reject either. The separate
-   [`comptime` proposal](0003-compile-time-evaluation.md) would require
+   and reject either. An explicit
+   [`comptime` call](0003-compile-time-evaluation.md) requires
    an actual value to embed in a program.
 5. [Track dependencies](0037-incremental-compilation.md) on the checked
    eligibility and contract for symbolic calls. Track the bodies read

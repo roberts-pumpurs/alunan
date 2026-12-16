@@ -7,8 +7,7 @@ That answers the first design question without implementing a scheduler,
 a filesystem API or a general proof engine.
 
 This is an implementation recommendation for [ADRs 0000 through 0035](README.md#architecture-decision-records).
-It changes no decision. Of 36 records, 33 are accepted and three are
-proposed. A record can describe a library function, a compiler guarantee
+It changes no decision. A record can describe a library function, a compiler guarantee
 or a way of working. Counting records as features would overstate what
 a new programmer has to learn.
 
@@ -68,7 +67,8 @@ and words appearing only in foreign language examples.
 | Handling and binding | `handler`, `handle`, `with`, `as` | Handler selection and fresh identities. `allocator` and `grant` name the two provisional binding forms. |
 | Ownership beyond grep | `copy`, `only`, `without`, `from` | Aggregate duplication, field selection and borrow dependencies |
 | Error handling beyond grep | [`attempt`](adr/0016-typed-blocks.md), [`errdefer`](adr/0051-error-cleanup.md) | Set a local error destination or schedule a release on failure |
-| Unsettled spellings | `comptime`, `const`, `ensures` | Proposed evaluation, provisional trait constants and a stronger contract experiment |
+| Compile-time evaluation | [`comptime`](adr/0003-compile-time-evaluation.md) | Require a value during compilation |
+| Unsettled spellings | `const`, `ensures` | Provisional trait constants and a stronger contract experiment |
 
 Other syntax carries substantial meaning too.
 
@@ -81,8 +81,8 @@ Other syntax carries substantial meaning too.
 - Braces can enclose blocks, refinements, field lists and patterns.
   Parentheses support calls, grouping, tuple and variant patterns.
   `_` discards a binding subject to cleanup rules. `..rest` transfers
-  remaining fields. Closure bars in [ADR 0015](adr/0015-chained-cleanup.md)
-  belong to an experiment.
+  remaining fields. [Callback cleanup](adr/0015-chained-cleanup.md)
+  uses ordinary function names.
 - The pilot uses `.` calls, `[T]`, array repetition, indexing, half-open
   slices, suffixed integers, byte literals, `//` comments, newlines,
   assignment, `+=`, addition, subtraction, comparisons, negation and
@@ -200,7 +200,7 @@ the compiler rejects its syntax as unsupported.
 | One line in memory | 0001, 0007, 0009, 0011, 0012, 0025 | Read-only byte views, safe indexing, direct calls, fixed effects, `Result`, `?`, a replaceable writer |
 | Rest of the checked-in pilot | 0004, 0006, 0010, 0013, 0014, 0017, 0020, 0027, 0028, 0034 | Parameterized effects and one allocator identity, `discard`, moves, cleanup, union matching, bounds and validator reuse |
 | After the pilot | 0005, 0016, 0018, 0019, 0021, 0022, 0023, 0024, 0026, 0029, 0030, 0031, 0033 | Suspension, local error boundaries, fallible cleanup, field remainders and permissions, stored lifetimes, owned text, filesystem scopes and grants |
-| Proposals outside the pilot | 0002, 0003, 0015 | Content addresses, explicit compile-time evaluation and callback-based cleanup |
+| Experiments outside the pilot | 0002, 0003, 0015 | Content addresses, explicit compile-time evaluation and callback-based cleanup |
 
 The current pilot also needs [`Stall`](adr/0045-termination.md) on the
 streaming caller and [`defer`](adr/0052-defer.md) for the buffer.

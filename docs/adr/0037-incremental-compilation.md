@@ -36,7 +36,7 @@ text and run queries against one consistent revision.
 | --- | --- |
 | What does this call name in this checkout? | A declaration ID assigned during resolution. Keep it across body edits. Resolve again if a relevant lookup changes. |
 | Is the old answer still valid? | The query and its arguments locate a candidate. Validate the answers it read. |
-| Which exact implementation would run? | The resolved body and its dependencies. Try [content addresses](0002-definition-identity.md) separately. |
+| Which exact implementation would run? | The [content address](0002-definition-identity.md) includes the resolved body and its dependencies. |
 
 A rename can require fresh resolution even if both versions would
 have the same content address. If matching a declaration across edits

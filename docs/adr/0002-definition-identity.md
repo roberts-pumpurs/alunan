@@ -23,19 +23,19 @@ the same answer can have different addresses.
 
 ## Keep two versions in memory
 
-Keep both versions while running this experiment. Use the same output
-handler for the two calls.
+The [test](../../src/adr_0002_definition_identity.rs) saves two compiled
+versions of `report` in a map keyed by address. Both use the same writer.
 
-| Edit | Expected result |
+| Edit or lookup | Observed result |
 | --- | --- |
 | Rename `matches` to `accepts`, update its caller and rename `pattern` to `needle` | Both function addresses stay the same. |
-| Replace `contains` with `startsWith` and resolve again | Both addresses change. An unrelated function keeps its address. |
-| Clear the name index and call each saved version of `report("bark", "ark")` by address | The original writes `bark`. The new version writes nothing. |
-| Delete the build database and rebuild the edited checkout | The compiler recovers the new addresses and behavior from source. |
+| Require `start == 0` in the search loop | Both addresses change. |
+| Look up each saved version by address and call `report(b"bark", b"ark")` | The original writes `bark`. The new version writes nothing. |
+| Rebuild the edited grep pilot with an empty cache | The compiler recovers all six addresses from source. |
 
 [Git holds the source of truth](0000-first-compiler.md). An old address
-alone cannot recover deleted code. To run an old version after clearing the
-database, rebuild its source. We can use content addresses without adopting
+alone cannot recover deleted code. After discarding an old version,
+rebuild it from source. We can use content addresses without adopting
 [Unison's database workflow](https://www.unison-lang.org/docs/language-reference/name-resolution-and-the-environment/).
 
 ## Consequences

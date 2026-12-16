@@ -64,7 +64,7 @@ the callee address, ordered literal inputs and work budget. It reuses
 the answer across renames and rechecks the saved program on every run.
 `check --trace` prints `evaluate comptime` or `reuse comptime`.
 
-Change the helper inside the matcher to require a prefix. The embedded
+Require the matcher to find the pattern at byte zero. The embedded
 answer becomes `false` on both warm and clean builds. The
 [incremental tests](../../tests/incremental.rs) also edit a helper in
 another file and verify that a function used only at build time

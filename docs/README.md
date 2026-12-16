@@ -32,8 +32,8 @@ which borrow and cleanup rules have independent checks.
 | --- | --- | --- |
 | [0000. First compiler](adr/0000-first-compiler.md) | Accepted | Rust, grep on standard input, typed effects first, explicit allocator arguments and source files in Git |
 | [0001. Typed effects](adr/0001-typed-effects.md) | Accepted | User-defined effects and handlers, functions generic over callback effects |
-| [0002. Definition identity](adr/0002-definition-identity.md) | Proposed | How renames and edits affect the addresses of callers |
-| [0003. Compile-time evaluation](adr/0003-compile-time-evaluation.md) | Proposed | Which calls a build can evaluate and reuse |
+| [0002. Definition identity](adr/0002-definition-identity.md) | Accepted for the prototype | How renames and edits affect the addresses of callers |
+| [0003. Compile-time evaluation](adr/0003-compile-time-evaluation.md) | Accepted for the prototype | Which calls a build can evaluate and reuse |
 | [0004. Allocation](adr/0004-allocation.md) | Accepted | The compiler checks for allocation through helpers, callbacks and handlers. |
 | [0005. Suspension](adr/0005-suspension.md) | Accepted | Signatures show possible suspension. Editors can highlight calls without requiring `await`. |
 | [0006. Traits and effects](adr/0006-traits-and-effects.md) | Accepted | Separate traits and effects, including effects with type parameters |
@@ -45,7 +45,7 @@ which borrow and cleanup rules have independent checks.
 | [0012. Ownership](adr/0012-ownership.md) | Accepted | Use Rust-style moves and shared or exclusive borrows. ADR 0014 replaces implicit cleanup. |
 | [0013. Moves and copies](adr/0013-moves-and-copies.md) | Accepted | Mark transfers with `move` and aggregate copies with `copy`. User-defined types must opt into `Copy` and pass the compiler's field checks. |
 | [0014. Explicit cleanup](adr/0014-explicit-cleanup.md) | Accepted | Account for every owner on returns, early exits through `?` and transfers to a catch. |
-| [0015. Chained cleanup](adr/0015-chained-cleanup.md) | Proposed | Let a callback borrow a resource and name its release in the same chain. |
+| [0015. Callback cleanup](adr/0015-chained-cleanup.md) | Accepted | Use `defer` for local cleanup and named callbacks when the caller chooses the release. |
 | [0016. Typed blocks](adr/0016-typed-blocks.md) | Accepted | Use `attempt -> Result<T, E> { ... }` for a local error boundary and write `Ok(value)` explicitly. |
 | [0017. Union types](adr/0017-union-types.md) | Accepted | Allow explicit unions of any types. At `?`, the destination must accept every possible source error. |
 | [0018. Work and cleanup results](adr/0018-finish.md) | Accepted | Use `finish` to preserve both errors when work and cleanup fail. Keep the work value when only cleanup fails. |
@@ -310,12 +310,17 @@ diffs for changes that weaken the requested guarantees.
 
 ### 4. Check what the compiler can reuse
 
-Run the [rename and prefix edits](adr/0002-definition-identity.md). Reuse the
-interpreter for [compile-time calls](adr/0003-compile-time-evaluation.md).
-After each edit, compare the incremental result with a fresh build. Count how
-many functions changed address, how many the checker revisited and how many
-it evaluated again. [Rust's compiler guide](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation-in-detail.html)
-explains why hashing can cost more than repeating the work. Time both paths.
+Renaming the matcher preserves [definition addresses](adr/0002-definition-identity.md).
+Changing it to match only prefixes changes five of the six addresses in grep.
+The compiler reuses the interpreter for [compile-time calls](adr/0003-compile-time-evaluation.md).
+Run `target/debug/alunan check tests/programs/comptime.alu --trace` twice
+to see when it reuses the [embedded match](../tests/programs/comptime.alu).
+Run `cargo test --locked -- definition_addresses comptime` to compare edits
+against fresh builds.
+
+Performance verification remains open. Count the functions rechecked and
+reevaluated after each edit. Time both paths. [Rust's compiler guide](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation-in-detail.html)
+explains why hashing can cost more than repeating the work.
 
 ### 5. Compile and measure the native pilot
 

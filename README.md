@@ -86,7 +86,8 @@ target/debug/alunan dump-c examples/grep.alu > target/alu-grep.c
 
 The executable prints `bark` and exits with status 0. The trace reports proof times,
 Clang and the SDK. Use `target/debug/alunan check examples/grep.alu --trace`
-to see just the checker timings. Search the C dump for `// search at line` and
+to see proof timings and definition addresses without invoking Clang.
+Search the C dump for `// search at line` and
 `release(` to follow the checked cleanup paths.
 
 Both engines choose the entry point by its signature. A command receives
@@ -144,18 +145,38 @@ The [error cleanup program](tests/programs/errdefer.alu) uses
 a failure leaving the function releases `outer` through its
 `errdefer`. Both success paths free their own buffers explicitly.
 
+The [two-buffer example](tests/programs/chained-cleanup.alu) compares
+local `defer` with passing a release function to a helper. Follow
+`using` to see why it saves the work result until both buffers are free.
+
+## Evaluate a matcher at compile time
+
+The [matcher example](tests/programs/comptime.alu) calls the same
+function twice. Only the first call uses [`comptime`](docs/adr/0003-compile-time-evaluation.md).
+
+```sh
+target/debug/alunan check tests/programs/comptime.alu --trace
+target/debug/alunan dump-ir tests/programs/comptime.alu
+target/debug/alunan run tests/programs/comptime.alu
+```
+
+In `main`, look for `Bool = 1` on line 2 and `call matches` on line 3.
+The program prints `match` when both calls return true. Run the check
+again to see `reuse comptime(matches)`.
+
 ## Inspect proof reuse
 
 Run `target/debug/alunan check examples/grep.alu --trace` twice.
 The second trace should report `reuse arithmetic(matches)`. Each
 command reads the saved file and checks the current implementation.
-Only successful arithmetic proofs persist. The
-[cache](src/adr_0038_cache_lifetime.rs) keys them by canonical source
-path, lowered instructions and edges, checker build, target and budget.
-Line shifts preserve the proof. A failed check always uses current spans.
+The [cache](src/adr_0038_cache_lifetime.rs) saves successful arithmetic
+and numeric borrow proofs. Line shifts preserve the proof. A failed
+check always uses current spans. Compile-time results have separate
+entries keyed by [definition address](docs/adr/0002-definition-identity.md),
+literal inputs and evaluation budget.
 
 On macOS the cache lives under `~/Library/Caches/alunan/proofs-v1`.
-Deleting that directory forces fresh proofs. Keep it private to the
+Deleting that directory forces fresh proofs and evaluations. Keep it private to the
 compiler user. The checksum detects damaged entries. Anyone who can
 write the cache can also forge a successful result.
 
