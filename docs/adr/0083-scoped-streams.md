@@ -54,3 +54,44 @@ suspension, backpressure and shutdown interact. Check the
 and [bindings](../../src/adr_0071_host_environments/services.alu) when
 changing the host interface. The digest covers the provider sources.
 It cannot establish the operating system's behavior.
+
+## Nested outbound calls
+
+Can a callback open a second connection and still read the rest of the
+first reply? Search [the client test](../../tests/library/nested-streams.alu)
+for `outer`, `visit` and `withConnection`. Follow the callback passed
+to `visit` to see which sockets overlap. The earlier provider had one
+outbound slot per thread. It returned 2 before attempting a second
+connection, even when the program passed every source check.
+
+Each live outbound call now has its own slot. Nested calls still use
+the same launch grant. Each slot contains a descriptor and 16 KiB
+of read-ahead storage. The [compiler](../../src/adr_0039_native_backend/frames.rs)
+counts one slot for a call to the trusted withConnection function,
+then adds the largest nested requirement. It follows callback
+arguments and installed handlers. Sequential calls can reuse storage.
+A handler with several operations contributes the largest requirement
+of any operation. This can reserve more slots than one execution uses.
+
+Run these commands from the repository root after building the compiler.
+
+```sh
+alu=target/debug/alunan
+src=tests/library/nested-streams.alu
+"$alu" explain --host "$src"
+"$alu" build "$src" -o target/nested-streams
+python3 tests/library/nested-streams.py target/nested-streams
+```
+
+The report gives two slots per thread. The [peer](../../tests/library/nested-streams.py)
+waits for one connection from every worker. It sends two bytes on the
+outer connection. Each worker reads the first byte, opens and closes
+two inner connections in sequence, then reads the remaining byte.
+The first inner callback returns 17. The peer checks the reply and
+end of stream on all three sockets.
+
+The WebSocket client needs one slot. Its generated code has no depth
+counter. The WebSocket server reserves 32 incoming slots per worker
+and no outbound slots. A callback under `serve` still cannot open
+another socket scope. An outbound connect can block the worker while
+other server tasks need it.

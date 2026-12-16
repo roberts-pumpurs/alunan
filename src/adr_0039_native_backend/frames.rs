@@ -22,9 +22,15 @@ pub fn frame(body: &Body) -> usize {
 // A handler can re-enter its caller with a different provider. Compute
 // each callee's peak with the costs of its actual enclosing services.
 // All operations of one service share the largest method cost.
-pub fn peak(program: &Program, entry: usize) -> usize {
+pub fn peak(program: &Program, entry: usize, cost: fn(&Program, usize) -> usize) -> usize {
     let mut sizes = HashMap::new();
-    visit(program, entry, vec![0; program.services.len()], &mut sizes)
+    visit(
+        program,
+        entry,
+        vec![0; program.services.len()],
+        &mut sizes,
+        cost,
+    )
 }
 
 fn visit(
@@ -32,6 +38,7 @@ fn visit(
     function: usize,
     parameters: Vec<usize>,
     sizes: &mut HashMap<(usize, Vec<usize>), usize>,
+    frame_cost: fn(&Program, usize) -> usize,
 ) -> usize {
     let key = (function, parameters);
     if let Some(&size) = sizes.get(&key) {
@@ -56,7 +63,7 @@ fn visit(
         // Operation calls only look up costs computed outside the installation.
         let mut cost = |call: &Call, locals: &[usize]| {
             let parameters = call.providers.iter().map(|&p| resolve(p, locals)).collect();
-            visit(program, call.function, parameters, sizes)
+            visit(program, call.function, parameters, sizes, frame_cost)
         };
         for handler in &body.installations {
             let size = handler
@@ -82,7 +89,7 @@ fn visit(
             })
             .max()
             .unwrap_or(0);
-        peak = peak.max(frame(body).saturating_add(called));
+        peak = peak.max(frame_cost(program, member).saturating_add(called));
     }
     for member in seen {
         sizes.insert((member, key.1.clone()), peak);

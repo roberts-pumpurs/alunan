@@ -205,7 +205,12 @@ pub fn file_statuses(program: &Program, c: &mut String) {
     }
 }
 
-pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeSet<(usize, usize)> {
+pub fn emit(
+    program: &Program,
+    entry: usize,
+    used: &BTreeSet<usize>,
+    c: &mut String,
+) -> BTreeSet<(usize, usize)> {
     let mut names = BTreeSet::new();
     let mut bindings = BTreeSet::new();
     for &i in used {
@@ -317,6 +322,12 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
     }
     c.push_str(include_str!("native.c"));
     if names.iter().any(|s| s.starts_with("Net")) {
+        let outbound = if names.contains("NetConnect") {
+            crate::adr_0039_native_backend::outbound_slots(program, entry)
+        } else {
+            0
+        };
+        c.push_str(&format!("\n#define ALU_OUTBOUND_STREAMS {outbound}\n"));
         c.push_str(include_str!("network.c"));
     }
     c.push_str(include_str!("launch.c"));
@@ -497,6 +508,10 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
             crate::adr_0074_trusted_declarations::identity()
         )
         .unwrap();
+    }
+    if operations.contains("NetConnect.open") {
+        let slots = crate::adr_0039_native_backend::outbound_slots(program, main);
+        writeln!(out, "outbound TCP slots per thread {slots}").unwrap();
     }
     for op in operations {
         let grant = match op.as_str() {

@@ -27,8 +27,10 @@ read-ahead bytes and array storage while suspended. Reserve 1 MiB of
 stack with a guard page, 16 KiB for input and the compiler's array
 bound rounded up to a page. Map the stack and arrays at admission.
 Unmap them after the callback returns to the dispatcher. The memory
-cost scales with active peers. A full worker stops accepting. The
-client uses a separate outbound slot.
+cost scales with active peers. A full worker stops accepting.
+[Outbound calls](0083-scoped-streams.md#nested-outbound-calls) use a
+separate set of slots. A callback running on the server scheduler
+cannot open another socket scope.
 
 A blocked receive or send yields to poll. Resume on readiness, error,
 deadline or shutdown. Give a busy connection a turn of at most 64

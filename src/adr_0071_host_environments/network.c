@@ -23,7 +23,8 @@ typedef struct {
 } Context;
 #endif
 
-// Outbound commands need only the extra slot at the end.
+// Accepted connections occupy the first slots. Nested outbound calls use
+// disjoint slots above those, up to the maximum depth of the call graph.
 #ifdef ALU_LISTEN
 enum { MAX_STREAMS = 32 };
 #else
@@ -46,12 +47,13 @@ typedef struct {
   _Bool done;
 #endif
 } Stream;
-static _Thread_local Stream slots[MAX_STREAMS + 1];
+enum { STREAM_COUNT = MAX_STREAMS + ALU_OUTBOUND_STREAMS };
+static _Thread_local Stream slots[STREAM_COUNT ? STREAM_COUNT : 1];
 static int listener = -1;
 static struct sockaddr_in remote;
 static Stream *resolve_stream(const TcpStream *token) {
   size_t i = token->f0;
-  if (i > MAX_STREAMS || token != &slots[i].token)
+  if (i >= STREAM_COUNT || token != &slots[i].token)
     abort();
   return &slots[i];
 }
@@ -141,10 +143,6 @@ static int adopt(int fd, Stream *slot) {
 #ifdef ALU_CONNECT
 static intptr_t with_connection(void *ctx,
                                 intptr_t (*visit)(void *, const TcpStream *)) {
-  static _Thread_local _Bool connecting;
-  Stream *slot = &slots[MAX_STREAMS];
-  if (connecting)
-    return 2;
   int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
   if (fd < 0)
     return 2;
@@ -159,11 +157,21 @@ static intptr_t with_connection(void *ctx,
     return 2;
   }
 
+#if ALU_OUTBOUND_STREAMS > 1
+  static _Thread_local size_t depth;
+  Stream *slot = &slots[MAX_STREAMS + depth];
+#else
+  Stream *slot = &slots[MAX_STREAMS];
+#endif
   if (!adopt(fd, slot))
     return 2;
-  connecting = 1;
+#if ALU_OUTBOUND_STREAMS > 1
+  depth++;
+#endif
   intptr_t status = visit(ctx, &slot->token);
-  connecting = 0;
+#if ALU_OUTBOUND_STREAMS > 1
+  depth--;
+#endif
   slot->fd = -1;
   return close(fd) ? 2 : status;
 }

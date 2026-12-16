@@ -16,6 +16,8 @@ for cpu in aarch64 x86_64; do
     "$alu" dump-c --target "$target" tests/library/streams.alu > "$dir/streams.c"
     compile -I "$dir" tests/library/linux-transfers.c -o "$dir/transfers"
     "$alu" build --target "$target" tests/library/streams.alu -o "$dir/streams"
+    "$alu" build --target "$target" tests/library/nested-streams.alu -o "$dir/nested"
+    cp tests/library/nested-streams.py "$dir/"
     for fixture in io-errors provider-errors; do
         "$alu" dump-c --target "$target" "tests/library/$fixture.alu" > "$dir/$fixture.c"
         compile -include "$PWD/tests/library/$fixture.c" "$dir/$fixture.c" -o "$dir/$fixture"
@@ -27,6 +29,7 @@ for cpu in aarch64 x86_64; do
             ./transfers oversized
             ./io-errors
             ./provider-errors
+            python nested-streams.py ./nested
             result=$(printf "round trip" | ./streams)
             test "$result" = "round trip"
         '

@@ -1,0 +1,38 @@
+use std::thread::{Threads, parallel};
+use std::net::{TcpStream, NetSend, NetReceive, NetConnect, NetClose};
+use std::net::{withConnection, readExact, sendAll};
+
+fn visit<E: NoRaise>(action: fn(&TcpStream) -> Int needs E) -> Int
+    needs NetConnect, NetClose, Stall, E {
+    withConnection(action)
+}
+
+fn inner(expected: u8, status: Int, stream: &TcpStream) -> Int
+    needs NetSend, NetReceive, Stall, Suspend {
+    let mut reply = [0u8; 1];
+    match readExact(stream, &mut reply) { Ok(_) => {}, Err(_) => {return 10;}, };
+    if reply[0] != expected { return 11; }
+    match sendAll(stream, &reply[0..1]) { Ok(_) => status, Err(_) => 12, }
+}
+
+fn outer(stream: &TcpStream) -> Int
+    needs NetConnect, NetClose, NetSend, NetReceive, Stall, Suspend {
+    let mut reply = [0u8; 1];
+    match readExact(stream, &mut reply) { Ok(_) => {}, Err(_) => {return 13;}, };
+    if reply[0] != b'a' { return 14; }
+    let first = visit(bind(inner, b'b', 17));
+    if first != 17 { return 15; }
+    let second = visit(bind(inner, b'c', 0));
+    if second != 0 { return 16; }
+    match readExact(stream, &mut reply) { Ok(_) => {}, Err(_) => {return 18;}, };
+    if reply[0] != b'd' { return 19; }
+    match sendAll(stream, &reply[0..1]) { Ok(_) => 0, Err(_) => 20, }
+}
+
+fn worker(index: usize, total: usize) -> Int needs NetConnect, NetClose, NetSend, NetReceive, Stall, Suspend {
+    withConnection(outer)
+}
+
+fn main() -> Int needs Threads, NetConnect, NetClose, NetSend, NetReceive, Stall, Suspend {
+    parallel(worker)
+}

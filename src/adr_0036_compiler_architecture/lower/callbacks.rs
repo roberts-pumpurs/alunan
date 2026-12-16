@@ -60,6 +60,53 @@ impl<'a> Builder<'a> {
             .map(|(_, ty, op)| (ty, op)))
     }
 
+    fn bound_input(&mut self, expr: &Expr, ty: Ty) -> Result<LocalId> {
+        let span = &expr.span;
+        let scalar = matches!(ResultShape::from_value(ty), Some(ResultShape::Scalar(_)));
+        if !scalar && !matches!(ty, Ty::Bytes | Ty::Arguments) {
+            return Err(Error::new(
+                span.clone(),
+                "bind expects a scalar, Bytes or command arguments",
+            ));
+        }
+        let name = match &expr.kind {
+            Kind::Constant(..) | Kind::Bytes(_) => return self.expect(expr, ty),
+            Kind::Name(name) => name,
+            _ => {
+                return Err(Error::new(
+                    span.clone(),
+                    "bind expects a literal or an immutable name",
+                ));
+            }
+        };
+        let (id, mutable) = self.lookup(name, span)?;
+        if mutable {
+            return Err(Error::new(span.clone(), "bind needs an immutable input"));
+        }
+        if self.ty(id) != ty {
+            return Err(self.mismatch(span, ty, self.ty(id)));
+        }
+        // A byte literal has its own immutable slot. Aliases keep that slot.
+        // A view into local storage would need a loan through the last call.
+        let position = id.into_raw().into_u32() as usize;
+        let start = self.function.captures.len();
+        if !scalar
+            && !(start..start + self.function.params.len()).contains(&position)
+            && !self
+                .body
+                .blocks
+                .values()
+                .flat_map(|b| &b.instructions)
+                .any(|inst| inst.dest == id && matches!(inst.op, Op::Bytes(_)))
+        {
+            return Err(Error::new(
+                span.clone(),
+                "bind needs a byte literal or an input view",
+            ));
+        }
+        Ok(id)
+    }
+
     pub(super) fn callback_argument(
         &mut self,
         formal: &Callback,
@@ -201,9 +248,7 @@ impl<'a> Builder<'a> {
             return Err(contract_mismatch(actual, &actual.span));
         }
         // A bound input is passed before the callback's own arguments.
-        // Parameter views already outlive the whole activation. Local views
-        // need a new loan spanning the enclosing call and are excluded here.
-        let mut captures = Vec::new();
+        let inputs = &actual.params;
         let mut partial;
         let actual = if bound.is_empty() {
             actual
@@ -224,43 +269,7 @@ impl<'a> Builder<'a> {
                 ));
             }
             partial = actual.clone();
-            for (expr, (_, ty)) in bound.iter().zip(partial.params.drain(..bound.len())) {
-                let Kind::Name(value) = &expr.kind else {
-                    return Err(Error::new(
-                        expr.span.clone(),
-                        "bind expects an immutable parameter",
-                    ));
-                };
-                let (id, mutable) = self.lookup(value, &expr.span)?;
-                let position = id.into_raw().into_u32() as usize;
-                if mutable
-                    || !(self.function.captures.len()
-                        ..self.function.captures.len() + self.function.params.len())
-                        .contains(&position)
-                    || !matches!(
-                        ty,
-                        Ty::Bytes
-                            | Ty::Arguments
-                            | Ty::Bool
-                            | Ty::Usize
-                            | Ty::Int
-                            | Ty::U8
-                            | Ty::U32
-                            | Ty::U64
-                            | Ty::I64
-                            | Ty::Float
-                    )
-                {
-                    return Err(Error::new(
-                        expr.span.clone(),
-                        "bind expects an immutable byte view or scalar parameter",
-                    ));
-                }
-                if self.ty(id) != ty {
-                    return Err(self.mismatch(&expr.span, ty, self.ty(id)));
-                }
-                captures.push(id);
-            }
+            partial.params.drain(..bound.len());
             &partial
         };
         let expected = scopes::callback(expected, caller_policy);
@@ -326,6 +335,11 @@ impl<'a> Builder<'a> {
         if caught {
             self.check_providers(&providers, &arg.span)?;
         }
+        let captures = bound
+            .iter()
+            .zip(inputs)
+            .map(|(expr, (_, ty))| self.bound_input(expr, *ty))
+            .collect::<Result<_>>()?;
         let slot = self.body.installations.len();
         if actual
             .params

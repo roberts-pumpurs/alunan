@@ -455,6 +455,60 @@ fn tcp_failures_preserve_the_prefix_and_the_cause() {
 }
 
 #[test]
+fn outbound_slots_follow_handler_reentry_and_reuse_sequential_storage() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let src = r#"
+use std::net::{TcpStream, NetConnect, NetClose, withConnection};
+effect Next { fn enter() -> Int; }
+handler Stop implements Next {
+    fn enter() -> Int { 0 }
+}
+handler Again implements Next {
+    fn enter() -> Int needs NetConnect, NetClose, Stall {
+        handle withConnection(visit) with Stop
+    }
+}
+fn visit(stream: &TcpStream) -> Int needs Next {
+    Next.enter()
+}
+fn main() -> Int needs NetConnect, NetClose, Stall {
+    let first = handle withConnection(visit) with Stop;
+    if first != 0 {return first;}
+    handle withConnection(visit) with Again
+}
+"#;
+    for (handler, slots) in [("Stop", 1), ("Again", 2)] {
+        write(
+            path,
+            "client.alu",
+            &src.replace("with Again", &format!("with {handler}")),
+        );
+        let report = ok(path, &["explain", "--host", "client.alu"]);
+        assert!(
+            String::from_utf8(report.stdout)
+                .unwrap()
+                .contains(&format!("outbound TCP slots per thread {slots}"))
+        );
+        ok(path, &["build", "client.alu", "-o", "client"]);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let status = Command::new(path.join("client"))
+            .env("ALUNAN_CONNECT", listener.local_addr().unwrap().to_string())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{status}");
+        listener.set_nonblocking(true).unwrap();
+        for _ in 0..=slots {
+            listener.accept().unwrap();
+        }
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}
+
+#[test]
 fn fresh_callback_loans_survive_only_through_the_declared_result_source() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
@@ -1065,7 +1119,7 @@ fn scoped_callback_inputs_survive_forwarding_and_repeated_calls() {
     let path = dir.path();
     let src = include_str!("bind.alu");
     write(path, "bind.alu", src);
-    let expected = b"first\nfirst\nsecond\nsecond\n";
+    let expected = b"first\nfirst\nsecond\nsecond\nliteral\nliteral\nmiddle\nmiddle\n";
     assert_eq!(ok(path, &["run", "bind.alu"]).stdout, expected);
     ok(path, &["build", "bind.alu", "-o", "bound"]);
     let run = Command::new(path.join("bound")).output().unwrap();
@@ -1075,9 +1129,17 @@ fn scoped_callback_inputs_survive_forwarding_and_repeated_calls() {
         (
             src.replace(
                 "    forward(bind(write, data));",
-                "    let local = b\"local\"; forward(bind(write, local));",
+                "    let mut buf = [0u8; 2]; let local = &buf[0..2]; forward(bind(write, local));",
             ),
-            "immutable byte view or scalar parameter",
+            "bind needs a byte literal or an input view",
+        ),
+        (
+            src.replace("bind(marked, current, label)", "bind(marked, index, label)"),
+            "bind needs an immutable input",
+        ),
+        (
+            src.replace("bind(marked, current, label)", "bind(marked, true, label)"),
+            "expected usize",
         ),
         (
             src.replace(

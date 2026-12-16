@@ -188,10 +188,11 @@ for the packaged compiler.
 - [x] Preserve [live slices across handler re-entry](../tests/programs/reentrant.alu).
   With one static slot per array the first two lines were B and B.
   Automatic C arrays gave B and A, but nine 1 MiB arrays can exhaust the stack.
-  The [backend](../src/adr_0039_native_backend/arrays.rs) now sums the
+  The [backend](../src/adr_0039_native_backend/frames.rs) now sums the
   local arrays and the largest nested call, including handler methods.
-  Above 1 MiB it reserves that bound once per command and gives each active
-  call its own range. This assumes synchronous execution on one thread.
+  Above 1 MiB the native backend reserves that bound per thread and gives
+  each active call its own range. [Server tasks](adr/0089-connection-scheduling.md)
+  have separate storage even below that threshold.
   Run `cargo test --locked reentrant_arrays` under ASan and UBSan,
   `cargo test --locked native_local_handlers` for both engines and
   `cargo test --locked large_fixed_arrays` for the stack limit.

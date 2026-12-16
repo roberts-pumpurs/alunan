@@ -1,5 +1,5 @@
-mod arrays;
 mod entry;
+mod frames;
 
 use crate::{
     compiler::Program,
@@ -1071,6 +1071,13 @@ fn installations(c: &mut String, body: &Body, captures: usize, program: &Program
     }
 }
 
+pub fn outbound_slots(program: &Program, entry: usize) -> usize {
+    frames::peak(program, entry, |p, i| {
+        let sig = &p.signatures[i];
+        usize::from(sig.name == crate::host::CONNECT && p.aliases.visibility.toolchain(&sig.span))
+    })
+}
+
 pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     let (entry, protocol) = entry::select(program)?;
     let mut used = BTreeSet::new();
@@ -1295,7 +1302,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     if operations().any(|op| matches!(op, Op::SliceText(..) | Op::FindText(..))) {
         c.push_str(include_str!("text.c"));
     }
-    let peak = arrays::peak(program, entry);
+    let peak = frames::peak(program, entry, |p, i| frames::frame(&p.bodies[i]));
     if serving {
         writeln!(
             c,
@@ -1305,7 +1312,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     }
     let bindings = if crate::host::native(program) || matches!(current().backend, Backend::Wasi(_))
     {
-        crate::host::emit(program, &used, &mut c)
+        crate::host::emit(program, entry, &used, &mut c)
     } else {
         BTreeSet::new()
     };
@@ -1447,7 +1454,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                 writeln!(c, "    {} {};", ty(l.0), local(id)).unwrap();
             }
         }
-        let frame = reserve && arrays::frame(body) > 0;
+        let frame = reserve && frames::frame(body) > 0;
         if frame {
             if crate::host::native(program) {
                 c.push_str("    if (!next_frame) next_frame = arrays;\n");

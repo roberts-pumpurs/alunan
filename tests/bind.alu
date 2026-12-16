@@ -17,7 +17,19 @@ fn emit(data: Bytes) -> Unit needs Stdout {
     forward(bind(write, data));
 }
 
+fn marked(value: usize, data: Bytes, yes: Bool) -> Unit needs Stdout {
+    if yes && value == 1 { discard Stdout.line(data); }
+}
+
 fn main() -> Unit needs Stdout {
     emit(b"first");
     emit(b"second");
+    forward(bind(write, b"literal"));
+    let label = b"middle";
+    let mut index = 0;
+    while index < 3 {
+        let current = index;
+        forward(bind(marked, current, label));
+        index += 1;
+    }
 }
