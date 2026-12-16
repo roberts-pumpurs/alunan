@@ -37,6 +37,17 @@ Stall until it can. A growing file supplies no finite input bound.
 The table assumes bindings without dynamic allocation. Preserve any
 additional allocation requirements on every caller.
 
+## Parallel workers
+
+The [WebSocket server](../../examples/websocket/src/bin/server.alu)
+calls `std::thread::parallel(worker)`. It requires `Threads` and all
+effects of `worker`. Grant `ALUNAN_THREADS=all` to let the provider
+start one worker per available CPU. The callback receives its index
+and group size. The [provider](../adr/0082-scoped-parallelism.md)
+reserves the job table and thread stacks. The callback receives no
+allocator. Use `Threads.stopping()` to observe a shutdown request.
+A failed launch returns 2 before any callback starts.
+
 ## Bounded standard input and output
 
 The [input helpers](../../src/library/stdin.alu) take a mutable slice.

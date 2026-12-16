@@ -1,0 +1,12 @@
+use std::thread::{Threads, parallel};
+use std::io::Stdout;
+
+fn worker(index: usize, total: usize) -> Int needs Stdout {
+    let byte = if index == 0 { b"0" } else { b"1" };
+    match Stdout.write(byte) { Ok(_) => {}, Err(_) => { return 7; }, };
+    if total != 2 || index >= total { return 8; }
+    if index == 0 { return 17; }
+    23
+}
+
+fn main() -> Int needs Threads, Stdout { parallel(worker) }

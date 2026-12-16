@@ -138,6 +138,16 @@ pub fn check(
                             if name == "Stdout" {
                                 deny(Stdout, name)?;
                             }
+                            if name == "Threads"
+                                && callee.name == "count"
+                                && matches!(
+                                    crate::adr_0069_compilation_targets::current().backend,
+                                    crate::adr_0069_compilation_targets::Backend::Linux(_)
+                                )
+                            {
+                                deny(Alloc, "Threads.count")?;
+                                deny(Free, "Threads.count")?;
+                            }
                             if !crate::host::chip_service(name)
                                 && !(name == "Threads" && callee.name == "stopping")
                             {

@@ -233,6 +233,45 @@ fn main() -> Int needs Threads {
 }
 
 #[test]
+fn parallel_joins_started_workers_before_releasing_the_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let launch = with_faults(
+        dir.path(),
+        include_str!("library/worker-launch.alu"),
+        include_str!("library/worker-launch.c"),
+    );
+    let status = Command::new("sh")
+        .arg("tests/library/worker-launch.sh")
+        .arg(launch.get_program())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn linux_thread_count_can_allocate_a_wider_affinity_mask() {
+    let dir = tempfile::tempdir().unwrap();
+    for rule in ["Alloc", "Free"] {
+        write(
+            dir.path(),
+            "mask.alu",
+            &format!(
+                "use std::thread::Threads;
+             fn count() -> usize needs Threads forbids {rule} {{ Threads.count() }}
+             fn main() -> Unit needs Threads {{ discard count(); }}"
+            ),
+        );
+        for cmd in ["check", "build", "run"] {
+            err(
+                dir.path(),
+                &[cmd, "--target", "aarch64-unknown-linux-gnu", "mask.alu"],
+                &format!("Threads.count violates forbids {rule}"),
+            );
+        }
+    }
+}
+
+#[test]
 fn unused_service_is_not_a_launch_grant_and_missing_effect_is_rejected() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

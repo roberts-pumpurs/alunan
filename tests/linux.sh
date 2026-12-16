@@ -18,8 +18,8 @@ for cpu in aarch64 x86_64; do
     "$alu" build --target "$target" tests/library/streams.alu -o "$dir/streams"
     "$alu" build --target "$target" tests/library/signed-int.alu -o "$dir/signed"
     "$alu" build --target "$target" tests/library/nested-streams.alu -o "$dir/nested"
-    cp tests/library/nested-streams.py "$dir/"
-    for fixture in io-errors provider-errors launch-order; do
+    cp tests/library/nested-streams.py tests/library/worker-launch.sh "$dir/"
+    for fixture in io-errors provider-errors launch-order worker-launch; do
         "$alu" dump-c --target "$target" "tests/library/$fixture.alu" > "$dir/$fixture.c"
         compile -include "$PWD/tests/library/$fixture.c" "$dir/$fixture.c" -o "$dir/$fixture"
     done
@@ -47,6 +47,7 @@ for cpu in aarch64 x86_64; do
             for owner in L 3 2 1; do
                 FAIL_RELEASE=$owner check_launch 2 "$ready"
             done
+            sh worker-launch.sh ./worker-launch
             python nested-streams.py ./nested
             result=$(printf "round trip" | ./streams)
             test "$result" = "round trip"

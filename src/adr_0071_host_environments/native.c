@@ -23,10 +23,25 @@ static void request_stop(int sig) {
 static _Bool Threads_stopping(void *ctx) { return atomic_load(&stopping); }
 static size_t Threads_count(void *ctx) {
 #ifdef __linux__
-  cpu_set_t allowed;
-  if (sched_getaffinity(0, sizeof allowed, &allowed))
-    return 0;
-  return CPU_COUNT(&allowed);
+  cpu_set_t local;
+  if (!sched_getaffinity(0, sizeof local, &local))
+    return CPU_COUNT(&local);
+  // The kernel needs room for its highest CPU ID, even for a sparse mask.
+  int error = errno;
+  for (size_t bits = CPU_SETSIZE * 2; error == EINVAL && bits <= INT_MAX;
+       bits *= 2) {
+    size_t bytes = CPU_ALLOC_SIZE(bits);
+    cpu_set_t *mask = CPU_ALLOC(bits);
+    if (!mask)
+      return 0;
+    int rc = sched_getaffinity(0, bytes, mask);
+    error = errno;
+    size_t count = rc ? 0 : CPU_COUNT_S(bytes, mask);
+    CPU_FREE(mask);
+    if (!rc)
+      return count;
+  }
+  return 0;
 #else
   long n = sysconf(_SC_NPROCESSORS_ONLN);
   return n > 0 ? (size_t)n : 0;
@@ -124,18 +139,25 @@ static WallNowResult WallNow_now(void *ctx) {
 // The gate prevents partial startup from entering any user callback.
 typedef intptr_t (*Worker)(void *, size_t, size_t);
 typedef struct {
+  pthread_mutex_t lock;
+  _Bool ready;
+} Gate;
+typedef struct {
+  pthread_t thread;
   Worker invoke;
   void *context;
   size_t index, count;
-  _Atomic int *gate;
+  Gate *gate;
   intptr_t status;
 } Job;
 static void *run_job(void *ptr) {
   Job *job = ptr;
-  int state;
-  while (!(state = atomic_load(job->gate)))
-    sched_yield();
-  if (state > 0) {
+  if (pthread_mutex_lock(&job->gate->lock))
+    abort();
+  _Bool ready = job->gate->ready;
+  if (pthread_mutex_unlock(&job->gate->lock))
+    abort();
+  if (ready) {
     job->status = job->invoke(job->context, job->index, job->count);
     if (job->status)
       atomic_store(&stopping, 1);
@@ -144,10 +166,8 @@ static void *run_job(void *ptr) {
 }
 static intptr_t run_parallel(void *context, Worker invoke) {
   size_t count = Threads_count(NULL), started = 0;
-  if (!count || count > 1024)
+  if (!count)
     return 2;
-  pthread_t threads[1024];
-  Job jobs[1024];
   pthread_attr_t attr;
   if (pthread_attr_init(&attr))
     return 2;
@@ -155,21 +175,37 @@ static intptr_t run_parallel(void *context, Worker invoke) {
     pthread_attr_destroy(&attr);
     return 2;
   }
-  _Atomic int gate = 0;
+  Job *jobs = calloc(count, sizeof *jobs);
+  Gate gate = {.lock = PTHREAD_MUTEX_INITIALIZER};
+  if (!jobs || pthread_mutex_lock(&gate.lock)) {
+    pthread_mutex_destroy(&gate.lock);
+    pthread_attr_destroy(&attr);
+    free(jobs);
+    return 2;
+  }
   for (; started < count; started++) {
-    jobs[started] = (Job){invoke, context, started, count, &gate, 0};
-    if (pthread_create(&threads[started], &attr, run_job, &jobs[started]))
+    Job *job = &jobs[started];
+    *job = (Job){.invoke = invoke,
+                 .context = context,
+                 .index = started,
+                 .count = count,
+                 .gate = &gate};
+    if (pthread_create(&job->thread, &attr, run_job, job))
       break;
   }
   pthread_attr_destroy(&attr);
-  atomic_store(&gate, started == count ? 1 : -1);
+  gate.ready = started == count;
+  if (pthread_mutex_unlock(&gate.lock))
+    abort();
   intptr_t status = started == count ? 0 : 2;
   for (size_t i = 0; i < started; i++) {
-    if (pthread_join(threads[i], NULL))
+    if (pthread_join(jobs[i].thread, NULL))
       abort();
     if (!status)
       status = jobs[i].status;
   }
+  pthread_mutex_destroy(&gate.lock);
+  free(jobs);
   return status;
 }
 #endif
