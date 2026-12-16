@@ -113,12 +113,17 @@ fn compile_observed(
         ));
     }
     let command = signatures.iter().position(|f| {
+        let mut arguments = false;
+        let mut allocator = false;
         f.name == "main"
-            && matches!(f.result, Ty::Int | Ty::Never)
-            && matches!(f.params.as_slice(),
-                [(_, Ty::Arguments), (_, Ty::Allocator(_)), files @ ..]
-                | [(_, Ty::Arguments), files @ ..]
-                if files.iter().all(|(_, t)| matches!(t, Ty::AppendFile(_) | Ty::AppendDir(_) | Ty::Capability(..))))
+            && matches!(f.result, Ty::Int | Ty::Never | Ty::Unit)
+            && f.callbacks.is_empty()
+            && f.params.iter().all(|(_, ty)| match ty {
+                Ty::Arguments => !std::mem::replace(&mut arguments, true),
+                Ty::Allocator(_) => !std::mem::replace(&mut allocator, true),
+                Ty::AppendFile(_) | Ty::AppendDir(_) | Ty::Capability(..) => true,
+                _ => false,
+            })
     });
     let mut services = Vec::new();
     if let Some(main) = main {

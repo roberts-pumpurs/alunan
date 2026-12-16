@@ -17,6 +17,10 @@ fn fingerprint(path: &Path, hash: &mut blake3::Hasher) {
 }
 
 fn main() {
+    println!(
+        "cargo:rustc-env=ALUNAN_TARGET={}",
+        env::var("TARGET").unwrap()
+    );
     lalrpop::process_root().unwrap();
     // The disk cache uses Rust's derived Hash within a single compiler
     // version. A toolchain change can also change the encoding.

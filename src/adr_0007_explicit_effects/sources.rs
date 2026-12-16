@@ -23,6 +23,7 @@ pub struct Sources {
 struct Module {
     start: usize,
     preceding_lines: usize,
+    end: usize,
     name: String,
     imports: BTreeSet<usize>,
 }
@@ -43,7 +44,11 @@ impl Visibility {
             return 0..usize::MAX;
         }
         let id = self.module(site);
-        self.modules[id].start..self.modules.get(id + 1).map_or(usize::MAX, |m| m.start)
+        self.modules[id].start
+            ..self
+                .modules
+                .get(self.modules[id].end)
+                .map_or(usize::MAX, |m| m.start)
     }
 
     pub fn root_report(&self, sig: &crate::data::Signature) -> bool {
@@ -83,6 +88,43 @@ impl Visibility {
 }
 
 impl Sources {
+    pub fn from_crate(
+        krate: crate::adr_0067_modules::Crate,
+    ) -> std::result::Result<(Self, Vec<Declaration>, Visibility), String> {
+        let mut sources = Self {
+            text: String::new(),
+            files: vec![],
+            by_path: Default::default(),
+        };
+        let mut visibility = Visibility::default();
+        let mut declarations = vec![];
+        let mut preceding_lines = 0;
+        for (path, text, end) in krate.files {
+            let start = sources.text.len();
+            visibility.modules.push(Module {
+                start,
+                preceding_lines,
+                end,
+                name: path.display().to_string(),
+                imports: Default::default(),
+            });
+            preceding_lines += text.matches('\n').count() + 1;
+            sources.text.push_str(&text);
+            sources.files.push(File {
+                path,
+                range: start..sources.text.len(),
+            });
+            sources.text.push('\n');
+            if !text
+                .lines()
+                .all(|l| l.split("//").next().unwrap().trim().is_empty())
+            {
+                declarations.extend(parse_at(&text, start).map_err(|e| e.render_files(&sources))?);
+            }
+        }
+        Ok((sources, declarations, visibility))
+    }
+
     pub fn load(root: &Path) -> std::result::Result<(Self, Vec<Declaration>, Visibility), String> {
         let text = fs::read_to_string(root).map_err(|e| format!("{}: {e}", root.display()))?;
         let mut sources = Self {
@@ -171,6 +213,7 @@ impl Sources {
             let mut module = Module {
                 start: file.range.start,
                 preceding_lines,
+                end: id + 1,
                 name: file
                     .path
                     .strip_prefix(self.files[0].path.parent().unwrap())

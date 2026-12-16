@@ -16,6 +16,9 @@ petgraph = { version = "0.8.3", default-features = false, features = ["std"] }
 z3 = { version = "0.25.0", features = ["vendored"] }
 blake3 = "1.8.7"
 tempfile = "3.27.0"
+toml = "1.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
+semver = "1.0.28"
 
 # Avoid Z3's interactive debug assertions in the compiler process.
 [profile.dev.package.z3-sys]

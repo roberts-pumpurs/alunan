@@ -1,4 +1,4 @@
-mod lexer;
+pub(crate) mod lexer;
 use crate::{
     data::{Binary, Span, Ty},
     diagnostic::{Error, Result},

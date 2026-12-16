@@ -1,0 +1,573 @@
+//! Collect modules before resolving paths. A binding names its original
+//! declaration, including through aliases and dependency diamonds.
+use crate::{
+    adr_0068_packages::{Graph, Root},
+    adr_0070_core_by_default as prelude,
+    syntax::lexer,
+};
+use std::{
+    collections::{BTreeMap as Map, BTreeSet as Set},
+    fs,
+    path::{Path, PathBuf},
+};
+
+type Result<T> = std::result::Result<T, String>;
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+enum Item {
+    Module(usize),
+    Symbol(String),
+}
+#[derive(Clone, Debug)]
+struct Binding {
+    item: Item,
+    scope: Option<usize>,
+}
+struct Import {
+    path: Vec<String>,
+    alias: String,
+    scope: Option<usize>,
+}
+#[derive(Default)]
+struct Module {
+    path: PathBuf,
+    text: String,
+    tokens: Vec<(usize, usize)>,
+    skip: Map<usize, usize>,
+    root: usize,
+    parent: Option<usize>,
+    end: usize,
+    names: Map<String, Binding>,
+    imports: Vec<Import>,
+    deps: Map<String, usize>,
+}
+impl Module {
+    fn at(&self, i: usize) -> &str {
+        self.tokens.get(i).map_or("", |&(a, b)| &self.text[a..b])
+    }
+    fn fail(&self, i: usize, msg: impl std::fmt::Display) -> String {
+        let pos = self.tokens.get(i).map_or(self.text.len(), |t| t.0);
+        format!(
+            "{}:{}: {msg}",
+            self.path.display(),
+            self.text[..pos].matches('\n').count() + 1
+        )
+    }
+    fn close(&self, i: usize, left: &str, right: &str) -> Result<usize> {
+        let mut depth = 0;
+        for j in i..self.tokens.len() {
+            if self.at(j) == left {
+                depth += 1;
+            }
+            if self.at(j) == right {
+                depth -= 1;
+                if depth == 0 {
+                    return Ok(j);
+                }
+            }
+        }
+        Err(self.fail(i, format!("unclosed {left}")))
+    }
+    fn declare(&mut self, name: String, b: Binding) -> Result<()> {
+        if self.names.insert(name.clone(), b).is_some() {
+            return Err(self.fail(0, format!("duplicate declaration {name}")));
+        }
+        Ok(())
+    }
+    fn use_tree(
+        &self,
+        mut path: Vec<String>,
+        i: &mut usize,
+        scope: Option<usize>,
+        out: &mut Vec<Import>,
+    ) -> Result<()> {
+        loop {
+            if self.at(*i) == "{" {
+                *i += 1;
+                while self.at(*i) != "}" {
+                    self.use_tree(path.clone(), i, scope, out)?;
+                    if self.at(*i) == "," {
+                        *i += 1;
+                    } else if self.at(*i) != "}" {
+                        return Err(self.fail(*i, "expected , or }"));
+                    }
+                }
+                *i += 1;
+                return Ok(());
+            }
+            let word = self.at(*i);
+            if word.is_empty() || word == ";" {
+                return Err(self.fail(*i, "expected import path"));
+            }
+            if word != "self" || path.is_empty() {
+                path.push(word.into());
+            }
+            *i += 1;
+            if self.at(*i) == ":" && self.at(*i + 1) == ":" {
+                *i += 2;
+                continue;
+            }
+            let alias = if self.at(*i) == "as" {
+                *i += 2;
+                self.at(*i - 1).into()
+            } else {
+                path.last().unwrap().clone()
+            };
+            out.push(Import { path, alias, scope });
+            return Ok(());
+        }
+    }
+}
+
+#[derive(Default)]
+struct Tree {
+    modules: Vec<Module>,
+    libraries: Map<PathBuf, usize>,
+    stack: Set<PathBuf>,
+    facilities: Set<String>,
+}
+pub struct Crate {
+    pub files: Vec<(PathBuf, String, usize)>,
+}
+
+impl Tree {
+    fn library(&mut self, graph: &Graph, dir: &Path) -> Result<usize> {
+        if let Some(i) = self.libraries.get(dir) {
+            return Ok(*i);
+        }
+        let node = &graph.nodes[dir];
+        let root = self.load(node.lib.as_ref().unwrap(), None)?;
+        self.libraries.insert(dir.into(), root);
+        self.dependencies(graph, dir, root)?;
+        Ok(root)
+    }
+    fn dependencies(&mut self, graph: &Graph, dir: &Path, root: usize) -> Result<()> {
+        for (alias, p) in &graph.nodes[dir].deps {
+            let dep = self.library(graph, p)?;
+            self.modules[root].deps.insert(alias.clone(), dep);
+        }
+        Ok(())
+    }
+    fn load(&mut self, path: &Path, parent: Option<(usize, &Path)>) -> Result<usize> {
+        let real = path
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if !self.stack.insert(real.clone()) {
+            return Err(format!("recursive inclusion of {}", path.display()));
+        }
+        let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let dir = parent.map_or_else(|| path.parent().unwrap(), |(_, dir)| dir);
+        let id = self.collect(path, text, parent.map(|p| p.0), dir)?;
+        self.stack.remove(&real);
+        Ok(id)
+    }
+    fn scope(&self, id: usize, m: &Module, i: &mut usize) -> Result<Option<usize>> {
+        if m.at(*i) != "pub" {
+            return Ok(Some(id));
+        }
+        *i += 1;
+        if m.at(*i) != "(" {
+            return Ok(None);
+        }
+        *i += 1;
+        let scope = match m.at(*i) {
+            "crate" => m.root,
+            "super" => m.parent.ok_or_else(|| m.fail(*i, "super above root"))?,
+            "in" if m.at(*i + 1) == "crate" => {
+                *i += 1;
+                let mut ancestor = m.root;
+                while m.at(*i + 1) == ":" && m.at(*i + 2) == ":" {
+                    *i += 3;
+                    let Some(Binding {
+                        item: Item::Module(child),
+                        ..
+                    }) = self.modules[ancestor].names.get(m.at(*i))
+                    else {
+                        return Err(m.fail(*i, "expected ancestor module"));
+                    };
+                    ancestor = *child;
+                }
+                if !self.inside(id, Some(ancestor)) {
+                    return Err(m.fail(*i, "visibility must name an ancestor"));
+                }
+                ancestor
+            }
+            _ => return Err(m.fail(*i, "invalid visibility")),
+        };
+        *i += 1;
+        if m.at(*i) != ")" {
+            return Err(m.fail(*i, "expected )"));
+        }
+        *i += 1;
+        Ok(Some(scope))
+    }
+    fn collect(
+        &mut self,
+        path: &Path,
+        text: String,
+        parent: Option<usize>,
+        dir: &Path,
+    ) -> Result<usize> {
+        let id = self.modules.len();
+        let root = parent.map_or(id, |i| self.modules[i].root);
+        let mut errors = vec![];
+        let tokens = lexer::lex(&text, &mut errors)
+            .into_iter()
+            .map(|(a, _, b)| (a, b))
+            .collect();
+        if let Some(e) = errors.first() {
+            return Err(format!("{}: {}", path.display(), e.message));
+        }
+        let mut m = Module {
+            path: path.into(),
+            text,
+            tokens,
+            root,
+            parent,
+            ..Default::default()
+        };
+        self.modules.push(Module {
+            parent,
+            root,
+            ..Default::default()
+        });
+        let mut i = 0;
+        let mut depth = 0;
+        while i < m.tokens.len() {
+            let start = i;
+            let name = m.at(i);
+            if name.starts_with("zzAlu") {
+                return Err(m.fail(i, "reserved compiler identifier"));
+            }
+            if name == "{" {
+                depth += 1;
+                i += 1;
+                continue;
+            }
+            if name == "}" {
+                depth -= 1;
+                i += 1;
+                continue;
+            }
+            if depth != 0 {
+                i += 1;
+                continue;
+            }
+            let scope = self.scope(id, &m, &mut i)?;
+            let kind = m.at(i);
+            let name = m.at(i + 1).to_owned();
+            match kind {
+                "mod" => {
+                    let child_dir = dir.join(&name);
+                    let child = self.modules.len();
+                    m.declare(
+                        name.clone(),
+                        Binding {
+                            item: Item::Module(child),
+                            scope,
+                        },
+                    )?;
+                    self.modules[id].names = m.names.clone();
+                    match m.at(i + 2) {
+                        ";" => {
+                            let a = dir.join(format!("{name}.alu"));
+                            let b = child_dir.join("mod.alu");
+                            if a.is_file() == b.is_file() {
+                                return Err(m.fail(
+                                    i,
+                                    format!(
+                                        "expected exactly one of {} and {}",
+                                        a.display(),
+                                        b.display()
+                                    ),
+                                ));
+                            }
+                            self.load(if a.is_file() { &a } else { &b }, Some((id, &child_dir)))?;
+                            i += 3;
+                        }
+                        "{" => {
+                            let end = m.close(i + 2, "{", "}")?;
+                            let body = &m.text[m.tokens[i + 2].1..m.tokens[end].0];
+                            self.collect(path, body.to_owned(), Some(id), &child_dir)?;
+                            i = end + 1;
+                        }
+                        _ => return Err(m.fail(i, "expected ; or inline module")),
+                    }
+                    m.skip.insert(start, i);
+                }
+                "use" => {
+                    i += 1;
+                    let mut imports = vec![];
+                    m.use_tree(vec![], &mut i, scope, &mut imports)?;
+                    if m.at(i) != ";" {
+                        return Err(m.fail(i, "expected ; after use"));
+                    }
+                    m.imports.extend(imports);
+                    i += 1;
+                    m.skip.insert(start, i);
+                }
+                "import" => return Err(m.fail(i, "use mod and use in a package")),
+                "fn" if matches!(name.as_str(), "(" | "<") => {
+                    i += 1;
+                }
+                "fn" | "trait" | "struct" | "enum" | "effect" | "effects" | "handler" | "type" => {
+                    if name.is_empty()
+                        || name.starts_with("zzAlu")
+                        || matches!(name.as_str(), "std" | "core" | "alloc")
+                    {
+                        return Err(m.fail(i, "missing or reserved declaration name"));
+                    }
+                    let symbol = if id == 0 && name == "main" && kind == "fn" {
+                        name.clone()
+                    } else {
+                        format!("zzAlu{id}_{name}")
+                    };
+                    m.declare(
+                        name,
+                        Binding {
+                            item: Item::Symbol(symbol),
+                            scope,
+                        },
+                    )?;
+                    if start < i {
+                        m.skip.insert(start, i);
+                    }
+                    i += 2;
+                }
+                _ => {
+                    i += 1;
+                }
+            }
+        }
+        m.end = self.modules.len();
+        self.modules[id] = m;
+        Ok(id)
+    }
+    fn inside(&self, mut id: usize, scope: Option<usize>) -> bool {
+        let Some(scope) = scope else { return true };
+        while id != scope {
+            let Some(p) = self.modules[id].parent else {
+                return false;
+            };
+            id = p;
+        }
+        true
+    }
+    fn path(
+        &self,
+        origin: usize,
+        path: &[String],
+        active: &mut Set<(usize, String)>,
+    ) -> Result<Binding> {
+        let mut b = Binding {
+            item: Item::Module(origin),
+            scope: None,
+        };
+        let mut index = 0;
+        while index < path.len() {
+            let Item::Module(id) = b.item else {
+                return Err(format!("expected module before {}", path[index]));
+            };
+            let part = &path[index];
+            let m = &self.modules[id];
+            b = match part.as_str() {
+                "crate" if index == 0 => Binding {
+                    item: Item::Module(m.root),
+                    scope: None,
+                },
+                "self" if index == 0 => b,
+                "super" => Binding {
+                    item: Item::Module(m.parent.ok_or("super above root")?),
+                    scope: None,
+                },
+                "core" | "alloc" | "std" if index == 0 => {
+                    return Ok(Binding {
+                        item: Item::Symbol(prelude::resolve(&path.join("::"))?),
+                        scope: None,
+                    });
+                }
+                _ => self.lookup(id, part, active, index == 0)?,
+            };
+            if !self.inside(origin, b.scope) {
+                return Err(format!("private item {part} in {}", m.path.display()));
+            }
+            index += 1;
+        }
+        Ok(b)
+    }
+    fn lookup(
+        &self,
+        id: usize,
+        name: &str,
+        active: &mut Set<(usize, String)>,
+        first: bool,
+    ) -> Result<Binding> {
+        let m = &self.modules[id];
+        if let Some(b) = m.names.get(name) {
+            return Ok(b.clone());
+        }
+        let key = (id, name.to_owned());
+        if !active.insert(key.clone()) {
+            return Err(format!("cyclic import {name}"));
+        }
+        let result = (|| {
+            if let Some(u) = m.imports.iter().find(|u| u.alias == name) {
+                let b = self.path(id, &u.path, active)?;
+                if b.scope.is_some() && u.scope.is_none_or(|s| !self.inside(s, b.scope)) {
+                    return Err(format!("cannot widen visibility of {name}"));
+                }
+                return Ok(Binding {
+                    item: b.item,
+                    scope: u.scope,
+                });
+            }
+            let mut candidates = Map::new();
+            for u in m.imports.iter().filter(|u| u.alias == "*") {
+                let mut path = u.path.clone();
+                *path.last_mut().unwrap() = name.into();
+                if let Ok(b) = self.path(id, &path, active)
+                    && (b.scope.is_none() || u.scope.is_some_and(|s| self.inside(s, b.scope)))
+                {
+                    candidates.insert(b.item, (u.scope, path.join("::")));
+                }
+            }
+            if candidates.len() > 1 {
+                return Err(format!(
+                    "ambiguous {name}: {:?}",
+                    candidates.values().map(|p| &p.1).collect::<Vec<_>>()
+                ));
+            }
+            if let Some((item, (scope, _))) = candidates.into_iter().next() {
+                return Ok(Binding { item, scope });
+            }
+            if first && let Some(dep) = self.modules[m.root].deps.get(name) {
+                return Ok(Binding {
+                    item: Item::Module(*dep),
+                    scope: Some(m.root),
+                });
+            }
+            Err(format!("unresolved name {name}"))
+        })();
+        active.remove(&key);
+        result
+    }
+    fn resolve(&mut self, id: usize) -> Result<String> {
+        let m = &self.modules[id];
+        let mut aliases = Set::new();
+        for u in &m.imports {
+            if u.alias == "*" {
+                let base = &u.path[..u.path.len() - 1];
+                if !prelude::module(&base.join("::"))
+                    && !matches!(self.path(id, base, &mut Set::new())?.item, Item::Module(_))
+                {
+                    return Err(m.fail(0, "glob requires a module"));
+                }
+            } else {
+                if !aliases.insert(&u.alias) || m.names.contains_key(&u.alias) {
+                    return Err(m.fail(0, format!("conflicting import {}", u.alias)));
+                }
+                self.lookup(id, &u.alias, &mut Set::new(), true)
+                    .map_err(|e| m.fail(0, e))?;
+            }
+        }
+        let mut text = String::new();
+        let mut start = 0;
+        let mut i = 0;
+        while i < m.tokens.len() {
+            let (a, b) = m.tokens[i];
+            if let Some(&next) = m.skip.get(&i) {
+                text.push_str(&m.text[start..a]);
+                start = m.tokens[next - 1].1;
+                text.push_str(&"\n".repeat(m.text[a..start].matches('\n').count()));
+                i = next;
+                continue;
+            }
+            let word = m.at(i);
+            if !word.as_bytes()[0].is_ascii_alphabetic() && !word.starts_with('_')
+                || i > 0 && m.at(i - 1) == "."
+            {
+                i += 1;
+                continue;
+            }
+            let mut path = vec![word.to_owned()];
+            let mut last = i;
+            while m.at(last + 1) == ":" && m.at(last + 2) == ":" {
+                last += 3;
+                if m.at(last).is_empty() {
+                    return Err(m.fail(i, "missing path component"));
+                }
+                path.push(m.at(last).into());
+            }
+            let item = match self.path(id, &path, &mut Set::new()) {
+                Ok(b) => b.item,
+                Err(e) if last == i && e.starts_with("unresolved name") => {
+                    if prelude::optional(word) {
+                        return Err(m.fail(
+                            i,
+                            format!(
+                                "{word} requires an explicit use of {}",
+                                prelude::origin(word)
+                            ),
+                        ));
+                    }
+                    i += 1;
+                    continue;
+                }
+                Err(e) => return Err(m.fail(i, e)),
+            };
+            if let Item::Symbol(s) = item {
+                if s.starts_with("zzAluHost") {
+                    self.facilities.insert(s.clone());
+                }
+                text.push_str(&m.text[start..a]);
+                text.push_str(&s);
+                start = m.tokens[last].1;
+            } else if last > i {
+                return Err(m.fail(i, "expected a declaration, found a module"));
+            }
+            i = last + 1;
+            let _ = b;
+        }
+        text.push_str(&m.text[start..]);
+        Ok(text)
+    }
+}
+
+pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
+    let mut tree = Tree::default();
+    tree.load(&root.file, None)?;
+    if let Some(g) = graph {
+        let node = &g.nodes[&root.package];
+        if root.binary.is_some() && node.lib.is_some() {
+            let lib = tree.library(g, &root.package)?;
+            tree.modules[0]
+                .deps
+                .insert(crate::adr_0068_packages::ident(&node.name)?, lib);
+        }
+        tree.dependencies(g, &root.package, 0)?;
+    }
+    let mut files = vec![];
+    for id in 0..tree.modules.len() {
+        let text = tree.resolve(id)?;
+        let m = &tree.modules[id];
+        files.push((m.path.clone(), text, m.end));
+    }
+    if !tree.facilities.is_empty() {
+        files.push((
+            "std".into(),
+            prelude::declarations(&tree.facilities)?,
+            files.len() + 1,
+        ));
+    }
+    Ok(Crate { files })
+}
+
+pub fn uses_modules(path: &Path) -> Result<bool> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let tokens = lexer::lex(&text, &mut vec![]);
+    Ok(tokens.windows(2).any(|p| {
+        let first = &text[p[0].0..p[0].2];
+        let second = &text[p[1].0..p[1].2];
+        matches!(first, "mod" | "use") && second.starts_with(|c: char| c.is_ascii_alphabetic())
+            || first == ":" && second == ":"
+    }))
+}

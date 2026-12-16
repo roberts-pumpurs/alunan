@@ -1334,11 +1334,12 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         entry::pattern(&mut c, protocol, entry, &program.signatures[entry]);
         return Ok(c);
     }
-    let mut args = vec!["(Arguments){argv, (size_t)argc}".to_owned()];
+    let mut args = Vec::<String>::new();
     let mut files = vec![];
     let mut denied = String::new();
-    for (_, ty) in &program.signatures[entry].params[1..] {
+    for (_, ty) in &program.signatures[entry].params {
         match ty {
+            Ty::Arguments => args.push("(Arguments){argv, (size_t)argc}".into()),
             Ty::Allocator(_) => args.push("&system_allocator".into()),
             Ty::AppendFile(_) => {
                 let name = format!("file{}", files.len());
@@ -1374,17 +1375,32 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         };
         args.push(format!("(S{id}){{{host}.context, {host}.call}}"));
     }
-    let ret = if program.signatures[entry].result == Ty::Never {
-        ""
-    } else {
-        "return (uint8_t)"
+    let (ret, end) = match program.signatures[entry].result {
+        Ty::Never => ("", ""),
+        Ty::Unit => ("", " return 0;"),
+        _ => (
+            "intptr_t status = ",
+            " return status >= 0 && status <= 255 ? (int)status : 2;",
+        ),
     };
     if files.is_empty() {
-        writeln!(c,"int main(int argc, char **argv) {{\n    signal(SIGPIPE, SIG_IGN);\n    {ret}f{entry}({});\n}}",args.join(", ")).unwrap();
+        let setup = if program.signatures[entry].needs.contains(&Effect::Stdout)
+            || !program.services.is_empty()
+        {
+            "signal(SIGPIPE, SIG_IGN);"
+        } else {
+            ""
+        };
+        writeln!(
+            c,
+            "int main(int argc, char **argv) {{\n    {setup}\n    {ret}f{entry}({});{end}\n}}",
+            args.join(", ")
+        )
+        .unwrap();
     } else {
         writeln!(
             c,
-            "int alunan_command(int argc, char **argv, {}) {{\n    {ret}f{entry}({});\n}}",
+            "int alunan_command(int argc, char **argv, {}) {{\n    {ret}f{entry}({});{end}\n}}",
             files.join(", "),
             args.join(", ")
         )

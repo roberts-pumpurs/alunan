@@ -553,12 +553,13 @@ impl Program {
         grants: Grants<'_>,
     ) -> Option<Result<u8, Aborted>> {
         let entry = self.command?;
-        let mut stack = vec![Value::Arguments(argv)];
+        let mut stack = Vec::new();
         let mut requests = grants.requests.iter().copied();
         let mut writers = grants.writers.iter().copied();
         let mut directories = grants.directories.iter().copied();
-        for (_, ty) in &self.signatures[entry].params[1..] {
+        for (_, ty) in &self.signatures[entry].params {
             stack.push(match ty {
+                Ty::Arguments => Value::Arguments(argv),
                 Ty::Allocator(_) => Value::Allocator(0),
                 Ty::Capability(..) => Value::Capability(requests.next()),
                 Ty::AppendDir(_) => Value::Directory(directories.next()),
@@ -584,7 +585,7 @@ impl Program {
                 diagnostics,
             },
         );
-        Some(result.map(|v| v.scalar() as u8))
+        Some(result.map(|v| u8::try_from(v.scalar()).unwrap_or(2)))
     }
 
     #[cfg(test)]
