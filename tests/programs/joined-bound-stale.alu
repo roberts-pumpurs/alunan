@@ -1,0 +1,16 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn room(n: usize) -> usize {
+    if n > 0 { n - 1 } else { 0 }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut size = 4;
+    let mut i = 0;
+    while i < 2 {
+        let saved: AtMost(room(size)) = 3;
+        size = 1;
+        i += 1;
+    }
+    0
+}

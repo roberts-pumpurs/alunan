@@ -1,0 +1,21 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn room(n: usize) -> usize {
+    if n > 0 { n - 1 } else { 0 }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let first = argv.len() > 1;
+    let size = if first { 3 + 1 } else { 5 - 1 };
+    let data = match first { true => b"abcd", false => b"wxyz" };
+    let n: AtMost(room(size)) = 3;
+    let m: AtMost(room(data.len())) = 3;
+    let mut i = 0;
+    while i < 2 {
+        let saved: AtMost(room(size)) = 3;
+        if saved != m { return 2; }
+        i += 1;
+    }
+    if n <= data.len() { discard Stdout.line(&data[0..n]); }
+    0
+}

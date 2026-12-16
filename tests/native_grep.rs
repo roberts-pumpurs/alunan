@@ -3346,3 +3346,8 @@ fn mutual_tail_transfers_release_array_storage_before_switching_frames() {
     // Two bytes in the caller plus the larger of the two tail frames.
     assert!(c.contains("arrays[1048579]"), "{c}");
 }
+
+#[test]
+fn joined_bound_keeps_the_chosen_bytes_without_a_runtime_helper() {
+    check_guarded_output("joined-bound", 5, &["wxy", "abc"]);
+}

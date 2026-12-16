@@ -1,5 +1,6 @@
 //! Type calls use the same function indices as executable calls. Only
-//! their declared preconditions and postconditions enter the caller proof.
+//! their contracts and checked concrete answers enter the caller proof.
+pub mod inputs;
 use crate::{
     adr_0042_reusable_indices::{Conditions, Limit},
     data::*,

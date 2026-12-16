@@ -1478,7 +1478,9 @@ impl Program {
             steps: 4096,
             ..Work::default()
         };
-        for (block, code) in self.bodies[index].blocks.iter() {
+        let mut incoming = crate::adr_0044_pure_functions::inputs::incoming(&self.bodies[index]);
+        for (block, known) in incoming.iter_mut() {
+            let code = &self.bodies[index].blocks[block];
             if !code
                 .instructions
                 .iter()
@@ -1486,49 +1488,41 @@ impl Program {
             {
                 continue;
             }
-            // Block-local constants only. Neither arm of a join can lend
-            // its answer to the other, or to the next trip round a loop.
-            let mut known = la_arena::ArenaMap::<LocalId, Option<usize>>::new();
             for (position, inst) in code.instructions.iter().enumerate() {
-                let read = |id: &LocalId| known.get(*id).copied().flatten();
-                let value = match &inst.op {
-                    Op::BoundLiteral(n) | Op::Constant(n) | Op::Array(_, n) => Some(*n),
-                    Op::Bytes(bytes) => Some(bytes.len()),
-                    Op::SnapshotLimit(x) | Op::Len(x) | Op::Copy(x) => read(x),
-                    Op::BoundCall(f, args, _) if ready[*f] => {
-                        let result =
-                            args.iter()
-                                .map(read)
-                                .collect::<Option<Vec<_>>>()
-                                .and_then(|values| {
-                                    let result = self.bounded_answer(
-                                        *f,
-                                        values.into_iter().map(Value::Scalar).collect(),
-                                        &mut work,
-                                    );
-                                    if work.exhausted && exhausted.is_none() {
-                                        exhausted =
-                                            Some(self.bodies[index].sites[inst.site].clone());
-                                    }
-                                    if trace {
-                                        let name = &self.signatures[*f].name;
-                                        match result {
-                                            Some(n) => eprintln!("evaluate bound {name} = {n}"),
-                                            None => eprintln!(
-                                                "use contract for {name} after bounded evaluation"
-                                            ),
-                                        }
-                                    }
-                                    result
-                                });
-                        if let Some(n) = result {
-                            answers.push((block, position, n));
-                        }
-                        result
+                if let Op::BoundCall(f, args, _) = &inst.op
+                    && ready[*f]
+                {
+                    let result = args
+                        .iter()
+                        .map(|id| known.read(id))
+                        .collect::<Option<Vec<_>>>()
+                        .and_then(|values| {
+                            let result = self.bounded_answer(
+                                *f,
+                                values.into_iter().map(Value::Scalar).collect(),
+                                &mut work,
+                            );
+                            if work.exhausted && exhausted.is_none() {
+                                exhausted = Some(self.bodies[index].sites[inst.site].clone());
+                            }
+                            if trace {
+                                let name = &self.signatures[*f].name;
+                                match result {
+                                    Some(n) => eprintln!("evaluate bound {name} = {n}"),
+                                    None => eprintln!(
+                                        "use contract for {name} after bounded evaluation"
+                                    ),
+                                }
+                            }
+                            result
+                        });
+                    if let Some(n) = result {
+                        answers.push((block, position, n));
                     }
-                    _ => None,
-                };
-                known.insert(inst.dest, value);
+                    known.assign(inst.dest, result);
+                } else {
+                    known.step(inst);
+                }
             }
         }
         // The proof key hashes the answer. Re-evaluate concrete inputs

@@ -1,0 +1,19 @@
+type AtMost(limit: usize) = { n: usize | n <= limit };
+
+fn room(n: usize) -> usize {
+    if n > 0 { n - 1 } else { 0 }
+}
+
+effect Tick { fn tick() -> Unit; }
+handler Countdown(n: &mut usize) implements Tick {
+    fn tick() -> Unit {
+        if n != 0 { n -= 1; }
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut size = 4;
+    if argv.len() > 1 { handle Tick.tick() with Countdown(&mut size); }
+    let saved: AtMost(room(size)) = 3;
+    0
+}

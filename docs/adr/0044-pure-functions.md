@@ -180,7 +180,7 @@ Editing `oneLess` to return zero changes the answer and invalidates the
 proof in `main`. Both a clean check and a warm check reject the count.
 The compiler recomputes concrete answers before looking up proofs.
 
-The compiler follows constants and known lengths within one basic block.
+The compiler follows constants and known lengths through copies and branches.
 It attempts scalar operations and direct calls with checked arithmetic.
 It still proves each input requirement, including the positive length
 in [this rejected call](../../tests/programs/literal-underflow.alu).
@@ -192,3 +192,24 @@ depth to 31 active helper frames. These limits bound work
 on acyclic graphs where each function calls its predecessor twice.
 If evaluation stops, the solver can still use the contract. If that
 proof fails, the diagnostic identifies an exhausted evaluation budget.
+
+### Inputs after a branch
+
+In [joined-bound.alu](../../tests/programs/joined-bound.alu), both
+`3 + 1` and `5 - 1` supply four. A separate `match` selects different
+bytes with the same length. Each `room` call in a type gets four and
+returns three. The program still prints different bytes for the two
+choices.
+
+The [input analysis](../../src/adr_0044_pure_functions/inputs.rs)
+keeps a number or length at a join only when every incoming edge
+agrees. It revisits a loop until its inputs stop changing. Only then
+can the interpreter spend the evaluation budget on a concrete call.
+The arithmetic checker still proves the source additions and
+subtractions fit.
+
+Run `cargo test --locked joined_bound`. Shortening either literal,
+changing one arm or editing the body of `room` invalidates the proof.
+A [loop assignment](../../tests/programs/joined-bound-stale.alu)
+or a [handler write](../../tests/programs/joined-bound-handler.alu)
+also removes the fact. No call to `room` survives in generated C.

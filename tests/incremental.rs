@@ -2990,3 +2990,36 @@ fn mutual_tail_checks_each_edge_and_rejects_pending_work_after_an_edit() {
         invoke(&home.join("restored"), &file, "dump-c", &[])
     );
 }
+
+#[test]
+fn joined_bound_rechecks_every_path_before_reusing_a_concrete_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/joined-bound.alu");
+    fs::write(&file, source).unwrap();
+    let initial = trace(home, &file);
+    assert_eq!(initial.matches("evaluate bound room = 3").count(), 3);
+    for bad in [
+        source.replace("else { 5 - 1 }", "else { 1 }"),
+        source.replace("first { 3 + 1 }", "first { 1 }"),
+        source.replace("wxyz", "wx"),
+        source.replace("abcd", "a"),
+        source.replace("n - 1", "0"),
+        include_str!("programs/joined-bound-stale.alu").to_owned(),
+        include_str!("programs/joined-bound-handler.alu").to_owned(),
+    ] {
+        let error = rejected_edits(home, &file, &bad);
+        assert!(
+            error.contains("cannot prove the required count bound"),
+            "{error}"
+        );
+    }
+    fs::write(&file, format!("// shifted\n{source}")).unwrap();
+    let restored = trace(home, &file);
+    assert!(restored.contains("reuse arithmetic(main)"), "{restored}");
+    assert_eq!(restored.matches("evaluate bound room = 3").count(), 3);
+    let code = invoke(home, &file, "dump-c", &[]);
+    assert!(code.status.success());
+    assert!(!String::from_utf8(code.stdout).unwrap().contains("room"));
+}
