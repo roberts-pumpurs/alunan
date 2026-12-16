@@ -18,6 +18,9 @@ tracks implementation evidence, conflicts and release checks.
 The [hardware review](reviews/hardware.md) traces the example
 interfaces to their language and provider requirements.
 
+The [Rust support series](0090_rust_support/README.md) groups related
+records in one folder named after its first decision.
+
 Each record appears below under its main question. Keep numbered files
 at stable paths. The [compiler](../../src/main.rs) includes some of them
 directly. For a proposal that crosses layers, state its primary scope
@@ -52,6 +55,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0024. Permission aliases and lifetimes](0024-permission-aliases.md)
 * [0051. Cleanup on failure](0051-error-cleanup.md)
 * [0052. Cleanup on scope exit](0052-defer.md)
+* [0093. Foreign types and ownership](0090_rust_support/0093-types-and-ownership.md)
 
 ### Borrowing and proofs
 
@@ -66,6 +70,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0056. Mutable slice results](0056-slice-results.md)
 * [0080. Callback lifetimes](0080-callback-lifetimes.md)
 * [0088. Bound callbacks](0088-bound-callbacks.md)
+* [0097. Foreign callbacks and concurrency](0090_rust_support/0097-callbacks-and-concurrency.md)
 
 ### Effects and handlers
 
@@ -80,6 +85,8 @@ a hardware-independent example before adopting it as a general rule.
 * [0084. Trait effect bounds](0084-trait-effect-bounds.md)
 * [0081. Execution restrictions](0081-execution-restrictions.md)
 * [0082. Scoped parallelism](0082-scoped-parallelism.md)
+* [0090. Foreign interfaces and trusted execution](0090_rust_support/0090-foreign-interfaces.md)
+* [0094. Foreign effects](0090_rust_support/0094-foreign-effects.md)
 
 ### Authority and resource identity
 
@@ -98,6 +105,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0048. Panic recovery](0048-panic-recovery.md)
 * [0049. Typed raises](0049-typed-raise.md)
 * [0050. Explicit propagation](0050-explicit-propagation.md)
+* [0095. Foreign failure and cleanup](0090_rust_support/0095-failure-and-cleanup.md)
 
 ## Library contracts
 
@@ -141,6 +149,7 @@ a hardware-independent example before adopting it as a general rule.
 
 * [0074. Trusted declarations](0074-trusted-declarations.md)
 * [0077. Register access](0077-register-access.md)
+* [0098. Rust build execution](0090_rust_support/0098-build-execution.md)
 
 ## Compiler and tooling
 
@@ -160,13 +169,33 @@ a hardware-independent example before adopting it as a general rule.
 * [0060. Loan analysis](0060-loan-analysis.md)
 * [0061. Constraint checking](0061-constraint-checking.md)
 * [0062. Parser architecture](0062-parser-architecture.md)
+* [0092. Rust API discovery and generated bindings](0090_rust_support/0092-binding-generation.md)
+* [0096. Rust generic calls](0090_rust_support/0096-generic-calls.md)
 
 ### Distribution and packages
 
 * [0040. Compiler distribution](0040-compiler-distribution.md)
 * [0068. Packages](0068-packages.md)
+* [0091. Rust crate dependencies and Cargo](0090_rust_support/0091-cargo-integration.md)
 
 ### Feedback for authors
 
 * [0057. Contract diagnostics](0057-contract-diagnostics.md)
 * [0065. Contract narrowing](0065-contract-narrowing.md)
+
+### [Formal verification](0100_formal_verification/README.md)
+
+* [0100. Formal verification and trust](0100_formal_verification/0100-verification.md)
+* [0101. Executable semantics of checked IR](0100_formal_verification/0101-semantics.md)
+* [0102. Lean extraction](0100_formal_verification/0102-lean.md)
+* [0103. Proof obligations and automatic discharge](0100_formal_verification/0103-obligations.md)
+* [0104. State machine extraction](0100_formal_verification/0104-machines.md)
+* [0105. Abstraction and refinement proofs](0100_formal_verification/0105-refinement.md)
+* [0106. Formal models of effects and handlers](0100_formal_verification/0106-effects.md)
+* [0107. Veil protocol verification](0100_formal_verification/0107-veil.md)
+* [0108. Scheduling, crashes and recovery](0100_formal_verification/0108-concurrency.md)
+* [0109. Safety, liveness and fairness](0100_formal_verification/0109-progress.md)
+* [0110. Verification packages and invalidation](0100_formal_verification/0110-packages.md)
+* [0111. Verification results and trace replay](0100_formal_verification/0111-diagnostics.md)
+* [0112. Proof and state machine views](0100_formal_verification/0112-views.md)
+* [0113. Rust dependencies in formal proofs](0100_formal_verification/0113-rust.md)

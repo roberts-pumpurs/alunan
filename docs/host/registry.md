@@ -66,10 +66,15 @@ column follow ordinary ownership and handler rules.
 | Free<A> | Matching allocator and storage owner | [Return storage](../adr/0028-resource-effects.md) |
 | Reset | Exclusive arena | [Reset an arena](../adr/0028-resource-effects.md) |
 | Suspend | No capability | [Possible task suspension](../adr/0005-suspension.md) |
+| `Foreign<D>` | Resolved dependency D and an environment permitting ambient execution | [Unreviewed native execution](../adr/0090_rust_support/0090-foreign-interfaces.md#unreviewed-execution) |
 | Stall | No capability | [Possible nontermination](../adr/0045-termination.md) |
 | Abort | No resource grant | [Process termination](../adr/0047-abort.md) |
 | Panic | Enclosing recovery boundary where handled | [Panic](../adr/0048-panic-recovery.md) |
 | Raise<E> | Matching typed handler where handled | [Raise](../adr/0049-typed-raise.md) |
+
+`Foreign<D>` marks an unreviewed call that can use the process's
+ambient authority. It cannot satisfy a host grant. An executable
+that uses it cannot claim that these tables bound all native activity.
 
 Bare Alloc and Free quantify over allocator identity. Never is a result
 type. It gives no authority. A host exit that ends the process must
