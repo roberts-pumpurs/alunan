@@ -8,13 +8,14 @@ impl Builder<'_> {
         fields: &[(String, Expr)],
         span: &Span,
     ) -> Result<(Ty, Op)> {
-        let Some(record) = self.defs.aliases.record(name) else {
+        let Some(mut record) = self.defs.aliases.record(name) else {
             return Err(Error::new(span.clone(), format!("unknown struct `{name}`")));
         };
         let decl = self.defs.aliases.records.get(record);
         // Evaluate expressions in source order. The finished value uses
         // declaration order so every caller agrees on the layout.
         let mut values = vec![None; record.width];
+        let mut brand = None;
         for (name, value) in fields {
             let index = decl.index(name, &value.span)?;
             if values[index].is_some() {
@@ -24,7 +25,20 @@ impl Builder<'_> {
                 ));
             }
             let field = &decl.fields[index];
-            let input = self.expect(value, field.ty)?;
+            let input = if let Ty::Buffer(mut storage) = field.ty {
+                let id = self.expr(value)?;
+                let actual = self.ty(id);
+                let Ty::Buffer(got) = actual else {
+                    return Err(self.mismatch(&value.span, field.ty, actual));
+                };
+                storage.brand = *brand.get_or_insert(got.brand);
+                if got != storage {
+                    return Err(self.mismatch(&value.span, Ty::Buffer(storage), actual));
+                }
+                id
+            } else {
+                self.expect(value, field.ty)?
+            };
             match &field.requirement {
                 Some(Requirement::Bound(contract)) => {
                     let op = Op::CheckLimit(input, contract.bound.bind(&[]));
@@ -49,6 +63,7 @@ impl Builder<'_> {
             )
             .related(decl.span.clone(), "struct declared here"));
         }
+        record.brand = brand;
         Ok((
             Ty::Record(record),
             Op::Record(values.into_iter().flatten().collect()),
@@ -77,6 +92,14 @@ impl Builder<'_> {
         };
         let decl = self.defs.aliases.records.get(record);
         let index = decl.index(field, span)?;
+        if decl.fields[index].ty.holds_buffer() {
+            return Err(Error::new(
+                span.clone(),
+                format!(
+                    "field `{field}` owns storage, split the struct with `let {{ {field}, ..rest }} = move ...`"
+                ),
+            ));
+        }
         Ok(self.field_value(id, index, &decl.fields[index], span))
     }
 
@@ -87,7 +110,14 @@ impl Builder<'_> {
         field: &crate::adr_0035_library_policies::Field,
         span: &Span,
     ) -> LocalId {
-        let value = self.emit(field.ty, Op::Field(id, index), span);
+        let ty = match field.ty {
+            Ty::Buffer(mut storage) => {
+                storage.brand = self.ty(id).record().unwrap().brand.unwrap();
+                Ty::Buffer(storage)
+            }
+            ty => ty,
+        };
+        let value = self.emit(ty, Op::Field(id, index), span);
         if let Some(Requirement::Bound(contract)) = &field.requirement {
             self.emit(
                 Ty::Unit,
@@ -124,6 +154,15 @@ impl Builder<'_> {
                     "missing field `{}`, bind all remaining fields with `..rest`",
                     first.name
                 ),
+            ));
+        }
+        if let Some((name, site)) = rest
+            && name == "_"
+            && remainder.brand.is_some()
+        {
+            return Err(Error::new(
+                site.clone(),
+                "a wildcard cannot abandon an owned remainder",
             ));
         }
         for (name, site) in fields.iter().chain(rest) {

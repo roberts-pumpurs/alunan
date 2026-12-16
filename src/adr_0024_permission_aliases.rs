@@ -31,8 +31,10 @@ pub fn resolve(
         .iter()
         .enumerate()
         .filter_map(|(i, (_, ty))| {
-            (!owners.contains_key(&i)
-                && (ty.borrowed_view() || matches!(ty, Ty::ByteArray | Ty::Buffer(_))))
+            // A moved struct can carry views of other storage. It never
+            // lends one of its own buffers through a by-value parameter.
+            (ty.borrowed_view()
+                || (!owners.contains_key(&i) && matches!(ty, Ty::ByteArray | Ty::Buffer(_))))
             .then_some(i)
         })
         .collect::<Vec<_>>();

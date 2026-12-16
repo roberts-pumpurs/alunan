@@ -6,7 +6,27 @@ use std::collections::{HashMap, HashSet};
 
 // An owner arrives as a parameter, a fresh allocation or a move.
 // Require the same owners on every incoming edge, including loop back edges.
-pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<()> {
+pub fn check(
+    body: &Body,
+    sig: &Signature,
+    signatures: &[Signature],
+    aliases: &crate::aliases::Aliases,
+) -> Result<()> {
+    let cleanup = |id: LocalId| {
+        let ty = body.locals[id].0;
+        if let Ty::Record(record) = ty {
+            let decl = aliases.records.get(record);
+            let name = &decl
+                .fields
+                .iter()
+                .find(|f| f.ty.holds_buffer())
+                .unwrap()
+                .name;
+            format!("releasing or transferring field `{name}` in {}", decl.name)
+        } else {
+            format!("{}.free", ty.storage().unwrap().name())
+        }
+    };
     let mut owners: HashMap<_, _> = body
         .blocks
         .values()
@@ -55,6 +75,9 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
         if let Some(site) = body.permanent_loops.get(id) {
             handoff(&live, site)?;
         }
+        // Every split is straight-line. The record's obligation ends
+        // once each owned field has become a separate live owner.
+        let mut extracted = HashMap::<LocalId, HashSet<usize>>::new();
         for inst in &block.instructions {
             let check_use = |buffer: LocalId| -> Result<()> {
                 if let Some(origin) = owners.get(&buffer)
@@ -69,6 +92,38 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 Ok(())
             };
             match &inst.op {
+                Op::Record(fields) => {
+                    for &value in fields {
+                        if body.locals[value].0.holds_buffer() && !live.remove(&value) {
+                            return Err(Error::new(
+                                inst.span.clone(),
+                                "a struct field requires a live buffer owner",
+                            ));
+                        }
+                    }
+                }
+                Op::Field(src, index) if body.locals[inst.dest].0.holds_buffer() => {
+                    check_use(*src)?;
+                    let record = body.locals[*src].0.record().unwrap();
+                    let fields = extracted.entry(*src).or_default();
+                    if !fields.insert(*index) {
+                        return Err(Error::new(inst.span.clone(), "field already moved"));
+                    }
+                    if fields.len()
+                        == aliases
+                            .records
+                            .get(record)
+                            .fields
+                            .iter()
+                            .filter(|f| f.ty.holds_buffer())
+                            .count()
+                    {
+                        live.remove(src);
+                    }
+                }
+                Op::Copy(src) if matches!(body.locals[inst.dest].0, Ty::Receiver(..)) => {
+                    check_use(*src)?
+                }
                 Op::UnwrapError(src, 1) => check_use(*src)?,
                 Op::PairError([src, _], _)
                 | Op::Take(src)
@@ -131,8 +186,14 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                         .filter(|b| !releases.contains(b))
                         .min_by_key(|i| i.into_raw())
                     {
-                        let mut error = Error::new(inst.span.clone(), format!("a callback can raise before {}.free, schedule cleanup before the call", body.locals[*buffer].0.storage().unwrap().name()))
-                            .related(owners[buffer].clone(), "owner acquired here");
+                        let mut error = Error::new(
+                            inst.span.clone(),
+                            format!(
+                                "a callback can raise before {}, schedule cleanup before the call",
+                                cleanup(*buffer)
+                            ),
+                        )
+                        .related(owners[buffer].clone(), "owner acquired here");
                         if let Some(release) = later_release(body, *buffer, &inst.span) {
                             error =
                                 error.related(release.span.clone(), "a raise skips this release");
@@ -213,10 +274,7 @@ pub fn check(body: &Body, sig: &Signature, signatures: &[Signature]) -> Result<(
                 if let Some(id) = live.iter().min_by_key(|i| i.into_raw()) {
                     let mut error = Error::new(
                         block.span.clone(),
-                        format!(
-                            "owner may leave scope without {}.free",
-                            body.locals[*id].0.storage().unwrap().name()
-                        ),
+                        format!("owner may leave scope without {}", cleanup(*id)),
                     )
                     .related(owners[id].clone(), "owner created here");
                     if let Some(release) = later_release(body, *id, &block.span) {
@@ -463,6 +521,32 @@ mod owned_results {
         compile(
             &src.replace("let b:", "let next = checkedAdd(n, 1)?; let b:")
                 .replace("Ok(move b), checkedAdd(n, 1)?", "Ok(move b), next"),
+        )
+        .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod owned_remainder {
+    use crate::compiler::compile;
+
+    #[test]
+    fn a_fallible_initializer_cannot_strand_an_earlier_field() {
+        let code = "
+            struct Row<A> { data: Buffer<A>, n: usize }
+            fn test<A>(alloc: &mut Allocator<A>, n: usize) -> Result<Unit, Overflow> needs Free<A> {
+                let b: Buffer<A> = Buffer.empty();
+                let row = Row { data: move b, n: checkedAdd(n,1)? };
+                let { data, ..rest } = move row;
+                Buffer.free(move data,alloc);
+                Ok(())
+            }";
+        let err = compile(code).err().unwrap();
+        assert!(err.message.contains("without Buffer.free"), "{err:?}");
+        compile(
+            &code
+                .replace("let b:", "let next = checkedAdd(n,1)?; let b:")
+                .replace("n: checkedAdd(n,1)?", "n: next"),
         )
         .unwrap();
     }

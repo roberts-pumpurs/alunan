@@ -23,11 +23,21 @@ pub fn parameter(ty: Ty) -> Option<usize> {
     match ty {
         Ty::Buffer(storage) | Ty::Result(Success::Buffer(storage), _) => Some(storage.brand),
         Ty::Allocator(i) => Some(i),
+        Ty::Record(r) => r.brand,
         _ => None,
     }
 }
 
 pub fn mismatch(expected: Ty, actual: Ty, names: &[String]) -> Option<String> {
+    if let (Ty::Record(want), Ty::Record(got)) = (expected, actual)
+        && want.id == got.id
+        && want.brand != got.brand
+    {
+        return Some(format!(
+            "allocator identity mismatch for struct: expected {}, found {}",
+            names[want.brand?], names[got.brand?]
+        ));
+    }
     let want = expected.storage()?;
     let got = actual.storage()?;
     (want.view == got.view && want.brand != got.brand).then(|| {
@@ -80,6 +90,10 @@ pub fn instantiate(
         ..s
     };
     let result = match callee.result {
+        Ty::Record(mut record) if record.brand.is_some() => {
+            record.brand = record.brand.map(|i| bindings[i].as_ref().unwrap().0);
+            Ty::Record(record)
+        }
         Ty::Buffer(i) => Ty::Buffer(substitute(i)),
         Ty::Result(Success::Buffer(i), errors) => {
             Ty::Result(Success::Buffer(substitute(i)), errors)
@@ -192,5 +206,53 @@ mod tests {
                 .replace("move b, x", "move b, y"),
         )
         .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod owned_remainder {
+    use crate::compiler::compile;
+
+    #[test]
+    fn every_owner_shares_the_inferred_identity_through_returns_and_reordered_parameters() {
+        let base = include_str!("../tests/programs/owned-remainder.alu");
+        for first in ["X", "Y"] {
+            for second in ["X", "Y"] {
+                for factory in ["x", "y"] {
+                    for receiver in ["x", "y"] {
+                        let src = format!("{base}
+                        fn pair<X,Y>(x: &mut Allocator<X>, y: &mut Allocator<Y>) -> State<{first}> {{
+                            let b: Buffer<{first}> = Buffer.empty();
+                            let s: String<{second}> = String.empty();
+                            State {{ data: move b, count: 4, label: move s }}
+                        }}
+                        fn test<Y,X>(x: &mut Allocator<X>, y: &mut Allocator<Y>) -> Stats
+                            needs Alloc<X>, Alloc<Y>, Free<X>, Free<Y>, Stdout {{
+                            let s = prepare({factory});
+                            discard s.hits();
+                            discard inspect(&s);
+                            let p = send(move s, {receiver});
+                            finishLabel(move p, {factory})
+                        }}");
+                        let result = compile(&src);
+                        if first == second && factory == receiver {
+                            result.unwrap();
+                        } else {
+                            let err = result.err().unwrap();
+                            assert!(
+                                err.message.contains("allocator identity mismatch"),
+                                "{err:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let wrong = format!("{base}
+            fn bad<X,Y>(x: &mut Allocator<X>, y: &mut Allocator<Y>) -> State<Y> needs Alloc<X>, Free<X> {{
+                prepare(x)
+            }}");
+        let err = compile(&wrong).err().unwrap();
+        assert!(err.message.contains("expected Y, found X"), "{err:?}");
     }
 }

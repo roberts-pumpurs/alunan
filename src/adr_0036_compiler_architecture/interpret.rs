@@ -536,8 +536,24 @@ impl Program {
                 let value = match &instr.op {
                     Op::Abort => return Err(Aborted),
                     Op::Bytes(bytes) => Value::Bytes(bytes),
-                    Op::Record(values) => {
-                        Value::Record(values.iter().map(|&id| get(id).copy()).collect())
+                    Op::Record(values) => Value::Record(
+                        values
+                            .iter()
+                            .map(|&id| {
+                                let value = &mut stack[scope.slot(id)];
+                                if body.locals[id].0.holds_buffer() {
+                                    value.take_owned()
+                                } else {
+                                    value.copy()
+                                }
+                            })
+                            .collect(),
+                    ),
+                    Op::Field(src, index) if body.locals[instr.dest].0.holds_buffer() => {
+                        let Value::Record(fields) = &mut stack[scope.slot(*src)] else {
+                            unreachable!("checked struct split")
+                        };
+                        fields[*index].take_owned()
                     }
                     Op::Field(src, index) => {
                         let record = match get(*src) {
@@ -555,6 +571,9 @@ impl Program {
                             && matches!(body.locals[*x].0, Ty::Record(_)) =>
                     {
                         Value::Receiver(scope.slot(*x))
+                    }
+                    Op::Copy(x) if matches!(body.locals[*x].0, Ty::Record(r) if r.brand.is_some()) => {
+                        stack[scope.slot(*x)].take_owned()
                     }
                     Op::Take(x) if matches!(body.locals[*x].0, Ty::Record(_)) => {
                         stack[scope.slot(*x)].take_owned()

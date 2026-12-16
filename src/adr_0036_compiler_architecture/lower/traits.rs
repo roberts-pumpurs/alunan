@@ -1,5 +1,7 @@
 use super::*;
 
+// Shared receivers cannot move the owning fields. Lookup depends on the
+// nominal field set, never on a caller-local allocator parameter index.
 impl Builder<'_> {
     pub(super) fn trait_argument(&mut self, bound: usize, arg: &Expr) -> Result<LocalId> {
         let contract = &self.defs.traits[bound];
@@ -12,7 +14,11 @@ impl Builder<'_> {
                         format!("expected a struct implementing {}", contract.name),
                     ));
                 };
-                if !contract.implementations.iter().any(|i| i.record == record) {
+                if !contract
+                    .implementations
+                    .iter()
+                    .any(|i| i.record.id == record.id)
+                {
                     let decl = self.defs.aliases.records.get(record);
                     return Err(Error::new(
                         arg.span.clone(),
@@ -53,7 +59,7 @@ impl Builder<'_> {
             Ty::Record(record) | Ty::SelfRef(record) => {
                 let mut candidates = self.defs.traits.iter().enumerate().filter(|(_, t)| {
                     t.methods.iter().any(|m| m.name == name)
-                        && t.implementations.iter().any(|i| i.record == record)
+                        && t.implementations.iter().any(|i| i.record.id == record.id)
                 });
                 let Some((bound, _)) = candidates.next() else {
                     return Err(Error::new(
@@ -103,7 +109,7 @@ impl Builder<'_> {
             let implementation = contract
                 .implementations
                 .iter()
-                .find(|i| i.record == record)
+                .find(|i| i.record.id == record.id)
                 .unwrap();
             Target::Function(Call {
                 function: implementation.methods[slot],

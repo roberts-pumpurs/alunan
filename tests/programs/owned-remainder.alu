@@ -1,0 +1,37 @@
+struct State<A> { data: Buffer<A>, label: String<A>, count: usize }
+type Pending<A> = State<A> without { data };
+type Stats = State only { count };
+
+trait Count { fn hits(&self) -> usize; }
+impl Count for State { fn hits(&self) -> usize { self.count } }
+fn inspect<T: Count>(row: &T) -> usize { row.hits() }
+
+fn prepare<A>(alloc: &mut Allocator<A>) -> State<A> needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    let mut text: String<A> = String.empty();
+    discard appendGrowing(&mut buffer, b"data", alloc);
+    discard text.appendGrowing("label", alloc);
+    State { label: move text, count: 7, data: move buffer }
+}
+
+fn send<A>(state: State<A>, alloc: &mut Allocator<A>) -> Pending<A> needs Free<A>, Stdout {
+    let { data, ..pending } = move state;
+    defer Buffer.free(move data, alloc);
+    discard Stdout.line(data.bytes());
+    move pending
+}
+
+fn finishLabel<A>(pending: Pending<A>, alloc: &mut Allocator<A>) -> Stats needs Free<A>, Stdout {
+    let { label, ..stats } = move pending;
+    defer String.free(move label, alloc);
+    discard Stdout.line(bytes(label.asStr()));
+    move stats
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let state: State<A> = prepare(alloc);
+    let before = inspect(&state);
+    let pending = send(move state, alloc);
+    let stats = finishLabel(move pending, alloc);
+    if before == 7 && stats.count == 7 { 0 } else { 1 }
+}

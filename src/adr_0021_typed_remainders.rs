@@ -37,7 +37,7 @@ impl Records {
     pub fn declare(&mut self, mut declaration: Declaration) -> Record {
         let records = self.0.get_mut();
         declaration.root = records.len();
-        let record = declaration.record(declaration.root);
+        let record = declaration.record(declaration.root, 0);
         records.push(Rc::new(declaration));
         record
     }
@@ -79,7 +79,7 @@ impl Records {
                     .zip(&fields)
                     .all(|(a, b)| Rc::ptr_eq(a, b))
             {
-                return Ok(other.record(id));
+                return Ok(other.record(id, source.brand.unwrap_or_default()));
             }
         }
         let root = &records[input.root];
@@ -97,7 +97,7 @@ impl Records {
             copy: input.copy,
             span: root.span.clone(),
         };
-        let record = declaration.record(records.len());
+        let record = declaration.record(records.len(), source.brand.unwrap_or_default());
         records.push(Rc::new(declaration));
         Ok(record)
     }

@@ -82,7 +82,7 @@ impl Resolved {
         if let Some(first) = self.defs.traits[id]
             .implementations
             .iter()
-            .find(|i| i.record == record)
+            .find(|i| i.record.id == record.id)
         {
             return Err(
                 Error::new(span, format!("{name} already implements {bound}"))

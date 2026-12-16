@@ -1009,3 +1009,35 @@ fn result_transfer_moves_the_original_allocation_across_three_calls() {
         }
     }
 }
+
+#[test]
+fn owned_remainder_moves_two_headers_and_releases_only_successful_allocations() {
+    let program = compile(include_str!("../../tests/programs/owned-remainder.alu")).unwrap();
+    for (fail_at, expected, released) in [
+        (None, "data\nlabel\n", vec!["data", "label"]),
+        (Some(1), "\nlabel\n", vec!["label"]),
+        (Some(2), "data\n\n", vec!["data"]),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            program.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(0)
+        );
+        assert_eq!(out, expected.as_bytes());
+        assert_eq!(alloc.requests, [4, 5]);
+        assert_eq!(
+            alloc.released,
+            released.into_iter().map(str::as_bytes).collect::<Vec<_>>()
+        );
+    }
+}

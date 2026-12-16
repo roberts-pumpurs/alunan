@@ -103,5 +103,11 @@ one view and writes to its source while the other view stays live.
 Switching the write to the second source fails. Extracting the last field
 can leave an empty remainder. It can pass to a function and split as
 `let {} = move empty`. Direct empty constructors are unsupported.
-The examples cover scalar and view fields. Cleanup for owning fields
-still needs its own checks.
+
+In the [owning example](../../tests/programs/owned-remainder.alu),
+`type Pending<A> = State<A> without { data }` keeps the label and its
+allocator identity. After extracting the label, `State only { count }`
+needs no allocator. Adding another owner to `State` makes the second
+remainder too large for that return type. Extracting the new owner
+fixes the type, and [the cleanup check](0014-explicit-cleanup.md#owning-struct-fields)
+requires a release or transfer. Run `cargo test --locked owned_remainder`.

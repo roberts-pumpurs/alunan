@@ -27,6 +27,7 @@ pub enum Declaration {
     },
     Struct {
         name: String,
+        brand: Option<String>,
         marker: Option<String>,
         fields: Vec<(String, TypeName)>,
         span: Span,
@@ -38,6 +39,7 @@ pub enum Declaration {
     },
     Alias {
         name: String,
+        brand: Option<String>,
         parameter: Option<Vec<(String, String)>>,
         ty: TypeName,
         span: Span,

@@ -211,6 +211,23 @@ impl Aliases {
     }
 
     pub fn result_type(&self, t: &TypeName, brands: &[String]) -> Result<Ty> {
+        if let Some(mut record) = self.record(&t.name)
+            && record.brand.is_some()
+            && !t.args.is_empty()
+        {
+            record.brand = Some(crate::identity::brand(t, brands)?);
+            return match &t.bound {
+                Some(Bound::Fields(selection, names)) => self
+                    .records
+                    .select(record, *selection, names)
+                    .map(Ty::Record),
+                None => Ok(Ty::Record(record)),
+                _ => Err(Error::new(
+                    t.span.clone(),
+                    "unexpected refinement on an owned struct",
+                )),
+            };
+        }
         if t.name == "Never" && t.args.is_empty() && t.bound.is_none() {
             return Ok(Ty::Never);
         }
@@ -243,10 +260,20 @@ impl Aliases {
                     ),
                 )
             })?;
-            return self
-                .records
-                .select(source, *selection, names)
-                .map(Ty::Record);
+            if !t.args.is_empty() {
+                return Err(Error::new(
+                    t.span.clone(),
+                    "unexpected type arguments on a field selection",
+                ));
+            }
+            let selected = self.records.select(source, *selection, names)?;
+            if selected.brand.is_some() {
+                return Err(Error::new(
+                    t.span.clone(),
+                    "owned fields require an allocator identity",
+                ));
+            }
+            return Ok(Ty::Record(selected));
         }
         if t.bound.is_some() {
             return Err(Error::new(
@@ -257,6 +284,12 @@ impl Aliases {
         if t.args.is_empty()
             && let Some(Alias::Value(ty)) = self.names.get(&t.name)
         {
+            if matches!(ty, Ty::Record(r) if r.brand.is_some()) {
+                return Err(Error::new(
+                    t.span.clone(),
+                    format!("{} requires one declared allocator identity", t.name),
+                ));
+            }
             return Ok(*ty);
         }
         match (t.name.as_str(), t.args.as_slice()) {
@@ -303,7 +336,9 @@ impl Aliases {
 
 pub enum Pending {
     Alias(TypeName),
+    Branded(String, TypeName),
     Struct {
+        brand: Option<String>,
         fields: Vec<(String, TypeName)>,
         copy: bool,
         span: crate::data::Span,
@@ -353,9 +388,21 @@ fn resolve_field(
     aliases: &Aliases,
     name: String,
     t: TypeName,
+    brand: Option<&String>,
 ) -> Result<crate::adr_0035_library_policies::Field> {
     let site = t.span.clone();
-    let (ty, requirement) = if let Some(bound) = aliases.parameter_bound(&t, &name, &[])? {
+    let (ty, requirement) = if let Some(brand) = brand
+        && matches!(t.name.as_str(), "String" | "Buffer")
+        && t.bound.is_none()
+    {
+        (
+            Ty::Buffer(crate::data::Storage::resolve(
+                &t,
+                std::slice::from_ref(brand),
+            )?),
+            None,
+        )
+    } else if let Some(bound) = aliases.parameter_bound(&t, &name, &[])? {
         (limits::base(&t), Some(Requirement::Bound(bound)))
     } else {
         match resolve_type(aliases, t)? {
@@ -396,9 +443,14 @@ pub fn resolve(
         visiting.insert(name.clone());
         let dep = match &pending[&name] {
             Pending::Alias(t) => dependency(t, &pending),
-            Pending::Struct { fields, .. } => {
-                fields.iter().find_map(|(_, ty)| dependency(ty, &pending))
-            }
+            Pending::Branded(_, t) => pending.contains_key(&t.name).then_some(t),
+            Pending::Struct { fields, .. } => fields.iter().find_map(|(_, ty)| {
+                if matches!(ty.name.as_str(), "Buffer" | "String") {
+                    None
+                } else {
+                    dependency(ty, &pending)
+                }
+            }),
         };
         if let Some(dep) = dep {
             if visiting.contains(&dep.name) {
@@ -417,7 +469,22 @@ pub fn resolve(
                 let span = t.span.clone();
                 (resolve_type(aliases, t)?, span)
             }
-            Pending::Struct { fields, copy, span } => {
+            Pending::Branded(brand, t) => {
+                let ty = aliases.result_type(&t, &[brand])?;
+                if !matches!(ty,Ty::Record(r) if r.brand.is_some()) {
+                    return Err(Error::new(
+                        t.span,
+                        "allocator alias requires a struct with owned fields",
+                    ));
+                }
+                (Alias::Value(ty), t.span)
+            }
+            Pending::Struct {
+                brand,
+                fields,
+                copy,
+                span,
+            } => {
                 let mut declaration = crate::adr_0035_library_policies::Declaration {
                     name: name.clone(),
                     fields: vec![],
@@ -436,11 +503,20 @@ pub fn resolve(
                             format!("duplicate field `{field}` in {name}"),
                         ));
                     }
-                    declaration
-                        .fields
-                        .push(std::rc::Rc::new(resolve_field(aliases, field, ty)?));
+                    let site = ty.span.clone();
+                    let f = resolve_field(aliases, field, ty, brand.as_ref())?;
+                    if copy && f.ty.holds_buffer() {
+                        return Err(Error::new(
+                            site,
+                            format!("cannot implement Copy because `{}` owns storage", f.name),
+                        ));
+                    }
+                    declaration.fields.push(std::rc::Rc::new(f));
                 }
                 let record = aliases.records.declare(declaration);
+                if brand.is_some() && record.brand.is_none() {
+                    return Err(Error::new(span, "unused struct allocator identity"));
+                }
                 (Alias::Value(Ty::Record(record)), span)
             }
         };

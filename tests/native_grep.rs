@@ -1848,3 +1848,33 @@ fn typed_remainders_preserve_selected_proofs_layout_and_loans() {
     compare_sanitized_program("typed-remainders", "log\nneedle\nneedle\n");
     compare_sanitized_program("remainder-views", "b\n");
 }
+
+#[test]
+fn owned_remainder_keeps_headers_alive_across_returns_and_balances_each_failure() {
+    compare_sanitized_program("owned-views", "xx\n");
+    let source = "tests/programs/owned-remainder.alu";
+    let exe = executable("owned-remainder");
+    sanitized_command(source, &exe);
+    let reference = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert!(reference.status.success(), "{reference:?}");
+    for (args, expected) in [
+        ("8 0 0 0 2 2", "data\nlabel\n"),
+        ("8 1 0 0 2 2", "\nlabel\n"),
+        ("8 2 0 0 2 2", "data\n\n"),
+        ("8 0 0 1 2 2", "label\n"),
+        ("8 0 0 2 2 2", "data\n"),
+    ] {
+        let output = Command::new(&exe)
+            .env("ALUNAN_TEST_FIRST_SIZE", "4")
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, expected.as_bytes());
+        assert!(output.stderr.is_empty());
+        if args == "8 0 0 0 2 2" {
+            assert_eq!(output, reference);
+        }
+    }
+    fs::remove_file(exe).unwrap();
+}

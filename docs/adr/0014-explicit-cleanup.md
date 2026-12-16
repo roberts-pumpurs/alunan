@@ -104,3 +104,25 @@ reusing the moved result, stale views, failed allocation and cleanup.
 The compiler requires the same error set on both sides of the call.
 Bind a bare `Err` to an explicitly typed result before passing it
 when no success value identifies the allocator.
+
+## Owning struct fields
+
+Search for `move state` in [owned-remainder.alu](../../tests/programs/owned-remainder.alu).
+The first split transfers the buffer to `data`. The string still belongs
+to `pending`. The compiler rejects [leaving a remainder behind](../../tests/programs/owned-field-leak.alu)
+and names the field that still needs cleanup.
+
+A struct can hold several buffers and strings that share one allocator
+identity. The compiler infers it from the first initialized owner and
+checks the others against it. Native code stores each buffer header in
+the struct so a returned owner survives its creator's stack frame.
+A [borrowed field](../../tests/programs/owned-views.alu) can outlive
+the struct if the original storage lives long enough. A view of the
+struct's own buffer cannot survive moving that buffer.
+
+Run `cargo test --locked owned_remainder`. The interpreter requests four
+bytes and then five. Failing either request leaves exactly one block to
+release. Native tests check both allocation failures and both output
+failures under address and undefined behavior sanitizers. The example
+explicitly discards each output error and still attempts the next write.
+Nested structs and fields with different allocator identities remain open.

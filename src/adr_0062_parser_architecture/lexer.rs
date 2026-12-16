@@ -104,7 +104,7 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
     let mut scopes = Vec::new();
     for i in 0..tokens.len() {
         if let [
-            (_, Token::Name(_), _),
+            (_, Token::Name(_) | Token::Fixed(">"), _),
             (_, Token::Name(word @ ("only" | "without")), _),
             (_, Token::Fixed("{"), _),
             ..,

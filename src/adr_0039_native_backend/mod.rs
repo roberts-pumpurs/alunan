@@ -171,13 +171,22 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             let init = fields
                 .iter()
                 .copied()
-                .map(local)
+                .map(|id| {
+                    if matches!(body.locals[id].0, Ty::Buffer(_)) {
+                        format!("*{}", local(id))
+                    } else {
+                        local(id)
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             format!("({}){{{init}}}", ty(body.locals[inst.dest].0))
         }
         Op::Field(x, i) if matches!(body.locals[*x].0, Ty::SelfRef(_)) => {
             format!("{}->f{i}", local(*x))
+        }
+        Op::Field(x, i) if matches!(body.locals[inst.dest].0, Ty::Buffer(_)) => {
+            format!("&{}.f{i}", local(*x))
         }
         Op::Field(x, i) => format!("{}.f{i}", local(*x)),
         Op::Copy(x)
@@ -586,7 +595,14 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             c.push_str("    uint8_t unit;\n");
         }
         for (index, field) in record.fields.iter().enumerate() {
-            writeln!(c, "    {} f{index}; // {}", ty(field.ty), field.name).unwrap();
+            // The header travels by value. A pointer to a callee's local
+            // Buffer would dangle as soon as the struct returned.
+            let field_ty = if matches!(field.ty, Ty::Buffer(_)) {
+                "Buffer".into()
+            } else {
+                ty(field.ty)
+            };
+            writeln!(c, "    {} f{index}; // {}", field_ty, field.name).unwrap();
         }
         writeln!(c, "}} R{i};").unwrap();
     }

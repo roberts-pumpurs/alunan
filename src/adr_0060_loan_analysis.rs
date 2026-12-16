@@ -141,7 +141,7 @@ fn transfer(
     }
     let ty = body.locals[inst.dest].0;
     let exclusive =
-        |id: LocalId| body.locals[id].0.holds_buffer() || body.locals[id].0 == Ty::ByteArray;
+        |id: LocalId| body.locals[id].0.storage().is_some() || body.locals[id].0 == Ty::ByteArray;
     let mut new = Loans::new();
     // A list literal borrows both the temporary array in this frame
     // and each text source. Indexing keeps only the latter loans.

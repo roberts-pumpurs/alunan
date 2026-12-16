@@ -1,0 +1,5 @@
+struct State<A> { count: usize, payload: Buffer<A> }
+fn abandon<A>(state: State<A>) -> usize {
+    let { count, ..pending } = move state;
+    count
+}

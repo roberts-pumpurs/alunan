@@ -8,12 +8,14 @@ pub Declaration: Declaration = {
         Declaration::Trait {name,methods,span:l..r},
     <l:@L> "impl" <bound:Name> "for" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Impl {bound,record,methods,span:l..r},
-    <l:@L> "struct" <name:Name> <marker:("implements" <Name>)?> "{" <fields:Fields<Type>> "}" <r:@R> =>
-        Declaration::Struct {name,marker,fields,span:l..r},
+    <l:@L> "struct" <name:Name> <brand:("<" <Name> ">")?> <marker:("implements" <Name>)?> "{" <fields:Fields<Type>> "}" <r:@R> =>
+        Declaration::Struct {name,brand,marker,fields,span:l..r},
     <l:@L> "enum" <name:Name> "{" <variants:(<Variant> ",")*> <last:Variant?> "}" <r:@R> =>
         Declaration::Enum { name, variants: variants.into_iter().chain(last).collect(), span: l..r },
     <l:@L> "type" <name:Name> <parameter:("(" <List<AliasParam>> ")")?> "=" <ty:Type> ";" <r:@R> =>
-        Declaration::Alias { name, parameter, ty, span: l..r },
+        Declaration::Alias { name, brand:None, parameter, ty, span: l..r },
+    <l:@L> "type" <name:Name> "<" <brand:Name> ">" "=" <ty:Type> ";" <r:@R> =>
+        Declaration::Alias { name, brand:Some(brand), parameter:None, ty, span:l..r },
     <f:Function> => Declaration::Function(f),
     <l:@L> "effect" <name:Name> <parameter:("<" <Name> ">")?> <r:@R> "{" <operations:(<Header> ";")*> "}" =>
         Declaration::Effect { name, parameter, operations, span: l..r },
@@ -73,8 +75,8 @@ Selection: crate::adr_0021_typed_remainders::Selection = {
     "without" => crate::adr_0021_typed_remainders::Selection::Without,
 };
 Type: TypeName = {
-    <l:@L> <name:Name> <selection:Selection> "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" <r:@R> =>
-        TypeName { name, args:vec![], bound:Some(Bound::Fields(selection,fields.into_iter().chain(last).collect())), span:l..r },
+    <l:@L> <name:Name> <args:("<" <List<Type>> ">")?> <selection:Selection> "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" <r:@R> =>
+        TypeName { name, args:args.unwrap_or_default(), bound:Some(Bound::Fields(selection,fields.into_iter().chain(last).collect())), span:l..r },
     <l:@L> "&" <name:Name> <r:@R> =>
         TypeName { bound: None, name: format!("&{name}"), args: vec![], span: l..r },
     <l:@L> "&" "[" <item:Type> "]" <r:@R> =>

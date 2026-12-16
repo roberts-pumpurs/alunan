@@ -1351,6 +1351,15 @@ impl Builder<'_> {
                     ));
                 }
                 values.push(value);
+            } else if let Ty::Record(want) = *ty
+                && want.brand.is_some()
+            {
+                let value = self.expr(arg)?;
+                let actual = self.ty(value);
+                if !matches!(actual, Ty::Record(got) if got.id == want.id) {
+                    return Err(self.mismatch(&arg.span, *ty, actual));
+                }
+                values.push(value);
             } else if callee.owners.contains_key(&index) {
                 let owner = if matches!(arg.kind, Kind::Move(_) | Kind::Name(_) | Kind::Borrow(_)) {
                     self.moving_buffer(arg)?

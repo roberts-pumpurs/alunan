@@ -96,4 +96,5 @@ A struct can have any number of fields of type `usize`, `u8`, `Bool`,
 `Unit`, `Bytes` or `&str`. Copying a [label](../../tests/programs/struct-view.alu)
 copies its text view and keeps the original loan alive through both uses.
 Moves and copies preserve [field refinements](0035-library-policies.md#checked-field-values).
-Owner fields still need implementation.
+A field of type `Buffer<A>` or `String<A>` rules out `implements Copy`.
+Use a [split](0021-typed-remainders.md) to move that field out.

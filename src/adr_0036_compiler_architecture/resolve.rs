@@ -163,6 +163,19 @@ pub(super) fn scoped_signature(
                 }
                 ty
             }
+            _ if defs.aliases.record(&t.name).is_some() => {
+                let ty = defs.aliases.result_type(&t, &brands)?;
+                if ty.holds_buffer() {
+                    owners.insert(params.len(), false);
+                    if mutable {
+                        return Err(Error::new(
+                            t.span,
+                            "split an owned struct before mutating its fields",
+                        ));
+                    }
+                }
+                ty
+            }
             _ => defs.aliases.ty(&t)?,
         };
         if mutable && !owners.contains_key(&params.len()) {
@@ -491,6 +504,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
             } => traits.push((name, methods, span)),
             Declaration::Struct {
                 name,
+                brand,
                 marker,
                 fields,
                 span,
@@ -504,6 +518,7 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                 aliases.push((
                     name,
                     Pending::Struct {
+                        brand,
                         fields,
                         copy: marker.is_some(),
                         span,
@@ -520,6 +535,13 @@ pub fn resolve(declarations: Vec<Declaration>) -> Result<Resolved> {
                 .declare_enum(name, variants, &mut payloads, span)?,
             Declaration::Alias {
                 name,
+                brand: Some(brand),
+                ty,
+                ..
+            } => aliases.push((name, Pending::Branded(brand, ty))),
+            Declaration::Alias {
+                name,
+                brand: None,
                 parameter: Some(parameter),
                 ty,
                 span,

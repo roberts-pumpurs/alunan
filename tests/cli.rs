@@ -1191,3 +1191,106 @@ fn typed_remainders_reject_incomplete_moves_and_unrelated_field_sets() {
         );
     }
 }
+
+#[test]
+fn owned_remainder_rejects_leaks_partial_moves_and_stale_loans() {
+    let source = include_str!("programs/owned-remainder.alu");
+    let views = include_str!("programs/owned-views.alu");
+    for (i, (edit, reason)) in [
+        (
+            include_str!("programs/owned-field-leak.alu").to_owned(),
+            "releasing or transferring field `payload`",
+        ),
+        (
+            source.replace("struct State<A> {", "struct State<A> implements Copy {"),
+            "cannot implement Copy because `data` owns storage",
+        ),
+        (
+            source.replace(
+                "let pending = send",
+                "let duplicate = copy state; let pending = send",
+            ),
+            "does not implement Copy",
+        ),
+        (
+            source.replace(
+                "let pending = send",
+                "discard state.data; let pending = send",
+            ),
+            "split the struct",
+        ),
+        (
+            source.replace(
+                "let pending = send",
+                "discard move state; let pending = send",
+            ),
+            "cannot discard an owner",
+        ),
+        (
+            source.replace("defer String.free(move label, alloc);", ""),
+            "without String.free",
+        ),
+        (
+            source.replace("..pending }", ".._ }"),
+            "cannot abandon an owned remainder",
+        ),
+        (
+            source.replace(
+                "let stats = finishLabel",
+                "discard state.count; let stats = finishLabel",
+            ),
+            "use of a moved struct",
+        ),
+        (
+            source.replace(
+                "let stats = finishLabel",
+                "if args.len() > 0 { return 1; } let stats = finishLabel",
+            ),
+            "releasing or transferring field `label`",
+        ),
+        (
+            source.replace(
+                "let stats = finishLabel",
+                "let old = move pending; let stats = finishLabel",
+            ),
+            "use of a moved struct",
+        ),
+        (
+            source.replace(
+                "    State { label:",
+                "    defer Buffer.free(move buffer, alloc); State { label:",
+            ),
+            "reserved by defer",
+        ),
+        (
+            views.replace(
+                "discard Stdout.line(view);",
+                "bytes[0] = b'y'; discard Stdout.line(view);",
+            ),
+            "invalidate borrowed bytes",
+        ),
+        (
+            views.replace("    line\n", "    data.bytes()\n"),
+            "released buffer",
+        ),
+        (
+            views.replace("line: input", "line: b.bytes()"),
+            "moved buffer",
+        ),
+        (
+            views
+                .replace("    unpack(Mixed", "    let a = [b'a'; 2]; unpack(Mixed")
+                .replace("line: input", "line: &a[0..2]"),
+            "escape",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let diagnostic = rejection(&format!("owned-remainder-{i}"), &edit);
+        assert!(
+            diagnostic.contains(reason),
+            "{i} expected {reason}: {diagnostic}"
+        );
+    }
+}

@@ -8,6 +8,7 @@ pub struct Record {
     pub id: usize,
     pub width: usize,
     pub borrowed: bool,
+    pub brand: Option<usize>,
 }
 
 pub enum Requirement {
@@ -30,10 +31,15 @@ pub struct Declaration {
 }
 
 impl Declaration {
-    pub fn record(&self, id: usize) -> Record {
+    pub fn record(&self, id: usize, brand: usize) -> Record {
         Record {
             id,
             width: self.fields.len(),
+            brand: self
+                .fields
+                .iter()
+                .any(|f| f.ty.holds_buffer())
+                .then_some(brand),
             borrowed: self.fields.iter().any(|f| f.ty.borrowed_view()),
         }
     }

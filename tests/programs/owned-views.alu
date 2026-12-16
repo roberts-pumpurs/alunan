@@ -1,0 +1,18 @@
+struct Mixed<A> { data: Buffer<A>, line: Bytes }
+fn unpack<A>(state: Mixed<A>, alloc: &mut Allocator<A>) -> Bytes from state needs Free<A> {
+    let { data, line } = move state;
+    Buffer.free(move data, alloc);
+    line
+}
+fn outer<A>(alloc: &mut Allocator<A>, input: Bytes) -> Bytes from input needs Free<A> {
+    let b: Buffer<A> = Buffer.empty();
+    unpack(Mixed { data: move b, line: input },alloc)
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Free<A>, Stdout {
+    let mut bytes = [b'x'; 2];
+    let view = outer(alloc, &bytes[0..2]);
+    discard Stdout.line(view);
+    bytes[0] = b'y';
+    0
+}

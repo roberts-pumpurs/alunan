@@ -919,3 +919,40 @@ fn typed_remainders_follow_added_fields_while_only_keeps_its_selection() {
         }
     }
 }
+
+#[test]
+fn owned_remainder_rechecks_cleanup_when_another_owner_joins_the_struct() {
+    let source = include_str!("programs/owned-remainder.alu");
+    let extra = source
+        .replace("data: Buffer<A>,", "extra: Buffer<A>, data: Buffer<A>,")
+        .replace(
+            "State { label:",
+            "let another: Buffer<A> = Buffer.empty(); State { extra: move another, label:",
+        );
+    let fixed = extra.replace(
+        "let { label, ..stats } = move pending;",
+        "let { extra, label, ..stats } = move pending; Buffer.free(move extra,alloc);",
+    );
+    let leaked = fixed.replace("Buffer.free(move extra,alloc);", "");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    for (edit, reason) in [
+        (source, ""),
+        (&extra, "expected State without"),
+        (&fixed, ""),
+        (&leaked, "without Buffer.free"),
+        (source, ""),
+    ] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        for verb in ["run", "dump-ir", "dump-c"] {
+            let cached = invoke(dir.path(), &file, verb, &[]);
+            assert_eq!(cached, invoke(clean.path(), &file, verb, &[]));
+            assert_eq!(cached.status.success(), reason.is_empty(), "{cached:?}");
+            assert!(
+                String::from_utf8_lossy(&cached.stderr).contains(reason),
+                "{cached:?}"
+            );
+        }
+    }
+}

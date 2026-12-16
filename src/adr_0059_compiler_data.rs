@@ -136,7 +136,7 @@ impl Ty {
             || matches!(self, Self::Record(record) if record.borrowed)
     }
     pub fn holds_buffer(self) -> bool {
-        self.storage().is_some()
+        self.storage().is_some() || matches!(self, Self::Record(r) if r.brand.is_some())
     }
     pub fn storage(self) -> Option<Storage> {
         match self {
