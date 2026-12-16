@@ -753,7 +753,16 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
     let mut available = prelude::SOURCES.iter().collect::<Vec<_>>();
     while files.len() < tree.modules.len() {
         let id = files.len();
-        files.push(tree.resolve(id)?);
+        let file = tree.resolve(id).map_err(|mut error| {
+            if graph.is_none()
+                && let Some(hint) = crate::adr_0068_packages::package_hint(&root.file)
+            {
+                error.push('\n');
+                error.push_str(&hint);
+            }
+            error
+        })?;
+        files.push(file);
         while let Some(index) = available.iter().position(|src| {
             src.exports
                 .iter()

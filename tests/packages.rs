@@ -1745,3 +1745,132 @@ fn main(argv: &[Bytes]) -> Int {
     err(&moved, &["check", "--locked"], "stale");
     err(&moved, &["check"], "cannot prove allowed<Logs>");
 }
+
+#[test]
+fn package_diagnostics_identify_edges_and_both_conflicting_names() {
+    let tmp = setup();
+    let dir = tmp.path();
+    let check = |parts: &[&str]| {
+        let out = command(dir, &["check", "-p", "app"]);
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(2), "{error}");
+        let mut rest = error.as_str();
+        for part in parts {
+            rest = rest
+                .split_once(part)
+                .unwrap_or_else(|| panic!("missing {part} in {error}"))
+                .1;
+        }
+    };
+    write(
+        dir,
+        "shared/alunan.toml",
+        &(manifest("shared") + "[dependencies]\nback={path='../app',package='app'}"),
+    );
+    check(&[
+        "app/alunan.toml",
+        "dependencies.api",
+        "shared/alunan.toml",
+        "dependencies.back",
+        "dependency cycle",
+        "app/alunan.toml",
+    ]);
+    write(dir, "shared/alunan.toml", &manifest("shared"));
+    write(
+        dir,
+        "app/alunan.toml",
+        &(manifest("app")
+            + "[dependencies]\nmy-lib={path='../shared',package='shared'}\nmy_lib={path='../shared',package='shared'}"),
+    );
+    check(&[
+        "app/alunan.toml",
+        "dependencies.my-lib",
+        "dependencies.my_lib",
+    ]);
+    write(
+        dir,
+        "app/alunan.toml",
+        &(manifest("app") + "[dependencies]\napi={path='../shared',package='shared'}"),
+    );
+    fs::rename(
+        dir.join("shared/src/lib.alu"),
+        dir.join("shared/src/main.alu"),
+    )
+    .unwrap();
+    check(&[
+        "app/alunan.toml",
+        "dependencies.api",
+        "shared/alunan.toml",
+        "no library root",
+    ]);
+}
+
+#[test]
+fn standalone_package_roots_explain_the_command_without_resolving_a_graph() {
+    let tmp = setup();
+    let dir = tmp.path();
+    let src = "use api::value; fn main() -> Unit { discard value(); }";
+    for (path, name) in [
+        ("src/main.alu", "app"),
+        ("src/bin/test-probe.alu", "test-probe"),
+        ("src/bin/extra/main.alu", "extra"),
+    ] {
+        let root = format!("app/{path}");
+        write(dir, &root, src);
+        let out = command(dir, &["check", &root]);
+        assert_eq!(out.status.code(), Some(2));
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            error.contains("unresolved name api")
+                && error.contains("app/alunan.toml")
+                && error.contains(&format!("alunan check --bin {name}")),
+            "{error}"
+        );
+        assert!(!dir.join("alunan.lock").exists());
+    }
+    write(dir, "app/src/other.alu", src);
+    let out = command(dir, &["check", "app/src/other.alu"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        !String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("alunan.toml")
+    );
+    ok(dir, &["check", "-p", "app"]);
+    write(dir, "app/alunan.toml", "invalid");
+    write(dir, "app/src/main.alu", "fn main() -> Unit {}");
+    ok(dir, &["check", "app/src/main.alu"]);
+}
+
+#[test]
+fn binary_selection_reports_only_the_selected_packages() {
+    let tmp = setup();
+    let dir = tmp.path();
+    err(dir, &["run", "-p", "shared"], "no binary roots in shared");
+    for member in ["app", "shared"] {
+        write(
+            dir,
+            &format!("{member}/src/bin/probe.alu"),
+            "fn main() -> Unit {}",
+        );
+    }
+    let out = command(dir, &["run", "--bin", "probe"]);
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        error.contains("-p app --bin probe")
+            && error.contains("-p shared --bin probe")
+            && !error.contains("--bin app"),
+        "{error}"
+    );
+    let out = command(dir, &["run", "-p", "app"]);
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        error.contains("-p app --bin app")
+            && error.contains("-p app --bin probe")
+            && !error.contains("shared"),
+        "{error}"
+    );
+    ok(dir, &["run", "-p", "shared", "--bin", "probe"]);
+}

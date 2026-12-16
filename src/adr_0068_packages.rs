@@ -131,6 +131,27 @@ fn binaries(dir: &Path, name: &str) -> Result<Map<String, PathBuf>, String> {
     }
     Ok(bins)
 }
+// A standalone error can point back to the package without loading
+// dependencies, creating a lockfile or changing how the file resolves.
+pub fn package_hint(file: &Path) -> Option<String> {
+    let file = file.canonicalize().ok()?;
+    let dir = file
+        .ancestors()
+        .skip(1)
+        .find(|p| p.join("alunan.toml").is_file())?;
+    let package = read(dir).ok()?.package?;
+    let mut command = "alunan check".to_owned();
+    if file != dir.join("src/lib.alu") {
+        let bins = binaries(dir, &package.name).ok()?;
+        let (name, _) = bins.into_iter().find(|(_, path)| *path == file)?;
+        command.push_str(&format!(" --bin {name}"));
+    }
+    Some(format!(
+        "hint: a file argument selects standalone mode. For package imports run `{command}` beside {}",
+        dir.join("alunan.toml").display()
+    ))
+}
+
 impl Graph {
     pub fn discover(locked: bool) -> Result<Self, String> {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
@@ -170,12 +191,17 @@ impl Graph {
             members: Map::new(),
             current: current.into(),
         };
-        let mut names = Set::new();
+        let mut names = Map::new();
         for path in members {
-            graph.visit(&path, &mut Vec::new())?;
+            graph.visit(&path, &mut Set::new())?;
             let name = &graph.nodes[&path].name;
-            if !names.insert(ident(name)?) {
-                return Err(format!("duplicate workspace member {name}"));
+            let key = ident(name)?;
+            if let Some(other) = names.insert(key.clone(), path.clone()) {
+                return Err(format!(
+                    "duplicate workspace member {key} in {} and {}",
+                    other.join("alunan.toml").display(),
+                    path.join("alunan.toml").display()
+                ));
             }
             graph.members.insert(name.clone(), path);
         }
@@ -183,22 +209,17 @@ impl Graph {
         Ok(graph)
     }
 
-    fn visit(&mut self, dir: &Path, stack: &mut Vec<PathBuf>) -> Result<(), String> {
+    fn visit(&mut self, dir: &Path, stack: &mut Set<PathBuf>) -> Result<(), String> {
         if self.nodes.contains_key(dir) {
             return Ok(());
         }
-        if stack.iter().any(|p| p == dir) {
-            stack.push(dir.into());
+        let manifest = dir.join("alunan.toml");
+        if !stack.insert(dir.to_owned()) {
             return Err(format!(
-                "dependency cycle: {}",
-                stack
-                    .iter()
-                    .map(|p| p.display().to_string())
-                    .collect::<Vec<_>>()
-                    .join(" -> ")
+                "dependency cycle returns to {}",
+                manifest.display()
             ));
         }
-        stack.push(dir.into());
         let m = read(dir)?;
         let Package { name, version } = m
             .package
@@ -211,24 +232,37 @@ impl Graph {
         if lib.is_none() && bins.is_empty() {
             return Err(format!("no crate roots for {name}"));
         }
+        let mut origins = Map::new();
+        if lib.is_some() {
+            origins.insert(library, "package.name".to_owned());
+        }
         let mut deps = Map::new();
         for (alias, dep) in m.dependencies {
-            let path = directory(&dir.join(dep.path))?;
+            let entry = format!("dependencies.{alias}");
             let key = ident(&alias)?;
-            if (lib.is_some() && key == library) || deps.insert(key.clone(), path.clone()).is_some()
-            {
-                return Err(format!("conflicting library import {key} in {name}"));
+            if let Some(previous) = origins.insert(key.clone(), entry.clone()) {
+                return Err(format!(
+                    "{}: {previous} and {entry} both import {key}",
+                    manifest.display()
+                ));
             }
-            self.visit(&path, stack)
-                .map_err(|e| format!("{name}.{alias}: {e}"))?;
+            let edge = |error| format!("{}: {entry}\n{error}", manifest.display());
+            let path = directory(&dir.join(dep.path)).map_err(edge)?;
+            self.visit(&path, stack).map_err(edge)?;
             let provider = &self.nodes[&path];
+            let source = path.join("alunan.toml");
             if provider.lib.is_none() {
-                return Err(format!("{alias} has no library root"));
+                return Err(edge(format!("{} has no library root", source.display())));
             }
             let expected = dep.package.unwrap_or(alias);
             if provider.name != expected {
-                return Err(format!("expected {expected}, found {}", provider.name));
+                return Err(edge(format!(
+                    "{}: expected {expected}, found {}",
+                    source.display(),
+                    provider.name
+                )));
             }
+            deps.insert(key, path);
         }
         self.nodes.insert(
             dir.into(),
@@ -240,7 +274,7 @@ impl Graph {
                 deps,
             },
         );
-        stack.pop();
+        stack.remove(dir);
         Ok(())
     }
     fn lock(&self, locked: bool) -> Result<(), String> {
@@ -300,7 +334,7 @@ impl Graph {
             vec![&self.current]
         };
         let mut roots = vec![];
-        for path in paths {
+        for &path in &paths {
             let node = &self.nodes[path];
             if !run
                 && bin.is_none()
@@ -323,13 +357,27 @@ impl Graph {
             }
         }
         if roots.is_empty() || (run || bin.is_some()) && roots.len() != 1 {
+            let filter = if roots.is_empty() { None } else { bin };
+            let choices = paths
+                .iter()
+                .flat_map(|p| {
+                    let node = &self.nodes[*p];
+                    node.bins
+                        .keys()
+                        .filter(move |name| filter.is_none_or(|b| b == *name))
+                        .map(move |name| format!("-p {} --bin {name}", node.name))
+                })
+                .collect::<Vec<_>>();
+            if choices.is_empty() {
+                let names = paths
+                    .iter()
+                    .map(|p| self.nodes[*p].name.as_str())
+                    .collect::<Vec<_>>();
+                return Err(format!("no binary roots in {}", names.join(", ")));
+            }
             return Err(format!(
                 "select one binary with -p and --bin, available: {}",
-                self.members
-                    .values()
-                    .flat_map(|p| self.nodes[p].bins.keys().cloned())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                choices.join(", ")
             ));
         }
         Ok(roots)

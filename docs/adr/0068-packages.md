@@ -205,3 +205,24 @@ Checking one member still need not compile unrelated board code.
    the graph and require the checker to see the edit.
 6. Add two roots named probe. Report both paths. Remove one and verify
    that `--bin probe` selects the remaining root.
+
+## Prototype evidence
+
+From [the WebSocket package](../../examples/websocket/README.md),
+`alunan check src/bin/server.alu` checks the file in isolation.
+The unresolved import diagnostic points to `alunan.toml` and suggests
+`alunan check --bin server`. The hint reads the root names without
+resolving dependencies or writing a lockfile.
+
+Search the [package tests](../../tests/packages.rs) for
+`policy_checks_follow_package_identity`. Two aliases point to the same
+library. The program checks a path under one alias and uses it under
+the other. Moving the checkout preserves that proof. Redirecting one
+alias to a copy first fails under `--locked`. After resolution, the
+two policy declarations have different identities even though both
+implement the same shared trait and contain the same bytes.
+
+A dependency cycle now reports each manifest and dependency key
+in order. A collision such as `my-lib` and `my_lib` identifies both
+keys. For an ambiguous binary, the diagnostic lists the matching
+`-p PACKAGE --bin NAME` selections.
