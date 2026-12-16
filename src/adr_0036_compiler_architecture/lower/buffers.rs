@@ -32,9 +32,9 @@ impl Builder<'_> {
         if let Some(release) = self
             .releases
             .iter()
-            .find(|r| r.buffer == id && r.timing == Timing::Always)
+            .find(|r| r.owner == id && r.timing == Timing::Always)
         {
-            return Err(Error::new(span.clone(), "buffer already reserved by defer")
+            return Err(Error::new(span.clone(), "owner already reserved by defer")
                 .related(release.span.clone(), "scheduled release"));
         }
         Ok(())
@@ -265,26 +265,85 @@ impl Builder<'_> {
     }
 
     pub(super) fn release(&mut self, expr: &Expr, timing: Timing) -> Result<Release> {
-        let Kind::Method(receiver, member, args) = &expr.kind else {
-            return Err(Error::new(
+        let invalid = || {
+            Error::new(
                 expr.span.clone(),
-                "expected Buffer.free(move owner, alloc)",
-            ));
+                "defer requires an infallible release of the form release(move owner, alloc)",
+            )
         };
+        let (function, args) = match &expr.kind {
+            Kind::Method(receiver, member, args)
+                if member == "free"
+                    && matches!(&receiver.kind, Kind::Name(n) if matches!(n.as_str(),"Buffer"|"String")) =>
+            {
+                return self.free_buffer(expr, receiver, args, timing);
+            }
+            Kind::Method(receiver, member, args) => {
+                let Some((function, None)) = self.inherent_method(receiver, member)? else {
+                    return Err(invalid());
+                };
+                (function, args)
+            }
+            Kind::Call(name, args) if self.callback(name).is_none() => {
+                (self.target(name, &expr.span).ok_or_else(invalid)?, args)
+            }
+            _ => return Err(invalid()),
+        };
+        let callee = &self.signatures[function];
+        let [(_, Ty::Record(expected)), (_, Ty::Allocator(_))] = callee.params.as_slice() else {
+            return Err(invalid());
+        };
+        if expected.brand.is_none()
+            || !callee.callbacks.is_empty()
+            || callee.result != Ty::Unit
+            || !callee
+                .needs
+                .iter()
+                .all(|effect| matches!(effect, Effect::Free(_)))
+        {
+            return Err(invalid().related(callee.span.clone(), "a deferred release must consume an owning struct, return Unit and require only Free"));
+        }
         let [owner, alloc] = args.as_slice() else {
+            return Err(invalid());
+        };
+        let Kind::Move(name) = &owner.kind else {
+            return Err(invalid());
+        };
+        let (id, _) = self.access(name, &owner.span, Access::Exclusive)?;
+        if !matches!(self.ty(id), Ty::Record(actual) if expected.id == actual.id) {
+            return Err(self.mismatch(&owner.span, Ty::Record(*expected), self.ty(id)));
+        }
+        let start = self.loans.len();
+        let (allocator, _) = self.resource(alloc, Resource::Allocator)?;
+        self.loans.truncate(start);
+        let args = [
+            (self.ty(id), &owner.span),
+            (self.ty(allocator), &alloc.span),
+        ];
+        let (_, effects) = crate::identity::instantiate(callee, &self.brands, &args)?;
+        self.require(&effects, &expr.span, &callee.name)?;
+        Ok(Release {
+            timing,
+            owner: id,
+            allocator,
+            function: Some(function),
+            span: expr.span.clone(),
+        })
+    }
+
+    fn free_buffer(
+        &mut self,
+        expr: &Expr,
+        receiver: &Expr,
+        args: &[Expr],
+        timing: Timing,
+    ) -> Result<Release> {
+        let [owner, alloc] = args else {
             return Err(Error::new(
                 expr.span.clone(),
                 "Buffer.free expects an owner and allocator",
             ));
         };
-        if !matches!(&receiver.kind, Kind::Name(n) if matches!(n.as_str(),"Buffer"|"String"))
-            || member != "free"
-        {
-            return Err(Error::new(
-                expr.span.clone(),
-                "defer requires an infallible Buffer.free or String.free",
-            ));
-        }
         let name = crate::moves::moved_owner(owner)?;
         let (buffer, _) = self.access(name, &owner.span, Access::Exclusive)?;
         let Ty::Buffer(storage) = self.ty(buffer) else {
@@ -304,7 +363,8 @@ impl Builder<'_> {
         self.require(&[Effect::Free(Some(brand))], &expr.span, &operation)?;
         Ok(Release {
             timing,
-            buffer,
+            owner: buffer,
+            function: None,
             allocator,
             span: expr.span.clone(),
         })
@@ -343,7 +403,18 @@ impl Builder<'_> {
         for i in (start..self.releases.len()).rev() {
             let release = self.releases[i].clone();
             if failed || release.timing == Timing::Always {
-                self.emit(Ty::Unit, release.operation(), &release.span);
+                // The final move belongs to this exit. A reservation must
+                // leave the original binding available for intervening borrows.
+                let owner = if release.function.is_some() {
+                    self.emit(
+                        self.ty(release.owner),
+                        Op::Take(release.owner),
+                        &release.span,
+                    )
+                } else {
+                    release.owner
+                };
+                self.emit(Ty::Unit, release.operation(owner), &release.span);
             }
         }
     }

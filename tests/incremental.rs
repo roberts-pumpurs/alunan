@@ -1562,3 +1562,14 @@ fn pending_close_rechecks_the_retry_owner_after_an_edit() {
         "use of a moved struct",
     );
 }
+
+#[test]
+fn deferred_owner_rechecks_errdefer_changed_to_defer() {
+    let src = include_str!("programs/deferred-owner.alu");
+    compare_erased_names(
+        src,
+        &src.replace("message", "outgoing"),
+        &src.replace("errdefer", "defer"),
+        "owner already reserved by defer",
+    );
+}

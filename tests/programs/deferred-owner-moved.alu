@@ -1,0 +1,11 @@
+struct Message<A> { data: Buffer<A> }
+
+fn release<A>(message: Message<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+    let { data } = move message;
+    Buffer.free(move data, alloc);
+}
+
+fn take<A>(message: Message<A>, alloc: &mut Allocator<A>) -> Message<A> needs Free<A> {
+    defer release(move message, alloc);
+    move message
+}

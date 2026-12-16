@@ -1390,3 +1390,48 @@ fn pending_close_keeps_one_allocation_across_retries() {
         assert_eq!(alloc.released.len(), usize::from(fail_at.is_none()));
     }
 }
+
+#[test]
+fn deferred_owner_frees_updated_fields_after_scratch_on_each_exit() {
+    struct Writer(usize, usize, Vec<u8>);
+    impl crate::effects::HostOutput for Writer {
+        fn line(&mut self, data: &[u8]) -> io::Result<()> {
+            self.0 += 1;
+            if self.0 == self.1 {
+                return Err(ErrorKind::BrokenPipe.into());
+            }
+            self.2.line(data)
+        }
+    }
+    let p = compile(include_str!("../../tests/programs/deferred-owner.alu")).unwrap();
+    let complete = &["data", "temp", "label", "data!"][..];
+    for (fail_at, write_failure, status, releases, output) in [
+        (None, 0, 0, complete, "label\ndata!\n"),
+        (Some(1), 0, 1, &[], ""),
+        (Some(2), 0, 1, &["data"], ""),
+        (Some(3), 0, 1, &["label", "data"], ""),
+        (Some(4), 0, 1, &["temp", "label", "data"], ""),
+        (None, 1, 2, complete, ""),
+        (None, 2, 2, complete, "label\n"),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = Writer(0, write_failure, vec![]);
+        let code = p.command(
+            &[b"test"],
+            &mut io::empty(),
+            &mut out,
+            &mut vec![],
+            &mut alloc,
+        );
+        assert_eq!(code, Some(status));
+        assert_eq!(alloc.requests, [4, 5, 4, 8][..fail_at.unwrap_or(4)]);
+        assert_eq!(
+            alloc.released,
+            releases.iter().map(|s| s.as_bytes()).collect::<Vec<_>>()
+        );
+        assert_eq!(out.2, output.as_bytes());
+    }
+}

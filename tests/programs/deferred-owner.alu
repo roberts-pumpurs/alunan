@@ -1,0 +1,41 @@
+struct Message<A> { data: Buffer<A>, label: String<A> }
+
+impl<A> Message<A> {
+    fn release(message: Message<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+        let { data, label } = move message;
+        String.free(move label, alloc);
+        Buffer.free(move data, alloc);
+    }
+}
+
+fn prepare<A>(alloc: &mut Allocator<A>) -> Result<Message<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let data: Buffer<A> = Buffer.empty();
+    let label: String<A> = String.empty();
+    let mut message = Message { data: move data, label: move label };
+    errdefer Message.release(move message, alloc);
+    appendGrowing(&mut message.data, b"data", alloc)?;
+    message.label.appendGrowing("label", alloc)?;
+    Ok(move message)
+}
+
+fn send<A>(alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | WriteError>
+    needs Alloc<A>, Free<A>, Stdout {
+    let mut message = prepare(alloc)?;
+    defer Message.release(move message, alloc);
+    let mut scratch: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move scratch, alloc);
+    appendGrowing(&mut scratch, b"temp", alloc)?;
+    appendGrowing(&mut message.data, b"!", alloc)?;
+    Stdout.line(bytes(message.label.asStr()))?;
+    Stdout.line(message.data.bytes())?;
+    Ok(())
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match send(alloc) {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: WriteError) => 2,
+    }
+}

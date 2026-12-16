@@ -2498,3 +2498,33 @@ fn pending_close_preserves_the_reason_and_releases_the_returned_owner_once() {
         }
     }
 }
+
+#[test]
+fn deferred_owner_cleans_up_on_growth_and_output_failures() {
+    let source = "tests/programs/deferred-owner.alu";
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("defer");
+    sanitized_command(source, &exe);
+    let reference = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    for (args, status, output) in [
+        ("8 0 0 0 4 2", 0, "label\ndata!\n"),
+        ("8 1 0 0 1 0", 1, ""),
+        ("8 2 0 0 2 0", 1, ""),
+        ("8 3 0 0 3 0", 1, ""),
+        ("8 4 0 0 4 0", 1, ""),
+        ("8 0 0 1 4 1", 2, ""),
+        ("8 0 0 2 4 2", 2, "label\n"),
+    ] {
+        let native = Command::new(&exe)
+            .env("ALUNAN_TEST_FIRST_SIZE", "4")
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert_eq!(native.stdout, output.as_bytes());
+        assert!(native.stderr.is_empty());
+        if status == 0 {
+            assert_eq!(native, reference);
+        }
+    }
+}

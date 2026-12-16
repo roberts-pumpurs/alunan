@@ -188,3 +188,26 @@ It tracks one unshadowed name and explicit moves. It does not resolve
 method receivers, verify borrows, check types or model two owners.
 Test the scratch example, a returned view and a consuming method
 when the compiler can check those properties.
+
+## Consuming releases in Alunan
+
+Search [the message example](../../tests/programs/deferred-owner.alu)
+for `Message.release`. During construction, `errdefer` releases the
+partly built message if either field fails to grow. Success transfers
+both fields to the caller. In `send`, `defer` reserves the final move.
+The caller can still grow the data field. The method receives its latest
+allocation when the scope exits.
+
+The compiler accepts a named function or a type-qualified method that
+takes an owning struct and an allocator, returns `Unit` and requires
+only `Free` permissions. It checks the identities and permissions at the
+declaration. It places the actual move and call on each applicable exit.
+The method body must release or transfer each field. A [competing move](../../tests/programs/deferred-owner-moved.alu)
+fails at the move and points back to the reservation.
+
+Run `cargo test --locked deferred_owner`. The interpreter records four
+requests of 4, 5, 4 and 8 bytes. Growth releases the original data.
+Scope exit releases scratch, label and the updated data, in that order.
+The tests fail each allocation and each write in turn. The native
+harness checks the release count under the address and undefined
+behavior sanitizers.

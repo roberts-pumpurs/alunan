@@ -416,7 +416,7 @@ impl Builder<'_> {
                     }
                     let release = self.release(expr, *timing)?;
                     release.check(&self.releases)?;
-                    self.emit(Ty::Unit, Op::ReserveRelease(release.buffer), &s.span);
+                    self.emit(Ty::Unit, Op::ReserveRelease(release.owner), &s.span);
                     self.releases.push(release);
                 }
                 Statement::Annotated(name, mutable, ty, init) => {
@@ -1021,6 +1021,7 @@ impl Builder<'_> {
                         "expected a Result or a buffer consumed by Buffer.free, or an Option",
                     ));
                 }
+                self.check_reserved(id, span)?;
                 (self.ty(id), Op::Take(id))
             }
             Kind::Slice(..) => {
@@ -1156,8 +1157,8 @@ impl Builder<'_> {
                     self.concat(args, span)?
                 } else if name == "free" {
                     let release = self.release(expr, Timing::Always)?;
-                    self.check_reserved(release.buffer, span)?;
-                    (Ty::Unit, release.operation())
+                    self.check_reserved(release.owner, span)?;
+                    (Ty::Unit, release.operation(release.owner))
                 } else if name == "empty"
                     && args.is_empty()
                     && owner == "String"
@@ -1341,7 +1342,7 @@ impl Builder<'_> {
                     let Ty::Result(ok, _) = ty else {
                         // This instance returns normally. Check the original
                         // open contract even if no caller currently raises.
-                        let releases = self.releases.iter().map(|r| r.buffer).collect();
+                        let releases = self.releases.iter().map(|r| r.owner).collect();
                         self.emit(Ty::Unit, Op::CheckCallbackExit(releases), &inner.span);
                         return Ok(id);
                     };
