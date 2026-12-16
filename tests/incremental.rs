@@ -3816,3 +3816,23 @@ fn source_import_keeps_entry_selection_in_the_root_and_handles_cycles_once() {
         assert!(err.contains("expected a relative .alu path"), "{err}");
     }
 }
+
+#[test]
+fn source_import_deduplicates_symlinks_and_protects_every_source_from_build_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let (file, rules) = import_files(home);
+    let link = home.join("matches.alu");
+    let alias = home.join("output");
+    std::os::unix::fs::symlink(&rules, &link).unwrap();
+    fs::hard_link(&rules, &alias).unwrap();
+    fs::write(&file, format!("{IMPORT_MAIN}\nimport \"matches.alu\";")).unwrap();
+    let output = invoke(home, &file, "run", &["ark"]);
+    assert_eq!(output.stdout, b"ark\n", "{output:?}");
+    for target in [&rules, &file, &link, &alias] {
+        let out = invoke(home, &file, "build", &["-o", target.to_str().unwrap()]);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("cannot replace the source file"));
+    }
+    assert_eq!(fs::read_to_string(&rules).unwrap(), IMPORT_RULES);
+}

@@ -730,9 +730,12 @@ for the packaged compiler.
 - [x] [Check public and private functions across files](adr/0007-explicit-effects.md#public-functions-across-files).
   Run `cargo test --locked source_import` for direct imports, callbacks,
   refinements, dead writes, file removal and same-size edits.
-- [ ] Measure repeated file lookups under ADRs 0037 and 0038.
-  Run `python3 docs/research/pilot/imports.py` with release compilers.
-  Preserve diagnostics, duplicate handling and entry selection.
+- [x] [Index imported files once per command](research/incremental-compilation.md#repeated-imports-of-the-same-file).
+  Run `python3 docs/research/pilot/imports.py` with release compilers
+  and `cargo test --locked source_import` for links and cycles.
+- [ ] Protect a retry handle's fields across files under ADRs 0019,
+  0021 and 0022. Allow the caller to move the handle into retry.
+  Reject access to its storage. Run `cargo test --locked private_field`.
 
 ### Verification rules
 

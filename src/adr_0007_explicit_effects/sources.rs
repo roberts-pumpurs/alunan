@@ -17,6 +17,7 @@ struct File {
 pub struct Sources {
     pub text: String,
     files: Vec<File>,
+    by_path: BTreeMap<PathBuf, usize>,
 }
 
 struct Module {
@@ -82,6 +83,7 @@ impl Sources {
                 range: 0..text.len(),
             }],
             text,
+            by_path: BTreeMap::new(),
         };
         let (declarations, visibility) = sources.resolve().map_err(|e| e.render_files(&sources))?;
         Ok((sources, declarations, visibility))
@@ -94,10 +96,14 @@ impl Sources {
     }
 
     pub fn contains(&self, output: &Path) -> bool {
-        fs::canonicalize(output).is_ok_and(|out| {
-            self.files
-                .iter()
-                .any(|f| fs::canonicalize(&f.path).is_ok_and(|path| path == out))
+        use std::os::unix::fs::MetadataExt;
+        // A hard link can name the same output even when its path differs.
+        let Ok(dest) = fs::metadata(output) else {
+            return false;
+        };
+        self.files.iter().any(|file| {
+            fs::metadata(&file.path)
+                .is_ok_and(|source| (dest.dev(), dest.ino()) == (source.dev(), source.ino()))
         })
     }
 
@@ -122,12 +128,12 @@ impl Sources {
                 format!("cannot import {}: {e}", path.display()),
             )
         };
+        if self.by_path.is_empty() {
+            self.by_path
+                .insert(fs::canonicalize(&self.files[0].path).map_err(failure)?, 0);
+        }
         let resolved = fs::canonicalize(&path).map_err(failure)?;
-        if let Some(id) = self
-            .files
-            .iter()
-            .position(|f| fs::canonicalize(&f.path).as_ref().ok() == Some(&resolved))
-        {
+        if let Some(&id) = self.by_path.get(&resolved) {
             return Ok(id);
         }
         let text = fs::read_to_string(&path).map_err(failure)?;
@@ -136,6 +142,7 @@ impl Sources {
         self.text.push('\n');
         let start = self.text.len();
         self.text.push_str(&text);
+        self.by_path.insert(resolved, self.files.len());
         self.files.push(File {
             path,
             range: start..self.text.len(),

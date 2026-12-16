@@ -152,3 +152,42 @@ the moved set. Checking for that instruction before walking the graph
 saved more time than remembering the answer. Keep Salsa as a test
 dependency for this comparison. The driver still lowers every body.
 The experiment does not measure reuse of parsing or name resolution.
+
+## Repeated imports of the same file
+
+[The benchmark](pilot/imports.py) generates a command and one file
+per rule. Every rule imports the same equality function. The command
+calls each rule in order until one matches the argument count.
+The zero-rule case uses one file. Each compiler runs the program
+once before timing nine fresh `check` processes. The script alternates
+compiler order and reports median wall time including startup.
+
+Build revision `736eff5` and the current compiler in release mode.
+Run the script with the two executable paths in that order.
+
+```sh
+cargo build --locked --release
+python3 docs/research/pilot/imports.py /tmp/alunan-736eff5 target/release/alunan
+```
+
+On the M4 Pro with Rust 1.96.1, the cost came from resolving paths
+that the command had already seen.
+
+| Rule files | Scan earlier paths, ms | Index canonical paths, ms |
+| ---: | ---: | ---: |
+| 0 | 4.019 | 4.089 |
+| 8 | 4.749 | 3.931 |
+| 64 | 52.717 | 6.277 |
+| 256 | 744.593 | 15.425 |
+
+Use a canonical path to look up the file number in a map. The original
+scan called `canonicalize` on every earlier path for each new file.
+The map needs one such call per import and one for the root. Drop
+the map at command exit. Each command still reads and parses every
+distinct file. This experiment measures repeated path resolution
+on a warm filesystem. It does not measure reuse of parsed trees.
+
+Run `cargo test --locked source_import` to check repeated imports,
+symbolic links, cycles, and edits with unchanged timestamps. A build
+also checks the destination's device and inode against each source.
+Two hard links can share an inode while their canonical paths differ.
