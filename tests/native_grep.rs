@@ -3261,3 +3261,9 @@ _Static_assert(sizeof(R0) == 8, "one Small field in Entry");
 fn subtract_assign_checks_a_reverse_scan_and_updates_captures_and_fields() {
     compare_sanitized_program("subtract-assign", "");
 }
+
+#[test]
+fn scalar_error_preserves_offset_and_skips_failed_lines() {
+    compare_sanitized_program("parse-offset", "111\n");
+    compare_sanitized_program("scalar-error", "");
+}

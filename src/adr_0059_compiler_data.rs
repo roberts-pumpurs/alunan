@@ -578,6 +578,7 @@ pub enum Op {
     CheckDecrease(Vec<(LocalId, LocalId)>),
     CheckProgress(Vec<(LocalId, LocalId)>),
     CheckPredicate(LocalId, usize, PredicateSite),
+    ScalarError(LocalId, crate::recover::Constructor),
     WrapError(LocalId, crate::recover::Constructor),
     Recovery([LocalId; 2]),
     PairError([LocalId; 2], crate::recover::Constructor),

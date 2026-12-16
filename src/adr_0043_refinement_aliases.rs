@@ -118,7 +118,7 @@ impl Aliases {
         let mut payloads = std::collections::HashMap::new();
         for (member, index, types) in pending {
             let first = match types.as_slice() {
-                [ty, _] if self.errors(&ty.name).is_none() && ty.name != "|" => {
+                [ty, ..] if self.errors(&ty.name).is_none() && ty.name != "|" => {
                     let Some(ResultShape::Scalar(s)) = ResultShape::from_value(self.ty(ty)?) else {
                         return Err(Error::new(
                             ty.span.clone(),

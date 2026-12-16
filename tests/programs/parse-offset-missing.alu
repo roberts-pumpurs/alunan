@@ -1,0 +1,9 @@
+enum ParseError { Invalid(usize) }
+type LineError = ReadError | ParseError;
+
+fn readCount() -> Result<usize, LineError> { Ok(1) }
+
+fn scan() -> Result<Unit, ReadError | WriteError> {
+    discard readCount()?;
+    Ok(())
+}

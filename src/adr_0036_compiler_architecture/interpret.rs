@@ -14,6 +14,7 @@ use std::io;
 enum Fault {
     Plain(Failure),
     RaisedInfo(u8),
+    Scalar(Errors, usize, usize),
     Wrapped(Errors, usize, Failure),
     Pair(Errors, usize, Result<usize, Failure>, Failure),
     Cleanup(Errors, usize, Failure),
@@ -24,7 +25,8 @@ impl Fault {
         match self {
             Self::Plain(error) => error,
             Self::RaisedInfo(code) => Failure::Panic(code),
-            Self::Wrapped(member, index, _)
+            Self::Scalar(member, index, _)
+            | Self::Wrapped(member, index, _)
             | Self::Cleanup(member, index, _)
             | Self::Pair(member, index, ..) => Failure::Variant(member, index),
         }
@@ -1088,6 +1090,9 @@ impl Program {
                             work,
                         )?
                     }
+                    Op::ScalarError(src, c) => {
+                        Value::Result(Err(Fault::Scalar(c.member, c.index, get(*src).scalar())))
+                    }
                     Op::WrapError(src, c) => {
                         let value = if body.locals[*src].0.owns_resource() {
                             stack[scope.slot(*src)].take_owned()
@@ -1161,7 +1166,9 @@ impl Program {
                         | (Fault::Pair(_, _, Err(error), _), 0)
                         | (Fault::Cleanup(_, _, error), 1)
                         | (Fault::Pair(_, _, _, error), 1) => Value::plain(Err(error)),
-                        (Fault::Pair(_, _, Ok(value), _), 0) => Value::Scalar(value),
+                        (Fault::Scalar(_, _, value), 0) | (Fault::Pair(_, _, Ok(value), _), 0) => {
+                            Value::Scalar(value)
+                        }
                         _ => unreachable!("checked payload pattern"),
                     },
                     Op::Failure(kind) => Value::plain(Err(*kind)),

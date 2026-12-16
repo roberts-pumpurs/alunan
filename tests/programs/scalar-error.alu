@@ -1,0 +1,42 @@
+enum Issue {
+    Empty,
+    Byte(u8),
+    Count(u32),
+    Total(u64),
+    Fraction(Float),
+    Retry(Bool),
+    Code(Int),
+    At(usize),
+    Missing(Unit),
+    Both(usize, ReadError),
+}
+
+fn valid(value: Result<Unit, Issue>) -> Bool {
+    match move value {
+        Ok(_) => false,
+        Err(Issue.Empty) => true,
+        Err(Issue.Byte(b)) => b == 255u8,
+        Err(Issue.Count(n)) => n == 4294967295,
+        Err(Issue.Total(n)) => n == 18446744073709551615,
+        Err(Issue.Fraction(x)) => x == -0.125,
+        Err(Issue.Retry(b)) => b,
+        Err(Issue.Code(i)) => i == 7,
+        Err(Issue.At(n)) => n == 18446744073709551615,
+        Err(Issue.Missing(_)) => true,
+        Err(Issue.Both(at, _)) => at == 17,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !valid(Err(Issue.Empty)) || valid(Ok(())) { return 1; }
+    if !valid(Err(Issue.Byte(255u8))) { return 2; }
+    if !valid(Err(Issue.Count(4294967295))) { return 3; }
+    if !valid(Err(Issue.Total(18446744073709551615))) { return 4; }
+    if !valid(Err(Issue.Fraction(-0.125))) { return 5; }
+    if !valid(Err(Issue.Retry(true))) || valid(Err(Issue.Retry(false))) { return 6; }
+    if !valid(Err(Issue.Code(7))) { return 7; }
+    if !valid(Err(Issue.At(18446744073709551615))) { return 8; }
+    if !valid(Err(Issue.Missing(()))) { return 9; }
+    if !valid(Err(Issue.Both(17, ReadError.Failed))) { return 10; }
+    0
+}

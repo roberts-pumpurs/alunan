@@ -153,6 +153,7 @@ impl Program {
             Op::Inject(x, s) => format!("union {} as {}", local(*x), s.ty().name(&self.aliases)),
             Op::IsMember(x, s) => format!("{} is {}", local(*x), s.ty().name(&self.aliases)),
             Op::IsCase(x, c) => format!("{} is {}", local(*x), c.name(&self.aliases)),
+            Op::ScalarError(x, c) => format!("{}({})", c.name(&self.aliases), local(*x)),
             Op::WrapError(x, c) => format!("{}.mapErr({})", local(*x), c.name(&self.aliases)),
             Op::Recovery([a, b]) => format!("Err(({}, {}))", local(*a), local(*b)),
             Op::PairError([a, b], c) => {

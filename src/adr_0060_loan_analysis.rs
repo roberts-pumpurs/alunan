@@ -189,6 +189,7 @@ fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         | Op::SliceText(x, ..)
         | Op::Utf8(x)
         | Op::Ok(x)
+        | Op::ScalarError(x, _)
         | Op::WrapError(x, _)
         | Op::Payload(x)
         | Op::UnwrapError(x, _)

@@ -2603,3 +2603,41 @@ fn subtract_assign_rechecks_guards_and_counter_progress_after_edits() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
 }
+
+#[test]
+fn scalar_error_rechecks_the_payload_and_destination_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/parse-offset.alu");
+    fs::write(&file, source).unwrap();
+    let result = invoke(dir.path(), &file, "run", &[]);
+    assert_eq!(result.stdout, b"111\n");
+    for (bad, expected) in [
+        (
+            include_str!("programs/parse-offset-missing.alu").to_owned(),
+            "cannot propagate ParseError here",
+        ),
+        (
+            source.replace("Invalid(usize)", "Invalid(u32)"),
+            "expected u32, found usize",
+        ),
+        (
+            source.replace("Invalid(i)", "Invalid"),
+            "requires a payload of type usize",
+        ),
+        (source.replace("Invalid(at)", "Invalid"), "bind the payload"),
+        (
+            source.replace("at == expected", "raw[at] == b'x'"),
+            "cannot prove the byte index",
+        ),
+        (
+            source.replace("Invalid(i)", "Invalid(i, i)"),
+            "expects 1 payload",
+        ),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
+}

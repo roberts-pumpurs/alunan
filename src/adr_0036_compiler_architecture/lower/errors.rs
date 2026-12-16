@@ -118,6 +118,8 @@ impl Builder<'_> {
         let op = if c.payload.second.is_some() {
             let second = field(1)?;
             Op::PairError([first, second], c)
+        } else if matches!(c.payload.first, recover::Field::Scalar(_)) {
+            Op::ScalarError(first, c)
         } else {
             Op::WrapError(first, c)
         };

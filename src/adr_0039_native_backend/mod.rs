@@ -181,6 +181,13 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::Constant(n) => format!("UINT64_C({n})"),
         Op::Bytes(bytes) => literal(bytes),
+        Op::ScalarError(x, c) => format!(
+            "({}){{.error={}, .variant={}, .value={}}}",
+            ty(body.locals[inst.dest].0),
+            tag(c.member),
+            c.index + 1,
+            scalar_bits(*x)
+        ),
         Op::WrapError(x, c) => {
             let from = body.locals[*x].0;
             let to = body.locals[inst.dest].0;

@@ -153,3 +153,22 @@ extra precision at the same size. In the first C model a conditional
 expression converted the integer arm to binary32 before returning
 a double. The integer assertion caught the rounding. Separate returns
 preserve the chosen member.
+
+### Preserving a parse offset
+
+In [parse-offset.alu](../../tests/programs/parse-offset.alu), search
+for `Invalid(i)`, `readCount(raw)?` and `Invalid(at)`. The first
+unexpected byte in `b"11111111111111111x"` has offset 17. The
+question mark forwards that offset to the caller of `scan` before
+the write. The next failing input has offset zero. Only the valid
+line produces output.
+
+The enum can mix fieldless cases with cases that carry one scalar.
+The native result already has room for a variant number and a word.
+The arithmetic checker treats a recovered offset as an ordinary
+count. Prove the bound before using it to read another slice.
+
+Run `cargo test --locked scalar_error`. The tests cover [all eight
+scalars](../../tests/programs/scalar-error.alu) and a [narrower
+destination](../../tests/programs/parse-offset-missing.alu) that
+rejects the call even though the helper always returns `Ok(1)`.

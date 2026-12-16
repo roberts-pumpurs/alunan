@@ -1,0 +1,41 @@
+enum ParseError { Empty, Invalid(usize) }
+type LineError = ReadError | ParseError;
+type ScanError = LineError | WriteError;
+
+fn readCount(raw: Bytes) -> Result<usize, LineError> {
+    if raw.len() == 0 { return Err(ParseError.Empty); }
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] != b'1' { return Err(ParseError.Invalid(i)); }
+        i += 1;
+    }
+    Ok(i)
+}
+
+fn scan(raw: Bytes) -> Result<Unit, ScanError> needs Stdout {
+    let count = readCount(raw)?;
+    if count > 0 { Stdout.line(raw)?; }
+    Ok(())
+}
+
+fn failedAt(raw: Bytes, expected: usize) -> Bool needs Stdout {
+    let result = scan(raw);
+    match &result {
+        Ok(_) => false,
+        Err(ParseError.Empty) => false,
+        Err(ParseError.Invalid(at)) => at == expected,
+        Err(_: ReadError) => false,
+        Err(_: WriteError) => false,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    if !failedAt(b"11111111111111111x", 17) { return 1; }
+    if !failedAt(b"x111", 0) { return 2; }
+    match scan(b"111") {
+        Ok(_) => 0,
+        Err(_: ParseError) => 3,
+        Err(_: ReadError) => 4,
+        Err(_: WriteError) => 5,
+    }
+}

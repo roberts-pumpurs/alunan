@@ -108,6 +108,7 @@ paired-wrong.alu expected Int, found WriteError
 panic-forward.alu validate can panic, add `?` to forward it or handle the call with CatchPanic
 panic-leak.alu owner may leave scope without Buffer.free
 panic-mut-byte.alu catch requires a read-only validator
+parse-offset-missing.alu cannot propagate ParseError here
 partial-bound.alu cannot prove the required count bound
 pending-close-catch.alu catch requires a read-only validator
 pending-close-index.alu cannot prove the byte index is below the slice length
