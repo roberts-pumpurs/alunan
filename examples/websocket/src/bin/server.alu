@@ -16,8 +16,7 @@ handler Echo implements Peer {
 fn connection(stream: &TcpStream) -> Unit
     needs NetReceive, NetSend, Stall, Suspend {
     match acceptUpgrade(stream) {
-        Ok(true) => {},
-        Ok(false) => { return (); },
+        Ok(_) => {},
         Err(_) => { return (); },
     };
     let result = handle receive(stream, Role.Server) with Echo;

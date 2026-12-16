@@ -121,21 +121,8 @@ async def client_protocol_errors():
         data = await reader.readexactly(size - 128)
         return bytes(b ^ key[i % 4] for i, b in enumerate(data))
 
-    async def exchange(reader, writer, invalid):
-        request = await reader.readuntil(b"\r\n\r\n")
-        key = request.split(b"Sec-WebSocket-Key: ")[1].split(b"\r\n")[0]
-        assert len(base64.b64decode(key, validate=True)) == 16
-        proof = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
-        writer.write(b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n"
-                     b"Upgrade: websocket\r\nSec-WebSocket-Accept: " + base64.b64encode(proof) + b"\r\n\r\n")
-        assert await masked(reader, 129) == b"test"
-        writer.write(invalid)
-        await writer.drain()
-        close = await masked(reader, 136)
-        assert await reader.read() == b"", "client sent bytes after close"
-        return close
-
-    async def check_reply(invalid, expected, output):
+    @asynccontextmanager
+    async def rejected_exchange(output):
         accepted = asyncio.get_running_loop().create_future()
 
         def connected(reader, writer):
@@ -146,12 +133,26 @@ async def client_protocol_errors():
                                                 diagnostic=b"WebSocket exchange failed\n"))
             reader, writer = await asyncio.wait_for(accepted, 2)
             try:
-                close = await asyncio.wait_for(exchange(reader, writer, invalid), 3)
-                assert close == struct.pack("!H", expected)
+                async with asyncio.timeout(3):
+                    request = await reader.readuntil(b"\r\n\r\n")
+                    key = request.split(b"Sec-WebSocket-Key: ")[1].split(b"\r\n")[0]
+                    assert len(base64.b64decode(key, validate=True)) == 16
+                    proof = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
+                    accept = b"Sec-WebSocket-Accept: " + base64.b64encode(proof) + b"\r\n"
+                    writer.write(b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n"
+                                 b"Upgrade: websocket\r\n" + accept)
+                    yield reader, writer, accept
             finally:
                 writer.close()
                 await writer.wait_closed()
         assert response.result() == output
+
+    for extra in [lambda accept: accept, lambda _: b"Sec-WebSocket-Protocol: chat\r\n",
+                  lambda _: b"Sec-WebSocket-Extensions: permessage-deflate\r\n"]:
+        async with rejected_exchange(b"") as (reader, writer, accept):
+            writer.write(extra(accept) + b"\r\n")
+            await writer.drain()
+            assert await reader.read() == b"", "client sent a frame after a rejected upgrade"
 
     for invalid, expected, output in [
         (frame(129, b"wrong mask"), 1002, b""),
@@ -163,7 +164,13 @@ async def client_protocol_errors():
         # to that close must fail without sending a second close.
         (b"\x81\x01x\x88\x01x", 1000, b"x"),
     ]:
-        await check_reply(invalid, expected, output)
+        async with rejected_exchange(output) as (reader, writer, _):
+            writer.write(b"\r\n")
+            assert await masked(reader, 129) == b"test"
+            writer.write(invalid)
+            await writer.drain()
+            assert await masked(reader, 136) == struct.pack("!H", expected)
+            assert await reader.read() == b"", "client sent bytes after close"
 
 
 async def blocked_diagnostic():
@@ -306,6 +313,9 @@ async def rejected_upgrades(port):
 
 async def invalid_headers(port):
     for old, new in [
+        (b"Sec-WebSocket-Version: 13\r\n", b""),
+        (b"Sec-WebSocket-Version: 13", b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13"),
+        (b"Sec-WebSocket-Version: 13", b"Sec-WebSocket-Version: 12\r\nHost: duplicate"),
         (b"Version: 13", b"Version: 13\r\nSec-WebSocket-Version: 12"),
         (b"Version: 13", b"Version: 013"),
         (b"Version: 13", b"Version: 256"),

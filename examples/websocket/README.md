@@ -20,6 +20,14 @@ frame. Even an empty first fragment starts a message. The session
 uses a separate buffer for control frames and tracks whether it has
 sent a close. The client succeeds only on `Outcome.CloseConfirmed`.
 
+In the upgrade, `UpgradeHeaders.record` handles headers shared by
+both roles. Follow `requestField` to see how the server validates a
+key and `responseField` to see how the client checks the reply.
+`finish` checks the required fields before it distinguishes a missing
+version from an unsupported version. Only a successful upgrade returns
+`Ok(())`. A rejection returns a `HeaderError`. A failed read or write
+keeps its transfer error.
+
 The upgrade calls [SHA-1](../../src/library/sha1.alu) and
 [Base64](../../src/library/base64.alu) in core. The client asks the
 host for random mask bytes. The [masking loop](../../src/library/bytes.alu)

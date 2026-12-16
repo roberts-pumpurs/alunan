@@ -17,8 +17,7 @@ handler Client implements Peer {
 fn connected(host: Bytes, path: Bytes, message: Bytes, opcode: Opcode, stream: &TcpStream) -> Int
     needs Entropy, NetSend, NetReceive, Stdout, Stall, Suspend {
     match requestUpgrade(stream, host, path) {
-        Ok(true) => {},
-        Ok(false) => { return 1; },
+        Ok(_) => {},
         Err(_) => { return 1; },
     };
     match sendClient(stream, opcode, message) { Ok(_) => {}, Err(_) => { return 1; }, };

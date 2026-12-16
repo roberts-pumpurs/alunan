@@ -34,7 +34,7 @@ fn validKey(key: { b: Bytes | b.len() == 24 }) -> Bool {
     last == b'A' || last == b'Q' || last == b'g' || last == b'w'
 }
 
-enum HeaderError { Invalid, TooLong, UnsupportedVersion }
+pub enum HeaderError { Invalid, TooLong, UnsupportedVersion }
 
 fn validVersion(value: Bytes) -> Bool {
     if value.len() == 0 || value.len() > 3 { return false; }
@@ -140,93 +140,136 @@ fn opening(first: Bytes, role: Role) -> Bool {
     equal(&first[0..4], b"GET ") && validTarget(&first[4..first.len() - 9]) && equal(&first[first.len() - 9..first.len()], b" HTTP/1.1")
 }
 
+enum Version { Missing, Supported, Unsupported }
+
+struct UpgradeHeaders {
+    role: Role,
+    connectionUpgrade: Bool,
+    websocket: Bool,
+    host: Bool,
+    version: Version,
+    proofReady: Bool,
+}
+
+impl UpgradeHeaders {
+    fn requestField(&mut self, name: Bytes, value: Bytes, proof: &mut [u8])
+        -> Result<Unit, HeaderError> {
+        if equalAscii(name, b"Host") {
+            if self.host || !validHost(value) { return Err(HeaderError.Invalid); }
+            self.host = true;
+        }
+        if equalAscii(name, b"Sec-WebSocket-Version") {
+            if self.version != Version.Missing || !validVersion(value) { return Err(HeaderError.Invalid); }
+            if equal(value, b"13") { self.version = Version.Supported; }
+            else { self.version = Version.Unsupported; }
+        }
+        if equalAscii(name, b"Sec-WebSocket-Key") {
+            if self.proofReady || value.len() != 24 || !validKey(value) || !digest(value, &mut proof) {
+                return Err(HeaderError.Invalid);
+            }
+            self.proofReady = true;
+        }
+        Ok(())
+    }
+
+    fn responseField(&mut self, name: Bytes, value: Bytes, expected: Bytes)
+        -> Result<Unit, HeaderError> {
+        if equalAscii(name, b"Sec-WebSocket-Accept") {
+            if self.proofReady || !equal(value, expected) { return Err(HeaderError.Invalid); }
+            self.proofReady = true;
+        }
+        if equalAscii(name, b"Sec-WebSocket-Extensions") || equalAscii(name, b"Sec-WebSocket-Protocol") {
+            return Err(HeaderError.Invalid);
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, field: Bytes, proof: &mut [u8])
+        -> Result<Unit, HeaderError> needs Stall {
+        let sep = separator(field);
+        if sep == 0 || sep >= field.len() { return Err(HeaderError.Invalid); }
+        let name = &field[0..sep];
+        let value = trim(&field[sep + 1..field.len()]);
+        if !validValue(value) { return Err(HeaderError.Invalid); }
+        if equalAscii(name, b"Transfer-Encoding") { return Err(HeaderError.Invalid); }
+        if equalAscii(name, b"Content-Length") && !equal(value, b"0") { return Err(HeaderError.Invalid); }
+        if equalAscii(name, b"Connection") {
+            self.connectionUpgrade = self.connectionUpgrade || token(value, b"Upgrade");
+            return Ok(());
+        }
+        if equalAscii(name, b"Upgrade") {
+            self.websocket = self.websocket || token(value, b"websocket");
+            return Ok(());
+        }
+        match self.role {
+            Role.Server => self.requestField(name, value, &mut proof),
+            Role.Client => self.responseField(name, value, &proof[0..proof.len()]),
+        }
+    }
+
+    fn finish(&self) -> Result<Unit, HeaderError> {
+        if !self.connectionUpgrade || !self.websocket || !self.proofReady {
+            return Err(HeaderError.Invalid);
+        }
+        if self.role == Role.Client { return Ok(()); }
+        if !self.host { return Err(HeaderError.Invalid); }
+        match self.version {
+            Version.Missing => Err(HeaderError.Invalid),
+            Version.Supported => Ok(()),
+            Version.Unsupported => Err(HeaderError.UnsupportedVersion),
+        }
+    }
+}
+
 fn headers(stream: &TcpStream, role: Role, proof: &mut [u8])
     -> Result<Unit, HeaderError | ReceiveFailure> needs NetReceive, Stall, Suspend {
     let mut buf = [0u8; 8192];
     let first = line(stream, &mut buf)?;
     if first < 2 || !opening(&buf[0..first - 2], role) { return Err(HeaderError.Invalid); }
+    let mut fields = UpgradeHeaders {
+        role: role, connectionUpgrade: false, websocket: false,
+        host: false, version: Version.Missing, proofReady: false,
+    };
     let mut left = 16384;
-    let mut connection = false;
-    let mut upgrade = false;
-    let mut version = role == Role.Client;
-    let mut supported = true;
-    let mut host = role == Role.Client;
-    let mut found = false;
     while left > 0 {
         let len = line(stream, &mut buf)?;
         if len < 2 || len > left { return Err(HeaderError.Invalid); }
-        if len == 2 {
-            if !host || !version || !connection || !upgrade || !found { return Err(HeaderError.Invalid); }
-            if !supported { return Err(HeaderError.UnsupportedVersion); }
-            return Ok(());
-        }
+        if len == 2 { return Ok(fields.finish()?); }
         left -= len;
-        let end = len - 2;
-        let sep = separator(&buf[0..end]);
-        if sep == 0 || sep >= end { return Err(HeaderError.Invalid); }
-        let name = &buf[0..sep];
-        let value = trim(&buf[sep + 1..end]);
-        if !validValue(value) { return Err(HeaderError.Invalid); }
-        if equalAscii(name, b"Transfer-Encoding") { return Err(HeaderError.Invalid); }
-        if equalAscii(name, b"Content-Length") && !equal(value, b"0") { return Err(HeaderError.Invalid); }
-        if equalAscii(name, b"Connection") {
-            connection = connection || token(value, b"Upgrade");
-        }
-        if equalAscii(name, b"Upgrade") {
-            upgrade = upgrade || token(value, b"websocket");
-        }
-        if role == Role.Server && equalAscii(name, b"Host") {
-            if host || !validHost(value) { return Err(HeaderError.Invalid); }
-            host = true;
-        }
-        if role == Role.Server && equalAscii(name, b"Sec-WebSocket-Version") {
-            if version || !validVersion(value) { return Err(HeaderError.Invalid); }
-            supported = equal(value, b"13");
-            version = true;
-        }
-        if role == Role.Server && equalAscii(name, b"Sec-WebSocket-Key") {
-            if found || value.len() != 24 || !validKey(value) || !digest(value, &mut proof) { return Err(HeaderError.Invalid); }
-            found = true;
-        }
-        if role == Role.Client && equalAscii(name, b"Sec-WebSocket-Accept") {
-            if found || !equal(value, &proof[0..proof.len()]) { return Err(HeaderError.Invalid); }
-            found = true;
-        }
-        if role == Role.Client && (equalAscii(name, b"Sec-WebSocket-Extensions")
-            || equalAscii(name, b"Sec-WebSocket-Protocol")) { return Err(HeaderError.Invalid); }
+        fields.record(&buf[0..len - 2], &mut proof)?;
     }
     Err(HeaderError.TooLong)
 }
 
 pub fn acceptUpgrade(stream: &TcpStream)
-    -> Result<Bool, ReceiveFailure | SendFailure> needs NetReceive, NetSend, Stall, Suspend {
+    -> Result<Unit, HeaderError | ReceiveFailure | SendFailure> needs NetReceive, NetSend, Stall, Suspend {
     let mut proof = [0u8; 28];
     match headers(stream, Role.Server, &mut proof) {
         Ok(_) => {},
         Err(e: ReceiveFailure) => { return Err(move e); },
         Err(HeaderError.UnsupportedVersion) => {
             sendAll(stream, b"HTTP/1.1 426 Upgrade Required\r\nUpgrade: websocket\r\nConnection: Upgrade, close\r\nSec-WebSocket-Version: 13\r\nContent-Length: 0\r\n\r\n")?;
-            return Ok(false);
+            return Err(HeaderError.UnsupportedVersion);
         },
-        Err(_: HeaderError) => {
+        Err(e: HeaderError) => {
             sendAll(stream, b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")?;
-            return Ok(false);
+            return Err(move e);
         },
     };
     sendAll(stream, b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: ")?;
     sendAll(stream, &proof[0..28])?;
     sendAll(stream, b"\r\n\r\n")?;
-    Ok(true)
+    Ok(())
 }
 
 pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes)
-    -> Result<Bool, RandomError | SendFailure | ReceiveFailure> needs Entropy, NetReceive, NetSend, Stall, Suspend {
-    if !validHost(host) || !validTarget(path) { return Ok(false); }
+    -> Result<Unit, HeaderError | RandomError | SendFailure | ReceiveFailure> needs Entropy, NetReceive, NetSend, Stall, Suspend {
+    if !validHost(host) || !validTarget(path) { return Err(HeaderError.Invalid); }
     let mut salt = [0u8; 16];
     let mut key = [0u8; 24];
     let mut proof = [0u8; 28];
     Entropy.fill(&mut salt)?;
-    if !encode(&salt[0..16], &mut key) || !digest(&key[0..24], &mut proof) { return Ok(false); }
+    if !encode(&salt[0..16], &mut key) || !digest(&key[0..24], &mut proof) { return Err(HeaderError.Invalid); }
     sendAll(stream, b"GET ")?;
     sendAll(stream, path)?;
     sendAll(stream, b" HTTP/1.1\r\nHost: ")?;
@@ -234,9 +277,6 @@ pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes)
     sendAll(stream, b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")?;
     sendAll(stream, &key[0..24])?;
     sendAll(stream, b"\r\n\r\n")?;
-    match headers(stream, Role.Client, &mut proof) {
-        Ok(_) => Ok(true),
-        Err(_: HeaderError) => Ok(false),
-        Err(e: ReceiveFailure) => Err(move e),
-    }
+    headers(stream, Role.Client, &mut proof)?;
+    Ok(())
 }

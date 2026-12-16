@@ -1,5 +1,5 @@
 mod handshake;
-pub use crate::handshake::{acceptUpgrade, requestUpgrade};
+pub use crate::handshake::{HeaderError, acceptUpgrade, requestUpgrade};
 mod frames;
 pub use crate::frames::{Peer, Role, Opcode, Outcome, CloseCode, FrameError};
 pub use crate::frames::{closePayload, sendServer, sendClient, receive};
