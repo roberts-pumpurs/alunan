@@ -1,0 +1,9 @@
+struct Counter { pub label: Bytes, count: usize }
+
+pub fn counter(label: Bytes) -> Counter from label {
+    Counter { label: label, count: 7 }
+}
+
+impl Counter {
+    fn hits(self only { &count }) -> usize { self.count }
+}

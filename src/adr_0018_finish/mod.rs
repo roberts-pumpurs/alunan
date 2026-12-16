@@ -191,7 +191,9 @@ impl Arguments {
                                     crate::adr_0021_typed_remainders::Selection::Only,
                                     decl.fields
                                         .iter()
-                                        .map(|f| (f.name.clone(), site.clone()))
+                                        // These names reconstruct the input type. The caller
+                                        // only passes the remainder as a whole.
+                                        .map(|f| (f.name.clone(), decl.span.clone()))
                                         .collect(),
                                 ));
                             }

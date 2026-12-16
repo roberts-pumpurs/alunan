@@ -138,6 +138,7 @@ policy-generic-wrong.alu Logs does not implement TopicPolicy
 policy-operation-wrong.alu Log does not match Publish<Logs>.send
 policy-refinement-wrong.alu cannot prove matches<Logs> for this argument on every path
 policy-wrong.alu log requires Publish<Logs>
+private-field-read.alu field `data` is private to the file defining PendingClose
 raise-wrong.alu validate requires Catch<PatternError> here
 receiver-missing.alu SearchState without { count } lacks required field `count`
 record-wrong-guard.alu cannot prove the byte index is below the slice length

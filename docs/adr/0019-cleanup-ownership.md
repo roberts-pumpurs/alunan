@@ -140,6 +140,23 @@ fits in a `usize`. That contradiction hid an [unsafe index](../../tests/programs
 Run `cargo test --locked pending_close` for the index and its guarded
 version, both close outcomes, allocation failure and repeated retries.
 
+## Private fields on retry handles
+
+Search [database.alu](../../tests/programs/support/database.alu) for
+`pub number`. A caller can read the ticket number. Only code in that
+file can name the buffer field. [The caller](../../tests/programs/private-field.alu)
+moves the ticket into `PendingClose.retry`, which frees the original
+four bytes. [Reading the buffer](../../tests/programs/private-field-read.alu)
+fails even in a method that the caller adds to the handle.
+
+A split can carry a private field in
+[`..rest`](../../tests/programs/private-field-rest.alu). The defining
+file's methods can still use that field. Returning a view through a
+[public operation](../../tests/programs/private-field-view.alu) keeps
+the source borrowed through the last use of the view.
+
+Run `cargo test --locked private_field` for both close outcomes, a
+failed allocation, a split passed through `finish` and attempted
+access through aliases. The compiler checks visibility before execution.
+
 The library still cannot pass an owning cleanup error to `finish`.
-The compiler also lacks private fields. The example can restrict
-method calls, but it cannot hide the underlying buffer from a caller.

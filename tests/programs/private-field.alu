@@ -1,0 +1,22 @@
+import "support/database.alu";
+
+fn shutdown<A>(db: Database<A>, alloc: &mut Allocator<A>, busy: Bool) -> Int needs Free<A> {
+    let size = db.size();
+    let outcome = Database.close(move db, alloc, busy);
+    match move outcome {
+        Ok(_) => 0,
+        Err((ticket, _)) => {
+            let valid = ticket.number == 7 && size == 4;
+            PendingClose.retry(move ticket, alloc);
+            if valid { 2 } else { 3 }
+        },
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    let opened = openDatabase(alloc);
+    match move opened {
+        Ok(db) => shutdown(move db, alloc, argv.len() < 2),
+        Err(_) => 1,
+    }
+}

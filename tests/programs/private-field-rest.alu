@@ -1,0 +1,9 @@
+import "support/counter.alu";
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let c = counter(b"count");
+    let before = c.hits();
+    let { label, ..rest } = move c;
+    discard Stdout.line(label);
+    if before == 7 && rest.hits() == before { 0 } else { 1 }
+}

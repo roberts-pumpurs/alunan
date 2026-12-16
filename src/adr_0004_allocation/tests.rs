@@ -1644,3 +1644,30 @@ fn check_send_releases(program: &crate::compiler::Program, cases: &[SendCase]) {
         assert_eq!(output.2, b"sent\n".repeat(lines));
     }
 }
+
+#[test]
+fn private_field_moves_the_only_allocation_into_retry() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/programs/private-field.alu");
+    let (_, declarations, visibility) = crate::explicit::sources::Sources::load(&path).unwrap();
+    let program = crate::compiler::compile_saved(declarations, visibility, false, None).unwrap();
+    for (argc, fail_at, status) in [(2, None, 0), (1, None, 2), (1, Some(1), 1)] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let code = program.command(
+            &[&b"test"[..], b"close"][..argc],
+            &mut io::empty(),
+            &mut vec![],
+            &mut vec![],
+            &mut alloc,
+        );
+        assert_eq!(code, Some(status));
+        assert_eq!(alloc.requests, [4]);
+        assert_eq!(alloc.released.len(), usize::from(fail_at.is_none()));
+        if fail_at.is_none() {
+            assert_eq!(alloc.released[0], b"data");
+        }
+    }
+}

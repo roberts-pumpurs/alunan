@@ -279,7 +279,7 @@ impl Builder<'_> {
             if let Some((name, site)) = rest {
                 let mut references = Vec::with_capacity(remainder.width);
                 for field in &records.get(remainder).fields {
-                    let i = decl.index(&field.name, site)?;
+                    let i = decl.position(field).unwrap();
                     references.push(self.borrow_field(input, mutable, i, access, site)?);
                 }
                 let writes = if access == Access::Exclusive {

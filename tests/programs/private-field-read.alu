@@ -1,0 +1,9 @@
+import "support/database.alu";
+
+fn inspect<A>(ticket: PendingClose<A>, alloc: &mut Allocator<A>) -> usize needs Free<A> {
+    let size = ticket.data.len();
+    PendingClose.retry(move ticket, alloc);
+    size
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

@@ -1,0 +1,33 @@
+enum CloseError { Busy }
+struct Database<A> { data: Buffer<A> }
+struct PendingClose<A> { pub number: usize, data: Buffer<A> }
+
+pub fn openDatabase<A>(alloc: &mut Allocator<A>) -> Result<Database<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"data", alloc)?;
+    Ok(Database { data: move buffer })
+}
+
+impl<A> Database<A> {
+    fn size(&self) -> usize { self.data.len() }
+
+    fn close(db: Database<A>, alloc: &mut Allocator<A>, busy: Bool)
+        -> Result<Unit, (PendingClose<A>, CloseError)> needs Free<A> {
+        let { data } = move db;
+        if busy {
+            let ticket = PendingClose { number: 7, data: move data };
+            return Err((move ticket, CloseError.Busy));
+        }
+        Buffer.free(move data, alloc);
+        Ok(())
+    }
+}
+
+impl<A> PendingClose<A> {
+    fn retry(ticket: PendingClose<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {
+        let { number, data } = move ticket;
+        Buffer.free(move data, alloc);
+    }
+}

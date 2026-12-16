@@ -33,6 +33,7 @@ pub enum Requirement {
 
 pub struct Field {
     pub name: String,
+    pub public: bool,
     pub ty: Ty,
     pub requirement: Option<Requirement>,
 }
@@ -40,6 +41,7 @@ pub struct Field {
 pub struct Declaration {
     pub name: String,
     pub root: usize,
+    pub file: Span,
     pub fields: Vec<std::rc::Rc<Field>>,
     pub copy: bool,
     pub span: Span,
@@ -60,7 +62,16 @@ impl Declaration {
         }
     }
 
-    pub fn index(&self, name: &str, site: &Span) -> Result<usize> {
+    // Passing a whole receiver or a remainder preserves its hidden fields.
+    // Only an explicit field name grants access to the field itself.
+    pub fn position(&self, field: &std::rc::Rc<Field>) -> Option<usize> {
+        self.fields
+            .iter()
+            .position(|f| std::rc::Rc::ptr_eq(f, field))
+    }
+
+    // A lifetime source records a dependency. It cannot load the field.
+    pub fn source_index(&self, name: &str, site: &Span) -> Result<usize> {
         self.fields
             .iter()
             .position(|f| f.name == name)
@@ -68,6 +79,24 @@ impl Declaration {
                 Error::new(site.clone(), format!("{} has no field `{name}`", self.name))
                     .related(self.span.clone(), format!("{} declared here", self.name))
             })
+    }
+
+    pub fn index(&self, name: &str, site: &Span) -> Result<usize> {
+        let index = self.source_index(name, site)?;
+        if !self.fields[index].public && !self.file.contains(&site.start) {
+            return Err(Error::new(
+                site.clone(),
+                format!(
+                    "field `{name}` is private to the file defining {}",
+                    self.name
+                ),
+            )
+            .related(
+                self.span.clone(),
+                "use a method or a public field declared here",
+            ));
+        }
+        Ok(index)
     }
 }
 

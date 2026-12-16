@@ -1,4 +1,4 @@
-use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, Statement, Stmt, Token, TypeName};
+use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, Statement, Stmt, StructField, Token, TypeName};
 use crate::data::{Binary, Ty};
 
 grammar<'input, 'err>(issues: &'err mut Vec<Issue<'input>>);
@@ -22,7 +22,7 @@ pub Declaration: Declaration = {
         Declaration::Impl {brand:Some((brand,argument)),lifetimes,arguments,bound:None,record,methods,span:l..r},
     <l:@L> "impl" "<" <lifetimes:StoredLifetimes> ">" <record:Name> "<" <arguments:StoredLifetimes> ">" <r:@R> "{" <methods:Function*> "}" =>
         Declaration::Impl {brand:None,lifetimes,arguments,bound:None,record,methods,span:l..r},
-    <l:@L> "struct" <name:Name> <params:StructParameters?> <marker:("implements" <Name>)?> "{" <fields:Fields<FieldType>> "}" <r:@R> => {
+    <l:@L> "struct" <name:Name> <params:StructParameters?> <marker:("implements" <Name>)?> "{" <fields:TrailingList<StructField>> "}" <r:@R> => {
         let (parameters, lifetimes) = params.unwrap_or_default();
         Declaration::Struct {name,parameters,lifetimes,marker,fields,span:l..r}
     },
@@ -53,6 +53,8 @@ StructParameters: crate::syntax::StructParameters = {
 };
 StoredLifetimes: Vec<(String, crate::data::Span)> =
     <previous:(<Lifetime> ",")*> <last:Lifetime> => previous.into_iter().chain([last]).collect();
+StructField: StructField = <public:"pub"?> <name:Name> ":" <ty:FieldType> =>
+    StructField { public: public.is_some(), name, ty };
 FieldType: TypeName = { Type, NamedReference };
 Function: Function = <header:Header> <body:Block> => Function { public:false, header, body };
 Lifetime: (String, crate::data::Span) = <l:@L> <name:"lifetime"> <r:@R> => (name.to_owned(), l..r);
@@ -212,7 +214,7 @@ Name: String = {
     "without" => "without".into(),
 };
 Field<T>: (String, T) = <name:Name> ":" <value:T> => (name, value);
-Fields<T>: Vec<(String, T)> = <first:Field<T>> <rest:("," <Field<T>>)*> ","? =>
+TrailingList<T>: Vec<T> = <first:T> <rest:("," <T>)*> ","? =>
     std::iter::once(first).chain(rest).collect();
 List<T>: Vec<T> = <first:T> <rest:("," <T>)*> =>
     std::iter::once(first).chain(rest).collect();
@@ -320,7 +322,7 @@ Pattern: Pattern = {
     <name:Name> <ty:(":" <Name>)?> => Pattern::Binding(name, ty),
 };
 PostfixKind: Kind = {
-    <name:"constructor"> "{" <fields:Fields<Expr>> "}" =>
+    <name:"constructor"> "{" <fields:TrailingList<Field<Expr>>> "}" =>
         Kind::Construct(name.into(),fields),
     <name:Name> "call-open" <policy:BoundName> ">" <args:Arguments> =>
         Kind::PolicyCall(name, policy, args),

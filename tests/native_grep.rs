@@ -3631,3 +3631,62 @@ fn trait_exit_preserves_raised_and_returned_variants_across_dispatch() {
     compare_statuses("trait-exit", &[1, 2, 0, 4, 5, 0, 6]);
     compare_statuses("trait-exit-handler", &[1, 0, 0, 2]);
 }
+
+#[test]
+fn private_field_cleanup_releases_on_direct_close_and_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("retry");
+    sanitized_command("tests/programs/private-field.alu", &exe);
+    for (args, status) in [
+        ("8 0 0 0 1 0", 0),
+        ("8 0 0 0 1 0 none", 2),
+        ("8 1 0 0 1 0 none", 1),
+    ] {
+        let out = Command::new(&exe)
+            .env("ALUNAN_TEST_FIRST_SIZE", "4")
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert!(out.stdout.is_empty() && out.stderr.is_empty());
+    }
+}
+
+#[test]
+fn private_field_methods_receive_hidden_storage_after_a_split_and_keep_the_source_loan() {
+    compare_sanitized_program("private-field-rest", "count\n");
+    compare_sanitized_program("private-field-view", "xx\n");
+}
+
+#[test]
+fn private_field_finish_transfers_the_remainder_without_opening_it() {
+    let source = include_str!("programs/finish-record.alu");
+    let (build, rest) = source.split_once("fn close").unwrap();
+    let (complete, rest) = rest.split_once("fn consume").unwrap();
+    let (consume, main) = rest.split_once("fn main").unwrap();
+    let library = format!("{build}pub fn consume{consume}")
+        .replace("fn build", "pub fn build")
+        .replace("{ count: usize", "{ pub count: usize");
+    let source = format!("import \"library.alu\";\nfn close{complete}fn main{main}")
+        .replace("p.data.len() == 4 && ", "");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("caller.alu");
+    let exe = dir.path().join("program");
+    fs::write(dir.path().join("library.alu"), library).unwrap();
+    fs::write(&file, source).unwrap();
+    sanitized_command(file.to_str().unwrap(), &exe);
+    for (args, status) in [("8 0 0 0 1 1 none", 0), ("8 0 0 0 1 1", 2)] {
+        let out = Command::new(&exe)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{out:?}");
+        assert_eq!(out.stdout, b"sent\n");
+        let mut run = Command::new(ALUNAN);
+        run.arg("run").arg(&file);
+        if status == 2 {
+            run.arg("fail");
+        }
+        assert_eq!(run.output().unwrap(), out);
+    }
+}

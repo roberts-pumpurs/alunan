@@ -38,6 +38,14 @@ impl Visibility {
         self.modules.partition_point(|m| m.start <= site.start) - 1
     }
 
+    pub fn file_scope(&self, site: &Span) -> Span {
+        if self.modules.len() < 2 {
+            return 0..usize::MAX;
+        }
+        let id = self.module(site);
+        self.modules[id].start..self.modules.get(id + 1).map_or(usize::MAX, |m| m.start)
+    }
+
     pub fn root_report(&self, sig: &crate::data::Signature) -> bool {
         sig.name == "report" && (self.modules.is_empty() || self.module(&sig.span) == 0)
     }

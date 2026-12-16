@@ -11,17 +11,20 @@ use crate::{
 use std::collections::BTreeMap;
 
 struct Stored {
+    span: Span,
     arity: usize,
     fields: Vec<(String, Option<usize>)>,
 }
 
 impl Stored {
-    fn permissions(&self, access: Access, arguments: &[(String, Span)], site: &Span) -> Bound {
+    fn permissions(&self, access: Access, arguments: &[(String, Span)]) -> Bound {
         Bound::BorrowFields(
             self.fields
                 .iter()
                 .map(|(name, slot)| Field {
-                    name: (name.clone(), site.clone()),
+                    // The declaration supplies these implicit names, even
+                    // when the caller cannot project a private field.
+                    name: (name.clone(), self.span.clone()),
                     access,
                     lifetime: slot.map(|i| arguments[i].clone()),
                 })
@@ -57,6 +60,7 @@ pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
     for declaration in &mut *declarations {
         let Declaration::Struct {
             name,
+            span,
             lifetimes,
             fields,
             ..
@@ -67,16 +71,20 @@ pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
         if lifetimes.is_empty()
             && !fields
                 .iter()
-                .any(|(_, ty)| matches!(ty.bound, Some(Bound::Lifetime(..))))
+                .any(|field| matches!(field.ty.bound, Some(Bound::Lifetime(..))))
         {
             continue;
         }
         unique(lifetimes)?;
         let mut stored = Stored {
+            span: span.clone(),
             arity: lifetimes.len(),
             fields: Vec::new(),
         };
-        for (field, ty) in fields {
+        for crate::syntax::StructField {
+            name: field, ty, ..
+        } in fields
+        {
             let slot = if let Some((life, site)) = super::take_lifetime(ty) {
                 Some(
                     lifetimes
@@ -153,7 +161,7 @@ pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
                 _ => continue,
             };
             ty.name = "&Self".into();
-            ty.bound = Some(stored.permissions(access, arguments, &ty.span));
+            ty.bound = Some(stored.permissions(access, arguments));
         }
     }
 
@@ -179,7 +187,7 @@ pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
             }
         }
         ty.bound = Some(match access {
-            Some(mode) => stored.permissions(*mode, args, &ty.span),
+            Some(mode) => stored.permissions(*mode, args),
             None => Bound::ValueFields(
                 stored
                     .fields

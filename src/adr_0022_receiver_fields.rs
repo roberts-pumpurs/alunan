@@ -71,7 +71,7 @@ pub fn indices(aliases: &Aliases, source: Record, target: Ty, site: &Span) -> Re
         .fields
         .iter()
         .map(|field| {
-            input.index(&field.name, site).map_err(|_| {
+            input.position(field).ok_or_else(|| {
                 Error::new(
                     site.clone(),
                     format!("{} lacks required field `{}`", input.name, field.name),

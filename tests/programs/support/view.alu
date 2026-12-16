@@ -1,0 +1,9 @@
+struct Line<'data> { bytes: &'data [u8] }
+
+pub fn wrap(line: Bytes) -> Line from line {
+    Line { bytes: line }
+}
+
+impl<'data> Line<'data> {
+    fn view(&self) -> &'data [u8] { self.bytes }
+}

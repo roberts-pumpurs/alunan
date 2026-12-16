@@ -183,7 +183,7 @@ impl Contract {
             {
                 let record = aliases.records.get(record);
                 match field {
-                    Some(field) => Some(record.index(field, span)?),
+                    Some(field) => Some(record.source_index(field, span)?),
                     None if record.fields.len() == 1 => Some(0),
                     None => {
                         return Err(Error::new(
@@ -198,7 +198,7 @@ impl Contract {
             } else if let Ty::Record(record) = *ty {
                 let record = aliases.records.get(record);
                 if let Some(field) = field {
-                    let index = record.index(field, span)?;
+                    let index = record.source_index(field, span)?;
                     if !record.fields[index].ty.borrowed_view() {
                         return Err(Error::new(
                             span.clone(),

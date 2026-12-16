@@ -22,6 +22,12 @@ pub struct Constant {
     pub span: Span,
 }
 
+pub struct StructField {
+    pub public: bool,
+    pub name: String,
+    pub ty: TypeName,
+}
+
 pub enum Declaration {
     Import {
         path: String,
@@ -52,7 +58,7 @@ pub enum Declaration {
         name: String,
         parameters: Vec<String>,
         marker: Option<String>,
-        fields: Vec<(String, TypeName)>,
+        fields: Vec<StructField>,
         span: Span,
     },
     Enum {
@@ -362,6 +368,9 @@ fn recover_at(source: &str, offset: usize) -> (Vec<Declaration>, Vec<Error>) {
         };
         for (i, (_, token, _)) in remaining.iter().enumerate().skip(prefix) {
             match token {
+                Token::Fixed("pub")
+                    if depth != 0
+                        && !matches!(remaining.get(i + 1), Some((_, Token::Fixed("fn"), _))) => {}
                 Token::Fixed(
                     "import" | "pub" | "trait" | "impl" | "struct" | "enum" | "type" | "effects"
                     | "effect" | "handler",

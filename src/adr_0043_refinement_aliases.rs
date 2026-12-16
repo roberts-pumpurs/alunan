@@ -5,7 +5,7 @@ use crate::recover::{Field, Payload};
 use crate::{
     data::{Errors, ResultShape, Ty},
     diagnostic::{Error, Result},
-    syntax::{Bound, Function, TypeName},
+    syntax::{Bound, Function, StructField, TypeName},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -474,7 +474,7 @@ pub enum Pending {
     Branded(String, TypeName),
     Struct {
         parameters: Vec<String>,
-        fields: Vec<(String, TypeName)>,
+        fields: Vec<StructField>,
         copy: bool,
         span: crate::data::Span,
     },
@@ -496,7 +496,7 @@ impl Pending {
             Self::Struct {
                 fields, parameters, ..
             } => {
-                for (_, ty) in fields {
+                for StructField { ty, .. } in fields {
                     if matches!(ty.name.as_str(), "String" | "Buffer" | "AppendFile") {
                         continue;
                     }
@@ -565,8 +565,11 @@ fn resolve_type(aliases: &Aliases, mut t: TypeName) -> Result<Alias> {
 
 fn resolve_field(
     aliases: &Aliases,
-    name: String,
-    t: TypeName,
+    StructField {
+        name,
+        public,
+        ty: t,
+    }: StructField,
     parameters: &[String],
 ) -> Result<crate::adr_0035_library_policies::Field> {
     let site = t.span.clone();
@@ -628,6 +631,7 @@ fn resolve_field(
         };
     Ok(crate::adr_0035_library_policies::Field {
         name,
+        public,
         ty,
         requirement,
     })
@@ -685,22 +689,23 @@ pub fn resolve(
                         name: name.to_owned(),
                         fields: vec![],
                         root: 0,
+                        file: aliases.visibility.file_scope(&span),
                         copy,
                         span: span.clone(),
                     };
                     let mut seen = BTreeSet::new();
-                    declaration.fields = Error::collect(fields.into_iter().map(|(field, ty)| {
-                        if field == "ptr" {
-                            return Err(Error::new(ty.span, "ptr is reserved for byte references"));
+                    declaration.fields = Error::collect(fields.into_iter().map(|field| {
+                        if field.name == "ptr" {
+                            return Err(Error::new(field.ty.span, "ptr is reserved for byte references"));
                         }
-                        if !seen.insert(field.clone()) {
+                        if !seen.insert(field.name.clone()) {
                             return Err(Error::new(
-                                ty.span,
-                                format!("duplicate field `{field}` in {name}"),
+                                field.ty.span,
+                                format!("duplicate field `{}` in {name}", field.name),
                             ));
                         }
-                        let site = ty.span.clone();
-                        let f = resolve_field(aliases, field, ty, &parameters)?;
+                        let site = field.ty.span.clone();
+                        let f = resolve_field(aliases, field, &parameters)?;
                         if copy && f.ty.owns_resource() {
                             return Err(Error::new(
                                 site,

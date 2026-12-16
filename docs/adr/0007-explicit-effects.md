@@ -75,9 +75,11 @@ Files have no top-level execution. Two imports of the same file,
 including a cycle, contribute one set of declarations. Recursive
 calls still need a [termination check](0045-termination.md).
 
-All top-level names must be distinct across the program. Only free
-functions have visibility rules so far. Types, methods, handlers
-and effects share a single namespace. Only the root file can define
+All top-level names must be distinct across the program. Free functions and
+struct fields are private to the defining file unless marked `pub`.
+See [retry handles](0019-cleanup-ownership.md#private-fields-on-retry-handles)
+for a struct with a public ticket number and private storage.
+Types, methods, handlers and effects share a single namespace. Only the root file can define
 `main` or supply the pilot's fallback `report` entry point.
 
 Run `cargo test --locked source_import`. The tests add a dead write

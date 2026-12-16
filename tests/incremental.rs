@@ -3836,3 +3836,88 @@ fn source_import_deduplicates_symlinks_and_protects_every_source_from_build_outp
     }
     assert_eq!(fs::read_to_string(&rules).unwrap(), IMPORT_RULES);
 }
+
+#[test]
+fn private_field_edits_check_named_permissions_splits_methods_and_storage_access() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let database = home.join("support/database.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    let library = include_str!("programs/support/database.alu");
+    let read = include_str!("programs/private-field-read.alu");
+    fs::write(&database, library.replacen(", data:", ", pub data:", 1)).unwrap();
+    fs::write(&file, read).unwrap();
+    trace(home, &file);
+    fs::write(&database, library).unwrap();
+    for usage in [
+        "let size = ticket.data.len();",
+        "let { data, ..rest } = move ticket;",
+        "let { data, ..rest } = &ticket;",
+        "let { number, ..rest } = move ticket; let size = rest.data.len();",
+        "let size = ticket.data.bytes().len();",
+    ] {
+        let src = read.replace("let size = ticket.data.len();", usage);
+        let err = rejected_edits(home, &file, &src);
+        assert!(
+            err.contains("field `data` is private") && err.contains("database.alu:3:"),
+            "{err}"
+        );
+    }
+    let valid = include_str!("programs/private-field.alu");
+    fs::write(&file, valid).unwrap();
+    trace(home, &file);
+    let stolen = valid.replace(
+        "PendingClose.retry(move ticket, alloc);",
+        "discard move ticket;",
+    );
+    let err = rejected_edits(home, &file, &stolen);
+    assert!(err.contains("cannot discard"), "{err}");
+    fs::write(&database, library.replace("pub number:", "number:")).unwrap();
+    let err = rejected_edits(home, &file, valid);
+    assert!(err.contains("field `number` is private"), "{err}");
+}
+
+#[test]
+fn private_field_remainders_and_lifetime_sources_do_not_grant_field_access() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    fs::create_dir(home.join("support")).unwrap();
+    fs::write(
+        home.join("support/counter.alu"),
+        include_str!("programs/support/counter.alu"),
+    )
+    .unwrap();
+    let valid = include_str!("programs/private-field-rest.alu");
+    for edit in [
+        valid.replace("rest.hits()", "rest.count"),
+        valid.replace("let before = c.hits();", "let before = c.count;"),
+        valid.replace(
+            "let c = counter(b\"count\");",
+            "let c = Counter { label: b\"count\", count: 7 };",
+        ),
+        valid
+            .replace("let c =", "let mut c =")
+            .replace("let before", "c.count = 4; let before"),
+        format!("{valid}\ntype Alias = Counter only {{ count }};"),
+        format!("{valid}\ntype Alias = Counter only {{ &count }};"),
+        format!("{valid}\nimpl Counter {{ fn reveal(&self) -> usize {{ self.count }} }}"),
+    ] {
+        let err = rejected_edits(home, &file, &edit);
+        assert!(err.contains("field `count` is private"), "{err}\n{edit}");
+    }
+    fs::write(
+        home.join("support/view.alu"),
+        include_str!("programs/support/view.alu"),
+    )
+    .unwrap();
+    let view = include_str!("programs/private-field-view.alu");
+    fs::write(&file, view).unwrap();
+    trace(home, &file);
+    let err = rejected_edits(home, &file, &view.replace("line.view()", "line.bytes"));
+    assert!(err.contains("field `bytes` is private"), "{err}");
+    let early = view.replace("discard Stdout", "buffer[0] = b'y'; discard Stdout");
+    let err = rejected_edits(home, &file, &early);
+    assert!(err.contains("invalidate borrowed bytes"), "{err}");
+}

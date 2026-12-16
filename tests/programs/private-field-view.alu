@@ -1,0 +1,14 @@
+import "support/view.alu";
+
+fn read<'line>(line: &Line<'line>) -> &'line [u8] {
+    line.view()
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut buffer = [b'x'; 2];
+    let line = wrap(&buffer[0..2]);
+    let bytes = read(&line);
+    discard Stdout.line(bytes);
+    buffer[0] = b'y';
+    0
+}

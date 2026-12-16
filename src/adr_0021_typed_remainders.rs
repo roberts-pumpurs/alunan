@@ -110,6 +110,7 @@ impl Records {
             .join(", ");
         let declaration = Declaration {
             root: input.root,
+            file: input.file.clone(),
             name: format!("{} without {{ {missing} }}", root.name),
             fields,
             copy: input.copy,
