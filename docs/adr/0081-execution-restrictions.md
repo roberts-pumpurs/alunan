@@ -203,6 +203,26 @@ the earlier rules. The following cases require the proposed extension.
    affected restricted call on a warm build as on a clean build.
    Keep the same grant and accept an unrestricted caller.
 
+## Event loops and generic file opens
+
+Can a callback run forever even when each request finishes? Search for
+`event_loops` in the [checker](../../src/adr_0081_execution_restrictions.rs).
+A [Never](0046-never.md) function may repeat a service request
+without declaring Stall. An explicit `forbids Stall` excludes this
+loop. Receiving another event proves progress to the next iteration.
+It gives no bound on the number of events. A bounded loop followed by
+`abort()` can promise `forbids Stall` when it declares Abort.
+
+Does a generic directory open wait? Search for `PathCheck::Raw` in
+[lowering](../../src/adr_0036_compiler_architecture/lower/append.rs).
+The directory policy supplies the path pattern at specialization.
+The operation already identifies a read or append open. Check its
+wait restriction and target binding even if no caller selects a
+policy. Only a reachable call requires a grant at launch.
+
+Run `cargo test --locked --test packages -- restrictions_distinguish generic_directory_opens`
+to check both rules through check, build and run.
+
 ## Deferred releases in the prototype
 
 Which exit can block in a function whose main work never waits?

@@ -634,7 +634,8 @@ pub enum PredicateSite {
 
 #[derive(PartialEq, Eq, Hash)]
 pub enum PathCheck {
-    Raw(usize, std::sync::Arc<[u8]>),
+    // Both operations are file opens even before the policy is concrete.
+    Raw(Option<(usize, std::sync::Arc<[u8]>)>),
     Checked(Option<(usize, std::sync::Arc<[u8]>)>),
     Proven,
 }

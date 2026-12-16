@@ -110,6 +110,16 @@ pub fn check(
         if sig.forbids.is_empty() {
             continue;
         }
+        // A Never function can run an event loop without declaring Stall.
+        // Progress to the next service request does not bound the loop.
+        if sig.forbids.contains(&Stall)
+            && let Some((_, event)) = body.event_loops.iter().next()
+        {
+            return Err(
+                Error::new(event.site.clone(), "event loop violates forbids Stall")
+                    .related(sig.span.clone(), "execution restricted here"),
+            );
+        }
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
             let span = &body.sites[inst.site];
             let at_exit = |err: Error| {

@@ -1412,7 +1412,8 @@ impl Program {
                         };
                         let path = get(*path).bytes(stack);
                         host.filter(|_| match pattern {
-                            PathCheck::Raw(_, rule) => append::matches(rule, path),
+                            PathCheck::Raw(Some((_, rule))) => append::matches(rule, path),
+                            PathCheck::Raw(None) => unreachable!("unspecialized directory open"),
                             PathCheck::Proven => true,
                             PathCheck::Checked(_) => unreachable!("checked open before erasure"),
                         })

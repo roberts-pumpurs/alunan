@@ -740,7 +740,8 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             match pattern {
                 PathCheck::Proven => open,
                 PathCheck::Checked(_) => unreachable!("checked open before erasure"),
-                PathCheck::Raw(_, rule) => format!(
+                PathCheck::Raw(None) => unreachable!("unspecialized directory open"),
+                PathCheck::Raw(Some((_, rule))) => format!(
                     "path_matches({}, {path}) ? {open} : {denial}",
                     literal(rule)
                 ),

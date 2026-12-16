@@ -791,6 +791,78 @@ fn fresh_callback_loans_survive_only_through_the_declared_result_source() {
 }
 
 #[test]
+fn restrictions_distinguish_an_event_loop_from_a_bounded_call_before_abort() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = r#"
+effect Events { fn tick() -> Unit forbids Stall; }
+fn run() -> Never needs Events, Abort forbids Stall {
+    let mut n = 0;
+    while n < 3 { Events.tick(); n += 1; }
+    abort()
+}
+fn main() -> Unit {}
+"#;
+    write(dir, "events.alu", source);
+    ok(dir, &["check", "events.alu"]);
+    let endless = source.replace(
+        "while n < 3 { Events.tick(); n += 1; }\n    abort()",
+        "loop { Events.tick(); }",
+    );
+    write(dir, "events.alu", &endless);
+    for cmd in ["check", "build", "run"] {
+        err(
+            dir,
+            &[cmd, "events.alu"],
+            "event loop violates forbids Stall",
+        );
+    }
+    write(
+        dir,
+        "events.alu",
+        &endless.replace("Abort forbids Stall", "Abort"),
+    );
+    ok(dir, &["check", "events.alu"]);
+}
+
+#[test]
+fn generic_directory_opens_require_wait_and_a_target_binding_before_specialization() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for mode in ["Read", "Append"] {
+        let source = format!(
+            "use std::fs::{{{mode}Dir, {mode}File, OpenError, FsOpen{mode}}};
+             fn open<P>(dir: &{mode}Dir<P>, path: Bytes) -> Result<{mode}File<P>, OpenError>
+                 needs FsOpen{mode}<P> {{ dir.open{mode}(path) }}
+             fn main() -> Unit {{}}"
+        );
+        write(dir, "open.alu", &source);
+        ok(dir, &["check", "open.alu"]);
+        let report = ok(dir, &["explain", "--host", "open.alu"]);
+        assert!(!String::from_utf8_lossy(&report.stdout).contains("FsOpen"));
+        for cmd in ["check", "build", "run"] {
+            err(
+                dir,
+                &[cmd, "--target", "wasm32-wasip2", "open.alu"],
+                &format!("has no binding for FsOpen{mode}"),
+            );
+        }
+        write(
+            dir,
+            "open.alu",
+            &source.replace("<P> { dir.", "<P> forbids Wait { dir."),
+        );
+        for cmd in ["check", "build", "run"] {
+            err(
+                dir,
+                &[cmd, "open.alu"],
+                "file operation violates forbids Wait",
+            );
+        }
+    }
+}
+
+#[test]
 fn restricted_cleanup_reports_the_registration_and_the_exit_that_runs_it() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

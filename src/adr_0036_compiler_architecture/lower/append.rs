@@ -139,17 +139,8 @@ impl Builder<'_> {
                 ));
             }
             PathCheck::Checked(rule)
-        } else if let Some((record, pattern)) = rule {
-            PathCheck::Raw(record, pattern)
         } else {
-            return Ok((
-                ty,
-                Op::Call(
-                    Target::Abstract(format!("{directory}.{open}")),
-                    vec![dir, path],
-                    None,
-                ),
-            ));
+            PathCheck::Raw(rule)
         };
         Ok((
             ty,
