@@ -134,3 +134,45 @@ four errors in source order. The handler error points to the operation
 it must implement. The compiler waits for a complete signature table
 before checking calls in the bodies. Compare the
 [corrected program](../../tests/programs/resolution.alu).
+
+### Alias errors
+
+The [resolver](../../src/adr_0057_contract_diagnostics.rs) groups mutually
+dependent aliases and checks prerequisites first. It reports one error
+for each cycle and labels the references that form it. A failed
+declaration blocks its dependents. An unrelated alias can still fail
+in the same check. Type resolution precedes effect expansion because
+an effect can take a type argument.
+
+Run `cargo test --locked resolution_diagnostics`. The [type example](../../tests/programs/alias-errors.alu)
+reports eight errors, including both bad fields, two cycles and an
+unknown refinement parameter. Neither `Forward` nor `Chain` adds an
+error for the missing type behind `View`. The [effect declarations](../../tests/programs/effect-alias-errors.alu)
+report five errors. The [broken uses](../../tests/programs/alias-uses.alu)
+mark five callers and the declaration of each alias. The [valid diamond](../../tests/programs/alias-diamond.alu)
+requires one writer and prints `ready` once.
+
+### Cost of resolving a group
+
+The [comparison](../research/pilot/aliases.py) alternates two release
+compilers on the same saved input. It measures the complete `run` command,
+skips two warmups and takes the median of ten runs per compiler. For
+the two valid cases it generates equal numbers of type and effect
+aliases in forward chains. Both compilers printed `ok`.
+
+| Input | Previous resolver at `304a88c` | Grouped resolver |
+| --- | ---: | ---: |
+| 200 aliases | 5.47 ms | 5.70 ms |
+| 10,000 aliases | 20.11 ms | 17.26 ms |
+| Invalid types | 1 error | 8 errors |
+| Invalid effects | 1 error | 5 errors |
+
+Use the grouped resolver for its diagnostics. These local runs show
+no consistent speed advantage across input sizes. To repeat the
+comparison, build both revisions in separate directories and run
+the script from the newer checkout.
+
+```sh
+cargo build --release --locked
+python3 docs/research/pilot/aliases.py ../previous/target/release/alunan target/release/alunan
+```

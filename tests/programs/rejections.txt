@@ -1,4 +1,6 @@
 acquire-abandoned.alu cannot discard an owned struct in Ok(_), bind and release or transfer it
+alias-errors.alu unsupported type `Missing`
+alias-uses.alu Write requires no arguments
 append-handle-policy.alu LogOutput.write requires FsAppend<Logs>
 append-scopes-mixed.alu file policy mismatch in send: expected Logs, found Audit
 arena-escape.alu allocator identity `S` cannot leave this scope
@@ -30,6 +32,7 @@ count-index.alu cannot prove the required count bound
 cyclic.alu cyclic type alias through Both
 deferred-owner-moved.alu owner already reserved by defer
 early-clear.alu exclusive access would invalidate borrowed bytes
+effect-alias-errors.alu unsupported effect `Unavailable`
 effect-cycle.alu cyclic effect alias through Output
 effect-transfer-wrong.alu String.concat requires Alloc<Y>
 effect-wrong.alu appendGrowing requires Alloc<P>

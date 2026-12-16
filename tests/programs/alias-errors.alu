@@ -1,0 +1,10 @@
+type View = Missing;
+type Forward = View;
+type Chain = Forward;
+type Pair = Other | ReadError;
+type Other = Pair;
+type Loop = Loop;
+struct Broken { label: BadLabel, offset: BadOffset }
+type Unrelated = Undefined;
+type BadLimit(n: usize) = { x: usize | x < typo };
+type BadRule<S: PathPolicy> = { name: Bytes | missing<S>(name) };

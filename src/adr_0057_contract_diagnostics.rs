@@ -87,3 +87,64 @@ impl Error {
         text
     }
 }
+
+// Edges point from a declaration to its prerequisites. Check each group
+// after its dependencies, suppressing errors caused by an earlier failure.
+pub fn resolve_aliases<T>(
+    kind: &str,
+    mut declarations: std::collections::BTreeMap<String, T>,
+    references: impl Fn(&T) -> Vec<&crate::syntax::TypeName>,
+    mut resolve: impl FnMut(&str, T) -> Result<()>,
+) -> Result<()> {
+    use petgraph::{algo::kosaraju_scc, graph::DiGraph, visit::EdgeRef};
+    let mut graph = DiGraph::new();
+    let nodes = declarations
+        .keys()
+        .map(|name| (name, graph.add_node(name.clone())))
+        .collect::<std::collections::HashMap<_, _>>();
+    for (name, decl) in &declarations {
+        for reference in references(decl) {
+            if let Some(&next) = nodes.get(&reference.name) {
+                graph.add_edge(nodes[name], next, reference.span.clone());
+            }
+        }
+    }
+    let mut ready = vec![false; graph.node_count()];
+    let mut errors = vec![];
+    for mut group in kosaraju_scc(&graph) {
+        let id = group[0];
+        if group.len() > 1 || graph.contains_edge(id, id) {
+            group.sort_unstable();
+            let mut edges = group
+                .iter()
+                .flat_map(|&node| graph.edges(node))
+                .filter(|e| group.binary_search(&e.target()).is_ok())
+                .collect::<Vec<_>>();
+            edges.sort_by_key(|e| (e.target(), e.weight().start));
+            let (first, rest) = edges.split_first().unwrap();
+            let name = &graph[first.target()];
+            let mut err = Error::new(
+                first.weight().clone(),
+                format!("cyclic {kind} alias through {name}"),
+            );
+            for edge in rest {
+                err = err.related(
+                    edge.weight().clone(),
+                    format!(
+                        "{} depends on {}",
+                        graph[edge.source()],
+                        graph[edge.target()]
+                    ),
+                );
+            }
+            errors.push(err);
+        } else if graph.neighbors(id).all(|dep| ready[dep.index()]) {
+            let name = &graph[id];
+            match resolve(name, declarations.remove(name).unwrap()) {
+                Ok(()) => ready[id.index()] = true,
+                Err(err) => errors.push(err),
+            }
+        }
+    }
+    Error::combine(errors).map_or(Ok(()), Err)
+}

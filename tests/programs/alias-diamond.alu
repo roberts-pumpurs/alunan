@@ -1,0 +1,15 @@
+type View = Data;
+type Data = Bytes;
+effects Print = Left, Right;
+effects Left = Terminal;
+effects Right = Terminal, Stdout;
+effects Terminal = Stdout;
+
+fn print(text: View) -> Unit needs Print {
+    discard Stdout.line(text);
+}
+
+fn main(argv: &[Bytes]) -> Int needs Terminal {
+    print(b"ready");
+    0
+}

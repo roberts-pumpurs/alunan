@@ -686,7 +686,6 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     let mut functions = Vec::new();
     let mut handlers = Vec::new();
     let mut constants = vec![];
-    let mut policy_aliases = vec![];
     let mut traits = Vec::new();
     let mut sets = crate::adr_0029_scoped_io::Sets::default();
     let mut implementations = Vec::new();
@@ -760,7 +759,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 contract,
                 ty,
                 span,
-            } => policy_aliases.push((name, parameter, contract, ty, span)),
+            } => aliases.push((name, Pending::Policy(parameter, contract, ty, span))),
             Declaration::Alias {
                 name,
                 brand: Some(brand),
@@ -773,13 +772,11 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 parameter: Some(parameter),
                 ty,
                 span,
-            } => {
-                out.defs.aliases.declare_limit(name, parameter, ty, span)?;
-            }
+            } => aliases.push((name, Pending::Limit(parameter, ty, span))),
             Declaration::Alias { name, ty, span, .. }
                 if matches!(ty.bound, Some(crate::syntax::Bound::Compare { .. })) =>
             {
-                out.defs.aliases.declare_limit(name, vec![], ty, span)?;
+                aliases.push((name, Pending::Limit(vec![], ty, span)));
             }
             Declaration::Alias { name, ty, .. } => aliases.push((name, Pending::Alias(ty))),
             Declaration::Function(f) => functions.push(f),
@@ -825,11 +822,6 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     out.defs.aliases.resolve_payloads(payloads)?;
     out.defs.constants =
         crate::adr_0035_library_policies::constants::resolve(&out.defs.aliases, constants)?;
-    for (name, parameter, contract, ty, span) in policy_aliases {
-        out.defs
-            .aliases
-            .declare_policy(name, parameter, contract, ty, span)?;
-    }
     for (_, _, parameter, _, _) in &services {
         if let Some(g) = parameter
             && let Some((bound, span)) = &g.bound
@@ -842,7 +834,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
         }
     }
     let sets = sets.resolve(&out.defs)?;
-    for header in functions
+    let headers = functions
         .iter_mut()
         .map(|f| &mut f.header)
         .chain(services.iter_mut().flat_map(|(_, _, _, _, ops)| ops))
@@ -852,16 +844,13 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
                 .flat_map(|(_, _, _, _, methods, _)| methods.iter_mut().map(|f| &mut f.header)),
         )
         .chain(traits.iter_mut().flat_map(|(_, methods, _)| methods))
-    {
-        sets.expand(header)?;
-    }
-    for declaration in &mut implementations {
-        if let Declaration::Impl { methods, .. } = declaration {
-            for method in methods {
-                sets.expand(&mut method.header)?;
-            }
-        }
-    }
+        .chain(implementations.iter_mut().flat_map(|decl| {
+            let Declaration::Impl { methods, .. } = decl else {
+                unreachable!()
+            };
+            methods.iter_mut().map(|method| &mut method.header)
+        }));
+    Error::collect(headers.map(|header| sets.expand(header)))?;
     let mut templates = std::collections::BTreeMap::new();
     for (span, name, parameter, id, operations) in services {
         let mut sources = vec![];

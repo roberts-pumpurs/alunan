@@ -392,6 +392,8 @@ impl Aliases {
 
 pub enum Pending {
     Alias(TypeName),
+    Limit(Vec<(String, String)>, TypeName, crate::data::Span),
+    Policy(String, String, TypeName, crate::data::Span),
     Branded(String, TypeName),
     Struct {
         brand: Option<String>,
@@ -401,11 +403,28 @@ pub enum Pending {
     },
 }
 
-fn dependency<'a>(t: &'a TypeName, pending: &BTreeMap<String, Pending>) -> Option<&'a TypeName> {
-    if pending.contains_key(&t.name) {
-        Some(t)
-    } else {
-        t.args.iter().find_map(|arg| dependency(arg, pending))
+impl Pending {
+    fn references(&self) -> Vec<&TypeName> {
+        fn collect<'a>(ty: &'a TypeName, refs: &mut Vec<&'a TypeName>) {
+            refs.push(ty);
+            for arg in &ty.args {
+                collect(arg, refs);
+            }
+        }
+        let mut refs = vec![];
+        match self {
+            Self::Alias(ty) | Self::Policy(_, _, ty, _) => collect(ty, &mut refs),
+            Self::Limit(..) => {}
+            Self::Branded(_, ty) => refs.push(ty),
+            Self::Struct { fields, .. } => {
+                for (_, ty) in fields {
+                    if !matches!(ty.name.as_str(), "String" | "Buffer") {
+                        collect(ty, &mut refs);
+                    }
+                }
+            }
+        }
+        refs
     }
 }
 
@@ -522,101 +541,82 @@ pub fn resolve(
         .enumerate()
         .map(|(i, f)| (f.header.name.clone(), i))
         .collect();
-    let mut pending = declarations.into_iter().collect::<BTreeMap<_, _>>();
-    let mut path = Vec::new();
-    let mut visiting = BTreeSet::new();
-    while let Some((first, _)) = pending.first_key_value() {
-        let name = path.pop().unwrap_or_else(|| first.clone());
-        visiting.insert(name.clone());
-        let dep = match &pending[&name] {
-            Pending::Alias(t) => dependency(t, &pending),
-            Pending::Branded(_, t) => pending.contains_key(&t.name).then_some(t),
-            Pending::Struct { fields, .. } => fields.iter().find_map(|(_, ty)| {
-                if matches!(ty.name.as_str(), "Buffer" | "String") {
-                    None
-                } else {
-                    dependency(ty, &pending)
+    crate::diagnostic::resolve_aliases(
+        "type",
+        declarations.into_iter().collect(),
+        Pending::references,
+        |name, decl| {
+            let (alias, span) = match decl {
+                Pending::Limit(parameters, ty, span) => {
+                    return aliases.declare_limit(name.to_owned(), parameters, ty, span);
                 }
-            }),
-        };
-        if let Some(dep) = dep {
-            if visiting.contains(&dep.name) {
-                return Err(Error::new(
-                    dep.span.clone(),
-                    format!("cyclic type alias through {}", dep.name),
-                ));
-            }
-            path.push(name);
-            path.push(dep.name.clone());
-            continue;
-        }
-        visiting.remove(&name);
-        let (alias, span) = match pending.remove(&name).unwrap() {
-            Pending::Alias(t) => {
-                let span = t.span.clone();
-                (resolve_type(aliases, t)?, span)
-            }
-            Pending::Branded(brand, t) => {
-                let ty = aliases.result_type(&t, &[brand])?;
-                if !matches!(ty,Ty::Record(r) if r.brand.is_some()) {
-                    return Err(Error::new(
-                        t.span,
-                        "allocator alias requires a struct with owned fields",
-                    ));
+                Pending::Policy(parameter, contract, ty, span) => {
+                    return aliases.declare_policy(name.to_owned(), parameter, contract, ty, span);
                 }
-                (Alias::Value(ty), t.span)
-            }
-            Pending::Struct {
-                brand,
-                fields,
-                copy,
-                span,
-            } => {
-                let mut declaration = crate::adr_0035_library_policies::Declaration {
-                    name: name.clone(),
-                    fields: vec![],
-                    root: 0,
+                Pending::Alias(t) => {
+                    let span = t.span.clone();
+                    (resolve_type(aliases, t)?, span)
+                }
+                Pending::Branded(brand, t) => {
+                    let ty = aliases.result_type(&t, &[brand])?;
+                    if !matches!(ty,Ty::Record(r) if r.brand.is_some()) {
+                        return Err(Error::new(
+                            t.span,
+                            "allocator alias requires a struct with owned fields",
+                        ));
+                    }
+                    (Alias::Value(ty), t.span)
+                }
+                Pending::Struct {
+                    brand,
+                    fields,
                     copy,
-                    span: span.clone(),
-                };
-                let mut seen = BTreeSet::new();
-                for (field, ty) in fields {
-                    if field == "ptr" {
-                        return Err(Error::new(ty.span, "ptr is reserved for byte references"));
+                    span,
+                } => {
+                    let mut declaration = crate::adr_0035_library_policies::Declaration {
+                        name: name.to_owned(),
+                        fields: vec![],
+                        root: 0,
+                        copy,
+                        span: span.clone(),
+                    };
+                    let mut seen = BTreeSet::new();
+                    declaration.fields = Error::collect(fields.into_iter().map(|(field, ty)| {
+                        if field == "ptr" {
+                            return Err(Error::new(ty.span, "ptr is reserved for byte references"));
+                        }
+                        if !seen.insert(field.clone()) {
+                            return Err(Error::new(
+                                ty.span,
+                                format!("duplicate field `{field}` in {name}"),
+                            ));
+                        }
+                        let site = ty.span.clone();
+                        let f = resolve_field(aliases, field, ty, brand.as_ref())?;
+                        if copy && f.ty.holds_buffer() {
+                            return Err(Error::new(
+                                site,
+                                format!("cannot implement Copy because `{}` owns storage", f.name),
+                            ));
+                        }
+                        Ok(std::rc::Rc::new(f))
+                    }))?;
+                    let record = aliases.records.declare(declaration);
+                    if brand.is_some() && record.brand.is_none() {
+                        return Err(Error::new(span, "unused struct allocator identity"));
                     }
-                    if !seen.insert(field.clone()) {
-                        return Err(Error::new(
-                            ty.span,
-                            format!("duplicate field `{field}` in {name}"),
-                        ));
-                    }
-                    let site = ty.span.clone();
-                    let f = resolve_field(aliases, field, ty, brand.as_ref())?;
-                    if copy && f.ty.holds_buffer() {
-                        return Err(Error::new(
-                            site,
-                            format!("cannot implement Copy because `{}` owns storage", f.name),
-                        ));
-                    }
-                    declaration.fields.push(std::rc::Rc::new(f));
+                    (Alias::Value(Ty::Record(record)), span)
                 }
-                let record = aliases.records.declare(declaration);
-                if brand.is_some() && record.brand.is_none() {
-                    return Err(Error::new(span, "unused struct allocator identity"));
-                }
-                (Alias::Value(Ty::Record(record)), span)
+            };
+            if matches!(name, "Unit" | "Bool" | "u8" | "usize" | "Int" | "Result")
+                || name == "Bytes" && !matches!(alias, Alias::Value(Ty::Bytes))
+            {
+                return Err(Error::new(span, format!("cannot redefine {name}")));
             }
-        };
-        if matches!(
-            name.as_str(),
-            "Unit" | "Bool" | "u8" | "usize" | "Int" | "Result"
-        ) || name == "Bytes" && !matches!(alias, Alias::Value(Ty::Bytes))
-        {
-            return Err(Error::new(span, format!("cannot redefine {name}")));
-        }
-        aliases.names.insert(name, alias);
-    }
-    Ok(())
+            aliases.names.insert(name.to_owned(), alias);
+            Ok(())
+        },
+    )
 }
 
 fn validate_shape(f: &crate::data::Signature) -> Result<()> {

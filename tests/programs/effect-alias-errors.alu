@@ -1,0 +1,8 @@
+effects Combined = Invalid, Stdout;
+effects Invalid = Unavailable, Unknown;
+effects More = Combined;
+effects ReadBack = WriteBack;
+effects WriteBack = ReadBack;
+effects SelfRef = SelfRef;
+effects Plain = Stdout;
+effects Wrong = Plain<Bool>;

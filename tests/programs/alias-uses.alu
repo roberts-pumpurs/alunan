@@ -1,0 +1,10 @@
+effects Write = Stdout;
+effects Grow<A> = Alloc<A>;
+fn first() -> Unit needs Write<Bytes> {}
+fn second() -> Unit needs Grow {}
+effect Log { fn show(data: Bytes) -> Unit needs Grow; }
+handler Printer implements Log {
+    fn show(data: Bytes) -> Unit needs Write<usize> {}
+}
+struct Slot { value: usize }
+impl Slot { fn count(&self) -> usize needs Grow { self.value } }

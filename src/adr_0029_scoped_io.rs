@@ -173,105 +173,88 @@ impl Sets {
     }
 
     pub fn resolve(self, defs: &Definitions) -> Result<Resolved> {
-        // Visit dependencies once. Keep the written order of the first
-        // occurrence of each member, including in diamond-shaped aliases.
         let mut result = Resolved::default();
-        for start in self.0.keys() {
-            let mut active = BTreeSet::new();
-            let mut stack = vec![(start, false)];
-            while let Some((name, ready)) = stack.pop() {
-                if result.0.contains_key(name) {
-                    continue;
-                }
-                let decl = &self.0[name];
-                if !ready {
-                    active.insert(name);
-                    stack.push((name, true));
-                    for member in decl.members.iter().rev() {
-                        if active.contains(&member.name) {
-                            return Err(Error::new(
-                                member.span.clone(),
-                                format!("cyclic effect alias through {}", member.name),
-                            )
-                            .related(self.0[&member.name].span.clone(), "alias declared here"));
-                        }
-                        if self.0.contains_key(&member.name) {
-                            stack.push((&member.name, false));
-                        }
-                    }
-                    continue;
-                }
-                active.remove(name);
-                let parameters = &decl.parameters;
-                for (i, param) in parameters.iter().enumerate() {
-                    if parameters[..i].contains(param) {
-                        return Err(Error::new(
-                            decl.span.clone(),
-                            format!("duplicate effect alias parameter `{param}`"),
-                        ));
-                    }
-                }
-                let mut seen = BTreeSet::new();
-                let mut members = vec![];
-                for t in &decl.members {
-                    let expanded = if let Some(set) = result.0.get(&t.name) {
-                        set.apply(t, parameters)?
-                    } else {
-                        vec![Member {
-                            name: t.name.clone(),
-                            grant: match t.args.as_slice() {
-                                [_, grant] if append::Operation::parse(&t.name).is_some() => {
-                                    argument(grant, parameters)?
-                                }
-                                _ => Argument::None,
-                            },
-                            argument: match (t.bound.is_none(), t.args.as_slice()) {
-                                (true, [arg, _]) if append::Operation::parse(&t.name).is_some() => {
-                                    argument(arg, parameters)?
-                                }
-                                (true, []) => Argument::None,
-                                (true, [arg]) => argument(arg, parameters)?,
-                                _ => {
-                                    return Err(Error::new(
-                                        t.span.clone(),
-                                        format!("{} accepts at most one named argument", t.name),
-                                    ));
-                                }
-                            },
-                        }]
-                    };
-                    for member in expanded {
-                        if seen.insert(member.clone()) {
-                            member.validate(defs, &t.span)?;
-                            members.push(member);
-                        }
-                    }
-                }
-                for (i, param) in parameters.iter().enumerate() {
-                    if !members.iter().any(|m| {
-                        m.argument == Argument::Parameter(i) || m.grant == Argument::Parameter(i)
-                    }) {
-                        return Err(Error::new(
-                            decl.span.clone(),
-                            format!("unused effect alias parameter `{param}`"),
-                        ));
-                    }
-                }
-                result.0.insert(
-                    name.clone(),
-                    Set {
-                        arity: parameters.len(),
-                        members,
-                        span: decl.span.clone(),
-                    },
-                );
-            }
-        }
+        crate::diagnostic::resolve_aliases(
+            "effect",
+            self.0,
+            |decl| decl.members.iter().collect(),
+            |name, decl| {
+                let set = result.resolve_set(defs, &decl)?;
+                result.0.insert(name.to_owned(), set);
+                Ok(())
+            },
+        )?;
         Ok(result)
     }
 }
 
 impl Resolved {
+    // Preserve the first written occurrence of each member in a diamond.
+    fn resolve_set(&self, defs: &Definitions, decl: &Declaration) -> Result<Set> {
+        let parameters = &decl.parameters;
+        for (i, param) in parameters.iter().enumerate() {
+            if parameters[..i].contains(param) {
+                return Err(Error::new(
+                    decl.span.clone(),
+                    format!("duplicate effect alias parameter `{param}`"),
+                ));
+            }
+        }
+        let mut seen = BTreeSet::new();
+        let mut members = vec![];
+        Error::collect(decl.members.iter().map(|t| {
+            let expanded = if let Some(set) = self.0.get(&t.name) {
+                set.apply(t, parameters)?
+            } else {
+                vec![Member {
+                    name: t.name.clone(),
+                    grant: match t.args.as_slice() {
+                        [_, grant] if append::Operation::parse(&t.name).is_some() => {
+                            argument(grant, parameters)?
+                        }
+                        _ => Argument::None,
+                    },
+                    argument: match (t.bound.is_none(), t.args.as_slice()) {
+                        (true, [arg, _]) if append::Operation::parse(&t.name).is_some() => {
+                            argument(arg, parameters)?
+                        }
+                        (true, []) => Argument::None,
+                        (true, [arg]) => argument(arg, parameters)?,
+                        _ => {
+                            return Err(Error::new(
+                                t.span.clone(),
+                                format!("{} accepts at most one named argument", t.name),
+                            ));
+                        }
+                    },
+                }]
+            };
+            for member in expanded {
+                if seen.insert(member.clone()) {
+                    member.validate(defs, &t.span)?;
+                    members.push(member);
+                }
+            }
+            Ok(())
+        }))?;
+        for (i, param) in parameters.iter().enumerate() {
+            if !members
+                .iter()
+                .any(|m| m.argument == Argument::Parameter(i) || m.grant == Argument::Parameter(i))
+            {
+                return Err(Error::new(
+                    decl.span.clone(),
+                    format!("unused effect alias parameter `{param}`"),
+                ));
+            }
+        }
+        Ok(Set {
+            arity: parameters.len(),
+            members,
+            span: decl.span.clone(),
+        })
+    }
+
     pub fn expand(&self, header: &mut Header) -> Result<()> {
         if self.0.is_empty() {
             return Ok(());

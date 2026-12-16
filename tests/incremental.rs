@@ -1670,23 +1670,7 @@ fn resolution_diagnostics_preserve_first_declarations_and_recheck_all_signatures
     let invalid = include_str!("programs/resolution-errors.alu");
     fs::write(&file, good).unwrap();
     trace(home, &file);
-    let rejected = |source: &str| {
-        fs::write(&file, source).unwrap();
-        let check = invoke(home, &file, "check", &[]);
-        assert_eq!(check.status.code(), Some(2), "{check:?}");
-        assert!(check.stdout.is_empty());
-        assert_eq!(check, invoke(&home.join("clean"), &file, "check", &[]));
-        for verb in ["run", "dump-ir", "dump-c"] {
-            assert_eq!(check, invoke(home, &file, verb, &[]));
-        }
-        let exe = home.join("program");
-        assert_eq!(
-            check,
-            invoke(home, &file, "build", &["-o", exe.to_str().unwrap()])
-        );
-        assert!(!exe.exists());
-        String::from_utf8(check.stderr).unwrap()
-    };
+    let rejected = |source: &str| rejected_edits(home, &file, source);
     let names = rejected(duplicates);
     assert_eq!(names.matches("first declaration").count(), 2);
     assert_eq!(names.matches("fn read(input: Bytes)").count(), 2);
@@ -1928,4 +1912,83 @@ fn matches(line: Bytes, pattern: Bytes) -> Bool {
     assert!(ok.status.success(), "{ok:?}");
     assert_eq!(ok.stdout, b"bark\nark\n");
     assert!(ok.stderr.is_empty());
+}
+
+fn rejected_edits(home: &Path, file: &Path, source: &str) -> String {
+    fs::write(file, source).unwrap();
+    let check = invoke(home, file, "check", &[]);
+    assert_eq!(check.status.code(), Some(2), "{check:?}");
+    assert!(check.stdout.is_empty());
+    assert_eq!(check, invoke(&home.join("clean"), file, "check", &[]));
+    for verb in ["run", "dump-ir", "dump-c"] {
+        assert_eq!(check, invoke(home, file, verb, &[]));
+    }
+    let exe = home.join("program");
+    assert_eq!(
+        check,
+        invoke(home, file, "build", &["-o", exe.to_str().unwrap()])
+    );
+    assert!(!exe.exists());
+    String::from_utf8(check.stderr).unwrap()
+}
+
+#[test]
+fn resolution_diagnostics_report_independent_alias_errors_without_cascades() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let good = include_str!("programs/alias-diamond.alu");
+    let types = include_str!("programs/alias-errors.alu");
+    let effects = include_str!("programs/effect-alias-errors.alu");
+    fs::write(&file, good).unwrap();
+    let original = invoke(home, &file, "run", &[]);
+    assert_eq!(original.stdout, b"ready\n");
+    let check = |source: &str, expected: &[&str]| {
+        let text = rejected_edits(home, &file, source);
+        let messages: Vec<_> = text
+            .lines()
+            .filter_map(|s| s.strip_prefix("error: "))
+            .collect();
+        assert_eq!(messages, expected, "{text}");
+        text
+    };
+    let type_errors = [
+        "unsupported type `Missing`",
+        "cyclic type alias through Other",
+        "cyclic type alias through Loop",
+        "unsupported type `BadLabel`",
+        "unsupported type `BadOffset`",
+        "unsupported type `Undefined`",
+        "unknown alias parameter `typo`",
+        "unknown predicate missing",
+    ];
+    let text = check(types, &type_errors);
+    assert!(text.contains("Other depends on Pair"));
+    check(&types.replace("Missing", "Bytes"), &type_errors[1..]);
+    let effect_errors = [
+        "unsupported effect `Unavailable`",
+        "unsupported effect `Unknown`",
+        "cyclic effect alias through ReadBack",
+        "cyclic effect alias through SelfRef",
+        "Plain requires no arguments",
+    ];
+    let text = check(effects, &effect_errors);
+    assert!(text.contains("ReadBack depends on WriteBack"));
+    check(
+        &effects.replace("Unavailable, Unknown", "Stdout"),
+        &effect_errors[2..],
+    );
+    let uses = check(
+        include_str!("programs/alias-uses.alu"),
+        &[
+            "Write requires no arguments",
+            "Grow requires one argument",
+            "Grow requires one argument",
+            "Write requires no arguments",
+            "Grow requires one argument",
+        ],
+    );
+    assert_eq!(uses.matches("effect alias declared here").count(), 5);
+    fs::write(&file, good).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]), original);
 }
