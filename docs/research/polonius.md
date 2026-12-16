@@ -12,11 +12,9 @@ view. After the call, the view has no further use. Follow the `?`
 separately to see how the error path releases the owner.
 
 [ADR 0060](../adr/0060-loan-analysis.md) keeps `polonius-engine` as a
-reference for tests while we build the first Rust graph. Use its model
-of loans and uses.
-Decide whether to ship the engine after we can generate its inputs
-from the actual graph. The one-line matcher only reads borrowed
-arguments. The streaming loop is the first useful integration test.
+reference in tests. The compiler supplies the same typed graph to
+[the translator](../../src/adr_0060_loan_analysis/reference.rs)
+and Alunan's loan checker.
 
 ## Two implementations share the name
 
@@ -154,7 +152,39 @@ after one warmup, with debug output disabled.
 Hybrid runs a cheaper first check that can finish early. It helped
 most on the safe examples. The measurement excludes fact generation,
 diagnostics and arithmetic proofs. It says little about many loans
-at a join. Before adopting the engine, generate facts from the same
-grep graph used by the interpreter. Measure translation and checking
-together. Compare the reported loan and access on the original loop,
-a misplaced clear, a derived view and a loop that reuses a view.
+at a join.
+
+## The compiler's grep graph
+
+Run these commands at the repository root.
+
+```sh
+cargo test --locked polonius_
+cargo test --locked --release polonius_cost -- --ignored --nocapture
+```
+
+Naive, Hybrid and DatafrogOpt agreed with Alunan on the borrow and
+conflicting access across 26 function graphs. The six programs cover
+grep, an early clear, a derived view with both orders of the clear and
+two loops. One loop reads an invalidated view on the next iteration.
+The other takes a fresh view each time. Removing just the dependency
+for `&line[0..line.len()]` hid the early clear from Hybrid. Keep the
+source expectations independent of both checkers.
+
+On the same M4 Pro, each timing includes the work after lowering through
+rendering any error. The engine times include translation. Alunan also
+labels the later use. The table gives median microseconds over 61 rounds
+after one warmup, rotating the order. The edits measure only `search`.
+They exclude parsing, disk access, arithmetic checks and cache lookup.
+
+| Input | Points | Loans | Alunan | Hybrid | DatafrogOpt |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All six grep functions | 210 | 6 | 662.25 | 60.63 | 92.08 |
+| Derived view | 96 | 6 | 844.08 | 19.08 | 34.83 |
+| Clear before derived use | 97 | 6 | 25.63 | 40.71 | 39.17 |
+
+Alunan stops at the first error. On both valid programs it repeatedly
+copies loans, conditions and conflicts around the loop after the last
+use. Measure the effect of dropping those loans before choosing an
+engine. The translation covers byte views and whole writes. It cannot
+decide whether two guarded writes overlap.

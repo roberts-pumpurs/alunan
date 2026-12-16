@@ -20,3 +20,6 @@ tempfile = "3.27.0"
 [profile.dev.package.z3-sys]
 opt-level = 2
 debug = false
+
+[dev-dependencies]
+polonius-engine = "=0.13.0"

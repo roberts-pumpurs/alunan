@@ -23,12 +23,13 @@ pub fn compile(source: &str) -> Result<Program> {
     compile_saved(source, false, None)
 }
 
-pub fn compile_saved(
-    source: &str,
-    trace: bool,
-    cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
-) -> Result<Program> {
-    let start = std::time::Instant::now();
+pub(crate) struct Graphs {
+    pub defs: crate::effects::Definitions,
+    pub signatures: Vec<Signature>,
+    pub functions: Vec<lower::Lowered>,
+}
+
+pub(crate) fn lower_source(source: &str) -> Result<Graphs> {
     let resolve::Resolved {
         mut signatures,
         mut trees,
@@ -51,11 +52,29 @@ pub fn compile_saved(
             sig.outcome()?;
         }
     }
-    let (mut bodies, stream_loops): (Vec<_>, Vec<_>) =
-        resolve::instances::lower_all(&defs, &mut signatures, &mut trees, instances)?
-            .into_iter()
-            .map(|l| (l.body, l.stream_loops))
-            .unzip();
+    let functions = resolve::instances::lower_all(&defs, &mut signatures, &mut trees, instances)?;
+    Ok(Graphs {
+        defs,
+        signatures,
+        functions,
+    })
+}
+
+pub fn compile_saved(
+    source: &str,
+    trace: bool,
+    cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
+) -> Result<Program> {
+    let start = std::time::Instant::now();
+    let Graphs {
+        defs,
+        signatures,
+        functions,
+    } = lower_source(source)?;
+    let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = functions
+        .into_iter()
+        .map(|l| (l.body, l.stream_loops))
+        .unzip();
     let main = signatures.iter().find(|f| f.name == "main");
     if let Some(main) = main.or_else(|| signatures.iter().find(|f| f.name == "report"))
         && (!main.predicates.is_empty() || !main.limits.is_empty())

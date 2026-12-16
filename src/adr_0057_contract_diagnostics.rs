@@ -16,6 +16,11 @@ pub struct Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
+    #[cfg(test)]
+    pub(crate) fn labels(&self) -> &[(Span, String)] {
+        &self.related
+    }
+
     pub fn new(span: Span, message: impl Into<String>) -> Self {
         Self {
             span,

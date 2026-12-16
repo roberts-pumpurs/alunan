@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod reference;
+
 use crate::{
     adr_0023_mixed_field_borrows::Event,
     adr_0024_permission_aliases::Source,
