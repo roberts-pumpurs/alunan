@@ -1,0 +1,44 @@
+type BuildError = OutOfMemory | BoundsError;
+
+fn acquire<A>(bytes: Bytes, alloc: &mut Allocator<A>) -> Result<Buffer<A>, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, bytes, alloc)?;
+    Ok(move buffer)
+}
+
+fn build<A>(alloc: &mut Allocator<A>, valid: Bool)
+    -> Result<(Buffer<A>, Buffer<A>), BuildError> needs Alloc<A>, Free<A> {
+    let left = acquire(b"left", alloc)?;
+    errdefer Buffer.free(move left, alloc);
+    let right = acquire(b"right", alloc)?;
+    errdefer Buffer.free(move right, alloc);
+    if !valid { return Err(BoundsError); }
+    Ok((move left, move right))
+}
+
+fn reverse<S>(both: (Buffer<S>, Buffer<S>)) -> (Buffer<S>, Buffer<S>) {
+    let (a, b) = move both;
+    (move b, move a)
+}
+
+fn send<A>(alloc: &mut Allocator<A>, valid: Bool)
+    -> Result<Unit, BuildError | WriteError> needs Alloc<A>, Free<A>, Stdout {
+    let pair = build(alloc, valid)?;
+    let (right, left) = reverse(move pair);
+    defer Buffer.free(move right, alloc);
+    defer Buffer.free(move left, alloc);
+    Stdout.line(left.bytes())?;
+    Stdout.line(right.bytes())?;
+    Ok(())
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    match send(alloc, argv.len() > 1) {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: BoundsError) => 2,
+        Err(_: WriteError) => 3,
+    }
+}

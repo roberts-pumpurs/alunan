@@ -4192,3 +4192,44 @@ fn inline_recovery_checks_the_payload_and_requires_an_allocator_source() {
     let payload = rejected_edits(home, &file, &src.replace("Ok(9)", "Ok(true)"));
     assert!(payload.contains("expected usize, found Bool"), "{payload}");
 }
+
+#[test]
+fn buffer_pair_edits_preserve_ownership_and_last_use_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("pair.alu");
+    let source = include_str!("programs/buffer-pair.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    let finished = include_str!("programs/buffer-pair-finish.alu");
+    fs::write(&file, finished).unwrap();
+    trace(home, &file);
+    for (edit, reason) in [
+        (
+            &finished.replace(
+                "FinishError<(String<A>, Buffer<A>)",
+                "FinishError<(Buffer<A>, String<A>)",
+            )[..],
+            "cleanup owner must match the work type",
+        ),
+        (
+            include_str!("programs/buffer-pair-stale.alu"),
+            "exclusive access would invalidate borrowed bytes",
+        ),
+        (
+            include_str!("programs/buffer-pair-lost.alu"),
+            "cannot discard an owner in a pair",
+        ),
+        (
+            include_str!("programs/buffer-pair-identity.alu"),
+            "same allocator",
+        ),
+        (
+            &source.replace("let (a, b)", "let (x, _) = &both; x.*.clear(); let (a, b)"),
+            "cannot write through a shared field reference",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

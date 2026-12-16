@@ -114,6 +114,28 @@ fails, release `right` and then `left`. A successful return transfers
 both. The reader must trace the declarations backwards to find the
 release order.
 
+### Following both owners through a call
+
+In [the executable example](../../tests/programs/buffer-pair.alu),
+search for `errdefer` in `build`. A failed validation releases
+`right` before `left`. Success transfers both buffers to `send`.
+Follow `reverse(move pair)` to check the binding order. The caller
+schedules its own releases and frees `left` first, even when either
+write fails.
+
+The compiler uses the same ownership checks and layout as a struct
+with two storage fields. The pair itself needs no allocation. Both
+positions currently require the same allocator. Either can hold a
+`String` or a `Buffer`. In [the finish example](../../tests/programs/buffer-pair-finish.alu),
+a failed close puts both owners in `FinishError.Cleanup`. The caller
+can inspect them through a shared borrow before consuming the error.
+
+Run `cargo test --locked buffer_pair`. The tests fail each allocation
+in turn and check the release order in the interpreter and native code.
+The compiler rejects [a lost owner](../../tests/programs/buffer-pair-lost.alu),
+[a stale view](../../tests/programs/buffer-pair-stale.alu) and
+[mixed allocators](../../tests/programs/buffer-pair-identity.alu).
+
 ## When to use ordinary library code
 
 A library can still offer a method that checks one buffer and returns

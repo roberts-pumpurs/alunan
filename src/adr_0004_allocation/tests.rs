@@ -1704,3 +1704,76 @@ fn database_outcomes(program: &str, statuses: &[u8]) {
 fn finish_recovery_callback_preserves_the_private_ticket_allocation() {
     check_database_close("finish-recovery-callback");
 }
+
+#[test]
+fn buffer_pair_releases_in_reverse_order_at_the_current_owner() {
+    let program = compile(include_str!("../../tests/programs/buffer-pair.alu")).unwrap();
+    let argv: &[&[u8]] = &[b"program", b"valid"];
+    let left = &b"left"[..];
+    let right = &b"right"[..];
+    for (argc, fail_at, write_failure, code, released, bytes) in [
+        (2, Some(1), 0, 1, vec![], ""),
+        (2, Some(2), 0, 1, vec![left], ""),
+        (1, None, 0, 2, vec![right, left], ""),
+        (2, None, 1, 3, vec![left, right], ""),
+        (2, None, 2, 3, vec![left, right], "left\n"),
+        (2, None, 0, 0, vec![left, right], "left\nright\n"),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut output = FailingLine(0, write_failure, vec![]);
+        assert_eq!(
+            program.command(
+                &argv[..argc],
+                &mut io::empty(),
+                &mut output,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(code)
+        );
+        assert_eq!(alloc.requests, [4, 5][..fail_at.unwrap_or(2)]);
+        assert_eq!(alloc.released, released);
+        assert_eq!(output.2, bytes.as_bytes());
+    }
+}
+
+#[test]
+fn buffer_pair_finish_preserves_both_values_or_releases_the_partial_pair() {
+    let program = compile(include_str!("../../tests/programs/buffer-pair-finish.alu")).unwrap();
+    let args: &[&[u8]] = &[b"program", b"fail"];
+    for (argc, fail_at, status) in [
+        (1, None, 0),
+        (1, Some(1), 1),
+        (1, Some(2), 1),
+        (2, None, 2),
+        (2, Some(1), 3),
+        (2, Some(2), 3),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            program.command(
+                &args[..argc],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(status)
+        );
+        assert_eq!(alloc.requests, [2, 4][..fail_at.unwrap_or(2)]);
+        let released = [&b"sent"[..], &b"hi"[..]];
+        let count = fail_at.map_or(2, |n| n - 1);
+        assert_eq!(alloc.released, released[2 - count..]);
+        assert_eq!(
+            out,
+            if fail_at.is_some() { "" } else { "hi\nsent\n" }.as_bytes()
+        );
+    }
+}

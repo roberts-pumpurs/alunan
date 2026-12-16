@@ -183,7 +183,13 @@ impl Builder<'_> {
         Ok(self.field_value(alias, original, &decl.fields[index], span))
     }
 
-    fn field_value(&mut self, id: LocalId, index: usize, field: &Field, span: &Span) -> LocalId {
+    pub(super) fn field_value(
+        &mut self,
+        id: LocalId,
+        index: usize,
+        field: &Field,
+        span: &Span,
+    ) -> LocalId {
         let ty =
             crate::identity::substitute(field.ty, |_| self.ty(id).record().unwrap().brand.unwrap());
         let ty = ty.map_file(|_| self.ty(id).record().unwrap().files.unwrap());
@@ -223,6 +229,12 @@ impl Builder<'_> {
         };
         let records = &self.defs.aliases.records;
         let decl = records.get(record);
+        if decl.positional {
+            return Err(Error::new(
+                span.clone(),
+                "split an owned pair with let (left, right) = move pair",
+            ));
+        }
         let remainder = records.select(record, Selection::Without, fields)?;
         if rest.is_none() && remainder.width != 0 {
             let first = &records.get(remainder).fields[0];
@@ -553,7 +565,7 @@ impl Builder<'_> {
         )))
     }
 
-    fn borrow_field(
+    pub(super) fn borrow_field(
         &mut self,
         id: LocalId,
         mutable: bool,

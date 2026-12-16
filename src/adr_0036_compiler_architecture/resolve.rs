@@ -288,7 +288,7 @@ pub(super) fn scoped_signature(
                 owners.insert(params.len(), mutable);
                 Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?)
             }
-            "AppendFile" | "Result" => {
+            "AppendFile" | "Result" | "(,)" => {
                 let ty = append::value_type(defs, &t, &brands, &file_parameters)?;
                 if ty.owns_resource() {
                     owners.insert(params.len(), mutable);
@@ -430,10 +430,6 @@ pub(super) fn scoped_signature(
         (Ty::Bytes, None)
     } else if slices.is_some() {
         (Ty::SlicePair, None)
-    } else if result.name == "(,)" {
-        let field = |i: usize| defs.aliases.result_type(&result.args[i], &brands);
-        let pair = crate::recover::ResultPair::new([field(0)?, field(1)?], &result.span)?;
-        (Ty::ResultPair(pair), None)
     } else {
         let bound = defs.aliases.result_bound(&mut result, &params)?;
         (

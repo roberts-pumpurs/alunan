@@ -12,6 +12,11 @@ fn storage_argument<'a>(defs: &Definitions, ty: &'a TypeName) -> Option<&'a str>
         }
         _ => ty,
     };
+    if source.name == "(,)"
+        && let [first, _] = source.args.as_slice()
+    {
+        return storage_argument(defs, first);
+    }
     let [arg] = source.args.as_slice() else {
         return None;
     };

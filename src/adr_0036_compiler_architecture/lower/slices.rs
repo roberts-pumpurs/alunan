@@ -120,10 +120,14 @@ impl Builder<'_> {
         }
         if let Kind::Shared(name) | Kind::Borrow(name) = &expr.kind {
             let (pair, mutable) = self.binding_info(name, &expr.span)?;
-            if !matches!(self.ty(pair), Ty::ResultPair(_)) {
+            let storage = self
+                .ty(pair)
+                .record()
+                .is_some_and(|r| self.defs.aliases.records.get(r).positional);
+            if !storage && !matches!(self.ty(pair), Ty::ResultPair(_)) {
                 return Err(Error::new(
                     expr.span.clone(),
-                    "expected a pair of results to borrow",
+                    "expected a pair of owners or results to borrow",
                 ));
             }
             let access = if matches!(expr.kind, Kind::Borrow(_)) {
@@ -140,11 +144,16 @@ impl Builder<'_> {
             if names.iter().all(|n| n == "_") {
                 return Err(Error::new(
                     span.clone(),
-                    "name at least one result to borrow",
+                    "name at least one element to borrow",
                 ));
             }
             for (i, binding) in names.iter().enumerate() {
                 if binding == "_" {
+                    continue;
+                }
+                if storage {
+                    let alias = self.borrow_field(pair, mutable, i, access, span)?;
+                    self.names.insert(binding.clone(), (alias, false));
                     continue;
                 }
                 let place = Place::field(pair, i);
@@ -158,6 +167,22 @@ impl Builder<'_> {
             return Ok(());
         }
         let pair = self.expr(expr)?;
+        if let Ty::Record(record) = self.ty(pair)
+            && let decl = self.defs.aliases.records.get(record)
+            && decl.positional
+        {
+            for (i, name) in names.iter().enumerate() {
+                if name == "_" {
+                    return Err(Error::new(
+                        span.clone(),
+                        "cannot discard an owner in a pair, bind and release or transfer each owner",
+                    ));
+                }
+                let value = self.field_value(pair, i, &decl.fields[i], span);
+                self.names.insert(name.clone(), (value, false));
+            }
+            return Ok(());
+        }
         if let Ty::RecoveryPair(record, errors) = self.ty(pair) {
             let [owner, reason] = names;
             if owner == "_" {
@@ -177,7 +202,7 @@ impl Builder<'_> {
         let Ty::ResultPair(parts) = self.ty(pair) else {
             return Err(Error::new(
                 expr.span.clone(),
-                "expected a pair of results or mutable slices",
+                "expected a pair of owners, results or mutable slices",
             ));
         };
         for (i, (name, ty)) in names.iter().zip(parts.types()).enumerate() {

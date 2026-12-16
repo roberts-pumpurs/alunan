@@ -269,6 +269,19 @@ impl Aliases {
     }
 
     pub fn result_type(&self, t: &TypeName, brands: &[String]) -> Result<Ty> {
+        if t.name == "(,)"
+            && t.bound.is_none()
+            && let [a, b] = t.args.as_slice()
+        {
+            let parts = [self.result_type(a, brands)?, self.result_type(b, brands)?];
+            return match parts {
+                [Ty::Buffer(left), Ty::Buffer(right)] => self
+                    .records
+                    .storage_pair([left, right], &t.span)
+                    .map(Ty::Record),
+                _ => crate::recover::ResultPair::new(parts, &t.span).map(Ty::ResultPair),
+            };
+        }
         if let Some(mut record) = self.record(&t.name)
             && record.brand.is_some()
             && !t.args.is_empty()
@@ -346,7 +359,7 @@ impl Aliases {
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()
             && t.bound.is_none()
-            && self.record(&value.name).is_some_and(|r| r.brand.is_some())
+            && (value.name == "(,)" || self.record(&value.name).is_some_and(|r| r.brand.is_some()))
         {
             let payload = self.result_type(value, brands)?;
             let Some(success @ ResultShape::Record(_)) = ResultShape::from_value(payload) else {
@@ -716,6 +729,7 @@ pub fn resolve(
                     }
                     let mut declaration = crate::adr_0035_library_policies::Declaration {
                         name: name.to_owned(),
+                        positional: false,
                         fields: vec![],
                         root: 0,
                         file: aliases.visibility.file_scope(&span),

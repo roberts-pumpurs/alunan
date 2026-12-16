@@ -1164,8 +1164,14 @@ impl Builder<'_> {
                 } else {
                     [self.expr(left)?, self.expr(right)?]
                 };
-                let pair = recover::ResultPair::new(parts.map(|id| self.ty(id)), span)?;
-                (Ty::ResultPair(pair), Op::Pair(parts))
+                let types = parts.map(|id| self.ty(id));
+                if let [Ty::Buffer(a), Ty::Buffer(b)] = types {
+                    let record = self.defs.aliases.records.storage_pair([a, b], span)?;
+                    (Ty::Record(record), Op::Record(parts.to_vec()))
+                } else {
+                    let pair = recover::ResultPair::new(types, span)?;
+                    (Ty::ResultPair(pair), Op::Pair(parts))
+                }
             }
             Kind::Range(..) | Kind::Borrow(_) | Kind::Shared(_) => {
                 return Err(Error::new(

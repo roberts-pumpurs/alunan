@@ -3741,3 +3741,52 @@ fn inline_recovery_infers_the_later_allocator_and_the_callback_parameter() {
     compare_statuses("inline-recovery", &[0]);
     compare_statuses("inline-recovery-callback", &[0]);
 }
+
+#[test]
+fn buffer_pair_releases_only_acquired_blocks_in_order() {
+    check_pair_releases(
+        "tests/programs/buffer-pair.alu",
+        "4",
+        &[
+            ("8 1 0 0 1 0", 1, "", ""),
+            ("8 2 0 0 2 0", 1, "l", ""),
+            ("8 0 0 0 2 0 none", 2, "rl", ""),
+            ("8 0 0 1 2 1", 3, "lr", ""),
+            ("8 0 0 2 2 2", 3, "lr", "left\n"),
+            ("8 0 0 0 2 2", 0, "lr", "left\nright\n"),
+        ],
+    );
+}
+
+#[test]
+fn buffer_pair_finish_returns_both_values_when_close_fails() {
+    check_pair_releases(
+        "tests/programs/buffer-pair-finish.alu",
+        "2",
+        &[
+            ("8 0 0 0 2 2 none", 0, "sh", "hi\nsent\n"),
+            ("8 1 0 0 1 0 none", 1, "", ""),
+            ("8 2 0 0 2 0 none", 1, "h", ""),
+            ("8 0 0 0 2 2", 2, "sh", "hi\nsent\n"),
+            ("8 1 0 0 1 0", 3, "", ""),
+            ("8 2 0 0 2 0", 3, "h", ""),
+        ],
+    );
+}
+
+fn check_pair_releases(source: &str, first: &str, cases: &[(&str, i32, &str, &str)]) {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("pair");
+    sanitized_command(source, &exe);
+    for &(args, status, prefixes, stdout) in cases {
+        let native = Command::new(&exe)
+            .env("ALUNAN_TEST_FIRST_SIZE", first)
+            .env("ALUNAN_TEST_RELEASE_PREFIXES", prefixes)
+            .args(args.split_whitespace())
+            .output()
+            .unwrap();
+        assert_eq!(native.status.code(), Some(status), "{native:?}");
+        assert_eq!(native.stdout, stdout.as_bytes());
+        assert!(native.stderr.is_empty());
+    }
+}

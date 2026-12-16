@@ -40,6 +40,7 @@ pub struct Field {
 
 pub struct Declaration {
     pub name: String,
+    pub positional: bool,
     pub root: usize,
     pub file: Span,
     pub fields: Vec<std::rc::Rc<Field>>,

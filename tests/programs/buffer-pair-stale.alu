@@ -1,0 +1,10 @@
+fn stale<A>(pair: (Buffer<A>, Buffer<A>), alloc: &mut Allocator<A>) -> usize needs Free<A> {
+    let (first, _) = &pair;
+    let view = first.*.bytes();
+    let (left, right) = move pair;
+    Buffer.free(move left, alloc);
+    Buffer.free(move right, alloc);
+    view.len()
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

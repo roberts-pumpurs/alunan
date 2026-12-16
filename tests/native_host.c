@@ -12,6 +12,8 @@ static uint8_t *count_allocate(void *context, size_t n) {
 }
 
 static void count_release(void *context, uint8_t *block) {
+    const char *order = getenv("ALUNAN_TEST_RELEASE_PREFIXES");
+    if (order) assert(order[releases] && *block == (uint8_t)order[releases]);
     ++releases;
     system_release(context, block);
 }
@@ -50,5 +52,7 @@ int main(int argc, char **argv) {
     assert(requests == atoi(argv[5]));
     assert(writes == atoi(argv[6]));
     assert(releases == requests - (fail_allocation && requests >= fail_allocation));
+    const char *order = getenv("ALUNAN_TEST_RELEASE_PREFIXES");
+    if (order) assert(strlen(order) == (size_t)releases);
     return status;
 }

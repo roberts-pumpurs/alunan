@@ -1,6 +1,6 @@
 use crate::{
-    adr_0035_library_policies::{Declaration, Record},
-    data::Span,
+    adr_0035_library_policies::{Declaration, Field, Record},
+    data::{Span, Storage, Ty},
     diagnostic::{Error, Result},
 };
 use std::{cell::RefCell, rc::Rc};
@@ -53,6 +53,51 @@ impl Records {
         let record = declaration.record(declaration.root, 0);
         records.push(Rc::new(declaration));
         record
+    }
+
+    // A storage pair has the same layout and cleanup obligations as a
+    // two-field struct. Only its positions and storage types identify it.
+    pub fn storage_pair(&self, parts: [Storage; 2], span: &Span) -> Result<Record> {
+        let brand = parts[0].brand;
+        if parts[1].brand != brand {
+            return Err(Error::new(
+                span.clone(),
+                "both owners in a pair must use the same allocator",
+            ));
+        }
+        let types = parts.map(|s| Ty::Buffer(Storage { brand: 0, ..s }));
+        let mut records = self.0.borrow_mut();
+        if let Some((id, decl)) = records
+            .iter()
+            .enumerate()
+            .find(|(_, decl)| decl.positional && decl.fields.iter().map(|f| f.ty).eq(types))
+        {
+            return Ok(decl.record(id, brand));
+        }
+        let id = records.len();
+        let declaration = Declaration {
+            root: id,
+            positional: true,
+            name: format!("({}, {})", parts[0].name(), parts[1].name()),
+            fields: types
+                .into_iter()
+                .enumerate()
+                .map(|(i, ty)| {
+                    Rc::new(Field {
+                        name: i.to_string(),
+                        public: true,
+                        ty,
+                        requirement: None,
+                    })
+                })
+                .collect(),
+            copy: false,
+            file: span.clone(),
+            span: span.clone(),
+        };
+        let record = declaration.record(id, brand);
+        records.push(Rc::new(declaration));
+        Ok(record)
     }
 
     pub fn select(
@@ -110,6 +155,7 @@ impl Records {
             .join(", ");
         let declaration = Declaration {
             root: input.root,
+            positional: false,
             file: input.file.clone(),
             name: format!("{} without {{ {missing} }}", root.name),
             fields,

@@ -30,7 +30,7 @@ impl Work {
             Some(ResultShape::Record(record)) => Ok(Self::Owner(CleanupOwner::Record(record.id))),
             _ => Err(Error::new(
                 site.clone(),
-                "finish requires a scalar, scalar union, Buffer, String, AppendFile or owned struct work value",
+                "finish requires a scalar, scalar union, Buffer, String, AppendFile, owned pair or owned struct work value",
             )),
         }
     }
@@ -63,10 +63,12 @@ impl Arguments {
         let [value, work, cleanup] = ty.args.as_slice() else {
             return Err(Error::new(ty.span.clone(), "expected FinishError<T, W, C>"));
         };
-        let ty = if matches!(value.name.as_str(), "Buffer" | "String" | "AppendFile")
-            || aliases
-                .record(&value.name)
-                .is_some_and(|r| r.brand.is_some() || r.files.is_some())
+        let ty = if matches!(
+            value.name.as_str(),
+            "Buffer" | "String" | "AppendFile" | "(,)"
+        ) || aliases
+            .record(&value.name)
+            .is_some_and(|r| r.brand.is_some() || r.files.is_some())
         {
             let Some(owner) = owner else {
                 return Err(Error::new(
@@ -183,6 +185,12 @@ impl Arguments {
                 bound: None,
             });
         }
+        let simple = |name: String| TypeName {
+            name,
+            args: vec![],
+            bound: None,
+            span: site.clone(),
+        };
         let replace = |ty: &mut TypeName| {
             let mut pending = vec![ty];
             while let Some(t) = pending.pop() {
@@ -203,27 +211,14 @@ impl Arguments {
                     };
                     if !members.is_empty() {
                         t.name = "|".into();
-                        t.args = members
-                            .into_iter()
-                            .map(|name| TypeName {
-                                name,
-                                args: vec![],
-                                bound: None,
-                                span: site.clone(),
-                            })
-                            .collect();
+                        t.args = members.into_iter().map(simple).collect();
                         continue;
                     }
                     let record = match (i, self.retry, self.value) {
                         (2, Some(id), _) => {
                             t.name = "(,)".into();
                             t.args = [aliases.records.name(id), self.cleanup.name(aliases)]
-                                .map(|name| TypeName {
-                                    name,
-                                    args: vec![],
-                                    bound: None,
-                                    span: site.clone(),
-                                })
+                                .map(simple)
                                 .into();
                             Some(id)
                         }
@@ -235,6 +230,22 @@ impl Arguments {
                         if let Some(id) = record {
                             let record = aliases.records.by_id(id);
                             let decl = aliases.records.get(record);
+                            if decl.positional {
+                                t.name = "(,)".into();
+                                t.args = decl
+                                    .fields
+                                    .iter()
+                                    .map(|field| {
+                                        let Ty::Buffer(storage) = field.ty else {
+                                            unreachable!("storage pair")
+                                        };
+                                        let mut component = simple(storage.name().into());
+                                        component.args.push(simple(parameters[0].into()));
+                                        component
+                                    })
+                                    .collect();
+                                continue;
+                            }
                             if decl.root != record.id {
                                 t.name = aliases.records.root_name(record);
                                 t.bound = Some(syntax::Bound::Fields(
@@ -248,12 +259,8 @@ impl Arguments {
                                 ));
                             }
                         }
-                        t.args.extend(parameters.iter().map(|&name| TypeName {
-                            name: name.into(),
-                            args: vec![],
-                            bound: None,
-                            span: site.clone(),
-                        }));
+                        t.args
+                            .extend(parameters.iter().map(|&name| simple(name.into())));
                         continue;
                     }
                 }

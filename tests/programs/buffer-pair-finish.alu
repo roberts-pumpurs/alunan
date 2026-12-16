@@ -1,0 +1,56 @@
+fn build<A>(alloc: &mut Allocator<A>) -> Result<(String<A>, Buffer<A>), OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let label = String.concat(&["hi"], alloc)?;
+    errdefer String.free(move label, alloc);
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    Ok((move label, move buffer))
+}
+
+fn close(fail: Bool) -> Result<Unit, Utf8Error> {
+    if fail { discard utf8(b"a\xff")?; }
+    Ok(())
+}
+
+fn complete<A>(alloc: &mut Allocator<A>, fail: Bool)
+    -> Result<(String<A>, Buffer<A>), FinishError<(String<A>, Buffer<A>), OutOfMemory, Utf8Error>>
+    needs Alloc<A>, Free<A> {
+    let work = build(alloc);
+    let closed = close(fail);
+    let pair = finish(move work, move closed)?;
+    Ok(move pair)
+}
+
+fn consume<A>(pair: (String<A>, Buffer<A>), alloc: &mut Allocator<A>, status: Int) -> Int
+    needs Free<A>, Stdout {
+    let (label, data) = move pair;
+    defer String.free(move label, alloc);
+    defer Buffer.free(move data, alloc);
+    discard Stdout.line(bytes(label.asStr()));
+    discard Stdout.line(data.bytes());
+    status
+}
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let result = complete(alloc, args.len() > 1);
+    let valid = match &result {
+        Ok(pair) => {
+            let (title, body) = &pair;
+            bytes(title.*.asStr()).len() == 2 && body.*.len() == 4
+        },
+        Err(FinishError.Work(_)) => true,
+        Err(FinishError.Cleanup(pair, c)) => {
+            let (_, body) = &pair;
+            body.*.len() == 4 && c.offset() == 1
+        },
+        Err(FinishError.Both(_, c)) => c.offset() == 1,
+    };
+    let code: Int = match move result {
+        Ok(pair) => consume(move pair, alloc, 0),
+        Err(FinishError.Work(_)) => 1,
+        Err(FinishError.Cleanup(pair, _)) => consume(move pair, alloc, 2),
+        Err(FinishError.Both(_, _)) => 3,
+    };
+    if valid { code } else { 4 }
+}
