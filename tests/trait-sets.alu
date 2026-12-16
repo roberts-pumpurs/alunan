@@ -1,0 +1,35 @@
+effect Output { fn line(data: Bytes) -> Result<Unit, WriteError>; }
+effects Print = Output;
+trait Writer<E> {
+    fn line(&mut self, data: Bytes) -> Result<Unit, WriteError> needs E;
+}
+struct Quiet { enabled: Bool }
+struct Printer { enabled: Bool }
+impl Writer<{}> for Quiet {
+    fn line(&mut self, data: Bytes) -> Result<Unit, WriteError> { self.enabled = true; Ok(()) }
+}
+impl Writer<{Print}> for Printer {
+    fn line(&mut self, data: Bytes) -> Result<Unit, WriteError> needs Output {
+        Output.line(data)
+    }
+}
+fn flag<E, W: Writer<E>>(writer: &mut W) -> Result<Unit, WriteError> needs E {
+    writer.line(b"on")
+}
+fn forward<F, T: Writer<F>>(writer: &mut T) -> Result<Unit, WriteError> needs F {
+    flag(writer)
+}
+fn silent() -> Bool {
+    let mut sink = Quiet { enabled: false };
+    discard forward(&mut sink);
+    sink.enabled
+}
+handler Terminal implements Output {
+    fn line(data: Bytes) -> Result<Unit, WriteError> needs Stdout { Stdout.line(data) }
+}
+fn main() -> Int needs Stdout {
+    if !silent() { return 1; }
+    let mut writer = Printer { enabled: true };
+    discard handle forward(&mut writer) with Terminal;
+    0
+}

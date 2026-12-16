@@ -195,6 +195,7 @@ impl Arguments {
         };
         for &name in parameters {
             f.header.generics.push(syntax::Generic {
+                argument: None,
                 name: name.into(),
                 bound: None,
             });

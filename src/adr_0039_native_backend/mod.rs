@@ -39,8 +39,13 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Fields(r, Some(id)) => return format!("P{}_{id}", r.id).into(),
         Ty::SelfRef(r, Some(_)) => return format!("R{} *", r.id).into(),
         Ty::Record(r) => return format!("R{}", r.id).into(),
-        Ty::Receiver(_, Some(r)) | Ty::SelfRef(r, _) => return format!("const R{} *", r.id).into(),
-        Ty::Receiver(_, None) | Ty::Variable => unreachable!("uninstantiated effect"),
+        Ty::Receiver(_, Some(r), crate::ownership::Access::Exclusive) => {
+            return format!("R{} *", r.id).into();
+        }
+        Ty::Receiver(_, Some(r), _) | Ty::SelfRef(r, _) => {
+            return format!("const R{} *", r.id).into();
+        }
+        Ty::Receiver(_, None, _) | Ty::Variable => unreachable!("uninstantiated effect"),
         Ty::SelectedField(scalar, access) => {
             let qualifier = if access == crate::ownership::Access::Shared {
                 "const "

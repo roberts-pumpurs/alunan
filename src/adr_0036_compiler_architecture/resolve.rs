@@ -209,11 +209,20 @@ pub(super) fn scoped_signature(
         }
         let mut parameter = match t.name.as_str() {
             _ if let Some((param, id)) = &receiver
-                && param == &t.name
+                && (param == &t.name
+                    || t.name.strip_prefix("&mut ") == param.strip_prefix('&'))
                 && t.args.is_empty()
                 && t.bound.is_none() =>
             {
-                Ty::Receiver(*id, None)
+                Ty::Receiver(
+                    *id,
+                    None,
+                    if t.name.starts_with("&mut ") {
+                        crate::ownership::Access::Exclusive
+                    } else {
+                        crate::ownership::Access::Shared
+                    },
+                )
             }
             _ if is_variable(&t) => Ty::Variable,
             "&mut Self"
@@ -371,56 +380,7 @@ pub(super) fn scoped_signature(
             ));
         }
     }
-    let mut needs = Vec::new();
-    let mut explicit = Vec::new();
-    for crate::syntax::Need { ty: t, alias } in raw_needs {
-        let effect = if let Some(op) = crate::adr_0029_scoped_io::append::Operation::parse(&t.name)
-        {
-            Effect::File(
-                op,
-                crate::adr_0029_scoped_io::append::policy(defs, &t, &file_parameters)?,
-            )
-        } else if t.name == "Raise" {
-            let [arg] = t.args.as_slice() else {
-                return Err(Error::new(t.span, "Raise requires one error type"));
-            };
-            crate::adr_0049_typed_raise::effect(&defs.aliases, arg)?
-        } else if defs.families.contains(&t.name) {
-            Families::applied(defs, &t, policy.as_ref())?
-        } else if let Some(effect) = defs.effect(&t.name).filter(|_| t.bound.is_none()) {
-            effect
-        } else {
-            return Err(Error::new(
-                t.span,
-                format!("unsupported effect `{}`", t.name),
-            ));
-        };
-        let effect = match effect {
-            Effect::User(_) if defs.families.contains(&t.name) => effect,
-            Effect::Raise(_) | Effect::File(..) => effect,
-            _ if t.args.is_empty() => effect,
-            Effect::Alloc(_) => Effect::Alloc(Some(identity::brand(&t, &brands)?)),
-            Effect::Free(_) => Effect::Free(Some(identity::brand(&t, &brands)?)),
-            _ => {
-                return Err(Error::new(
-                    t.span,
-                    "only Alloc and Free take an allocator identity",
-                ));
-            }
-        };
-        // Overlapping sets can supply the same resolved permission.
-        // Repeating a directly written effect is still a source error.
-        if alias.is_none() {
-            if explicit.contains(&effect) {
-                return Err(Error::new(t.span, "duplicate effect"));
-            }
-            explicit.push(effect);
-        }
-        if needs.contains(&effect) {
-            continue;
-        }
-        needs.push(effect);
-    }
+    let needs = resolve_needs(defs, raw_needs, policy.as_ref(), &brands, &file_parameters)?;
     let slices = crate::adr_0056_slice_results::resolve(&defs.aliases, &result, &params)?;
     let result_predicate = if is_variable(&result) {
         None
@@ -449,6 +409,8 @@ pub(super) fn scoped_signature(
         ));
     }
     let mut sig = Signature {
+        receiver_effects: false,
+        receiver_access: crate::ownership::Access::Shared,
         forbids: crate::restrictions::parse(forbids, &span)?,
         policy,
         callbacks: vec![],
@@ -555,6 +517,7 @@ impl Resolved {
             method.header.generics = brands
                 .iter()
                 .map(|name| crate::syntax::Generic {
+                    argument: None,
                     name: name.clone(),
                     bound: None,
                 })
@@ -721,9 +684,10 @@ pub fn resolve(
             }
             Declaration::Trait {
                 name,
+                parameter,
                 methods,
                 span,
-            } => traits.push((name, methods, span)),
+            } => traits.push((name, parameter, methods, span)),
             Declaration::Struct {
                 lifetimes: _,
                 name,
@@ -865,7 +829,7 @@ pub fn resolve(
                 .iter_mut()
                 .flat_map(|(_, _, _, _, methods, _)| methods.iter_mut().map(|f| &mut f.header)),
         )
-        .chain(traits.iter_mut().flat_map(|(_, methods, _)| methods))
+        .chain(traits.iter_mut().flat_map(|(_, _, methods, _)| methods))
         .chain(implementations.iter_mut().flat_map(|decl| {
             let Declaration::Impl { methods, .. } = decl else {
                 unreachable!()
@@ -928,20 +892,29 @@ pub fn resolve(
             need.register(&mut out.defs, &f.header.generics, &templates)?;
         }
     }
-    for header in traits.iter().flat_map(|(_, methods, _)| methods) {
+    for header in traits.iter().flat_map(|(_, _, methods, _)| methods) {
         for need in &header.needs {
             need.register(&mut out.defs, &[], &templates)?;
         }
     }
-    for declaration in &implementations {
-        if let Declaration::Impl { methods, .. } = declaration {
+    for declaration in &mut implementations {
+        if let Declaration::Impl {
+            methods, effects, ..
+        } = declaration
+        {
+            if let Some(needs) = effects {
+                sets.expand_set(needs)?;
+                for need in needs {
+                    need.register(&mut out.defs, &[], &templates)?;
+                }
+            }
             for need in methods.iter().flat_map(|f| &f.header.needs) {
                 need.register(&mut out.defs, &[], &templates)?;
             }
         }
     }
-    for (name, methods, span) in traits {
-        out.declare_trait(name, methods, span)?;
+    for (name, parameter, methods, span) in traits {
+        out.declare_trait(name, parameter, methods, span)?;
     }
     // These signatures depend on types and effects but never on each other's
     // bodies. Do not validate aliases or lower calls against a partial table.
@@ -965,6 +938,7 @@ pub fn resolve(
     for declaration in implementations {
         let Declaration::Impl {
             bound,
+            effects,
             brand,
             record,
             methods,
@@ -975,7 +949,7 @@ pub fn resolve(
             unreachable!()
         };
         if let Some(bound) = bound {
-            out.implement(bound, record, methods, span)?;
+            out.implement(bound, effects, record, methods, span)?;
         } else {
             let brand = if let Some((declared, (used, site))) = brand {
                 if declared != used {
@@ -993,4 +967,64 @@ pub fn resolve(
     }
     out.defs.aliases.validate(&out.signatures)?;
     Ok(out)
+}
+
+fn resolve_needs(
+    defs: &Definitions,
+    raw_needs: Vec<crate::syntax::Need>,
+    policy: Option<&crate::adr_0035_library_policies::constants::Parameter>,
+    brands: &[String],
+    file_parameters: &[crate::adr_0031_grant_identity::Parameter],
+) -> Result<Vec<Effect>> {
+    let mut needs = Vec::new();
+    let mut explicit = Vec::new();
+    for crate::syntax::Need { ty: t, alias } in raw_needs {
+        let effect = if let Some(op) = crate::adr_0029_scoped_io::append::Operation::parse(&t.name)
+        {
+            Effect::File(
+                op,
+                crate::adr_0029_scoped_io::append::policy(defs, &t, file_parameters)?,
+            )
+        } else if t.name == "Raise" {
+            let [arg] = t.args.as_slice() else {
+                return Err(Error::new(t.span, "Raise requires one error type"));
+            };
+            crate::adr_0049_typed_raise::effect(&defs.aliases, arg)?
+        } else if defs.families.contains(&t.name) {
+            Families::applied(defs, &t, policy)?
+        } else if let Some(effect) = defs.effect(&t.name).filter(|_| t.bound.is_none()) {
+            effect
+        } else {
+            return Err(Error::new(
+                t.span,
+                format!("unsupported effect `{}`", t.name),
+            ));
+        };
+        let effect = match effect {
+            Effect::User(_) if defs.families.contains(&t.name) => effect,
+            Effect::Raise(_) | Effect::File(..) => effect,
+            _ if t.args.is_empty() => effect,
+            Effect::Alloc(_) => Effect::Alloc(Some(identity::brand(&t, brands)?)),
+            Effect::Free(_) => Effect::Free(Some(identity::brand(&t, brands)?)),
+            _ => {
+                return Err(Error::new(
+                    t.span,
+                    "only Alloc and Free take an allocator identity",
+                ));
+            }
+        };
+        // Overlapping sets can supply the same resolved permission.
+        // Repeating a directly written effect is still a source error.
+        if alias.is_none() {
+            if explicit.contains(&effect) {
+                return Err(Error::new(t.span, "duplicate effect"));
+            }
+            explicit.push(effect);
+        }
+        if needs.contains(&effect) {
+            continue;
+        }
+        needs.push(effect);
+    }
+    Ok(needs)
 }

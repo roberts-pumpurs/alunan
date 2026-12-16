@@ -2053,7 +2053,7 @@ impl Builder<'_> {
         let span = &arg.span;
         match (&arg.kind, ty) {
             (_, Ty::Fields(..) | Ty::SelfRef(..)) => self.lend_fields(arg, ty),
-            (_, Ty::Receiver(bound, _)) => self.trait_argument(bound, arg),
+            (_, Ty::Receiver(bound, _, access)) => self.trait_argument(bound, access, arg),
             (_, Ty::ByteRef(mode)) => self.element_argument(arg, mode),
             (Kind::Name(name), Ty::Capability(..)) => {
                 let (id, _) = self.lookup(name, span)?;
@@ -2566,7 +2566,8 @@ impl Builder<'_> {
                     e
                 }
             })?;
-        let (result, effects) = if callee.brands.is_empty() && callee.file_parameters.is_empty() {
+        let (result, mut effects) = if callee.brands.is_empty() && callee.file_parameters.is_empty()
+        {
             (
                 callee.result,
                 std::borrow::Cow::Borrowed(callee.needs.as_slice()),
@@ -2588,6 +2589,14 @@ impl Builder<'_> {
             )?;
             (result, std::borrow::Cow::Owned(effects))
         };
+        if callee.receiver_effects {
+            let index = callee
+                .params
+                .iter()
+                .position(|(_, ty)| matches!(ty, Ty::Receiver(..)))
+                .expect("trait parameter");
+            self.trait_effects(self.ty(values[index]), effects.to_mut(), span)?;
+        }
         let mut providers = self
             .call_providers(effects, span, name, &route)
             .map_err(|e| {

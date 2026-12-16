@@ -218,6 +218,9 @@ impl Held {
             Op::Copy(src) if let Ty::SelfRef(record, _) = target => {
                 (0..record.width).any(|i| loan.conflicts(Place::field(*src, i), access(i)))
             }
+            Op::Copy(src) if let Ty::Receiver(_, _, access) = target => {
+                loan.conflicts(Place::whole(*src), access)
+            }
             Op::Copy(src) => loan.conflicts(Place::whole(*src), Access::Shared),
             Op::LendFields(src, indices) => indices
                 .iter()

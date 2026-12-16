@@ -565,17 +565,21 @@ pub fn lower_all(
                 let Some(position) = signatures[base]
                     .params
                     .iter()
-                    .position(|(_, ty)| matches!(ty, Ty::Receiver(_, None)))
+                    .position(|(_, ty)| matches!(ty, Ty::Receiver(_, None, _)))
                 else {
                     continue;
                 };
-                let Ty::Receiver(bound, Some(record)) = body.locals[args[position]].0 else {
+                let Ty::Receiver(bound, Some(record), access) = body.locals[args[position]].0
+                else {
                     // A call between two still-abstract helpers.
                     continue;
                 };
                 call.function = *variants.entry((base, record.id)).or_insert_with(|| {
                     let mut sig = signatures[base].clone();
-                    sig.params[position].1 = Ty::Receiver(bound, Some(record));
+                    sig.params[position].1 = Ty::Receiver(bound, Some(record), access);
+                    if sig.receiver_effects {
+                        defs.traits[bound].substitute(record, &mut sig.needs);
+                    }
                     sig.name = format!("{}<{}>", sig.name, defs.aliases.records.get(record).name);
                     let id = signatures.len();
                     signatures.push(sig);

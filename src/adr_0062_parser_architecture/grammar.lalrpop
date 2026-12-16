@@ -11,17 +11,21 @@ pub Declaration: Declaration = {
     <l:@L> "struct" <name:Name> "implements" <contract:Name> "{" <members:ConstantValue+> "}" <r:@R> =>
         Declaration::Constants { name, contract:Some(contract), members, span:l..r },
     <l:@L> "trait" <name:Name> <r:@R> "{" <methods:(<Header> ";")*> "}" =>
-        Declaration::Trait {name,methods,span:l..r},
+        Declaration::Trait {name,parameter:None,methods,span:l..r},
+    <l:@L> "trait" <name:Name> "<" <parameter:Name> ">" <r:@R> "{" <methods:(<Header> ";")*> "}" =>
+        Declaration::Trait {name,parameter:Some(parameter),methods,span:l..r},
+    <l:@L> "impl" <bound:Name> "<" "{" <needs:List<Type>?> "}" ">" "for" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
+        Declaration::Impl {effects:Some(needs.unwrap_or_default().into_iter().map(|ty| Need{ty,alias:None}).collect()),brand:None,lifetimes:vec![], arguments:vec![], bound:Some(bound),record,methods,span:l..r},
     <l:@L> "impl" <bound:Name> "for" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
-        Declaration::Impl {brand:None,lifetimes:vec![], arguments:vec![], bound:Some(bound),record,methods,span:l..r},
+        Declaration::Impl {effects:None,brand:None,lifetimes:vec![], arguments:vec![], bound:Some(bound),record,methods,span:l..r},
     <l:@L> "impl" <record:Name> <r:@R> "{" <methods:Function*> "}" =>
-        Declaration::Impl {brand:None,lifetimes:vec![], arguments:vec![], bound:None,record,methods,span:l..r},
+        Declaration::Impl {effects:None,brand:None,lifetimes:vec![], arguments:vec![], bound:None,record,methods,span:l..r},
     <l:@L> "impl" "<" <brand:Name> ">" <record:Name> "<" <argument:BoundName> ">" <r:@R> "{" <methods:Function*> "}" =>
-        Declaration::Impl {brand:Some((brand,argument)),lifetimes:vec![],arguments:vec![],bound:None,record,methods,span:l..r},
+        Declaration::Impl {effects:None,brand:Some((brand,argument)),lifetimes:vec![],arguments:vec![],bound:None,record,methods,span:l..r},
     <l:@L> "impl" "<" <lifetimes:(<Lifetime> ",")+> <brand:Name> ">" <record:Name> "<" <arguments:(<Lifetime> ",")+> <argument:BoundName> ">" <r:@R> "{" <methods:Function*> "}" =>
-        Declaration::Impl {brand:Some((brand,argument)),lifetimes,arguments,bound:None,record,methods,span:l..r},
+        Declaration::Impl {effects:None,brand:Some((brand,argument)),lifetimes,arguments,bound:None,record,methods,span:l..r},
     <l:@L> "impl" "<" <lifetimes:StoredLifetimes> ">" <record:Name> "<" <arguments:StoredLifetimes> ">" <r:@R> "{" <methods:Function*> "}" =>
-        Declaration::Impl {brand:None,lifetimes,arguments,bound:None,record,methods,span:l..r},
+        Declaration::Impl {effects:None,brand:None,lifetimes,arguments,bound:None,record,methods,span:l..r},
     <l:@L> "struct" <name:Name> <params:StructParameters?> <marker:("implements" <Name>)?> "{" <fields:TrailingList<StructField>> "}" <r:@R> => {
         let (parameters, lifetimes) = params.unwrap_or_default();
         Declaration::Struct {name,parameters,lifetimes,marker,fields,span:l..r}
@@ -58,10 +62,11 @@ StructField: StructField = <public:"pub"?> <name:Name> ":" <ty:FieldType> =>
 FieldType: TypeName = { Type, NamedReference };
 Function: Function = <header:Header> <body:Block> => Function { public:false, header, body };
 Lifetime: (String, crate::data::Span) = <l:@L> <name:"lifetime"> <r:@R> => (name.to_owned(), l..r);
-TypeParameter: Generic = <name:Name> <bound:(":" <BoundName>)?> => Generic { name, bound };
+TypeParameter: Generic = <name:Name> <bound:(":" <BoundName>)?> => Generic { name, bound, argument:None };
 Generic: Generic = {
     TypeParameter,
-    <name:"lifetime"> => Generic { name:name.to_owned(), bound:None },
+    <name:Name> ":" <bound:BoundName> "<" <argument:Name> ">" => Generic {name,bound:Some(bound),argument:Some(argument)},
+    <name:"lifetime"> => Generic { name:name.to_owned(), bound:None,argument:None },
 };
 Header: Header = {
     <start:@L> "fn" <name:Name> <generics:("<" <List<Generic>> ">")?> "(" <params:List<Param>?> ")" "->"

@@ -328,7 +328,7 @@ impl Builder<'_> {
 }
 
 impl Builder<'_> {
-    fn check_field(
+    pub(super) fn check_field(
         &self,
         id: LocalId,
         mutable: bool,

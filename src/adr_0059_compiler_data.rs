@@ -47,7 +47,11 @@ impl std::ops::Index<SiteId> for Sites {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ty {
     Union(crate::unions::Scalars),
-    Receiver(usize, Option<crate::adr_0035_library_policies::Record>),
+    Receiver(
+        usize,
+        Option<crate::adr_0035_library_policies::Record>,
+        crate::ownership::Access,
+    ),
     SelfRef(crate::adr_0035_library_policies::Record, Option<usize>),
     Fields(crate::adr_0035_library_policies::Record, Option<usize>),
     Record(crate::adr_0035_library_policies::Record),
@@ -221,7 +225,7 @@ impl Ty {
             Self::Record(r)
             | Self::Fields(r, _)
             | Self::SelfRef(r, _)
-            | Self::Receiver(_, Some(r)) => Some(r),
+            | Self::Receiver(_, Some(r), _) => Some(r),
             _ => None,
         }
     }
@@ -332,8 +336,8 @@ impl Ty {
                     .join(", ");
                 return format!("{} only {{ {fields} }}", aliases.records.root_name(r));
             }
-            Self::Receiver(_, None) => "&M",
-            Self::Receiver(_, Some(r)) | Self::SelfRef(r, None) => {
+            Self::Receiver(_, None, _) => "&M",
+            Self::Receiver(_, Some(r), _) | Self::SelfRef(r, None) => {
                 return format!("&{}", aliases.records.get(r).name);
             }
             Self::Record(record) => {
@@ -468,6 +472,8 @@ impl Callback {
 
 #[derive(Clone)]
 pub struct Signature {
+    pub receiver_effects: bool,
+    pub receiver_access: crate::ownership::Access,
     pub forbids: crate::restrictions::Promises,
     pub policy: Option<crate::adr_0035_library_policies::constants::Parameter>,
     pub callbacks: Vec<Callback>,

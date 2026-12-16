@@ -399,3 +399,41 @@ fn hints_recheck_the_whole_graph_and_preserve_both_aliases_and_grants() {
     let hint = ok(dir, &["check", "hint.alu"]);
     assert!(String::from_utf8_lossy(&hint.stderr).contains("use needs FsAppend<S, G>"));
 }
+
+#[test]
+fn trait_effects_follow_the_receiver_through_forwarding_and_mutation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = include_str!("trait-sets.alu");
+    write(dir, "writer.alu", src);
+    assert_eq!(ok(dir, &["run", "writer.alu"]).stdout, b"on\n");
+    ok(dir, &["build", "writer.alu", "-o", "writer"]);
+    let result = Command::new(dir.join("writer")).output().unwrap();
+    assert!(result.status.success());
+    assert_eq!(result.stdout, b"on\n");
+    for (from, to, reason) in [
+        ("needs E {", "{", "propagate the Writer effect parameter"),
+        ("needs F {", "{", "propagate the Writer effect parameter"),
+        ("writer: &mut W", "writer: &W", "mutable trait method"),
+        ("let mut sink", "let sink", "mutable binding"),
+        (
+            "Writer<{Print}>",
+            "Writer<{}>",
+            "beyond the Writer contract",
+        ),
+        (
+            "handle forward(&mut writer) with Terminal",
+            "forward(&mut writer)",
+            "requires Output",
+        ),
+        ("Writer<{Print}>", "Writer<{Panic}>", "NoRaise"),
+        (
+            "Writer<{}> for Quiet",
+            "Writer<{Output}> for Quiet",
+            "requires Output",
+        ),
+    ] {
+        write(dir, "writer.alu", &src.replace(from, to));
+        err(dir, &["check", "writer.alu"], reason);
+    }
+}

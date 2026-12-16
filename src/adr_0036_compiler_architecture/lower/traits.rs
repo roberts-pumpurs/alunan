@@ -3,11 +3,40 @@ use super::*;
 // Shared receivers cannot move the owning fields. Lookup depends on the
 // nominal field set, never on a caller-local allocator parameter index.
 impl<'a> Builder<'a> {
-    pub(super) fn trait_argument(&mut self, bound: usize, arg: &Expr) -> Result<LocalId> {
+    pub(super) fn trait_effects(
+        &self,
+        receiver: Ty,
+        needs: &mut Vec<Effect>,
+        site: &Span,
+    ) -> Result<()> {
+        let Ty::Receiver(bound, record, _) = receiver else {
+            unreachable!("checked receiver")
+        };
+        let contract = &self.defs.traits[bound];
+        if let Some(record) = record {
+            contract.substitute(record, needs);
+        } else if !self.function.receiver_effects {
+            return Err(Error::new(
+                site.clone(),
+                format!("propagate the {} effect parameter in needs", contract.name),
+            )
+            .related(self.function.span.clone(), "generic caller declared here"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn trait_argument(
+        &mut self,
+        bound: usize,
+        access: Access,
+        arg: &Expr,
+    ) -> Result<LocalId> {
         let contract = &self.defs.traits[bound];
         match &arg.kind {
-            Kind::Shared(name) => {
-                let (id, _) = self.lookup(name, &arg.span)?;
+            Kind::Shared(name) | Kind::Borrow(name)
+                if matches!(arg.kind, Kind::Borrow(_)) == (access == Access::Exclusive) =>
+            {
+                let (id, mutable) = self.access(name, &arg.span, access)?;
                 let (Ty::Record(record) | Ty::SelfRef(record, _)) = self.ty(id) else {
                     return Err(Error::new(
                         arg.span.clone(),
@@ -26,22 +55,37 @@ impl<'a> Builder<'a> {
                     )
                     .related(decl.span.clone(), "receiver type declared here"));
                 }
+                for i in 0..record.width {
+                    self.check_field(id, mutable, i, access, &arg.span)?;
+                }
                 self.loans.push(Loan {
                     place: Place::whole(self.held.root(id)),
-                    access: Access::Shared,
+                    access,
                     span: arg.span.clone(),
                 });
-                Ok(self.emit(Ty::Receiver(bound, Some(record)), Op::Copy(id), &arg.span))
+                Ok(self.emit(
+                    Ty::Receiver(bound, Some(record), access),
+                    Op::Copy(id),
+                    &arg.span,
+                ))
             }
             Kind::Name(name)
                 if let (id, _) = self.lookup(name, &arg.span)?
-                    && matches!(self.ty(id),Ty::Receiver(t,_) if t==bound) =>
+                    && matches!(self.ty(id),Ty::Receiver(t,_,a) if t==bound && a==access) =>
             {
                 Ok(id)
             }
             _ => Err(Error::new(
                 arg.span.clone(),
-                format!("borrow the {} receiver with &", contract.name),
+                format!(
+                    "borrow the {} receiver with {}",
+                    contract.name,
+                    if access == Access::Exclusive {
+                        "&mut"
+                    } else {
+                        "&"
+                    }
+                ),
             )),
         }
     }
@@ -61,7 +105,7 @@ impl<'a> Builder<'a> {
             return Ok(None);
         };
         let (bound, concrete) = match self.ty(id) {
-            Ty::Receiver(bound, concrete) => (bound, concrete),
+            Ty::Receiver(bound, concrete, _) => (bound, concrete),
             Ty::Fields(..) => {
                 return Err(Error::new(
                     span.clone(),
@@ -113,27 +157,42 @@ impl<'a> Builder<'a> {
             // A marker on an ordinary Result acts on the returned value.
             return Ok(None);
         }
-        self.lookup(local, &receiver.span)?;
+        let access = method.receiver_access;
+        let (_, mutable) = self.access(local, &receiver.span, access)?;
         let start = self.loans.len();
+        if let Ty::Receiver(_, _, actual) = self.ty(id) {
+            if actual == Access::Shared && access == Access::Exclusive {
+                return Err(Error::new(
+                    span.clone(),
+                    "mutable trait method requires &mut receiver",
+                ));
+            }
+        } else {
+            for i in 0..concrete.unwrap().width {
+                self.check_field(id, mutable, i, access, span)?;
+            }
+        }
+        self.loans.push(Loan {
+            place: Place::whole(self.held.root(id)),
+            access,
+            span: span.clone(),
+        });
         let receiver = if matches!(self.ty(id), Ty::Receiver(..)) {
             id
         } else {
-            self.loans.push(Loan {
-                place: Place::whole(self.held.root(id)),
-                access: Access::Shared,
-                span: span.clone(),
-            });
-            self.emit(Ty::Receiver(bound, concrete), Op::Copy(id), span)
+            self.emit(Ty::Receiver(bound, concrete, access), Op::Copy(id), span)
         };
         let mut values = self.call_arguments(name, method, None, None, args, span)?;
         self.loans.truncate(start);
         values.insert(0, receiver);
         let operation = format!("{}.{name}", contract.name);
+        let mut promised = std::borrow::Cow::Borrowed(method.needs.as_slice());
+        if method.receiver_effects {
+            self.trait_effects(self.ty(receiver), promised.to_mut(), span)?;
+        }
         // The call graph only contains concrete implementations. A trait
         // can promise fewer restrictions on suspension than its impl.
-        if method.needs.contains(&Effect::Suspend)
-            && !self.function.needs.contains(&Effect::Suspend)
-        {
+        if promised.contains(&Effect::Suspend) && !self.function.needs.contains(&Effect::Suspend) {
             return Err(
                 Error::new(span.clone(), format!("{operation} requires Suspend"))
                     .related(
@@ -144,7 +203,7 @@ impl<'a> Builder<'a> {
             );
         }
         let providers = self
-            .call_providers((&method.needs).into(), span, &operation, &route)
+            .call_providers(promised.clone(), span, &operation, &route)
             .map_err(|e| e.related(method.span.clone(), "trait method declared here"))?;
         let target = if let Some(record) = concrete {
             let implementation = contract
@@ -155,7 +214,7 @@ impl<'a> Builder<'a> {
             let function = implementation.methods[slot];
             let needs = &self.signatures[function].needs;
             // Each implementation receives just its own handlers in declaration order.
-            let providers = if *needs == method.needs {
+            let providers = if needs.as_slice() == promised.as_ref() {
                 providers
             } else {
                 self.call_providers(needs.into(), span, &operation, &route)?

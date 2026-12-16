@@ -263,12 +263,29 @@ impl Families {
 }
 
 pub struct Trait {
+    pub parameter: Option<String>,
     pub name: String,
     pub methods: Vec<Signature>,
     pub implementations: Vec<Implementation>,
 }
 
+impl Trait {
+    pub fn substitute(&self, record: Record, needs: &mut Vec<Effect>) {
+        let selected = self
+            .implementations
+            .iter()
+            .find(|i| i.record.id == record.id)
+            .expect("checked receiver");
+        for &effect in &selected.effects {
+            if !needs.contains(&effect) {
+                needs.push(effect);
+            }
+        }
+    }
+}
+
 pub struct Implementation {
+    pub effects: Vec<Effect>,
     pub record: crate::adr_0035_library_policies::Record,
     pub methods: Vec<usize>,
     pub span: Span,

@@ -8,6 +8,7 @@ use crate::{
 fn read_only(ty: Ty) -> bool {
     use crate::ownership::Access;
     match ty {
+        Ty::Receiver(_, _, Access::Exclusive) => false,
         Ty::Receiver(..) | Ty::SelfRef(..) | Ty::Fields(..) => ty.writes().is_none(),
         Ty::Record(_) => !ty.owns_resource(),
         Ty::FieldRef
@@ -51,7 +52,8 @@ fn read_only(ty: Ty) -> bool {
 }
 
 pub fn check_catch(sig: &Signature, site: &Span) -> Result<()> {
-    if !sig.captures.is_empty()
+    if sig.receiver_access == crate::ownership::Access::Exclusive
+        || !sig.captures.is_empty()
         || sig.params.iter().any(|(_, ty)| !read_only(*ty))
         || sig.needs.iter().any(|e| {
             !matches!(

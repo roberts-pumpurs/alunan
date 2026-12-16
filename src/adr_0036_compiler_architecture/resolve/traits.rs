@@ -5,18 +5,21 @@ use crate::{
 };
 
 fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
-    if !matches!(header.params.first(),Some(Parameter::Value {name,ty,..}) if name=="self" && ty.name=="&Self" && ty.bound.is_none())
+    if !matches!(header.params.first(),Some(Parameter::Value {name,ty,..}) if name=="self" && matches!(ty.name.as_str(),"&Self"|"&mut Self") && ty.bound.is_none())
     {
         return Err(Error::new(header.span, "a trait method starts with &self"));
     }
-    header.params.remove(0);
+    let mutable = matches!(header.params.remove(0),Parameter::Value{ty,..} if ty.name=="&mut Self");
     if !header.generics.is_empty() {
         return Err(Error::new(
             header.span,
             "trait methods currently require a non-generic signature",
         ));
     }
-    let sig = signature(defs, header, &[])?;
+    let mut sig = signature(defs, header, &[])?;
+    if mutable {
+        sig.receiver_access = crate::ownership::Access::Exclusive;
+    }
     if sig.can_raise() {
         sig.outcome()?;
     }
@@ -76,6 +79,7 @@ impl Resolved {
                 header.generics.insert(
                     0,
                     crate::syntax::Generic {
+                        argument: None,
                         name: name.clone(),
                         bound: None,
                     },
@@ -158,6 +162,7 @@ impl Resolved {
     pub(super) fn declare_trait(
         &mut self,
         name: String,
+        parameter: Option<String>,
         headers: Vec<Header>,
         span: Span,
     ) -> Result<()> {
@@ -165,16 +170,28 @@ impl Resolved {
             return Err(Error::new(span, "a trait needs at least one method"));
         }
         let mut methods = Vec::<Signature>::new();
-        for header in headers {
+        if let Some(var) = &parameter
+            && (self.defs.effect(var).is_some() || self.defs.families.contains(var))
+        {
+            return Err(Error::new(span, "trait effect parameter must be fresh"));
+        }
+        for mut header in headers {
             if methods.iter().any(|sig| sig.name == header.name) {
                 return Err(Error::new(
                     header.span,
                     format!("duplicate trait method {}", header.name),
                 ));
             }
-            methods.push(method(&self.defs, header)?);
+            let uses = take_parameter(&mut header, parameter.as_deref())?;
+            let mut sig = method(&self.defs, header)?;
+            sig.receiver_effects = uses;
+            methods.push(sig);
+        }
+        if parameter.is_some() && !methods.iter().any(|m| m.receiver_effects) {
+            return Err(Error::new(span, "unused trait effect parameter"));
         }
         self.defs.traits.push(Trait {
+            parameter,
             name,
             methods,
             implementations: vec![],
@@ -185,6 +202,7 @@ impl Resolved {
     pub(super) fn implement(
         &mut self,
         bound: String,
+        effects: Option<Vec<crate::syntax::Need>>,
         name: String,
         functions: Vec<Function>,
         span: Span,
@@ -208,6 +226,19 @@ impl Resolved {
                 Error::new(span, format!("{name} already implements {bound}"))
                     .related(first.span.clone(), "first implementation"),
             );
+        }
+        if effects.is_some() != self.defs.traits[id].parameter.is_some() {
+            return Err(Error::new(
+                span,
+                format!("wrong number of effect arguments for {bound}"),
+            ));
+        }
+        let effects = resolve_needs(&self.defs, effects.unwrap_or_default(), None, &[], &[])?;
+        if effects.iter().any(|e| e.raised().is_some()) {
+            return Err(Error::new(
+                span,
+                "trait effect arguments require NoRaise, declare exits on the method",
+            ));
         }
         let mut slots = vec![None; self.defs.traits[id].methods.len()];
         for f in functions {
@@ -240,7 +271,9 @@ impl Resolved {
                 ));
             }
             for &effect in &sig.needs {
-                if !crate::resources::allowed(&decl.needs, effect) {
+                if !crate::resources::allowed(&decl.needs, effect)
+                    && !(decl.receiver_effects && crate::resources::allowed(&effects, effect))
+                {
                     let effect = crate::resources::describe(&self.defs, &sig, effect);
                     return Err(Error::new(
                         sig.span,
@@ -253,7 +286,7 @@ impl Resolved {
                 }
             }
             crate::restrictions::require(&sig, decl, &sig.span)?;
-            if !sig.matches_operation(decl) {
+            if sig.receiver_access != decl.receiver_access || !sig.matches_operation(decl) {
                 return Err(Error::new(
                     sig.span,
                     format!("method does not match {bound}.{}", sig.name),
@@ -263,8 +296,23 @@ impl Resolved {
             sig.name = format!("{bound}<{name}>.{}", sig.name);
             let mut receiver = record;
             receiver.brand = None;
-            sig.params
-                .insert(0, ("self".into(), Ty::SelfRef(receiver, None)));
+            sig.params.insert(
+                0,
+                (
+                    "self".into(),
+                    Ty::SelfRef(
+                        receiver,
+                        if sig.receiver_access == crate::ownership::Access::Exclusive {
+                            self.defs
+                                .aliases
+                                .writes
+                                .intern((0..receiver.width).collect())
+                        } else {
+                            None
+                        },
+                    ),
+                ),
+            );
             slots[slot] = Some(self.add(sig, f.body));
         }
         let methods = slots
@@ -280,10 +328,86 @@ impl Resolved {
             })
             .collect::<Result<_>>()?;
         self.defs.traits[id].implementations.push(Implementation {
+            effects,
             record,
             methods,
             span,
         });
         Ok(())
     }
+}
+
+fn take_parameter(header: &mut Header, variable: Option<&str>) -> Result<bool> {
+    let Some(variable) = variable else {
+        return Ok(false);
+    };
+    let count = header.needs.len();
+    header
+        .needs
+        .retain(|n| n.ty.name != variable || !n.ty.args.is_empty() || n.ty.bound.is_some());
+    match count - header.needs.len() {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(Error::new(
+            header.span.clone(),
+            "duplicate trait effect parameter in needs",
+        )),
+    }
+}
+pub(super) fn parameter(defs: &Definitions, header: &mut Header) -> Result<bool> {
+    let mut variable = None;
+    for g in &header.generics {
+        let Some((bound, site)) = &g.bound else {
+            continue;
+        };
+        let Some(t) = defs.traits.iter().find(|t| t.name == *bound) else {
+            if g.argument.is_some() {
+                return Err(Error::new(
+                    site.clone(),
+                    "expected an effect-parameterized trait",
+                ));
+            }
+            continue;
+        };
+        if t.parameter.is_some() != g.argument.is_some() {
+            return Err(Error::new(
+                site.clone(),
+                format!("wrong number of effect arguments for {bound}"),
+            ));
+        }
+        if let Some(v) = &g.argument {
+            if variable.is_some()
+                || defs.effect(v).is_some()
+                || defs.families.contains(v)
+                || header
+                    .generics
+                    .iter()
+                    .filter(|p| {
+                        p.name == *v && p.bound.as_ref().is_none_or(|(b, _)| b == "NoRaise")
+                    })
+                    .count()
+                    != 1
+            {
+                return Err(Error::new(
+                    site.clone(),
+                    "declare one fresh trait effect parameter",
+                ));
+            }
+            if header
+                .params
+                .iter()
+                .any(|p| matches!(p,Parameter::Callback{variable:Some(s),..} if s==v))
+            {
+                return Err(Error::new(
+                    site.clone(),
+                    "a fixed trait argument cannot be widened by callback inference, use a separate effect parameter",
+                ));
+            }
+            variable = Some(v.clone());
+        }
+    }
+    header
+        .generics
+        .retain(|g| Some(&g.name) != variable.as_ref());
+    take_parameter(header, variable.as_deref())
 }

@@ -268,17 +268,18 @@ impl Resolved {
                 .related(set.span.clone(), "alias declared here"));
             }
         }
-        for need in std::mem::take(&mut header.needs) {
+        self.expand_set(&mut header.needs)
+    }
+    pub fn expand_set(&self, needs: &mut Vec<Need>) -> Result<()> {
+        for need in std::mem::take(needs) {
             let t = &need.ty;
             if let Some(set) = self.0.get(&t.name) {
-                header
-                    .needs
-                    .extend(set.apply(t, &[])?.into_iter().map(|member| Need {
-                        ty: member.at(&t.span),
-                        alias: Some(set.span.clone()),
-                    }));
+                needs.extend(set.apply(t, &[])?.into_iter().map(|member| Need {
+                    ty: member.at(&t.span),
+                    alias: Some(set.span.clone()),
+                }));
             } else {
-                header.needs.push(need);
+                needs.push(need);
             }
         }
         Ok(())

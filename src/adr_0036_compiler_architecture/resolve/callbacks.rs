@@ -30,6 +30,7 @@ fn storage_argument<'a>(defs: &Definitions, ty: &'a TypeName) -> Option<&'a str>
 // variable is bound by the caller. Equal function types share a service
 // interface so a callback can pass through several generic helpers.
 pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Signature> {
+    let receiver_effects = super::traits::parameter(defs, &mut header)?;
     let mut callbacks = Vec::new();
     let mut variables = BTreeSet::new();
     let mut names = BTreeSet::new();
@@ -115,7 +116,11 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             name: name.clone(),
             generics: lifetimes
                 .into_iter()
-                .map(|(name, _)| crate::syntax::Generic { name, bound: None })
+                .map(|(name, _)| crate::syntax::Generic {
+                    argument: None,
+                    name,
+                    bound: None,
+                })
                 .collect(),
             needs: vec![],
             from: vec![],
@@ -142,6 +147,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
                 .iter()
                 .chain(&files)
                 .map(|name| crate::syntax::Generic {
+                    argument: None,
                     name: name.clone(),
                     bound: None,
                 }),
@@ -225,6 +231,7 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         !variables.contains(&t.name) || !t.args.is_empty() || t.bound.is_some()
     });
     let mut sig = signature(defs, header, &[])?;
+    sig.receiver_effects = receiver_effects;
     for (brands, files, mut callback) in callbacks {
         let op = &defs.services[callback.service].operations[0];
         for (index, name) in files.into_iter().enumerate() {
