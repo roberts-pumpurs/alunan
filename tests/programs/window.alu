@@ -1,3 +1,5 @@
+use std::io::*;
+
 struct Window<'data, 'key> { bytes: &'data [u8], key: &'key [u8] }
 
 impl<'k, 'line> Window<'line, 'k> {

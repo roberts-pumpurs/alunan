@@ -1,3 +1,5 @@
+use std::io::*;
+
 type CheckedIndex(raw: usize, limit: usize) = { i: usize | i == raw && i < limit };
 type IndexBelow(limit: usize) = { i: usize | i < limit };
 

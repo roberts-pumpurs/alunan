@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 effect Reader {
     fn read(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, ReadError>;
 }

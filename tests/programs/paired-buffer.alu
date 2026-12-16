@@ -1,3 +1,5 @@
+use alloc::*;
+
 enum Issue { Invalid }
 enum Failure { Cleanup(usize, Issue) }
 

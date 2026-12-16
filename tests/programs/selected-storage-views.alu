@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct Row<A> { data: Buffer<A> }
 
 fn release<A>(row: Row<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {

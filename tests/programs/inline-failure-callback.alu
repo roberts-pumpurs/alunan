@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn relay<X, Y>(other: &mut Allocator<X>, alloc: &mut Allocator<Y>,
     callback: fn(Result<Buffer<Y>, OutOfMemory>) -> Result<Buffer<Y>, OutOfMemory>)
     -> Result<Buffer<Y>, OutOfMemory> {

@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn send<E: NoRaise>(line: Bytes, sink: fn(Bytes) -> Result<Unit, WriteError> needs E,
                     inspect: fn(Bytes) needs E) -> Result<Unit, WriteError> needs E {
     sink(line)?;

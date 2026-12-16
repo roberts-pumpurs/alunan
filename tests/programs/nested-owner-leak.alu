@@ -1,3 +1,5 @@
+use alloc::*;
+
 struct Envelope<A> { tag: u8, data: Chunk<A> }
 struct Chunk<B> { bytes: Buffer<B> }
 

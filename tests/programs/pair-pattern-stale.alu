@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn inspect<A>(result: Result<(Buffer<A>, String<A>), OutOfMemory>, alloc: &mut Allocator<A>)
     -> usize needs Free<A> {
     let view = match &result {

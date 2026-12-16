@@ -1,3 +1,5 @@
+use alloc::*;
+
 struct Row<A> { data: Buffer<A> }
 fn forward<X, A>(unused: &mut Allocator<X>, row: Row<A>) -> Row<A> {
     move row

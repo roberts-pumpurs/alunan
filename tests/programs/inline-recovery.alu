@@ -1,3 +1,5 @@
+use alloc::*;
+
 import "support/database.alu";
 
 fn consume<A, B>(other: Buffer<A>, done: Result<usize, (PendingClose<B>, CloseError)>,

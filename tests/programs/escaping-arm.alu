@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn choose(local: Bool, other: Bytes) -> Unit needs Stdout {
     let line = if local {
         let bytes = [b'x'; 2];

@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct State<A> { data: Buffer<A> }
 
 fn bridge<E>(notify: fn() needs E) -> Result<Unit, Overflow> needs E {

@@ -1,3 +1,5 @@
+use alloc::*;
+
 import "support/database.alu";
 
 fn shutdown<A>(db: Database<A>, alloc: &mut Allocator<A>, busy: Bool) -> Int needs Free<A> {

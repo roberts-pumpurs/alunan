@@ -1,3 +1,5 @@
+use std::fs::*;
+
 struct Session<S> { file: AppendFile<S>, ready: Bool }
 
 fn take<S>(input: Session<S>) -> Bool {

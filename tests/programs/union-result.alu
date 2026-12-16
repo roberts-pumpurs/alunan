@@ -1,3 +1,5 @@
+use std::io::*;
+
 type Token = Bool | u8;
 type Value = Token | u32 | Float;
 enum Issue { Read(ReadError), Both(ReadError, WriteError) }

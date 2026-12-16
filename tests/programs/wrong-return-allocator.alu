@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn make<A>(alloc: &mut Allocator<A>) -> Buffer<A> {
     let b: Buffer<A> = Buffer.empty();
     move b

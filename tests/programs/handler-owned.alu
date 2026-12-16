@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 enum Issue { Invalid }
 
 effect Validate {

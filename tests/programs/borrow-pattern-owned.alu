@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct Pending<A> { data: Buffer<A>, ready: Bool }
 
 fn build<A>(alloc: &mut Allocator<A>) -> Result<Buffer<A>, OutOfMemory> needs Alloc<A>, Free<A> {

@@ -1,3 +1,5 @@
+use alloc::*;
+
 struct Row<A> { data: Buffer<A> }
 fn peek<S, T>(left: Row<S>, right: Row<T>, a: &mut Allocator<S>, b: &mut Allocator<T>, first: Bool)
     -> usize needs Free<S>, Free<T> {

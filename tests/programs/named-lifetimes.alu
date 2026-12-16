@@ -1,3 +1,5 @@
+use std::io::*;
+
 struct SearchState { file: &str, pattern: Bytes, count: usize, buffer: Bytes }
 
 fn longest<'a>(left: &'a [u8], right: &'a [u8]) -> &'a [u8] {

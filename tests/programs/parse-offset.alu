@@ -1,3 +1,5 @@
+use std::io::*;
+
 enum ParseError { Empty, Invalid(usize) }
 type LineError = ReadError | ParseError;
 type ScanError = LineError | WriteError;

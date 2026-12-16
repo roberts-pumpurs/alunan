@@ -1,3 +1,5 @@
+use std::io::*;
+
 type AtMost(limit: usize) = { x: usize | x <= limit };
 
 fn min(a: usize, b: usize)

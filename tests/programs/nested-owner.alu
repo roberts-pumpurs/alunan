@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct Envelope<A> { tag: u8, data: Chunk<A>, label: String<A> }
 struct Chunk<B> { bytes: Buffer<B> }
 type Pending<A> = Envelope<A> without { tag };

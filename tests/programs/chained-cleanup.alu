@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn scan<T>(left: &mut Buffer<T>, right: &mut Buffer<T>)
     -> Result<Unit, WriteError> needs Stdout {
     Stdout.line(left.bytes())?;

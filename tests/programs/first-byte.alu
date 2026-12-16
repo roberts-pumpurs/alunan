@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn copyFirst(dst: &mut [u8], src: Bytes) -> Unit {
     if dst.len() > 0 && src.len() > 0 {
         let p = dst.ptr;

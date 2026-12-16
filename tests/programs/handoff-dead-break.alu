@@ -1,3 +1,5 @@
+use alloc::*;
+
 struct State<A> { data: Buffer<A>, n: usize }
 effect Events { fn tick() -> Unit; }
 fn pump() -> Never needs Events { loop { Events.tick(); } }

@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 import "support/database.alu";
 
 fn label<A>(alloc: &mut Allocator<A>) -> Result<String<A>, OutOfMemory>

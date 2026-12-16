@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn grow<S>(dest: &mut Buffer<S>, text: Bytes, pool: &mut Allocator<S>)
     -> Result<Unit, OutOfMemory> needs Alloc<S>, Free<S> {
     appendGrowing(dest, text, pool)

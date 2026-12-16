@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct Pair<A> { left: Buffer<A>, right: Buffer<A> }
 impl Pair {
     fn choose(self only { &mut left, &mut right }, first: Bool) -> Unit {

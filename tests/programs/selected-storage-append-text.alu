@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct Pair<A> { left: String<A>, right: String<A> }
 
 impl Pair {

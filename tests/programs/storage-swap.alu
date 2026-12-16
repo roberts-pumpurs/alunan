@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct Pair<A> { first: Buffer<A>, second: Buffer<A> }
 
 impl<A> Pair<A> {

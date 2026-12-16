@@ -1,3 +1,5 @@
+use std::io::*;
+
 enum SearchError {
     Read(ReadError),
     Decode(Utf8Error),

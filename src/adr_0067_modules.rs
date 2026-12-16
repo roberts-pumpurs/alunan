@@ -570,7 +570,15 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
 
 pub fn uses_modules(path: &Path) -> Result<bool> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let tokens = lexer::lex(&text, &mut vec![]);
+    let mut tokens = lexer::lex(&text, &mut vec![]);
+    let globs = prelude::flat_imports(&mut tokens);
+    if globs.contains("std::io")
+        && tokens
+            .windows(3)
+            .any(|p| &text[p[0].0..p[0].2] == "Stdout" && &text[p[2].0..p[2].2] == "write")
+    {
+        return Ok(true);
+    }
     Ok(tokens.windows(2).any(|p| {
         let first = &text[p[0].0..p[0].2];
         let second = &text[p[1].0..p[1].2];

@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn bad<A>(first: &mut Buffer<A>, second: &mut Buffer<A>) -> Unit needs Stdout {
     let old = second.bytes();
     Buffer.swap(first, second);

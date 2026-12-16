@@ -1,3 +1,6 @@
+use std::io::*;
+use std::fs::*;
+
 trait PathPolicy { const pattern: Bytes }
 struct ConfigOnly implements PathPolicy { const pattern: Bytes = b"config.toml" }
 enum OpenError { Denied }

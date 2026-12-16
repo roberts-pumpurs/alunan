@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn show(result: Option<&str>) -> Unit needs Stdout {
     discard match move result {
         Some(text) => Stdout.line(bytes(text)),

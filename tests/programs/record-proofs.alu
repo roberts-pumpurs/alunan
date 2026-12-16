@@ -1,3 +1,5 @@
+use std::io::*;
+
 type Checked = { text: Bytes | present(text) };
 fn present(text: Bytes) -> Bool { text.len() > 0 }
 struct Row implements Copy { text: Bytes, other: Bytes, n: usize }

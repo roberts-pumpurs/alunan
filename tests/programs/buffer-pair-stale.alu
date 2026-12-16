@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn stale<A>(pair: (Buffer<A>, Buffer<A>), alloc: &mut Allocator<A>) -> usize needs Free<A> {
     let (first, _) = &pair;
     let view = first.*.bytes();

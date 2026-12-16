@@ -1,3 +1,5 @@
+use std::io::*;
+
 enum Issue { Empty, Bad(usize), Both(PanicInfo, PanicInfo) }
 type Input = Utf8Error | Issue;
 type Problem = Input | WriteError;

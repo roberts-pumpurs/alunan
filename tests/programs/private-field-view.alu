@@ -1,3 +1,5 @@
+use std::io::*;
+
 import "support/view.alu";
 
 fn read<'line>(line: &Line<'line>) -> &'line [u8] {

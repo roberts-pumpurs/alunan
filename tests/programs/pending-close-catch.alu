@@ -1,3 +1,5 @@
+use alloc::*;
+
 enum Issue { Busy }
 struct File<A> { data: Buffer<A> }
 fn stop<A>(outcome: Result<Unit, (File<A>, Issue)>) -> Unit needs Panic, Abort {

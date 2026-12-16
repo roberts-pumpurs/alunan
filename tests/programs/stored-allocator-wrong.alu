@@ -1,3 +1,5 @@
+use alloc::*;
+
 struct State<'input, A> { source: &'input [u8], data: Buffer<A> }
 
 impl<'line, S> State<'line, S> {

@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn classify(result: Result<Unit, WriteError>) -> Int {
     match move result {
         Err(WriteError.BrokenPipe) => 1,

@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn validate(p: &u8) -> u8 needs Panic {
     if p.* == b'!' { panic(PanicInfo(7)) }
     p.*

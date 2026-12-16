@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn acquire<S>(pool: &mut Allocator<S>) -> Result<String<S>, OutOfMemory> needs Alloc<S> {
     String.concat(&["café"], pool)
 }

@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct State<A> { data: Buffer<A>, label: String<A>, count: usize }
 
 fn fill<S>(row: State<S> only { &mut data }, scratch: &mut Allocator<S>) -> Unit needs Alloc<S>, Free<S> {

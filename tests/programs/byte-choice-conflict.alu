@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn fill(data: &mut [u8], first: Bool) -> u8 {
     if data.len() >= 2 {
         let p = if first { data.ptr } else { &mut data[1] };

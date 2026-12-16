@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn choose(x: Bytes) -> Result<Bool, ReadError | WriteError> {
     if x.len() == 0 { return Err(ReadError.Failed); }
     if x.len() == 1 { return Err(WriteError.BrokenPipe); }

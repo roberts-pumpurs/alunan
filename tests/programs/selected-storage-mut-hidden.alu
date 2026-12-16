@@ -1,3 +1,5 @@
+use alloc::*;
+
 struct Row<A> { data: Buffer<A> }
 fn choose(left: Row only { &mut data }, right: Row only { &mut data }, first: Bool) -> Unit {
     let p = if first { &mut left.data } else { &mut right.data };

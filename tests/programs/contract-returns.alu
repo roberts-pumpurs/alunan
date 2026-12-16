@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn read(into: &mut [u8], short: Bool) -> Result<{ n: usize | n <= into.len() }, ReadError> {
     if short { return Ok(1); }
     Ok(2)

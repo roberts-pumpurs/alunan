@@ -1,3 +1,5 @@
+use std::io::*;
+
 trait TopicPolicy { const prefix: Bytes }
 struct Metrics implements TopicPolicy { const prefix: Bytes = b"app/" }
 struct Audit implements TopicPolicy { const prefix: Bytes = b"audit/" }

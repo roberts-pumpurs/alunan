@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn pick(left: Bytes, right: Bytes) -> Bytes from left { left }
 
 fn apply(f: fn<'line>(&'line [u8], Bytes) -> &'line [u8],

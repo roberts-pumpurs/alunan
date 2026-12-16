@@ -1,3 +1,5 @@
+use alloc::*;
+
 effect Validate {
     fn check(bytes: Bytes) -> Unit needs Panic;
 }

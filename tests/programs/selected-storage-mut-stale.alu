@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct Pair<A> { left: Buffer<A>, right: Buffer<A> }
 
 fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {

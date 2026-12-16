@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn select<A>(data: &mut Buffer<A>, mid: usize) -> Unit needs Stdout {
     let mut left = [b'L'; 1];
     let mut right = [b'R'; 1];

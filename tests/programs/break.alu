@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn main<A>(pattern: Bytes, a: &mut Allocator<A>)
     -> Result<Bool, OutOfMemory> needs Alloc<A>, Free<A>, Stdout {
     let mut outer: Buffer<A> = Buffer.empty();

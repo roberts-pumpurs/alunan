@@ -103,6 +103,9 @@ fn check(
         |_, _| {},
     )
     .map_err(|e| e.render_files(&sources))?;
+    if !modules {
+        crate::adr_0070_core_by_default::check_flat(&sources)?;
+    }
     if modules
         && root.binary.is_some()
         && program.command.is_none()

@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn main(argv: &[Bytes]) -> Int needs Stdout {
     let embedded = comptime matches(b"bark", b"ark");
     if embedded != matches(b"bark", b"ark") { return 2; }

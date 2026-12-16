@@ -372,7 +372,7 @@ fn directory_grants_check_literals_mode_count_and_host_refusal() {
 fn hints_recheck_the_whole_graph_and_preserve_both_aliases_and_grants() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let source = "effects Session<S, G> = FsOpenAppend<S, G>, FsAppend<S, G>, FsClose<S, G>;
+    let source = "use std::io::*; use std::fs::*; effects Session<S, G> = FsOpenAppend<S, G>, FsAppend<S, G>, FsClose<S, G>;
     fn writeLog<S, G>(file: &mut AppendFile<S, G>, data: Bytes) -> Result<Unit, WriteError> needs Session<S, G> { file.append(data) }";
     write(dir, "hint.alu", source);
     let first = ok(dir, &["check", "hint.alu"]);
@@ -436,4 +436,31 @@ fn trait_effects_follow_the_receiver_through_forwarding_and_mutation() {
         write(dir, "writer.alu", &src.replace(from, to));
         err(dir, &["check", "writer.alu"], reason);
     }
+}
+
+#[test]
+fn standalone_sources_start_with_only_core() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    for (usage, required) in [
+        (
+            "fn main() -> Unit needs Stdout { discard Stdout.line(b\"x\"); }",
+            "std::io::Stdout",
+        ),
+        (
+            "fn main<A>(pool: &mut Allocator<A>) -> Unit {}",
+            "alloc::Allocator",
+        ),
+    ] {
+        write(path, "flat.alu", usage);
+        for action in ["check", "build", "run"] {
+            err(path, &[action, "flat.alu"], required);
+        }
+    }
+    write(
+        path,
+        "flat.alu",
+        "use std::io::*; fn main() -> Unit needs Stdout {discard Stdout.line(b\"x\");}",
+    );
+    assert_eq!(ok(path, &["run", "flat.alu"]).stdout, b"x\n");
 }

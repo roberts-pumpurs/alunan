@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct State<A> { data: Buffer<A> }
 fn stale<A>(mut state: State<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A>, Stdout {
     let view = state.data.bytes();

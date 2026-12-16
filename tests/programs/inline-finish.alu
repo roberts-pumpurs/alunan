@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 import "support/database.alu";
 
 enum Issue { Short(usize) }

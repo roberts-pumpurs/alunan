@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn empty<A>(a: &mut Allocator<A>) -> Result<Buffer<A>, OutOfMemory> {
     let b: Buffer<A> = Buffer.empty();
     Ok(move b)

@@ -1,4 +1,5 @@
-const PAIR: &str = "struct Pair<A> { left: Buffer<A>, right: Buffer<A> }\n";
+const PAIR: &str =
+    "use alloc::*; use std::io::*; struct Pair<A> { left: Buffer<A>, right: Buffer<A> }\n";
 
 // The four runs pass zero through three arguments. They exercise every
 // assignment of (first, other) in that order.

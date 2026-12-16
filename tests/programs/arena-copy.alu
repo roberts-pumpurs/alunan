@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn keep<A>(pool: &mut Arena, saved: &mut Allocator<A>)
     -> Result<String<A>, OutOfMemory> needs Alloc, Free {
     with allocator(pool) as scratch<S> {

@@ -1,3 +1,5 @@
+use std::io::*;
+
 type Rest = Packet without { flag };
 struct Packet { flag: Bool, header: Header, stamp: Stamp }
 struct Header implements Copy { label: Label }

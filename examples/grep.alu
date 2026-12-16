@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 type Bytes = &[u8];
 type SearchPattern = { p: Bytes | validPattern(p) };
 type SearchError = ReadError | WriteError | OutOfMemory;

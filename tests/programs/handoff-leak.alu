@@ -1,3 +1,5 @@
+use alloc::*;
+
 effect Events {
     fn processNext() -> Unit;
 }

@@ -1,3 +1,5 @@
+use std::io::*;
+
 struct Row { file: u8, count: usize, buffer: Bytes, pattern: Bytes }
 type Scan = Row only { &buffer, &pattern, &mut count };
 

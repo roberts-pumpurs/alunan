@@ -1,3 +1,5 @@
+use std::fs::*;
+
 enum OpenError { Denied }
 
 fn change<S, G, H>(opened: Result<AppendFile<S, G>, OpenError>, other: &AppendDir<S, H>)

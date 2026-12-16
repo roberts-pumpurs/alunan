@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn corrupt<A>(buffer: &mut Buffer<A>) -> Unit {
     discard appendWithinCapacity(buffer, b"\xFF");
 }

@@ -190,7 +190,8 @@ fn short_reads_do_not_consume_the_next_request() {
 fn large_fixed_arrays_remain_distinct_without_exhausting_the_stack() {
     let exe = executable("arrays");
     let path = exe.with_extension("alu");
-    let mut source = String::from("fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout {");
+    let mut source =
+        String::from("use std::io::*; fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout {");
     for i in 0..9 {
         source.push_str(&format!(
             "let mut a{i} = [{i}u8; 1048576]; discard Stdin.read(&mut a{i});"
@@ -1025,7 +1026,10 @@ fn byte_reference_ptr_keeps_only_the_source_length_guards() {
 fn refinement_aliases_erase_to_the_same_c_as_inline_bounds() {
     let file = "tests/programs/count-bounds.alu";
     let source = fs::read_to_string(file).unwrap();
-    let mut inline = format!("\n\n{}", source.splitn(3, '\n').last().unwrap());
+    let mut inline = format!(
+        "use std::io::*;\n\n\n\n{}",
+        source.splitn(5, '\n').last().unwrap()
+    );
     for name in ["into.len()", "dst.len()", "n", "0"] {
         inline = inline.replace(
             &format!("AtMost({name})"),
@@ -3560,6 +3564,7 @@ fn host_capability_local_handler_needs_only_its_declared_output() {
         );
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("local.alu");
+    let source = format!("use std::io::*;\n{source}");
     fs::write(&file, source).unwrap();
     let exe = temp.path().join("local");
     let built = Command::new(ALUNAN)
@@ -3657,8 +3662,10 @@ fn private_field_finish_transfers_the_remainder_without_opening_it() {
     let library = format!("{build}pub fn consume{consume}")
         .replace("fn build", "pub fn build")
         .replace("{ count: usize", "{ pub count: usize");
-    let source = format!("import \"library.alu\";\nfn close{complete}fn main{main}")
-        .replace("p.data.len() == 4 && ", "");
+    let source = format!(
+        "use alloc::*; use std::io::*; import \"library.alu\";\nfn close{complete}fn main{main}"
+    )
+    .replace("p.data.len() == 4 && ", "");
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("caller.alu");
     let exe = dir.path().join("program");

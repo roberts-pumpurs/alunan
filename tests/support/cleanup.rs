@@ -43,7 +43,7 @@ pub fn cases() -> Vec<Case> {
     for a in plans("a") {
         for b in &second {
             let source = format!(
-                r#"fn release<A>(data: Buffer<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {{
+                r#"use alloc::*; use std::io::*; fn release<A>(data: Buffer<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {{
     Buffer.free(move data, alloc);
 }}
 fn send<A>(alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | WriteError> needs Alloc<A>, Free<A>, Stdout {{

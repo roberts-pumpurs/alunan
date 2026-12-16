@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn stale<A>(alloc: &mut Allocator<A>) -> Unit needs Alloc<A>, Free<A>, Stdout {
     let mut buffer: Buffer<A> = Buffer.empty();
     discard appendGrowing(&mut buffer, b"saved", alloc);

@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn update(used: usize, index: usize) -> Unit needs Stdout {
     let mut data = [b'.'; 5];
     if used <= index && index < data.len() {

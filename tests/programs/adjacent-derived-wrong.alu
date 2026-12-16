@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn update(i: usize) -> Unit needs Stdout {
     let mut bytes = [b'.'; 4];
     if i > 0 && i < 2 {

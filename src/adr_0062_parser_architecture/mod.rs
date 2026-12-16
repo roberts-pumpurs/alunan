@@ -345,6 +345,7 @@ fn recover(source: &str) -> (Vec<Declaration>, Vec<Error>) {
 fn recover_at(source: &str, offset: usize) -> (Vec<Declaration>, Vec<Error>) {
     let mut errors = Vec::new();
     let mut tokens = lex(source, &mut errors);
+    crate::adr_0070_core_by_default::flat_imports(&mut tokens);
     if offset != 0 {
         for (start, _, end) in &mut tokens {
             *start += offset;

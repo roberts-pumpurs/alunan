@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 enum Issue { Invalid }
 
 fn visit<E>(bytes: Bytes, reject: Bool, check: fn(Bytes, Bool) needs E) -> Unit needs E {

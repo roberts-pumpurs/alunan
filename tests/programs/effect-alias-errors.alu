@@ -1,3 +1,5 @@
+use std::io::*;
+
 effects Combined = Invalid, Stdout;
 effects Invalid = Unavailable, Unknown;
 effects More = Combined;

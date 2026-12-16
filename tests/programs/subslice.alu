@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn tail(x: Bytes) -> Bytes from x {
     let alias = &x[0..x.len()];
     if alias.len() == 0 { return alias; }

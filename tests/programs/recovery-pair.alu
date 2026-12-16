@@ -1,3 +1,5 @@
+use alloc::*;
+
 import "support/database.alu";
 
 fn count<A>(result: Result<Unit, (PendingClose<A>, CloseError)>, n: usize)

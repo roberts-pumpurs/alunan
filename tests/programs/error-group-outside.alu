@@ -1,3 +1,5 @@
+use std::io::*;
+
 type Io = ReadError | WriteError;
 
 fn bad(result: Result<Unit, ReadError | Overflow>) -> Bool {

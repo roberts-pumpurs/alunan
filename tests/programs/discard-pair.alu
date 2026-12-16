@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn split<A>(left: Buffer<A>, right: String<A>) -> (Buffer<A>, String<A>) {
     (move left, move right)
 }

@@ -1,3 +1,5 @@
+use alloc::*;
+
 enum CloseError { Failed }
 struct File<A> { scratch: Buffer<A> }
 

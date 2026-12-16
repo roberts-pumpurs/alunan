@@ -1,3 +1,5 @@
+use alloc::*;
+
 effects Storage<X> = Alloc<X>, Free<X>;
 
 fn wrong<P, S>(saved: &mut Allocator<P>, scratch: &mut Allocator<S>) -> Unit needs Storage<S> {

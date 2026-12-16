@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn visit<A, E>(alloc: &mut Allocator<A>, check: fn(Bytes) needs E) -> Unit needs Free<A>, E {
     let mut buffer: Buffer<A> = Buffer.empty();
     check(buffer.bytes())?;

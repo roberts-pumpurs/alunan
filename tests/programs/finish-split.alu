@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct Row<A> { left: Buffer<A>, right: Buffer<A> }
 type WorkError = OutOfMemory | WriteError;
 

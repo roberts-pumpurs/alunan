@@ -2187,7 +2187,7 @@ fn disk_cache_reuses_only_the_current_borrow_conditions_and_byte_ranges() {
     let bad = include_str!("programs/overlapping-guards.alu");
     let text = rejected_edits(home, &file, &format!("// shifted\n{bad}"));
     assert!(
-        text.contains("source.alu:8:9") && text.contains("numeric guards overlap"),
+        text.contains("source.alu:10:9") && text.contains("numeric guards overlap"),
         "{text}"
     );
     fs::write(&file, guarded).unwrap();
@@ -3751,7 +3751,7 @@ fn source_import_edits_recheck_saved_bytes_and_report_the_current_file() {
     let err = rejected_edits(home, &file, IMPORT_MAIN);
     for marker in [
         "is private",
-        "support/output.alu:4:",
+        "support/output.alu:6:",
         "support/rules.alu:5:",
     ] {
         assert!(err.contains(marker), "{err}");
@@ -3759,7 +3759,7 @@ fn source_import_edits_recheck_saved_bytes_and_report_the_current_file() {
     fs::remove_file(&rules).unwrap();
     let err = rejected_edits(home, &file, IMPORT_MAIN);
     assert!(
-        err.contains("cannot import") && err.contains("support/output.alu:1:"),
+        err.contains("cannot import") && err.contains("support/output.alu:3:"),
         "{err}"
     );
     fs::write(&rules, format!("// café\n{IMPORT_RULES}")).unwrap();
@@ -3791,8 +3791,8 @@ fn source_import_requires_permissions_in_each_public_and_private_body() {
     let err = rejected_edits(home, &file, &IMPORT_MAIN.replace(" needs Stdout", ""));
     for marker in [
         "reportLine requires Stdout",
-        "source.alu:5:",
-        "support/output.alu:3:",
+        "source.alu:7:",
+        "support/output.alu:5:",
     ] {
         assert!(err.contains(marker), "{err}");
     }
@@ -3855,7 +3855,7 @@ fn source_import_keeps_entry_selection_in_the_root_and_handles_cycles_once() {
     fs::write(&file, "import \"other.alu\";").unwrap();
     fs::write(
         &other,
-        "fn report(a: Bytes, b: Bytes) -> Result<Bool, WriteError> { Ok(true) }",
+        "use std::io::*; fn report(a: Bytes, b: Bytes) -> Result<Bool, WriteError> { Ok(true) }",
     )
     .unwrap();
     trace(home, &file);
@@ -3934,7 +3934,7 @@ fn private_field_edits_check_named_permissions_splits_methods_and_storage_access
         let src = read.replace("let size = ticket.data.len();", usage);
         let err = rejected_edits(home, &file, &src);
         assert!(
-            err.contains("field `data` is private") && err.contains("database.alu:3:"),
+            err.contains("field `data` is private") && err.contains("database.alu:5:"),
             "{err}"
         );
     }
@@ -5615,7 +5615,8 @@ fn ownership_model_restores_legal_reads_and_transfers_after_rejected_edits() {
     let pair = include_str!("programs/buffer-pair.alu");
     let handoff = include_str!("programs/handoff.alu");
     let recovery = include_str!("programs/recovery-value.alu");
-    let renewal = "fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Free<A> {
+    let renewal =
+        "use alloc::*; fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Free<A> {
         let mut buffer: Buffer<A> = Buffer.empty();
         let mut i = 0;
         while i < 2 { let line = buffer.bytes(); discard line.len(); buffer.clear(); i += 1; }

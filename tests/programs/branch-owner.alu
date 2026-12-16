@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn send<A>(a: Buffer<A>, alloc: &mut Allocator<A>, done: Bool, short: Bool) -> Unit needs Free<A>, Stdout {
     if done {
         let b = move a;

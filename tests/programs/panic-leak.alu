@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn validate(bytes: Bytes) -> Unit needs Panic {
     if bytes.len() == 0 { panic(PanicInfo(1)); }
 }

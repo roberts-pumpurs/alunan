@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn extend<A>(text: &mut String<A>, alloc: &mut Allocator<A>) -> Bool
     needs Alloc<A>, Free<A> {
     match text.appendGrowing("!", alloc) {

@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn abandon<A>(pair: (Buffer<A>, Buffer<A>), alloc: &mut Allocator<A>) -> Unit needs Free<A> {
     let (left, _) = move pair;
     Buffer.free(move left, alloc);

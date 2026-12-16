@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct File<A> { scratch: Buffer<A>, descriptor: usize }
 
 fn acquire<A>(alloc: &mut Allocator<A>) -> Result<File<A>, OutOfMemory>

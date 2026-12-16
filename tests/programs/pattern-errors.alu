@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 enum Issue { Both(PanicInfo, PanicInfo) }
 
 fn main(pattern: Bytes) -> Result<Bool, ReadError | WriteError | Overflow | Full | BoundsError | Utf8Error | Issue | OutOfMemory> {

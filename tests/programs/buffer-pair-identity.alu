@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn combine<A, B>(left: Buffer<A>, right: Buffer<B>) -> (Buffer<A>, Buffer<A>) {
     (move left, move right)
 }

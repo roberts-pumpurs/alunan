@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct State<'input, A> {
     source: &'input [u8],
     data: Buffer<A>,

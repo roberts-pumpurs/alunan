@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 effect Save {
     fn write(part: Bytes) -> Result<Unit, OutOfMemory>;
 }

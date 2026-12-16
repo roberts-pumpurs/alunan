@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn readOnce(pool: &mut Arena) -> Result<Unit, ReadError | OutOfMemory>
     needs Stdin, Alloc, Free, Reset {
     let result = with allocator(pool) as scratch<S> {

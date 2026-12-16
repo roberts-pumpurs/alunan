@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 enum PatternError { Empty, Rejected }
 struct Pattern { text: Bytes, rejected: Bool }
 impl Pattern {

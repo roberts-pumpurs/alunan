@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn write(line: Bytes) -> Result<Unit, WriteError> needs Stdout {
     Stdout.line(line)
 }

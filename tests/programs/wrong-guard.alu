@@ -1,3 +1,5 @@
+use std::io::*;
+
 type Nonempty = { s: Bytes | present(s) };
 fn present(s: Bytes) -> Bool { s.len() > 0 }
 fn output(s: Nonempty) -> Unit needs Stdout {

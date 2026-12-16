@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 import "support/database.alu";
 
 fn report<A>(result: Result<usize, FinishError<usize, ReadError, (PendingClose<A>, CloseError)>>,

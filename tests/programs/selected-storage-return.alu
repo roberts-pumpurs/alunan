@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct Pair<A> { left: Buffer<A>, right: Buffer<A> }
 fn update<S>(row: Pair<S> only { &mut left, &mut right }, alloc: &mut Allocator<S>, first: Bool)
     -> Bytes from { row.left, row.right } needs Alloc<S>, Free<S> {

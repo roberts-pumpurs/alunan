@@ -1,3 +1,5 @@
+use std::fs::*;
+
 enum CloseError { Failed }
 effect Events { fn tick() -> Unit; }
 fn pump() -> Never needs Events { loop { Events.tick(); } }

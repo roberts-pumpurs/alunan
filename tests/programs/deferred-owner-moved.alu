@@ -1,3 +1,5 @@
+use alloc::*;
+
 struct Message<A> { data: Buffer<A> }
 
 fn release<A>(message: Message<A>, alloc: &mut Allocator<A>) -> Unit needs Free<A> {

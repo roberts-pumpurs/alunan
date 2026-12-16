@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn lose<A>(alloc: &mut Allocator<A>) -> Unit needs Alloc<A>, Free<A> {
     let closed: Result<Unit, WriteError> = Err(WriteError.Full);
     let work = String.concat(&["pending"], alloc);

@@ -1,3 +1,5 @@
+use std::io::*;
+
 type ScanAccess = SearchState only { &buffer, &pattern };
 type Inspect = ScanAccess;
 struct SearchState { file: &str, pattern: Bytes, count: usize, buffer: Bytes }

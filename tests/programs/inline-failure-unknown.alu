@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn forward<A>(result: Result<Buffer<A>, OutOfMemory>) -> Result<Buffer<A>, OutOfMemory> {
     move result
 }

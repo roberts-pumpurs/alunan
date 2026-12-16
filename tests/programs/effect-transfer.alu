@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 effects Transfer<From, To> = Store<To>, Free<From>;
 effects Store<A> = Alloc<A>, Free<A>;
 effects Save<Dest, Source> = Transfer<Source, Dest>, Free<Dest>;

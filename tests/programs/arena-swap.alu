@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn view(data: Bytes) -> Bytes from data { data }
 
 fn through(data: Bytes, read: fn<'a>(&'a [u8]) -> &'a [u8]) -> Bytes from data {

@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn stop<A>(pending: Buffer<A>, alloc: &mut Allocator<A>) -> Never needs Free<A>, Abort {
     Buffer.free(move pending, alloc);
     abort()

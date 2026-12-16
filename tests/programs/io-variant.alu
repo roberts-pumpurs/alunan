@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 type Io = ReadError | WriteError;
 
 fn request(n: usize) -> Result<Unit, Io> {

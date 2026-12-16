@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 enum CloseError { Failed }
 type Combined = FinishError<Int, ReadError, CloseError>;
 

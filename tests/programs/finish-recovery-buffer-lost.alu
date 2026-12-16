@@ -1,3 +1,5 @@
+use alloc::*;
+
 import "support/database.alu";
 
 fn release<A>(result: Result<Buffer<A>, FinishError<Buffer<A>, OutOfMemory, (PendingClose<A>, CloseError)>>,

@@ -1,3 +1,5 @@
+use alloc::*;
+
 enum CloseError { Busy }
 struct PendingClose<A> { data: Buffer<A> }
 

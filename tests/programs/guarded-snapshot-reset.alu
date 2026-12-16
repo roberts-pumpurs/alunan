@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn choose(args: &[Bytes], mid: usize) -> Unit needs Stdout {
     if mid == 0 { return (); }
     let mut index = args.len();

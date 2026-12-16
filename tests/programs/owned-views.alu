@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 struct Mixed<A> { data: Buffer<A>, line: Bytes }
 fn unpack<A>(state: Mixed<A>, alloc: &mut Allocator<A>) -> Bytes from state needs Free<A> {
     let { data, line } = move state;

@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn join<A>(parts: &[&str], alloc: &mut Allocator<A>)
     -> Result<String<A>, OutOfMemory> needs Alloc<A> {
     String.concat(parts, alloc)

@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn build<A>(alloc: &mut Allocator<A>) -> Result<(String<A>, Buffer<A>), OutOfMemory>
     needs Alloc<A>, Free<A> {
     let label = String.concat(&["hi"], alloc)?;

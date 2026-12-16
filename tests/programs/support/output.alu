@@ -1,3 +1,5 @@
+use std::io::*;
+
 import "rules.alu";
 
 pub fn reportLine(line: Bytes) -> Result<Bool, WriteError> needs Stdout {

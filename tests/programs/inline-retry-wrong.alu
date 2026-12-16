@@ -1,3 +1,5 @@
+use alloc::*;
+
 import "support/database.alu";
 
 fn consume<B>(result: Result<Unit, (PendingClose<B>, CloseError)>, alloc: &mut Allocator<B>)

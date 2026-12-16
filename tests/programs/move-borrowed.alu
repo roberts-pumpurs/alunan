@@ -1,3 +1,5 @@
+use alloc::*;
+
 fn take<A>(data: Buffer<A>, a: &mut Allocator<A>) -> Unit needs Free<A> {
     Buffer.free(move data, a);
 }

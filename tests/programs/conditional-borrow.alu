@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn main(args: &[Bytes]) -> Int needs Stdout {
     let mut left = [b'L'; 1];
     let mut right = [b'R'; 1];

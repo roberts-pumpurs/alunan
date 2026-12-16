@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 type WorkError = OutOfMemory | BoundsError;
 
 fn work<A>(count: usize, alloc: &mut Allocator<A>) -> Result<Bool, WorkError>

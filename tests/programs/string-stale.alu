@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn edit<A>(alloc: &mut Allocator<A>) -> Result<Unit, OutOfMemory | WriteError>
     needs Alloc<A>, Free<A>, Stdout {
     let mut message: String<A> = String.empty();

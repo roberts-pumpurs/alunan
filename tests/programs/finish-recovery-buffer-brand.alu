@@ -1,3 +1,5 @@
+use alloc::*;
+
 import "support/database.alu";
 
 fn shutdown<A, B>(work: Result<Buffer<A>, OutOfMemory>, db: Database<B>,

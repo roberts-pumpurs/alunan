@@ -2,7 +2,7 @@
 // predicts a conflict without doing offset arithmetic. Batch the valid
 // cases so the native test only needs to build one executable.
 pub fn suite(mut reject: impl FnMut(&str, usize)) -> (String, String) {
-    let mut functions = String::new();
+    let mut functions = String::from("use std::io::*;\n");
     let mut calls = String::new();
     let mut output = String::new();
     let mut id = 0;

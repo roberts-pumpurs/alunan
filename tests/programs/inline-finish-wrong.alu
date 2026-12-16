@@ -1,3 +1,5 @@
+use alloc::*;
+
 import "support/database.alu";
 
 enum Issue { Missing }

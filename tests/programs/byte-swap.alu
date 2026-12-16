@@ -1,3 +1,5 @@
+use std::io::*;
+
 fn swap(a: &mut u8, b: &mut u8) -> Unit {
     let old = a.*;
     a.* = b.*;

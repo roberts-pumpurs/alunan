@@ -1,3 +1,6 @@
+use alloc::*;
+use std::io::*;
+
 fn locate(source: &str, pattern: &str) -> Option<&str> from source {
     findText(source, pattern)
 }
