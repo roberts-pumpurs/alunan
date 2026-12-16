@@ -1,9 +1,15 @@
-use station::{sample, Fault, Input, Indicator};
+use station::{Probe, readCode, sample, Fault, Input, Indicator};
+
+struct Script { value: u8 }
+impl Probe<{}> for Script {
+    fn code(&self) -> u8 { self.value }
+}
 
 handler FixedInput(probe: &mut [u8]) implements Input {
     fn read() -> Result<u8, Fault> {
         if probe.len() == 0 { return Err(Fault.Read); }
-        Ok(probe[0])
+        let port = Script { value: probe[0] };
+        readCode(&port)
     }
 }
 
@@ -28,7 +34,9 @@ fn main() -> Int {
     probe[0] = 30u8;
     if !cycle(&mut probe, &mut state) || state[0] != 1u8 { return 2; }
     state[0] = 2u8;
-    if cycle(&mut probe[0..0], &mut state) || state[0] != 2u8 { return 3; }
+    probe[0] = 255u8;
+    if cycle(&mut probe, &mut state) || state[0] != 2u8 { return 3; }
+    probe[0] = 30u8;
     if cycle(&mut probe, &mut state[0..0]) { return 4; }
     0
 }

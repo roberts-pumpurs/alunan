@@ -1,0 +1,30 @@
+use std::fs::{ReadFile, AppendFile, FsRead, FsAppend};
+
+pub enum CopyError { Empty, Input(usize), Output(usize), TooLarge(usize) }
+
+pub fn copy<S, D>(source: &mut ReadFile<S>, dest: &mut AppendFile<D>, scratch: &mut [u8])
+    -> Result<usize, CopyError> needs FsRead<S>, FsAppend<D>, Stall {
+    if scratch.len() == 0 { return Err(CopyError.Empty); }
+    let mut total = 0;
+    loop {
+        let count = match source.read(&mut scratch) {
+            Ok(n) => n,
+            Err(_) => { return Err(CopyError.Input(total)); },
+        };
+        if count == 0 { return Ok(total); }
+        let mut at = 0;
+        while at < count {
+            if count > scratch.len() { return Err(CopyError.Input(total)); }
+            let n = match dest.appendSome(&scratch[at..count]) {
+                Ok(n) => n,
+                Err(_) => { return Err(CopyError.Output(total)); },
+            };
+            if n == 0 || n > count - at { return Err(CopyError.Output(total)); }
+            total = match checkedAdd(total, n) {
+                Ok(t) => t,
+                Err(_) => { return Err(CopyError.TooLarge(total)); },
+            };
+            at += n;
+        }
+    }
+}

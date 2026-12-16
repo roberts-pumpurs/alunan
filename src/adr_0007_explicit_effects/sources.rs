@@ -10,6 +10,7 @@ use std::{
 };
 
 struct File {
+    original: Option<crate::adr_0067_modules::Original>,
     path: PathBuf,
     range: Span,
 }
@@ -109,7 +110,13 @@ impl Sources {
         let mut declarations = vec![];
         let mut preceding_lines = 0;
         visibility.modular = true;
-        for (i, (path, text, end)) in krate.files.into_iter().enumerate() {
+        for (i, file) in krate.files.into_iter().enumerate() {
+            let crate::adr_0067_modules::ResolvedFile {
+                path,
+                text,
+                end,
+                original,
+            } = file;
             let start = sources.text.len();
             if Some(i) == krate.trusted {
                 visibility.trusted = Some(start..start + text.len());
@@ -124,6 +131,7 @@ impl Sources {
             preceding_lines += text.matches('\n').count() + 1;
             sources.text.push_str(&text);
             sources.files.push(File {
+                original,
                 path,
                 range: start..sources.text.len(),
             });
@@ -142,6 +150,7 @@ impl Sources {
         let text = fs::read_to_string(root).map_err(|e| format!("{}: {e}", root.display()))?;
         let mut sources = Self {
             files: vec![File {
+                original: None,
                 path: root.to_owned(),
                 range: 0..text.len(),
             }],
@@ -156,6 +165,24 @@ impl Sources {
         self.files
             .iter()
             .map(|f| (f.path.as_path(), &self.text[f.range.clone()], f.range.start))
+    }
+
+    pub fn diagnostic_sources(&self) -> impl Iterator<Item = (&Path, &str, usize)> {
+        self.files.iter().map(|file| {
+            let text = file
+                .original
+                .as_ref()
+                .map_or_else(|| &self.text[file.range.clone()], |o| o.text.as_str());
+            (file.path.as_path(), text, file.range.start)
+        })
+    }
+
+    pub fn original_span(&self, index: usize, span: Span) -> Span {
+        if let Some(original) = &self.files[index].original {
+            original.location(span)
+        } else {
+            span
+        }
     }
 
     pub fn contains(&self, output: &Path) -> bool {
@@ -207,6 +234,7 @@ impl Sources {
         self.text.push_str(&text);
         self.by_path.insert(resolved, self.files.len());
         self.files.push(File {
+            original: None,
             path,
             range: start..self.text.len(),
         });

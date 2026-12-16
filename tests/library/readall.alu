@@ -1,0 +1,14 @@
+use std::fs::{ReadDir, FsOpenRead, FsRead, FsClose, PathPolicy, OpenError, readFile};
+use alloc::{Allocator, Buffer};
+struct Config implements PathPolicy { const pattern: Bytes = b"config.toml" }
+fn main<A>(input: &ReadDir<Config>, alloc: &mut Allocator<A>) -> Int
+    needs FsOpenRead<Config>, FsRead<Config>, FsClose<Config>, Alloc<A>, Free<A>, Stall {
+    let result = readFile(input,b"config.toml",alloc);
+    match move result {
+        Ok(data) => -> Int { let n = data.len(); Buffer.free(move data,alloc); if n == 8193 {return 0;} 2 },
+        Err(FinishError.Cleanup(data,_)) => -> Int { Buffer.free(move data,alloc); 3 },
+        Err(OpenError.Denied) => 1,
+        Err(FinishError.Work(_)) => 1,
+        Err(FinishError.Both(_, _)) => 1,
+    }
+}

@@ -137,7 +137,21 @@ pub fn stream_loop(
     span: &Span,
 ) -> Result<()> {
     let block = &body.blocks[head];
-    if let Exit::Propagate { result, .. } = block.exit
+    // A matched read can attach progress to its error. As with ?, its
+    // failure edge must leave the function before another iteration.
+    let read = match block.exit {
+        Exit::Propagate { result, .. } => Some(result),
+        Exit::Branch { test, no, .. } if matches!(body.blocks[no].exit, Exit::Return(_)) => {
+            block.instructions.iter().find_map(|inst| match inst.op {
+                Op::IsCase(value, crate::patterns::Case::Ok(None)) if inst.dest == test => {
+                    Some(value)
+                }
+                _ => None,
+            })
+        }
+        _ => None,
+    };
+    if let Some(result) = read
         && body.locals[result].0 == Ty::READ
         && block
             .instructions
@@ -148,7 +162,7 @@ pub fn stream_loop(
     }
     Err(Error::new(
         span.clone(),
-        "expected an unconditional read with `?` in the stream loop",
+        "expected an unconditional read with `?` or a returning error arm in the stream loop",
     ))
 }
 

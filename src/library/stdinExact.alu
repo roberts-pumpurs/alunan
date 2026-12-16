@@ -1,7 +1,9 @@
-fn zzAluHostsendAll(data: Bytes) -> Bool needs zzAluHostNetSend, Stall {
+use std::io::Stdin;
+
+pub fn readExact(data: &mut [u8]) -> Bool needs Stdin, Stall {
     let mut at = 0;
     while at < data.len() {
-        let n = match zzAluHostNetSend.write(&data[at..data.len()]) {
+        let n = match Stdin.read(&mut data[at..data.len()]) {
             Ok(n) => n,
             Err(_) => { return false; },
         };

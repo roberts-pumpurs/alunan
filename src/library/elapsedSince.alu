@@ -1,0 +1,8 @@
+use std::time::{elapsed, ClockError, MonoNow};
+
+pub fn elapsedSince(start: u64) -> Result<u64, ClockError> needs MonoNow {
+    match MonoNow.now() {
+        Ok(end) => elapsed(start, end),
+        Err(_) => Err(ClockError.Unavailable),
+    }
+}

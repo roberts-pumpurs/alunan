@@ -1,0 +1,20 @@
+use std::fs::{AppendDir, AppendFile, FsOpenAppend, FsAppend, FsSync, FsClose, OpenError, CloseError, SyncError, append};
+use std::io::WriteError;
+
+type WorkError = WriteError | SyncError;
+pub type SyncedError = OpenError | FinishError<Unit, WorkError, CloseError>;
+
+fn persist<S>(file: &mut AppendFile<S>, data: Bytes)
+    -> Result<Unit, WorkError> needs FsAppend<S>, FsSync<S>, Stall {
+    append(file, data)?;
+    file.sync()?;
+    Ok(())
+}
+
+pub fn recordSynced<S>(dir: &AppendDir<S>, name: Bytes, data: Bytes)
+    -> Result<Unit, SyncedError> needs FsOpenAppend<S>, FsAppend<S>, FsSync<S>, FsClose<S>, Stall {
+    let mut file = dir.openAppend(name)?;
+    let written = persist(&mut file, data);
+    let closed = AppendFile.close(move file);
+    Ok(finish(move written, move closed)?)
+}

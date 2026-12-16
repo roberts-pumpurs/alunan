@@ -1,3 +1,4 @@
+use core::bytes::find;
 use std::net::{NetReceive, NetSend, readExact, sendAll};
 use std::encoding::Encoding;
 use std::random::Entropy;
@@ -54,12 +55,7 @@ fn token(data: Bytes, expected: Bytes) -> Bool needs Encoding, Stall {
 fn fieldByte(c: u8) -> Bool {
     if alphaNumeric(c) { return true; }
     let allowed = b"!#$%&'*+-.^_\x60|~";
-    let mut i = 0;
-    while i < allowed.len() {
-        if allowed[i] == c { return true; }
-        i += 1;
-    }
-    false
+    find(allowed, c) < allowed.len()
 }
 
 fn validValue(data: Bytes) -> Bool {

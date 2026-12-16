@@ -644,3 +644,47 @@ fn station_simulation_is_core_only_and_board_bindings_are_target_specific() {
     let sim = ok(dir, &["explain", "--host", "-p", "simulation", "--locked"]);
     assert!(!String::from_utf8(sim.stdout).unwrap().contains("provider "));
 }
+
+#[test]
+fn checked_library_composes_borrowed_and_owned_file_transfers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "app/today.log", "old");
+    for (name, src, count) in [
+        ("records", include_str!("library/basic.alu"), 0),
+        ("copy", include_str!("library/copy.alu"), 7),
+        ("load", include_str!("library/readall.alu"), 8193),
+    ] {
+        write(dir, "libtest.alu", src);
+        write(dir, "config.toml", &"x".repeat(count));
+        ok(dir, &["build", "libtest.alu", "-o", name]);
+        let run = Command::new(dir.join(name))
+            .env("ALUNAN_DIR_logs", dir)
+            .env("ALUNAN_DIR_input", dir)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{name}: {run:?}");
+    }
+    assert_eq!(
+        fs::read(dir.join("app/today.log")).unwrap(),
+        b"oldabcdefxxxxxxx"
+    );
+}
+
+#[test]
+fn inline_diagnostics_point_to_the_original_qualified_call() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let line = "    pub fn first() -> usize { core::bytes::find(b\"hello\") }";
+    write(
+        dir,
+        "bad.alu",
+        &format!("mod nested {{\n{line}\n}}\nfn main() -> Unit {{}}"),
+    );
+    let out = command(dir, &["check", "bad.alu"]);
+    let text = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        text.contains("bad.alu:2:31") && text.contains(line) && !text.contains("zzAlu"),
+        "{text}"
+    );
+}

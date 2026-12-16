@@ -1,0 +1,12 @@
+use std::fs::{AppendDir, AppendFile, FsOpenAppend, FsAppend, FsClose, OpenError, CloseError, append};
+use std::io::WriteError;
+
+pub type RecordError = OpenError | FinishError<Unit, WriteError, CloseError>;
+
+pub fn record<S>(dir: &AppendDir<S>, name: Bytes, data: Bytes)
+    -> Result<Unit, RecordError> needs FsOpenAppend<S>, FsAppend<S>, FsClose<S>, Stall {
+    let mut file = dir.openAppend(name)?;
+    let written = append(&mut file, data);
+    let closed = AppendFile.close(move file);
+    Ok(finish(move written, move closed)?)
+}

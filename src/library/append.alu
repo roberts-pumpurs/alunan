@@ -1,0 +1,13 @@
+use std::io::WriteError;
+use std::fs::{AppendFile, FsAppend};
+
+pub fn append<S>(file: &mut AppendFile<S>, data: Bytes) -> Result<Unit, WriteError>
+    needs FsAppend<S>, Stall {
+    let mut at = 0;
+    while at < data.len() {
+        let n = file.appendSome(&data[at..data.len()])?;
+        if n == 0 { return Err(WriteError.Full); }
+        at += n;
+    }
+    Ok(())
+}

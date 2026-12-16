@@ -1,0 +1,9 @@
+// The end index is the sentinel for a missing byte.
+pub fn find(data: Bytes, byte: u8) -> usize {
+    let mut i = 0;
+    while i < data.len() {
+        if data[i] == byte { return i; }
+        i += 1;
+    }
+    data.len()
+}

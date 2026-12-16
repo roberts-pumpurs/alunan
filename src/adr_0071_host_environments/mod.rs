@@ -32,53 +32,17 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
             result.push_str(def);
         }
     }
-    let helpers = [
-        (
-            "zzAluHostreadExact",
-            "zzAluHostNetReceive",
-            include_str!("readExact.alu"),
-        ),
-        (
-            "zzAluHostsendAll",
-            "zzAluHostNetSend",
-            include_str!("sendAll.alu"),
-        ),
-        (
-            "zzAluHostwriteAll",
-            "zzAluHostStdout",
-            include_str!("writeAll.alu"),
-        ),
-        (
-            "zzAluHoststdinExact",
-            "Stdin",
-            include_str!("stdinExact.alu"),
-        ),
-        (
-            "zzAluHostfillAll",
-            "zzAluHostEntropy",
-            include_str!("fillAll.alu"),
-        ),
-        (PARALLEL, "zzAluHostThreads", include_str!("parallel.alu")),
-    ];
-    let selected: Vec<_> = helpers
-        .into_iter()
-        .filter(|(name, _, _)| items.contains(*name))
-        .collect();
     for service in INTERFACES.split_inclusive("\n}\n") {
         let name = service
             .split_whitespace()
             .nth(1)
             .ok_or("missing service name")?;
-        if items.contains(name)
-            || selected
-                .iter()
-                .any(|(_, dependency, _)| *dependency == name)
-        {
+        if items.contains(name) || name == "zzAluHostThreads" && items.contains(PARALLEL) {
             result.push_str(service);
         }
     }
-    for (_, _, body) in selected {
-        result.push_str(body);
+    if items.contains(PARALLEL) {
+        result.push_str(include_str!("parallel.alu"));
     }
     Ok(result)
 }

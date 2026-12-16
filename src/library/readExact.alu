@@ -1,7 +1,9 @@
-fn zzAluHostreadExact(data: &mut [u8]) -> Bool needs zzAluHostNetReceive, Stall {
+use std::net::NetReceive;
+
+pub fn readExact(data: &mut [u8]) -> Bool needs NetReceive, Stall {
     let mut at = 0;
     while at < data.len() {
-        let n = match zzAluHostNetReceive.read(&mut data[at..data.len()]) {
+        let n = match NetReceive.read(&mut data[at..data.len()]) {
             Ok(n) => n,
             Err(_) => { return false; },
         };

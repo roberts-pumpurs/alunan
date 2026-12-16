@@ -1,0 +1,6 @@
+pub enum ClockError { Reversed, Unavailable }
+
+pub fn elapsed(start: u64, end: u64) -> Result<u64, ClockError> {
+    if end < start { return Err(ClockError.Reversed); }
+    Ok(end - start)
+}

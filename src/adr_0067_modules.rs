@@ -127,7 +127,42 @@ struct Tree {
 }
 pub struct Crate {
     pub trusted: Option<usize>,
-    pub files: Vec<(PathBuf, String, usize)>,
+    pub files: Vec<ResolvedFile>,
+}
+
+pub struct ResolvedFile {
+    pub path: PathBuf,
+    pub text: String,
+    pub end: usize,
+    pub original: Option<Original>,
+}
+
+use crate::data::Span;
+pub struct Original {
+    pub text: String,
+    edits: Vec<(Span, Span)>,
+}
+
+impl Original {
+    pub fn location(&self, span: Span) -> Span {
+        let map = |offset, end| {
+            let i = self
+                .edits
+                .partition_point(|(generated, _)| generated.start < offset);
+            if i == 0 {
+                return offset;
+            }
+            let (generated, source) = &self.edits[i - 1];
+            if offset >= generated.end {
+                source.end + (offset - generated.end)
+            } else if end {
+                source.end
+            } else {
+                source.start
+            }
+        };
+        map(span.start, false)..map(span.end, true)
+    }
 }
 
 impl Tree {
@@ -287,8 +322,12 @@ impl Tree {
                         }
                         "{" => {
                             let end = m.close(i + 2, "{", "}")?;
-                            let body = &m.text[m.tokens[i + 2].1..m.tokens[end].0];
-                            self.collect(path, body.to_owned(), Some(id), &child_dir)?;
+                            let offset = m.tokens[i + 2].1;
+                            let prefix = &m.text[..offset];
+                            let mut body = "\n".repeat(prefix.matches('\n').count());
+                            body.push_str(&" ".repeat(prefix.rsplit('\n').next().unwrap().len()));
+                            body.push_str(&m.text[offset..m.tokens[end].0]);
+                            self.collect(path, body, Some(id), &child_dir)?;
                             i = end + 1;
                         }
                         _ => return Err(m.fail(i, "expected ; or inline module")),
@@ -380,7 +419,7 @@ impl Tree {
                     item: Item::Module(m.parent.ok_or("super above root")?),
                     scope: None,
                 },
-                "core" | "alloc" | "std" if index == 0 => {
+                "core" | "alloc" | "std" if index == 0 && path.len() > 1 => {
                     return Ok(Binding {
                         item: Item::Symbol(prelude::resolve(&path.join("::"))?),
                         scope: None,
@@ -451,7 +490,8 @@ impl Tree {
         active.remove(&key);
         result
     }
-    fn resolve(&mut self, id: usize) -> Result<String> {
+    fn resolve(&mut self, id: usize) -> Result<ResolvedFile> {
+        let mut edits = Vec::new();
         let m = &self.modules[id];
         let mut aliases = Set::new();
         for u in &m.imports {
@@ -478,7 +518,11 @@ impl Tree {
             if let Some(&next) = m.skip.get(&i) {
                 text.push_str(&m.text[start..a]);
                 start = m.tokens[next - 1].1;
-                text.push_str(&"\n".repeat(m.text[a..start].matches('\n').count()));
+                text.extend(
+                    m.text[a..start]
+                        .bytes()
+                        .map(|b| if b == b'\n' { '\n' } else { ' ' }),
+                );
                 i = next;
                 continue;
             }
@@ -517,6 +561,7 @@ impl Tree {
             };
             if let Item::Symbol(s) = item {
                 if s.starts_with("zzAluHost")
+                    || s.starts_with("zzAluLib_")
                     || matches!(
                         s.as_str(),
                         "OpenError"
@@ -531,8 +576,11 @@ impl Tree {
                     self.facilities.insert(s.clone());
                 }
                 text.push_str(&m.text[start..a]);
-                text.push_str(&s);
                 start = m.tokens[last].1;
+                if m.text[a..start] != s {
+                    edits.push((text.len()..text.len() + s.len(), a..start));
+                }
+                text.push_str(&s);
             } else if last > i {
                 return Err(m.fail(i, "expected a declaration, found a module"));
             }
@@ -540,7 +588,16 @@ impl Tree {
             let _ = b;
         }
         text.push_str(&m.text[start..]);
-        Ok(text)
+        let m = &mut self.modules[id];
+        Ok(ResolvedFile {
+            path: m.path.clone(),
+            text,
+            end: m.end,
+            original: Some(Original {
+                text: std::mem::take(&mut m.text),
+                edits,
+            }),
+        })
     }
 }
 
@@ -558,18 +615,38 @@ pub fn load(root: &Root, graph: Option<&Graph>) -> Result<Crate> {
         tree.dependencies(g, &root.package, 0)?;
     }
     let mut files = vec![];
-    for id in 0..tree.modules.len() {
-        let text = tree.resolve(id)?;
-        let m = &tree.modules[id];
-        files.push((m.path.clone(), text, m.end));
+    let mut available = prelude::SOURCES.iter().collect::<Vec<_>>();
+    while files.len() < tree.modules.len() {
+        let id = files.len();
+        files.push(tree.resolve(id)?);
+        while let Some(index) = available.iter().position(|src| {
+            src.exports
+                .iter()
+                .any(|name| tree.facilities.contains(&src.symbol(name)))
+        }) {
+            let src = available.remove(index);
+            let path = Path::new(src.path);
+            let i = tree.collect(path, src.text.to_owned(), None, path.parent().unwrap())?;
+            for &name in src.exports {
+                let binding = tree.modules[i]
+                    .names
+                    .get_mut(name)
+                    .ok_or_else(|| format!("{} missing {name}", src.path))?;
+                if binding.scope.is_some() {
+                    return Err(format!("{} has private export {name}", src.path));
+                }
+                binding.item = Item::Symbol(src.symbol(name));
+            }
+        }
     }
     let trusted = (!tree.facilities.is_empty()).then_some(files.len());
     if trusted.is_some() {
-        files.push((
-            "std".into(),
-            prelude::declarations(&tree.facilities)?,
-            files.len() + 1,
-        ));
+        files.push(ResolvedFile {
+            path: "std".into(),
+            text: prelude::declarations(&tree.facilities)?,
+            end: files.len() + 1,
+            original: None,
+        });
     }
     Ok(Crate { files, trusted })
 }
@@ -599,7 +676,13 @@ pub fn readable(message: &str) -> String {
     let mut rest = message;
     while let Some((before, after)) = rest.split_once("zzAlu") {
         out.push_str(before);
-        rest = if let Some(word) = after.strip_prefix("Host") {
+        rest = if let Some((_, word)) = after
+            .strip_prefix("Lib_")
+            .and_then(|s| s.split_once('_'))
+            .and_then(|(_, s)| s.split_once('_'))
+        {
+            word
+        } else if let Some(word) = after.strip_prefix("Host") {
             word
         } else if let Some((number, word)) = after.split_once('_')
             && number.parse::<usize>().is_ok()

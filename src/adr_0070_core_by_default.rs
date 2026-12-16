@@ -1,5 +1,39 @@
 pub use crate::host::declarations;
 
+// Ordinary library files get the same name resolution and checking as
+// package modules. Only the reserved provider declarations are trusted.
+pub struct Source {
+    pub module: &'static str,
+    pub exports: &'static [&'static str],
+    pub path: &'static str,
+    pub text: &'static str,
+}
+macro_rules! library {
+    ($module:literal, $file:literal, $($item:literal),+) => {
+        Source { module: $module, exports: &[$($item),+], path: concat!("src/library/", $file, ".alu"), text: include_str!(concat!("library/", $file, ".alu")) }
+    };
+}
+pub const SOURCES: &[Source] = &[
+    library!("std::net", "readExact", "readExact"),
+    library!("std::net", "sendAll", "sendAll"),
+    library!("std::io", "writeAll", "writeAll"),
+    library!("std::io", "stdinExact", "readExact"),
+    library!("std::random", "fillAll", "fillAll"),
+    library!("std::fs", "append", "append"),
+    library!("std::fs", "copy", "copy", "CopyError"),
+    library!("std::fs", "record", "record", "RecordError"),
+    library!("std::fs", "recordSynced", "recordSynced", "SyncedError"),
+    library!("std::fs", "readFile", "readFile"),
+    library!("std::time", "elapsed", "elapsed", "ClockError"),
+    library!("std::time", "elapsedSince", "elapsedSince"),
+    library!("core::bytes", "find", "find"),
+];
+impl Source {
+    pub fn symbol(&self, name: &str) -> String {
+        format!("zzAluLib_{}_{name}", self.module.replace("::", "_"))
+    }
+}
+
 const LIBRARIES: &[(&str, &[&str])] = &[
     (
         "core",
@@ -19,17 +53,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "String",
         ],
     ),
-    (
-        "std::io",
-        &[
-            "Stdin",
-            "Stdout",
-            "ReadError",
-            "WriteError",
-            "writeAll",
-            "readExact",
-        ],
-    ),
+    ("std::io", &["Stdin", "Stdout", "ReadError", "WriteError"]),
     (
         "std::net",
         &[
@@ -38,8 +62,6 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "NetReceive",
             "NetSend",
             "NetClose",
-            "sendAll",
-            "readExact",
         ],
     ),
     (
@@ -54,7 +76,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     ),
     ("std::thread", &["Threads", "parallel"]),
     ("std::time", &["MonoNow", "WallNow"]),
-    ("std::random", &["Entropy", "fillAll"]),
+    ("std::random", &["Entropy"]),
     ("std::encoding", &["Encoding"]),
     (
         "std::fs",
@@ -78,7 +100,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     ),
 ];
 pub fn module(path: &str) -> bool {
-    LIBRARIES.iter().any(|(m, _)| *m == path)
+    LIBRARIES.iter().any(|(m, _)| *m == path) || SOURCES.iter().any(|s| s.module == path)
 }
 pub fn origin(word: &str) -> String {
     LIBRARIES
@@ -93,6 +115,13 @@ pub fn optional(word: &str) -> bool {
         .any(|(_, items)| items.contains(&word))
 }
 pub fn resolve(path: &str) -> Result<String, String> {
+    if let Some((module, name)) = path.rsplit_once("::")
+        && let Some(src) = SOURCES
+            .iter()
+            .find(|s| s.module == module && s.exports.contains(&name))
+    {
+        return Ok(src.symbol(name));
+    }
     if let Some((m, name)) = path.rsplit_once("::")
         && LIBRARIES
             .iter()
@@ -100,8 +129,7 @@ pub fn resolve(path: &str) -> Result<String, String> {
     {
         return Ok(match (m, name) {
             ("std::thread", "parallel") => crate::host::PARALLEL.into(),
-            ("std::io", "readExact") => "zzAluHoststdinExact".into(),
-            ("std::io", "Stdout" | "writeAll")
+            ("std::io", "Stdout")
             | (
                 "std::board::chipA" | "std::net" | "std::thread" | "std::random" | "std::time"
                 | "std::encoding",

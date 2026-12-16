@@ -1,0 +1,17 @@
+use std::fs::{ReadDir, ReadFile, AppendDir, AppendFile, FsOpenRead, FsOpenAppend, FsRead, FsAppend, FsClose, PathPolicy, copy};
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Config implements PathPolicy { const pattern: Bytes = b"config.toml" }
+fn main(input: &ReadDir<Config>, logs: &AppendDir<Logs>) -> Int
+    needs FsOpenRead<Config>, FsRead<Config>, FsClose<Config>, FsOpenAppend<Logs>, FsAppend<Logs>, FsClose<Logs>, Stall {
+    let mut source = match input.openRead(b"config.toml") {
+        Ok(f) => move f, Err(_) => -> ReadFile<Config> { return 1; },
+    };
+    let mut dest = match logs.openAppend(b"app/today.log") {
+        Ok(f) => move f, Err(_) => -> AppendFile<Logs> { discard ReadFile.close(move source); return 2; },
+    };
+    let mut buf = [0u8; 3];
+    let result = copy(&mut source,&mut dest,&mut buf);
+    discard AppendFile.close(move dest);
+    discard ReadFile.close(move source);
+    match move result { Ok(n) => {if n == 7 {return 0;} 4}, Err(_) => 3, }
+}

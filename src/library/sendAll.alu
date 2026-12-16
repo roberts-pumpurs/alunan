@@ -1,7 +1,9 @@
-fn zzAluHoststdinExact(data: &mut [u8]) -> Bool needs Stdin, Stall {
+use std::net::NetSend;
+
+pub fn sendAll(data: Bytes) -> Bool needs NetSend, Stall {
     let mut at = 0;
     while at < data.len() {
-        let n = match Stdin.read(&mut data[at..data.len()]) {
+        let n = match NetSend.write(&data[at..data.len()]) {
             Ok(n) => n,
             Err(_) => { return false; },
         };
