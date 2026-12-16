@@ -22,19 +22,17 @@ pub fn chip_service(service: &str) -> bool {
 }
 pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
     let mut result = String::new();
-    for (name, def) in [
-        ("PathPolicy", "trait PathPolicy { const pattern: Bytes }\n"),
-        ("SyncError", "enum SyncError { Failed }\n"),
-        ("OpenError", "enum OpenError { Denied }\n"),
-        ("CloseError", "enum CloseError { Failed }\n"),
-    ] {
-        if items.contains(name)
-            || name == "SyncError" && items.contains("FsSync")
-            || matches!(name, "OpenError" | "CloseError")
-                && (items.contains("ReadDir") || items.contains("AppendDir"))
-        {
-            result.push_str(def);
-        }
+    if items.contains("PathPolicy") {
+        result.push_str("trait PathPolicy { const pattern: Bytes }\n");
+    }
+    if items.contains("SyncError") || items.contains("FsSync") {
+        result.push_str("enum SyncError { Failed }\n");
+    }
+    if ["OpenError", "CloseError", "ReadDir", "AppendDir"]
+        .iter()
+        .any(|name| items.contains(*name))
+    {
+        result.push_str(include_str!("files.alu"));
     }
     if items
         .iter()
@@ -190,6 +188,21 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
 }
 pub fn name(name: &str) -> &str {
     name.strip_prefix(PREFIX).unwrap_or(name)
+}
+
+// A zero callback result means success. The native directory returns
+// one plus the declared variant index. Embedded tables use a boolean.
+pub fn file_statuses(program: &Program, c: &mut String) {
+    if !program.aliases.visibility.modular || !native(program) {
+        return;
+    }
+    for (_, family, variants) in program.aliases.enums() {
+        if matches!(family, "OpenError" | "CloseError") {
+            for (index, variant) in variants.iter().enumerate() {
+                c.push_str(&format!("#define {family}_{variant} {}\n", index + 1));
+            }
+        }
+    }
 }
 
 pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeSet<(usize, usize)> {
@@ -447,7 +460,7 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
         if let Ty::AppendDir(scope) = ty {
             writeln!(
                 out,
-                "launch {name} {} ALUNAN_DIR_{name}={}",
+                "launch {name} {} ALUNAN_DIR_{name}=managed:<directory> policy={}",
                 if scope.read_only {
                     "ReadDir"
                 } else {

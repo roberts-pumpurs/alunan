@@ -22,7 +22,8 @@ The application cannot construct a directory from a string.
 ## Decision
 
 A packaged command taking `logs: &AppendDir<Logs>` receives a directory
-opened from `ALUNAN_DIR_logs`. Use the source parameter name, including
+opened from `ALUNAN_DIR_logs=managed:/path/to/logs` under the
+[managed tree contract](0120-managed-directories.md). Use the source parameter name, including
 case. The same convention applies to ReadDir. A rename changes the
 launch contract. A missing or invalid grant returns status 2 before
 entry. Close earlier grants on setup failure and release each grant
@@ -33,9 +34,8 @@ The launcher chooses the root. Resolve the checked relative name beneath
 its descriptor. Accept one file or one child directory and a file.
 Reject a symlink at either step. Linux uses openat2 with BENEATH,
 NO_SYMLINKS and NO_XDEV and fails the open if the kernel lacks that
-operation. Darwin opens each component relative to the preceding
-descriptor and checks device identity. A same-device alias can evade
-a device comparison. Do not promise mount isolation on Darwin.
+operation. Darwin requests O_RESOLVE_BENEATH and O_NOFOLLOW_ANY
+in one openat call. The launcher must exclude nested mounts.
 Validate the file kind on the opened descriptor. Append opens an
 existing regular file with O_APPEND. No permission creates a path.
 

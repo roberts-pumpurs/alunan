@@ -743,10 +743,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::CloseFile(file, failed) => {
             let f = local(*file);
-            format!(
-                "{f}.close({f}.writer.context) ? {} : (Result){{0}}",
-                file_failure(failed, "Result")
-            )
+            format!("close_file({f}, {})", file_failure(failed, "Result"))
         }
         Op::FileAppendSome(file, data) => {
             format!("append_some({}, {})", local(*file), local(*data))
@@ -1194,6 +1191,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         );
     }
     if directory {
+        crate::host::file_statuses(program, &mut c);
         c.push_str(include_str!("directory.c"));
     }
     if arena {

@@ -57,6 +57,11 @@ uses [NewlineFailure](../adr/0119-stream-failures.md) for the LF byte.
 
 ## File transfers
 
+Pass a [managed grant](../adr/0120-managed-directories.md) to commands
+that take a directory. For example, an `input` parameter requires
+`ALUNAN_DIR_input=managed:/srv/config`. The launcher must control
+that tree for the lifetime of the command.
+
 [readInto](../../src/library/readInto.alu) makes one request. The
 checker carries the upper bound on the count into
 [readFile](../../src/library/readFile.alu) and [copy](../../src/library/copy.alu).

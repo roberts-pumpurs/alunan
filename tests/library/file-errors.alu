@@ -1,0 +1,32 @@
+use std::fs::{PathPolicy, AppendDir, OpenError, CloseError, SyncError, FsOpenAppend, FsAppend, FsSync, FsClose, recordSynced};
+use std::io::WriteError;
+
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+
+fn main(argv: &[Bytes], logs: &AppendDir<Logs>) -> Int
+    needs FsOpenAppend<Logs>, FsAppend<Logs>, FsSync<Logs>, FsClose<Logs>, Stall {
+    if argv.len() != 2 {return 1;}
+    match recordSynced(logs, argv[1], b"record\n") {
+        Ok(_) => 0,
+        Err(OpenError.Missing) => 10,
+        Err(OpenError.Denied) => 11,
+        Err(OpenError.NotDirectory) => 12,
+        Err(OpenError.NameTooLong) => 13,
+        Err(OpenError.InvalidGrant) => 14,
+        Err(OpenError.InvalidGrantCloseUncertain) => 15,
+        Err(OpenError.Unsupported) => 16,
+        Err(OpenError.Retry) => 17,
+        Err(_: OpenError) => 18,
+        Err(FinishError.Work(_)) => 19,
+        Err(FinishError.Cleanup(_, e)) => match move e {
+            CloseError.CloseUncertain => 20, CloseError.Failed => 21,
+        },
+        Err(FinishError.Both(work, cleanup)) => {
+            match move cleanup { CloseError.CloseUncertain => {}, CloseError.Failed => {return 22;}, };
+            match move work {
+                SyncError.Failed => 23,
+                _: WriteError => 24,
+            }
+        },
+    }
+}

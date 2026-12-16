@@ -1,0 +1,6 @@
+enum OpenError {
+    Denied, Missing, NotDirectory, NameTooLong, InvalidGrant, Retry,
+    Unsupported, HandleLimit, Io, BindingError, InvalidGrantCloseFailed,
+    InvalidGrantCloseUncertain
+}
+enum CloseError { Failed, CloseUncertain }

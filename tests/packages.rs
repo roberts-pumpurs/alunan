@@ -8,6 +8,11 @@ fn write(dir: &Path, file: &str, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
 }
+fn managed(dir: &Path) -> std::ffi::OsString {
+    let mut value = std::ffi::OsString::from("managed:");
+    value.push(dir);
+    value
+}
 fn command(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_alunan"))
         .current_dir(dir)
@@ -427,8 +432,8 @@ fn copy_reports_the_confirmed_prefix_on_each_side_of_a_short_write() {
         include_str!("library/copy-errors.alu"),
         include_str!("library/copy-errors.c"),
     )
-    .env("ALUNAN_DIR_input", path)
-    .env("ALUNAN_DIR_logs", path)
+    .env("ALUNAN_DIR_input", managed(path))
+    .env("ALUNAN_DIR_logs", managed(path))
     .status()
     .unwrap();
     assert!(status.success(), "{status}");
@@ -513,13 +518,21 @@ fn directory_grants_check_literals_mode_count_and_host_refusal() {
     ok(dir, &["build", "read.alu", "-o", "read"]);
     let run = || {
         Command::new(dir.join("read"))
-            .env("ALUNAN_DIR_config", dir)
+            .env("ALUNAN_DIR_config", managed(dir))
             .output()
             .unwrap()
     };
     assert_eq!(
         Command::new(dir.join("read"))
             .env_remove("ALUNAN_DIR_config")
+            .status()
+            .unwrap()
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        Command::new(dir.join("read"))
+            .env("ALUNAN_DIR_config", dir)
             .status()
             .unwrap()
             .code(),
@@ -788,7 +801,7 @@ fn append_sync_requires_a_grant_and_an_existing_regular_file() {
     ok(dir, &["build", "sync.alu", "-o", "save"]);
     let run = || {
         Command::new(dir.join("save"))
-            .env("ALUNAN_DIR_logs", dir)
+            .env("ALUNAN_DIR_logs", managed(dir))
             .status()
             .unwrap()
             .code()
@@ -870,8 +883,8 @@ fn checked_library_composes_borrowed_and_owned_file_transfers() {
         write(dir, "config.toml", &"x".repeat(count));
         ok(dir, &["build", "libtest.alu", "-o", name]);
         let run = Command::new(dir.join(name))
-            .env("ALUNAN_DIR_logs", dir)
-            .env("ALUNAN_DIR_input", dir)
+            .env("ALUNAN_DIR_logs", managed(dir))
+            .env("ALUNAN_DIR_input", managed(dir))
             .output()
             .unwrap();
         assert!(run.status.success(), "{name}: {run:?}");
@@ -967,7 +980,7 @@ fn main(logs: &AppendDir<Log>) -> Int
     ok(dir, &["build", "save.alu", "-o", "save"]);
     assert!(
         Command::new(dir.join("save"))
-            .env("ALUNAN_DIR_logs", dir)
+            .env("ALUNAN_DIR_logs", managed(dir))
             .status()
             .unwrap()
             .success()
@@ -1329,4 +1342,86 @@ fn main() -> Unit needs Stdout { render(); }"#,
             previous = Some(message);
         }
     }
+}
+
+#[test]
+fn managed_directory_reports_lookup_failures_without_creating_a_file() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "caller.alu", include_str!("library/file-errors.alu"));
+    ok(dir, &["build", "caller.alu", "-o", "caller"]);
+    let run = |name: &str| {
+        Command::new(dir.join("caller"))
+            .env("ALUNAN_DIR_logs", managed(dir))
+            .arg(name)
+            .status()
+            .unwrap()
+            .code()
+    };
+    write(dir, "api/today.log", "old");
+    write(dir, "file", "");
+    assert_eq!(run("api/missing.log"), Some(10));
+    assert!(!dir.join("api/missing.log").exists());
+    assert_eq!(run("api/private.txt"), Some(11));
+    assert_eq!(run("file/today.log"), Some(12));
+    assert_eq!(run(&format!("api/{}.log", "a".repeat(4096))), Some(13));
+    fs::create_dir(dir.join("api/dir.log")).unwrap();
+    assert_eq!(run("api/dir.log"), Some(14));
+    symlink("api", dir.join("link")).unwrap();
+    symlink("today.log", dir.join("api/alias.log")).unwrap();
+    assert_eq!(run("link/today.log"), Some(11));
+    assert_eq!(run("api/alias.log"), Some(11));
+    assert_eq!(run("api/today.log"), Some(0));
+    assert_eq!(fs::read(dir.join("api/today.log")).unwrap(), b"oldrecord\n");
+}
+
+#[test]
+fn interrupted_file_close_keeps_work_and_cleanup_and_never_retries_the_number() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut run = with_faults(
+        dir,
+        include_str!("library/file-errors.alu"),
+        include_str!("library/file-errors.c"),
+    );
+    run.env("ALUNAN_DIR_logs", managed(dir))
+        .arg("app/today.log");
+    write(dir, "app/today.log", "old");
+    for (fault, status) in [
+        (None, 20),
+        (Some("FAIL_SYNC"), 23),
+        (Some("FAIL_WRITE"), 24),
+        (Some("LOSE_APPEND"), 15),
+    ] {
+        run.env_remove("FAIL_WRITE")
+            .env_remove("FAIL_SYNC")
+            .env_remove("LOSE_APPEND");
+        if let Some(key) = fault {
+            run.env(key, "1");
+        }
+        assert_eq!(run.status().unwrap().code(), Some(status), "{fault:?}");
+    }
+    assert_eq!(
+        fs::read(dir.join("app/today.log")).unwrap(),
+        b"oldrecord\nrecord\n"
+    );
+
+    let mut read = with_faults(
+        dir,
+        include_str!("library/readall.alu"),
+        include_str!("library/file-errors.c"),
+    );
+    write(dir, "config.toml", &"x".repeat(8193));
+    assert_eq!(
+        read.env("ALUNAN_DIR_input", managed(dir))
+            .status()
+            .unwrap()
+            .code(),
+        Some(3)
+    );
+    assert_eq!(
+        read.env("FAIL_GROWTH", "1").status().unwrap().code(),
+        Some(6)
+    );
 }

@@ -4,65 +4,109 @@
 #include <sys/syscall.h>
 #endif
 
-// All grants name existing directories. Resolve at most one child
-// directory and one regular file, always relative to an open descriptor.
+// The launcher must control the tree and guarantee regular file leaves,
+// stable mounts and reliable append placement for the entire grant.
 static int directory_grant(const char *key) {
-  const char *path = getenv(key);
-  return path ? open(path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)
-              : -1;
-}
-static int open_regular(int root, Bytes name, int access) {
-  if (!name.len || name.len >= PATH_MAX || memchr(name.data, 0, name.len))
+  const char *grant = getenv(key);
+  if (!grant || strncmp(grant, "managed:", 8) || !grant[8])
     return -1;
+#ifdef __APPLE__
+#if defined(O_RESOLVE_BENEATH) && defined(O_NOFOLLOW_ANY)
+  if (__builtin_available(macOS 27.0, *)) {
+    // First reviewed deployment for this provider.
+  } else {
+    return -1;
+  }
+#else
+  return -1;
+#endif
+#endif
+  return open(grant + 8, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
+}
+
+// Original single-file programs can declare only Denied and Failed.
+// The module resolver supplies the full error families.
+#ifdef OpenError_Denied
+#define OPEN_FAILURE(cause) OpenError_##cause
+#define CLOSE_FAILURE(cause) CloseError_##cause
+#else
+#define OPEN_FAILURE(cause) 1
+#define CLOSE_FAILURE(cause) 1
+#endif
+
+static int lookup_error(int code) {
+  switch (code) {
+  case EACCES:
+  case EPERM:
+  case ELOOP:
+  case EXDEV:
+    return OPEN_FAILURE(Denied);
+  case ENOENT:
+    return OPEN_FAILURE(Missing);
+  case ENOTDIR:
+    return OPEN_FAILURE(NotDirectory);
+  case ENAMETOOLONG:
+    return OPEN_FAILURE(NameTooLong);
+  case EISDIR:
+    return OPEN_FAILURE(InvalidGrant);
+  case EAGAIN:
+    return OPEN_FAILURE(Retry);
+  case EMFILE:
+  case ENFILE:
+    return OPEN_FAILURE(HandleLimit);
+  case ENOSYS:
+  case ENOTSUP:
+    return OPEN_FAILURE(Unsupported);
+  case EINVAL:
+    return OPEN_FAILURE(BindingError);
+  default:
+    return OPEN_FAILURE(Io);
+  }
+}
+
+static int open_regular(int root, Bytes name, int access, int *out) {
+  if (name.len >= PATH_MAX)
+    return OPEN_FAILURE(NameTooLong);
+  if (!name.len || memchr(name.data, 0, name.len))
+    return OPEN_FAILURE(Denied);
   char path[PATH_MAX];
   memcpy(path, name.data, name.len);
   path[name.len] = 0;
   char *slash = strchr(path, '/');
   if (*path == '.' || slash == path ||
       (slash && (!slash[1] || slash[1] == '.' || strchr(slash + 1, '/'))))
-    return -1;
-  int flags = access | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW;
+    return OPEN_FAILURE(Denied);
+  int flags = access | O_NONBLOCK | O_CLOEXEC;
+  int fd;
 #ifdef __linux__
-  // No fallback on kernels missing atomic mount and symlink checks.
   struct open_how how = {.flags = (unsigned)flags,
                          .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS |
                                     RESOLVE_NO_XDEV};
-  int fd = syscall(SYS_openat2, root, path, &how, sizeof how);
+  fd = syscall(SYS_openat2, root, path, &how, sizeof how);
+#elif defined(O_RESOLVE_BENEATH) && defined(O_NOFOLLOW_ANY)
+  fd = openat(root, path, flags | O_RESOLVE_BENEATH | O_NOFOLLOW_ANY);
 #else
-  struct stat base;
-  if (fstat(root, &base))
-    return -1;
-  int parent = root;
-  if (slash) {
-    *slash = 0;
-    parent =
-        openat(root, path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
-    if (parent < 0)
-      return -1;
-    struct stat child;
-    if (fstat(parent, &child) || child.st_dev != base.st_dev) {
-      close(parent);
-      return -1;
-    }
-  }
-  int fd = openat(parent, slash ? slash + 1 : path, flags);
-  if (parent != root)
-    close(parent);
+  return OPEN_FAILURE(Unsupported);
 #endif
   if (fd < 0)
-    return -1;
+    return lookup_error(errno);
   struct stat status;
-  if (fstat(fd, &status) || !S_ISREG(status.st_mode)
-#ifndef __linux__
-      || status.st_dev != base.st_dev
-#endif
-  ) {
-    close(fd);
-    return -1;
+  int mode = fcntl(fd, F_GETFL);
+  if (mode < 0 || (mode & (O_ACCMODE | O_APPEND)) != access ||
+      fstat(fd, &status) || !S_ISREG(status.st_mode)) {
+    if (close(fd))
+      return errno == EINTR ? OPEN_FAILURE(InvalidGrantCloseUncertain)
+                            : OPEN_FAILURE(InvalidGrantCloseFailed);
+    return OPEN_FAILURE(InvalidGrant);
   }
-  return fd;
+  *out = fd;
+  return 0;
 }
-static int close_regular(void *ctx) { return close((int)(intptr_t)ctx); }
+static int close_regular(void *ctx) {
+  if (!close((int)(intptr_t)ctx))
+    return 0;
+  return errno == EINTR ? CLOSE_FAILURE(CloseUncertain) : CLOSE_FAILURE(Failed);
+}
 static Result read_regular(void *ctx, Array dest) {
   int fd = (int)(intptr_t)ctx;
   return read_input(&fd, dest);
@@ -81,17 +125,19 @@ static Result append_regular(void *ctx, Bytes src) {
   return (Result){.error = err ? WRITE_ERROR : OK, .value = err};
 }
 static int grant_read(void *ctx, Bytes name, OwnedFile *file) {
-  int fd = open_regular(*(int *)ctx, name, O_RDONLY);
-  if (fd < 0)
-    return -1;
+  int fd;
+  int status = open_regular(*(int *)ctx, name, O_RDONLY, &fd);
+  if (status)
+    return status;
   *file = (OwnedFile){.reader = {(void *)(intptr_t)fd, read_regular},
                       .close = close_regular};
   return 0;
 }
 static int grant_append(void *ctx, Bytes name, OwnedFile *file) {
-  int fd = open_regular(*(int *)ctx, name, O_WRONLY | O_APPEND);
-  if (fd < 0)
-    return -1;
+  int fd;
+  int status = open_regular(*(int *)ctx, name, O_WRONLY | O_APPEND, &fd);
+  if (status)
+    return status;
   *file = (OwnedFile){.writer = {(void *)(intptr_t)fd, append_regular,
                                  append_prefix, sync_regular},
                       .close = close_regular};

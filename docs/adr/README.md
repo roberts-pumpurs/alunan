@@ -128,6 +128,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0116. TCP transfer errors](0116-tcp-transfer-errors.md)
 * [0118. Clock domains](0118-clock-domains.md)
 * [0119. Stream failures](0119-stream-failures.md)
+* [0120. Managed directories](0120-managed-directories.md)
 * [0085. Directory launch](0085-directory-launch.md)
 
 ### Program composition

@@ -39,6 +39,7 @@ const INPUTS: &[&str] = &[
     include_str!("adr_0071_host_environments/native.c"),
     include_str!("adr_0071_host_environments/network.c"),
     include_str!("adr_0071_host_environments/launch.c"),
+    include_str!("adr_0071_host_environments/files.alu"),
     include_str!("adr_0071_host_environments/files.c"),
     include_str!("adr_0039_native_backend/directory.c"),
     include_str!("adr_0039_native_backend/path.c"),

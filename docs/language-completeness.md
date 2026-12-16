@@ -21,6 +21,7 @@ subset leaves the rest of a proposal open.
 | 0116 | [TCP failures](adr/0116-tcp-transfer-errors.md) preserve the confirmed prefix and cause. | Counts cover one transfer. They do not confirm delivery to the peer. |
 | 0117, 0118 | [Signed record results](adr/0117-signed-record-results.md) distinguish [wall time and monotonic marks](adr/0118-clock-domains.md). | The command has one monotonic origin. Signed integers support comparisons. Signed arithmetic remains open. |
 | 0119 | [Stream failures](adr/0119-stream-failures.md) preserve causes and confirmed counts through stdout, stdin and file copy. WASI validates counts and settles pending transfers. | Other write failures require a catchall. The original Stdout.line adapter reports only WriteError. |
+| 0120 | [Managed directories](adr/0120-managed-directories.md) require a host guarantee. Native commands check file kind and mode and preserve lookup and close failures. | The host controls mounts and special files. Darwin directory launches require macOS 27 or later. |
 
 ### What changed after writing the WebSocket pair
 
