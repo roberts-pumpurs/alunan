@@ -526,8 +526,7 @@ pub fn resolve(mut declarations: Vec<Declaration>) -> Result<Resolved> {
     let mut traits = Vec::new();
     let mut implementations = Vec::new();
     // Name lookup must not depend on the order of declarations in the file.
-    for mut declaration in declarations {
-        crate::adr_0024_permission_aliases::resolve_lifetimes(&mut declaration)?;
+    for declaration in declarations {
         let (name, span) = match &declaration {
             Declaration::Impl { .. } => {
                 implementations.push(declaration);

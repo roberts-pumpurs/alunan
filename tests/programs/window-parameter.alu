@@ -1,0 +1,26 @@
+struct Window<'data, 'key> { bytes: &'data [u8], key: &'key [u8], count: usize }
+
+fn select<'k, 'line>(view: &Window<'line, 'k>) -> &'line [u8] {
+    view.bytes
+}
+
+fn apply<'a, 'b>(window: &Window<'a, 'b>, f: fn<'x, 'y>(&Window<'x, 'y>) -> &'x [u8]) -> &'a [u8] {
+    f(&window)
+}
+
+fn scan<'text, 'key>(view: &mut Window<'text, 'key>) -> &'text [u8] {
+    view.count = 1;
+    apply(&view, select)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut line = [b'x'; 2];
+    let mut prefix = [b'p'; 1];
+    let mut window = Window { key: &prefix[0..1], bytes: &line[0..2], count: 0 };
+    let hit = scan(&mut window);
+    if window.count != 1 { return 1; }
+    prefix[0] = b'q';
+    discard Stdout.line(hit);
+    line[0] = b'y';
+    0
+}

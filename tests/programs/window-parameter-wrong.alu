@@ -1,0 +1,5 @@
+struct Window<'data, 'key> { bytes: &'data [u8], key: &'key [u8] }
+
+fn select<'line, 'k>(view: &Window<'k, 'line>) -> &'line [u8] {
+    view.bytes
+}

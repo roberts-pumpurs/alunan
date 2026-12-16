@@ -230,9 +230,20 @@ a second field keeps both sources live at the caller. Run
 `cargo test --locked stored_lifetimes` to compare clean and cached
 checks, including a change to the lifetime of the key.
 
-This covers struct declarations, constructors and inherent methods.
-Explicit lifetime arguments on ordinary struct parameters and mixing
-allocator and lifetime parameters on one struct remain open.
+[The parameter example](../../tests/programs/window-parameter.alu)
+passes `&mut Window<'text, 'key>` to `scan`. It updates the count
+and calls a helper whose callback takes `&Window<'x, 'y>`. The
+callback returns `&'x [u8]`. Follow the first argument of each
+`Window` to see why the caller can still change the key.
+
+Run `cargo test --locked window_parameters`. Swapping the two
+[argument positions](../../tests/programs/window-parameter-wrong.alu)
+changes which field can supply the result. Swapping the callback's
+return lifetime makes the diagnostic name both fields. The
+[operation example](../../tests/programs/window-operation.alu)
+checks the same contract across an effect and its handler.
+Combining an allocator identity and stored lifetimes on one struct
+remains open.
 
 ## Callback lifetimes
 

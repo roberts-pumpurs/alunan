@@ -1,0 +1,26 @@
+struct Window<'a, 'b> { bytes: &'a [u8], key: &'b [u8] }
+
+effect Select {
+    fn choose<'line, 'k>(view: &Window<'line, 'k>) -> &'line [u8];
+}
+
+handler First implements Select {
+    fn choose<'x, 'y>(view: &Window<'x, 'y>) -> &'x [u8] {
+        view.bytes
+    }
+}
+
+fn read<'k, 'a>(input: &Window<'a, 'k>) -> &'a [u8] needs Select {
+    Select.choose(&input)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut line = [b'a'; 2];
+    let mut key = [b'b'; 2];
+    let view = Window { bytes: &line[0..2], key: &key[0..2] };
+    let answer = handle read(&view) with First;
+    key[0] = b'k';
+    discard Stdout.line(answer);
+    line[0] = b'x';
+    0
+}

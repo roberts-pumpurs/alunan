@@ -33,24 +33,6 @@ impl Signature {
     }
 }
 
-// Normalize before registering effects, handlers or callback instances.
-// A named output has exactly the same sources as an explicit from list.
-pub fn resolve_lifetimes(declaration: &mut crate::syntax::Declaration) -> Result<()> {
-    use crate::syntax::Declaration;
-    match declaration {
-        Declaration::Function(f) => name_sources(&mut f.header),
-        Declaration::Impl { methods, .. } | Declaration::Handler { methods, .. } => methods
-            .iter_mut()
-            .try_for_each(|f| name_sources(&mut f.header)),
-        Declaration::Trait { methods, .. }
-        | Declaration::Effect {
-            operations: methods,
-            ..
-        } => methods.iter_mut().try_for_each(name_sources),
-        _ => Ok(()),
-    }
-}
-
 fn take_lifetime(ty: &mut TypeName) -> Option<(String, Span)> {
     if let Some(Bound::Lifetime(name, site)) = &mut ty.bound {
         let life = (std::mem::take(name), site.clone());

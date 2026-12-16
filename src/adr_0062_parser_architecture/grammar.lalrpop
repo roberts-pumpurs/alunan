@@ -101,10 +101,17 @@ Param: Parameter = {
     <l:@L> "&" <name:Name> <r:@R> =>
         Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:None,span:l..r}},
     <m:"mut"?> <name:Name> ":" <ty:ParameterType> => Parameter::Value { mutable:m.is_some(), name, ty },
-    <l:@L> <name:Name> ":" "fn" <lifetimes:("<" <List<Lifetime>> ">")?> "(" <params:List<FieldType>?> ")" <result:("->" <ViewResult>)?> <variable:("needs" <Name>)?> <r:@R> =>
+    <l:@L> <name:Name> ":" "fn" <lifetimes:("<" <List<Lifetime>> ">")?> "(" <params:List<CallbackType>?> ")" <result:("->" <ViewResult>)?> <variable:("needs" <Name>)?> <r:@R> =>
         Parameter::Callback { name, lifetimes:lifetimes.unwrap_or_default(), params: params.unwrap_or_default(), result, variable, span: l..r },
 };
+StoredReference: TypeName = {
+    <l:@L> "&" <m:"mut"?> <name:Name> "<" <args:List<Lifetime>> ">" <r:@R> =>
+        TypeName { name, args:vec![], span:l..r, bound:Some(Bound::Stored(
+            if m.is_some() {crate::ownership::Access::Exclusive} else {crate::ownership::Access::Shared}, args)) },
+};
+CallbackType: TypeName = { FieldType, StoredReference };
 ParameterType: TypeName = {
+    StoredReference,
     NamedReference,
     <l:@L> "&" <life:Lifetime> "mut" "[" <item:Name> "]" <r:@R> =>
         TypeName { bound: Some(Bound::Lifetime(life.0,life.1)), name: format!("&mut [{item}]"), args: vec![], span: l..r },

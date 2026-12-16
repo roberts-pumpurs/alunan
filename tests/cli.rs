@@ -1997,3 +1997,58 @@ fn borrowed_remainders_report_the_field_in_the_original_record() {
         assert!(error.contains(reason), "{error} expected {reason}");
     }
 }
+
+#[test]
+fn window_parameters_check_field_positions_and_separate_binders() {
+    let bad = include_str!("programs/window-parameter-wrong.alu");
+    let source = include_str!("programs/window-parameter.alu");
+    let handler = include_str!("programs/window-operation.alu");
+    let callback = source.replace("-> &'x [u8]", "-> &'y [u8]");
+    let error = rejection("window-parameter", &callback);
+    for text in ["callback `select`", "argument 1.bytes", "argument 1.key"] {
+        assert!(error.contains(text), "{error}");
+    }
+    for (edit, reason) in [
+        (bad.to_string(), "`view.bytes` is outside"),
+        (
+            source.replace("view.bytes", "view.key"),
+            "`view.key` is outside",
+        ),
+        (
+            source.replace("&Window<'x, 'y>", "&Window<'a, 'y>"),
+            "undeclared lifetime `'a`",
+        ),
+        (
+            source.replace("&Window<'line, 'k>", "&Window<'line>"),
+            "expected 2 lifetime arguments",
+        ),
+        (
+            source.replace("&mut Window<'text, 'key>", "&mut Window<'text, 'text>"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            source.replace("&mut Window<'text, 'key>", "&Window<'text, 'key>"),
+            "&mut count",
+        ),
+        (
+            source.replace("prefix[0] =", "line[0] ="),
+            "invalidate borrowed bytes",
+        ),
+        (
+            handler
+                .replace("-> &'x [u8]", "-> &'y [u8]")
+                .replace("view.bytes", "view.key"),
+            "does not match",
+        ),
+        (
+            handler.replace("key[0] =", "line[0] ="),
+            "invalidate borrowed bytes",
+        ),
+    ] {
+        let diagnostic = rejection("window-parameter", &edit);
+        assert!(
+            diagnostic.contains(reason),
+            "{diagnostic} expected {reason}"
+        );
+    }
+}

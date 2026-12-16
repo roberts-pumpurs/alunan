@@ -1265,7 +1265,7 @@ fn field_growth_rechecks_a_lost_brand_and_erases_its_name() {
     let src = include_str!("programs/field-growth.alu");
     let renamed = src.replace("<P>", "<Pool>");
     let erased = src.replace("&mut State<P>", "&mut State");
-    compare_brand_edits(src, &renamed, &erased, "name the allocator identity");
+    compare_erased_names(src, &renamed, &erased, "name the allocator identity");
 }
 
 #[test]
@@ -1273,10 +1273,10 @@ fn method_growth_rechecks_the_impl_argument_and_erases_its_name() {
     let src = include_str!("programs/method-growth.alu");
     let renamed = src.replace("<S>", "<Scratch>");
     let wrong = src.replace("impl<S> State<S>", "impl<S> State<T>");
-    compare_brand_edits(src, &renamed, &wrong, "expected allocator identity `S`");
+    compare_erased_names(src, &renamed, &wrong, "expected allocator identity `S`");
 }
 
-fn compare_brand_edits(src: &str, renamed: &str, invalid: &str, reason: &str) {
+fn compare_erased_names(src: &str, renamed: &str, invalid: &str, reason: &str) {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("source.alu");
     fs::write(&file, src).unwrap();
@@ -1355,4 +1355,15 @@ fn borrowed_remainders_erase_to_direct_access_and_recheck_the_last_use() {
             );
         }
     }
+}
+
+#[test]
+fn window_parameters_recheck_changed_lifetimes_and_erase_renamings() {
+    let src = include_str!("programs/window-parameter.alu");
+    let renamed = src
+        .replace("'line", "'row")
+        .replace("'x,", "'item,")
+        .replace("&'x ", "&'item ");
+    let wrong = src.replace("&Window<'line, 'k>", "&Window<'k, 'line>");
+    compare_erased_names(src, &renamed, &wrong, "argument 1.key");
 }

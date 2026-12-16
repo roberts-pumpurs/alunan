@@ -1984,3 +1984,9 @@ fn borrowed_remainders_keep_the_original_layout_and_release_each_owner() {
     compare_sanitized_program("borrow-rest", "line\n");
     check_record_storage("borrow-rest-owned");
 }
+
+#[test]
+fn window_parameters_keep_the_result_source_through_callbacks_and_handlers() {
+    compare_sanitized_program("window-parameter", "xx\n");
+    compare_sanitized_program("window-operation", "aa\n");
+}

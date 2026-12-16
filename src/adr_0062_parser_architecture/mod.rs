@@ -106,6 +106,7 @@ pub struct Header {
 pub type LimitClause = Vec<(LimitExpr, Binary, LimitExpr)>;
 
 pub enum Bound {
+    Stored(crate::ownership::Access, Vec<(String, Span)>),
     Lifetime(String, Span),
     BorrowFields(Vec<crate::adr_0023_mixed_field_borrows::Field>),
     Fields(

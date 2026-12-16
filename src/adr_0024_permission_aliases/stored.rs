@@ -6,13 +6,38 @@ use crate::{
     data::Span,
     diagnostic::{Error, Result},
     ownership::Access,
-    syntax::{Bound, Declaration, Generic, Parameter},
+    syntax::{Bound, Declaration, Generic, Header, Parameter, TypeName},
 };
 use std::collections::BTreeMap;
 
 struct Stored {
     arity: usize,
     fields: Vec<(String, Option<usize>)>,
+}
+
+impl Stored {
+    fn permissions(&self, access: Access, arguments: &[(String, Span)], site: &Span) -> Bound {
+        Bound::BorrowFields(
+            self.fields
+                .iter()
+                .map(|(name, slot)| Field {
+                    name: (name.clone(), site.clone()),
+                    access,
+                    lifetime: slot.map(|i| arguments[i].clone()),
+                })
+                .collect(),
+        )
+    }
+
+    fn check_arity(&self, name: &str, count: usize, site: &Span) -> Result<()> {
+        if count != self.arity {
+            return Err(Error::new(
+                site.clone(),
+                format!("expected {} lifetime arguments for {name}", self.arity),
+            ));
+        }
+        Ok(())
+    }
 }
 
 fn unique(names: &[(String, Span)]) -> Result<()> {
@@ -70,7 +95,7 @@ pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
             records.insert(name.clone(), stored);
         }
     }
-    for declaration in declarations {
+    for declaration in &mut *declarations {
         let Declaration::Impl {
             bound: None,
             brand: None,
@@ -93,12 +118,7 @@ pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
             continue;
         };
         unique(lifetimes)?;
-        if stored.arity != arguments.len() {
-            return Err(Error::new(
-                span.clone(),
-                format!("expected {} lifetime arguments for {record}", stored.arity),
-            ));
-        }
+        stored.check_arity(record, arguments.len(), span)?;
         for (life, site) in arguments.iter() {
             if !lifetimes.iter().any(|(name, _)| name == life) {
                 return Err(Error::new(
@@ -133,17 +153,69 @@ pub fn expand(declarations: &mut [Declaration]) -> Result<()> {
                 _ => continue,
             };
             ty.name = "&Self".into();
-            ty.bound = Some(Bound::BorrowFields(
-                stored
-                    .fields
-                    .iter()
-                    .map(|(name, slot)| Field {
-                        name: (name.clone(), ty.span.clone()),
-                        access,
-                        lifetime: slot.map(|i| arguments[i].clone()),
-                    })
-                    .collect(),
-            ));
+            ty.bound = Some(stored.permissions(access, arguments, &ty.span));
+        }
+    }
+
+    // Expand stored arguments in the scope that binds them. A callback
+    // has its own lifetime parameters, independent of the enclosing header.
+    let expand_type = |ty: &mut TypeName, declared: &dyn Fn(&str) -> bool| -> Result<()> {
+        let Some(Bound::Stored(access, args)) = &ty.bound else {
+            return Ok(());
+        };
+        let stored = records.get(&ty.name).ok_or_else(|| {
+            Error::new(
+                ty.span.clone(),
+                format!("{} declares no stored lifetimes", ty.name),
+            )
+        })?;
+        stored.check_arity(&ty.name, args.len(), &ty.span)?;
+        for (life, site) in args {
+            if !declared(life) {
+                return Err(Error::new(
+                    site.clone(),
+                    format!("undeclared lifetime `{life}` on {}", ty.name),
+                ));
+            }
+        }
+        ty.bound = Some(stored.permissions(*access, args, &ty.span));
+        Ok(())
+    };
+    let resolve = |header: &mut Header| -> Result<()> {
+        for param in &mut header.params {
+            match param {
+                Parameter::Value { ty, .. } => {
+                    expand_type(ty, &|life| header.generics.iter().any(|g| g.name == life))?
+                }
+                Parameter::Callback {
+                    params, lifetimes, ..
+                } => {
+                    for ty in params {
+                        expand_type(ty, &|life| lifetimes.iter().any(|(name, _)| name == life))?;
+                    }
+                }
+            }
+        }
+        super::name_sources(header)
+    };
+    for decl in declarations {
+        match decl {
+            Declaration::Function(f) => resolve(&mut f.header)?,
+            Declaration::Impl { methods, .. } | Declaration::Handler { methods, .. } => {
+                for f in methods {
+                    resolve(&mut f.header)?;
+                }
+            }
+            Declaration::Trait { methods, .. }
+            | Declaration::Effect {
+                operations: methods,
+                ..
+            } => {
+                for header in methods {
+                    resolve(header)?;
+                }
+            }
+            _ => {}
         }
     }
     Ok(())
