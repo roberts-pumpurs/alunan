@@ -281,3 +281,19 @@ the matching argument or the [callback declaration](../../tests/programs/inline-
 to resolve the ticket type. If [no argument supplies the identity](../../tests/programs/inline-recovery-unknown.alu),
 bind the result with an explicit type before the call.
 Run `cargo test --locked inline_recovery`.
+
+## Inline errors
+
+Which allocator does `Err(OutOfMemory)` use when the parameter
+type is `Result<Buffer<Y>, OutOfMemory>`? The error carries no
+buffer. In [the callback](../../tests/programs/inline-failure-callback.alu),
+follow `Y` to the second allocator passed to `relay`. The first
+allocator belongs to a local arena.
+
+In [the direct call](../../tests/programs/inline-failure.alu), the
+last argument supplies the allocator for a pair of owners. The
+compiler can wait for that identity to finish checking the result.
+It must still evaluate `mark(b"reason", 9)` before `mark(b"next", 9)`.
+If [the call supplies no identity](../../tests/programs/inline-failure-unknown.alu),
+declare the result type on a local binding. Run
+`cargo test --locked inline_failure`.

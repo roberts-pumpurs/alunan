@@ -4414,3 +4414,34 @@ fn mutual_tail_rechecks_unchanged_callers_when_another_edge_stops_decreasing() {
     assert!(stalled.contains("relay(n, repeat)") && stalled.contains("start(n, repeat)"));
     assert!(!stalled.contains("step(n, repeat)"));
 }
+
+#[test]
+fn inline_failure_uses_the_caller_identity_and_preserves_argument_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/inline-failure.alu");
+    for program in [source.to_owned(), source.replace("<A, B>", "<B, A>")] {
+        fs::write(&file, program).unwrap();
+        trace(home, &file);
+        let output = invoke(home, &file, "run", &[]);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, b"reason\nnext\nmatched\n");
+        assert_eq!(output, invoke(&home.join("clean"), &file, "run", &[]));
+    }
+    let missing = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/inline-failure-unknown.alu"),
+    );
+    assert!(
+        missing.contains("cannot infer allocator identity `A` from Err"),
+        "{missing}"
+    );
+    let wrong = rejected_edits(
+        home,
+        &file,
+        &source.replace("Issue.Missing(mark(b\"reason\", 9))", "OutOfMemory"),
+    );
+    assert!(wrong.contains("invalid error for Issue"), "{wrong}");
+}

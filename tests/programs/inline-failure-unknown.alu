@@ -1,0 +1,8 @@
+fn forward<A>(result: Result<Buffer<A>, OutOfMemory>) -> Result<Buffer<A>, OutOfMemory> {
+    move result
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let result = forward(Err(OutOfMemory));
+    0
+}

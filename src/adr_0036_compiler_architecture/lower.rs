@@ -1717,7 +1717,7 @@ impl Builder<'_> {
         }
         let start = self.loans.len();
         let mut values = Vec::new();
-        let mut successes = Vec::new();
+        let mut pending_results = Vec::new();
         for (index, (_, ty)) in callee.params.iter().enumerate() {
             let arg = argument(index);
             if let Ty::OwnedFile(want) = *ty {
@@ -1729,16 +1729,29 @@ impl Builder<'_> {
             } else if let Ty::Result(want, errors) = *ty
                 && ty.owns_resource()
             {
-                // An inline scalar success carries no allocator. Evaluate the
-                // payload in order and wait for the other arguments to bind it.
-                if let ResultShape::Recovery(_, scalar) = want
-                    && let Kind::Call(n, fields) = &arg.kind
-                    && n == "Ok"
+                // When only the opposite case owns storage, this payload has
+                // no allocator. Evaluate it in order, then use the other inputs
+                // to bind the identity before constructing the Result.
+                if let Kind::Call(n, fields) = &arg.kind
                     && let [payload] = fields.as_slice()
                 {
-                    values.push(self.expect(payload, scalar.ty())?);
-                    successes.push(index);
-                    continue;
+                    match (n.as_str(), want) {
+                        ("Ok", ResultShape::Recovery(_, scalar)) => {
+                            let value = self.expect(payload, scalar.ty())?;
+                            values.push(value);
+                            pending_results.push((index, n, Op::Ok(value)));
+                            continue;
+                        }
+                        ("Err", ResultShape::Buffer(_) | ResultShape::Record(_))
+                            if ty.holds_buffer() && !errors.owns() =>
+                        {
+                            let error = self.error_field(payload, Ty::Error(errors))?;
+                            values.push(error);
+                            pending_results.push((index, n, Op::Copy(error)));
+                            continue;
+                        }
+                        _ => {}
+                    }
                 }
                 // A move produces a fresh Result slot. Match the shape here,
                 // then infer its allocator alongside the other arguments.
@@ -1801,7 +1814,7 @@ impl Builder<'_> {
                 values.push(self.argument(arg, *ty)?);
             }
         }
-        for i in successes {
+        for (i, constructor, op) in pending_results {
             let formal = callee.params[i].1;
             let slot = crate::identity::parameter(formal).unwrap();
             let brand = if let Some(callback) = callback {
@@ -1823,13 +1836,13 @@ impl Builder<'_> {
                 return Err(Error::new(
                     argument(i).span.clone(),
                     format!(
-                        "cannot infer allocator identity `{}` from Ok, bind the Result with an explicit type before calling {name}",
+                        "cannot infer allocator identity `{}` from {constructor}, bind the Result with an explicit type before calling {name}",
                         callee.brands[slot]
                     ),
                 ));
             };
             let ty = crate::identity::substitute(formal, |_| brand);
-            values[i] = self.emit(ty, Op::Ok(values[i]), &argument(i).span);
+            values[i] = self.emit(ty, op, &argument(i).span);
         }
         if callee.result.owns_file() {
             for (i, &id) in values.iter().enumerate() {

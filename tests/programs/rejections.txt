@@ -92,6 +92,7 @@ host-capability-wrong.alu expected &Destination<Logs>, found &Destination<Audit>
 incomplete-bool.alu missing match arm for false
 incomplete.alu missing match arm for Err(error: WriteError)
 info-exits-missing.alu inspect requires Catch<PanicInfo> here
+inline-failure-unknown.alu cannot infer allocator identity `A` from Err, bind the Result with an explicit type before calling forward
 inline-recovery-unknown.alu cannot infer allocator identity `A` from Ok, bind the Result with an explicit type before calling forward
 joined-bound-handler.alu cannot prove the required count bound
 joined-bound-stale.alu cannot prove the required count bound

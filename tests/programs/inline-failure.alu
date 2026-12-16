@@ -1,0 +1,28 @@
+enum Issue { Missing(usize) }
+
+fn mark(label: Bytes, value: usize) -> usize needs Stdout {
+    discard Stdout.line(label);
+    value
+}
+
+fn consume<A, B>(spare: Buffer<A>, result: Result<(Buffer<B>, String<B>), Issue>,
+                 expected: usize, alloc: &mut Allocator<B>) -> Buffer<A> needs Free<B>, Stdout {
+    match move result {
+        Ok((data, title)) => {
+            Buffer.free(move data, alloc);
+            String.free(move title, alloc);
+            move spare
+        },
+        Err(Issue.Missing(n)) => {
+            if n == expected { discard Stdout.line(b"matched"); }
+            move spare
+        },
+    }
+}
+
+fn main<X>(args: &[Bytes], alloc: &mut Allocator<X>) -> Int needs Free<X>, Stdout {
+    let buf: Buffer<X> = Buffer.empty();
+    let out = consume(move buf, Err(Issue.Missing(mark(b"reason", 9))), mark(b"next", 9), alloc);
+    Buffer.free(move out, alloc);
+    0
+}
