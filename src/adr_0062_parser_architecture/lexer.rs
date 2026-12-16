@@ -9,6 +9,8 @@ pub enum Token<'a> {
     Name(&'a str),
     Lifetime(&'a str),
     Number(usize),
+    U32(u32),
+    U64(usize),
     Byte(u8),
     Bytes(Vec<u8>),
     Text(String),
@@ -79,6 +81,25 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
                             errors.push(Error::new(
                                 start..start + size,
                                 "expected a decimal byte in 0..=255",
+                            ));
+                            rest = &rest[size..];
+                            continue;
+                        }
+                    }
+                }
+                _ if first.is_ascii_digit() && (word.ends_with("u32") || word.ends_with("u64")) => {
+                    let (digits, suffix) = word.split_at(size - 3);
+                    let literal = if suffix == "u32" {
+                        digits.parse().map(Token::U32)
+                    } else {
+                        digits.parse().map(Token::U64)
+                    };
+                    match literal {
+                        Ok(token) => token,
+                        Err(_) => {
+                            errors.push(Error::new(
+                                start..start + size,
+                                format!("literal does not fit {suffix}"),
                             ));
                             rest = &rest[size..];
                             continue;

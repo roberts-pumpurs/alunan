@@ -53,6 +53,8 @@ finish-discard.alu cannot discard the cleanup owner, bind and release or transfe
 finish-missing.alu missing match arm for Err(FinishError<Int, ReadError, WriteError>.Both(_, _))
 finish-record-lost.alu cannot discard the cleanup owner, bind and release or transfer it
 finish-record-wrong.alu cannot propagate a cleanup owner to a different allocator identity
+fixed-width-mixed.alu expected u64, found usize
+fixed-width-overflow.alu cannot prove the sum fits u32
 grant-escape.alu grant `G` cannot leave this scope
 grant-handler-extra.alu Mirror.write requires FsAppend<S, H>
 grant-mixed.alu grant mismatch in closeIn: expected B, found A
@@ -119,7 +121,7 @@ receiver-missing.alu SearchState without { count } lacks required field `count`
 record-wrong-guard.alu cannot prove the byte index is below the slice length
 refill-index.alu cannot prove the byte index is below the slice length
 remainder-removed.alu State without { file } has no field `file`
-repeated-state.alu cannot prove recursive calls decrease the usize arguments in declaration order
+repeated-state.alu cannot prove recursive calls decrease the unsigned counters in declaration order
 reset.alu cannot prove loop progress on every back edge
 resolution-duplicates.alu duplicate declaration `read`
 resolution-errors.alu unsupported type `Missing`

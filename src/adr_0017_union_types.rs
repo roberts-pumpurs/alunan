@@ -10,11 +10,13 @@ use crate::{
 pub struct Scalars(u8);
 
 impl Scalars {
-    const MEMBERS: [Scalar; 5] = [
+    const MEMBERS: [Scalar; 7] = [
         Scalar::Int,
         Scalar::Unit,
         Scalar::Bool,
         Scalar::U8,
+        Scalar::U32,
+        Scalar::U64,
         Scalar::Usize,
     ];
 

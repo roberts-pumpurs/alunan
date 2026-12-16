@@ -456,10 +456,15 @@ impl Builder<'_> {
                         }
                         for (_, limit) in bound.clauses.iter_mut().flatten() {
                             limit.for_each_slot(&mut |id| {
-                                *id = self.emit(Ty::Usize, Op::SnapshotLimit(*id), &ty.span);
+                                // A slice contributes its length to the bound.
+                                let width = match self.ty(*id) {
+                                    t @ (Ty::U32 | Ty::U64) => t,
+                                    _ => Ty::Usize,
+                                };
+                                *id = self.emit(width, Op::SnapshotLimit(*id), &ty.span);
                             });
                         }
-                        let base = crate::aliases::limits::base(ty);
+                        let base = self.defs.aliases.limit_base(ty)?;
                         let value = self.expect(init, base)?;
                         let proof = self.emit(Ty::Unit, Op::CheckLimit(value, bound), &init.span);
                         self.body.limit_sites.insert(proof, site);
@@ -497,6 +502,8 @@ impl Builder<'_> {
                             && !matches!(
                                 expected,
                                 Ty::Usize
+                                    | Ty::U32
+                                    | Ty::U64
                                     | Ty::Bool
                                     | Ty::Record(_)
                                     | Ty::OwnedFile(_)
@@ -547,6 +554,8 @@ impl Builder<'_> {
                                 && !matches!(
                                     self.ty(src),
                                     Ty::Usize
+                                        | Ty::U32
+                                        | Ty::U64
                                         | Ty::Bool
                                         | Ty::Buffer(_)
                                         | Ty::OwnedFile(_)
@@ -576,6 +585,8 @@ impl Builder<'_> {
                                     self.ty(id),
                                     Ty::Bool
                                         | Ty::Usize
+                                        | Ty::U32
+                                        | Ty::U64
                                         | Ty::Buffer(_)
                                         | Ty::OwnedFile(_)
                                         | Ty::Record(_)
@@ -650,7 +661,7 @@ impl Builder<'_> {
                             return Err(Error::new(place.span.clone(), message));
                         }
                         if !mutable
-                            || !matches!(self.ty(id), Ty::Bool | Ty::Usize)
+                            || !matches!(self.ty(id), Ty::Bool | Ty::Usize | Ty::U32 | Ty::U64)
                             || self.function.captures.iter().any(|(n, _)| name == n)
                         {
                             return Err(Error::new(
@@ -703,10 +714,13 @@ impl Builder<'_> {
                             "cannot increment an immutable binding",
                         ));
                     }
-                    if self.ty(dest) != Ty::Usize {
-                        return Err(Error::new(s.span.clone(), "expected a usize counter"));
+                    if !self.ty(dest).is_counter() {
+                        return Err(Error::new(
+                            s.span.clone(),
+                            "expected a usize, u32 or u64 counter",
+                        ));
                     }
-                    let step = self.expect(expr, Ty::Usize)?;
+                    let step = self.expect(expr, self.ty(dest))?;
                     self.assign(dest, Op::Binary(Binary::Add, dest, step), &s.span);
                 }
                 Statement::Break => {
@@ -1137,6 +1151,12 @@ impl Builder<'_> {
             }
             Kind::Text(text) => (Ty::Text, Op::Bytes(text.as_bytes().into())),
             Kind::Bytes(bytes) => (Ty::Bytes, Op::Bytes(bytes.as_slice().into())),
+            Kind::Constant(n, Ty::Usize) if let Some(ty @ (Ty::U32 | Ty::U64)) = expected => {
+                if ty == Ty::U32 && *n > u32::MAX as usize {
+                    return Err(Error::new(span.clone(), "literal does not fit u32"));
+                }
+                (ty, Op::Constant(*n))
+            }
             Kind::Constant(n, Ty::Usize)
                 if expected == Some(Ty::Int)
                     || matches!(expected, Some(Ty::Union(set)) if set.contains(Scalar::Int) && !set.contains(Scalar::Usize)) =>
@@ -1417,12 +1437,14 @@ impl Builder<'_> {
             }
             Kind::Not(value) => (Ty::Bool, Op::Not(self.expect(value, Ty::Bool)?)),
             Kind::Binary(op, a, b) => {
-                let left = self.expr(a)?;
+                let width = expected
+                    .filter(|ty| ty.is_counter() && matches!(op, Binary::Add | Binary::Sub));
+                let left = self.expr_with_type(a, width)?;
                 let input = self.ty(left);
                 let output = match (op, input) {
-                    (Binary::Add | Binary::Sub, Ty::Usize) => Ty::Usize,
-                    (Binary::Eq | Binary::Ne, Ty::Bool | Ty::U8 | Ty::Usize | Ty::Int) => Ty::Bool,
-                    (Binary::Lt | Binary::Le | Binary::Ge | Binary::Gt, Ty::Usize) => Ty::Bool,
+                    (Binary::Add | Binary::Sub, t) if t.is_counter() => input,
+                    (Binary::Eq | Binary::Ne, Ty::Bool | Ty::U8 | Ty::Int) => Ty::Bool,
+                    (_, t) if t.is_counter() => Ty::Bool,
                     _ => {
                         return Err(Error::new(
                             span.clone(),
@@ -2174,7 +2196,9 @@ impl Builder<'_> {
             })?;
             let default = match success {
                 ResultShape::Recovery(_) | ResultShape::UNIT | ResultShape::BOOL => Errors::WRITE,
-                ResultShape::INT | ResultShape::USIZE => Errors::READ,
+                ResultShape::INT
+                | ResultShape::USIZE
+                | ResultShape::Scalar(Scalar::U32 | Scalar::U64) => Errors::READ,
                 ResultShape::U8 => Errors::BOUNDS,
                 ResultShape::Text => Errors::UTF8,
                 ResultShape::Buffer(_) | ResultShape::Record(_) => Errors::MEMORY,

@@ -354,19 +354,25 @@ impl Builder<'_> {
         let record = self.ty(self.held.root(id)).record().unwrap();
         let decl = self.defs.aliases.records.get(record);
         let field = &decl.fields[i];
-        if !matches!(field.ty, Ty::Usize | Ty::Int | Ty::U8 | Ty::Bool) {
+        if !matches!(
+            field.ty,
+            Ty::Usize | Ty::U32 | Ty::U64 | Ty::Int | Ty::U8 | Ty::Bool
+        ) {
             return Err(Error::new(
                 site.clone(),
                 "field assignment currently requires a scalar",
             ));
         }
-        if increment && field.ty != Ty::Usize {
-            return Err(Error::new(site.clone(), "expected a usize counter"));
+        if increment && !field.ty.is_counter() {
+            return Err(Error::new(
+                site.clone(),
+                "expected a usize, u32 or u64 counter",
+            ));
         }
         let value = self.expect(rhs, field.ty)?;
         let value = if increment {
             let current = self.field_value(id, i, field, site);
-            self.emit(Ty::Usize, Op::Binary(Binary::Add, current, value), site)
+            self.emit(field.ty, Op::Binary(Binary::Add, current, value), site)
         } else {
             value
         };

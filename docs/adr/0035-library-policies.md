@@ -244,7 +244,9 @@ rg -M 170 'same_rule|changed_rule|has_prefix' "$out/policy_library.s"
 ## Checked field values
 
 Run `cargo test --locked library_policies`. The [ID program](../../tests/programs/positive-id.alu)
-uses `usize` because the compiler does not yet support `u64`.
+uses `usize` to accept the argument count. The
+[fixed-width example](../../tests/programs/fixed-width.alu) uses the
+`u64` declaration above and checks the largest possible ID.
 The guard before `CustomerId { value: n }` proves that the ID is positive.
 The function `index` can subtract one without repeating the guard.
 Both [zero constructors](../../tests/programs/zero-id.alu) fail at the

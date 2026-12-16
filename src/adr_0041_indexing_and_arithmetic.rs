@@ -1,10 +1,10 @@
-use crate::data::{Binary, ByteIndex, Op};
+use crate::data::{Binary, ByteIndex, Op, Ty};
 
-pub fn requirement(op: &Op) -> Option<&'static str> {
+pub fn requirement(op: &Op, dest: Ty) -> Option<&'static str> {
     match op {
         Op::CheckProgress(_) => Some("cannot prove loop progress on every back edge"),
         Op::CheckDecrease(_) => {
-            Some("cannot prove recursive calls decrease the usize arguments in declaration order")
+            Some("cannot prove recursive calls decrease the unsigned counters in declaration order")
         }
         Op::CheckLimit(..) => Some("cannot prove the required count bound"),
         Op::CheckRead(..) => Some("cannot prove the read count fits the destination"),
@@ -15,7 +15,11 @@ pub fn requirement(op: &Op) -> Option<&'static str> {
         Op::Index(..) | Op::ByteRef(..) | Op::Store(..) => {
             Some("cannot prove the byte index is below the slice length")
         }
-        Op::Binary(Binary::Add, ..) => Some("cannot prove the sum fits usize"),
+        Op::Binary(Binary::Add, ..) => Some(match dest {
+            Ty::U32 => "cannot prove the sum fits u32",
+            Ty::U64 => "cannot prove the sum fits u64",
+            _ => "cannot prove the sum fits usize",
+        }),
         Op::Binary(Binary::Sub, ..) => Some("cannot prove the subtraction stays nonnegative"),
         _ => None,
     }
@@ -151,6 +155,84 @@ mod checked_offsets {
         ] {
             let err = compile(&bad).err().unwrap();
             assert!(err.message.contains("byte index"), "{err:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod fixed_width {
+    use crate::compiler::compile;
+
+    #[test]
+    fn arithmetic_checks_every_intermediate_against_the_destination_width() {
+        for (width, max) in [("u32", u64::from(u32::MAX)), ("u64", u64::MAX)] {
+            let code = format!(
+                "fn next(n: {width}) -> {width} {{
+                if n < {max} {{ return n + 1; }}
+                n
+            }}"
+            );
+            compile(&code).unwrap();
+            let limit = format!("cannot prove the sum fits {width}");
+            for bad in [
+                code.replace("n <", "n <="),
+                code.replace("n + 1", "n + 2 - 1"),
+                format!("fn bad() -> {width} {{ {max} + 1 }}"),
+            ] {
+                let err = compile(&bad)
+                    .err()
+                    .unwrap_or_else(|| panic!("accepted {bad}"));
+                assert_eq!(err.message, limit);
+            }
+            let countdown = format!(
+                "fn down(n: {width}) -> {width} {{
+                let mut i = n;
+                while i > 0 {{ i = i - 1; }}
+                i
+            }}"
+            );
+            compile(&countdown).unwrap();
+            let err = compile(&countdown.replace("i - 1", "i")).err().unwrap();
+            assert!(err.message.contains("loop progress"), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn refinements_keep_the_width_across_calls_and_mutable_bound_snapshots() {
+        let src = "
+            type Below(n: u32) = { x: u32 | x < n };
+            fn less(x: u32, y: Below(x)) -> Below(x) { y }
+            fn test(n: u32) -> u32 {
+                if n == 0 { return 0; }
+                let mut limit = n;
+                let saved: Below(limit) = n - 1;
+                limit = 0;
+                less(n, saved)
+            }";
+        compile(src).unwrap();
+        for (bad, expected) in [
+            (
+                src.replace("less(n, saved)", "less(limit, saved)"),
+                "required count bound",
+            ),
+            (
+                src.replace("let mut limit = n", "let mut limit: u64 = 9"),
+                "expected a u32 limit",
+            ),
+            (
+                src.replace("Below(limit)", "Below(4294967296)"),
+                "literal does not fit u32",
+            ),
+            (
+                src.replace("Below(limit)", "Below(length(n))"),
+                "expected a u32 limit",
+            ),
+            (src.replace("n - 1", "n - 1u64"), "expected u32, found u64"),
+        ] {
+            let err = compile(&bad)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {bad}"));
+            assert!(err.message.contains(expected), "{err:?}");
         }
     }
 }

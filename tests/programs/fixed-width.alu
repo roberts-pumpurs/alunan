@@ -1,0 +1,52 @@
+type PositiveId = { n: u64 | n > 0 };
+type Below(limit: u32) = { n: u32 | n < limit };
+type Number = u32 | u64 | usize;
+struct UserId implements Copy { value: PositiveId }
+struct LineNumber implements Copy { value: u32 }
+
+fn previous(user: UserId) -> u64 { user.value - 1 }
+
+fn next(n: Below(4294967295)) -> Result<u32, Overflow> {
+    Ok(n + 1)
+}
+
+fn advance(n: u32) -> Result<u32, Overflow> {
+    if n == 4294967295 { return Err(Overflow); }
+    let value = next(n)?;
+    Ok(value)
+}
+
+fn same(value: Number) -> Bool {
+    match move value {
+        v: usize => false,
+        v: u32 => v == 4294967295,
+        v: u64 => v == 18446744073709551615,
+    }
+}
+
+fn down(n: u32) -> u32 {
+    if n == 0 { return 0; }
+    down(n - 1)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let user = UserId { value: 18446744073709551615 };
+    if previous(copy user) != 18446744073709551614 { return 1; }
+    let mut line = LineNumber { value: 4294967294u32 };
+    let saved = copy line;
+    line.value += 1;
+    if !same(line.value) || !same(user.value) || same(argv.len()) { return 2; }
+    let valid = match advance(saved.value) {
+        Ok(v) => v == line.value,
+        Err(_) => false,
+    };
+    if !valid { return 3; }
+    let mut wide: u64 = 18446744073709551614u64;
+    wide += 1;
+    if !same(wide) { return 4; }
+    if down(3) != 0 { return 5; }
+    match advance(line.value) {
+        Ok(_) => 6,
+        Err(_) => 0,
+    }
+}

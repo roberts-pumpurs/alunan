@@ -333,11 +333,11 @@ pub fn check(
     if body.event_loops.values().any(|event| event.owner.is_some()) {
         return check_with_budget(body, declaration, trace, remaining);
     }
-    if !body
-        .blocks
-        .values()
-        .any(|b| b.instructions.iter().any(|i| requirement(&i.op).is_some()))
-    {
+    if !body.blocks.values().any(|b| {
+        b.instructions
+            .iter()
+            .any(|i| requirement(&i.op, body.locals[i.dest].0).is_some())
+    }) {
         return Ok(());
     }
     let proof = cache.map(|c| c.arithmetic(body, BUDGET));
@@ -393,6 +393,7 @@ fn check_with_budget(
     let scalar_range = |ty, n: &Int| match ty {
         Ty::Bool => Some(Bool::and(&[n.ge(0), n.le(1)])),
         Ty::U8 => Some(Bool::and(&[n.ge(0), n.le(255)])),
+        Ty::U32 => Some(fits(n, &Int::from_u64(u32::MAX.into()))),
         _ => None,
     };
     bounds.extend(
@@ -450,7 +451,7 @@ fn check_with_budget(
             if let Op::AssumeLimit(value, ref bound) = inst.op {
                 path = Bool::and(&[path, satisfies(&state[value], bound, &state)]);
             }
-            if let Some(message) = requirement(&inst.op) {
+            if let Some(message) = requirement(&inst.op, body.locals[inst.dest].0) {
                 let safe =
                     match &inst.op {
                         Op::CheckDecrease(pairs) | Op::CheckProgress(pairs) => pairs
@@ -479,6 +480,11 @@ fn check_with_budget(
                         | Op::ByteRef(bytes, ByteIndex::At(i))
                         | Op::Store(bytes, i, _) => {
                             Bool::and(&[state[*i].ge(0), state[*i].lt(&state[*bytes])])
+                        }
+                        Op::Binary(Binary::Add | Binary::Sub, ..)
+                            if body.locals[inst.dest].0 == Ty::U32 =>
+                        {
+                            fits(&result, &Int::from_u64(u32::MAX.into()))
                         }
                         _ => fits(&result, &max),
                     };
@@ -606,7 +612,9 @@ fn check_with_budget(
                 let ok = if matches!(body.locals[dest].0, Ty::Result(..)) {
                     path
                 } else {
-                    Bool::and(&[path, fits(&state[dest], &max)])
+                    let range = scalar_range(body.locals[dest].0, &state[dest])
+                        .unwrap_or_else(|| fits(&state[dest], &max));
+                    Bool::and(&[path, range])
                 };
                 edge(success, &ok, &state);
             }

@@ -23,7 +23,10 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
         .any(|(n, ty)| n == "self" || matches!(ty, Ty::ByteArray | Ty::ByteRef(..)))
         || !sig.limits.is_empty()
         || !sig.predicates.is_empty()
-        || !matches!(sig.result, Ty::Usize | Ty::Bool | Ty::U8 | Ty::Unit)
+        || !matches!(
+            sig.result,
+            Ty::Usize | Ty::U32 | Ty::U64 | Ty::Bool | Ty::U8 | Ty::Unit
+        )
         || sig.result_bound.is_some()
     {
         return Err(Error::new(

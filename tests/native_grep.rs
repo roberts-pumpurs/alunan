@@ -3172,3 +3172,8 @@ fn nested_struct_moves_retain_the_label_and_positive_count_through_two_splits() 
 fn nested_owner_survives_either_failed_allocation_or_write() {
     check_record_storage("nested-owner");
 }
+
+#[test]
+fn fixed_width_preserves_maxima_through_copies_results_unions_and_recursion() {
+    compare_sanitized_program("fixed-width", "");
+}

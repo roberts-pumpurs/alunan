@@ -23,11 +23,19 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Receiver(_, Some(r)) | Ty::SelfRef(r, _) => return format!("const R{} *", r.id).into(),
         Ty::Receiver(_, None) | Ty::Variable => unreachable!("uninstantiated effect"),
         Ty::FieldRef | Ty::ResultRef => unreachable!("erased field reference"),
-        Ty::Union(set) if !set.contains(Scalar::Usize) && !set.contains(Scalar::Int) => "ByteUnion",
+        Ty::Union(set)
+            if set
+                .members()
+                .all(|s| matches!(s, Scalar::Unit | Scalar::Bool | Scalar::U8)) =>
+        {
+            "ByteUnion"
+        }
         Ty::Union(_) => "ScalarUnion",
         Ty::Never => "void",
         Ty::Bool => "_Bool",
         Ty::Unit | Ty::U8 => "uint8_t",
+        Ty::U32 => "uint32_t",
+        Ty::U64 => "uint64_t",
         Ty::Usize => "size_t",
         Ty::Int => "intptr_t",
         Ty::Optional(_) | Ty::Text | Ty::Bytes => "Bytes",

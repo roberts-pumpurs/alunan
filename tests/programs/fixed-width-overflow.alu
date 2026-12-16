@@ -1,0 +1,4 @@
+fn increment(n: u32) -> u32 {
+    if n <= 4294967295 { return n + 1; }
+    n
+}

@@ -252,7 +252,7 @@ pub(super) fn scoped_signature(
             }
             _ if let Some(constraint) = defs.aliases.parameter_bound(&t, &param, &params)? => {
                 limits.push(constraint);
-                crate::aliases::limits::base(&t)
+                defs.aliases.limit_base(&t)?
             }
             _ if let Some(predicate) = defs.predicate(&t, policy.as_ref())? => {
                 predicates.push((params.len(), predicate));

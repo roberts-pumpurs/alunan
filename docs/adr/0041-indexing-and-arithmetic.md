@@ -106,3 +106,25 @@ The [fallible reads](../../tests/programs/checked-offsets.alu) report
 `overflow` for `MAX + 1` and `bounds` for a sum equal to the slice length.
 The checker rejects `n + 1 - 1` at the addition and `n - 1 + 1` at the
 subtraction for unrestricted `n: usize`.
+
+## Fixed-width counters
+
+Which addition could overflow after changing a field from `u64` to
+`u32`? In [the counter example](../../tests/programs/fixed-width.alu),
+search for `LineNumber`, `line.value +=` and `Below`. The update
+starts at 4,294,967,294. The helper accepts any value strictly below
+4,294,967,295. [Allowing equality](../../tests/programs/fixed-width-overflow.alu)
+makes the next addition unsafe.
+
+A decimal literal takes its width from the expected scalar type.
+Write `1u32` or `1u64` when no type supplies the width. An unannotated
+decimal still defaults to `usize`. Variables retain their types even
+when two widths occupy the same number of bytes on the target.
+[Using an index as a user ID](../../tests/programs/fixed-width-mixed.alu)
+fails at the initializer.
+
+Run `cargo test --locked fixed_width`. The tests cover maxima, intermediate
+overflow, mutable bounds, result propagation, union tags and termination.
+Changing only the parameter and result widths invalidates a cached proof.
+The native backend uses `uint32_t` and `uint64_t`. The interpreter stores
+scalars in a machine word on the supported 64-bit target.

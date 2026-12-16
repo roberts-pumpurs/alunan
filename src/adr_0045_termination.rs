@@ -22,7 +22,10 @@ pub fn progress(
         if let Statement::Increment(place, value) = &s.kind
             && let Kind::Name(name) = &place.kind
             && let Some(&(counter, _)) = outer.get(name)
-            && matches!(value.kind, Kind::Constant(1.., Ty::Usize))
+            && matches!(
+                value.kind,
+                Kind::Constant(1.., Ty::Usize | Ty::U32 | Ty::U64)
+            )
             && graph
                 .blocks
                 .iter()
@@ -39,14 +42,14 @@ pub fn progress(
     }
     // If the syntactic proof fails, compare the guard's counters at
     // entry and at the edge returning to this same test. A break or
-    // return never reaches that edge. Each usize has a finite domain.
+    // return never reaches that edge. Each counter has a finite domain.
     let mut candidates = Vec::new();
     let mut guards = vec![guard];
     while let Some(test) = guards.pop() {
         let mut candidate = |expr: &Expr, increasing: bool| {
             if let Kind::Name(name) = &expr.kind
                 && let Some(&(id, true)) = outer.get(name)
-                && graph.locals[id].0 == Ty::Usize
+                && graph.locals[id].0.is_counter()
                 && !candidates.iter().any(|&(other, _)| id == other)
             {
                 candidates.push((id, increasing));
@@ -82,7 +85,7 @@ pub fn progress(
     let mut snapshots = Vec::new();
     let mut pairs = Vec::new();
     for (id, increasing) in candidates {
-        let prior = graph.locals.alloc(Local(Ty::Usize));
+        let prior = graph.locals.alloc(Local(graph.locals[id].0));
         snapshots.push(Instruction {
             dest: prior,
             op: Op::SnapshotLimit(id),
@@ -152,8 +155,8 @@ pub fn tail_calls(index: usize, signature: &Signature, body: &mut Body) {
         || !signature
             .params
             .iter()
-            .all(|(_, t)| matches!(t, Ty::Usize | Ty::U8 | Ty::Bool | Ty::Int | Ty::Unit))
-        || !signature.params.iter().any(|(_, t)| *t == Ty::Usize)
+            .all(|(_, t)| t.is_counter() || matches!(t, Ty::U8 | Ty::Bool | Ty::Int | Ty::Unit))
+        || !signature.params.iter().any(|(_, t)| t.is_counter())
     {
         return;
     }
@@ -195,7 +198,7 @@ pub fn tail_calls(index: usize, signature: &Signature, body: &mut Body) {
         };
         let pairs = updates
             .iter()
-            .filter_map(|&((id, ty), arg)| (ty == Ty::Usize).then_some((id, arg)))
+            .filter_map(|&((id, ty), arg)| ty.is_counter().then_some((id, arg)))
             .collect();
         emit(body.locals.alloc(Local(Ty::Unit)), Op::CheckDecrease(pairs));
         // Snapshot all arguments before changing a parameter. For example,

@@ -9,6 +9,7 @@ use crate::{
 };
 
 pub(super) struct Definition {
+    base: Ty,
     arity: usize,
     conditions: Conditions<usize>,
     span: Span,
@@ -28,11 +29,35 @@ pub struct Parameter {
     pub site: Site,
 }
 
-pub fn base(ty: &TypeName) -> Ty {
-    if matches!(ty.name.as_str(), "Bytes" | "&mut [u8]") {
-        Ty::Bytes
-    } else {
-        Ty::Usize
+fn counter(name: &str) -> Option<Ty> {
+    match name {
+        "usize" => Some(Ty::Usize),
+        "u32" => Some(Ty::U32),
+        "u64" => Some(Ty::U64),
+        _ => None,
+    }
+}
+
+impl Aliases {
+    pub fn limit_base(&self, ty: &TypeName) -> Result<Ty> {
+        match ty.name.as_str() {
+            "Bytes" | "&mut [u8]" => Ok(Ty::Bytes),
+            name if let Some(t) = counter(name) => Ok(t),
+            name if let Some(super::Alias::Value(t)) = self.names.get(name)
+                && t.is_counter() =>
+            {
+                Ok(*t)
+            }
+            name if !matches!(ty.bound, Some(Bound::Compare { .. }))
+                && let Some(def) = self.limits.get(name) =>
+            {
+                Ok(def.base)
+            }
+            _ => Err(Error::new(
+                ty.span.clone(),
+                "expected a usize, u32, u64 or Bytes refinement",
+            )),
+        }
     }
 }
 
@@ -51,7 +76,7 @@ fn alternatives<'a>(
     span: &Span,
 ) -> Result<Vec<(Binary, &'a LimitExpr)>> {
     let subject = |arg: &LimitExpr| match arg {
-        LimitExpr::Name(n) => ty == Ty::Usize && n == binder,
+        LimitExpr::Name(n) => ty.is_counter() && n == binder,
         LimitExpr::Length(n, method) => ty == Ty::Bytes && n == binder && method == "len",
         _ => false,
     };
@@ -73,7 +98,11 @@ fn alternatives<'a>(
             if matches!(other, LimitExpr::Name(n) | LimitExpr::Length(n, _) if n == binder) {
                 return Err(Error::new(
                     span.clone(),
-                    "expected a distinct usize binder and outer limit",
+                    match ty {
+                        Ty::U32 => "expected a distinct u32 binder and outer limit",
+                        Ty::U64 => "expected a distinct u64 binder and outer limit",
+                        _ => "expected a distinct usize binder and outer limit",
+                    },
                 ));
             }
             Ok((op, other))
@@ -85,10 +114,15 @@ impl Aliases {
     fn argument<T>(
         &self,
         arg: &LimitExpr,
+        width: Ty,
         span: &Span,
         lookup: &impl Fn(&str) -> Result<(T, Ty)>,
     ) -> Result<(Limit<T>, String)> {
         match arg {
+            LimitExpr::Call(..) | LimitExpr::Length(..) if width != Ty::Usize => Err(Error::new(
+                span.clone(),
+                format!("expected a {} limit, found usize", width.name(self)),
+            )),
             LimitExpr::Call(name, args) => {
                 let Some(&function) = self.functions.get(name) else {
                     return Err(Error::new(
@@ -99,7 +133,7 @@ impl Aliases {
                 let mut values = Vec::new();
                 let mut labels = Vec::new();
                 for a in args {
-                    let (value, label) = self.argument(a, span, lookup)?;
+                    let (value, label) = self.argument(a, width, span, lookup)?;
                     values.push(value);
                     labels.push(label);
                 }
@@ -108,13 +142,16 @@ impl Aliases {
                     format!("{name}({})", labels.join(", ")),
                 ))
             }
+            LimitExpr::Literal(n) if width == Ty::U32 && *n > u32::MAX as usize => {
+                Err(Error::new(span.clone(), "literal does not fit u32"))
+            }
             LimitExpr::Literal(n) => Ok((Limit::Literal(*n), n.to_string())),
             LimitExpr::Name(name) => {
                 let (id, kind) = lookup(name)?;
-                if kind != Ty::Usize {
+                if kind != width {
                     return Err(Error::new(
                         span.clone(),
-                        format!("expected a usize limit, found `{name}`"),
+                        format!("expected a {} limit, found `{name}`", width.name(self)),
                     ));
                 }
                 Ok((Limit::Slot(id), name.clone()))
@@ -146,32 +183,36 @@ impl Aliases {
     ) -> Result<()> {
         if matches!(
             name.as_str(),
-            "Unit" | "Bool" | "u8" | "usize" | "Int" | "Result" | "Bytes"
+            "Unit" | "Bool" | "u8" | "u32" | "u64" | "usize" | "Int" | "Result" | "Bytes"
         ) {
             return Err(Error::new(span, format!("cannot redefine {name}")));
         }
         let Some(Bound::Compare { binder, tests }) = body.bound else {
             return Err(Error::new(body.span, "expected a usize refinement"));
         };
-        if body.name != "usize"
-            || parameters.iter().enumerate().any(|(i, (name, ty))| {
-                ty != "usize" || name == &binder || parameters[..i].iter().any(|(n, _)| n == name)
-            })
-        {
+        let Some(base) = counter(&body.name) else {
+            return Err(Error::new(body.span, "expected a usize, u32 or u64 binder"));
+        };
+        if parameters.iter().enumerate().any(|(i, (name, ty))| {
+            ty != &body.name || name == &binder || parameters[..i].iter().any(|(n, _)| n == name)
+        }) {
             return Err(Error::new(
                 body.span,
-                "expected a distinct usize binder and unique usize parameters",
+                format!(
+                    "expected a distinct {0} binder and unique {0} parameters",
+                    base.name(self)
+                ),
             ));
         }
         let mut conditions = Vec::new();
         for clause in &tests {
             let mut options = vec![];
-            for (op, arg) in alternatives(clause, &binder, Ty::Usize, &body.span)? {
-                let (limit, _) = self.argument(arg, &body.span, &|n| {
+            for (op, arg) in alternatives(clause, &binder, base, &body.span)? {
+                let (limit, _) = self.argument(arg, base, &body.span, &|n| {
                     parameters
                         .iter()
                         .position(|(p, _)| n == p)
-                        .map(|i| (i, Ty::Usize))
+                        .map(|i| (i, base))
                         .ok_or_else(|| {
                             Error::new(body.span.clone(), format!("unknown alias parameter `{n}`"))
                         })
@@ -183,6 +224,7 @@ impl Aliases {
         self.limits.insert(
             name,
             Definition {
+                base,
                 arity: parameters.len(),
                 conditions: Conditions {
                     clauses: conditions,
@@ -204,29 +246,18 @@ impl Aliases {
         let mut terms = Vec::new();
         let bound = match &ty.bound {
             Some(Bound::Compare { binder, tests }) => {
-                let subject = match ty.name.as_str() {
-                    "Bytes" | "&mut [u8]" => format!("{value}.len()"),
-                    "usize" => value.to_owned(),
-                    _ if matches!(
-                        self.names.get(&ty.name),
-                        Some(super::Alias::Value(Ty::Usize))
-                    ) =>
-                    {
-                        value.to_owned()
-                    }
-                    _ => {
-                        return Err(Error::new(
-                            ty.span.clone(),
-                            "expected a usize or Bytes refinement",
-                        ));
-                    }
+                let base = self.limit_base(ty)?;
+                let (subject, width) = if base == Ty::Bytes {
+                    (format!("{value}.len()"), Ty::Usize)
+                } else {
+                    (value.to_owned(), base)
                 };
                 let mut constraints = Vec::new();
                 for clause in tests {
                     let mut options = vec![];
                     let mut labels = vec![];
-                    for (op, arg) in alternatives(clause, binder, base(ty), &ty.span)? {
-                        let (limit, label) = self.argument(arg, &ty.span, &lookup)?;
+                    for (op, arg) in alternatives(clause, binder, base, &ty.span)? {
+                        let (limit, label) = self.argument(arg, width, &ty.span, &lookup)?;
                         labels.push(format!("{subject} {} {label}", op.symbol()));
                         options.push((op, limit));
                     }
@@ -260,7 +291,7 @@ impl Aliases {
                 let mut arguments = vec![];
                 let mut labels = vec![];
                 for arg in args {
-                    let (limit, label) = self.argument(arg, &ty.span, &lookup)?;
+                    let (limit, label) = self.argument(arg, def.base, &ty.span, &lookup)?;
                     arguments.push(limit);
                     labels.push(label);
                 }
@@ -352,9 +383,10 @@ impl Aliases {
         let Some(contract) = self.parameter_bound(value, "result", params)? else {
             return Ok(None);
         };
+        let base = self.limit_base(value)?;
         value.bound = None;
-        if base(value) == Ty::Usize {
-            value.name = "usize".into();
+        if base.is_counter() {
+            value.name = base.name(self);
         }
         Ok(Some((contract.bound, contract.site)))
     }

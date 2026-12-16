@@ -1,0 +1,6 @@
+type PositiveId = { n: u64 | n > 0 };
+struct UserId { value: PositiveId }
+
+fn identify(index: usize) -> UserId {
+    UserId { value: index }
+}

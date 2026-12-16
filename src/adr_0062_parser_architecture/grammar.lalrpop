@@ -345,6 +345,8 @@ PostfixKind: Kind = {
     <s:"text"> => Kind::Text(s),
     <s:"bytes"> => Kind::Bytes(s),
     <n:"byte"> => Kind::Constant(n.into(), Ty::U8),
+    <n:"u32 literal"> => Kind::Constant(n as usize, Ty::U32),
+    <n:"u64 literal"> => Kind::Constant(n, Ty::U64),
     <n:"number"> => Kind::Constant(n, Ty::Usize),
 };
 Arguments: Vec<Expr> = "(" <args:List<Expr>?> ")" => args.unwrap_or_default();
@@ -362,6 +364,8 @@ extern {
         "byte" => Token::Byte(<u8>),
         "&" => Token::Fixed("&"),
         "number" => Token::Number(<usize>),
+        "u32 literal" => Token::U32(<u32>),
+        "u64 literal" => Token::U64(<usize>),
         "allocator" => Token::Fixed("allocator"),
         "grant" => Token::Fixed("grant"),
         "as" => Token::Fixed("as"),

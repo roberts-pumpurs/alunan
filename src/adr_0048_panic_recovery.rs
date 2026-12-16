@@ -37,6 +37,8 @@ fn read_only(ty: Ty) -> bool {
         | Ty::BorrowedError(_)
         | Ty::Int
         | Ty::U8
+        | Ty::U32
+        | Ty::U64
         | Ty::Usize
         | Ty::Unit => true,
     }

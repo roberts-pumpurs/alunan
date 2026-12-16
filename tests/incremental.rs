@@ -2431,3 +2431,39 @@ fn finish_record_edits_recheck_the_cleanup_owner_and_allocator() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &["fail"]), result);
 }
+
+#[test]
+fn fixed_width_rechecks_arithmetic_when_only_the_width_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let narrow = include_str!("programs/fixed-width-overflow.alu");
+    let wide = narrow.replace("u32", "u64");
+    fs::write(&file, &wide).unwrap();
+    assert!(invoke(dir.path(), &file, "check", &[]).status.success());
+    assert!(trace(dir.path(), &file).contains("reuse arithmetic(increment)"));
+    for (bad, reason) in [
+        (narrow, "cannot prove the sum fits u32"),
+        (
+            include_str!("programs/fixed-width-mixed.alu"),
+            "expected u64, found usize",
+        ),
+        ("fn n() -> u32 { 4294967296 }", "literal does not fit u32"),
+        (
+            "fn n() -> u32 { 4294967296u32 }",
+            "literal does not fit u32",
+        ),
+        (
+            "fn n() -> u64 { 18446744073709551616u64 }",
+            "literal does not fit u64",
+        ),
+        (
+            "fn n() -> u64 { 18446744073709551615 + 1 }",
+            "cannot prove the sum fits u64",
+        ),
+    ] {
+        let text = rejected_edits(dir.path(), &file, bad);
+        assert!(text.contains(reason), "{text}");
+    }
+    fs::write(&file, &wide).unwrap();
+    assert!(invoke(dir.path(), &file, "check", &[]).status.success());
+}

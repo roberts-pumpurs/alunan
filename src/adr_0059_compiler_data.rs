@@ -30,6 +30,8 @@ pub enum Ty {
     ResultRef,
     ByteRef(crate::ownership::Access),
     U8,
+    U32,
+    U64,
     Usize,
     Unit,
     Optional(View),
@@ -79,6 +81,8 @@ pub enum Scalar {
     Unit,
     Bool,
     U8,
+    U32,
+    U64,
     Usize,
 }
 
@@ -96,6 +100,8 @@ impl ResultShape {
             Ty::Unit => Self::UNIT,
             Ty::Bool => Self::BOOL,
             Ty::U8 => Self::U8,
+            Ty::U32 => Self::Scalar(Scalar::U32),
+            Ty::U64 => Self::Scalar(Scalar::U64),
             Ty::Usize => Self::USIZE,
             Ty::OwnedFile(policy) => Self::File(policy),
             Ty::Buffer(brand) => Self::Buffer(brand),
@@ -125,12 +131,18 @@ impl Scalar {
             Self::Unit => Ty::Unit,
             Self::Bool => Ty::Bool,
             Self::U8 => Ty::U8,
+            Self::U32 => Ty::U32,
+            Self::U64 => Ty::U64,
             Self::Usize => Ty::Usize,
         }
     }
 }
 
 impl Ty {
+    pub fn is_counter(self) -> bool {
+        matches!(self, Self::Usize | Self::U32 | Self::U64)
+    }
+
     pub fn record(self) -> Option<crate::adr_0035_library_policies::Record> {
         match self {
             Self::Record(r)
@@ -268,6 +280,8 @@ impl Ty {
             Self::ByteRef(crate::ownership::Access::Shared) => "&u8",
             Self::ByteRef(crate::ownership::Access::Exclusive) => "&mut u8",
             Self::U8 => "u8",
+            Self::U32 => "u32",
+            Self::U64 => "u64",
             Self::Usize => "usize",
             Self::Unit => "Unit",
             Self::Arena => "Arena",

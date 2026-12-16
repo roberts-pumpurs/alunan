@@ -84,7 +84,7 @@ members. The tag and payload survive widening. A union with only one
 distinct member reduces to that member.
 
 Run `cargo test --locked scalar_union`. The tests check all 961 ordered
-pairs of nonempty subsets of the five types. They also exercise the
+pairs of nonempty subsets of the original five types. They also exercise the
 largest `Int` and `usize`, an [omitted member](../../tests/programs/scalar-union-missing.alu)
 and a changed alias in a cached build. Unions of floats, views, owned
 values and mixed scalar and error members remain open.
@@ -104,6 +104,6 @@ the sum of the tags and payloads.
 
 Use a byte for each tag and a byte for the payload when every member
 fits. That saves 14 MiB in this array for 20 extra bytes of machine
-code in the model. Widening into a union with `usize` or `Int` copies
+code in the model. Widening into a union with `u32`, `u64`, `usize` or `Int` copies
 the tag and extends the payload to a full word. This experiment measures
 a C model. The native compiler test checks both emitted sizes.

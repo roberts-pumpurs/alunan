@@ -156,7 +156,7 @@ next byte together when two bytes remain. It consumes one byte on
 the other paths that repeat. The trimming loop counts down.
 
 The compiler first looks for an unconditional positive increment
-that the loop cannot undo. Otherwise it reads mutable `usize` counters
+that the loop cannot undo. Otherwise it reads mutable `usize`, `u32` and `u64` counters
 in guard order. It treats `i < n` as increasing `i` or decreasing `n`,
 and `left != 0` as decreasing `left`. It compares the counters before
 the guard with their values on every path back to the guard. The first

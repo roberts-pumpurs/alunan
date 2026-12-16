@@ -58,7 +58,7 @@ impl Aliases {
     ) -> Result<()> {
         if matches!(
             name.as_str(),
-            "Unit" | "Bool" | "u8" | "usize" | "Int" | "Result" | "Bytes"
+            "Unit" | "Bool" | "u8" | "u32" | "u64" | "usize" | "Int" | "Result" | "Bytes"
         ) {
             return Err(Error::new(span, format!("cannot redefine {name}")));
         }
@@ -375,6 +375,8 @@ impl Aliases {
             ("&str", []) => Ok(Ty::Text),
             ("Bytes", []) => Ok(Ty::Bytes),
             ("u8", []) => Ok(Ty::U8),
+            ("u32", []) => Ok(Ty::U32),
+            ("u64", []) => Ok(Ty::U64),
             ("usize", []) => Ok(Ty::Usize),
             ("Result", [value, err]) => {
                 let success = ResultShape::from_value(self.ty(value)?).ok_or_else(|| {
@@ -505,7 +507,7 @@ fn resolve_field(
     {
         (aliases.result_type(&t, std::slice::from_ref(brand))?, None)
     } else if let Some(bound) = aliases.parameter_bound(&t, &name, &[])? {
-        (limits::base(&t), Some(Requirement::Bound(bound)))
+        (aliases.limit_base(&t)?, Some(Requirement::Bound(bound)))
     } else {
         match resolve_type(aliases, t)? {
             Alias::Predicate(index) => (Ty::Bytes, Some(Requirement::Predicate(index))),
@@ -514,6 +516,8 @@ fn resolve_field(
                 | Ty::Record(_)
                 | Ty::Bool
                 | Ty::U8
+                | Ty::U32
+                | Ty::U64
                 | Ty::Usize
                 | Ty::Int
                 | Ty::Unit
@@ -621,8 +625,10 @@ pub fn resolve(
                     (Alias::Value(Ty::Record(record)), span)
                 }
             };
-            if matches!(name, "Unit" | "Bool" | "u8" | "usize" | "Int" | "Result")
-                || name == "Bytes" && !matches!(alias, Alias::Value(Ty::Bytes))
+            if matches!(
+                name,
+                "Unit" | "Bool" | "u8" | "u32" | "u64" | "usize" | "Int" | "Result"
+            ) || name == "Bytes" && !matches!(alias, Alias::Value(Ty::Bytes))
             {
                 return Err(Error::new(span, format!("cannot redefine {name}")));
             }
