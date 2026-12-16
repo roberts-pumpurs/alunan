@@ -955,6 +955,50 @@ mod field_storage {
     }
 
     #[test]
+    fn selected_storage_checks_call_arguments_in_either_order() {
+        let template = include_str!("../tests/programs/selected-storage.alu");
+        for scope in ["&mut Pair<A>", "Pair<A> only { &mut left }"] {
+            for view in ["p.*.bytes()", "part"] {
+                for reverse in [false, true] {
+                    let owner = format!("pair: {scope}");
+                    let mut params = [owner.as_str(), "line: Bytes"];
+                    let mut args = ["&mut row", view];
+                    if reverse {
+                        params.reverse();
+                        args.reverse();
+                    }
+                    let display = format!(
+                        "fn display<A>({}) -> Unit needs Stdout {{ pair.left.clear(); discard Stdout.line(line); }}",
+                        params.join(", ")
+                    );
+                    let call = format!("display({});", args.join(", "));
+                    let source = |stmt: &str| {
+                        format!(
+                            "{display}\n{}",
+                            template.replace("discard Stdout.line(part);", stmt)
+                        )
+                    };
+                    let err = compile(&source(&call)).err().unwrap();
+                    assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
+                    let guarded = source(&format!("if !first {{ {call} }}"));
+                    let result = compile(&guarded);
+                    if scope.starts_with("&mut") {
+                        assert!(
+                            result
+                                .err()
+                                .unwrap()
+                                .message
+                                .contains("invalidate borrowed bytes")
+                        );
+                    } else {
+                        result.unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_moved_record_can_return_independent_views_only() {
         let src = include_str!("../tests/programs/owned-views.alu");
         compile(src).unwrap();

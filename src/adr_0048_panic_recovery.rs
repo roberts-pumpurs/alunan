@@ -29,6 +29,7 @@ fn read_only(ty: Ty) -> bool {
         Ty::Result(success, _) => !ty.holds_buffer() && read_only(success.ty()),
         Ty::ResultPair(_) | Ty::Union(_) => true,
         Ty::ByteRef(Access::Shared)
+        | Ty::SelectedStorage(_)
         | Ty::Optional(_)
         | Ty::Text
         | Ty::Bytes

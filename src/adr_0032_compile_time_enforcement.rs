@@ -80,7 +80,13 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
         if let Some(&dir) = grants.get(old) {
             remap.insert(old, remap[dir]);
         } else if removed.get(old).is_none() {
-            remap.insert(old, body.locals.alloc(Local(local.0)));
+            // Selection emits a BorrowPlace in each arm. Once those loans
+            // are checked, only the immutable view crosses the join.
+            let ty = match local.0 {
+                Ty::SelectedStorage(storage) => storage.view.ty(),
+                ty => ty,
+            };
+            remap.insert(old, body.locals.alloc(Local(ty)));
         }
     }
     let rename = |id: &mut LocalId| *id = remap[*id];

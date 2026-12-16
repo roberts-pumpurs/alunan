@@ -4998,3 +4998,84 @@ fn borrow_contract_literal_uses_the_current_answer_before_cache_lookup() {
     fs::write(&file, source).unwrap();
     assert!(trace(home, &file).contains("reuse borrow(replace)"));
 }
+
+#[test]
+fn selected_storage_tracks_the_owner_until_the_last_derived_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/selected-storage.alu");
+    let text = include_str!("programs/selected-storage-text.alu");
+    for program in [source, text] {
+        fs::write(&file, program).unwrap();
+        trace(home, &file);
+        let run = invoke(home, &file, "run", &[]);
+        assert_eq!(run.stdout, b"right\n");
+        assert_eq!(run, invoke(&home.join("clean"), &file, "run", &[]));
+        for (old, new) in [
+            ("row.right.clear()", "row.left.clear()"),
+            ("row.left.clear()", "row.right.clear()"),
+            (
+                "let line =",
+                "let exclusive = &mut row.left; exclusive.*.clear(); let line =",
+            ),
+        ] {
+            let error = rejected_edits(home, &file, &program.replace(old, new));
+            assert!(error.contains("invalidate borrowed bytes"), "{error}");
+        }
+    }
+    let conflict = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/selected-storage-conflict.alu"),
+    );
+    for label in [
+        "borrow starts here",
+        "row.left.clear()",
+        "Stdout.line(part)",
+        "this use still needs the bytes",
+    ] {
+        assert!(conflict.contains(label), "{conflict}");
+    }
+    for (edit, reason) in [
+        (
+            source.replace("p.*.bytes()", "p.bytes()"),
+            "use `p.*.bytes()`",
+        ),
+        (
+            source.replace("p.*.bytes()", "p.*"),
+            "cannot copy an owned field",
+        ),
+        (
+            source.replace("let line =", "p.*.clear(); let line ="),
+            "cannot write through a shared",
+        ),
+        (
+            source.replace(
+                "let line =",
+                "discard appendGrowing(&mut p.*, b\"x\", alloc); let line =",
+            ),
+            "cannot write through a shared",
+        ),
+        (
+            text.replace(
+                "let line =",
+                "discard p.*.appendWithinCapacity(\"x\"); let line =",
+            ),
+            "cannot write through a shared",
+        ),
+        (
+            text.replace("p.*.asStr()", "p.*.bytes()"),
+            "invalid String method",
+        ),
+        (
+            source
+                .replace("    discard Stdout.line(part);\n", "")
+                .replace("    0\n", "    discard Stdout.line(part);\n    0\n"),
+            "invalidate borrowed bytes",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

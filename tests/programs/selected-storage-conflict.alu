@@ -1,0 +1,20 @@
+struct Pair<A> { left: Buffer<A>, right: Buffer<A> }
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let first = argv.len() > 1;
+    let a: Buffer<A> = Buffer.empty();
+    let b: Buffer<A> = Buffer.empty();
+    let mut row = Pair { left: move a, right: move b };
+    discard appendGrowing(&mut row.left, b"left", alloc);
+    discard appendGrowing(&mut row.right, b"right", alloc);
+    let p = if first { &row.left } else { &row.right };
+    if first { row.right.clear(); } else { row.left.clear(); }
+    let line = p.*.bytes();
+    let part = &line[0..line.len()];
+    row.left.clear();
+    discard Stdout.line(part);
+    let { left, right } = move row;
+    Buffer.free(move right, alloc);
+    Buffer.free(move left, alloc);
+    0
+}

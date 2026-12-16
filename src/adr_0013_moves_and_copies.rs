@@ -57,6 +57,7 @@ pub fn check_copy(ty: Ty, name: &str, span: &Span) -> Result<()> {
         Ty::ResultPair(_) => "use move to transfer a pair of results",
         Ty::Result(..) => "use move to transfer a Result",
         Ty::ResultRef => "inspect a borrowed result with `match &name`",
+        Ty::SelectedStorage(_) => "read the borrowed field with `.*.bytes()` or `.*.asStr()`",
         Ty::FieldRef | Ty::SelectedField(..) => "use `.*` to read a borrowed field",
         Ty::ByteRef(_) => "pass the reference directly or use `.*` to copy its byte",
         Ty::ByteArray => "cannot copy a byte array implicitly, use `copy` for independent storage",

@@ -67,6 +67,7 @@ pub enum Ty {
     RecoveryPair(crate::adr_0035_library_policies::Record, Errors),
     FieldRef,
     SelectedField(Scalar, crate::ownership::Access),
+    SelectedStorage(Storage),
     ResultRef,
     ByteRef(crate::ownership::Access),
     U8,
@@ -208,6 +209,7 @@ impl Ty {
         matches!(
             self,
             Self::Receiver(..)
+                | Self::SelectedStorage(_)
                 | Self::Fields(..)
                 | Self::SelfRef(..)
                 | Self::Text
@@ -319,6 +321,7 @@ impl Ty {
                 };
                 return format!("&{mode}{}", scalar.ty().name(aliases));
             }
+            Self::SelectedStorage(storage) => return format!("&{}", storage.name()),
             Self::FieldRef => "field reference",
             Self::ResultRef => "borrowed result",
             Self::Variable => "type parameter",

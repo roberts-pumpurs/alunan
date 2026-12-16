@@ -283,7 +283,7 @@ impl Builder<'_> {
 
     fn assign(&mut self, dest: LocalId, op: Op, span: &Span) {
         if let Op::Copy(src) = op
-            && matches!(self.ty(src), Ty::SelectedField(..))
+            && matches!(self.ty(src), Ty::SelectedField(..) | Ty::SelectedStorage(_))
         {
             let places = self.selections[src].clone();
             self.selections.entry(dest).or_default().extend(places);

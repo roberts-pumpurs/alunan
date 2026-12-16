@@ -156,3 +156,26 @@ Run `cargo test --locked selected_field`. Native tests count the four
 branches in the source and compare both choices with the interpreter.
 The checker still requires a write to satisfy all candidate fields
 even inside a guard that would exclude one of them.
+
+## Selecting a shared buffer or string field
+
+In [selected-storage.alu](../../tests/programs/selected-storage.alu),
+search for `first`, `p.*.bytes()` and `Stdout.line(part)`. The first
+branch borrows a buffer. The second clears the other buffer. The
+borrow lasts through the last read of the subslice. [Clearing the
+left buffer unconditionally](../../tests/programs/selected-storage-conflict.alu)
+would invalidate the bytes when `first` is true.
+
+The [string example](../../tests/programs/selected-storage-text.alu)
+selects a field with `match`. Use `p.*.asStr()` to borrow the text
+and `p.*.len()` to read its byte count. Both arms must lend the same
+owner type with the same allocator identity. The shared reference
+permits no writes. Selecting a mutable storage field remains open.
+
+The compiler can read the address and length at the choice because
+the shared loan prevents changes through the last use. Each engine
+keeps one view. The generated C has the two source branches and no
+field tag. Run `cargo test --locked selected_storage` for both
+choices, each failed allocation, a failed write and release order.
+The tests also pass the view and a mutable field permission to one
+call in either argument order.

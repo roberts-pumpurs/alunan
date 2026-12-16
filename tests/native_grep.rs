@@ -3942,3 +3942,47 @@ fn borrow_contract_checks_the_write_without_adding_a_runtime_test() {
 fn prefix_contract_preserves_the_checked_view_without_an_extra_copy() {
     compare_sanitized_program("prefix-contract", "alun\nfallback\nfallback\n");
 }
+
+#[test]
+fn selected_storage_preserves_both_owners_through_read_and_failure() {
+    for name in ["selected-storage", "selected-storage-text"] {
+        check_guarded_output(name, 2, &["right", "left"]);
+        let source = format!("tests/programs/{name}.alu");
+        let exe = executable(name);
+        sanitized_command(&source, &exe);
+        for (extra, selected) in [(false, 2), (true, 1)] {
+            for (allocation, write, order) in [(0, 0, "21"), (1, 0, "2"), (2, 0, "1"), (0, 1, "21")]
+            {
+                let mut cmd = Command::new(&exe);
+                cmd.env("ALUNAN_TEST_RELEASE_ORDER", order).args([
+                    "8",
+                    &allocation.to_string(),
+                    "0",
+                    &write.to_string(),
+                    "2",
+                    "1",
+                    "--",
+                ]);
+                if extra {
+                    cmd.arg("first");
+                }
+                let output = cmd.output().unwrap();
+                assert!(
+                    output.status.success() && output.stderr.is_empty(),
+                    "{output:?}"
+                );
+                let expected = if write != 0 {
+                    ""
+                } else if selected == allocation {
+                    "\n"
+                } else if extra {
+                    "left\n"
+                } else {
+                    "right\n"
+                };
+                assert_eq!(output.stdout, expected.as_bytes(), "{output:?}");
+            }
+        }
+        fs::remove_file(exe).unwrap();
+    }
+}

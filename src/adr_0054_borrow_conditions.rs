@@ -33,7 +33,12 @@ enum Input<'a> {
 fn sequence(ty: Ty) -> bool {
     matches!(
         ty,
-        Ty::Bytes | Ty::Text | Ty::Arguments | Ty::TextParts | Ty::ByteArray
+        Ty::Bytes
+            | Ty::Text
+            | Ty::Arguments
+            | Ty::TextParts
+            | Ty::ByteArray
+            | Ty::SelectedStorage(_)
     )
 }
 

@@ -30,7 +30,9 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
             };
             return format!("{qualifier}{} *", ty(scalar.ty())).into();
         }
-        Ty::FieldRef | Ty::ResultRef => unreachable!("erased field reference"),
+        Ty::FieldRef | Ty::ResultRef | Ty::SelectedStorage(_) => {
+            unreachable!("erased field reference")
+        }
         Ty::Union(set) => {
             if set
                 .members()
