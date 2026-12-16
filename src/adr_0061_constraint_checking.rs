@@ -565,9 +565,7 @@ fn check_with_budget(
     // cause Spacer to unroll the whole loop. The symbolic word must
     // still fit each usize literal, or i < 10 can overflow i + 1 at 3.
     let mut largest = 1;
-    let mut target_bounds = vec![max.eq(Int::from_u64(
-        crate::adr_0069_compilation_targets::maximum() as u64,
-    ))];
+    let mut target_bounds = Vec::new();
     for inst in body.blocks.values().flat_map(|b| &b.instructions) {
         match inst.op {
             Op::Constant(n) if body.locals[inst.dest].0 == Ty::Usize => largest = largest.max(n),
@@ -577,6 +575,10 @@ fn check_with_budget(
             _ => {}
         }
     }
+    let has_fixed_arrays = !target_bounds.is_empty();
+    target_bounds.push(max.eq(Int::from_u64(
+        crate::adr_0069_compilation_targets::maximum() as u64,
+    )));
     let target_bounds = Bool::and(&target_bounds);
     bounds.push(max.ge(Int::from_u64(largest as u64)));
     let inputs = Bool::and(&bounds);
@@ -920,25 +922,21 @@ fn check_with_budget(
     // lengths and target width directly, including for diagnostics.
     let symbolic = !body.repeated_blocks().is_empty();
     if checks.len() > 1 {
-        let any = Bool::or(
-            &checks
-                .iter()
-                .map(|check| {
-                    if symbolic {
-                        &check.violation
-                    } else {
-                        &check.target
-                    }
-                })
-                .collect::<Vec<_>>(),
-        );
-        let mode = if symbolic {
-            "combined"
-        } else {
-            "combined target"
-        };
-        if query(&any, &body.sites[body.blocks[body.entry].site], mode)? == SatResult::Unsat {
-            return Ok(forwarding);
+        let site = &body.sites[body.blocks[body.entry].site];
+        if symbolic {
+            let any = Bool::or(&checks.iter().map(|c| &c.violation).collect::<Vec<_>>());
+            if query(&any, site, "combined")? == SatResult::Unsat {
+                return Ok(forwarding);
+            }
+        }
+        // A symbolic array can be shorter than its declared length. Without
+        // arrays, retrying the whole loop at full word width can exhaust the
+        // budget before we identify the failing operation.
+        if !symbolic || has_fixed_arrays {
+            let any = Bool::or(&checks.iter().map(|c| &c.target).collect::<Vec<_>>());
+            if query(&any, site, "combined target")? == SatResult::Unsat {
+                return Ok(forwarding);
+            }
         }
     }
     // A failed tuple comparison can force expensive individual queries
@@ -1054,6 +1052,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn target_proofs_identify_the_short_array_in_a_loop() {
+        let source = "fn fill() -> u8 {
+            let mut left = [0u8; 8];
+            let mut right = [0u8; 8];
+            let mut i = 0;
+            while i < 8 {
+                left[i] = 1u8;
+                right[i] = left[i];
+                i += 1;
+            }
+            right[0]
+        }";
+        crate::compiler::compile(source).unwrap();
+        let short = source.replace("right = [0u8; 8]", "right = [0u8; 7]");
+        let error = crate::compiler::compile(&short).err().unwrap();
+        assert_eq!(&short[error.span], "right[i]");
+        assert!(error.message.contains("cannot prove the byte index"));
+        assert!(!error.message.contains("inconclusive"));
     }
 
     #[test]

@@ -198,6 +198,24 @@ python3 docs/research/pilot/target_proofs.py "$work/original" "$work/retry" targ
 python3 docs/research/pilot/target_proofs.py --corpus "$work/original" target/release/alunan
 ```
 
+### Retrying loops with fixed arrays
+
+The [codec fixture](../../tests/library/codecs.alu) took 46 queries
+with the debug compiler at `20e76fc`. Retrying the group at the target
+bounds in loops with fixed arrays reduced that to 19. The SHA-1
+function accounted for 23 queries before the change and two after.
+On arm64 macOS the median of seven fresh checks fell from 2603 ms
+to 1449 ms. The [driver](pilot/target_proofs.py) alternated the
+compilers. Its `--corpus` comparison found identical exit statuses
+and diagnostics across 538 programs.
+
+Retrying every loop cost the matcher its diagnostic. In
+`reject_unsafe_edits_to_the_real_loop`, removing the early return
+allows the last increment to overflow. The combined target query
+spent 4.92 seconds of the five-second budget and the checker then
+reported an inconclusive subtraction. Restricting the retry to
+functions with fixed arrays restored the diagnostic at `start += 1`.
+
 ## Finding and editing code across imports
 
 Two independent Codex sessions received the [same three tasks](pilot/import-task.txt)

@@ -66,9 +66,22 @@ that exhausting the solver budget reports an inconclusive proof.
 A function without a cycle uses the target word width and fixed
 array lengths in its first query. A function with a cycle starts
 with symbolic bounds. Both use the same graph rules and proof budget.
+If the symbolic query fails and the function declares fixed arrays,
+retry the group with the declared lengths and target word width.
+Only an unsatisfiable violation query discharges the group. Otherwise
+check each site with the remaining budget.
+
+Why does [SHA-1](../../src/library/sha1.alu) benefit? Search for
+`tail` and follow the two compression calls. A symbolic length below
+128 can make the second slice invalid. The declared length rules out
+that case. The [matcher](../../examples/line.alu) takes two slices
+and declares no arrays. Retrying its loops at full word width can
+consume the budget before the checker finds a failing increment.
+
 Run `cargo test --locked target_proofs` for 24 combinations of
-array length and index across two branches. The [timing experiment](../research/pilot-baseline.md#checking-fixed-arrays-without-loops)
-compares both strategies and a combined retry.
+array length and index across two branches and a loop that writes
+two arrays. The [timing experiment](../research/pilot-baseline.md#checking-fixed-arrays-without-loops)
+compares the query strategies.
 
 ## Separating arithmetic from loop progress
 
