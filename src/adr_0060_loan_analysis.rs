@@ -1,4 +1,5 @@
 use crate::{
+    adr_0023_mixed_field_borrows::Event,
     adr_0024_permission_aliases::Source,
     adr_0053_conditional_borrows::{Conditions, choice},
     adr_0054_borrow_conditions::Proofs,
@@ -43,14 +44,32 @@ impl Loan {
         }
     }
 
-    fn use_at(&mut self, span: &Span, body: &Body, proofs: &mut Proofs) -> Result<()> {
+    fn use_at(
+        &mut self,
+        span: &Span,
+        body: &Body,
+        proofs: &mut Proofs,
+        held: Option<Place>,
+        aliases: &crate::aliases::Aliases,
+    ) -> Result<()> {
         for ((start, end), conflict) in std::mem::take(&mut self.conflicts) {
-            let error = Error::new(
-                start..end,
-                "exclusive access would invalidate borrowed bytes",
-            )
-            .related(self.origin.clone(), "borrow starts here")
-            .related(span.clone(), "this use still needs the bytes");
+            let error = if let Some(place) = held {
+                let name = if let Some(i) = place.field {
+                    let r = body.locals[place.local].0.record().unwrap();
+                    format!("field `{}`", aliases.records.get(r).fields[i].name)
+                } else {
+                    "the whole struct".to_owned()
+                };
+                Error::new(start..end, format!("conflicting borrow of {name}"))
+                    .related(span.clone(), "this use still needs the borrow")
+            } else {
+                Error::new(
+                    start..end,
+                    "exclusive access would invalidate borrowed bytes",
+                )
+                .related(span.clone(), "this use still needs the bytes")
+            }
+            .related(self.origin.clone(), "borrow starts here");
             proofs.exclude(body, &conflict.when, conflict.overlap.as_ref(), error)?;
         }
         Ok(())
@@ -142,6 +161,7 @@ fn transfer(
     body: &Body,
     from: &[Source],
     proofs: &mut Proofs,
+    aliases: &crate::aliases::Aliases,
 ) -> Result<()> {
     if body.locals[inst.dest].0 == Ty::Bool {
         flow.forget(inst.dest);
@@ -164,9 +184,19 @@ fn transfer(
     let mut new = Loans::new();
     // A list literal borrows both the temporary array in this frame
     // and each text source. Indexing keeps only the latter loans.
-    if let Op::TextParts(_) = inst.op {
+    if matches!(inst.op, Op::TextParts(_) | Op::BorrowPlace(_)) {
+        let owner = body
+            .held
+            .get(inst.dest)
+            .map_or(Place::whole(inst.dest), |loan| loan.place);
         new.insert(
-            (Place::whole(inst.dest), Origin::new(inst.dest, inst.dest)),
+            (
+                Place::whole(inst.dest),
+                Origin {
+                    owner,
+                    site: inst.dest,
+                },
+            ),
             Loan {
                 reserved: false,
                 origin: inst.span.clone(),
@@ -220,6 +250,22 @@ fn transfer(
     for (&(place, origin), loan) in loans.iter_mut() {
         let owner = origin.owner.local;
         let view = place.local;
+        if let Some(held) = body.held.get(view) {
+            match body.held.event(body, aliases, inst, view, held) {
+                Event::Use => loan.use_at(&inst.span, body, proofs, Some(held.place), aliases)?,
+                Event::Conflict => {
+                    loan.record(
+                        &inst.span,
+                        Conflict {
+                            when: loan.when.clone(),
+                            overlap: None,
+                        },
+                    );
+                }
+                Event::None => {}
+            }
+            continue;
+        }
         let writable = |ty| {
             matches!(
                 ty,
@@ -291,7 +337,7 @@ fn transfer(
             );
         }
         if reads {
-            loan.use_at(&inst.span, body, proofs)?;
+            loan.use_at(&inst.span, body, proofs, None, aliases)?;
             let inherited = match &inst.op {
                 Op::FindText(source, _) => *source == view,
                 Op::Call(_, args, _) => from.iter().any(|source| {
@@ -420,7 +466,7 @@ pub fn check(
                     .map_or(&[], |sig| sig.from.as_slice()),
                 _ => &[],
             };
-            transfer(&mut flow, inst, body, from, proofs)?;
+            transfer(&mut flow, inst, body, from, proofs, aliases)?;
         }
         if let Exit::Return(Some(value)) = block.exit {
             for (&(view, origin), loan) in &mut flow.loans {
@@ -447,7 +493,7 @@ pub fn check(
                     return Err(Error::new(block.span.clone(), message)
                         .related(loan.origin.clone(), "borrow starts here"));
                 }
-                loan.use_at(&block.span, body, proofs)?;
+                loan.use_at(&block.span, body, proofs, None, aliases)?;
             }
         }
         for next in block.exit.successors() {

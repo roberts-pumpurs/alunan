@@ -110,3 +110,47 @@ mod tests {
         compile(&fresh).unwrap();
     }
 }
+
+#[cfg(test)]
+mod field_loans {
+    use crate::compiler::compile;
+
+    #[test]
+    fn conditional_fields_check_the_binding_used_by_the_final_read() {
+        let source = include_str!("../tests/programs/field-choice.alu");
+        compile(source).unwrap();
+        for code in [
+            source.replace("if !take", "if take"),
+            source.replace("if !take", "if row.active"),
+            source
+                .replace("if take {", "let mut again = take; if again {")
+                .replace("if !take", "again = !take; if !again"),
+        ] {
+            let error = compile(&code).err().unwrap();
+            assert!(
+                error.message.contains("conflicting borrow of field `n`"),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn conditional_fields_exclude_only_proven_disjoint_numeric_guards() {
+        let source = "
+            struct Row { n: usize }
+            fn reset(x: Row only { &mut n }) -> Unit { x.n = 0; }
+            fn test(i: usize, j: usize) -> usize {
+                let mut row = Row { n: 1 };
+                let saved = &row.n;
+                if i < j { reset(&mut row); }
+                if i >= j { return saved.*; }
+                0
+            }";
+        compile(source).unwrap();
+        let err = compile(&source.replace("i >= j", "i <= j")).err().unwrap();
+        assert!(
+            err.message.contains("conflicting borrow") && err.message.contains("guards overlap"),
+            "{err:?}"
+        );
+    }
+}

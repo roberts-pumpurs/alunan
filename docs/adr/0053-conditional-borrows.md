@@ -99,3 +99,16 @@ one `true` selects. Inlining the body must never change acceptance.
 - Replace the local choice with `choose`. Reject the early clear.
   Compare the [Rust probes](../research/conditional-borrows.md#rust-experiment)
   with the [guard checks](../research/refinement-borrows.md).
+
+## Named fields
+
+In [the field example](../../tests/programs/field-choice.alu),
+`take` guards a write to `row.n`. The later read through `saved.*`
+requires `!take`. Both paths reach the second branch, so tracking
+the last use alone rejected this program. The loan checker now
+tracks the guards on the write and the later use together.
+
+Run `cargo test --locked conditional_fields`. Replacing the second
+test with a different Boolean fails. With integer parameters, a
+write guarded by `i < j` can precede a read guarded by `i >= j`.
+Changing the read guard to `i <= j` fails.

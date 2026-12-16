@@ -1915,3 +1915,8 @@ fn mixed_field_borrows_update_the_original_through_calls_and_remainders() {
 fn mixed_field_borrows_use_the_original_slots_after_last_use_analysis() {
     compare_sanitized_program("held-fields", "ax\n");
 }
+
+#[test]
+fn conditional_fields_execute_both_arms_without_a_dynamic_loan_test() {
+    compare_sanitized_program("field-choice", "");
+}

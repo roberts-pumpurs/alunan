@@ -1,10 +1,9 @@
 use crate::{
     aliases::Aliases,
-    data::{BlockId, Body, LocalId, Op, Place, Span, Ty},
-    diagnostic::{Error, Result},
+    data::{Body, Instruction, LocalId, Op, Place, Span, Ty},
     ownership::{Access, Loan},
 };
-use std::{cell::RefCell, collections::BTreeMap};
+use std::cell::RefCell;
 
 pub type Field = ((String, Span), Access);
 
@@ -48,14 +47,17 @@ impl Ty {
 // A named borrow never changes its target. Keep the name until its
 // last use has been checked, then access the original slot directly.
 #[derive(Default)]
-pub struct Held(la_arena::ArenaMap<LocalId, (LocalId, Loan)>);
+pub struct Held {
+    loans: la_arena::ArenaMap<LocalId, (LocalId, Loan)>,
+    via: la_arena::ArenaMap<LocalId, LocalId>,
+}
 
 impl Held {
     pub fn insert(&mut self, alias: LocalId, parent: LocalId, loan: Loan) {
-        self.0.insert(alias, (parent, loan));
+        self.loans.insert(alias, (parent, loan));
     }
     pub fn get(&self, local: LocalId) -> Option<&Loan> {
-        self.0.get(local).map(|(_, loan)| loan)
+        self.loans.get(local).map(|(_, loan)| loan)
     }
     pub fn root(&self, local: LocalId) -> LocalId {
         self.get(local).map_or(local, |loan| loan.place.local)
@@ -64,7 +66,7 @@ impl Held {
     // Reading through a reborrow is also a use of its parent. The
     // reverse is not true while the reborrow still needs the field.
     fn through(&self, mut via: LocalId, other: LocalId) -> bool {
-        while let Some((parent, _)) = self.0.get(via) {
+        while let Some((parent, _)) = self.loans.get(via) {
             if via == other {
                 return true;
             }
@@ -73,115 +75,76 @@ impl Held {
         false
     }
 
-    pub fn check(&self, body: &mut Body, aliases: &Aliases) -> Result<()> {
-        if self.0.iter().next().is_none() {
-            return Ok(());
-        }
-        let mut incoming = la_arena::ArenaMap::<BlockId, BTreeMap<LocalId, Span>>::new();
-        // Liveness grows at joins and loop heads. The use span records
-        // one witness for the diagnostic, independent of the set size.
-        loop {
-            let mut changed = false;
-            for (id, block) in body.blocks.iter().rev() {
-                let mut live = BTreeMap::new();
-                for next in block.exit.successors() {
-                    if let Some(after) = incoming.get(next) {
-                        live.extend(after.clone());
-                    }
-                }
-                for inst in block.instructions.iter().rev() {
-                    live.remove(&inst.dest);
-                    let mut access = |place: Place, mode: Access| -> Result<()> {
-                        let via = place.local;
-                        let place = Place {
-                            local: self.root(via),
-                            ..place
-                        };
-                        for (&other, site) in &live {
-                            if self.through(via, other) {
-                                continue;
-                            }
-                            let loan = &self.0[other].1;
-                            if loan.conflicts(place, mode) {
-                                let field = place.field.or(loan.place.field);
-                                let name = if let Some(i) = field {
-                                    let r = body.locals[place.local].0.record().unwrap();
-                                    format!("field `{}`", aliases.records.get(r).fields[i].name)
-                                } else {
-                                    "the whole struct".to_owned()
-                                };
-                                return Err(Error::new(
-                                    inst.span.clone(),
-                                    format!("conflicting borrow of {name}"),
-                                )
-                                .related(loan.span.clone(), "borrow starts here")
-                                .related(site.clone(), "this use still needs the borrow"));
-                            }
-                        }
-                        if self.0.get(via).is_some() {
-                            live.insert(via, inst.span.clone());
-                        }
-                        Ok(())
-                    };
-                    let target = body.locals[inst.dest].0;
-                    match &inst.op {
-                        Op::BorrowPlace(src) => {
-                            let loan = &self.0[inst.dest].1;
-                            access(
-                                Place {
-                                    local: *src,
-                                    ..loan.place
-                                },
-                                loan.access,
-                            )?;
-                        }
-                        Op::Field(src, i) => access(Place::field(*src, *i), Access::Shared)?,
-                        Op::StoreField(src, i, _) => {
-                            access(Place::field(*src, *i), Access::Exclusive)?
-                        }
-                        Op::Take(src) => access(Place::whole(*src), Access::Exclusive)?,
-                        Op::Copy(src) if matches!(target, Ty::SelfRef(..)) => {
-                            for i in 0..target.record().unwrap().width {
-                                access(
-                                    Place::field(*src, i),
-                                    aliases.writes.access(target.writes(), i),
-                                )?;
-                            }
-                        }
-                        Op::Copy(src) => access(Place::whole(*src), Access::Shared)?,
-                        Op::LendFields(src, indices) => {
-                            for (i, &j) in indices.iter().enumerate() {
-                                access(
-                                    Place::field(*src, j),
-                                    aliases.writes.access(target.writes(), i),
-                                )?;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                if incoming.get(id).map_or(0, BTreeMap::len) != live.len() {
-                    incoming.insert(id, live);
-                    changed = true;
-                }
-            }
-            if !changed {
-                break;
-            }
+    pub fn resolve(mut self, body: &mut Body) {
+        if self.loans.iter().next().is_none() {
+            return;
         }
         for inst in body.blocks.values_mut().flat_map(|b| &mut b.instructions) {
             match &mut inst.op {
-                Op::Copy(src)
+                Op::BorrowPlace(src)
+                | Op::Copy(src)
                 | Op::Field(src, _)
                 | Op::StoreField(src, _, _)
-                | Op::LendFields(src, _) => {
+                | Op::LendFields(src, _)
+                    if self.get(*src).is_some() =>
+                {
+                    self.via.insert(inst.dest, *src);
                     *src = self.root(*src);
                 }
                 _ => {}
             }
         }
-        Ok(())
+        body.held = self;
     }
+
+    pub fn event(
+        &self,
+        body: &Body,
+        aliases: &Aliases,
+        inst: &Instruction,
+        view: LocalId,
+        loan: &Loan,
+    ) -> Event {
+        if let Some(&via) = self.via.get(inst.dest) {
+            if via == view {
+                return Event::Use;
+            }
+            if self.through(via, view) {
+                return Event::None;
+            }
+        }
+        let target = body.locals[inst.dest].0;
+        let access = |i| aliases.writes.access(target.writes(), i);
+        let conflict = match &inst.op {
+            Op::BorrowPlace(_) => {
+                let other = self.get(inst.dest).unwrap();
+                loan.conflicts(other.place, other.access)
+            }
+            Op::Field(src, i) => loan.conflicts(Place::field(*src, *i), Access::Shared),
+            Op::StoreField(src, i, _) => loan.conflicts(Place::field(*src, *i), Access::Exclusive),
+            Op::Take(src) => loan.conflicts(Place::whole(*src), Access::Exclusive),
+            Op::Copy(src) if let Ty::SelfRef(record, _) = target => {
+                (0..record.width).any(|i| loan.conflicts(Place::field(*src, i), access(i)))
+            }
+            Op::Copy(src) => loan.conflicts(Place::whole(*src), Access::Shared),
+            Op::LendFields(src, indices) => indices
+                .iter()
+                .enumerate()
+                .any(|(i, &j)| loan.conflicts(Place::field(*src, j), access(i))),
+            _ => false,
+        };
+        if conflict {
+            Event::Conflict
+        } else {
+            Event::None
+        }
+    }
+}
+
+pub enum Event {
+    None,
+    Use,
+    Conflict,
 }
 
 #[cfg(test)]

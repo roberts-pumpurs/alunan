@@ -1561,7 +1561,7 @@ fn mixed_field_borrows_report_the_binding_conflict_and_last_use() {
         ),
         (
             source.replace("row.visit();", "let other = move row;"),
-            "conflicting borrow",
+            "use of a moved struct",
         ),
         (
             source.replace("count.* = 3;", "all.count = 3; count.* = 3;"),

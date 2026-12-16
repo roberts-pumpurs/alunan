@@ -1,0 +1,13 @@
+struct Row { n: usize, active: Bool }
+
+fn choose(take: Bool) -> usize {
+    let mut row = Row { n: 1, active: true };
+    let saved = &row.n;
+    if take { row.n = 2; }
+    if !take { return saved.*; }
+    row.n
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if choose(true) == 2 && choose(false) == 1 { 0 } else { 1 }
+}

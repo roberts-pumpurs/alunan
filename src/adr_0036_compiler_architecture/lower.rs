@@ -83,6 +83,7 @@ pub fn lower(
         function,
         names: HashMap::new(),
         body: Body {
+            held: Default::default(),
             limit_sites: Default::default(),
             slice_parents: Default::default(),
             event_loops: Default::default(),
@@ -152,7 +153,7 @@ pub fn lower(
         let unit = b.emit(Ty::Unit, Op::Constant(0), &function.span);
         b.normal_return(unit, &function.span)?;
     }
-    b.held.check(&mut b.body, &defs.aliases)?;
+    b.held.resolve(&mut b.body);
     Ok(Lowered {
         library: b.library,
         body: b.body,
