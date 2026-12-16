@@ -498,7 +498,14 @@ impl Builder<'_> {
         Ok(self.hold(id, Ty::FieldRef, place, access, site))
     }
 
-    fn hold(&mut self, id: LocalId, ty: Ty, place: Place, access: Access, site: &Span) -> LocalId {
+    pub(super) fn hold(
+        &mut self,
+        id: LocalId,
+        ty: Ty,
+        place: Place,
+        access: Access,
+        site: &Span,
+    ) -> LocalId {
         let alias = self.emit(ty, Op::BorrowPlace(id), site);
         self.held.insert(
             alias,
@@ -527,6 +534,12 @@ impl Builder<'_> {
         let Some(field) = loan.place.field else {
             return Ok(None);
         };
+        if self.ty(id) == Ty::ResultRef {
+            return Err(Error::new(
+                expr.span.clone(),
+                format!("inspect the borrowed result with `match &{name}`"),
+            ));
+        }
         if access == Access::Exclusive && loan.access != access {
             return Err(Error::new(
                 expr.span.clone(),

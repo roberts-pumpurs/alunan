@@ -489,3 +489,66 @@ mod match_ownership {
         assert!(err.message.contains("moved result"), "{err:?}");
     }
 }
+
+#[cfg(test)]
+mod borrowed_pairs {
+    use crate::compiler::compile;
+
+    #[test]
+    fn only_a_live_overlapping_exclusive_borrow_conflicts() {
+        for left in ["&", "&mut "] {
+            for right in ["&", "&mut "] {
+                for first in ["a, _", "_, a"] {
+                    for second in ["b, _", "_, b"] {
+                        for live in [true, false] {
+                            let inspect =
+                                "discard match &a { Ok(_) => true, Err(_: Overflow) => false };";
+                            let borrow = format!("let ({second}) = {right}pair;");
+                            let body = if live {
+                                format!("{borrow} {inspect}")
+                            } else {
+                                format!("{inspect} {borrow}")
+                            };
+                            let src = format!(
+                                "fn check() -> Unit {{
+                                let mut pair = (checkedAdd(1,2), checkedAdd(3,4));
+                                let ({first}) = {left}pair;
+                                {body}
+                                discard match &b {{ Ok(_) => true, Err(_: Overflow) => false }};
+                                discard move pair;
+                            }}"
+                            );
+                            let result = compile(&src);
+                            let overlap = first.starts_with('_') == second.starts_with('_');
+                            if live && overlap && (left != "&" || right != "&") {
+                                let error = result.err().unwrap();
+                                assert!(
+                                    error.message.contains("conflicting borrow"),
+                                    "{src} {error:?}"
+                                );
+                            } else {
+                                result.unwrap_or_else(|error| panic!("{src} {error:?}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn inspection_is_valid_only_on_paths_that_keep_the_pair() {
+        let src = "fn check(flag: Bool) -> Unit {
+            let pair = (checkedAdd(0, 1), checkedAdd(1, 2));
+            let (first, last) = &pair;
+            if flag { discard move pair; }
+            if !flag {
+                discard match &first { Ok(_) => true, Err(_: Overflow) => false };
+                discard match &last { Ok(_) => true, Err(_: Overflow) => false };
+            }
+        }";
+        compile(src).unwrap();
+        let err = compile(&src.replace("if !flag", "if flag")).err().unwrap();
+        assert!(err.message.contains("conflicting borrow"), "{err:?}");
+    }
+}

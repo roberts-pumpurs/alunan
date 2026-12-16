@@ -44,6 +44,9 @@ impl Builder<'_> {
         span: &Span,
     ) -> Result<()> {
         for name in names {
+            if name == "_" {
+                continue;
+            }
             self.binding(name, span)?;
             if self.names.contains_key(name)
                 || self.callback(name).is_some()
@@ -54,6 +57,42 @@ impl Builder<'_> {
                     format!("duplicate binding `{name}`"),
                 ));
             }
+        }
+        if let Kind::Shared(name) | Kind::Borrow(name) = &expr.kind {
+            let (pair, mutable) = self.binding_info(name, &expr.span)?;
+            if !matches!(self.ty(pair), Ty::ResultPair(_)) {
+                return Err(Error::new(
+                    expr.span.clone(),
+                    "expected a pair of results to borrow",
+                ));
+            }
+            let access = if matches!(expr.kind, Kind::Borrow(_)) {
+                if !mutable {
+                    return Err(Error::new(
+                        expr.span.clone(),
+                        format!("declare `{name}` with let mut to borrow it exclusively"),
+                    ));
+                }
+                Access::Exclusive
+            } else {
+                Access::Shared
+            };
+            if names.iter().all(|n| n == "_") {
+                return Err(Error::new(
+                    span.clone(),
+                    "name at least one result to borrow",
+                ));
+            }
+            for (i, binding) in names.iter().enumerate() {
+                if binding == "_" {
+                    continue;
+                }
+                let place = Place::field(pair, i);
+                crate::ownership::check(&self.loans, place, access, name, &expr.span)?;
+                let alias = self.hold(pair, Ty::ResultRef, place, access, &expr.span);
+                self.names.insert(binding.clone(), (alias, false));
+            }
+            return Ok(());
         }
         if let Kind::Call(name, args) = &expr.kind
             && self.callback(name).is_none()
@@ -68,6 +107,9 @@ impl Builder<'_> {
             let bounds = contract.bounds().map(|bound| bound.map(|b| b.bind(values)));
             let pair = self.emit(ty, op, &expr.span);
             for (i, (name, bound)) in names.iter().zip(bounds).enumerate() {
+                if name == "_" {
+                    continue;
+                }
                 let view = self.emit(Ty::ByteArray, Op::Part(pair, i), span);
                 self.body.slice_parents.insert(view, source);
                 if let Some(bound) = bound {
@@ -85,6 +127,9 @@ impl Builder<'_> {
             ));
         };
         for (i, (name, ty)) in names.iter().zip(parts.types()).enumerate() {
+            if name == "_" {
+                continue;
+            }
             let value = self.emit(ty, Op::Part(pair, i), span);
             self.names.insert(name.clone(), (value, false));
         }

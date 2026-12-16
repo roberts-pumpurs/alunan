@@ -102,6 +102,7 @@ impl Held {
                         },
                     ..
                 }
+                | Op::Part(src, _)
                 | Op::FieldView(src, _)
                 | Op::Field(src, _)
                 | Op::StoreField(src, _, _)
@@ -154,7 +155,7 @@ impl Held {
                 let other = self.get(inst.dest).unwrap();
                 loan.conflicts(other.place, other.access)
             }
-            Op::FieldView(src, i) | Op::Field(src, i) => {
+            Op::FieldView(src, i) | Op::Field(src, i) | Op::Part(src, i) => {
                 loan.conflicts(Place::field(*src, *i), Access::Shared)
             }
             Op::Clear(place) | Op::Append { buffer: place, .. } => {

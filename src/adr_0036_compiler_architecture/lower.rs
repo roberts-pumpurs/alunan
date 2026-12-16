@@ -387,7 +387,7 @@ impl Builder<'_> {
                 }
                 Statement::Unpack(names, expr) => {
                     self.unpack_pair(names, expr, &s.span)?;
-                    bindings.extend(names);
+                    bindings.extend(names.iter().filter(|n| *n != "_"));
                 }
                 Statement::Defer(timing, expr) => {
                     if *timing == Timing::OnError
@@ -490,6 +490,7 @@ impl Builder<'_> {
                                         | Ty::Bool
                                         | Ty::Buffer(_)
                                         | Ty::Record(_)
+                                        | Ty::ResultPair(_)
                                         | Ty::Result(..)
                                 )
                             {
@@ -513,6 +514,7 @@ impl Builder<'_> {
                                         | Ty::Usize
                                         | Ty::Buffer(_)
                                         | Ty::Record(_)
+                                        | Ty::ResultPair(_)
                                         | Ty::Result(..)
                                 )
                             {
@@ -950,6 +952,12 @@ impl Builder<'_> {
             Kind::Match(input, arms) => return self.match_expression(input, arms, expected, span),
             Kind::Move(name) => {
                 let (id, _) = self.access(name, span, Access::Exclusive)?;
+                if self.ty(id) == Ty::ResultRef {
+                    return Err(Error::new(
+                        span.clone(),
+                        format!("cannot move a borrowed result, inspect it with `match &{name}`"),
+                    ));
+                }
                 if matches!(self.ty(id), Ty::Buffer(_)) {
                     let owner = self.moving_buffer(expr)?;
                     return Ok(self.emit(self.ty(owner), Op::MoveBuffer(owner), span));

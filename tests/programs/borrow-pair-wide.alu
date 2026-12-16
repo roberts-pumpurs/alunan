@@ -1,0 +1,35 @@
+enum Issue { Other, Two(PanicInfo, PanicInfo), Value(usize, PanicInfo) }
+type Trouble = Issue | ReadError;
+
+fn split() -> (Result<Int, ReadError>, Result<Int, Trouble>) {
+    (Ok(0), Err(Issue.Two(PanicInfo(5), PanicInfo(9))))
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let pair = split();
+    let (a, b) = &pair;
+    let valid = match &a {
+        Ok(n) => n == 0,
+        Err(_: ReadError) => false,
+    };
+    if !valid { return 1; }
+    let preserved = match &b {
+        Ok(_) => false,
+        Err(_: ReadError) => false,
+        Err(Issue.Other) => false,
+        Err(Issue.Value(_, _)) => false,
+        Err(Issue.Two(first, second)) => first.code() == 5 && second.code() == 9,
+    };
+    if !preserved { return 2; }
+    let (_, owned) = move pair;
+    match move owned {
+        Ok(_) => 3,
+        Err(_: ReadError) => 4,
+        Err(Issue.Other) => 5,
+        Err(Issue.Value(_, _)) => 6,
+        Err(Issue.Two(first, second)) => match first.code() == 5 && second.code() == 9 {
+            true => 0,
+            false => 7,
+        },
+    }
+}

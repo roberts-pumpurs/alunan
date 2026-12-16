@@ -105,3 +105,21 @@ Run `cargo test --locked owned_results` for allocation and output
 failures. A borrowed pattern can also bind
 [a reference to owned storage](0023-mixed-field-borrows.md#views-of-owned-fields).
 Naming the borrowed remainder remains open.
+
+## Inspecting a result pair
+
+In [the pair example](../../tests/programs/borrow-pair.alu),
+`let (size, _) = &outcomes` lends the first result. The wildcard
+leaves the second available for `let (_, last) = &mut outcomes`.
+Search for `match &size` and `match &mut last` to find the last use
+of each loan. Only then can `move outcomes` transfer both results.
+An [earlier move](../../tests/programs/borrow-pair-stale.alu) fails
+at the transfer.
+
+Both engines read the selected result at the match. The compiler
+removes the borrow bindings after checking the last use. Current
+pairs hold two scalar successes. Their errors can carry
+[two payloads](../../tests/programs/borrow-pair-wide.alu). Run
+`cargo test --locked borrowed_pairs` for 32 combinations of access,
+position and last use, opposite branches, and a cached edit that
+moves the transfer before the match.

@@ -20,7 +20,35 @@ impl Builder<'_> {
         };
         let exclusive = matches!(borrow, Some((_, Access::Exclusive)));
         let value = if let Some((name, mode)) = borrow {
-            let (id, mutable) = self.access(name, &input.span, mode)?;
+            let (id, mutable) = self.binding_info(name, &input.span)?;
+            let (id, place) = if self.ty(id) == Ty::ResultRef {
+                let loan = self.held.get(id).unwrap();
+                if exclusive && loan.access != mode {
+                    return Err(Error::new(
+                        input.span.clone(),
+                        "cannot borrow a shared result exclusively",
+                    )
+                    .related(loan.span.clone(), "shared borrow starts here"));
+                }
+                let place = loan.place;
+                crate::ownership::check(&self.loans, place, mode, name, &input.span)?;
+                let Ty::ResultPair(parts) = self.ty(place.local) else {
+                    unreachable!()
+                };
+                let index = place.field.unwrap();
+                let part = self.emit(parts.types()[index], Op::Part(id, index), &input.span);
+                (part, place)
+            } else {
+                let place = Place::whole(id);
+                crate::ownership::check(&self.loans, place, mode, name, &input.span)?;
+                if exclusive && !mutable {
+                    return Err(Error::new(
+                        input.span.clone(),
+                        format!("declare `{name}` with let mut to borrow it exclusively"),
+                    ));
+                }
+                (id, place)
+            };
             if !matches!(self.ty(id), Ty::Result(..) | Ty::Optional(_)) {
                 return Err(Error::new(
                     input.span.clone(),
@@ -28,16 +56,10 @@ impl Builder<'_> {
                 ));
             }
             if exclusive {
-                if !mutable {
-                    return Err(Error::new(
-                        input.span.clone(),
-                        format!("declare `{name}` with let mut to borrow it exclusively"),
-                    ));
-                }
                 self.emit(Ty::Unit, Op::CheckLive(id), &input.span);
             }
             self.loans.push(Loan {
-                place: Place::whole(id),
+                place,
                 access: mode,
                 span: input.span.clone(),
             });

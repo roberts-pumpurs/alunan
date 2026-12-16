@@ -1295,3 +1295,29 @@ fn compare_brand_edits(src: &str, renamed: &str, invalid: &str, reason: &str) {
         }
     }
 }
+
+#[test]
+fn borrowed_pairs_recheck_a_move_across_the_last_match() {
+    let source = include_str!("programs/borrow-pair.alu");
+    let transfer = "    let (count, byte) = move outcomes;\n";
+    let stale = source
+        .replace(transfer, "")
+        .replace("    let valid", &format!("{transfer}    let valid"));
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    for (edit, ok) in [(source, true), (stale.as_str(), false), (source, true)] {
+        fs::write(&file, edit).unwrap();
+        let clean = tempfile::tempdir().unwrap();
+        let cached = invoke(dir.path(), &file, "run", &[]);
+        assert_eq!(cached, invoke(clean.path(), &file, "run", &[]));
+        if ok {
+            assert!(cached.status.success(), "{cached:?}");
+            assert_eq!(cached.stdout, b"abc\n");
+        } else {
+            assert_eq!(cached.status.code(), Some(2));
+            assert!(
+                String::from_utf8_lossy(&cached.stderr).contains("conflicting borrow of result")
+            );
+        }
+    }
+}

@@ -1,0 +1,28 @@
+fn test(n: usize) -> (Result<usize, Overflow>, Result<u8, BoundsError>) {
+    (checkedAdd(n, 1), getByte(b"abc", n))
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    let mut outcomes = test(2);
+    let (size, _) = &outcomes;
+    let (_, last) = &mut outcomes;
+    let valid = match &size {
+        Ok(n) => match &mut last {
+            Ok(b) => n == 3 && b == b'c',
+            Err(_: BoundsError) => false,
+        },
+        Err(_: Overflow) => false,
+    };
+    if !valid { return 1; }
+    let (count, byte) = move outcomes;
+    let saved = match move count {
+        Ok(n) => n == 3,
+        Err(_: Overflow) => false,
+    };
+    if !saved { return 2; }
+    discard Stdout.line(b"abc");
+    match move byte {
+        Ok(b) => match b == b'c' { true => 0, false => 3 },
+        Err(_: BoundsError) => 4,
+    }
+}

@@ -1,0 +1,9 @@
+fn stale() -> Bool {
+    let outcomes = (checkedAdd(1, 2), getByte(b"abc", 3));
+    let (_, last) = &outcomes;
+    let (count, byte) = move outcomes;
+    match &last {
+        Ok(_) => false,
+        Err(_: BoundsError) => true,
+    }
+}

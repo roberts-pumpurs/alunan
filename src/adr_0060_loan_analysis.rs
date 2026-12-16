@@ -59,8 +59,13 @@ impl Loan {
         for ((start, end), conflict) in std::mem::take(&mut self.conflicts) {
             let error = if let Some(place) = held {
                 let name = if let Some(i) = place.field {
-                    let r = body.locals[place.local].0.record().unwrap();
-                    format!("field `{}`", aliases.records.get(r).fields[i].name)
+                    match body.locals[place.local].0 {
+                        Ty::ResultPair(_) => format!("result {} of the pair", i + 1),
+                        ty => {
+                            let r = ty.record().unwrap();
+                            format!("field `{}`", aliases.records.get(r).fields[i].name)
+                        }
+                    }
                 } else {
                     "the whole struct".to_owned()
                 };

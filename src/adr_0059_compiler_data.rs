@@ -25,6 +25,7 @@ pub enum Ty {
     SlicePair,
     ResultPair(crate::recover::ResultPair),
     FieldRef,
+    ResultRef,
     ByteRef(crate::ownership::Access),
     U8,
     Usize,
@@ -187,6 +188,7 @@ impl Ty {
             }
             Self::Record(record) => return aliases.records.get(record).name.clone(),
             Self::FieldRef => "field reference",
+            Self::ResultRef => "borrowed result",
             Self::Variable => "type parameter",
             Self::Never => "Never",
             Self::Bool => "Bool",

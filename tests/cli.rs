@@ -1905,3 +1905,30 @@ fn method_growth_checks_the_receiver_and_points_to_the_allocator_argument() {
         );
     }
 }
+
+#[test]
+fn borrowed_pairs_report_origin_move_and_later_match() {
+    let bad = include_str!("programs/borrow-pair-stale.alu");
+    let good = include_str!("programs/borrow-pair.alu");
+    let diagnostic = rejection("borrow-pair", bad);
+    for text in [
+        "result 2 of the pair",
+        "&outcomes",
+        "move outcomes",
+        "match &last",
+    ] {
+        assert!(diagnostic.contains(text), "{diagnostic}");
+    }
+    for (edit, reason) in [
+        (good.replace("match &size", "match move size"), "cannot move a borrowed result"),
+        (good.replace("match &size", "match &mut size"), "shared result exclusively"),
+        (good.replace("match &size", "match size.*"), "match &size"),
+        (good.replace("let mut outcomes", "let outcomes"), "with let mut"),
+        (good.replace("let (size, _) =", "let (size, alias) =").replace("let (count, byte)", "discard match &alias { Ok(_) => true, Err(_: BoundsError) => false }; let (count, byte)"), "result 2 of the pair"),
+        (good.replace("let (size, _) =", "discard move outcomes; let (size, _) ="), "moved result"),
+        (good.replace("let (size, _) =", "let (size, size) ="), "duplicate binding"),
+    ] {
+        let error = rejection("borrow-pair", &edit);
+        assert!(error.contains(reason), "{error} expected {reason}");
+    }
+}

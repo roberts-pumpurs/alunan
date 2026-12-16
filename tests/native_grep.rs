@@ -1972,3 +1972,9 @@ fn field_growth_preserves_disjoint_views_and_frees_after_each_failure() {
 fn method_growth_uses_the_field_in_the_remaining_owner() {
     check_record_storage("method-growth");
 }
+
+#[test]
+fn borrowed_pairs_inspect_disjoint_results_before_moving_the_pair() {
+    compare_sanitized_program("borrow-pair", "abc\n");
+    compare_sanitized_program("borrow-pair-wide", "");
+}
