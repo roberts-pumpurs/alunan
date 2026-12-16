@@ -70,7 +70,9 @@ impl<'a> Builder<'a> {
             ));
         }
         let name = match &expr.kind {
-            Kind::Constant(..) | Kind::Bytes(_) => return self.expect(expr, ty),
+            Kind::Constant(..) | Kind::Negative(_) | Kind::Bytes(_) => {
+                return self.expect(expr, ty);
+            }
             Kind::Name(name) => name,
             _ => {
                 return Err(Error::new(

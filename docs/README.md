@@ -165,6 +165,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0119. Stream failures](adr/0119-stream-failures.md) | Accepted for the prototype | Preserve confirmed bytes and distinguish payload failures from newline failures. |
 | [0120. Managed directories](adr/0120-managed-directories.md) | Accepted for the prototype | Require a qualified tree and preserve an interrupted close. |
 | [0121. Directory inputs](adr/0121-directory-inputs.md) | Accepted for the prototype | Choose grants by access mode and policy. Release launch resources in reverse order. |
+| [0122. Signed command results](adr/0122-signed-status.md) | Accepted for the prototype | Compare signed values at the target width and reject invalid exit statuses. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

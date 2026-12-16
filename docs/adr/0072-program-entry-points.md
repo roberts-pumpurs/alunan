@@ -143,6 +143,9 @@ error handling, diagnostics and the meaning of each exit code searchable.
 | `Int` | A command status in 0 through 255. Validate the range before conversion. An invalid value is an entry failure. Never truncate or wrap. |
 | `Never` | The entry cannot return normally. No status conversion follows it. |
 
+See [signed command results](0122-signed-status.md) for the target
+width and the native and WASI boundary checks.
+
 An application returning `Result` or `Bool` needs an explicit wrapper.
 For grep, map a match to 0, a miss to 1 and an error to 2. A different
 application can treat a false result as success. Returning a status

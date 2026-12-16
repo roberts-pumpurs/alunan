@@ -563,6 +563,87 @@ fn stronger_restrictions_forward_without_changing_the_callback_abi() {
 }
 
 #[test]
+fn command_status_is_range_checked_and_unix_arguments_keep_their_bytes() {
+    use std::os::unix::ffi::OsStrExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let raw = std::ffi::OsStr::from_bytes(b"\xffx");
+    for (status, expected) in [(-1, 2), (0, 0), (1, 1), (2, 2), (255, 255), (256, 2)] {
+        let src = r#"fn main(argv: &[Bytes]) -> Int {
+            if argv.len() != 3 || argv[1].len() != 0 {return 7;}
+            let last = argv[2];
+            if last.len() != 2 || last[0] != 255u8 || last[1] != b'x' {return 8;}
+            STATUS
+        }"#
+        .replace("STATUS", &status.to_string());
+        write(dir, "args.alu", &src);
+        ok(dir, &["build", "args.alu", "-o", "args"]);
+        let mut run = Command::new(env!("CARGO_BIN_EXE_alunan"));
+        run.args(["run", "args.alu", "--"]);
+        for mut cmd in [run, Command::new(dir.join("args"))] {
+            let out = cmd.current_dir(dir).arg("").arg(raw).output().unwrap();
+            assert_eq!(
+                out.status.code(),
+                Some(expected),
+                "status {status}: {out:?}"
+            );
+            assert!(out.stderr.is_empty(), "{out:?}");
+        }
+    }
+}
+
+#[test]
+fn signed_int_uses_the_target_sign_bit_and_keeps_errors_distinct() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = include_str!("library/signed-int.alu");
+    let native = src
+        .replace("-2147483648", "-9223372036854775808")
+        .replace("2147483647", "9223372036854775807");
+    write(dir, "int.alu", &native);
+    ok(dir, &["run", "int.alu"]);
+    ok(dir, &["build", "int.alu", "-o", "int"]);
+    assert!(Command::new(dir.join("int")).status().unwrap().success());
+
+    for (value, target, reason) in [
+        ("-2147483649", "wasm32-wasip2", "does not fit Int"),
+        ("2147483648", "wasm32-wasip2", "does not fit Int"),
+        (
+            "9223372036854775808",
+            "aarch64-apple-darwin",
+            "does not fit Int",
+        ),
+        (
+            "-9223372036854775809",
+            "aarch64-apple-darwin",
+            "does not fit Int",
+        ),
+        (
+            "-1 + 1",
+            "aarch64-apple-darwin",
+            "operator does not accept Int",
+        ),
+    ] {
+        write(dir, "bad.alu", &format!("fn main() -> Int {{ {value} }}"));
+        err(dir, &["check", "--target", target, "bad.alu"], reason);
+    }
+    write(
+        dir,
+        "bad.alu",
+        "fn get(n: Int, bytes: Bytes) -> u8 {
+        if n < 0 && n == -1 { return bytes[0]; } 0u8
+    }",
+    );
+    for target in ["wasm32-wasip2", "aarch64-apple-darwin"] {
+        err(
+            dir,
+            &["check", "--target", target, "bad.alu"],
+            "cannot prove the byte index",
+        );
+    }
+}
+
+#[test]
 fn directory_launch_tracks_mode_and_policy_through_renames() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

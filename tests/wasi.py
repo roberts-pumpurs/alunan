@@ -10,6 +10,7 @@ sources = {
     "core": "fn main() -> Unit {}",
     "bits": Path("tests/programs/unsigned-bits.alu").read_text(),
     "signed": Path("tests/programs/signed-record.alu").read_text(),
+    "signed-int": Path("tests/library/signed-int.alu").read_text(),
     "io": Path("tests/library/wasi-io.alu").read_text(),
     "clock": Path("tests/library/clock-boundaries.alu").read_text(),
     "widths": """fn main() -> Int {
@@ -33,6 +34,8 @@ fn main() -> Int needs Stdout, Stall {
 }""",
     "streams": Path("tests/library/streams.alu").read_text(),
 }
+statuses = {f"status-{n}": n for n in (-1, 0, 1, 2, 255, 256)}
+sources.update({name: f"fn main() -> Int {{ {n} }}" for name, n in statuses.items()})
 
 
 def run(*cmd, data=b""):
@@ -47,6 +50,7 @@ def verify(tmp, profile, version):
         "core": set(),
         "bits": set(),
         "signed": set(),
+        "signed-int": set(),
         "clock": clocks,
         "io": io | {"cli/stdin", "cli/stdout"},
         "widths": set(),
@@ -56,6 +60,7 @@ def verify(tmp, profile, version):
         "library-line": io | {"cli/stdout"},
         "streams": io | clocks | {"cli/stdin", "cli/stdout", "random/random"},
     }
+    uses.update({name: set() for name in statuses})
     for name, source in sources.items():
         src = tmp / f"{name}.alu"
         src.write_text(source)
@@ -66,7 +71,11 @@ def verify(tmp, profile, version):
         imports = set(re.findall(r"^\s*import ([^;]+);", wit, re.MULTILINE))
         assert imports == {f"wasi:{item}@{version}" for item in uses[name]}, wit
         cmd = [alu, "run", "--target", target, src]
-        if name in {"clock", "io"}:
+        if name in statuses:
+            result = subprocess.run(cmd, capture_output=True, timeout=30)
+            assert result.returncode == (0 if statuses[name] == 0 else 1), result
+            assert not result.stdout and not result.stderr, result
+        elif name in {"clock", "io"}:
             # Supply controlled failures through the compiled adapter.
             modules = tmp / f"{profile}-{name}"
             modules.mkdir()

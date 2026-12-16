@@ -151,6 +151,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
         | Kind::Copy(_)
         | Kind::Move(_)
         | Kind::Constant(..)
+        | Kind::Negative(_)
         | Kind::Text(_)
         | Kind::Bytes(_) => {}
     }

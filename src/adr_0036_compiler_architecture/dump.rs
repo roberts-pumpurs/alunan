@@ -110,7 +110,9 @@ impl Program {
                 format!("{callee}({})", locals(args))
             }
             Op::Constant(n) if ty == Ty::Float => format!("{:?}", f64::from_bits(*n as u64)),
-            Op::Constant(n) => n.to_string(),
+            Op::Constant(n) => ty
+                .signed_value(*n)
+                .map_or_else(|| n.to_string(), |v| v.to_string()),
             Op::Bytes(bytes) => format!("b\"{}\"", bytes.escape_ascii()),
             Op::Copy(x) if matches!(ty, Ty::Receiver(..)) => format!("&{}", local(*x)),
             Op::LendFields(src, _) => {

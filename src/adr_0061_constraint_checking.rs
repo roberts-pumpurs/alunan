@@ -277,12 +277,10 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
             let (x, y) = (&state[*a], &state[*b]);
             // Keep the full bit pattern in storage. In particular -1i64
             // must remain distinct from the solver's failed Result.
-            let signed = |n: &Int| {
-                let sign = Int::from_u64(1 << 63);
-                n.ge(&sign).ite(&(n - &sign), &(n + &sign))
-            };
             let ordered;
-            let (x, y) = if body.locals[*a].0 == Ty::I64 {
+            let (x, y) = if let Some(bit) = body.locals[*a].0.sign_bit() {
+                let sign = Int::from_u64(bit as u64);
+                let signed = |n: &Int| n.ge(&sign).ite(&(n - &sign), &(n + &sign));
                 ordered = (signed(x), signed(y));
                 (&ordered.0, &ordered.1)
             } else {

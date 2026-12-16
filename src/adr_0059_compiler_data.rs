@@ -220,6 +220,19 @@ impl Ty {
         )
     }
 
+    pub fn sign_bit(self) -> Option<usize> {
+        match self {
+            Ty::I64 => Some(1usize << 63),
+            Ty::Int => Some(crate::adr_0069_compilation_targets::maximum() / 2 + 1),
+            _ => None,
+        }
+    }
+
+    pub fn signed_value(self, bits: usize) -> Option<i64> {
+        let sign = self.sign_bit()?;
+        Some((bits ^ sign).wrapping_sub(sign) as i64)
+    }
+
     pub fn is_counter(self) -> bool {
         matches!(self, Self::Usize | Self::U32 | Self::U64)
     }

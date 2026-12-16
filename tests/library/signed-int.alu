@@ -1,0 +1,26 @@
+enum Fault { Missing }
+type Choice = Int | usize;
+
+fn negative(n: Int) -> Bool { n < 0 }
+fn identity(n: Int) -> Int { n }
+fn select(n: Choice) -> Bool {
+    match move n { x: Int => x < 0, _: usize => false, }
+}
+fn read(ok: Bool) -> Result<Int, Fault> {
+    if !ok { return Err(Fault.Missing); }
+    Ok(-1)
+}
+
+fn main() -> Int {
+    let min: Int = -2147483648;
+    let max: Int = 2147483647;
+    let wide: i64 = -9223372036854775808;
+    if wide != -9223372036854775808i64 {return 7;}
+    let folded = comptime identity(-1);
+    let flag = comptime negative(-2147483648);
+    if !flag || !negative(min) || negative(max) {return 1;}
+    if min >= folded || folded != -1 || folded >= 0 || max < 0 {return 2;}
+    if !select(-1) || negative(-0) {return 3;}
+    match read(true) { Ok(x) => {if x != folded {return 4;}}, Err(_) => {return 5;}, };
+    match read(false) { Ok(_) => 6, Err(Fault.Missing) => 0, }
+}

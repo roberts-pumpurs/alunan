@@ -1192,11 +1192,7 @@ impl Program {
                     }
                     Op::Binary(op, a, b) => {
                         // Flip the sign bit to compare signed words in unsigned order.
-                        let bias = if body.locals[*a].0 == Ty::I64 {
-                            1usize << 63
-                        } else {
-                            0
-                        };
+                        let bias = body.locals[*a].0.sign_bit().unwrap_or(0);
                         let (x, y) = (get(*a).scalar() ^ bias, get(*b).scalar() ^ bias);
                         Value::Scalar(match op {
                             Binary::Add if BOUNDED => x.checked_add(y).ok_or(Aborted)?,

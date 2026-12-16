@@ -23,8 +23,8 @@ record fields to any nested owner.
 
 Add `i64` to core. Its range is −9,223,372,036,854,775,808 through
 9,223,372,036,854,775,807 on every target. Write `-1i64` or `0i64`.
-An expected i64 type also accepts a nonnegative unsuffixed integer
-in range. The minus sign applies to a signed literal. A comparison
+An expected i64 type also accepts an unsuffixed integer of
+[either sign](0122-signed-status.md) in range. A comparison
 requires equal types. Keep signed arithmetic outside the
 [unsigned counter rules](0041-indexing-and-arithmetic.md).
 

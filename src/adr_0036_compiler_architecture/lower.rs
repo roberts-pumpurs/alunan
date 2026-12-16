@@ -1256,7 +1256,7 @@ impl Builder<'_> {
                     .collect::<Result<_>>()?;
                 (Ty::TextParts, Op::TextParts(parts))
             }
-            Kind::Text(_) | Kind::Bytes(_) | Kind::Constant(..) => {
+            Kind::Text(_) | Kind::Bytes(_) | Kind::Constant(..) | Kind::Negative(_) => {
                 let (ty, value) = literal(expr, expected)?;
                 (
                     ty,
@@ -1582,9 +1582,10 @@ impl Builder<'_> {
                     (_, Ty::Float) => Ty::Bool,
                     (Binary::Add | Binary::Sub, t) if t.is_counter() => input,
                     (Binary::Eq | Binary::Ne, Ty::Bool | Ty::U8 | Ty::Int | Ty::I64) => Ty::Bool,
-                    (Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge, Ty::U8 | Ty::I64) => {
-                        Ty::Bool
-                    }
+                    (
+                        Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge,
+                        Ty::U8 | Ty::Int | Ty::I64,
+                    ) => Ty::Bool,
                     (_, t) if t.is_counter() => Ty::Bool,
                     _ => {
                         return Err(Error::new(
@@ -2682,6 +2683,24 @@ fn literal(expr: &Expr, expected: Option<Ty>) -> Result<(Ty, Input)> {
     Ok(match &expr.kind {
         Kind::Text(text) => (Ty::Text, Input::Bytes(text.as_bytes().into())),
         Kind::Bytes(bytes) => (Ty::Bytes, Input::Bytes(bytes.as_slice().into())),
+        Kind::Negative(n) => {
+            let (ty, max, name) = if expected == Some(Ty::I64) {
+                (Ty::I64, usize::MAX, "i64")
+            } else {
+                (
+                    Ty::Int,
+                    crate::adr_0069_compilation_targets::maximum(),
+                    "Int",
+                )
+            };
+            if *n > max / 2 + 1 {
+                return Err(Error::new(
+                    span.clone(),
+                    format!("literal does not fit {name}"),
+                ));
+            }
+            (ty, Input::Scalar(n.wrapping_neg() & max))
+        }
         Kind::Constant(n, Ty::Usize) if expected == Some(Ty::I64) => {
             if *n > i64::MAX as usize {
                 return Err(Error::new(span.clone(), "literal does not fit i64"));

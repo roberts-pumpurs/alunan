@@ -414,6 +414,7 @@ PostfixKind: Kind = {
     "-" <n:"i64 literal"> => Kind::Constant((-n) as usize, Ty::I64),
     "-" "i64 minimum magnitude" => Kind::Constant(i64::MIN as usize, Ty::I64),
     <n:"u64 literal"> => Kind::Constant(n, Ty::U64),
+    "-" <n:"number"> => Kind::Negative(n),
     <n:"number"> => Kind::Constant(n, Ty::Usize),
 };
 Arguments: Vec<Expr> = "(" <args:List<Expr>?> ")" => args.unwrap_or_default();

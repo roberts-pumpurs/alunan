@@ -274,12 +274,12 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Constant(n) if body.locals[inst.dest].0 == Ty::Float => {
             format!("float_value(UINT64_C({n}))")
         }
-        Op::Constant(n) if body.locals[inst.dest].0 == Ty::I64 => match *n as i64 {
-            i64::MIN => "INT64_MIN".into(),
-            n if n < 0 => format!("-INT64_C({})", -n),
-            n => format!("INT64_C({n})"),
+        Op::Constant(n) => match body.locals[inst.dest].0.signed_value(*n) {
+            Some(i64::MIN) => "INT64_MIN".into(),
+            Some(v) if v < 0 => format!("-INT64_C({})", -v),
+            Some(v) => format!("INT64_C({v})"),
+            None => format!("UINT64_C({n})"),
         },
-        Op::Constant(n) => format!("UINT64_C({n})"),
         Op::Bytes(bytes) => literal(bytes),
         Op::ScalarError(x, c) => format!(
             "({}){{.error={}, .variant={}, {}}}",

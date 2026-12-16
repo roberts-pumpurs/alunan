@@ -24,6 +24,7 @@ subset leaves the rest of a proposal open.
 | 0119 | [Stream failures](adr/0119-stream-failures.md) preserve causes and confirmed counts through stdout, stdin and file copy. WASI validates counts and settles pending transfers. | Other write failures require a catchall. The original Stdout.line adapter reports only WriteError. |
 | 0120 | [Managed directories](adr/0120-managed-directories.md) require a host guarantee. Native commands check file kind and mode and preserve lookup and close failures. | The host controls mounts and special files. Darwin directory launches require macOS 27 or later. |
 | 0121 | [Directory inputs](adr/0121-directory-inputs.md) use the access mode and declared policy name. Setup and return release acquired resources in reverse order. | Two inputs requesting the same environment key are ambiguous. A process exit code cannot preserve two failure causes. |
+| 0122 | [Signed command results](adr/0122-signed-status.md) preserve negative values through comparisons and result matches. The command adapter checks the exit range. | Native commands report 2 for invalid statuses. WASI reports unit failure for any nonzero status. |
 
 ### What changed after writing the WebSocket pair
 

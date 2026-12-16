@@ -16,6 +16,7 @@ for cpu in aarch64 x86_64; do
     "$alu" dump-c --target "$target" tests/library/streams.alu > "$dir/streams.c"
     compile -I "$dir" tests/library/linux-transfers.c -o "$dir/transfers"
     "$alu" build --target "$target" tests/library/streams.alu -o "$dir/streams"
+    "$alu" build --target "$target" tests/library/signed-int.alu -o "$dir/signed"
     "$alu" build --target "$target" tests/library/nested-streams.alu -o "$dir/nested"
     cp tests/library/nested-streams.py "$dir/"
     for fixture in io-errors provider-errors launch-order; do
@@ -25,6 +26,7 @@ for cpu in aarch64 x86_64; do
     docker run --rm --platform "linux/$arch" --network none \
         -v "$dir:/checks:ro" python:3.12-slim sh -ec '
             cd /checks
+            ./signed
             ./transfers
             ./transfers oversized
             ./io-errors
