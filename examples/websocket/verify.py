@@ -50,6 +50,7 @@ async def client(port, message, binary=False, status=0, stdin=None):
 
 async def independent_server():
     seen = []
+    closes = []
 
     async def echo(peer):
         assert peer.request.path == "/echo"
@@ -59,16 +60,21 @@ async def independent_server():
         await asyncio.wait_for(pong, 3)
         await peer.send([data[:1], data[1:]])
         await peer.wait_closed()
-        assert peer.close_code == 1000
+        closes.append(peer.close_code)
 
     async with serve(echo, HOST, 0, compression=None) as server:
         port = server.sockets[0].getsockname()[1]
         assert await client(port, "café") == "café".encode()
         assert await client(port, "abc", True) == b"abc"
+        assert await client(port, b"\xff", True) == b"\xff"
+        # A text argument must be valid before the client opens a socket.
+        await client(port, b"\xff", status=1)
+        assert await client(port, "--binary-stdin", stdin=b"") == b""
         payload = bytes(range(256)) * 4096
         assert await client(port, "--binary-stdin", stdin=payload) == payload
         await client(port, "--binary-stdin", stdin=payload + b"x", status=2)
-    assert seen == ["café", b"abc", payload]
+    assert seen == ["café", b"abc", b"\xff", b"", payload]
+    assert closes == [1000] * len(seen), closes
 
     async def wrong_accept(reader, writer):
         await reader.readuntil(b"\r\n\r\n")

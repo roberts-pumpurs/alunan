@@ -17,7 +17,7 @@ subset leaves the rest of a proposal open.
 | 0077, 0078 | [Virtual board](adr/0086-virtual-board.md) checks linked ARM startup, register accesses, acknowledgement mask, stack budget and a scoped callback on IRQ0. | No physical interrupt, DMA or nested interrupt guarantee. |
 | 0079, 0080, 0081 | [Trait effect bounds](adr/0084-trait-effect-bounds.md), [fresh reborrows](../tests/fresh.alu) and [execution restrictions](../src/adr_0081_execution_restrictions.rs) run in the checker. | Independent fixed sets per method and [multiple receivers](../tests/duplex.alu). Callbacks use named functions. No general closure storage. |
 | 0082, 0083 | [WebSocket peers](../examples/websocket/README.md) use joined workers, scoped TCP, counted transfers, random masks, control frames and bounded message storage. | Plain IPv4 TCP. Each worker can serve 32 simultaneous connections. No general shared-memory task API. |
-| 0088, 0089 | [Bound callbacks](adr/0088-bound-callbacks.md) carry immutable inputs across synchronous calls. [Nested outbound calls](adr/0083-scoped-streams.md#nested-outbound-calls) keep separate socket buffers. The compiler reports the per-thread bound. | A server connection callback cannot open a socket scope. The native scheduler uses ucontext. |
+| 0088, 0089 | [Bound callbacks](adr/0088-bound-callbacks.md) keep local byte views borrowed through the enclosing call. [Nested outbound calls](adr/0083-scoped-streams.md#nested-outbound-calls) keep separate socket buffers. The compiler reports the per-thread bound. | A server connection callback cannot open a socket scope. The native scheduler uses ucontext. |
 | 0114, 0115 | [Unsigned operations](adr/0114-unsigned-bits.md) and [mutable slice lengths](adr/0115-mutable-slice-lengths.md) support the WebSocket codecs in core. | The checker tracks unsigned ranges and mask bounds. It cannot prove arbitrary bit identities. |
 | 0116 | [TCP failures](adr/0116-tcp-transfer-errors.md) preserve the confirmed prefix and cause. | Counts cover one transfer. They do not confirm delivery to the peer. |
 | 0117, 0118 | [Signed record results](adr/0117-signed-record-results.md) distinguish [wall time and monotonic marks](adr/0118-clock-domains.md). | The command has one monotonic origin. Signed integers support comparisons. Signed arithmetic remains open. |
@@ -47,8 +47,9 @@ test passed with 32 and 64 streams under restricted Linux CPU affinity.
 The [client](../examples/websocket/src/bin/client.alu) uses
 [bind](adr/0088-bound-callbacks.md) to carry immutable parameters.
 The network provider knows nothing about command arguments or message
-formats. A binding can also supply literals and immutable scalar locals.
-Binding a new local view still needs a loan rule. The
+formats. The client binds a slice of the input buffer directly.
+The [checker](adr/0088-bound-callbacks.md#local-byte-views) rejects
+overlapping writes until the socket scope returns. The
 [frame parser](../examples/websocket/src/frames.alu) now reports
 malformed and truncated lengths as separate errors. The earlier
 implementation reserved two integers above the maximum message size.

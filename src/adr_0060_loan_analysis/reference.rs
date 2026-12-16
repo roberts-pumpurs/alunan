@@ -120,8 +120,17 @@ impl Translation {
                         read(*bytes);
                         writes.push((*buffer, point));
                     }
-                    Op::Call(_, args, _) => {
+                    Op::Call(target, args, _) => {
                         assert!(!view(x), "returned sources outside the comparison");
+                        if let Target::Function(call) = target {
+                            for provider in &call.providers {
+                                if let crate::effects::Provider::Local(slot) = *provider {
+                                    for &capture in &body.installations[slot].captures {
+                                        read(capture);
+                                    }
+                                }
+                            }
+                        }
                         for &src in args {
                             read(src);
                             if matches!(body.locals[src].0, Ty::ByteArray | Ty::Buffer(_)) {
@@ -230,12 +239,24 @@ fn edited(clear_first: bool) -> String {
 }
 
 fn cases() -> Vec<(String, Option<(&'static str, &'static str)>)> {
+    let bound = "fn sample(bytes: Bytes, run: Bool) -> Unit { discard bytes.len(); }
+        fn invoke(action: fn(Bool) -> Unit) -> Unit { action(true); }
+        fn test<A>(buffer: &mut Buffer<A>) -> Unit {
+            let line = buffer.bytes();
+            invoke(bind(sample, line));
+            buffer.clear();
+        }";
     let looped = "fn test<A>(buffer: &mut Buffer<A>) -> Unit {
         let line = buffer.bytes();
         let mut i = 0;
         while i < 2 { discard line.len(); buffer.clear(); i += 1; }
     }";
     let mut cases = vec![
+        (bound.to_owned(), None),
+        (
+            bound.replace("invoke(bind", "buffer.clear(); invoke(bind"),
+            Some(("buffer.clear()", "buffer.bytes()")),
+        ),
         (GREP.to_owned(), None),
         (
             GREP.replace(

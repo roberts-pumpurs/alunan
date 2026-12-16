@@ -13,6 +13,12 @@ fn forward<E: NoRaise>(action: fn(Bool) -> Unit needs E) -> Unit needs E {
     twice(action);
 }
 
+fn visit<E: NoRaise>(dest: &mut [u8], action: fn(Bool) -> Unit needs E) -> Unit needs E {
+    action(true);
+    if dest.len() > 0 { dest[0] = b'x'; }
+    forward(action);
+}
+
 fn emit(data: Bytes) -> Unit needs Stdout {
     forward(bind(write, data));
 }
@@ -32,4 +38,10 @@ fn main() -> Unit needs Stdout {
         forward(bind(marked, current, label));
         index += 1;
     }
+    let mut buf = [b'a'; 4];
+    let local = &buf[0..2];
+    let alias = local;
+    visit(&mut buf[2..4], bind(write, alias));
+    buf[0] = b'z';
+    discard Stdout.line(&buf[0..4]);
 }

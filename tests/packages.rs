@@ -1424,20 +1424,14 @@ fn scoped_callback_inputs_survive_forwarding_and_repeated_calls() {
     let path = dir.path();
     let src = include_str!("bind.alu");
     write(path, "bind.alu", src);
-    let expected = b"first\nfirst\nsecond\nsecond\nliteral\nliteral\nmiddle\nmiddle\n";
+    let expected =
+        b"first\nfirst\nsecond\nsecond\nliteral\nliteral\nmiddle\nmiddle\naa\naa\naa\nzaxa\n";
     assert_eq!(ok(path, &["run", "bind.alu"]).stdout, expected);
     ok(path, &["build", "bind.alu", "-o", "bound"]);
     let run = Command::new(path.join("bound")).output().unwrap();
     assert!(run.status.success());
     assert_eq!(run.stdout, expected);
     for (invalid, diagnostic) in [
-        (
-            src.replace(
-                "    forward(bind(write, data));",
-                "    let mut buf = [0u8; 2]; let local = &buf[0..2]; forward(bind(write, local));",
-            ),
-            "bind needs a byte literal or an input view",
-        ),
         (
             src.replace("bind(marked, current, label)", "bind(marked, index, label)"),
             "bind needs an immutable input",
@@ -1461,6 +1455,24 @@ fn scoped_callback_inputs_survive_forwarding_and_repeated_calls() {
     ] {
         write(path, "bind.alu", &invalid);
         err(path, &["check", "bind.alu"], diagnostic);
+    }
+}
+
+#[test]
+fn callback_views_stay_live_across_branches_loops_and_exclusive_arguments() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = include_str!("bind.alu");
+    let call = "visit(&mut buf[2..4], bind(write, alias));";
+    for edit in [
+        call.replace("&mut buf[2..4]", "&mut buf"),
+        call.replace("2..4", "1..4"),
+        format!("if alias.len() > 0 {{ buf[0] = b'q'; }} {call}"),
+        format!("let mut i = 0; while i < 2 {{ {call} buf[0] = b'q'; i += 1; }}"),
+    ] {
+        write(dir.path(), "bind.alu", &src.replace(call, &edit));
+        for cmd in ["check", "build", "run"] {
+            err(dir.path(), &[cmd, "bind.alu"], "invalidate borrowed bytes");
+        }
     }
 }
 

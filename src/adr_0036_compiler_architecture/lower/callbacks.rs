@@ -88,24 +88,6 @@ impl<'a> Builder<'a> {
         if self.ty(id) != ty {
             return Err(self.mismatch(span, ty, self.ty(id)));
         }
-        // A byte literal has its own immutable slot. Aliases keep that slot.
-        // A view into local storage would need a loan through the last call.
-        let position = id.into_raw().into_u32() as usize;
-        let start = self.function.captures.len();
-        if !scalar
-            && !(start..start + self.function.params.len()).contains(&position)
-            && !self
-                .body
-                .blocks
-                .values()
-                .flat_map(|b| &b.instructions)
-                .any(|inst| inst.dest == id && matches!(inst.op, Op::Bytes(_)))
-        {
-            return Err(Error::new(
-                span.clone(),
-                "bind needs a byte literal or an input view",
-            ));
-        }
         Ok(id)
     }
 

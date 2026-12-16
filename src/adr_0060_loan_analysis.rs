@@ -166,7 +166,22 @@ fn merge_loan(loans: &mut Loans, key: (Place, Origin), incoming: &Loan) -> bool 
 
 // Keep the backward pass and the forward conflict check in agreement.
 // Field selection can narrow these inputs during the forward pass.
-fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
+fn view_inputs<'a>(body: &'a Body, op: &'a Op) -> impl Iterator<Item = LocalId> + 'a {
+    // A bound callback can run after any write through an ordinary
+    // argument. Read its captured views at the same point as the call.
+    // They never supply a return source, which refers to explicit inputs.
+    let providers = match op {
+        Op::Call(Target::Function(call), ..) => call.providers.as_slice(),
+        _ => &[],
+    };
+    let bound = providers.iter().flat_map(|provider| match *provider {
+        crate::effects::Provider::Parameter(_) => &[][..],
+        crate::effects::Provider::Local(slot) => body.installations[slot].captures.as_slice(),
+    });
+    direct_inputs(op).chain(bound.copied().filter(|&id| body.locals[id].0 == Ty::Bytes))
+}
+
+fn direct_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
     let inputs: &[LocalId] = match op {
         Op::Call(_, args, _) | Op::TextParts(args) | Op::Record(args) => args,
         Op::Pair(args) | Op::Recovery(args) => args,
@@ -251,7 +266,7 @@ fn live_views(body: &Body) -> ArenaMap<BlockId, BTreeSet<LocalId>> {
                 if let Op::CheckEscape(view, _) = inst.op {
                     needed.insert(view);
                 }
-                needed.extend(view_inputs(&inst.op).filter(|&x| {
+                needed.extend(view_inputs(body, &inst.op).filter(|&x| {
                     let ty = body.locals[x].0;
                     ty.borrowed_view()
                         || matches!(
@@ -429,7 +444,7 @@ fn transfer(
             // each copy at a join. Its slot can have several origins.
             let event = if (matches!(body.locals[view].0, Ty::SelectedField(..))
                 || selected(body.locals[view].0))
-                && view_inputs(&inst.op).any(|x| x == view)
+                && view_inputs(body, &inst.op).any(|x| x == view)
             {
                 Event::Use
             } else {
@@ -484,7 +499,7 @@ fn transfer(
             }
             Op::Take(src) => body.locals[*src].0.borrowed_view(),
             _ => true,
-        } && view_inputs(&inst.op).any(|x| x == view);
+        } && view_inputs(body, &inst.op).any(|x| x == view);
         let writes = if storage_field(body, aliases, origin.owner) {
             let shared = crate::ownership::Loan {
                 place: origin.owner,

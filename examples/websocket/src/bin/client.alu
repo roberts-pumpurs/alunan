@@ -14,39 +14,32 @@ handler Client implements Peer {
     }
 }
 
-fn exchange(stream: &TcpStream, host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Bool
+fn connected(host: Bytes, path: Bytes, message: Bytes, binary: Bool, stream: &TcpStream) -> Int
     needs Entropy, NetSend, NetReceive, Stdout, Stall, Suspend {
     match requestUpgrade(stream, host, path) {
         Ok(true) => {},
-        Ok(false) => {return false;},
-        Err(_) => {return false;},
+        Ok(false) => { return 1; },
+        Err(_) => { return 1; },
     };
-    if !binary && !validUtf8(message) { return false; }
     let code = if binary { 2u8 } else { 1u8 };
-    match sendClient(stream, code, message) { Ok(_) => {}, Err(_) => {return false;}, };
+    match sendClient(stream, code, message) { Ok(_) => {}, Err(_) => { return 1; }, };
     let result = handle receive(stream, true) with Client;
     match move result {
-        Ok(done) => done,
-        Err(_) => false,
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 1,
     }
-}
-
-fn connected(host: Bytes, path: Bytes, data: Bytes, binary: Bool, stream: &TcpStream) -> Int
-    needs NetReceive, NetSend, Stdout, Entropy, Stall, Suspend {
-    if exchange(stream, host, path, data, binary) { return 0; }
-    1
-}
-
-fn connect(host: Bytes, path: Bytes, data: Bytes, binary: Bool) -> Int
-    needs NetConnect, NetReceive, NetSend, NetClose, Stdout, Entropy, Stall, Suspend {
-    withConnection(bind(connected, host, path, data, binary))
 }
 
 fn main(argv: &[Bytes]) -> Int
     needs NetConnect, NetReceive, NetSend, NetClose, Stdin, Stdout, Entropy, Stall, Suspend {
     if argv.len() < 4 || argv.len() > 5 { return 2; }
-    if argv.len() == 5 && !equal(argv[4], b"--binary") { return 2; }
-    if argv.len() == 4 && equal(argv[3], b"--binary-stdin") {
+    let host = argv[1];
+    let path = argv[2];
+    let message = argv[3];
+    let binary = argv.len() == 5;
+    if binary && !equal(argv[4], b"--binary") { return 2; }
+    if !binary && equal(message, b"--binary-stdin") {
         use std::io::{readToEnd, InputFailure};
         let mut buf = [0u8; 1048576];
         let count = match readToEnd(&mut buf) {
@@ -54,7 +47,9 @@ fn main(argv: &[Bytes]) -> Int
             Err(InputFailure.TooLong) => { return 2; },
             Err(_) => { return 1; },
         };
-        return connect(argv[1], argv[2], &buf[0..count], true);
+        let data = &buf[0..count];
+        return withConnection(bind(connected, host, path, data, true));
     }
-    connect(argv[1], argv[2], argv[3], argv.len() == 5)
+    if !binary && !validUtf8(message) { return 1; }
+    withConnection(bind(connected, host, path, message, binary))
 }

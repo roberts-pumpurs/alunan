@@ -39,7 +39,9 @@ The client sends one text message, prints the first response without
 adding a newline and closes. Add `--binary` after the message to send
 argument bytes as binary. Replace the message with `--binary-stdin`
 to read up to 1 MiB from stdin, including NUL bytes. An oversized
-input fails before connecting. The first
+input or invalid UTF-8 text fails before connecting. The client
+[binds a view](../../docs/adr/0088-bound-callbacks.md#local-byte-views)
+of the input buffer for the duration of the socket call. The first
 two arguments supply the HTTP Host field and request path. The launch
 grant selects the actual network destination. Use Ctrl-C to stop the server.
 
