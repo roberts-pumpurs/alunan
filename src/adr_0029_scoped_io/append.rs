@@ -1,6 +1,64 @@
 use super::*;
 use crate::adr_0030_generic_scopes::Policy;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    Open,
+    Append,
+    Close,
+}
+
+impl Operation {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Open => "FsOpenAppend",
+            Self::Append => "FsAppend",
+            Self::Close => "FsClose",
+        }
+    }
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Open, Self::Append, Self::Close]
+            .into_iter()
+            .find(|op| op.name() == name)
+    }
+}
+
+pub trait Directory {
+    fn open_append(&self, path: &[u8]) -> Option<&dyn File>;
+}
+
+pub trait File {
+    fn append(&self, bytes: &[u8]) -> std::io::Result<()>;
+    fn close(&self) -> std::io::Result<()>;
+}
+
+#[derive(Default)]
+pub struct Grants<'a> {
+    pub writers: &'a [&'a Append<'a>],
+    pub directories: &'a [&'a dyn Directory],
+}
+
+pub fn matches(pattern: &[u8], path: &[u8]) -> bool {
+    fn split(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+        let at = bytes.iter().position(|&b| b == b'/')?;
+        Some((&bytes[..at], &bytes[at + 1..]))
+    }
+    fn component(rule: &[u8], name: &[u8]) -> bool {
+        if matches!(name.first(), None | Some(b'.')) || name.contains(&0) || name.contains(&b'/') {
+            return false;
+        }
+        let Some(star) = rule.iter().position(|&b| b == b'*') else {
+            return rule == name;
+        };
+        let suffix = &rule[star + 1..];
+        name.len() >= rule.len()
+            && !suffix.contains(&b'*')
+            && name.starts_with(&rule[..star])
+            && name.ends_with(suffix)
+    }
+    matches!((split(pattern), split(path)), (Some((dir,file)),Some((a,b))) if component(dir,a) && component(file,b))
+}
+
 // The host chooses the file and keeps the close obligation. The guest
 // receives only the operation that appends the requested bytes.
 pub type Append<'a> = dyn Fn(&[u8]) -> std::io::Result<()> + 'a;
@@ -66,7 +124,10 @@ mod tests {
                 &mut io::sink(),
                 &mut io::sink(),
                 &mut System,
-                &[&append],
+                crate::adr_0029_scoped_io::append::Grants {
+                    writers: &[&append],
+                    ..Default::default()
+                },
             );
             assert_eq!(result.unwrap().unwrap(), status);
             assert_eq!(count.get(), calls);

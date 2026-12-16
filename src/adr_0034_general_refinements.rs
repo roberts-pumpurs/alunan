@@ -90,7 +90,7 @@ pub fn check(
         .values()
         .flat_map(|b| &b.instructions)
         .any(|i| match &i.op {
-            Op::CheckPredicate(..) => true,
+            Op::CheckPredicate(..) | Op::OpenFile { .. } => true,
             Op::Call(Target::Function(call), ..) => rules.contains(call.function),
             _ => false,
         })
@@ -147,6 +147,45 @@ pub fn check(
                 Op::Bytes(bytes) => {
                     literals.insert(inst.dest, (bytes, &inst.span));
                     facts.insert(dest, Evidence::literal(inst.dest));
+                }
+                Op::OpenFile {
+                    path,
+                    dir,
+                    pattern: Some(rule),
+                    ..
+                } => {
+                    // A join may introduce a dynamic origin after an earlier
+                    // visit saw only literals. Keep the host call on every path.
+                    redundant.remove(&inst.dest);
+                    let Some(evidence) = facts.get(&Place::whole(*path)) else {
+                        continue;
+                    };
+                    if !evidence.0.contains_key(&Origin::Dynamic) {
+                        redundant.insert(inst.dest);
+                    }
+                    let invalid = evidence
+                        .0
+                        .keys()
+                        .filter_map(|origin| {
+                            let Origin::Literal(id) = origin else {
+                                return None;
+                            };
+                            let (bytes, literal) = literals[*id];
+                            (!crate::adr_0029_scoped_io::append::matches(rule, bytes))
+                                .then_some(literal)
+                        })
+                        .min_by_key(|span| span.start);
+                    if let Some(literal) = invalid {
+                        let Ty::AppendDir(policy) = body.locals[*dir].0 else {
+                            unreachable!()
+                        };
+                        let name = policy.name(aliases, &sig.file_parameters);
+                        return Err(Error::new(
+                            literal.clone(),
+                            format!("path does not match {name}.pattern"),
+                        )
+                        .related(inst.span.clone(), "directory policy applies at this open"));
+                    }
                 }
                 Op::CheckPredicate(arg, pred, site) => {
                     if let Some(evidence) = facts.get_mut(&Place::whole(*arg))

@@ -1,3 +1,4 @@
+use crate::adr_0030_generic_scopes::Policy;
 use crate::effects::{Call, Effect, Installation, Provider};
 use crate::{adr_0042_reusable_indices::Conditions, aliases::limits};
 use la_arena::{Arena, Idx};
@@ -34,7 +35,9 @@ pub enum Ty {
     Optional(View),
     Result(ResultShape, Errors),
     Arena,
-    AppendFile(crate::adr_0030_generic_scopes::Policy),
+    AppendFile(Policy),
+    OwnedFile(Policy),
+    AppendDir(Policy),
     Allocator(usize),
     Buffer(Storage),
 }
@@ -59,6 +62,7 @@ impl View {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResultShape {
+    File(Policy),
     // Unit on success, an owned record and a leaf error on failure.
     Recovery(crate::adr_0035_library_policies::Record),
     Text,
@@ -101,6 +105,7 @@ impl ResultShape {
 
     pub fn ty(self) -> Ty {
         match self {
+            Self::File(p) => Ty::OwnedFile(p),
             Self::Recovery(_) => Ty::Unit,
             Self::Text => Ty::Text,
             Self::Buffer(brand) => Ty::Buffer(brand),
@@ -150,6 +155,15 @@ impl Ty {
                 | Self::Optional(_)
         ) || self.text_result()
             || matches!(self, Self::Record(record) if record.borrowed)
+    }
+    pub fn file_result(self) -> bool {
+        matches!(self, Self::Result(ResultShape::File(_), _))
+    }
+    pub fn owns_file(self) -> bool {
+        matches!(self, Self::OwnedFile(_)) || self.file_result()
+    }
+    pub fn owns_resource(self) -> bool {
+        self.holds_buffer() || self.owns_file()
     }
     pub fn holds_buffer(self) -> bool {
         self.storage().is_some() || self.owned_record().is_some()
@@ -255,7 +269,10 @@ impl Ty {
             Self::Usize => "usize",
             Self::Unit => "Unit",
             Self::Arena => "Arena",
-            Self::AppendFile(r) => {
+            Self::AppendDir(r) => {
+                return format!("&AppendDir<{}>", r.name(aliases, file_parameters));
+            }
+            Self::AppendFile(r) | Self::OwnedFile(r) => {
                 return format!("AppendFile<{}>", r.name(aliases, file_parameters));
             }
             Self::Allocator(_) => "Allocator",
@@ -520,7 +537,15 @@ pub enum Op {
     UnwrapError(LocalId, usize),
     Failure(crate::stream::Failure),
     Write(LocalId),
+    LendFile(LocalId),
     FileAppend(LocalId, LocalId),
+    OpenFile {
+        dir: LocalId,
+        path: LocalId,
+        pattern: Option<std::sync::Arc<[u8]>>,
+        denied: crate::stream::Failure,
+    },
+    CloseFile(LocalId, crate::stream::Failure),
     Ok(LocalId),
 }
 

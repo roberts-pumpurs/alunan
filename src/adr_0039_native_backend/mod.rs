@@ -45,6 +45,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::ByteRef(crate::ownership::Access::Exclusive) => "uint8_t *",
         Ty::Result(ResultShape::Recovery(r), _) => return format!("Recovery{}", r.id).into(),
         Ty::Result(ResultShape::Record(r), _) => return format!("RecordResult{}", r.id).into(),
+        Ty::Result(ResultShape::File(_), _) => "OpenResult",
         Ty::Result(ResultShape::Text, _) => "TextResult",
         Ty::Result(ResultShape::Nested(_, e), _) if e.paired() => "WideNestedResult",
         Ty::Result(ResultShape::Nested(..), _) => "NestedResult",
@@ -54,6 +55,8 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_) => "Result",
         Ty::Buffer(_) => "Buffer *",
         Ty::AppendFile(_) => "Writer",
+        Ty::OwnedFile(_) => "OwnedFile",
+        Ty::AppendDir(_) => "Directory",
         Ty::Arena => "Arena *",
         Ty::Allocator(_) => "Allocator *",
     }
@@ -115,6 +118,21 @@ fn forward(source: String, from: Ty, to: Ty) -> String {
     )
 }
 
+fn literal(bytes: &[u8]) -> String {
+    let data = bytes
+        .iter()
+        .map(|b| format!("\\x{b:02x}"))
+        .collect::<String>();
+    format!("(Bytes){{(const uint8_t *)\"{data}\", {}}}", bytes.len())
+}
+
+fn file_failure(failure: &Failure, layout: &str) -> String {
+    let Failure::Variant(member, index) = failure else {
+        unreachable!()
+    };
+    format!("({layout}){{.error={},.value={index}}}", tag(*member))
+}
+
 fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     let local = |id| binding(id, captures);
     let storage = |p: Place| {
@@ -136,13 +154,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         ),
         Op::Reset(id) => return format!("arena_reset({}); {dst} = 0;", local(*id)),
         Op::Constant(n) => format!("UINT64_C({n})"),
-        Op::Bytes(bytes) => {
-            let data = bytes
-                .iter()
-                .map(|b| format!("\\x{b:02x}"))
-                .collect::<String>();
-            format!("(Bytes){{(const uint8_t *)\"{data}\", {}}}", bytes.len())
-        }
+        Op::Bytes(bytes) => literal(bytes),
         Op::WrapError(x, c) => {
             let from = body.locals[*x].0;
             let to = body.locals[inst.dest].0;
@@ -282,6 +294,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Payload(x) if matches!(body.locals[inst.dest].0, Ty::SelfRef(..)) => {
             format!("&{}.record", local(*x))
         }
+        Op::Payload(x) if body.locals[*x].0.file_result() => format!("{}.file", local(*x)),
         Op::Payload(x) if body.locals[*x].0.record_result() => format!("{}.record", local(*x)),
         Op::Payload(x) if body.locals[*x].0.buffer_result() => format!("&{}.buffer", local(*x)),
         Op::Payload(x) if body.locals[*x].0.text_result() => format!("{}.text", local(*x)),
@@ -434,6 +447,31 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             format!("{service}.op{slot}({})", values.join(", "))
         }
         Op::Read(x) => format!("input.call(input.context, {})", local(*x)),
+        Op::LendFile(file) => format!("{}.writer", local(*file)),
+        Op::OpenFile {
+            dir,
+            path,
+            pattern,
+            denied,
+        } => {
+            let path = local(*path);
+            let denial = file_failure(denied, "OpenResult");
+            let open = format!("open_append({}, {path}, {denial})", local(*dir));
+            match pattern {
+                None => open,
+                Some(rule) => format!(
+                    "path_matches({}, {path}) ? {open} : {denial}",
+                    literal(rule)
+                ),
+            }
+        }
+        Op::CloseFile(file, failed) => {
+            let f = local(*file);
+            format!(
+                "{f}.close({f}.writer.context) ? {} : (Result){{0}}",
+                file_failure(failed, "Result")
+            )
+        }
         Op::FileAppend(file, data) => {
             let f = local(*file);
             format!("{f}.call({f}.context, {})", local(*data))
@@ -559,6 +597,8 @@ fn exit(e: &Exit, result: Ty, captures: usize, body: &Body) -> String {
             let x = local(result);
             let payload = if body.locals[result].0.text_result() {
                 format!("{x}.text")
+            } else if body.locals[result].0.file_result() {
+                format!("{x}.file")
             } else if body.locals[result].0.record_result() {
                 format!("{x}.record")
             } else if body.locals[result].0.buffer_result() {
@@ -671,7 +711,14 @@ fn installations(c: &mut String, body: &Body, captures: usize) {
             let mut fields = installer
                 .captures
                 .iter()
-                .map(|&id| format!("&{}", binding(id, captures)))
+                .map(|&id| {
+                    let field = if matches!(body.locals[id].0, Ty::OwnedFile(_)) {
+                        ".writer"
+                    } else {
+                        ""
+                    };
+                    format!("&{}{field}", binding(id, captures))
+                })
                 .collect::<Vec<_>>();
             fields.extend(call.providers.iter().copied().map(provider));
             if fields.is_empty() {
@@ -735,9 +782,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     let mut results = BTreeSet::new();
     let mut recoveries = BTreeSet::new();
     let mut projections = BTreeSet::new();
+    let mut directory = false;
     let mut arena = false;
     let mut union = false;
     for layout in locals.chain(parameters) {
+        directory |= matches!(layout, Ty::AppendDir(_)) || layout.owns_file();
         arena |= layout == Ty::Arena;
         union |= matches!(layout, Ty::Union(_));
         if let Ty::Result(ResultShape::Record(record), _) = layout {
@@ -761,6 +810,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     {
         c.push_str("typedef struct { uint8_t value, tag; } ByteUnion;\n");
         c.push_str("typedef struct { size_t value; uint8_t tag; } ScalarUnion;\n");
+    }
+    if directory {
+        c.push_str(include_str!("directory.c"));
     }
     if arena {
         c.push_str(include_str!("arena.c"));
@@ -980,12 +1032,20 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     }
     let mut args = vec!["(Arguments){argv, (size_t)argc}".to_owned()];
     let mut files = vec![];
+    let mut denied = String::new();
     for (_, ty) in &program.signatures[entry].params[1..] {
         match ty {
             Ty::Allocator(_) => args.push("&system_allocator".into()),
             Ty::AppendFile(_) => {
                 let name = format!("file{}", files.len());
                 files.push(format!("Writer {name}"));
+                denied.push_str(", (Writer){NULL, denied}");
+                args.push(name);
+            }
+            Ty::AppendDir(_) => {
+                let name = format!("dir{}", files.len());
+                files.push(format!("Directory {name}"));
+                denied.push_str(", (Directory){0}");
                 args.push(name);
             }
             _ => unreachable!("checked command parameter"),
@@ -1015,7 +1075,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         )
         .unwrap();
         c.push_str("#ifndef ALUNAN_EMBEDDED\nstatic Result denied(void *ctx, Bytes data) { return (Result){.error=WRITE_ERROR, .value=EACCES}; }\n");
-        let denied = ", (Writer){NULL, denied}".repeat(files.len());
+
         writeln!(c, "int main(int argc, char **argv) {{\n    signal(SIGPIPE, SIG_IGN);\n    return alunan_command(argc, argv{denied});\n}}\n#endif").unwrap();
     }
     Ok(c)

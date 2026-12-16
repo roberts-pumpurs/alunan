@@ -35,6 +35,9 @@ fn scoped_paths_compare_directory_stem_and_suffix_bytes_without_guest_allocation
     let program = compile(PATHS).unwrap();
     let check = |raw: &[u8]| {
         let n = reports(raw);
+        let matches = crate::adr_0029_scoped_io::append::matches;
+        assert_eq!(matches(b"*/*.log", raw), n > 0, "{raw:?}");
+        assert_eq!(matches(b"security/*.log", raw), n == 2, "{raw:?}");
         let mut out = vec![];
         let mut err = vec![];
         let status = program.command(

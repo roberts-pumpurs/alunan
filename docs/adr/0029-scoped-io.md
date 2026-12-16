@@ -243,10 +243,43 @@ for append. The guest sees neither the path nor the descriptor.
 
 The standalone commands supply a writer that returns `WriteError` on
 every request. An effect declaration alone grants no filesystem access.
-The program chooses how to handle that error. Directory grants, path
-resolution and guest-owned files remain open.
+The program chooses how to handle that error. The host can also lend a directory as described below.
 
 Run `cargo test --locked scoped_io_`. Both engines preserve the original
 prefix, append raw bytes without adding a newline and stop at the first
 failure. The host can still write after every return. Native tests run
 under the address and undefined behavior sanitizers.
+
+## Opening and closing a file
+
+Search [open-append.alu](../../tests/programs/open-append.alu) for
+`record`. The caller lends a directory. Only a successful open gives
+`record` a file to close. The write returns a result that survives
+the close. The caller can distinguish a failed open, a failed write,
+a failed close and both failures. For now the program declares the
+fieldless variants `OpenError.Denied` and `CloseError.Failed`.
+
+[open-handler.alu](../../tests/programs/open-handler.alu) moves the
+success payload out of a match and lends the file to a handler.
+The borrow ends before close. On either close outcome the handle is
+consumed. In [open-leak.alu](../../tests/programs/open-leak.alu), the
+`?` on the write could return before close. The diagnostic marks all
+three sites.
+
+The compiler checks literals, including immutable local bindings.
+A dynamic name must match the policy before the host sees it.
+Both forms still require the host to approve each open. The
+[interpreter](../../src/adr_0036_compiler_architecture/interpret.rs)
+takes borrowed writers and directories in separate lists, each in
+parameter order. The [native interface](../../src/adr_0039_native_backend/directory.c)
+takes them in source order. The host must keep each callback context
+valid until close and consume the path during the open call. A
+standalone command grants no directories.
+
+Run `cargo test --locked scoped_io_open`. The [native test host](../../tests/directory_host.c)
+maps one name to an existing append descriptor and duplicates it for
+the guest. It never passes guest bytes to an operating system path
+lookup. This tests a narrower grant, byte preservation and close
+counts under both sanitizers. The interpreter fails the test on any
+guest allocation. A host that walks an actual directory still needs
+to enforce the symlink, mount and file type rules above.

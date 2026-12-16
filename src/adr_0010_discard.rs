@@ -9,6 +9,12 @@ pub fn check_statement(
     discarded: bool,
     span: Span,
 ) -> Result<()> {
+    if ty.owns_file() {
+        return Err(Error::new(
+            span,
+            "cannot discard an append owner, close or transfer the file",
+        ));
+    }
     if ty.holds_buffer() {
         return Err(Error::new(
             span,

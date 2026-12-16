@@ -55,7 +55,7 @@ pub fn instantiate(
         let Ty::AppendFile(Policy::Parameter(i)) = *ty else {
             continue;
         };
-        let Ty::AppendFile(got) = actual else {
+        let (Ty::AppendFile(got) | Ty::OwnedFile(got)) = actual else {
             unreachable!("checked file argument")
         };
         if let Some((want, first)) = &bindings[i] {
@@ -84,8 +84,8 @@ pub fn instantiate(
         }
     }
     for effect in effects {
-        if let Effect::FsAppend(Policy::Parameter(i)) = *effect {
-            *effect = Effect::FsAppend(bindings[i].as_ref().expect("scope has a file input").0);
+        if let Effect::File(op, Policy::Parameter(i)) = *effect {
+            *effect = Effect::File(op, bindings[i].as_ref().expect("scope has a file input").0);
         }
     }
     Ok(())
@@ -115,8 +115,8 @@ pub fn callback<'a>(
         }
     }
     for effect in &mut resolved.needs {
-        if let Effect::FsAppend(Policy::Parameter(i)) = *effect {
-            *effect = Effect::FsAppend(lookup(i));
+        if let Effect::File(op, Policy::Parameter(i)) = *effect {
+            *effect = Effect::File(op, lookup(i));
         }
     }
     std::borrow::Cow::Owned(resolved)
@@ -150,7 +150,10 @@ mod tests {
                     &mut io::sink(),
                     &mut io::sink(),
                     &mut System,
-                    &[&|b| record(1, b), &|b| record(2, b)],
+                    crate::adr_0029_scoped_io::append::Grants {
+                        writers: &[&|b| record(1, b), &|b| record(2, b)],
+                        ..Default::default()
+                    },
                 )
                 .unwrap()
                 .unwrap();
@@ -333,7 +336,10 @@ mod callbacks {
                                 &mut io::sink(),
                                 &mut io::sink(),
                                 &mut System,
-                                &[&|b| record("Logs", b), &|b| record("Audit", b)],
+                                crate::adr_0029_scoped_io::append::Grants {
+                                    writers: &[&|b| record("Logs", b), &|b| record("Audit", b)],
+                                    ..Default::default()
+                                },
                             )
                             .unwrap()
                             .unwrap();

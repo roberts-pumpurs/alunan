@@ -45,6 +45,10 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 removed.insert(inst.dest, ());
                 false
             }
+            Op::OpenFile { pattern, .. } if redundant.contains(&inst.dest) => {
+                *pattern = None;
+                true
+            }
             Op::Call(..) if redundant.contains(&inst.dest) => {
                 inst.op = Op::Constant(1);
                 true
@@ -108,6 +112,8 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::BufferView(x)
                 | Op::Clear(Place { local: x, .. })
                 | Op::Not(x)
+                | Op::LendFile(x)
+                | Op::CloseFile(x, _)
                 | Op::Read(x)
                 | Op::Write(x)
                 | Op::Ok(x)
@@ -117,7 +123,10 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::Part(x, _)
                 | Op::ByteRef(x, ByteIndex::First)
                 | Op::LoadByte(x) => rename(x),
-                Op::FileAppend(x, y)
+                Op::OpenFile {
+                    dir: x, path: y, ..
+                }
+                | Op::FileAppend(x, y)
                 | Op::Concat(x, y)
                 | Op::Index(x, y)
                 | Op::CheckedAdd(x, y)

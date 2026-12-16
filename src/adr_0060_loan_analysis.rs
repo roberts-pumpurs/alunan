@@ -193,6 +193,7 @@ fn view_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         | Op::SnapshotLimit(x)
         | Op::Copy(x)
         | Op::Len(x)
+        | Op::OpenFile { path: x, .. }
         | Op::FileAppend(_, x)
         | Op::Write(x)
         | Op::CheckPredicate(x, ..)

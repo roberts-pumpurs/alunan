@@ -16,6 +16,8 @@ fn read_only(ty: Ty) -> bool {
         | Ty::ByteArray
         | Ty::ByteRef(Access::Exclusive)
         | Ty::SlicePair
+        | Ty::OwnedFile(_)
+        | Ty::AppendDir(_)
         | Ty::AppendFile(_)
         | Ty::Arena
         | Ty::Allocator(_)

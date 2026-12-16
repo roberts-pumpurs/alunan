@@ -31,6 +31,9 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "Arena"
             | "AppendFile"
             | "FsAppend"
+            | "FsOpenAppend"
+            | "FsClose"
+            | "AppendDir"
             | "Allocator"
             | "appendGrowing"
             | "appendWithinCapacity"
@@ -247,6 +250,9 @@ pub(super) fn scoped_signature(
             "&mut [u8]" => Ty::ByteArray,
             "&mut u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Exclusive),
             "&u8" if t.args.is_empty() => Ty::ByteRef(crate::ownership::Access::Shared),
+            "&AppendDir" => {
+                Ty::AppendDir(crate::adr_0029_scoped_io::append::policy(defs, &t, &[])?)
+            }
             "&mut AppendFile" => Ty::AppendFile(crate::adr_0029_scoped_io::append::policy(
                 defs,
                 &t,
@@ -344,12 +350,12 @@ pub(super) fn scoped_signature(
     let mut needs = Vec::new();
     let mut explicit = Vec::new();
     for crate::syntax::Need { ty: t, alias } in raw_needs {
-        let effect = if t.name == "FsAppend" {
-            Effect::FsAppend(crate::adr_0029_scoped_io::append::policy(
-                defs,
-                &t,
-                &file_parameters,
-            )?)
+        let effect = if let Some(op) = crate::adr_0029_scoped_io::append::Operation::parse(&t.name)
+        {
+            Effect::File(
+                op,
+                crate::adr_0029_scoped_io::append::policy(defs, &t, &file_parameters)?,
+            )
         } else if t.name == "Raise" {
             let [arg] = t.args.as_slice() else {
                 return Err(Error::new(t.span, "Raise requires one error type"));
@@ -367,7 +373,7 @@ pub(super) fn scoped_signature(
         };
         let effect = match effect {
             Effect::User(_) if defs.families.contains(&t.name) => effect,
-            Effect::Raise(_) | Effect::FsAppend(_) => effect,
+            Effect::Raise(_) | Effect::File(..) => effect,
             _ if t.args.is_empty() => effect,
             Effect::Alloc(_) => Effect::Alloc(Some(identity::brand(&t, &brands)?)),
             Effect::Free(_) => Effect::Free(Some(identity::brand(&t, &brands)?)),

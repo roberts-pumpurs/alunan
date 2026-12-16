@@ -241,6 +241,11 @@ impl Program {
                 local(*allocator)
             ),
             Op::Read(x) => format!("Stdin.read({})", local(*x)),
+            Op::OpenFile { dir, path, .. } => {
+                format!("{}.openAppend({})", local(*dir), local(*path))
+            }
+            Op::LendFile(f) => format!("&mut {}", local(*f)),
+            Op::CloseFile(f, _) => format!("AppendFile.close(move {})", local(*f)),
             Op::FileAppend(f, x) => format!("{}.append({})", local(*f), local(*x)),
             Op::Write(x) => format!("Stdout.line({})", local(*x)),
             Op::Ok(x) => format!("Ok({})", local(*x)),

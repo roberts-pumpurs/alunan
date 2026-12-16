@@ -100,7 +100,10 @@ impl Member {
                     "declare allocator identity `{identity}` on the effect alias"
                 )));
             }
-        } else if matches!(name.as_str(), "Raise" | "FsAppend") || defs.families.contains(name) {
+        } else if name == "Raise"
+            || append::Operation::parse(name).is_some()
+            || defs.families.contains(name)
+        {
             match &self.argument {
                 Argument::None => return Err(error(format!("{name} requires one argument"))),
                 Argument::Parameter(_) => {}
@@ -111,7 +114,7 @@ impl Member {
                     } else {
                         let mut applied = named(name.clone(), span.clone());
                         applied.args.push(ty);
-                        if name == "FsAppend" {
+                        if append::Operation::parse(name).is_some() {
                             append::policy(defs, &applied, &[])?;
                         } else {
                             crate::adr_0006_traits_and_effects::Families::argument(
@@ -484,3 +487,6 @@ mod tests {
         assert_eq!(out, b"found\n");
     }
 }
+
+#[cfg(test)]
+mod owned;

@@ -1,0 +1,11 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+
+fn create(logs: &AppendDir<Logs>) -> Result<Unit, OpenError | CloseError>
+    needs FsOpenAppend<Logs>, FsClose<Logs> {
+    let file = logs.openAppend(b"api/config.toml")?;
+    AppendFile.close(move file)?;
+    Ok(())
+}

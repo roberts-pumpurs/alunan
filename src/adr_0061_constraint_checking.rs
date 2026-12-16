@@ -303,6 +303,9 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::Failure(_)
         | Op::Read(_)
         | Op::ForgetCounter
+        | Op::OpenFile { .. }
+        | Op::LendFile(_)
+        | Op::CloseFile(..)
         | Op::FileAppend(..)
         | Op::Write(_) => {
             let var = Int::fresh_const("unknown");
@@ -502,6 +505,9 @@ fn check_with_budget(
                     | Op::BufferView(_)
                     | Op::Index(..)
                     | Op::LoadByte(_)
+                    | Op::OpenFile { .. }
+                    | Op::LendFile(_)
+                    | Op::CloseFile(..)
                     | Op::FileAppend(..)
                     | Op::Write(_)
                     | Op::ForgetCounter

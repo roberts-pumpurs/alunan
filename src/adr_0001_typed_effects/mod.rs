@@ -7,7 +7,10 @@ pub enum Effect {
     Free(Option<usize>),
     Reset,
     Stdout,
-    FsAppend(crate::adr_0030_generic_scopes::Policy),
+    File(
+        crate::adr_0029_scoped_io::append::Operation,
+        crate::adr_0030_generic_scopes::Policy,
+    ),
     Stdin,
     Stall,
     Suspend,
@@ -74,7 +77,7 @@ impl Definitions {
             Effect::Panic => "Panic",
             Effect::Abort => "Abort",
             Effect::Stdout => "Stdout",
-            Effect::FsAppend(_) => "FsAppend",
+            Effect::File(op, _) => op.name(),
             Effect::User(index) => &self.services[index].name,
         }
     }

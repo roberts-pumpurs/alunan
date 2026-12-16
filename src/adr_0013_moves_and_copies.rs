@@ -23,7 +23,10 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
             "cannot copy a String, use move to transfer ownership"
         }
         Ty::Arena => "cannot copy an arena, pass it with `&mut`",
-        Ty::AppendFile(_) => "cannot copy an append handle, pass it by mutable borrow",
+        Ty::AppendDir(_) => "cannot copy a directory grant",
+        Ty::OwnedFile(_) | Ty::AppendFile(_) => {
+            "cannot copy an append handle, pass it by mutable borrow"
+        }
         Ty::Buffer(_) | Ty::Allocator(_) => "cannot copy a buffer or allocator",
         Ty::ByteArray => "cannot copy an exclusive reference to an array",
         _ => "copy requires a fixed byte array in this subset",
@@ -50,7 +53,10 @@ pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
             "cannot copy a String, use move to transfer ownership"
         }
         Ty::Arena => "cannot copy an arena, pass it with `&mut`",
-        Ty::AppendFile(_) => "cannot copy an append handle, pass it by mutable borrow",
+        Ty::AppendDir(_) => "cannot copy a directory grant",
+        Ty::OwnedFile(_) | Ty::AppendFile(_) => {
+            "cannot copy an append handle, pass it by mutable borrow"
+        }
         Ty::Buffer(_) | Ty::Allocator(_) => "cannot copy a buffer or allocator",
         _ => return Ok(()),
     };

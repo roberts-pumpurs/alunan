@@ -529,6 +529,7 @@ impl Builder<'_> {
                                     Ty::Usize
                                         | Ty::Bool
                                         | Ty::Buffer(_)
+                                        | Ty::OwnedFile(_)
                                         | Ty::Record(_)
                                         | Ty::ResultPair(_)
                                         | Ty::Result(..)
@@ -539,7 +540,10 @@ impl Builder<'_> {
                                     "expected a mutable counter, Bool, array, buffer or Result",
                                 ));
                             }
-                            if matches!(self.ty(src), Ty::Buffer(_) | Ty::Record(_)) {
+                            if matches!(
+                                self.ty(src),
+                                Ty::Buffer(_) | Ty::Record(_) | Ty::OwnedFile(_)
+                            ) {
                                 src
                             } else {
                                 self.emit(self.ty(src), Op::Copy(src), &s.span)
@@ -553,6 +557,7 @@ impl Builder<'_> {
                                     Ty::Bool
                                         | Ty::Usize
                                         | Ty::Buffer(_)
+                                        | Ty::OwnedFile(_)
                                         | Ty::Record(_)
                                         | Ty::ResultPair(_)
                                         | Ty::Result(..)
@@ -1055,6 +1060,7 @@ impl Builder<'_> {
                 if !matches!(
                     self.ty(id),
                     Ty::Result(..)
+                        | Ty::OwnedFile(_)
                         | Ty::ResultPair(_)
                         | Ty::Optional(_)
                         | Ty::Record(_)
@@ -1144,7 +1150,10 @@ impl Builder<'_> {
                     |name, span| self.access(name, span, Access::Exclusive),
                 )?;
                 for &id in &captures {
-                    if matches!(self.ty(id), Ty::Buffer(_) | Ty::ByteArray) {
+                    if matches!(
+                        self.ty(id),
+                        Ty::Buffer(_) | Ty::ByteArray | Ty::OwnedFile(_)
+                    ) {
                         self.emit(Ty::Unit, Op::CheckLive(id), site);
                     } else if self.ty(id) == Ty::Usize {
                         // A local attempt can resume after ? exits the handle
@@ -1243,7 +1252,20 @@ impl Builder<'_> {
             Kind::Method(receiver, name, args)
                 if let Kind::Name(local) = &receiver.kind
                     && let Some(&(id, _)) = self.names.get(local)
-                    && let Ty::AppendFile(policy) = self.ty(id) =>
+                    && let Ty::AppendDir(policy) = self.ty(id) =>
+            {
+                self.open_append(receiver, name, args, policy, span)?
+            }
+            Kind::Method(receiver, name, args)
+                if matches!(&receiver.kind, Kind::Name(n) if n=="AppendFile")
+                    && name == "close" =>
+            {
+                self.close_file(args, span)?
+            }
+            Kind::Method(receiver, name, args)
+                if let Kind::Name(local) = &receiver.kind
+                    && let Some(&(id, _)) = self.names.get(local)
+                    && let Ty::AppendFile(policy) | Ty::OwnedFile(policy) = self.ty(id) =>
             {
                 self.file_append(receiver, name, args, policy, span)?
             }
@@ -1686,6 +1708,7 @@ impl Builder<'_> {
             (_, Ty::Fields(..) | Ty::SelfRef(..)) => self.lend_fields(arg, ty),
             (_, Ty::Receiver(bound, _)) => self.trait_argument(bound, arg),
             (_, Ty::ByteRef(mode)) => self.element_argument(arg, mode),
+            (_, Ty::AppendDir(_)) => self.directory_argument(arg, ty),
             (_, Ty::AppendFile(_)) => self.append_argument(arg, ty),
             (_, Ty::Arena) => self.arena_argument(arg),
             (_, Ty::Allocator(_)) => Ok(self.resource(arg, buffers::Resource::Allocator)?.0),
@@ -2071,6 +2094,9 @@ impl Builder<'_> {
                 ResultShape::Text => Errors::UTF8,
                 ResultShape::Buffer(_) | ResultShape::Record(_) => Errors::MEMORY,
                 ResultShape::Nested(_, errors) => errors,
+                ResultShape::File(_) => {
+                    unreachable!("file constructors require an explicit error type")
+                }
             };
             let errors = match expected {
                 Some(Ty::Result(_, errors)) => errors,

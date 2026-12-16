@@ -67,6 +67,12 @@ impl Builder<'_> {
         } else {
             self.expr(input)?
         };
+        if borrow.is_some() && self.ty(value).file_result() {
+            return Err(Error::new(
+                input.span.clone(),
+                "use match move to take ownership of an opened file",
+            ));
+        }
         let cases = patterns::coverage(self.ty(value), arms, &self.defs.aliases, span)?;
         let join = self.new_block(span);
         let mut result = None;
@@ -130,13 +136,19 @@ impl Builder<'_> {
                 }
                 self.emit(Ty::Unit, Op::Payload(value), &arm.span);
             }
-            if let Test::Result(case, ResultShape::Buffer(_) | ResultShape::Record(_)) = case {
+            if let Test::Result(
+                case,
+                ResultShape::Buffer(_) | ResultShape::Record(_) | ResultShape::File(_),
+            ) = case
+            {
                 let ignored = bindings.iter().all(|n| n == "_");
                 match case {
                     Case::Ok(_) if ignored && borrow.is_none() => {
                         return Err(Error::new(
                             arm.span.clone(),
-                            if self.ty(value).record_result() {
+                            if self.ty(value).file_result() {
+                                "cannot discard an opened file in Ok(_), bind and close or transfer it"
+                            } else if self.ty(value).record_result() {
                                 "cannot discard an owned struct in Ok(_), bind and release or transfer it"
                             } else {
                                 "cannot discard a buffer owner in Ok(_), bind and release it"

@@ -1,0 +1,13 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects LogWriter = FsOpenAppend<Logs>, FsAppend<Logs>, FsClose<Logs>;
+
+fn record(logs: &AppendDir<Logs>, name: Bytes, data: Bytes)
+    -> Result<Unit, OpenError | WriteError | CloseError> needs LogWriter {
+    let mut file = logs.openAppend(name)?;
+    file.append(data)?;
+    AppendFile.close(move file)?;
+    Ok(())
+}

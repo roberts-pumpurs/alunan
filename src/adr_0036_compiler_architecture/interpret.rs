@@ -1,5 +1,5 @@
 use super::Program;
-use crate::adr_0029_scoped_io::append::{Append, denied};
+use crate::adr_0029_scoped_io::append::{self, Append, Directory, File, Grants, denied};
 use crate::adr_0047_abort::Aborted;
 use crate::{
     allocation::{Allocator, Buffer, Fixed},
@@ -52,6 +52,8 @@ enum Value<'a> {
     LocalAllocator(usize),
     Allocator(usize),
     AppendFile(&'a Append<'a>),
+    Directory(Option<&'a dyn Directory>),
+    File(&'a dyn File),
     FieldView {
         slot: usize,
         field: usize,
@@ -130,6 +132,8 @@ impl Value<'_> {
             | Self::Arena(_)
             | Self::LocalAllocator(_)
             | Self::AppendFile(_)
+            | Self::Directory(_)
+            | Self::File(_)
             | Self::Allocator(_)
             | Self::Buffer(_)
             | Self::OwnedSuccess(_)
@@ -214,6 +218,7 @@ impl Value<'_> {
                 | Self::FieldView { .. }
                 | Self::OwnedSuccess(_)
                 | Self::Record(_)
+                | Self::File(_)
                 | Self::NestedSuccess(_)
         ) {
             return Ok(0);
@@ -428,7 +433,14 @@ impl Program {
         diagnostics: &mut dyn HostOutput,
         allocator: &mut dyn Allocator,
     ) -> Option<Result<u8, Aborted>> {
-        self.command_with_files(argv, input, output, diagnostics, allocator, &[])
+        self.command_with_files(
+            argv,
+            input,
+            output,
+            diagnostics,
+            allocator,
+            Grants::default(),
+        )
     }
 
     pub fn command_with_files(
@@ -438,14 +450,16 @@ impl Program {
         output: &mut dyn HostOutput,
         diagnostics: &mut dyn HostOutput,
         allocator: &mut dyn Allocator,
-        files: &[&Append<'_>],
+        files: Grants<'_>,
     ) -> Option<Result<u8, Aborted>> {
         let entry = self.command?;
         let mut stack = vec![Value::Arguments(argv)];
-        let mut writers = files.iter().copied();
+        let mut writers = files.writers.iter().copied();
+        let mut directories = files.directories.iter().copied();
         for (_, ty) in &self.signatures[entry].params[1..] {
             stack.push(match ty {
                 Ty::Allocator(_) => Value::Allocator(0),
+                Ty::AppendDir(_) => Value::Directory(directories.next()),
                 Ty::AppendFile(_) => Value::AppendFile(writers.next().unwrap_or(&denied)),
                 _ => unreachable!("checked command parameter"),
             });
@@ -686,8 +700,9 @@ impl Program {
                         stack[scope.slot(*x)].take_owned()
                     }
                     Op::Copy(x) | Op::Take(x)
-                        if matches!(body.locals[*x].0, Ty::Result(..))
-                            && body.locals[*x].0.holds_buffer()
+                        if (body.locals[*x].0.owns_file()
+                            || matches!(body.locals[*x].0, Ty::Result(..))
+                                && body.locals[*x].0.holds_buffer())
                             && !matches!(body.locals[instr.dest].0, Ty::BorrowedError(_)) =>
                     {
                         stack[scope.slot(*x)].take_owned()
@@ -712,7 +727,10 @@ impl Program {
                     {
                         Value::Receiver(scope.slot(*id))
                     }
-                    Op::Payload(id) if body.locals[*id].0.record_result() => {
+                    Op::Payload(id)
+                        if body.locals[*id].0.record_result()
+                            || body.locals[*id].0.file_result() =>
+                    {
                         stack[scope.slot(*id)].take_owned()
                     }
                     Op::Payload(id) if body.locals[*id].0.buffer_result() => {
@@ -1020,7 +1038,7 @@ impl Program {
                         )?
                     }
                     Op::WrapError(src, c) => {
-                        let value = if body.locals[*src].0.holds_buffer() {
+                        let value = if body.locals[*src].0.owns_resource() {
                             stack[scope.slot(*src)].take_owned()
                         } else {
                             get(*src).copy()
@@ -1093,15 +1111,40 @@ impl Program {
                         Value::OwnedSuccess(std::mem::take(stack[scope.slot(*value)].buffer()))
                     }
                     Op::Ok(value) => Value::Result(Ok(get(*value).scalar())),
-                    Op::FileAppend(file, data) => {
-                        let Value::AppendFile(append) = get(*file) else {
-                            unreachable!("checked append handle")
+                    Op::LendFile(id) => {
+                        let Value::File(file) = get(*id) else {
+                            unreachable!()
                         };
-                        Value::plain(
-                            append(get(*data).bytes(stack))
-                                .map(|()| 0)
-                                .map_err(|e| Failure::Write(e.kind())),
-                        )
+                        Value::File(*file)
+                    }
+                    Op::OpenFile {
+                        dir,
+                        path,
+                        pattern,
+                        denied,
+                    } => {
+                        let Value::Directory(host) = get(*dir) else {
+                            unreachable!()
+                        };
+                        let path = get(*path).bytes(stack);
+                        host.filter(|_| pattern.as_ref().is_none_or(|p| append::matches(p, path)))
+                            .and_then(|d| d.open_append(path))
+                            .map_or_else(|| Value::plain(Err(*denied)), Value::File)
+                    }
+                    Op::CloseFile(owner, failed) => {
+                        let Value::File(file) = stack[scope.slot(*owner)].take_owned() else {
+                            unreachable!()
+                        };
+                        Value::plain(file.close().map(|()| 0).map_err(|_| *failed))
+                    }
+                    Op::FileAppend(file, data) => {
+                        let bytes = get(*data).bytes(stack);
+                        let result = match get(*file) {
+                            Value::AppendFile(append) => append(bytes),
+                            Value::File(f) => f.append(bytes),
+                            _ => unreachable!("checked append handle"),
+                        };
+                        Value::plain(result.map(|()| 0).map_err(|e| Failure::Write(e.kind())))
                     }
                     Op::Write(line) => {
                         Value::plain(io.request(HostService::Output, scope.slot(*line), stack))
@@ -1114,7 +1157,7 @@ impl Program {
                 Exit::Diverge => unreachable!("a Never call cannot return"),
                 Exit::Return(value) => {
                     if let Some(id) = value
-                        && (body.locals[id].0.holds_buffer()
+                        && (body.locals[id].0.owns_resource()
                             || matches!(body.locals[id].0, Ty::Record(_)))
                     {
                         break 'run stack[scope.slot(id)].take_owned();
@@ -1138,7 +1181,9 @@ impl Program {
                     Ok(n) => {
                         stack[scope.slot(dest)] = if body.locals[result].0.text_result() {
                             get(result).copy()
-                        } else if body.locals[result].0.record_result() {
+                        } else if body.locals[result].0.record_result()
+                            || body.locals[result].0.file_result()
+                        {
                             stack[scope.slot(result)].take_owned()
                         } else if body.locals[result].0.buffer_result() {
                             let Value::OwnedSuccess(owner) = stack[scope.slot(result)].take_owned()

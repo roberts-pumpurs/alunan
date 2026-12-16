@@ -129,6 +129,7 @@ impl Translation {
                         }
                     }
                     Op::Len(src)
+                    | Op::OpenFile { path: src, .. }
                     | Op::FileAppend(_, src)
                     | Op::Write(src)
                     | Op::Index(src, _)

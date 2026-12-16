@@ -90,7 +90,7 @@ pub fn compile_saved(
             && matches!(f.params.as_slice(),
                 [(_, Ty::Arguments), (_, Ty::Allocator(_)), files @ ..]
                 | [(_, Ty::Arguments), files @ ..]
-                if files.iter().all(|(_, t)| matches!(t, Ty::AppendFile(_))))
+                if files.iter().all(|(_, t)| matches!(t, Ty::AppendFile(_) | Ty::AppendDir(_))))
     });
     let mut services = Vec::new();
     if let Some(main) = main {

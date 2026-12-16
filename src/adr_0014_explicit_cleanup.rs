@@ -15,7 +15,9 @@ pub fn check(
 ) -> Result<()> {
     let cleanup = |id: LocalId| {
         let ty = body.locals[id].0;
-        if let Some(record) = ty.owned_record() {
+        if ty.owns_file() {
+            "AppendFile.close".to_owned()
+        } else if let Some(record) = ty.owned_record() {
             let decl = aliases.records.get(record);
             let name = &decl
                 .fields
@@ -32,12 +34,12 @@ pub fn check(
         .blocks
         .values()
         .flat_map(|b| &b.instructions)
-        .filter(|inst| body.locals[inst.dest].0.holds_buffer())
+        .filter(|inst| body.locals[inst.dest].0.owns_resource())
         .map(|inst| (inst.dest, inst.span.clone()))
         .collect();
     for block in body.blocks.values() {
         if let Exit::Propagate { dest, .. } = block.exit
-            && body.locals[dest].0.holds_buffer()
+            && body.locals[dest].0.owns_resource()
         {
             owners.insert(dest, block.span.clone());
         }
@@ -59,7 +61,11 @@ pub fn check(
         if let Some(id) = live.iter().min_by_key(|i| i.into_raw()) {
             return Err(Error::new(
                 site.clone(),
-                "free or transfer the buffer before this permanent handoff",
+                if body.locals[*id].0.owns_file() {
+                    "close or transfer the file before this permanent handoff"
+                } else {
+                    "free or transfer the buffer before this permanent handoff"
+                },
             )
             .related(
                 owners[id].clone(),
@@ -88,7 +94,11 @@ pub fn check(
                 {
                     return Err(Error::new(
                         inst.span.clone(),
-                        "use of a released buffer or moved buffer",
+                        if body.locals[buffer].0.owns_file() {
+                            "use of a closed or moved file"
+                        } else {
+                            "use of a released buffer or moved buffer"
+                        },
                     )
                     .related(origin.clone(), "ownership acquired here"));
                 }
@@ -111,7 +121,7 @@ pub fn check(
                 }
                 Op::Record(fields) => {
                     for &value in fields {
-                        if body.locals[value].0.holds_buffer() && !live.remove(&value) {
+                        if body.locals[value].0.owns_resource() && !live.remove(&value) {
                             return Err(Error::new(
                                 inst.span.clone(),
                                 "a struct field requires a live buffer owner",
@@ -119,7 +129,7 @@ pub fn check(
                         }
                     }
                 }
-                Op::Field(src, index) if body.locals[inst.dest].0.holds_buffer() => {
+                Op::Field(src, index) if body.locals[inst.dest].0.owns_resource() => {
                     check_use(*src)?;
                     let record = body.locals[*src].0.record().unwrap();
                     let fields = extracted.entry(*src).or_default();
@@ -152,7 +162,7 @@ pub fn check(
                 | Op::Ok(src)
                 | Op::WrapError(src, _)
                 | Op::UnwrapError(src, _)
-                    if body.locals[*src].0.holds_buffer() =>
+                    if body.locals[*src].0.owns_resource() =>
                 {
                     check_use(*src)?;
                     if !matches!(body.locals[inst.dest].0, Ty::BorrowedError(_))
@@ -168,7 +178,18 @@ pub fn check(
                     check_use(a.local)?;
                     check_use(b.local)?;
                 }
-                Op::CheckLive(buffer)
+                Op::CloseFile(file, _) => {
+                    check_use(*file)?;
+                    if !live.remove(file) {
+                        return Err(Error::new(
+                            inst.span.clone(),
+                            "cannot close a borrowed file",
+                        ));
+                    }
+                }
+                Op::LendFile(buffer)
+                | Op::FileAppend(buffer, _)
+                | Op::CheckLive(buffer)
                 | Op::Append {
                     buffer: crate::data::Place { local: buffer, .. },
                     ..
@@ -243,7 +264,7 @@ pub fn check(
                 }
                 _ => {}
             }
-            if body.locals[inst.dest].0.holds_buffer() && !live.insert(inst.dest) {
+            if body.locals[inst.dest].0.owns_resource() && !live.insert(inst.dest) {
                 return Err(Error::new(
                     inst.span.clone(),
                     "cannot overwrite an outstanding owner",
@@ -251,7 +272,7 @@ pub fn check(
             }
         }
         if let Exit::Return(Some(value)) = block.exit
-            && body.locals[value].0.holds_buffer()
+            && body.locals[value].0.owns_resource()
             && !live.remove(&value)
         {
             return Err(Error::new(
@@ -264,9 +285,20 @@ pub fn check(
                 if let Some(buffer) = old.symmetric_difference(live).min_by_key(|i| i.into_raw()) {
                     return Err(Error::new(
                         block.span.clone(),
-                        "buffer ownership differs across paths",
+                        if body.locals[*buffer].0.owns_file() {
+                            "file ownership differs across paths"
+                        } else {
+                            "buffer ownership differs across paths"
+                        },
                     )
-                    .related(owners[buffer].clone(), "release the buffer on every path"));
+                    .related(
+                        owners[buffer].clone(),
+                        if body.locals[*buffer].0.owns_file() {
+                            "close the file on every path"
+                        } else {
+                            "release the buffer on every path"
+                        },
+                    ));
                 }
             } else {
                 incoming.insert(next, live.clone());
@@ -289,10 +321,10 @@ pub fn check(
                 // Keep the failed Result until the return or attempt consumes
                 // it. Only the success edge transfers ownership to the payload.
                 edge(failure, &live)?;
-                if body.locals[result].0.holds_buffer() && !live.remove(&result) {
+                if body.locals[result].0.owns_resource() && !live.remove(&result) {
                     return Err(Error::new(block.span.clone(), "missing owned Result"));
                 }
-                if body.locals[dest].0.holds_buffer() {
+                if body.locals[dest].0.owns_resource() {
                     live.insert(dest);
                 }
                 edge(success, &live)?;
@@ -322,7 +354,8 @@ fn later_release<'a>(body: &'a Body, buffer: LocalId, site: &Span) -> Option<&'a
         .values()
         .flat_map(|b| &b.instructions)
         .filter(|i| {
-            i.span.start > site.start && matches!(i.op, Op::Free { buffer: b, .. } if b == buffer)
+            i.span.start > site.start
+                && matches!(i.op, Op::Free { buffer: b, .. } | Op::CloseFile(b,_) if b == buffer)
         })
         .min_by_key(|i| i.span.start)
 }

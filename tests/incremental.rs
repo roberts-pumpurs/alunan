@@ -1764,3 +1764,36 @@ fn scoped_io_rechecks_the_installed_handler_after_a_permission_edit() {
         }
     }
 }
+
+#[test]
+fn scoped_io_open_rechecks_the_pattern_and_close_on_source_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("program.alu");
+    let good = include_str!("programs/open-handler.alu");
+    let bad = good.replace("*/*.log", "security/*.log");
+    let leak = include_str!("programs/open-leak.alu");
+    for (index, (source, status)) in [(good, 0), (bad.as_str(), 2), (leak, 2), (good, 0)]
+        .into_iter()
+        .enumerate()
+    {
+        fs::write(&file, source).unwrap();
+        let clean = dir.path().join(format!("clean{index}"));
+        let check = invoke(dir.path(), &file, "check", &[]);
+        assert_eq!(check.status.code(), Some(status), "{check:?}");
+        assert_eq!(check, invoke(&clean, &file, "check", &[]));
+        let c = invoke(dir.path(), &file, "dump-c", &[]);
+        if status == 0 {
+            assert_eq!(c, invoke(&clean, &file, "dump-c", &[]));
+            assert!(c.status.success());
+        } else {
+            assert_eq!(check, c);
+            assert_eq!(check, invoke(dir.path(), &file, "run", &[]));
+            let exe = dir.path().join("out");
+            assert_eq!(
+                check,
+                invoke(dir.path(), &file, "build", &["-o", exe.to_str().unwrap()])
+            );
+            assert!(!exe.exists());
+        }
+    }
+}

@@ -2831,3 +2831,94 @@ fn callback_files_bind_only_the_requested_writer() {
         ],
     );
 }
+
+#[test]
+fn scoped_io_open_preserves_prefix_and_closes_once_even_after_write_and_close_fail() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("test.alu");
+    let exe = tmp.path().join("test");
+    let path = tmp.path().join("existing.log");
+    let raw = include_str!("programs/open-append.alu");
+    let handled = include_str!("programs/open-handler.alu");
+    let direct = handled.replace(
+        "save(&mut file, argv[2])",
+        "handle Output.write(argv[2]) with LogOutput(&mut file)",
+    );
+    let mixed = raw
+        .replace(
+            "let mut file =",
+            r#"let path = if data.len() > 0 { name } else { b"api/today.log" }; let mut file ="#,
+        )
+        .replace("openAppend(name)", "openAppend(path)");
+    let literal = handled.replace(
+        r#"let opened = dir.openAppend(b"api/today.log");"#,
+        r#"let name = b"api/today.log"; let opened = dir.openAppend(name);"#,
+    );
+    for (program, dynamic) in [
+        (raw, true),
+        (&mixed, true),
+        (handled, false),
+        (&literal, false),
+        (&direct, false),
+    ] {
+        fs::write(&src, program).unwrap();
+        let dump = Command::new(ALUNAN)
+            .arg("dump-c")
+            .arg(&src)
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        let c = String::from_utf8(dump.stdout).unwrap();
+        assert_eq!(c.matches(" = path_matches(").count(), usize::from(dynamic));
+        let body = format!(
+            "#define ALUNAN_EMBEDDED\n{c}\n{}",
+            include_str!("directory_host.c")
+        );
+        sanitize(body.as_bytes(), &exe);
+        let run = |name: &str, fail: i32, status: i32, calls: &[u8]| {
+            fs::write(&path, b"old").unwrap();
+            let out = Command::new(&exe)
+                .arg(&path)
+                .arg(fail.to_string())
+                .arg(name)
+                .arg(OsStr::from_bytes(b"\xffhit"))
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(status), "{out:?}");
+            assert_eq!(out.stdout, calls);
+            assert!(out.stderr.is_empty(), "{out:?}");
+            let expected: &[u8] = if matches!(status, 0 | 3) {
+                b"old\xffhit"
+            } else {
+                b"old"
+            };
+            assert_eq!(fs::read(&path).unwrap(), expected);
+        };
+        for status in 0..=4 {
+            run(
+                "api/today.log",
+                status,
+                status,
+                if status == 1 { b"o" } else { b"owc" },
+            );
+        }
+        if dynamic {
+            for name in [
+                "today.log",
+                "../today.log",
+                "api/old/today.log",
+                "api/.today.log",
+                "api/today.LOG",
+                "api/config.toml",
+                "api/.log",
+                "/today.log",
+                "",
+            ] {
+                run(name, 0, 1, b"");
+            }
+            run("api/missing.log", 0, 1, b"o");
+            run("other/today.log", 0, 1, b"o");
+        }
+    }
+}
