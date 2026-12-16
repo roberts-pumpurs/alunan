@@ -1,0 +1,56 @@
+enum Issue { Invalid }
+
+trait Validate {
+    fn check(&self, n: usize) -> Bool needs Panic, Raise<Issue>;
+    fn parse(&self, n: usize) -> Result<Bool, Issue> needs Raise<Issue>;
+}
+
+struct Rule { first: usize }
+
+impl Validate for Rule {
+    fn check(&self, n: usize) -> Bool needs Raise<Issue>, Panic {
+        if n == self.first { panic(PanicInfo(7)); }
+        if n == 2 { Raise.raise(Issue.Invalid); }
+        n == 3
+    }
+
+    fn parse(&self, n: usize) -> Result<Bool, Issue> needs Raise<Issue> {
+        if n == 4 { Raise.raise(Issue.Invalid); }
+        if n == 5 { return Err(Issue.Invalid); }
+        Ok(n == 6)
+    }
+}
+
+fn visit<R: Validate>(r: &R, n: usize) -> Bool needs Panic, Raise<Issue> {
+    let checked = attempt -> Result<Bool, Issue> {
+        Ok(r.check(n)?)
+    };
+    match move checked {
+        Ok(ok) => ok,
+        Err(_: Issue) => false,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let rule = Rule { first: 1 };
+    if argv.len() <= 3 {
+        let checked = handle (handle visit(&rule, argv.len()) with CatchPanic) with Catch<Issue>;
+        return match move checked {
+            Err(Issue.Invalid) => 2,
+            Ok(inner) => match move inner {
+                Err(info: PanicInfo) => match info.code() == 7 { true => 1, false => 8 },
+                Ok(true) => 0,
+                Ok(false) => 3,
+            },
+        };
+    }
+    let parsed = handle rule.parse(argv.len()) with Catch<Issue>;
+    match move parsed {
+        Err(Issue.Invalid) => 4,
+        Ok(inner) => match move inner {
+            Err(Issue.Invalid) => 5,
+            Ok(true) => 0,
+            Ok(false) => 6,
+        },
+    }
+}

@@ -580,9 +580,7 @@ impl Resolved {
                 ));
             }
             let op = &ops[slot];
-            if sig.escaping().any(|e| !op.needs.contains(&e))
-                || op.escaping().any(|e| !sig.needs.contains(&e))
-            {
+            if !sig.same_exits(op) {
                 return Err(Error::new(sig.span, format!("control effects must match {effect}.{}, catch undeclared exits inside the handler", op.name))
                     .related(op.span.clone(), "declare the same Panic and Raise effects here and on the method"));
             }

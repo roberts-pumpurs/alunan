@@ -1378,15 +1378,10 @@ impl Builder<'_> {
                     self.request(effect, name, args, span)?
                 } else if let Some((function, receiver)) = self.inherent_method(receiver, name)? {
                     self.function_call(function, receiver.as_ref(), args, span, Route::Bare)?
-                } else if let Kind::Name(local) = &receiver.kind
-                    && let Some(&(id, _)) = self.names.get(local)
-                    && matches!(
-                        self.ty(id),
-                        Ty::Receiver(..) | Ty::Record(_) | Ty::SelfRef(..) | Ty::Fields(..)
-                    )
+                } else if let Some((_, ty, op)) =
+                    self.trait_method(receiver, name, args, span, Route::Bare)?
                 {
-                    self.lookup(local, &receiver.span)?;
-                    self.trait_method(id, name, args, span)?
+                    (ty, op)
                 } else if args.is_empty()
                     && matches!(name.as_str(), "bytes" | "asStr" | "len" | "clear")
                     && let Some(view) = self.storage_method(receiver, name, span)?
@@ -2308,6 +2303,23 @@ impl Builder<'_> {
         self.function_call(function, None, args, span, Route::Bare)
     }
 
+    fn call_providers(
+        &self,
+        mut effects: std::borrow::Cow<'_, [Effect]>,
+        span: &Span,
+        name: &str,
+        route: &Route,
+    ) -> Result<Vec<Provider>> {
+        if *route == Route::Catch {
+            effects.to_mut().retain(|e| e.raised().is_none());
+        }
+        let providers = self.require(&effects, span, name)?;
+        if *route == Route::Catch {
+            self.check_providers(&providers, span)?;
+        }
+        Ok(providers)
+    }
+
     fn function_call(
         &mut self,
         function: usize,
@@ -2346,8 +2358,7 @@ impl Builder<'_> {
                     e
                 }
             })?;
-        let (result, mut effects) = if callee.brands.is_empty() && callee.file_parameters.is_empty()
-        {
+        let (result, effects) = if callee.brands.is_empty() && callee.file_parameters.is_empty() {
             (
                 callee.result,
                 std::borrow::Cow::Borrowed(callee.needs.as_slice()),
@@ -2369,18 +2380,14 @@ impl Builder<'_> {
             )?;
             (result, std::borrow::Cow::Owned(effects))
         };
-        if route == Route::Catch {
-            effects.to_mut().retain(|e| e.raised().is_none());
-        }
-        let mut providers = self.require(&effects, span, name).map_err(|e| {
-            e.related(
-                callee.span.clone(),
-                format!("{name} declares its effects here"),
-            )
-        })?;
-        if route == Route::Catch {
-            self.check_providers(&providers, span)?;
-        }
+        let mut providers = self
+            .call_providers(effects, span, name, &route)
+            .map_err(|e| {
+                e.related(
+                    callee.span.clone(),
+                    format!("{name} declares its effects here"),
+                )
+            })?;
         for callback in &callee.callbacks {
             providers.push(self.callback_argument(
                 callback,

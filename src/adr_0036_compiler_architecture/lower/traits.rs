@@ -2,7 +2,7 @@ use super::*;
 
 // Shared receivers cannot move the owning fields. Lookup depends on the
 // nominal field set, never on a caller-local allocator parameter index.
-impl Builder<'_> {
+impl<'a> Builder<'a> {
     pub(super) fn trait_argument(&mut self, bound: usize, arg: &Expr) -> Result<LocalId> {
         let contract = &self.defs.traits[bound];
         match &arg.kind {
@@ -48,14 +48,20 @@ impl Builder<'_> {
 
     pub(super) fn trait_method(
         &mut self,
-        receiver: LocalId,
+        receiver: &Expr,
         name: &str,
         args: &[Expr],
         span: &Span,
-    ) -> Result<(Ty, Op)> {
-        let start = self.loans.len();
-        let receiver = match self.ty(receiver) {
-            Ty::Receiver(..) => receiver,
+        route: Route,
+    ) -> Result<Option<(&'a Signature, Ty, Op)>> {
+        let Kind::Name(local) = &receiver.kind else {
+            return Ok(None);
+        };
+        let Some(&(id, _)) = self.names.get(local) else {
+            return Ok(None);
+        };
+        let (bound, concrete) = match self.ty(id) {
+            Ty::Receiver(bound, concrete) => (bound, concrete),
             Ty::Fields(..) => {
                 return Err(Error::new(
                     span.clone(),
@@ -84,17 +90,9 @@ impl Builder<'_> {
                         ),
                     ));
                 }
-                self.loans.push(Loan {
-                    place: Place::whole(self.held.root(receiver)),
-                    access: Access::Shared,
-                    span: span.clone(),
-                });
-                self.emit(Ty::Receiver(bound, Some(record)), Op::Copy(receiver), span)
+                (bound, Some(record))
             }
-            _ => unreachable!(),
-        };
-        let Ty::Receiver(bound, concrete) = self.ty(receiver) else {
-            unreachable!()
+            _ => return Ok(None),
         };
         let contract = &self.defs.traits[bound];
         let Some((slot, method)) = contract
@@ -107,6 +105,24 @@ impl Builder<'_> {
                 span.clone(),
                 format!("{} has no method {name}", contract.name),
             ));
+        };
+        if method.can_raise() {
+            crate::adr_0050_explicit_propagation::check(&self.defs.aliases, method, span, &route)?;
+        } else if route != Route::Bare {
+            // A marker on an ordinary Result acts on the returned value.
+            return Ok(None);
+        }
+        self.lookup(local, &receiver.span)?;
+        let start = self.loans.len();
+        let receiver = if matches!(self.ty(id), Ty::Receiver(..)) {
+            id
+        } else {
+            self.loans.push(Loan {
+                place: Place::whole(self.held.root(id)),
+                access: Access::Shared,
+                span: span.clone(),
+            });
+            self.emit(Ty::Receiver(bound, concrete), Op::Copy(id), span)
         };
         let mut values = self.arguments(name, method, args, span)?;
         self.loans.truncate(start);
@@ -127,7 +143,7 @@ impl Builder<'_> {
             );
         }
         let providers = self
-            .require(&method.needs, span, &operation)
+            .call_providers((&method.needs).into(), span, &operation, &route)
             .map_err(|e| e.related(method.span.clone(), "trait method declared here"))?;
         let target = if let Some(record) = concrete {
             let implementation = contract
@@ -141,7 +157,7 @@ impl Builder<'_> {
             let providers = if *needs == method.needs {
                 providers
             } else {
-                self.require(needs, span, &operation)?
+                self.call_providers(needs.into(), span, &operation, &route)?
             };
             Target::Function(Call {
                 function,
@@ -150,6 +166,11 @@ impl Builder<'_> {
         } else {
             Target::Abstract(operation)
         };
-        Ok((method.result, Op::Call(target, values, None)))
+        let result = if method.can_raise() {
+            method.outcome()?
+        } else {
+            method.result
+        };
+        Ok(Some((method, result, Op::Call(target, values, None))))
     }
 }

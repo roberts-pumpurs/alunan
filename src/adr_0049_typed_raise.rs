@@ -37,6 +37,11 @@ impl Signature {
         self.needs.iter().copied().filter(|e| e.raised().is_some())
     }
 
+    pub fn same_exits(&self, other: &Self) -> bool {
+        self.escaping().all(|effect| other.needs.contains(&effect))
+            && other.escaping().all(|effect| self.needs.contains(&effect))
+    }
+
     pub fn can_raise(&self) -> bool {
         self.escaping().next().is_some()
     }
@@ -81,6 +86,53 @@ mod tests {
         assert!(
             error.message.contains(reason),
             "{error:?} expected {reason}"
+        );
+    }
+
+    #[test]
+    fn trait_exit_catches_require_read_only_handlers_and_arguments() {
+        let src = include_str!("../tests/programs/trait-exit-handler.alu");
+        rejects(
+            &src.replace("handler Positive", "handler Positive(total: &mut usize)")
+                .replace("handle (handle", "let mut total = 0; handle (handle")
+                .replace("with Positive", "with Positive(&mut total)"),
+            "catch requires a read-only validator",
+        );
+        rejects(
+            &src.replace(
+                "fn minimum() -> usize { 2 }",
+                "fn minimum() -> usize needs Stdout { 2 }",
+            )
+            .replace(
+                "-> Result<Bool, PanicInfo> {",
+                "-> Result<Bool, PanicInfo> needs Stdout {",
+            )
+            .replace("-> Int {", "-> Int needs Stdout {"),
+            "catch requires a read-only validator",
+        );
+        rejects(
+            &src.replace(
+                "handle (handle r.check(n) with CatchPanic) with Positive",
+                "handle r.check(n) with CatchPanic",
+            )
+            .replace(
+                "-> Result<Bool, PanicInfo> {",
+                "-> Result<Bool, PanicInfo> needs Limit {",
+            )
+            .replace(
+                "match visit(&rule, argv.len())",
+                "match (handle visit(&rule, argv.len()) with Positive)",
+            ),
+            "install a known handler",
+        );
+        rejects(
+            &src.replace("fn visit", "fn arg() -> usize needs Panic { 1 } fn visit")
+                .replace("r.check(n)", "r.check(arg()?)"),
+            "arg requires Panic",
+        );
+        rejects(
+            include_str!("../tests/programs/trait-exit-bare.alu"),
+            "add `?`",
         );
     }
 

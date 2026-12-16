@@ -3625,3 +3625,9 @@ fn trait_effect_dispatch_uses_both_handlers_and_stops_at_the_failed_write() {
     }
     fs::remove_file(exe).unwrap();
 }
+
+#[test]
+fn trait_exit_preserves_raised_and_returned_variants_across_dispatch() {
+    compare_statuses("trait-exit", &[1, 2, 0, 4, 5, 0, 6]);
+    compare_statuses("trait-exit-handler", &[1, 0, 0, 2]);
+}

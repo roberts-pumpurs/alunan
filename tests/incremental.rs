@@ -3581,3 +3581,42 @@ fn trait_effect_edits_recheck_the_contract_the_impl_and_the_caller() {
     .unwrap();
     assert_eq!(invoke(home, &file, "run", &[]), original);
 }
+
+#[test]
+fn trait_exit_edits_recheck_markers_catches_and_both_declared_exit_sets() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let good = include_str!("programs/trait-exit.alu");
+    fs::write(&file, good).unwrap();
+    let original = invoke(home, &file, "run", &[]);
+    assert_eq!(original.status.code(), Some(1));
+    for (before, after, reason) in [
+        ("r.check(n)?", "r.check(n)", "add `?`"),
+        (
+            "Panic, Raise<Issue>;",
+            "Panic;",
+            "control effects must match Validate.check",
+        ),
+        (
+            "Raise<Issue>, Panic {",
+            "Raise<Issue> {",
+            "control effects must match Validate.check",
+        ),
+        (
+            "handle rule.parse(argv.len()) with Catch<Issue>",
+            "rule.parse(argv.len())?",
+            "catch it with Catch<Issue>",
+        ),
+        (
+            "handle rule.parse(argv.len()) with Catch<Issue>",
+            "handle rule.parse(argv.len()) with CatchPanic",
+            "parse requires Catch<Issue>",
+        ),
+    ] {
+        let err = rejected_edits(home, &file, &good.replacen(before, after, 1));
+        assert!(err.contains(reason), "{err}");
+    }
+    fs::write(&file, good).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]), original);
+}

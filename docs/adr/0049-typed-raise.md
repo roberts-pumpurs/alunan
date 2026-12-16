@@ -181,3 +181,22 @@ code and sends it through the other effect. The new operation chooses
 the destination. [Wrapping the caught error](../../tests/programs/info-wrapped.alu)
 preserves code 255. [Omitting one catch](../../tests/programs/info-exits-missing.alu)
 reports its name and the callee declaration.
+
+## Exits through a trait method
+
+Search for `trait Validate` in [the validator](../../tests/programs/trait-exit.alu).
+Both `check` and `parse` can raise `Issue`. The implementation must
+declare exactly the same control effects as the trait, in any order.
+The rule matches [effect operations](0001-typed-effects.md). A caller
+can tell which exits to handle before it knows the receiver type.
+
+The marker on `r.check(n)?` forwards a panic or a raise out of the
+attempt. The caller catches both. The call to `rule.parse` can also
+return an ordinary error. Catch the raise first. A raised `Issue.Invalid`
+gives status 4 and a returned `Issue.Invalid` gives status 5.
+
+Run `cargo test --locked trait_exit`. The [second validator](../../tests/programs/trait-exit-handler.alu)
+calls a handler inside the catch. The checker follows the installed
+handler and rejects a mutable capture. Arguments still run outside
+the catch. A missing [marker](../../tests/programs/trait-exit-bare.alu)
+fails even if no type implements the trait.

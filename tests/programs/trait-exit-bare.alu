@@ -1,0 +1,9 @@
+trait Validate {
+    fn check(&self, n: usize) -> Bool needs Panic;
+}
+
+fn visit<R: Validate>(r: &R, n: usize) -> Bool needs Panic {
+    r.check(n)
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

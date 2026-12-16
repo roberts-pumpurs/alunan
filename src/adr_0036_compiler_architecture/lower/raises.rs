@@ -1,6 +1,6 @@
 use super::*;
 
-impl Builder<'_> {
+impl<'a> Builder<'a> {
     pub(super) fn target(&self, name: &str, span: &Span) -> Option<usize> {
         self.instance
             .targets
@@ -15,7 +15,7 @@ impl Builder<'_> {
         &mut self,
         expr: &Expr,
         route: Route,
-    ) -> Result<Option<(usize, Ty, Op)>> {
+    ) -> Result<Option<(&'a Signature, Ty, Op)>> {
         let (function, receiver, args) = match &expr.kind {
             Kind::Call(name, args) | Kind::PolicyCall(name, _, args)
                 if self.callback(name).is_none() =>
@@ -27,7 +27,7 @@ impl Builder<'_> {
             }
             Kind::Method(receiver, name, args) => {
                 let Some((function, receiver)) = self.inherent_method(receiver, name)? else {
-                    return Ok(None);
+                    return self.trait_method(receiver, name, args, &expr.span, route);
                 };
                 (function, receiver, args)
             }
@@ -40,7 +40,7 @@ impl Builder<'_> {
             return Ok(None);
         }
         let (ty, op) = self.function_call(function, receiver.as_ref(), args, &expr.span, route)?;
-        Ok(Some((function, ty, op)))
+        Ok(Some((callee, ty, op)))
     }
 
     pub(super) fn raising_operation<'e>(
@@ -171,18 +171,17 @@ impl Builder<'_> {
             catches.push(effect);
             inner = next;
         }
-        let (callee, ty, op) =
-            if let Some((function, ty, op)) = self.raising_call(inner, Route::Catch)? {
-                (&self.signatures[function], ty, op)
-            } else if let Some((id, slot, args)) = self.raising_operation(inner)? {
-                let (ty, op) = self.service_request(id, slot, args, &inner.span, Route::Catch)?;
-                (&self.defs.services[id].operations[slot], ty, op)
-            } else {
-                return Err(Error::new(
-                    inner.span.clone(),
-                    "expected a direct call that declares Panic or Raise",
-                ));
-            };
+        let (callee, ty, op) = if let Some(call) = self.raising_call(inner, Route::Catch)? {
+            call
+        } else if let Some((id, slot, args)) = self.raising_operation(inner)? {
+            let (ty, op) = self.service_request(id, slot, args, &inner.span, Route::Catch)?;
+            (&self.defs.services[id].operations[slot], ty, op)
+        } else {
+            return Err(Error::new(
+                inner.span.clone(),
+                "expected a direct call that declares Panic or Raise",
+            ));
+        };
         for effect in callee.escaping() {
             if !catches.contains(&effect) {
                 let name = effect.catch_name(&self.defs.aliases);

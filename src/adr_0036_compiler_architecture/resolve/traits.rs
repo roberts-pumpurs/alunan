@@ -18,10 +18,7 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
     }
     let sig = signature(defs, header, &[])?;
     if sig.can_raise() {
-        return Err(Error::new(
-            sig.span,
-            "trait methods cannot yet declare Panic or Raise",
-        ));
+        sig.outcome()?;
     }
     let success = match sig.result {
         Ty::Result(shape, _) => Some(shape),
@@ -230,6 +227,16 @@ impl Resolved {
                 return Err(Error::new(
                     sig.span,
                     format!("duplicate implementation of {}", sig.name),
+                ));
+            }
+            if !sig.same_exits(decl) {
+                return Err(Error::new(
+                    sig.span,
+                    format!("control effects must match {bound}.{}", sig.name),
+                )
+                .related(
+                    decl.span.clone(),
+                    "declare the same Panic and Raise effects here and on the method",
                 ));
             }
             for &effect in &sig.needs {

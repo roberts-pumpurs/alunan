@@ -1,0 +1,33 @@
+effect Limit {
+    fn minimum() -> usize;
+}
+
+handler Positive implements Limit {
+    fn minimum() -> usize { 2 }
+}
+
+trait Validate {
+    fn check(&self, n: usize) -> Bool needs Limit, Panic;
+}
+
+struct Rule { maximum: usize }
+
+impl Validate for Rule {
+    fn check(&self, n: usize) -> Bool needs Panic, Limit {
+        if n < Limit.minimum() { panic(PanicInfo(7)); }
+        n <= self.maximum
+    }
+}
+
+fn visit<R: Validate>(r: &R, n: usize) -> Result<Bool, PanicInfo> {
+    handle (handle r.check(n) with CatchPanic) with Positive
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let rule = Rule { maximum: 3 };
+    match visit(&rule, argv.len()) {
+        Err(info: PanicInfo) => match info.code() == 7 { true => 1, false => 8 },
+        Ok(true) => 0,
+        Ok(false) => 2,
+    }
+}
