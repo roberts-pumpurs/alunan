@@ -178,15 +178,20 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
     bindings
 }
 
-pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), String> {
+pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, String> {
+    use std::fmt::Write;
+    let mut out = String::new();
     let main = program.command.ok_or("expected command entry main")?;
-    println!(
+    writeln!(
+        out,
         "entry main\ntarget {target}\nresult {:?}",
         program.signatures[main].result
-    );
+    )
+    .unwrap();
     for (name, ty) in &program.signatures[main].params {
         if let Ty::AppendDir(scope) = ty {
-            println!(
+            writeln!(
+                out,
                 "launch {name} {} ALUNAN_DIR_{name}={}",
                 if scope.read_only {
                     "ReadDir"
@@ -194,9 +199,10 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), Stri
                     "AppendDir"
                 },
                 crate::adr_0067_modules::readable(&scope.name(&program.aliases, &[]))
-            );
+            )
+            .unwrap();
         } else {
-            println!("launch {name} {ty:?}");
+            writeln!(out, "launch {name} {ty:?}").unwrap();
         }
     }
     let mut pending = vec![(main, "main".to_owned())];
@@ -214,11 +220,12 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), Stri
         }
         let sig = &program.signatures[i];
         let body = &program.bodies[i];
-        println!("reachable {chain} at {}", locate(&sig.span));
+        writeln!(out, "reachable {chain} at {}", locate(&sig.span)).unwrap();
         if trusted(sig, &program.aliases.visibility) {
             operations.insert("Threads.parallel".to_owned());
         }
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+            let operation;
             let op = match &inst.op {
                 Op::Read(_) => "Stdin.read",
                 Op::Write(_) => "Stdout.line",
@@ -241,39 +248,47 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), Stri
                     if s.callback {
                         continue;
                     }
-                    let op = format!("{}.{}", name(&s.name), s.operations[*slot].name);
+                    operation = format!(
+                        "{}.{}",
+                        crate::adr_0067_modules::readable(&s.name),
+                        s.operations[*slot].name
+                    );
+                    let op = &operation;
                     if !program.aliases.visibility.toolchain(&s.operations[0].span) {
-                        println!(
+                        writeln!(
+                            out,
                             "request {chain} -> {op} at {}",
                             locate(&body.sites[inst.site])
-                        );
+                        )
+                        .unwrap();
                         continue;
                     }
-                    &op.clone()
+                    op.as_str()
                 }
                 _ => continue,
             };
             if operations.insert(op.to_owned()) {
-                println!(
+                writeln!(
+                    out,
                     "request {chain} -> {op} at {}",
                     locate(&body.sites[inst.site])
-                );
+                )
+                .unwrap();
             }
         }
         for (next, _) in body.callees() {
             let callee = &program.signatures[next].name;
-            let label = callee
-                .strip_prefix("zzAlu")
-                .and_then(|n| n.split_once('_'))
-                .map_or(name(callee), |(_, n)| n);
+            let label = crate::adr_0067_modules::readable(callee);
             pending.push((next, format!("{chain} -> {label}")));
         }
     }
     if native(program) {
-        println!(
+        writeln!(
+            out,
             "provider {target} v1 {}",
             crate::adr_0074_trusted_declarations::identity()
-        );
+        )
+        .unwrap();
     }
     for op in operations {
         let grant = match op.as_str() {
@@ -287,7 +302,7 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), Stri
             n if chip_service(n.split('.').next().unwrap()) => "virtual Chip A, fixed register",
             _ => "launcher or explicit provider",
         };
-        println!("binding {op}  {grant}");
+        writeln!(out, "binding {op}  {grant}").unwrap();
     }
-    Ok(())
+    Ok(out)
 }

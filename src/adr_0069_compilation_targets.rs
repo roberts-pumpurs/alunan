@@ -68,7 +68,9 @@ pub fn current() -> Target {
 pub fn maximum() -> usize {
     usize::MAX >> (usize::BITS - current().bits)
 }
-pub fn list() {
+pub fn list() -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
     for target in TARGETS {
         let tools = match target.backend {
             Backend::Darwin => "check/build/run (xcrun)",
@@ -76,7 +78,8 @@ pub fn list() {
             Backend::Wasi(_) => "core check/build (zig cc, wasm-tools), run (wasmtime)",
             Backend::Thumb => "core check, virtual Chip A build (zig cc)",
         };
-        println!(
+        writeln!(
+            out,
             "{}  {}-bit little-endian  {}{}",
             target.name,
             target.bits,
@@ -86,8 +89,10 @@ pub fn list() {
             } else {
                 ""
             }
-        );
+        )
+        .unwrap();
     }
+    out
 }
 pub fn validate(program: &Program) -> Result<(), String> {
     let target = current();

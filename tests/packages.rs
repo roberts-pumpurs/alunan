@@ -735,3 +735,31 @@ fn duplex_bounds_propagate_only_called_methods_and_compare_repeated_sets() {
     );
     assert_eq!(ok(dir, &["run", "duplex.alu"]).stdout, expected);
 }
+
+#[test]
+fn standalone_glob_resolves_library_functions_without_another_module_import() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(
+        dir,
+        "save.alu",
+        r#"
+use std::fs::*;
+struct Log implements PathPolicy { const pattern: Bytes = b"data.log" }
+fn main(logs: &AppendDir<Log>) -> Int
+    needs FsOpenAppend<Log>, FsAppend<Log>, FsClose<Log>, Stall {
+    match record(logs, b"data.log", b"saved") { Ok(_) => 0, Err(_) => 1, }
+}
+"#,
+    );
+    write(dir, "data.log", "");
+    ok(dir, &["build", "save.alu", "-o", "save"]);
+    assert!(
+        Command::new(dir.join("save"))
+            .env("ALUNAN_DIR_logs", dir)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(fs::read(dir.join("data.log")).unwrap(), b"saved");
+}

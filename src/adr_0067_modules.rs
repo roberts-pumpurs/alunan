@@ -655,13 +655,29 @@ pub fn uses_modules(path: &Path) -> Result<bool> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut tokens = lexer::lex(&text, &mut vec![]);
     let globs = prelude::flat_imports(&mut tokens);
-    if globs.contains("std::io")
-        && tokens.windows(3).any(|p| {
-            matches!(&text[p[0].0..p[0].2], "writeAll" | "readExact")
-                || &text[p[0].0..p[0].2] == "Stdout" && &text[p[2].0..p[2].2] == "write"
-        })
-    {
-        return Ok(true);
+    if !globs.is_empty() {
+        let words = tokens
+            .iter()
+            .map(|(a, _, b)| &text[*a..*b])
+            .collect::<Vec<_>>();
+        if globs.contains("std::io") && words.windows(3).any(|p| p == ["Stdout", ".", "write"]) {
+            return Ok(true);
+        }
+        // Keep local declarations ahead of globs, just as in the
+        // full resolver. A method such as file.append is not a free call.
+        for source in prelude::SOURCES.iter().filter(|s| globs.contains(s.module)) {
+            for &name in source.exports {
+                if words.windows(2).any(|p| p == ["fn", name]) {
+                    continue;
+                }
+                if words
+                    .windows(3)
+                    .any(|p| p[0] != "." && p[1] == name && p[2] == "(")
+                {
+                    return Ok(true);
+                }
+            }
+        }
     }
     Ok(tokens.windows(2).any(|p| {
         let first = &text[p[0].0..p[0].2];

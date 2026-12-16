@@ -10,7 +10,12 @@ pub struct Source {
 }
 macro_rules! library {
     ($module:literal, $file:literal, $($item:literal),+) => {
-        Source { module: $module, exports: &[$($item),+], path: concat!("src/library/", $file, ".alu"), text: include_str!(concat!("library/", $file, ".alu")) }
+        Source {
+            module: $module,
+            exports: &[$($item),+],
+            path: concat!("src/library/", $file, ".alu"),
+            text: include_str!(concat!("library/", $file, ".alu")),
+        }
     };
 }
 pub const SOURCES: &[Source] = &[

@@ -178,6 +178,15 @@ impl Checked {
         Ok(out)
     }
 }
+fn output(text: &str) -> Result<(), String> {
+    use std::io::{self, Write};
+    match io::stdout().lock().write_all(text.as_bytes()) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(e) => Err(format!("cannot write compiler output: {e}")),
+    }
+}
+
 pub fn command() -> Result<u8, String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let Some((cmd, args)) = args.split_first() else {
@@ -185,7 +194,7 @@ pub fn command() -> Result<u8, String> {
     };
     let cmd = cmd.to_str().ok_or(USAGE)?;
     if cmd == "targets" && args.is_empty() {
-        targets::list();
+        output(&targets::list())?;
         return Ok(0);
     }
     if !matches!(
@@ -273,9 +282,9 @@ pub fn command() -> Result<u8, String> {
                     .collect::<Vec<_>>();
                 return adr_0000_first_compiler::run(program, &argv);
             }
-            "explain" => crate::host::explain(program, &sources.text, target)?,
-            "dump-ir" => print!("{}", program.dump(&sources.text)),
-            "dump-c" => print!("{}", native::emit(program, &sources.text)?),
+            "explain" => output(&crate::host::explain(program, &sources.text, target)?)?,
+            "dump-ir" => output(&program.dump(&sources.text))?,
+            "dump-c" => output(&native::emit(program, &sources.text)?)?,
             "build" => {
                 let Some(name) = &root.binary else { continue };
                 let out = unit.build(name, graph.as_ref(), &opts)?;
