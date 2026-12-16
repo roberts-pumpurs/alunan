@@ -651,8 +651,9 @@ for the packaged compiler.
 - [x] [Preserve binary64 values](adr/0017-union-types.md#keeping-a-float-through-a-match)
   through widening, `?` and failed cleanup. Run `cargo test --locked float_union`
   and `python3 docs/research/pilot/float_union.py` for the precision comparison.
-- [ ] Measure a `u32 | Bool | u8` union and check widening through
-  all three payload widths in the native backend.
+- [x] [Measure three union widths](adr/0017-union-types.md#representation-experiment).
+  Run `python3 docs/research/pilot/scalar_unions.py` and
+  `cargo test --locked scalar_union_width` for widening and narrowing.
 - [ ] Check subtraction assignments in loops, fields and local counters
   under ADR 0041. Reject underflow before code generation.
 

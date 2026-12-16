@@ -99,16 +99,25 @@ input combinations, then made and widened 4,194,304 values in four
 passes over an array. The script alternates run order and checks
 the sum of the tags and payloads.
 
-| Layout for Bool or u8 | Bytes per element | Machine code bytes | Median CPU time over 12 runs |
-| --- | ---: | ---: | ---: |
-| Word payload | 16 | 700 | 6.206 ms |
-| Byte payload | 2 | 720 | 5.709 ms |
+| Members | Payload | Bytes per element | Machine code bytes | Median CPU time over 12 runs |
+| --- | --- | ---: | ---: | ---: |
+| Bool, u8 | Word | 16 | 700 | 6.719 ms |
+| Bool, u8 | Byte | 2 | 724 | 6.192 ms |
+| Bool, u8, u32 | Word | 16 | 1,156 | 6.756 ms |
+| Bool, u8, u32 | 32 bits | 8 | 1,124 | 6.513 ms |
 
-Use a byte for each tag and a byte for the payload when every member
-fits. That saves 14 MiB in this array for 20 extra bytes of machine
-code in the model. Widening into a union with `u32`, `u64`, `usize`, `Int` or `Float` copies
-the tag and extends the payload to a full word. This experiment measures
-a C model. The native compiler test checks both emitted sizes.
+Use a one-byte tag. Choose the smallest payload that holds every
+member. The two narrower arrays save 14 MiB and 8 MiB respectively.
+The second workload cycles through all three tags and checks seven
+boundary counts, including 2,147,483,648 and 4,294,967,295. It uses
+the same array length and pass count as the first workload.
+
+These measurements cover a C model. Run `cargo test --locked scalar_union`
+to check the generated layouts. In [union-width.alu](../../tests/programs/union-width.alu),
+follow `extend` and `widen`. The tag stays the same as the payload
+grows. The struct with one `Small` field occupies eight bytes.
+[Dropping the count case](../../tests/programs/union-width-narrow.alu)
+requires a match.
 
 ### Keeping a Float through a match
 

@@ -23,14 +23,18 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Receiver(_, Some(r)) | Ty::SelfRef(r, _) => return format!("const R{} *", r.id).into(),
         Ty::Receiver(_, None) | Ty::Variable => unreachable!("uninstantiated effect"),
         Ty::FieldRef | Ty::ResultRef => unreachable!("erased field reference"),
-        Ty::Union(set)
+        Ty::Union(set) => {
             if set
                 .members()
-                .all(|s| matches!(s, Scalar::Unit | Scalar::Bool | Scalar::U8)) =>
-        {
-            "ByteUnion"
+                .any(|s| matches!(s, Scalar::Int | Scalar::U64 | Scalar::Usize | Scalar::Float))
+            {
+                "ScalarUnion"
+            } else if set.contains(Scalar::U32) {
+                "U32Union"
+            } else {
+                "ByteUnion"
+            }
         }
-        Ty::Union(_) => "ScalarUnion",
         Ty::Never => "void",
         Ty::Bool => "_Bool",
         Ty::Unit | Ty::U8 => "uint8_t",
@@ -114,7 +118,7 @@ fn tag(member: Errors) -> String {
 // second field only when both layouts can carry a two-field failure.
 fn forward(source: String, from: Ty, to: Ty) -> String {
     if matches!((from, to), (Ty::Union(_), Ty::Union(_))) && ty(from) != ty(to) {
-        return format!("(ScalarUnion){{.tag={source}.tag, .value={source}.value}}");
+        return format!("({}){{.tag={source}.tag, .value={source}.value}}", ty(to));
     }
     if !matches!(from, Ty::Result(..) | Ty::Error(_) | Ty::BorrowedError(_)) || ty(from) == ty(to) {
         return source;
@@ -891,6 +895,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             .any(|r| r.fields.iter().any(|f| matches!(f.ty, Ty::Union(_))))
     {
         c.push_str("typedef struct { uint8_t value, tag; } ByteUnion;\n");
+        c.push_str("typedef struct { uint32_t value; uint8_t tag; } U32Union;\n");
         c.push_str("typedef struct { size_t value; uint8_t tag; } ScalarUnion;\n");
     }
     if float {

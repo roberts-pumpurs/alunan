@@ -3234,3 +3234,25 @@ fn fixed_add_matches_rust_for_every_pair_of_boundary_values() {
 fn float_union_preserves_precision_and_recovered_results() {
     compare_sanitized_program("float-union", "");
 }
+
+#[test]
+fn scalar_union_width_preserves_tags_and_the_high_bit_when_widening() {
+    let source = "tests/programs/union-width.alu";
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("width");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let mut code = dump.stdout;
+    code.extend_from_slice(
+        br#"
+_Static_assert(sizeof(R0) == 8, "one Small field in Entry");
+"#,
+    );
+    sanitize(&code, &exe);
+    let interpreted = run(Command::new(ALUNAN).args(["run", source]), b"");
+    assert!(interpreted.status.success(), "{interpreted:?}");
+    assert_eq!(run(&mut Command::new(&exe), b""), interpreted);
+}

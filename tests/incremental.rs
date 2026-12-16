@@ -2537,3 +2537,24 @@ fn float_union_rechecks_members_operands_and_literal_range() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
 }
+
+#[test]
+fn scalar_union_width_rechecks_a_narrower_alias() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("width.alu");
+    let source = include_str!("programs/union-width.alu");
+    fs::write(&file, source).unwrap();
+    let result = invoke(dir.path(), &file, "run", &[]);
+    assert!(result.status.success(), "{result:?}");
+    let diagnostic = rejected_edits(
+        dir.path(),
+        &file,
+        include_str!("programs/union-width-narrow.alu"),
+    );
+    assert!(
+        diagnostic.contains("expected Bool | u8, found Bool | u8 | u32"),
+        "{diagnostic}"
+    );
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
+}

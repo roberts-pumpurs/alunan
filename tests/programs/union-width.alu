@@ -1,0 +1,31 @@
+type Flag = u8 | Bool;
+type Small = Flag | u32;
+type Wide = Small | u64 | Float;
+struct Entry implements Copy { value: Small }
+
+fn extend(flag: Flag) -> Small { move flag }
+
+fn widen(small: Small) -> Wide {
+    let entry = Entry { value: move small };
+    let { value } = move entry;
+    move value
+}
+
+fn valid(n: Wide) -> Bool {
+    match move n {
+        flag: Bool => flag,
+        byte: u8 => byte == 255u8,
+        count: u32 => count == 4294967295,
+        total: u64 => total == 18446744073709551615,
+        fraction: Float => fraction == -0.5,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !valid(widen(extend(255u8))) { return 1; }
+    if !valid(widen(extend(true))) || valid(widen(extend(false))) { return 2; }
+    if !valid(widen(4294967295u32)) || valid(widen(255u32)) { return 3; }
+    if valid(4294967295u64) || !valid(18446744073709551615u64) { return 4; }
+    if !valid(-0.5) { return 5; }
+    0
+}

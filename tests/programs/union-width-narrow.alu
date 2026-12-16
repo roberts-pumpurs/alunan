@@ -1,0 +1,4 @@
+type Flag = u8 | Bool;
+type Small = Flag | u32;
+
+fn truncate(n: Small) -> Flag { move n }
