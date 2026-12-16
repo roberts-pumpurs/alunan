@@ -160,6 +160,8 @@ driver and interrupt APIs to the rules they depend on.
 | [0114. Unsigned bits](adr/0114-unsigned-bits.md) | Accepted for the prototype | Check shift counts against the operand width and make narrowing explicit. |
 | [0115. Mutable slice lengths](adr/0115-mutable-slice-lengths.md) | Accepted for the prototype | Prove the destination length at a call while retaining the exclusive loan. |
 | [0116. TCP transfer errors](adr/0116-tcp-transfer-errors.md) | Accepted for the prototype | Report the confirmed prefix and cause of a failed TCP transfer. |
+| [0117. Signed record results](adr/0117-signed-record-results.md) | Accepted for the prototype | Preserve signed 64-bit comparisons and return records without borrowed fields. |
+| [0118. Clock domains](adr/0118-clock-domains.md) | Accepted for the prototype | Separate wall time from monotonic marks and reject unrepresentable readings. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

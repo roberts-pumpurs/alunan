@@ -73,8 +73,22 @@ propagates the first failure. Discard the whole output on error.
 The [WebSocket client](../../examples/websocket/src/frames.alu) obtains
 the mask before writing the header.
 
+Use [WallNow](../adr/0118-clock-domains.md) for a civil timestamp.
+For an interval, borrow a mark from MonoNow. The compiler rejects a
+WallInstant where a Mark is required.
+
+```text
+use std::time::{ClockError, Mark, MonoNow, elapsedSince};
+
+fn expired(start: &Mark, limit: u64) -> Result<Bool, ClockError> needs MonoNow {
+    let ns = elapsedSince(start)?;
+    Ok(ns >= limit)
+}
+```
+
 [elapsedSince](../../src/library/elapsedSince.alu) passes through the
-clock's error. [elapsed](../../src/library/elapsed.alu) reports
+clock's error. [elapsed](../../src/library/elapsed.alu) needs no clock
+permission when the caller supplies both marks. It reports
 `ClockError.Reversed` when the end precedes the start.
 The [fault test](../../tests/library/provider-errors.alu) replaces
 the native calls in a test executable. It checks a failed second

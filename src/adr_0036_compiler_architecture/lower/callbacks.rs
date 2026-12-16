@@ -247,6 +247,7 @@ impl<'a> Builder<'a> {
                             | Ty::U8
                             | Ty::U32
                             | Ty::U64
+                            | Ty::I64
                             | Ty::Float
                     )
                 {

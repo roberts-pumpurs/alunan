@@ -18,6 +18,8 @@ subset leaves the rest of a proposal open.
 | 0079, 0080, 0081 | [Trait effect bounds](adr/0084-trait-effect-bounds.md), [fresh reborrows](../tests/fresh.alu) and [execution restrictions](../src/adr_0081_execution_restrictions.rs) run in the checker. | Independent fixed sets per method and [multiple receivers](../tests/duplex.alu). Callbacks use named functions. No general closure storage. |
 | 0082, 0083 | [WebSocket peers](../examples/websocket/README.md) use joined workers, scoped TCP, counted transfers, random masks, control frames and bounded message storage. | Plain IPv4 TCP. Each worker can serve 32 simultaneous connections. No general shared-memory task API. |
 | 0114, 0115 | [Unsigned operations](adr/0114-unsigned-bits.md) and [mutable slice lengths](adr/0115-mutable-slice-lengths.md) support the WebSocket codecs in core. | The checker tracks unsigned ranges and mask bounds. It cannot prove arbitrary bit identities. |
+| 0116 | [TCP failures](adr/0116-tcp-transfer-errors.md) preserve the confirmed prefix and cause. | Counts cover one transfer. They do not confirm delivery to the peer. |
+| 0117, 0118 | [Signed record results](adr/0117-signed-record-results.md) distinguish [wall time and monotonic marks](adr/0118-clock-domains.md). | The command has one monotonic origin. Signed integers support comparisons. Signed arithmetic remains open. |
 
 ### What changed after writing the WebSocket pair
 
@@ -59,9 +61,10 @@ path and [the service declarations](../src/adr_0071_host_environments/services.a
 for its host boundary.
 
 The POSIX provider implements the operations behind the eleven
-[first milestone requests](host/contracts.md#operation-list). Some
-interfaces still differ from the proposal. Both clocks return unsigned
-nanoseconds. The wall clock rejects times before the Unix epoch.
+[first milestone requests](host/contracts.md#operation-list). Wall
+readings retain signed Unix seconds and a nanosecond fraction.
+Elapsed time requires two monotonic marks. A caller cannot construct
+a mark from a wall reading.
 The [provider tests](../tests/library/provider-errors.alu) distinguish
 clock failures from entropy failures and check the cause after a partial
 fill. The [standard stream helpers](host/library.md#bounded-standard-input-and-output)
@@ -87,7 +90,7 @@ standalone fixtures. The two workspaces have their own live checks.
 | --- | --- |
 | aarch64-apple-darwin | [WebSocket test](../examples/websocket/verify.py) in a normal build and with AddressSanitizer and UndefinedBehaviorSanitizer. The process started 18 workers. A client completed an exchange during 18 partial upgrades. Then 72 peers exchanged messages, a 32 MiB transfer resumed and 36 live peers received close code 1001. Only the listener remained after abrupt disconnects. The process exited and the port rebound. |
 | aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu | The same client and server suite ran in isolated Linux containers with eight online CPUs, 32 concurrent peers and 16 live peers at shutdown. Docker Desktop translated the x86-64 run on Apple silicon. With Linux arm64 restricted to CPU 0 or CPUs 0 and 2, the server started one and two workers respectively. |
-| wasm32-wasip2, wasm32-wasip3 | Wasmtime executed both [station commands](../examples/weather/verify.py). The components export the corresponding versioned run interface and import no services. The [WASI checks](../tests/wasi.py) also verify exact imports, clocks, entropy, early input release and a 1,048,577-byte round trip under [both profiles](adr/0087-wasi-commands.md). |
+| wasm32-wasip2, wasm32-wasip3 | Wasmtime executed both [station commands](../examples/weather/verify.py). The components export the corresponding versioned run interface and import no services. The [WASI checks](../tests/wasi.py) verify exact imports, clocks, entropy, early input release and a 1,048,577-byte round trip. A [Node.js test](../tests/wasi-clocks.mjs) supplies the high bit of the seconds field to both adapters. The 0.2 adapter returns Range. The 0.3 adapter preserves the negative second. |
 | thumbv6m-none-eabi | The same script loaded the linked firmware into Unicorn and checked 80 register traces with four IRQ0 schedules and three more with I2C arbitration loss. No hardware was flashed. |
 
 ## Original audit

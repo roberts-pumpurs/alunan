@@ -1,6 +1,8 @@
-use std::time::ClockError;
+use std::time::{ClockError, Mark};
 
-pub fn elapsed(start: u64, end: u64) -> Result<u64, ClockError> {
-    if end < start { return Err(ClockError.Reversed); }
-    Ok(end - start)
+pub fn elapsed(start: &Mark, end: &Mark) -> Result<u64, ClockError> {
+    let a = start.ticks();
+    let b = end.ticks();
+    if b < a { return Err(ClockError.Reversed); }
+    Ok(b - a)
 }

@@ -1,5 +1,5 @@
 use std::random::{Entropy, RandomError, fillAll};
-use std::time::{ClockError, WallNow, MonoNow, elapsedSince};
+use std::time::{ClockError, WallNow, MonoNow, elapsedSince, elapsed};
 // Put a local error before the provider enums so their tags change.
 enum Local { Other }
 fn main() -> Int needs Entropy, WallNow, MonoNow, Stall {
@@ -13,7 +13,38 @@ fn main() -> Int needs Entropy, WallNow, MonoNow, Stall {
         Err(ClockError.BindingError) => {},
         Err(_) => {return 5;}, Ok(_) => {return 6;},
     };
-    match elapsedSince(0u64) {
+    match WallNow.now() {
+        Err(ClockError.BindingError) => {},
+        Err(_) => {return 9;}, Ok(_) => {return 10;},
+    };
+    let after = match WallNow.now() { Ok(v) => move v, Err(_) => {return 11;}, };
+    let before = match WallNow.now() { Ok(v) => move v, Err(_) => {return 12;}, };
+    if before.seconds() != -1i64 || before.nanoseconds() != 999999999u32
+        || after.seconds() <= before.seconds() {return 13;}
+    let low = match WallNow.now() { Ok(v) => move v, Err(_) => {return 14;}, };
+    let high = match WallNow.now() { Ok(v) => move v, Err(_) => {return 15;}, };
+    if low.seconds() != -9223372036854775808i64 || high.seconds() != 9223372036854775807i64 {return 16;}
+    let start = match MonoNow.now() { Ok(v) => move v, Err(_) => {return 17;}, };
+    match elapsedSince(&start) {
+        Ok(n) => {if n != 0u64 {return 18;}}, Err(_) => {return 19;},
+    };
+    match elapsedSince(&start) {
+        Err(ClockError.Reversed) => {},
+        Err(_) => {return 20;}, Ok(_) => {return 21;},
+    };
+    let end = match MonoNow.now() { Ok(v) => move v, Err(_) => {return 22;}, };
+    match elapsed(&start, &end) {
+        Ok(n) => {if n != 18446744072709551615u64 {return 23;}}, Err(_) => {return 24;},
+    };
+    let mut i = 0;
+    while i < 2 {
+        match elapsedSince(&start) {
+            Err(ClockError.Range) => {},
+            Err(_) => {return 25;}, Ok(_) => {return 26;},
+        };
+        i += 1;
+    }
+    match elapsedSince(&start) {
         Err(ClockError.Denied) => 0,
         Err(_) => 7, Ok(_) => 8,
     }

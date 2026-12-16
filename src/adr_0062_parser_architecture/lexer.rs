@@ -13,6 +13,8 @@ pub enum Token<'a> {
     Float(f64),
     U32(u32),
     U64(usize),
+    I64(i64),
+    MinMagnitude,
     Byte(u8),
     Bytes(Vec<u8>),
     Text(String),
@@ -40,6 +42,12 @@ fn integer(word: &str) -> Result<Token<'_>, &'static str> {
         u32::from_str_radix(n, radix)
             .map(Token::U32)
             .map_err(|_| "literal does not fit u32")
+    } else if let Some(n) = digits.strip_suffix("i64") {
+        match u64::from_str_radix(n, radix) {
+            Ok(n) if n == i64::MIN.unsigned_abs() => Ok(Token::MinMagnitude),
+            Ok(n) if n <= i64::MAX as u64 => Ok(Token::I64(n as i64)),
+            _ => Err("literal does not fit i64"),
+        }
     } else if let Some(n) = digits.strip_suffix("u64") {
         usize::from_str_radix(n, radix)
             .map(Token::U64)

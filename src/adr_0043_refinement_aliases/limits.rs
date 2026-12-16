@@ -182,10 +182,7 @@ impl Aliases {
         body: TypeName,
         span: Span,
     ) -> Result<()> {
-        if matches!(
-            name.as_str(),
-            "Unit" | "Bool" | "u8" | "u32" | "u64" | "Float" | "usize" | "Int" | "Result" | "Bytes"
-        ) {
+        if super::reserved_type(&name) {
             return Err(Error::new(span, format!("cannot redefine {name}")));
         }
         let Some(Bound::Compare { binder, tests }) = body.bound else {

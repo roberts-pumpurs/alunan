@@ -212,7 +212,7 @@ pub fn satisfies(
     Bool::and(&clauses)
 }
 
-fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> Int {
+fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> Int {
     match &inst.op {
         Op::Array(crate::moves::ArrayInit::Copy(src), _) => state[*src].clone(),
         Op::Array(crate::moves::ArrayInit::Fill(_), _) => state[inst.dest].clone(),
@@ -275,6 +275,19 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         Op::Not(x) => flag(state[*x].eq(0)),
         Op::Binary(op, a, b) => {
             let (x, y) = (&state[*a], &state[*b]);
+            // Keep the full bit pattern in storage. In particular -1i64
+            // must remain distinct from the solver's failed Result.
+            let signed = |n: &Int| {
+                let sign = Int::from_u64(1 << 63);
+                n.ge(&sign).ite(&(n - &sign), &(n + &sign))
+            };
+            let ordered;
+            let (x, y) = if body.locals[*a].0 == Ty::I64 {
+                ordered = (signed(x), signed(y));
+                (&ordered.0, &ordered.1)
+            } else {
+                (x, y)
+            };
             match op {
                 Binary::Add => x + y,
                 Binary::Sub => x - y,
@@ -507,8 +520,9 @@ fn check_with_budget(
             && matches!(
                 ty,
                 Ty::U64
-                    | Ty::Result(ResultShape::Scalar(Scalar::U64), _)
-                    | Ty::SelectedField(Scalar::U64, _)
+                    | Ty::I64
+                    | Ty::Result(ResultShape::Scalar(Scalar::U64 | Scalar::I64), _)
+                    | Ty::SelectedField(Scalar::U64 | Scalar::I64, _)
                     | Ty::Union(_)
                     | Ty::Result(ResultShape::Union(_), _)
             )
@@ -541,7 +555,7 @@ fn check_with_budget(
         Ty::Bool => Some(Bool::and(&[n.ge(0), n.le(1)])),
         Ty::U8 => Some(Bool::and(&[n.ge(0), n.le(255)])),
         Ty::U32 => Some(fits(n, &max32)),
-        Ty::U64 if cross32 => Some(fits(n, &max64)),
+        Ty::U64 | Ty::I64 if cross32 => Some(fits(n, &max64)),
         _ => None,
     };
     bounds.extend(
@@ -614,7 +628,7 @@ fn check_with_budget(
                 // A live field loan rules out intervening writes through other names.
                 state[id].clone()
             } else {
-                value(inst, &state, &mut vars, upper)
+                value(body, inst, &state, &mut vars, upper)
             };
             if let Op::AssumeLimit(value, ref bound) = inst.op {
                 path = Bool::and(&[
@@ -803,6 +817,16 @@ fn check_with_budget(
         // execute after every operation in this block succeeded.
         valid.push(path);
         let path = Bool::and(&valid);
+        // A successful ? can extract a different record on each iteration.
+        // Its fields have no relation to the previous contents of this slot.
+        if let Exit::Propagate { dest, .. } = block.exit
+            && let Some(fields) = state.fields.get_mut(dest)
+        {
+            for field in fields {
+                *field = Int::fresh_const("payload_field");
+                vars.push(field.clone());
+            }
+        }
         let edge = |target: BlockId, guard: &Bool, values: &State| {
             rule(
                 &fp,
@@ -832,7 +856,7 @@ fn check_with_budget(
                 state.locals.insert(dest, state[result].clone());
                 // Extracting Ok(Err(Overflow)) succeeds. Only a scalar
                 // payload establishes that the mathematical sum fits.
-                let ok = if matches!(body.locals[dest].0, Ty::Result(..)) {
+                let ok = if matches!(body.locals[dest].0, Ty::Result(..) | Ty::Union(_)) {
                     path
                 } else {
                     let range = scalar_range(body.locals[dest].0, &state[dest])

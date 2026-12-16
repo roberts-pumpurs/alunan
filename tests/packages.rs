@@ -258,6 +258,85 @@ fn unused_service_is_not_a_launch_grant_and_missing_effect_is_rejected() {
 }
 
 #[test]
+fn clock_kinds_and_private_readings_survive_cached_edits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = "use std::time::{WallNow, MonoNow, Mark, elapsedSince};
+        fn main() -> Int needs WallNow, MonoNow {
+            let start = match MonoNow.now() { Ok(m) => move m, Err(_) => {return 1;}, };
+            discard elapsedSince(&start);
+            0
+        }";
+    write(dir, "clock.alu", src);
+    ok(dir, &["check", "clock.alu"]);
+    for (bad, message) in [
+        (
+            src.replace("MonoNow.now", "WallNow.now"),
+            "Mark, found WallInstant",
+        ),
+        (
+            src.replace(
+                "discard elapsedSince(&start);",
+                "let fake = Mark { ticks: 0u64 };",
+            ),
+            "field `ticks` is private",
+        ),
+    ] {
+        write(dir, "clock.alu", &bad);
+        for action in ["check", "build", "run"] {
+            err(dir, &[action, "clock.alu"], message);
+        }
+    }
+}
+
+#[test]
+fn signed_record_results_keep_signed_order_and_fresh_fields_on_wasm32() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for (source, message) in [
+        (
+            "fn bad() -> i64 { 9223372036854775808i64 }",
+            "literal does not fit i64",
+        ),
+        (
+            "fn bad() -> i64 { -9223372036854775809i64 }",
+            "literal does not fit i64",
+        ),
+        ("fn bad(n: i64) -> Bool { n < 1u64 }", "expected i64"),
+        (
+            "struct View { data: Bytes } enum E { Bad }
+          fn bad(d: Bytes) -> Result<View, E> { Ok(View { data: d }) }",
+            "without borrowed views",
+        ),
+        (
+            r#"fn bad(n: i64) -> u8 { if n < 0 {return b""[0];} 0u8 }"#,
+            "cannot prove the byte index",
+        ),
+        (
+            r#"struct Index { index: usize }
+          enum E { Bad }
+          fn choose(n: usize) -> Result<Index, E> { Ok(Index { index: n }) }
+          fn work() -> Result<Unit, E> {
+              let mut i = 0;
+              while i < 2 {
+                  let v = choose(i)?;
+                  if i == 0 && v.index != 0 {return Ok(());}
+                  if i == 1 {discard b"a"[v.index];}
+                  i += 1;
+              }
+              Ok(())
+          }"#,
+            "cannot prove the byte index",
+        ),
+    ] {
+        write(dir, "signed.alu", source);
+        for target in ["aarch64-apple-darwin", "wasm32-wasip2"] {
+            err(dir, &["check", "--target", target, "signed.alu"], message);
+        }
+    }
+}
+
+#[test]
 fn counted_output_entropy_and_monotonic_time() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
@@ -282,11 +361,11 @@ fn main() -> Int needs WallNow, MonoNow, Entropy, Stdout {
     }
     match Entropy.fill(&mut dest[0..0]) { Ok(_) => {}, Err(_) => {return 11;}, };
     match Entropy.fill(&mut dest[0..256]) { Ok(_) => {}, Err(_) => {return 12;}, };
-    let a = match MonoNow.now() { Ok(n) => n, Err(_) => { return 2; }, };
-    let b = match MonoNow.now() { Ok(n) => n, Err(_) => { return 3; }, };
-    if b < a { return 4; }
-    let wall = match WallNow.now() { Ok(n) => n, Err(_) => { return 5; }, };
-    if wall == 0u64 { return 6; }
+    let a = match MonoNow.now() { Ok(n) => move n, Err(_) => { return 2; }, };
+    let b = match MonoNow.now() { Ok(n) => move n, Err(_) => { return 3; }, };
+    if b.ticks() < a.ticks() { return 4; }
+    let wall = match WallNow.now() { Ok(n) => move n, Err(_) => { return 5; }, };
+    if wall.seconds() <= 0i64 || wall.nanoseconds() >= 1000000000u32 { return 6; }
     match Stdout.write(b"ok") {
         Ok(n) => { if n == 2 { return 0; } 7 },
         Err(_) => 8,

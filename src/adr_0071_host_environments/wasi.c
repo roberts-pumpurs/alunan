@@ -38,11 +38,19 @@ static Result Entropy_fill(void *ctx, Array dest) {
 }
 #endif
 
-#ifdef ALU_ClockError
+#ifdef MonoNowResult
 IMPORT("clocks/monotonic-clock", "now") uint64_t monotonic(void);
-static Result MonoNow_now(void *ctx) { return (Result){.value = monotonic()}; }
+static MonoNowResult MonoNow_now(void *ctx) {
+  return (MonoNowResult){.record = {monotonic()}};
+}
+#endif
+#ifdef WallNowResult
 typedef struct {
+#ifdef P3
+  int64_t seconds;
+#else
   uint64_t seconds;
+#endif
   uint32_t nanos;
 } Instant;
 #ifdef P3
@@ -50,15 +58,16 @@ IMPORT("clocks/system-clock", "now") void wall(Instant *);
 #else
 IMPORT("clocks/wall-clock", "now") void wall(Instant *);
 #endif
-static Result WallNow_now(void *ctx) {
+static WallNowResult WallNow_now(void *ctx) {
   Instant t;
   wall(&t);
-  // Negative P3 seconds also exceed the unsigned nanosecond limit.
   if (t.nanos >= 1000000000)
-    return ClockError_BindingError;
-  if (t.seconds > (UINT64_MAX - t.nanos) / 1000000000)
-    return ClockError_Range;
-  return (Result){.value = t.seconds * 1000000000 + t.nanos};
+    return WallNow_failed(ClockError_BindingError);
+#ifndef P3
+  if (t.seconds > INT64_MAX)
+    return WallNow_failed(ClockError_Range);
+#endif
+  return (WallNowResult){.record = {(int64_t)t.seconds, t.nanos}};
 }
 #endif
 

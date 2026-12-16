@@ -5,6 +5,7 @@ enum Issue {
     Byte(u8),
     Count(u32),
     Total(u64),
+    Seconds(i64),
     Fraction(Float),
     Retry(Bool),
     Code(Int),
@@ -20,6 +21,7 @@ fn valid(value: Result<Unit, Issue>) -> Bool {
         Err(Issue.Byte(b)) => b == 255u8,
         Err(Issue.Count(n)) => n == 4294967295,
         Err(Issue.Total(n)) => n == 18446744073709551615,
+        Err(Issue.Seconds(n)) => n == -9223372036854775808i64,
         Err(Issue.Fraction(x)) => x == -0.125,
         Err(Issue.Retry(b)) => b,
         Err(Issue.Code(i)) => i == 7,
@@ -40,5 +42,6 @@ fn main(argv: &[Bytes]) -> Int {
     if !valid(Err(Issue.At(18446744073709551615))) { return 8; }
     if !valid(Err(Issue.Missing(()))) { return 9; }
     if !valid(Err(Issue.Both(17, ReadError.Failed))) { return 10; }
+    if !valid(Err(Issue.Seconds(-9223372036854775808i64))) { return 11; }
     0
 }

@@ -1,0 +1,31 @@
+use std::time::{WallNow, MonoNow, ClockError, elapsedSince};
+
+fn main() -> Int needs WallNow, MonoNow {
+    // Both adapters must reject the first invalid fraction.
+    match WallNow.now() {
+        Err(ClockError.BindingError) => {},
+        Err(_) => {return 1;}, Ok(_) => {return 2;},
+    };
+    let last = match WallNow.now() { Ok(v) => move v, Err(_) => {return 3;}, };
+    if last.seconds() != 9223372036854775807i64 || last.nanoseconds() != 999999999u32 {return 4;}
+    // The test host sends the same bits to both versions. P2's input is
+    // unsigned. P3 represents the earliest signed second.
+    match WallNow.now() {
+        Ok(v) => {
+            if v.seconds() != -9223372036854775808i64 {return 5;}
+            let before = match WallNow.now() { Ok(b) => move b, Err(_) => {return 12;}, };
+            if before.seconds() != -1i64 || before.nanoseconds() != 1u32 {return 13;}
+        },
+        Err(ClockError.Range) => {},
+        Err(_) => {return 6;},
+    };
+    let start = match MonoNow.now() { Ok(v) => move v, Err(_) => {return 7;}, };
+    match elapsedSince(&start) {
+        Ok(n) => {if n != 4294967296u64 {return 8;}},
+        Err(_) => {return 9;},
+    };
+    match elapsedSince(&start) {
+        Err(ClockError.Reversed) => 0,
+        Err(_) => 10, Ok(_) => 11,
+    }
+}

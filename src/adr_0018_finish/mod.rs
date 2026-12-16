@@ -27,7 +27,9 @@ impl Work {
             Some(ResultShape::File(scope)) => Ok(Self::Owner(CleanupOwner::File {
                 granted: scope.grant.is_some(),
             })),
-            Some(ResultShape::Record(record)) => Ok(Self::Owner(CleanupOwner::Record(record.id))),
+            Some(ResultShape::Record(record)) if Ty::Record(record).owns_resource() => {
+                Ok(Self::Owner(CleanupOwner::Record(record.id)))
+            }
             _ => Err(Error::new(
                 site.clone(),
                 "finish requires a scalar, scalar union, Buffer, String, AppendFile, owned pair or owned struct work value",

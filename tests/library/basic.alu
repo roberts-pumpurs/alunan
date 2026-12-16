@@ -1,13 +1,12 @@
 use std::fs::*;
 use core::bytes::find;
-use std::time::{elapsedSince, elapsed, MonoNow};
+use std::time::{elapsedSince, MonoNow};
 struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
 fn main(logs: &AppendDir<Logs>) -> Int
     needs FsOpenAppend<Logs>, FsAppend<Logs>, FsSync<Logs>, FsClose<Logs>, MonoNow, Stall {
     if find(b"abc",b'c') != 2 || find(b"abc",b'd') != 3 { return 7; }
-    match elapsed(3u64, 2u64) { Ok(_) => {return 6;}, Err(_) => {}, };
-    let start = match MonoNow.now() { Ok(n) => n, Err(_) => {return 8;}, };
+    let start = match MonoNow.now() { Ok(n) => move n, Err(_) => {return 8;}, };
     match record(logs,b"app/today.log",b"abc") { Ok(_) => {}, Err(_) => {return 1;}, };
     match recordSynced(logs,b"app/today.log",b"def") { Ok(_) => {}, Err(_) => {return 2;}, };
-    match elapsedSince(start) { Ok(_) => 0, Err(_) => 3, }
+    match elapsedSince(&start) { Ok(_) => 0, Err(_) => 3, }
 }

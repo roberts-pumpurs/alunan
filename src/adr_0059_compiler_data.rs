@@ -79,6 +79,7 @@ pub enum Ty {
     U64,
     Usize,
     Float,
+    I64,
     Unit,
     Optional(View),
     Result(ResultShape, Errors),
@@ -139,6 +140,7 @@ pub enum Scalar {
     U64,
     Usize,
     Float,
+    I64,
 }
 
 impl ResultShape {
@@ -158,11 +160,12 @@ impl ResultShape {
             Ty::U8 => Self::U8,
             Ty::U32 => Self::Scalar(Scalar::U32),
             Ty::U64 => Self::Scalar(Scalar::U64),
+            Ty::I64 => Self::Scalar(Scalar::I64),
             Ty::Usize => Self::USIZE,
             Ty::Float => Self::Scalar(Scalar::Float),
             Ty::OwnedFile(policy) => Self::File(policy),
             Ty::Buffer(brand) => Self::Buffer(brand),
-            Ty::Record(r) if value.owns_resource() && !r.borrowed => Self::Record(r),
+            Ty::Record(r) if !r.borrowed => Self::Record(r),
             Ty::Result(shape, e) => Self::Nested(crate::unions::Scalars::from_shape(shape)?, e),
             _ => return None,
         })
@@ -195,6 +198,7 @@ impl Scalar {
             Self::U8 => Ty::U8,
             Self::U32 => Ty::U32,
             Self::U64 => Ty::U64,
+            Self::I64 => Ty::I64,
             Self::Usize => Ty::Usize,
             Self::Float => Ty::Float,
         }
@@ -394,6 +398,7 @@ impl Ty {
             Self::U8 => "u8",
             Self::U32 => "u32",
             Self::U64 => "u64",
+            Self::I64 => "i64",
             Self::Usize => "usize",
             Self::Float => "Float",
             Self::Unit => "Unit",

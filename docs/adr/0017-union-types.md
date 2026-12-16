@@ -87,8 +87,9 @@ Run `cargo test --locked scalar_union`. The tests check all 961 ordered
 pairs of nonempty subsets of the original five types. They also exercise the
 largest `Int` and `usize`, an [omitted member](../../tests/programs/scalar-union-missing.alu)
 and a changed alias in a cached build. A separate check compares
-set inclusion with match coverage for all 65,025 ordered pairs over
-eight scalar types. Unions with views, owners or a mix of scalars and
+set inclusion with match coverage for all 261,121 ordered pairs over
+nine scalar types, including [i64](0117-signed-record-results.md).
+Unions with views, owners or a mix of scalars and
 errors remain open.
 
 ### Representation experiment
@@ -168,7 +169,7 @@ The native result already has room for a variant number and a word.
 The arithmetic checker treats a recovered offset as an ordinary
 count. Prove the bound before using it to read another slice.
 
-Run `cargo test --locked scalar_error`. The tests cover [all eight
+Run `cargo test --locked scalar_error`. The tests cover [all nine
 scalars](../../tests/programs/scalar-error.alu) and a [narrower
 destination](../../tests/programs/parse-offset-missing.alu) that
 rejects the call even though the helper always returns `Ok(1)`.

@@ -1,6 +1,6 @@
-use std::time::{elapsed, ClockError, MonoNow};
+use std::time::{elapsed, ClockError, MonoNow, Mark};
 
-pub fn elapsedSince(start: u64) -> Result<u64, ClockError> needs MonoNow {
+pub fn elapsedSince(start: &Mark) -> Result<u64, ClockError> needs MonoNow {
     let end = MonoNow.now()?;
-    elapsed(start, end)
+    elapsed(start, &end)
 }

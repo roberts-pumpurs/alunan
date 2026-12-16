@@ -7,10 +7,10 @@ use crate::{
 // The set is a compile-time fact. Each runtime value carries just its
 // member tag, independent of the order and nesting of the source aliases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Scalars(u8);
+pub struct Scalars(u16);
 
 impl Scalars {
-    const MEMBERS: [Scalar; 8] = [
+    const MEMBERS: [Scalar; 9] = [
         Scalar::Int,
         Scalar::Unit,
         Scalar::Bool,
@@ -19,6 +19,7 @@ impl Scalars {
         Scalar::U64,
         Scalar::Usize,
         Scalar::Float,
+        Scalar::I64,
     ];
 
     pub fn parse(parts: &[TypeName], aliases: &crate::aliases::Aliases) -> Result<Ty> {
@@ -244,9 +245,10 @@ mod tests {
     }
 
     #[test]
-    fn scalar_union_inclusion_agrees_with_all_eight_member_patterns() {
-        for src in (1..=u8::MAX).map(super::Scalars) {
-            for dst in (1..=u8::MAX).map(super::Scalars) {
+    fn scalar_union_inclusion_agrees_with_all_member_patterns() {
+        let sets = (1..1 << super::Scalars::MEMBERS.len()).map(super::Scalars);
+        for src in sets.clone() {
+            for dst in sets.clone() {
                 let covered = src
                     .members()
                     .all(|member| dst.members().any(|m| m == member));

@@ -736,13 +736,13 @@ impl Builder<'_> {
                         if !mutable
                             || !matches!(
                                 self.ty(id),
-                                Ty::Bool | Ty::U8 | Ty::Usize | Ty::U32 | Ty::U64
+                                Ty::Bool | Ty::U8 | Ty::Usize | Ty::U32 | Ty::U64 | Ty::I64
                             )
                             || self.function.captures.iter().any(|(n, _)| name == n)
                         {
                             return Err(Error::new(
                                 place.span.clone(),
-                                "assignment requires a mutable local unsigned integer or Bool",
+                                "assignment requires a mutable local counter, i64, u8 or Bool",
                             ));
                         }
                         let value = self.expect(rhs, self.ty(id))?;
@@ -1581,8 +1581,10 @@ impl Builder<'_> {
                     (Binary::Add | Binary::Sub, Ty::Float) => Ty::Float,
                     (_, Ty::Float) => Ty::Bool,
                     (Binary::Add | Binary::Sub, t) if t.is_counter() => input,
-                    (Binary::Eq | Binary::Ne, Ty::Bool | Ty::U8 | Ty::Int) => Ty::Bool,
-                    (Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge, Ty::U8) => Ty::Bool,
+                    (Binary::Eq | Binary::Ne, Ty::Bool | Ty::U8 | Ty::Int | Ty::I64) => Ty::Bool,
+                    (Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge, Ty::U8 | Ty::I64) => {
+                        Ty::Bool
+                    }
                     (_, t) if t.is_counter() => Ty::Bool,
                     _ => {
                         return Err(Error::new(
@@ -2522,7 +2524,9 @@ impl Builder<'_> {
                 ResultShape::Union(_)
                 | ResultShape::INT
                 | ResultShape::USIZE
-                | ResultShape::Scalar(Scalar::U32 | Scalar::U64 | Scalar::Float) => Errors::READ,
+                | ResultShape::Scalar(Scalar::U32 | Scalar::U64 | Scalar::I64 | Scalar::Float) => {
+                    Errors::READ
+                }
                 ResultShape::U8 => Errors::BOUNDS,
                 ResultShape::Text => Errors::UTF8,
                 ResultShape::Buffer(_) => Errors::MEMORY,
@@ -2678,6 +2682,12 @@ fn literal(expr: &Expr, expected: Option<Ty>) -> Result<(Ty, Input)> {
     Ok(match &expr.kind {
         Kind::Text(text) => (Ty::Text, Input::Bytes(text.as_bytes().into())),
         Kind::Bytes(bytes) => (Ty::Bytes, Input::Bytes(bytes.as_slice().into())),
+        Kind::Constant(n, Ty::Usize) if expected == Some(Ty::I64) => {
+            if *n > i64::MAX as usize {
+                return Err(Error::new(span.clone(), "literal does not fit i64"));
+            }
+            (Ty::I64, Input::Scalar(*n))
+        }
         Kind::Constant(n, Ty::Usize) if let Some(ty @ (Ty::U32 | Ty::U64)) = expected => {
             if ty == Ty::U32 && *n > u32::MAX as usize {
                 return Err(Error::new(span.clone(), "literal does not fit u32"));

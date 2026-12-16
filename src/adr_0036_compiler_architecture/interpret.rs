@@ -1190,7 +1190,13 @@ impl Program {
                         })
                     }
                     Op::Binary(op, a, b) => {
-                        let (x, y) = (get(*a).scalar(), get(*b).scalar());
+                        // Flip the sign bit to compare signed words in unsigned order.
+                        let bias = if body.locals[*a].0 == Ty::I64 {
+                            1usize << 63
+                        } else {
+                            0
+                        };
+                        let (x, y) = (get(*a).scalar() ^ bias, get(*b).scalar() ^ bias);
                         Value::Scalar(match op {
                             Binary::Add if BOUNDED => x.checked_add(y).ok_or(Aborted)?,
                             Binary::Sub if BOUNDED => x.checked_sub(y).ok_or(Aborted)?,

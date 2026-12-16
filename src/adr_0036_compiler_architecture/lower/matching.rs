@@ -196,6 +196,7 @@ impl Builder<'_> {
                 case,
                 Some(ResultShape::Buffer(_) | ResultShape::Record(_) | ResultShape::File(_)),
             ) = case
+                && self.ty(value).owns_resource()
             {
                 let ignored = bindings.iter().all(|n| n == "_");
                 match case {

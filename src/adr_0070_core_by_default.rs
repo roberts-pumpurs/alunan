@@ -62,7 +62,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
         "core",
         &[
             "Unit", "Bool", "usize", "Int", "Bytes", "Result", "Option", "Text", "u8", "u32",
-            "u64", "Float", "Never",
+            "u64", "i64", "Float", "Never",
         ],
     ),
     (
@@ -103,7 +103,10 @@ const LIBRARIES: &[(&str, &[&str])] = &[
         ],
     ),
     ("std::thread", &["Threads", "parallel"]),
-    ("std::time", &["MonoNow", "WallNow", "ClockError"]),
+    (
+        "std::time",
+        &["MonoNow", "WallNow", "ClockError", "Mark", "WallInstant"],
+    ),
     ("std::random", &["Entropy", "RandomError"]),
     (
         "std::fs",
@@ -238,21 +241,12 @@ pub fn check_flat(sources: &crate::explicit::sources::Sources) -> Result<(), Str
                 && optional(word)
                 && !matches!(
                     word,
-                    "OpenError"
-                        | "CloseError"
-                        | "SyncError"
-                        | "PathPolicy"
-                        | "File"
-                        | "parallel"
-                        | "Threads"
-                        | "Entropy"
-                        | "WallNow"
-                        | "MonoNow"
+                    "OpenError" | "CloseError" | "SyncError" | "PathPolicy" | "File"
                 )
             {
                 let full = origin(word);
                 let (module, _) = full.rsplit_once("::").unwrap();
-                if !imports.contains(module) {
+                if matches!(module, "std::fs" | "alloc" | "std::io") && !imports.contains(module) {
                     return Err(format!(
                         "{}:{}: {word} requires an explicit use of {full}",
                         path.display(),

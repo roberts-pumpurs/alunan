@@ -27,11 +27,24 @@ effect zzAluHostThreads {
 effect zzAluHostEntropy {
     fn fill(dest: &mut [u8]) -> Result<Unit, zzAluHostRandomError>;
 }
+struct zzAluHostWallInstant implements Copy {
+    seconds: i64, nanoseconds: u32
+}
+impl zzAluHostWallInstant {
+    fn seconds(&self) -> i64 { self.seconds }
+    fn nanoseconds(&self) -> u32 { self.nanoseconds }
+}
+struct zzAluHostMark implements Copy {
+    ticks: u64
+}
+impl zzAluHostMark {
+    fn ticks(&self) -> u64 { self.ticks }
+}
 effect zzAluHostWallNow {
-    fn now() -> Result<u64, zzAluHostClockError>;
+    fn now() -> Result<zzAluHostWallInstant, zzAluHostClockError>;
 }
 effect zzAluHostMonoNow {
-    fn now() -> Result<u64, zzAluHostClockError>;
+    fn now() -> Result<zzAluHostMark, zzAluHostClockError>;
 }
 effect zzAluHostStdout {
     fn line(data: Bytes) -> Result<Unit, WriteError>;

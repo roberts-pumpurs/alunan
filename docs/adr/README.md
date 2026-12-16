@@ -40,6 +40,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0020. Pattern matching](0020-pattern-matching.md)
 * [0021. Typed remainders](0021-typed-remainders.md)
 * [0067. Modules](0067-modules.md)
+* [0117. Signed record results](0117-signed-record-results.md)
 
 ### Ownership and cleanup
 
@@ -125,6 +126,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0083. Scoped streams](0083-scoped-streams.md)
 * [0089. Connection scheduling](0089-connection-scheduling.md)
 * [0116. TCP transfer errors](0116-tcp-transfer-errors.md)
+* [0118. Clock domains](0118-clock-domains.md)
 * [0085. Directory launch](0085-directory-launch.md)
 
 ### Program composition

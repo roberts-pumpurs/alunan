@@ -20,7 +20,7 @@ pub fn check_signature(sig: &Signature, count: usize, span: &Span) -> Result<()>
     let scalar = |ty| {
         matches!(
             ty,
-            Ty::Bool | Ty::U8 | Ty::U32 | Ty::U64 | Ty::Usize | Ty::Int
+            Ty::Bool | Ty::U8 | Ty::U32 | Ty::U64 | Ty::I64 | Ty::Usize | Ty::Int
         )
     };
     if !scalar(sig.result)

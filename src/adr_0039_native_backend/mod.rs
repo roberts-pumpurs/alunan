@@ -58,10 +58,12 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
             unreachable!("erased field reference")
         }
         Ty::Union(set) => {
-            if set
-                .members()
-                .any(|s| matches!(s, Scalar::Int | Scalar::U64 | Scalar::Usize | Scalar::Float))
-            {
+            if set.members().any(|s| {
+                matches!(
+                    s,
+                    Scalar::Int | Scalar::I64 | Scalar::U64 | Scalar::Usize | Scalar::Float
+                )
+            }) {
                 "ScalarUnion"
             } else if set.contains(Scalar::U32) {
                 "U32Union"
@@ -74,6 +76,7 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::Unit | Ty::U8 => "uint8_t",
         Ty::U32 => "uint32_t",
         Ty::U64 => "uint64_t",
+        Ty::I64 => "int64_t",
         Ty::Usize => "size_t",
         Ty::Int => "intptr_t",
         Ty::Float => "double",
@@ -251,6 +254,11 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         Op::Constant(n) if body.locals[inst.dest].0 == Ty::Float => {
             format!("float_value(UINT64_C({n}))")
         }
+        Op::Constant(n) if body.locals[inst.dest].0 == Ty::I64 => match *n as i64 {
+            i64::MIN => "INT64_MIN".into(),
+            n if n < 0 => format!("-INT64_C({})", -n),
+            n => format!("INT64_C({n})"),
+        },
         Op::Constant(n) => format!("UINT64_C({n})"),
         Op::Bytes(bytes) => literal(bytes),
         Op::ScalarError(x, c) => format!(

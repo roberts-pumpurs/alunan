@@ -10,8 +10,9 @@
 #include <time.h>
 #if defined(__linux__) && defined(__x86_64__)
 // A writable ELF segment with no file bytes trips Rosetta's loader.
-// Back just this word with data and leave the large worker arrays in BSS.
-static _Atomic int stopping __attribute__((section(".data")));
+// Keep one file-backed word even when the caller uses only clocks or
+// streams. Leave the large worker arrays in BSS.
+static _Atomic int stopping __attribute__((used, retain, section(".data")));
 #else
 static _Atomic int stopping;
 #endif
@@ -57,26 +58,43 @@ static Result Entropy_fill(void *ctx, Array dest) {
   return RandomError_Io(errno);
 }
 #endif
-#ifdef ALU_ClockError
-static Result clock_ns(clockid_t clock) {
-  struct timespec t;
-  if (clock_gettime(clock, &t)) {
+#if defined(WallNowResult) || defined(MonoNowResult)
+static Result sample_clock(clockid_t clock, struct timespec *t) {
+  if (clock_gettime(clock, t)) {
     if (errno == EPERM || errno == EACCES)
       return ClockError_Denied;
     if (errno == EINVAL || errno == ENOSYS)
       return ClockError_Unsupported;
     return ClockError_Io(errno);
   }
-  if (t.tv_nsec < 0 || t.tv_nsec >= 1000000000)
+  if (t->tv_nsec < 0 || t->tv_nsec >= 1000000000)
     return ClockError_BindingError;
+  return (Result){0};
+}
+#endif
+#ifdef MonoNowResult
+static MonoNowResult MonoNow_now(void *ctx) {
+  struct timespec t;
+  Result e = sample_clock(CLOCK_MONOTONIC, &t);
+  if (e.error)
+    return MonoNow_failed(e);
   if (t.tv_sec < 0 ||
       (uint64_t)t.tv_sec > (UINT64_MAX - (uint64_t)t.tv_nsec) / 1000000000)
-    return ClockError_Range;
-  return (Result){.value =
-                      (uint64_t)t.tv_sec * 1000000000 + (uint64_t)t.tv_nsec};
+    return MonoNow_failed(ClockError_Range);
+  return (MonoNowResult){
+      .record = {(uint64_t)t.tv_sec * 1000000000 + (uint64_t)t.tv_nsec}};
 }
-static Result MonoNow_now(void *ctx) { return clock_ns(CLOCK_MONOTONIC); }
-static Result WallNow_now(void *ctx) { return clock_ns(CLOCK_REALTIME); }
+#endif
+#ifdef WallNowResult
+static WallNowResult WallNow_now(void *ctx) {
+  _Static_assert(sizeof(time_t) == sizeof(int64_t) && (time_t)-1 < 0,
+                 "expected signed 64-bit time_t");
+  struct timespec t;
+  Result e = sample_clock(CLOCK_REALTIME, &t);
+  if (e.error)
+    return WallNow_failed(e);
+  return (WallNowResult){.record = {t.tv_sec, (uint32_t)t.tv_nsec}};
+}
 #endif
 
 #ifdef ALU_PARALLEL

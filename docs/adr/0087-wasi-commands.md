@@ -49,5 +49,6 @@ pipe. Host traps end execution outside this interface.
 
 Run `python3 tests/wasi.py` after `cargo build --locked` with the
 [weather tools](../../examples/weather/README.md#run-the-cross-target-checks)
-on PATH. The test inspects the exact imports, exits with unread input,
+and Node.js on PATH. The [clock checks](0118-clock-domains.md) use Node.js
+to supply controlled readings. The test inspects the exact imports, exits with unread input,
 then checks repeated EOF and binary transfers across chunk boundaries.

@@ -3,7 +3,7 @@ use std::random::{Entropy, fillAll, RandomError};
 use std::time::{WallNow, MonoNow, elapsedSince};
 
 fn main() -> Int needs Stdin, Stdout, WallNow, MonoNow, Entropy, Stall {
-    let start = match MonoNow.now() { Ok(n) => n, Err(_) => {return 1;}, };
+    let start = match MonoNow.now() { Ok(n) => move n, Err(_) => {return 1;}, };
     match WallNow.now() { Ok(_) => {}, Err(_) => {return 2;}, };
     let mut buffer = [0u8; 8193];
     match Entropy.fill(&mut buffer) {
@@ -18,5 +18,5 @@ fn main() -> Int needs Stdin, Stdout, WallNow, MonoNow, Entropy, Stall {
         match writeAll(&buffer[0..n]) { Ok(_) => {}, Err(_) => {return 5;}, };
     }
     match Stdin.read(&mut buffer) { Ok(n) => {if n != 0 {return 6;}}, Err(_) => {return 7;}, };
-    match elapsedSince(start) { Ok(_) => 0, Err(_) => 8, }
+    match elapsedSince(&start) { Ok(_) => 0, Err(_) => 8, }
 }

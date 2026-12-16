@@ -306,6 +306,10 @@ type Issue<'a> = ParseError<usize, Token<'a>, &'static str>;
 fn diagnostic(issue: Issue<'_>, tokens: &[Spanned<'_>]) -> Error {
     let (span, expected) = match issue {
         ParseError::UnrecognizedToken {
+            token: (start, Token::MinMagnitude, end),
+            ..
+        } => return Error::new(start..end, "positive literal does not fit i64"),
+        ParseError::UnrecognizedToken {
             token: (start, _, end),
             expected,
         } => (start..end, expected),

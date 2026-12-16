@@ -1,4 +1,4 @@
-"""Run from the repo root with zig, wasm-tools and wasmtime on PATH."""
+"""Run from the repo root with zig, wasm-tools, wasmtime and node on PATH."""
 from pathlib import Path
 import re
 import subprocess
@@ -9,6 +9,8 @@ alu = Path(sys.argv[1] if len(sys.argv) > 1 else "target/debug/alunan").resolve(
 sources = {
     "core": "fn main() -> Unit {}",
     "bits": Path("tests/programs/unsigned-bits.alu").read_text(),
+    "signed": Path("tests/programs/signed-record.alu").read_text(),
+    "clock": Path("tests/library/clock-boundaries.alu").read_text(),
     "widths": """fn main() -> Int {
     let n = match checkedAdd(0xFFFFFFFFu64, 1u64) { Ok(x) => x, Err(_) => {return 1;}, };
     if n != 0x100000000u64 { return 2; }
@@ -38,6 +40,8 @@ def verify(tmp, profile, version):
     uses = {
         "core": set(),
         "bits": set(),
+        "signed": set(),
+        "clock": clocks,
         "widths": set(),
         "codecs": set(),
         "early": io | {"cli/stdin"},
@@ -54,7 +58,15 @@ def verify(tmp, profile, version):
         imports = set(re.findall(r"^\s*import ([^;]+);", wit, re.MULTILINE))
         assert imports == {f"wasi:{item}@{version}" for item in uses[name]}, wit
         cmd = [alu, "run", "--target", target, src]
-        if name == "early":
+        if name == "clock":
+            # Run the actual adapter with clock readings that a live host
+            # cannot supply on demand. The streams case uses real clocks.
+            modules = tmp / profile
+            modules.mkdir()
+            run("wasm-tools", "component", "unbundle", "--threshold", "0",
+                "--module-dir", modules, component, "-o", tmp / "unbundled")
+            run("node", "tests/wasi-clocks.mjs", version, *modules.glob("*.wasm"))
+        elif name == "early":
             assert run(*cmd, data=b"skip" * 8192) == b""
         elif name == "line":
             assert run(*cmd) == b"hi\n"

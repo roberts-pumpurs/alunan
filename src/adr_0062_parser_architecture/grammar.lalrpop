@@ -373,6 +373,9 @@ PostfixKind: Kind = {
     <n:"float literal"> => Kind::Constant(n.to_bits() as usize, Ty::Float),
     "-" <n:"float literal"> => Kind::Constant((-n).to_bits() as usize, Ty::Float),
     <n:"u32 literal"> => Kind::Constant(n as usize, Ty::U32),
+    <n:"i64 literal"> => Kind::Constant(n as usize, Ty::I64),
+    "-" <n:"i64 literal"> => Kind::Constant((-n) as usize, Ty::I64),
+    "-" "i64 minimum magnitude" => Kind::Constant(i64::MIN as usize, Ty::I64),
     <n:"u64 literal"> => Kind::Constant(n, Ty::U64),
     <n:"number"> => Kind::Constant(n, Ty::Usize),
 };
@@ -394,6 +397,8 @@ extern {
         "float literal" => Token::Float(<f64>),
         "u32 literal" => Token::U32(<u32>),
         "u64 literal" => Token::U64(<usize>),
+        "i64 literal" => Token::I64(<i64>),
+        "i64 minimum magnitude" => Token::MinMagnitude,
         "allocator" => Token::Fixed("allocator"),
         "grant" => Token::Fixed("grant"),
         "as" => Token::Fixed("as"),

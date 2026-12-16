@@ -9,6 +9,23 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+fn reserved_type(name: &str) -> bool {
+    matches!(
+        name,
+        "Unit"
+            | "Bool"
+            | "u8"
+            | "u32"
+            | "u64"
+            | "i64"
+            | "Float"
+            | "usize"
+            | "Int"
+            | "Result"
+            | "Bytes"
+    )
+}
+
 #[derive(Clone, Copy)]
 enum Alias {
     Permission(Ty),
@@ -58,10 +75,7 @@ impl Aliases {
         pending: &mut Vec<(Errors, usize, Vec<TypeName>)>,
         span: crate::data::Span,
     ) -> Result<()> {
-        if matches!(
-            name.as_str(),
-            "Unit" | "Bool" | "u8" | "u32" | "u64" | "Float" | "usize" | "Int" | "Result" | "Bytes"
-        ) {
+        if reserved_type(&name) {
             return Err(Error::new(span, format!("cannot redefine {name}")));
         }
         if variants.is_empty() {
@@ -390,7 +404,7 @@ impl Aliases {
             let Some(success @ ResultShape::Record(_)) = ResultShape::from_value(payload) else {
                 return Err(Error::new(
                     value.span.clone(),
-                    "a struct in a Result must own storage and contain no borrowed views",
+                    "a struct in a Result cannot contain borrowed views",
                 ));
             };
             return Ok(Ty::Result(
@@ -515,13 +529,14 @@ impl Aliases {
             ("u8", []) => Ok(Ty::U8),
             ("u32", []) => Ok(Ty::U32),
             ("u64", []) => Ok(Ty::U64),
+            ("i64", []) => Ok(Ty::I64),
             ("Float", []) => Ok(Ty::Float),
             ("usize", []) => Ok(Ty::Usize),
             ("Result", [value, err]) => {
                 let success = ResultShape::from_value(self.ty(value)?).ok_or_else(|| {
                     Error::new(
                         value.span.clone(),
-                        "expected a scalar, a scalar union or a Result containing either",
+                        "expected a scalar, scalar union, struct without borrowed views or supported nested Result",
                     )
                 })?;
                 Ok(Ty::Result(success, Errors::parse(err, self)?))
@@ -682,6 +697,7 @@ fn resolve_field(
                     | Ty::U8
                     | Ty::U32
                     | Ty::U64
+                    | Ty::I64
                     | Ty::Float
                     | Ty::Usize
                     | Ty::Int
@@ -811,10 +827,7 @@ pub fn resolve(
                     (Alias::Value(Ty::Record(record)), span)
                 }
             };
-            if matches!(
-                name,
-                "Unit" | "Bool" | "u8" | "u32" | "u64" | "Float" | "usize" | "Int" | "Result"
-            ) || name == "Bytes" && !matches!(alias, Alias::Value(Ty::Bytes))
+            if reserved_type(name) && !(name == "Bytes" && matches!(alias, Alias::Value(Ty::Bytes)))
             {
                 return Err(Error::new(span, format!("cannot redefine {name}")));
             }

@@ -49,6 +49,8 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
             .ok_or("missing service name")?;
         if items.contains(name)
             || name == "zzAluHostRandomError" && items.contains("zzAluHostEntropy")
+            || name == "zzAluHostWallInstant" && items.contains("zzAluHostWallNow")
+            || name == "zzAluHostMark" && items.contains("zzAluHostMonoNow")
             || name == "zzAluHostClockError"
                 && (items.contains("zzAluHostMonoNow") || items.contains("zzAluHostWallNow"))
             || name == "zzAluHostNetAccept" && items.contains(SERVE)
@@ -254,6 +256,21 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
                 format!(" ((Result){{.error={tag},.value={index}}})")
             };
             c.push_str(&format!("#define {family}_{variant}{constructor}\n"));
+        }
+    }
+    for (service, record) in [("WallNow", "WallInstant"), ("MonoNow", "Mark")] {
+        if names.contains(service) {
+            let id = program
+                .aliases
+                .record(&format!("{PREFIX}{record}"))
+                .unwrap()
+                .id;
+            c.push_str(&format!(
+                "#define {service}Result RecordResult{id}\n\
+                 static {service}Result {service}_failed(Result e) {{\n\
+                     return ({service}Result){{.error=e.error, .variant=e.variant, .value=e.value}};\n\
+                 }}\n"
+            ));
         }
     }
     if let crate::adr_0069_compilation_targets::Backend::Wasi(version) =

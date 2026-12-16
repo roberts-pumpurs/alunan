@@ -1,0 +1,24 @@
+struct Stamp implements Copy { seconds: i64, nanos: u32 }
+enum Fault { Unavailable, Failed(usize) }
+fn stamp(n: i64) -> Result<Stamp, Fault> {
+    if n > 1i64 { return Err(Fault.Unavailable); }
+    Ok(Stamp { seconds: n, nanos: 999999999u32 })
+}
+fn earlier(n: i64) -> Bool { n < 0 && n >= -9223372036854775808i64 }
+fn check(n: i64) -> Result<Bool, Fault> {
+    let v = stamp(n)?;
+    Ok(v.seconds < 0 && v.nanos < 1000000000u32)
+}
+fn main() -> Int {
+    let min = -9223372036854775808i64;
+    if !read(-1i64) || read(1) {return 8;}
+    let flag = comptime earlier(-1i64);
+    if !flag || !earlier(min) {return 1;}
+    match check(-1i64) { Ok(b) => {if !b {return 2;}}, Err(_) => {return 3;}, };
+    match stamp(min) { Ok(v) => { if v.seconds != min {return 4;} }, Err(_) => {return 5;}, };
+    match stamp(9223372036854775807i64) { Ok(_) => 6, Err(Fault.Unavailable) => 0, Err(_) => 7, }
+}
+type N = i64 | usize;
+fn read(n: N) -> Bool {
+    match move n { x: i64 => x < 0, _: usize => false, }
+}
