@@ -96,7 +96,10 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "String",
         ],
     ),
-    ("std::io", &["Stdin", "Stdout", "ReadError", "WriteError"]),
+    (
+        "std::io",
+        &["Stdin", "Stdout", "Stderr", "ReadError", "WriteError"],
+    ),
     (
         "std::net",
         &[
@@ -197,7 +200,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::net", "serve") => crate::host::SERVE.into(),
                 ("std::net", "withConnection") => crate::host::CONNECT.into(),
                 ("std::thread", "parallel") => crate::host::PARALLEL.into(),
-                ("std::io", "Stdout")
+                ("std::io", "Stdout" | "Stderr")
                 | (
                     "std::board::chipA" | "std::net" | "std::thread" | "std::random" | "std::time",
                     _,

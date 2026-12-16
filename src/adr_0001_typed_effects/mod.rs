@@ -7,6 +7,7 @@ pub enum Effect {
     Free(Option<usize>),
     Reset,
     Stdout,
+    Stderr,
     File(
         crate::adr_0029_scoped_io::append::Operation,
         crate::adr_0031_grant_identity::FileScope,
@@ -54,6 +55,7 @@ impl Definitions {
             "Panic" => Some(Effect::Panic),
             "Abort" => Some(Effect::Abort),
             "Stdout" => Some(Effect::Stdout),
+            "Stderr" => Some(Effect::Stderr),
             "Alloc" => Some(Effect::Alloc(None)),
             "Reset" => Some(Effect::Reset),
             "Free" => Some(Effect::Free(None)),
@@ -77,6 +79,7 @@ impl Definitions {
             Effect::Panic => "Panic",
             Effect::Abort => "Abort",
             Effect::Stdout => "Stdout",
+            Effect::Stderr => "Stderr",
             Effect::File(op, _) => op.name(),
             Effect::User(index) => &self.services[index].name,
         }
@@ -115,9 +118,6 @@ pub struct Grants<'a> {
 pub enum HostService {
     Native,
     Request(crate::data::Errors),
-    Input,
-    Output,
-    Diagnostics,
 }
 
 impl HostService {
@@ -137,30 +137,7 @@ impl HostService {
         if !op.needs.is_empty() || op.result_predicate.is_some() || !op.limits.is_empty() {
             return None;
         }
-        if !op.predicates.is_empty() {
-            return defs.request_error(index).map(Self::Request);
-        }
-        match (
-            service.name.as_str(),
-            op.name.as_str(),
-            op.params.as_slice(),
-            op.result,
-            op.result_bound.as_ref().map(|p| p.0.single()),
-        ) {
-            (
-                "Input",
-                "read",
-                [(_, Ty::ByteArray)],
-                Ty::READ,
-                Some(Some((
-                    crate::data::Binary::Le,
-                    crate::adr_0042_reusable_indices::Limit::Slot(0),
-                ))),
-            ) => Some(Self::Input),
-            ("Output", "line", [(_, Ty::Bytes)], Ty::WRITE, None) => Some(Self::Output),
-            ("Diagnostics", "line", [(_, Ty::Bytes)], Ty::WRITE, None) => Some(Self::Diagnostics),
-            _ => None,
-        }
+        defs.request_error(index).map(Self::Request)
     }
 }
 

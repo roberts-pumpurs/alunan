@@ -336,7 +336,7 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
         | Op::CloseFile(..)
         | Op::FileAppend(..)
         | Op::SyncFile(..)
-        | Op::Write(_) => {
+        | Op::Write(_, _) => {
             let var = Int::fresh_const("unknown");
             vars.push(var.clone());
             var
@@ -744,7 +744,7 @@ fn check_with_budget(
                     | Op::CloseFile(..)
                     | Op::FileAppend(..)
                     | Op::SyncFile(..)
-                    | Op::Write(_)
+                    | Op::Write(_, _)
                     | Op::ForgetCounter
             ) || matches!(
                 inst.op,

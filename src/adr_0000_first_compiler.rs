@@ -4,11 +4,17 @@ use crate::{
     data::{ResultShape, Ty},
     effects::Effect,
 };
-use std::{
-    fs::File,
-    io::{self, BufReader, Write},
-    os::fd::AsFd,
-};
+use std::io::{self, BufReader, Write};
+
+// StdinLock may read ahead. A one-byte request must leave the following
+// byte available to another reader of the inherited descriptor.
+struct CommandInput;
+
+impl io::Read for CommandInput {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        Ok(rustix::io::read(io::stdin(), buf)?)
+    }
+}
 
 impl Program {
     pub fn stream_entry(&self, allocators: usize) -> Option<usize> {
@@ -62,20 +68,14 @@ impl Program {
 
 // Select the input protocol from the checked entry signature.
 pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
-    // StdinLock reads ahead. A one-byte read must leave the next byte
-    // available to the following request, even across a process boundary.
-    let mut input = File::from(
-        io::stdin()
-            .as_fd()
-            .try_clone_to_owned()
-            .map_err(|e| format!("stdin: {e}"))?,
-    );
+    let mut input = CommandInput;
+    let mut diagnostics = io::stderr().lock();
     let mut output = io::stdout().lock();
     if let Some(status) = program.command_outcome(
         argv,
         &mut input,
         &mut output,
-        &mut io::stderr().lock(),
+        &mut diagnostics,
         &mut crate::allocation::System,
     ) {
         return Ok(status.unwrap_or(crate::adr_0047_abort::STATUS));
@@ -90,6 +90,7 @@ pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
         pattern,
         &mut input,
         &mut output,
+        &mut diagnostics,
         &mut [&mut crate::allocation::System],
     ) {
         let Ok(result) = result else {
@@ -121,7 +122,8 @@ pub fn run(program: &Program, argv: &[&[u8]]) -> Result<u8, String> {
         let mut line = Vec::new();
         let mut found = false;
         while read_line(&mut input, &mut line).map_err(|e| format!("read failed: {e}"))? {
-            let Ok(result) = reporter.report_outcome(&line, pattern, &mut output) else {
+            let Ok(result) = reporter.report_outcome(&line, pattern, &mut output, &mut diagnostics)
+            else {
                 return Ok(crate::adr_0047_abort::STATUS);
             };
             found |= result.map_err(|e| format!("write failed: {e}"))?;

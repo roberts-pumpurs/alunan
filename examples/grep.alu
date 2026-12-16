@@ -14,12 +14,21 @@ effect Output {
     fn line(bytes: Bytes) -> Result<Unit, WriteError>;
 }
 
-effect Diagnostics {
-    fn line(bytes: Bytes) -> Result<Unit, WriteError>;
+handler StandardInput implements Input {
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError> needs Stdin {
+        Stdin.read(&mut into)
+    }
+}
+
+handler Terminal implements Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError> needs Stdout {
+        Stdout.line(bytes)
+    }
 }
 
 fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
-    needs Input, Output, Diagnostics, Alloc<A>, Free<A>, Stall {
+    needs Stdin, Stdout, Stderr, Alloc<A>, Free<A>, Stall {
     if argv.len() != 2 {
         return fail(b"usage: grep PATTERN");
     }
@@ -29,7 +38,7 @@ fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
         return fail(b"grep: expected a nonempty pattern without a newline");
     }
 
-    let result = search(pattern, alloc);
+    let result = handle (handle search(pattern, alloc) with StandardInput) with Terminal;
     match move result {
         Ok(true) => 0,
         Ok(false) => 1,
@@ -39,8 +48,8 @@ fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
     }
 }
 
-fn fail(message: Bytes) -> Int needs Diagnostics {
-    discard Diagnostics.line(message);
+fn fail(message: Bytes) -> Int needs Stderr {
+    discard Stderr.line(message);
     2
 }
 

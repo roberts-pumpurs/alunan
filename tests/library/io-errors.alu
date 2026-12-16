@@ -1,7 +1,7 @@
-use std::io::{Stdin, Stdout, ReadError, WriteError, InputFailure, WriteFailure, NewlineFailure};
+use std::io::{Stdin, Stdout, Stderr, ReadError, WriteError, InputFailure, WriteFailure, NewlineFailure};
 use std::io::{readExact, readToEnd, line, writeAll};
 
-fn main() -> Int needs Stdin, Stdout, Stall {
+fn main() -> Int needs Stdin, Stdout, Stderr, Stall {
     let mut buffer = [0u8; 4];
     match readExact(&mut buffer) {
         Err(InputFailure.Read(n, e)) => {
@@ -73,6 +73,9 @@ fn main() -> Int needs Stdin, Stdout, Stall {
             match move e { WriteError.BindingError => {}, _: WriteError => {return 26;}, };
         },
         Err(_) => {return 27;}, Ok(_) => {return 28;},
+    };
+    match Stderr.write(b"diagnostic") {
+        Ok(n) => {if n != 10 {return 47;}}, Err(_) => {return 48;},
     };
     match Stdout.write(b"again") {
         Err(WriteError.BindingError) => 0, Err(_) => 29, Ok(_) => 30,

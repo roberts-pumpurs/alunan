@@ -147,7 +147,7 @@ impl Translation {
                     | Op::OpenFile { path: src, .. }
                     | Op::FileAppend(_, src)
                     | Op::FileAppendSome(_, src)
-                    | Op::Write(src)
+                    | Op::Write(_, src)
                     | Op::Index(src, _)
                     | Op::CheckPredicate(src, ..) => read(*src),
                     Op::Array(..)

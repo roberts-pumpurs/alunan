@@ -146,6 +146,7 @@ impl Definition {
                 Effect::File(..) | Effect::Raise(_) => return None,
                 Effect::Reset
                 | Effect::Stdout
+                | Effect::Stderr
                 | Effect::Stdin
                 | Effect::Stall
                 | Effect::Suspend

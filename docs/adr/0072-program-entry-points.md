@@ -206,14 +206,14 @@ external imports even when the application body uses only core.
 
 ## Migrating the pilot
 
-Keep the existing runner behavior until the new command entry works.
-Then move the line loop into a caller of the line matcher. Wrap the
-streaming matcher with argument validation and an explicit result
-mapping as in [grep](../../examples/grep.alu). Install its user handlers
-before crossing the entry boundary. Remove the fallback to `report`
-and signature-based choice of line or stream execution together.
-These are future implementation steps. The runnable examples still
-use [the pilot conventions](0064-streaming-input.md).
+[Grep](../../examples/grep.alu) validates its arguments, installs both
+user handlers and maps the search result to a status in `main`.
+It declares [standard error](0125-standard-error.md) for diagnostics.
+The interpreter reads the inherited input descriptor on request.
+The standalone line and stream examples still use the
+[pilot conventions](0064-streaming-input.md). Moving the line loop
+and pattern validation into their callers will allow removal of both
+the fallback to `report` and the signature-based choice of runner.
 
 ## Checks for the prototype
 

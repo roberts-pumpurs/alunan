@@ -38,16 +38,18 @@ def unused_port():
         return sock.getsockname()[1]
 
 
-async def client(port, message, binary=False, status=0, stdin=None):
+async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b""):
     address = f"{HOST}:{port}"
     args = [BIN / "client", address, "/echo", message]
     if binary:
         args.append("--binary")
     proc = await asyncio.create_subprocess_exec(*args, env=dict(BASE, ALUNAN_CONNECT=address),
-                                                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+                                                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.PIPE)
     try:
-        out, _ = await asyncio.wait_for(proc.communicate(stdin), 6)
-        assert proc.returncode == status, (proc.returncode, out[:50])
+        out, err = await asyncio.wait_for(proc.communicate(stdin), 6)
+        assert proc.returncode == status, (proc.returncode, out[:50], err)
+        assert err == diagnostic, err
         return out
     finally:
         if proc.returncode is None:
@@ -75,11 +77,12 @@ async def independent_server():
         assert await client(port, "abc", True) == b"abc"
         assert await client(port, b"\xff", True) == b"\xff"
         # A text argument must be valid before the client opens a socket.
-        await client(port, b"\xff", status=1)
+        assert await client(port, b"\xff", status=1, diagnostic=b"Text messages require valid UTF-8\n") == b""
         assert await client(port, "--binary-stdin", stdin=b"") == b""
         payload = bytes(range(256)) * 4096
         assert await client(port, "--binary-stdin", stdin=payload) == payload
-        await client(port, "--binary-stdin", stdin=payload + b"x", status=2)
+        assert await client(port, "--binary-stdin", stdin=payload + b"x", status=2,
+                            diagnostic=b"Standard input exceeds 1 MiB\n") == b""
     assert seen == ["café", b"abc", b"\xff", b"", payload]
     assert closes == [1000] * len(seen), closes
 
@@ -91,7 +94,10 @@ async def independent_server():
         writer.close()
 
     async with await asyncio.start_server(wrong_accept, HOST, 0) as bad:
-        await client(bad.sockets[0].getsockname()[1], "rejected", status=1)
+        assert await client(bad.sockets[0].getsockname()[1], "rejected", status=1,
+                            diagnostic=b"WebSocket exchange failed\n") == b""
+    assert await client(unused_port(), "refused", status=2,
+                        diagnostic=b"TCP connection setup or close failed\n") == b""
 
 
 async def client_protocol_errors():
@@ -123,7 +129,8 @@ async def client_protocol_errors():
             accepted.set_result((reader, writer))
 
         async with asyncio.TaskGroup() as tasks, await asyncio.start_server(connected, HOST, 0) as bad:
-            response = tasks.create_task(client(bad.sockets[0].getsockname()[1], "test", status=1))
+            response = tasks.create_task(client(bad.sockets[0].getsockname()[1], "test", status=1,
+                                                diagnostic=b"WebSocket exchange failed\n"))
             reader, writer = await asyncio.wait_for(accepted, 2)
             try:
                 close = await asyncio.wait_for(exchange(reader, writer, invalid), 3)
@@ -144,6 +151,46 @@ async def client_protocol_errors():
         (b"\x81\x01x\x88\x01x", 1000, b"x"),
     ]:
         await check_reply(invalid, expected, output)
+
+
+async def blocked_diagnostic():
+    # A rejected upgrade must release the socket before reporting the failure.
+    accepted = asyncio.get_running_loop().create_future()
+
+    def connected(reader, writer):
+        accepted.set_result((reader, writer))
+
+    async with await asyncio.start_server(connected, HOST, 0) as bad:
+        address = f"{HOST}:{bad.sockets[0].getsockname()[1]}"
+        r, w = os.pipe()
+        with os.fdopen(r, "rb", buffering=0), os.fdopen(w, "wb", buffering=0) as sink:
+            os.set_blocking(w, False)
+            for block in (bytes(4096), b"x"):
+                while sink.write(block) is not None:
+                    pass
+            os.set_blocking(w, True)
+            proc = await asyncio.create_subprocess_exec(
+                BIN / "client", address, "/", "test", env=dict(BASE, ALUNAN_CONNECT=address),
+                stderr=sink, stdout=asyncio.subprocess.PIPE)
+            try:
+                reader, writer = await asyncio.wait_for(accepted, 3)
+                try:
+                    await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 3)
+                    writer.write(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+                    await writer.drain()
+                    assert await asyncio.wait_for(reader.read(), 3) == b""
+                    assert proc.returncode is None and not select.select([], [w], [], 0)[1]
+                    proc.send_signal(signal.SIGTERM)
+                    assert await asyncio.wait_for(proc.wait(), 3) == 1
+                    assert await proc.stdout.read() == b"" and os.get_blocking(w)
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+            finally:
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()
+    print("client closed the socket before a blocked stderr write and stopped on SIGTERM", flush=True)
 
 
 async def client_shutdown():
@@ -630,6 +677,7 @@ async def main():
         await shutdown_faults(sys.argv[2])
     await independent_server()
     await client_protocol_errors()
+    await blocked_diagnostic()
     await client_shutdown()
     port = unused_port()
     address = f"{HOST}:{port}"

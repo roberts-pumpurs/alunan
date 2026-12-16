@@ -9,11 +9,16 @@ interface stdout {
     use types.{error-code};
     write-via-stream: func(data: stream<u8>) -> future<result<_, error-code>>;
 }
+interface stderr {
+    use types.{error-code};
+    write-via-stream: func(data: stream<u8>) -> future<result<_, error-code>>;
+}
 interface run { run: async func() -> result; }
 
 world command {
     import stdin;
     import stdout;
+    import stderr;
     import wasi:random/random@0.3.3;
     import wasi:clocks/monotonic-clock@0.3.3;
     import wasi:clocks/system-clock@0.3.3;

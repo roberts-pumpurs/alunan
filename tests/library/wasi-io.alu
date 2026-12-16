@@ -1,6 +1,6 @@
-use std::io::{Stdin, Stdout, ReadError, WriteError, readExact, WriteFailure, line};
+use std::io::{Stdin, Stdout, Stderr, ReadError, WriteError, readExact, WriteFailure, line};
 
-fn main() -> Int needs Stdin, Stdout, Stall {
+fn main() -> Int needs Stdin, Stdout, Stderr, Stall {
     let mut tag = [0u8; 1];
     match readExact(&mut tag) { Ok(_) => {}, Err(_) => {return 1;}, };
     let mut buffer = [0u8; 2];
@@ -30,6 +30,9 @@ fn main() -> Int needs Stdin, Stdout, Stall {
             };
         },
         Err(_) => {return 14;}, Ok(_) => {return 15;},
+    };
+    match Stderr.write(b"diagnostic") {
+        Ok(n) => {if n != 10 {return 47;}}, Err(_) => {return 48;},
     };
     match Stdout.write(b"again") {
         Err(WriteError.BrokenPipe) => {if tag[0] == b'p' {return 0;} 16},

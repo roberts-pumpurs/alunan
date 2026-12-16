@@ -140,7 +140,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::CloseFile(x, _)
                 | Op::SyncFile(x, _)
                 | Op::Read(x)
-                | Op::Write(x)
+                | Op::Write(_, x)
                 | Op::Ok(x)
                 | Op::LendFields(x, _)
                 | Op::FieldAddress(x, _)

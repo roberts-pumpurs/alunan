@@ -54,6 +54,9 @@ static ssize_t output_step(int fd, const void *p, size_t n) {
   static const char *expected[] = {"first", "first", "rst", "next", "\n",
                                    "\n",    "zero",  "ero", "a", "b", "c",
                                    "d", "bad"};
+  if (fd == STDERR_FILENO && step == sizeof expected / sizeof *expected &&
+      n == 10 && !memcmp(p, "diagnostic", n))
+    return n;
   if (fd != STDOUT_FILENO || step >= sizeof expected / sizeof *expected ||
       n != strlen(expected[step]) || memcmp(p, expected[step], n))
     abort();

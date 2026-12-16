@@ -792,7 +792,11 @@ pub fn uses_modules(path: &Path) -> Result<bool> {
             .iter()
             .map(|(a, _, b)| &text[*a..*b])
             .collect::<Vec<_>>();
-        if globs.contains("std::io") && words.windows(3).any(|p| p == ["Stdout", ".", "write"]) {
+        if globs.contains("std::io")
+            && words
+                .windows(3)
+                .any(|p| matches!(p, ["Stdout" | "Stderr", ".", "write"]))
+        {
             return Ok(true);
         }
         // Keep local declarations ahead of globs, just as in the

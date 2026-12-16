@@ -2183,7 +2183,7 @@ impl Builder<'_> {
         );
         if matches!(
             (effect, member),
-            (Effect::Stdin, "read") | (Effect::Stdout, "line")
+            (Effect::Stdin, "read") | (Effect::Stdout | Effect::Stderr, "line")
         ) {
             let [arg] = args else {
                 return Err(Error::new(
@@ -2196,7 +2196,15 @@ impl Builder<'_> {
             let op = if effect == Effect::Stdin {
                 (Ty::READ, Op::Read(self.argument(arg, Ty::ByteArray)?))
             } else {
-                (Ty::WRITE, Op::Write(self.argument(arg, Ty::Bytes)?))
+                let channel = if effect == Effect::Stderr {
+                    LineOutput::Stderr
+                } else {
+                    LineOutput::Stdout
+                };
+                (
+                    Ty::WRITE,
+                    Op::Write(channel, self.argument(arg, Ty::Bytes)?),
+                )
             };
             self.loans.truncate(start);
             return Ok(op);

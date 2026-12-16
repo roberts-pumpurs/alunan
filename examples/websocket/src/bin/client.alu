@@ -1,7 +1,7 @@
 use core::bytes::{equal, validUtf8};
 use std::net::TcpStream;
 use std::net::{withConnection, NetConnect, NetReceive, NetSend, NetClose};
-use std::io::{Stdin, Stdout, writeAll};
+use std::io::{Stdin, Stdout, Stderr, writeAll};
 use std::random::Entropy;
 use websocket::{Peer, requestUpgrade, receive, sendClient};
 
@@ -31,25 +31,41 @@ fn connected(host: Bytes, path: Bytes, message: Bytes, binary: Bool, stream: &Tc
     }
 }
 
+fn fail(message: Bytes, status: Int) -> Int needs Stderr {
+    discard Stderr.line(message);
+    status
+}
+
+fn exchange(host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Int
+    needs NetConnect, NetReceive, NetSend, NetClose, Stdout, Stderr, Entropy, Stall, Suspend {
+    // Release the socket before waiting for a diagnostic writer.
+    let status = withConnection(bind(connected, host, path, message, binary));
+    if status == 0 { return 0; }
+    if status == 1 { return fail(b"WebSocket exchange failed", status); }
+    fail(b"TCP connection setup or close failed", status)
+}
+
 fn main(argv: &[Bytes]) -> Int
-    needs NetConnect, NetReceive, NetSend, NetClose, Stdin, Stdout, Entropy, Stall, Suspend {
-    if argv.len() < 4 || argv.len() > 5 { return 2; }
+    needs NetConnect, NetReceive, NetSend, NetClose, Stdin, Stdout, Stderr, Entropy, Stall, Suspend {
+    if argv.len() < 4 || argv.len() > 5 {
+        return fail(b"Usage: client HOST PATH MESSAGE [--binary] or client HOST PATH --binary-stdin", 2);
+    }
     let host = argv[1];
     let path = argv[2];
     let message = argv[3];
     let binary = argv.len() == 5;
-    if binary && !equal(argv[4], b"--binary") { return 2; }
+    if binary && !equal(argv[4], b"--binary") { return fail(b"Expected --binary after the message", 2); }
     if !binary && equal(message, b"--binary-stdin") {
         use std::io::{readToEnd, InputFailure};
         let mut buf = [0u8; 1048576];
         let count = match readToEnd(&mut buf) {
             Ok(n) => n,
-            Err(InputFailure.TooLong) => { return 2; },
-            Err(_) => { return 1; },
+            Err(InputFailure.TooLong) => { return fail(b"Standard input exceeds 1 MiB", 2); },
+            Err(_) => { return fail(b"Could not read standard input", 1); },
         };
         let data = &buf[0..count];
-        return withConnection(bind(connected, host, path, data, true));
+        return exchange(host, path, data, true);
     }
-    if !binary && !validUtf8(message) { return 1; }
-    withConnection(bind(connected, host, path, message, binary))
+    if !binary && !validUtf8(message) { return fail(b"Text messages require valid UTF-8", 1); }
+    exchange(host, path, message, binary)
 }

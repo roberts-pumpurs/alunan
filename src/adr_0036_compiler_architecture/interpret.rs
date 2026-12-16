@@ -406,19 +406,17 @@ fn writable<'a>(stack: &'a mut [Value<'_>], slot: usize) -> &'a mut [u8] {
     &mut bytes[range]
 }
 
-impl Io<'_> {
+impl HostService {
     fn request(
-        &mut self,
-        service: HostService,
+        self,
         args: &[LocalId],
         scope: &Scope,
-        stack: &mut [Value<'_>],
+        stack: &[Value<'_>],
     ) -> Result<usize, Failure> {
-        let arg = scope.slot(args[0]);
-        match service {
+        match self {
             HostService::Native => unreachable!("native services select the native runner"),
             HostService::Request(error) => {
-                let Value::Capability(send) = stack[arg] else {
+                let Value::Capability(send) = stack[scope.slot(args[0])] else {
                     unreachable!("checked capability")
                 };
                 let bytes = |i| stack[scope.slot(args[i])].bytes(stack);
@@ -427,18 +425,6 @@ impl Io<'_> {
                 } else {
                     Err(Failure::Variant(error, 0))
                 }
-            }
-            HostService::Input => crate::stream::read(self.input, writable(stack, arg)),
-            HostService::Output | HostService::Diagnostics => {
-                let writer = if matches!(service, HostService::Output) {
-                    &mut self.output
-                } else {
-                    &mut self.diagnostics
-                };
-                writer
-                    .line(stack[arg].bytes(stack))
-                    .map(|()| 0)
-                    .map_err(Failure::from_write)
             }
         }
     }
@@ -457,7 +443,8 @@ impl Reporter<'_> {
         pattern: &[u8],
         output: &mut dyn HostOutput,
     ) -> Result<bool, io::ErrorKind> {
-        self.report_outcome(line, pattern, output).unwrap()
+        self.report_outcome(line, pattern, output, &mut io::sink())
+            .unwrap()
     }
 
     pub fn report_outcome(
@@ -465,6 +452,7 @@ impl Reporter<'_> {
         line: &[u8],
         pattern: &[u8],
         output: &mut dyn HostOutput,
+        diagnostics: &mut dyn HostOutput,
     ) -> Result<Result<bool, io::ErrorKind>, Aborted> {
         Ok(self
             .program
@@ -482,7 +470,7 @@ impl Reporter<'_> {
                 &mut Io {
                     input: &mut io::empty(),
                     output,
-                    diagnostics: &mut io::sink(),
+                    diagnostics,
                 },
             )?
             .result()
@@ -614,7 +602,7 @@ impl Program {
         output: &mut dyn HostOutput,
         allocators: &mut [&mut dyn Allocator],
     ) -> Option<Result<bool, Failure>> {
-        self.stream_outcome(pattern, input, output, allocators)
+        self.stream_outcome(pattern, input, output, &mut io::sink(), allocators)
             .map(Result::unwrap)
     }
 
@@ -623,6 +611,7 @@ impl Program {
         pattern: &[u8],
         input: &mut dyn io::Read,
         output: &mut dyn HostOutput,
+        diagnostics: &mut dyn HostOutput,
         allocators: &mut [&mut dyn Allocator],
     ) -> Option<Result<Result<bool, Failure>, Aborted>> {
         let entry = self.stream_entry(allocators.len())?;
@@ -644,7 +633,7 @@ impl Program {
                 &mut Io {
                     input,
                     output,
-                    diagnostics: &mut io::sink(),
+                    diagnostics,
                 },
             )
             .map(|v| v.result().map(|n| n != 0).map_err(Fault::outer)),
@@ -1031,9 +1020,10 @@ impl Program {
                     | Op::AssumeLimit(..)
                     | Op::CheckLimit(..)
                     | Op::CheckRead(..) => unreachable!("proof instructions erased"),
-                    Op::Read(into) => {
-                        Value::plain(io.request(HostService::Input, &[*into], &scope, stack))
-                    }
+                    Op::Read(into) => Value::plain(crate::stream::read(
+                        io.input,
+                        writable(stack, scope.slot(*into)),
+                    )),
                     Op::FieldAddress(src, index) => {
                         let (slot, field) = field_slot(stack, scope.slot(*src), *index);
                         Value::FieldAddress(slot, field)
@@ -1239,7 +1229,7 @@ impl Program {
                                     Ok(method) => method,
                                     Err(index) => {
                                         let result =
-                                            io.request(self.services[index], args, &scope, stack);
+                                            self.services[index].request(args, &scope, stack);
                                         stack[scope.slot(instr.dest)] = Value::plain(result);
                                         continue;
                                     }
@@ -1508,8 +1498,17 @@ impl Program {
                         };
                         Value::plain(result.map(|()| 0).map_err(Failure::from_write))
                     }
-                    Op::Write(line) => {
-                        Value::plain(io.request(HostService::Output, &[*line], &scope, stack))
+                    Op::Write(channel, line) => {
+                        let writer = match channel {
+                            LineOutput::Stdout => &mut io.output,
+                            LineOutput::Stderr => &mut io.diagnostics,
+                        };
+                        Value::plain(
+                            writer
+                                .line(get(*line).bytes(stack))
+                                .map(|()| 0)
+                                .map_err(Failure::from_write),
+                        )
                     }
                 };
                 stack[scope.slot(instr.dest)] = value;

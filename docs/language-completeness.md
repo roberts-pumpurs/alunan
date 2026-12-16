@@ -12,7 +12,7 @@ subset leaves the rest of a proposal open.
 | 0065, 0066 | [Narrowing](../src/adr_0065_contract_narrowing.rs) checks candidate effect edits in memory. [Directory tests](../tests/packages.rs) cover read and append grants, exact names, wrong modes, symlinks and launch refusal. | Candidates cover the selected program. The checker leaves parameter types alone. |
 | 0067, 0068 | [Modules](../src/adr_0067_modules.rs) resolve explicit files, inline modules, [block imports and separate type and value names](adr/0067-modules.md#block-imports-and-namespaces), visibility, aliases, globs and re-exports. The checker enforces [member visibility and public contracts](adr/0067-modules.md#prototype-evidence). An implementation needs a local trait or struct even through an alias. [Packages](../src/adr_0068_packages.rs) resolve workspace members and local dependencies with a versioned lock. | The lock selects paths. Edits to those paths are live. There is no registry fetch. |
 | 0069, 0070 | [Target selection](../src/adr_0069_compilation_targets.rs) determines word size, arithmetic proofs and build output. Both standalone and packaged sources [start with core](adr/0070-core-by-default.md#prototype-evidence). | The CLI builds one target per invocation. `alunan targets` checks PATH. Build checks the toolchain. |
-| 0071, 0072, 0074 | Packaged binaries use one root main. Check, build and run validate its signature and target. [Provider admission](../src/adr_0074_trusted_declarations.rs) checks a revision, target and content digest. Use `explain --host` to trace requests. | The compiler ships the admitted providers. A package cannot add a foreign binding. Legacy standalone grep adapters remain available. |
+| 0071, 0072, 0074 | Packaged binaries use one root main. Check, build and run validate its signature and target. [Provider admission](../src/adr_0074_trusted_declarations.rs) checks a revision, target and content digest. Use `explain --host` to trace requests. | The compiler ships the admitted providers. A package cannot add a foreign binding. Standalone line and stream runners still interpret pattern signatures. |
 | 0063, 0073, 0075, 0076 | [Weather](../examples/weather/README.md) lends [records to handlers](adr/0063-stateful-handlers.md#borrowing-a-record) and distinguishes read and write failures. The [I2C driver](../examples/weather/station/src/lib.alu) uses an empty effect argument in simulation and ProbeRead plus ProbeWrite on the virtual chip. | Captured records exclude views and owned resources. Chip A has one fixed instance per service. General peripheral ownership and physical alias analysis remain open. |
 | 0077, 0078 | [Virtual board](adr/0086-virtual-board.md) checks linked ARM startup, register accesses, acknowledgement mask, stack budget and a scoped callback on IRQ0. | No physical interrupt, DMA or nested interrupt guarantee. |
 | 0079, 0080, 0081 | [Trait effect bounds](adr/0084-trait-effect-bounds.md), [fresh reborrows](../tests/fresh.alu) and [execution restrictions](../src/adr_0081_execution_restrictions.rs) run in the checker. | Independent fixed sets per method and [multiple receivers](../tests/duplex.alu). Callbacks use named functions. No general closure storage. |
@@ -28,6 +28,7 @@ subset leaves the rest of a proposal open.
 | 0122 | [Signed command results](adr/0122-signed-status.md) preserve negative values through comparisons and result matches. The command adapter checks the exit range. | Native commands report 2 for invalid statuses. WASI reports unit failure for any nonzero status. |
 | 0123 | [Transfer cancellation](adr/0123-transfer-cancellation.md) distinguishes interrupted reads from partial writes. The WebSocket client exits on signals while blocked on either standard pipe. | Cancellation is cooperative. A failed write can leave a partial frame. |
 | 0124 | [Device loans](adr/0124-device-loans.md) preserve controller state across handlers. Startup lends each requested sensor, lamp, event register or interrupt line once. | One virtual route. A binding ends before the foreground reads its flag. General masking windows and physical alias analysis remain open. |
+| 0125 | [Standard error](adr/0125-standard-error.md) has its own effect, counted write and line operation on native and WASI targets. Grep installs both user handlers in source. | A launcher can redirect the two streams to the same destination. |
 
 ### What changed after writing the WebSocket pair
 
@@ -88,7 +89,7 @@ covers the operation table and provider sources before proof lookup.
 The [link checks](adr/0071-host-environments.md#linked-imports) reject
 unexpected native symbols and WASI interfaces before installing a build.
 
-The POSIX provider implements the operations behind the eleven
+The POSIX provider implements the operations behind the twelve
 [first milestone requests](host/contracts.md#operation-list). Wall
 readings retain signed Unix seconds and a nanosecond fraction.
 Elapsed time requires two monotonic marks. A caller cannot construct

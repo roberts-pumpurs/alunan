@@ -142,7 +142,7 @@ static Result write_prefix(int fd, Bytes src) {
     ssize_t n;
     do {
 #ifdef ALU_NETWORK
-        if (fd == STDOUT_FILENO && !stdio_ready(fd, 1))
+        if ((fd == STDOUT_FILENO || fd == STDERR_FILENO) && !stdio_ready(fd, 1))
             return (Result){.error=WRITE_ERROR, .value=errno};
 #endif
         n = write(fd, src.data, request);

@@ -320,7 +320,7 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
             let worker = &program.signatures[entry];
             for effect in &worker.needs {
                 let allowed = match *effect {
-                    Effect::Stall | Effect::Suspend | Effect::Stdout => true,
+                    Effect::Stall | Effect::Suspend | Effect::Stdout | Effect::Stderr => true,
                     Effect::User(i) => {
                         let service = &program.interfaces[i];
                         service.name.starts_with(PREFIX)
@@ -442,14 +442,13 @@ pub fn emit(
         // The shared stdio loops precede the target provider.
         c.insert_str(0, "#define ALU_NETWORK\n");
     }
-    for (service, flag) in [
-        ("NetAccept", "LISTEN"),
-        ("NetConnect", "CONNECT"),
-        ("Stdout", "OUTPUT"),
-    ] {
+    for (service, flag) in [("NetAccept", "LISTEN"), ("NetConnect", "CONNECT")] {
         if names.contains(service) {
             c.push_str(&format!("\n#define ALU_{flag}\n"));
         }
+    }
+    if names.contains("Stdout") || names.contains("Stderr") {
+        c.push_str("\n#define ALU_OUTPUT\n");
     }
     if actions.contains_key(&("Threads", "parallel")) {
         c.push_str("\n#define ALU_PARALLEL\n");
@@ -602,7 +601,19 @@ impl Request<'_> {
         &self,
         backend: crate::adr_0069_compilation_targets::Backend,
     ) -> Option<&'static bindings::Binding> {
-        backend.binding(self.service, self.method?)
+        use crate::adr_0069_compilation_targets::Backend;
+        let method = self.method?;
+        if self.slot.is_none()
+            && method == "line"
+            && matches!(backend, Backend::Darwin | Backend::Linux(_))
+        {
+            return match self.service {
+                "Stdout" => Some(&bindings::FLAT_LINE),
+                "Stderr" => Some(&bindings::FLAT_DIAGNOSTIC),
+                _ => None,
+            };
+        }
+        backend.binding(self.service, method)
     }
 
     fn operation(&self) -> String {
@@ -623,7 +634,8 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
         let mut dispatch = None;
         let (service, method, host) = match &inst.op {
             Op::Read(_) => ("Stdin", Some("read"), true),
-            Op::Write(_) => ("Stdout", Some("line"), true),
+            Op::Write(LineOutput::Stdout, _) => ("Stdout", Some("line"), true),
+            Op::Write(LineOutput::Stderr, _) => ("Stderr", Some("line"), true),
             Op::FileRead(..) => ("FsRead", Some("read"), true),
             Op::FileAppend(..) => ("FsAppend", Some("append"), true),
             Op::FileAppendSome(..) => ("FsAppend", Some("appendSome"), true),
@@ -785,16 +797,9 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
         for request in requests(program, i) {
             let op = request.operation();
             let first = if request.host {
-                let row = if !program.aliases.visibility.modular
-                    && matches!(backend, Backend::Darwin | Backend::Linux(_))
-                    && op == "Stdout.line"
-                {
-                    &bindings::FLAT_LINE
-                } else {
-                    request
-                        .binding(backend)
-                        .ok_or_else(|| format!("no binding for {op}"))?
-                };
+                let row = request
+                    .binding(backend)
+                    .ok_or_else(|| format!("no binding for {op}"))?;
                 operations.insert(op.clone(), row).is_none()
             } else {
                 local_sites.insert((i, request.site.start, op.clone()))

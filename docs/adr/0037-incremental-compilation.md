@@ -83,7 +83,7 @@ reuse results across processes. Recursive content addresses remain open.
 ## Costs and checks
 
 Checking a whole file again needs less bookkeeping. It also repeats
-unrelated work when the six functions in grep share a file. Tracking
+unrelated work when the grep functions and handlers share a file. Tracking
 every expression would add more comparisons and storage. Measure the
 per-function design against a clean check before adding finer queries.
 

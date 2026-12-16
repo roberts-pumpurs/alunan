@@ -10,7 +10,7 @@ duplicate a line?
 ```sh
 rg -n 'fn line|NewlineFailure|writeAll' src/library/{line,writeAll}.alu
 rg -n 'WriteFailure|NewlineFailure' tests/library/io-errors.alu
-rg -n 'output_result|output_failure' src/adr_0071_host_environments/wasi.c
+rg -n 'SEND\(result\)|channel->failure' src/adr_0071_host_environments/wasi.c
 ```
 
 Read [line](../../src/library/line.alu) first. Its question mark

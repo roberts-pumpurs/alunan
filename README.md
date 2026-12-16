@@ -233,7 +233,9 @@ fresh 8192-byte buffer. A matching line longer than 8191 bytes leaves
 no room for the newline and returns a write error with status 2.
 
 The [full pilot](examples/grep.alu) checks the argument count and pattern,
-writes diagnostics and returns the exit status. The host passes the source
+writes diagnostics to [stderr](docs/adr/0125-standard-error.md) and
+returns the exit status. Run `target/debug/alunan explain --host examples/grep.alu`
+to trace the standard streams through the handlers. The host passes the source
 path as `argv[0]` and preserves the remaining arguments as bytes. The
 [stream example](examples/stream.alu) shows how to replace the host
 handlers in source.

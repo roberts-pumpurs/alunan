@@ -1,7 +1,7 @@
 # First milestone host contracts
 
 Use the [registry](registry.md) for all effect and capability names.
-This milestone selects eleven requests from the [full specification](README.md). The names below describe library
+This milestone selects twelve requests from the [full specification](README.md). The names below describe library
 interfaces. They add no source syntax. A binding is trusted to implement
 the entire row, including checks that depend on the target. An ordinary
 Alunan function cannot declare a foreign binding, mint a grant, cast a
@@ -45,12 +45,13 @@ lend a file without lending permission to choose another path.
 Each row returns Result with the listed success value. S names a
 [scope](../adr/0030-generic-scopes.md). A byte destination is an
 exclusive mutable slice. A source is a shared byte slice. No call
-retains a borrow after returning. Only Stdin, Stdout, WallNow, MonoNow and Entropy use launcher-provided singleton services.
+retains a borrow after returning. Stdin, Stdout, Stderr, WallNow, MonoNow and Entropy use launcher-provided singleton services.
 
 | Operation and inputs | Success | Required effect | Failure family |
 | --- | --- | --- | --- |
 | Stdin.read into destination | count | Stdin | ReadError |
 | Stdout.write from source | count | Stdout | WriteError |
+| [Stderr.write](../adr/0125-standard-error.md) from source | count | Stderr | WriteError |
 | ReadDir<S>.openRead with relative bytes | ReadFile<S> | FsOpenRead<S> | OpenError |
 | AppendDir<S>.openAppend with relative bytes | AppendFile<S> | FsOpenAppend<S> | OpenError |
 | ReadFile<S>.read into destination | count | FsRead<S> | ReadError |

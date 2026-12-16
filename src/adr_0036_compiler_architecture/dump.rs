@@ -311,7 +311,7 @@ impl Program {
             Op::FileAppendSome(f, x) => format!("{}.appendSome({})", local(*f), local(*x)),
             Op::SyncFile(f, _) => format!("{}.sync()", local(*f)),
             Op::FileAppend(f, x) => format!("{}.append({})", local(*f), local(*x)),
-            Op::Write(x) => format!("Stdout.line({})", local(*x)),
+            Op::Write(channel, x) => format!("{channel:?}.line({})", local(*x)),
             Op::Ok(x) => format!("Ok({})", local(*x)),
             Op::Failure(crate::stream::Failure::Variant(e, n)) => {
                 crate::patterns::Case::Variant(*e, *n)

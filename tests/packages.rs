@@ -348,6 +348,101 @@ fn worker_report_traces_the_cpu_query_to_its_source_and_target() {
 }
 
 #[test]
+fn matching_a_stream_signature_does_not_grant_host_io() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, method) in [
+        (
+            "Input",
+            "fn read(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, ReadError>;",
+        ),
+        (
+            "Output",
+            "fn line(bytes: Bytes) -> Result<Unit, WriteError>;",
+        ),
+        (
+            "Diagnostics",
+            "fn line(bytes: Bytes) -> Result<Unit, WriteError>;",
+        ),
+    ] {
+        let src = format!(
+            "use std::io::*; effect {name} {{ {method} }}
+            fn main() -> Unit needs {name} {{}}"
+        );
+        write(dir.path(), "app.alu", &src);
+        for cmd in ["check", "build", "run"] {
+            err(
+                dir.path(),
+                &[cmd, "app.alu"],
+                &format!("requires a handler for {name}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn grep_binds_only_the_explicit_streams_behind_its_handlers() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let out = ok(&dir, &["explain", "--host", "grep.alu"]);
+    let report = String::from_utf8(out.stdout).unwrap();
+    for chain in [
+        "StandardInput.read -> Stdin.read",
+        "Terminal.line -> Stdout.line",
+        "fail -> Stderr.line",
+    ] {
+        assert!(report.contains(chain), "{report}");
+    }
+    let bindings: Vec<_> = report
+        .lines()
+        .filter_map(|s| s.strip_prefix("binding "))
+        .map(|s| s.split_whitespace().next().unwrap())
+        .collect();
+    assert_eq!(bindings, ["Stderr.line", "Stdin.read", "Stdout.line"]);
+}
+
+#[test]
+fn diagnostic_output_is_separate_and_requires_its_own_permission() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    for imports in ["*", "{Stdout, Stderr}"] {
+        let app = format!(
+            r#"use std::io::{imports};
+            fn main() -> Unit needs Stdout, Stderr {{
+                discard Stderr.line(b"failure");
+                discard Stdout.line(b"data");
+            }}"#
+        );
+        write(path, "app.alu", &app);
+        let output = ok(path, &["run", "app.alu"]);
+        assert_eq!(output.stdout, b"data\n");
+        assert_eq!(output.stderr, b"failure\n");
+        ok(path, &["build", "app.alu", "-o", "compiled"]);
+        let native = Command::new(path.join("compiled")).output().unwrap();
+        assert_eq!(native, output);
+        for (replacement, reason) in [
+            ("needs Stdout", "requires Stderr"),
+            (
+                "needs Stdout, Stderr forbids Stderr",
+                "both needs and forbids Stderr",
+            ),
+            ("needs Stdout, Stderr forbids Wait", "violates forbids Wait"),
+        ] {
+            write(
+                path,
+                "app.alu",
+                &app.replace("needs Stdout, Stderr", replacement),
+            );
+            err(path, &["check", "app.alu"], reason);
+        }
+    }
+    write(
+        path,
+        "app.alu",
+        "fn main() -> Unit needs Stderr { discard Stderr.line(b\"\"); }",
+    );
+    err(path, &["check", "app.alu"], "std::io::Stderr");
+}
+
+#[test]
 fn a_local_threads_handler_requires_no_cpu_grant() {
     let dir = tempfile::tempdir().unwrap();
     write(

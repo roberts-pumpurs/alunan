@@ -764,7 +764,13 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             let f = local(*file);
             format!("{f}.call({f}.context, {})", local(*data))
         }
-        Op::Write(x) => format!("output.call(output.context, {})", local(*x)),
+        Op::Write(channel, x) => {
+            let writer = match channel {
+                LineOutput::Stdout => "output",
+                LineOutput::Stderr => "diagnostics",
+            };
+            format!("{writer}.call({writer}.context, {})", local(*x))
+        }
         Op::Ok(x) if matches!(body.locals[*x].0, Ty::Union(_)) => {
             let from = local(*x);
             format!(
@@ -1422,6 +1428,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         )
         .unwrap();
     }
+    let writes_line = operations().any(|op| matches!(op, Op::Write(..)));
     for i in used {
         let sig = &program.signatures[i];
         let body = &program.bodies[i];
@@ -1589,7 +1596,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         }
     }
     for (id, service) in services(&program.signatures[entry]).zip(&program.services) {
-        let host = match service {
+        match service {
             HostService::Native => {
                 let service = &program.interfaces[id];
                 let fields = service
@@ -1606,18 +1613,12 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                     .collect::<Vec<_>>()
                     .join(", ");
                 args.push(format!("(S{id}){{{fields}}}"));
-                continue;
             }
             HostService::Request(error) => {
                 writeln!(c, "static Result request{id}(void *ctx, Capability cap, Bytes key, Bytes data) {{\n    if (!cap.call || cap.call(cap.context, key, data)) return (Result){{.error={}}};\n    return (Result){{0}};\n}}", tag(*error)).unwrap();
                 args.push(format!("(S{id}){{NULL, request{id}}}"));
-                continue;
             }
-            HostService::Input => "input",
-            HostService::Output => "output",
-            HostService::Diagnostics => "diagnostics",
-        };
-        args.push(format!("(S{id}){{{host}.context, {host}.call}}"));
+        }
     }
     let (ret, end) = match program.signatures[entry].result {
         Ty::Never => ("", ""),
@@ -1662,9 +1663,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             &args,
         );
     } else if files.is_empty() {
-        let setup = if program.signatures[entry].needs.contains(&Effect::Stdout)
-            || !program.services.is_empty()
-        {
+        let setup = if writes_line {
             "signal(SIGPIPE, SIG_IGN);"
         } else {
             ""

@@ -25,7 +25,9 @@ macro_rules! bindings {
 const NATIVE: &[Binding] = bindings! {
     Stdin.read => read_input in "adr_0039_native_backend/runtime.c", "inherited stdin";
     Stdout.line => Stdout_line in "adr_0071_host_environments/native.c", "inherited stdout";
+    Stderr.line => Stderr_line in "adr_0071_host_environments/native.c", "inherited stderr";
     Stdout.write => Stdout_write in "adr_0071_host_environments/native.c", "inherited stdout";
+    Stderr.write => Stderr_write in "adr_0071_host_environments/native.c", "inherited stderr";
     Entropy.fill => Entropy_fill in "adr_0071_host_environments/native.c", "system random source";
     MonoNow.now => MonoNow_now in "adr_0071_host_environments/native.c", "monotonic clock";
     WallNow.now => WallNow_now in "adr_0071_host_environments/native.c", "wall clock";
@@ -50,7 +52,9 @@ const NATIVE: &[Binding] = bindings! {
 const COMPONENT: &[Binding] = bindings! {
     Stdin.read => read_input in "adr_0071_host_environments/wasi.c", "cli/stdin";
     Stdout.line => Stdout_line in "adr_0071_host_environments/wasi.c", "cli/stdout";
+    Stderr.line => Stderr_line in "adr_0071_host_environments/wasi.c", "cli/stderr";
     Stdout.write => Stdout_write in "adr_0071_host_environments/wasi.c", "cli/stdout";
+    Stderr.write => Stderr_write in "adr_0071_host_environments/wasi.c", "cli/stderr";
     Entropy.fill => Entropy_fill in "adr_0071_host_environments/wasi.c", "random/random";
     MonoNow.now => MonoNow_now in "adr_0071_host_environments/wasi.c", "clocks/monotonic-clock";
     WallNow.now => WallNow_now in "adr_0071_host_environments/wasi.c", "clocks/wall-clock";
@@ -74,6 +78,12 @@ pub const FLAT_LINE: Binding = Binding {
     grant: "inherited stdout",
     source: "src/adr_0039_native_backend/runtime.c",
     entry: "write_line",
+};
+
+pub const FLAT_DIAGNOSTIC: Binding = Binding {
+    service: "Stderr",
+    grant: "inherited stderr",
+    ..FLAT_LINE
 };
 
 impl Backend {

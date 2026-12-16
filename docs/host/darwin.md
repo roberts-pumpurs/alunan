@@ -35,7 +35,7 @@ Alunan operation, including all Mach ports and raw traps.
 | Contract | Public implementation | Inventory cross-check |
 | --- | --- | --- |
 | Stdin, FsRead | read into caller storage | BSD 3, 396 |
-| Stdout, FsAppend | write once on a qualified descriptor | BSD 4, 397 |
+| Stdout, Stderr, FsAppend | write once on a qualified descriptor | BSD 4, 397 |
 | FsClose | close once | BSD 6, 399 |
 | FsSync | fsync | BSD 95, fsync_nocancel |
 | Grant validation | fstat and fcntl for type and status, host controls aliases | sys_fstat, sys_fstat64, sys_fcntl |

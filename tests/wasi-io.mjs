@@ -21,6 +21,7 @@ function test(tag, malformed = 0) {
     }
     let reads = 0;
     const writes = [];
+    const diagnostics = [];
     const mem = () => new DataView(instance.exports.memory.buffer);
     const word = (p, value) => mem().setUint32(p, value, true);
     function input(p, n) {
@@ -38,9 +39,14 @@ function test(tag, malformed = 0) {
         assert.equal(mem().getUint8(p), 97);
         writes.push(n);
     }
+    function diagnostic(p, n) {
+        assert.equal(writes.length, 2);
+        diagnostics.push(Buffer.from(instance.exports.memory.buffer, p, n).toString());
+    }
     const v2 = {
         [`wasi:cli/stdin@${version}`]: {"get-stdin": () => create(1)},
         [`wasi:cli/stdout@${version}`]: {"get-stdout": () => create(2)},
+        [`wasi:cli/stderr@${version}`]: {"get-stderr": () => create(6)},
         [`wasi:io/error@${version}`]: {"[resource-drop]error": drop},
         [`wasi:io/streams@${version}`]: {
             "[method]input-stream.blocking-read"(id, n, result) {
@@ -57,6 +63,11 @@ function test(tag, malformed = 0) {
                 word(result + 8, input(p, Number(n)));
             },
             "[method]output-stream.blocking-write-and-flush"(id, p, n, result) {
+                if (id === 6) {
+                    diagnostic(p, n);
+                    word(result, 0);
+                    return;
+                }
                 assert.equal(id, 2);
                 output(p, n);
                 word(result, writes.length === 2 ? 1 : 0);
@@ -67,6 +78,29 @@ function test(tag, malformed = 0) {
         }
     };
     const v3 = {
+        [`wasi:cli/stderr@${version}`]: {
+            "[stream-new-0]write-via-stream"() {
+                return BigInt(create(6)) | (BigInt(create(7)) << 32n);
+            },
+            "write-via-stream"(id) {
+                assert.equal(id, 6);
+                drop(id);
+                return create(8);
+            },
+            "[stream-write-0]write-via-stream"(id, p, n) {
+                assert.equal(id, 7);
+                diagnostic(p, n);
+                return n << 4;
+            },
+            "[stream-drop-writable-0]write-via-stream": drop,
+            "[future-read-1]write-via-stream"(id, p) {
+                assert.equal(id, 8);
+                assert(!live.has(7) && live.has(id));
+                mem().setUint16(p, 0, true);
+                return 0;
+            },
+            "[future-drop-readable-1]write-via-stream": drop,
+        },
         [`wasi:cli/stdin@${version}`]: {
             "read-via-stream"(p) {
                 word(p, create(1));
@@ -115,6 +149,7 @@ function test(tag, malformed = 0) {
     assert.equal(instance.exports[run](), 0, `profile ${version}, tag ${tag}, count ${malformed}`);
     assert.equal(reads, 2);
     assert.deepEqual(writes, [4096, 1]);
+    assert.deepEqual(diagnostics, ["diagnostic"]);
     assert.deepEqual([...live], []);
 }
 

@@ -17,7 +17,10 @@ pub fn verify(program: &Program, path: &Path, version: &str) -> Result<(), Strin
             allowed.insert(row.grant(backend));
         }
     }
-    if allowed.contains("cli/stdin") || allowed.contains("cli/stdout") {
+    if ["cli/stdin", "cli/stdout", "cli/stderr"]
+        .iter()
+        .any(|name| allowed.contains(name))
+    {
         if p2 {
             allowed.extend(["io/error", "io/streams"]);
         } else {

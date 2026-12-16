@@ -52,6 +52,14 @@ of the input buffer for the duration of the socket call. The first
 two arguments supply the HTTP Host field and request path. The launch
 grant selects the actual network destination. Use Ctrl-C to stop the server.
 
+The client reserves stdout for reply bytes. It writes diagnostics to
+[stderr](../../docs/adr/0125-standard-error.md) after the TCP scope
+returns. Status 1 covers input and WebSocket failures. Status 2 covers
+usage errors, an oversized input, connection setup and cleanup failures.
+If the launcher refuses a grant, it exits with status 2 before `main`
+can print a diagnostic. A malformed close can produce status 1 after
+the client has already printed the reply.
+
 The [upgrade](src/handshake.alu) and [frame loop](src/frames.alu)
 implement [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html) over
 plain TCP. The server echoes text and binary messages up to 1 MiB,
@@ -97,7 +105,9 @@ that the process joins its workers within four seconds. Linux uses
 the process affinity mask. Darwin uses the online CPU count.
 
 The test interrupts the client while it waits on input and while
-its output pipe is full. It interrupts the server during a frame
+its output pipe is full. It also fills stderr, rejects the upgrade and
+checks that the socket closes before the client waits to report the
+failure. It interrupts the server during a frame
 header, an extended length and a payload. Each of those three
 peers receives exactly one close with code 1001.
 

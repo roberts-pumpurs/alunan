@@ -231,7 +231,7 @@ fn direct_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         | Op::OpenFile { path: x, .. }
         | Op::FileAppend(_, x)
         | Op::FileAppendSome(_, x)
-        | Op::Write(x)
+        | Op::Write(_, x)
         | Op::CheckPredicate(x, ..)
         | Op::Store(x, ..)
         | Op::CheckLive(x)

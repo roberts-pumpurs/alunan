@@ -132,13 +132,14 @@ uv run --script docs/research/complexity/defer.py
 - The host supplies the program name at `argv[0]`, a borrowed byte
   pattern at `argv[1]` and an allocator. Grep accepts exactly one
   argument after the name. It treats a leading hyphen literally.
-- `Input.read` fills up to 8,192 bytes of the stack array and returns
-  the number filled. Only zero means end of input. `Output.line` and
-  `Diagnostics.line` write all bytes plus a line feed to standard output
-  and standard error respectively, or report a write failure.
+- The `StandardInput` handler calls `Stdin.read` to fill up to 8,192
+  bytes of the stack array. Only zero means end of input. The
+  `Terminal` handler sends a match to `Stdout.line`. The `fail` helper
+  writes to [Stderr](adr/0125-standard-error.md). Each line operation
+  writes the bytes plus a line feed or reports a write failure.
 - The library supplies `ReadError`, `WriteError` and `OutOfMemory`.
-  The pilot assumes these errors own no resources. The host supplies
-  blocking handlers for the three I/O effects.
+  The pilot assumes these errors own no resources. All three stream
+  operations can wait.
 - `Buffer.empty` requests no storage. `appendGrowing` uses the caller's
   allocator for growth and leaves a releasable buffer on failure.
   `bytes()` borrows the initialized region. `clear()` keeps capacity.

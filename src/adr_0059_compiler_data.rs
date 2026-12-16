@@ -647,6 +647,12 @@ pub struct LoopCounter {
     pub increasing: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LineOutput {
+    Stdout,
+    Stderr,
+}
+
 #[derive(PartialEq, Eq, Hash)]
 pub enum Op {
     Abort,
@@ -742,7 +748,7 @@ pub enum Op {
     PairError([LocalId; 2], crate::recover::Constructor),
     UnwrapError(LocalId, usize),
     Failure(crate::stream::Failure),
-    Write(LocalId),
+    Write(LineOutput, LocalId),
     LendFile(LocalId),
     FileAppend(LocalId, LocalId),
     FileAppendSome(LocalId, LocalId),

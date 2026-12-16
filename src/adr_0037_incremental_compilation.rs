@@ -139,7 +139,7 @@ fn incremental_moves_refresh_both_labels_and_recheck_after_repair_or_rename() {
     assert_eq!(check(STALE, 1), 1);
     assert_eq!(check(STALE.split("fn stale").next().unwrap(), 0), 0);
     assert_eq!(check(STALE, 1), 1);
-    assert_eq!(check(GREP, 6), 0);
+    assert_eq!(check(GREP, 8), 0);
     assert_eq!(check(&format!("// shift\n{GREP}"), 0), 0);
     assert_eq!(
         check(&GREP.replace("start <=", "start == 0 && start <="), 1),

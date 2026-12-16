@@ -168,6 +168,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0122. Signed command results](adr/0122-signed-status.md) | Accepted for the prototype | Compare signed values at the target width and reject invalid exit statuses. |
 | [0123. Transfer cancellation](adr/0123-transfer-cancellation.md) | Accepted for the prototype | Report cancellation on the operation that stopped and preserve frame boundaries on shutdown. |
 | [0124. Device loans](adr/0124-device-loans.md) | Accepted for the prototype | Lend the sensor, lamp, event register and IRQ0 once each at Chip A startup. |
+| [0125. Standard error](adr/0125-standard-error.md) | Accepted for the prototype | Grant stderr separately and keep diagnostics available after a stdout failure. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

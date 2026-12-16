@@ -72,10 +72,17 @@ static WallNowResult WallNow_now(void *ctx) {
 #endif
 
 enum State { NEW, OPEN, CLOSED, FAILED };
-static enum State in_state, out_state;
+static enum State in_state;
 static Result input_failure = {.error = READ_ERROR};
-static Result output_failure = {.error = WRITE_ERROR};
-static uint32_t input_handle, output_handle;
+static uint32_t input_handle;
+typedef struct {
+  enum State state;
+  size_t failure;
+#ifndef P3
+  uint32_t handle;
+#endif
+} OutputStream;
+static OutputStream out, err;
 #ifndef P3
 typedef struct {
   uint8_t tag;
@@ -94,6 +101,7 @@ typedef struct {
 } WriteReply;
 IMPORT("cli/stdin", "get-stdin") uint32_t get_input(void);
 IMPORT("cli/stdout", "get-stdout") uint32_t get_output(void);
+IMPORT("cli/stderr", "get-stderr") uint32_t get_diagnostics(void);
 IMPORT("io/streams", "[method]input-stream.blocking-read")
 void read_chunk(uint32_t, uint64_t, ReadReply *);
 IMPORT("io/streams", "[method]output-stream.blocking-write-and-flush")
@@ -127,22 +135,22 @@ static Result receive(Array dest) {
   in_state = FAILED;
   return input_failure;
 }
-static _Bool send_chunk(Bytes src) {
-  if (out_state == NEW) {
-    output_handle = get_output();
-    out_state = OPEN;
+static inline __attribute__((always_inline)) _Bool send_chunk(OutputStream *channel, Bytes src) {
+  if (channel->state == NEW) {
+    channel->handle = channel == &err ? get_diagnostics() : get_output();
+    channel->state = OPEN;
   }
   WriteReply r;
-  write_chunk(output_handle, src.data, src.len, &r);
+  write_chunk(channel->handle, src.data, src.len, &r);
   if (!r.failed)
     return 1;
   if (r.failed == 1 && !r.error.tag)
     drop_error(r.error.error);
   else if (r.failed == 1 && r.error.tag == 1)
-    output_failure.value = IO_PIPE;
+    channel->failure = IO_PIPE;
   else
-    output_failure.value = IO_BINDING;
-  drop_output(output_handle);
+    channel->failure = IO_BINDING;
+  drop_output(channel->handle);
   return 0;
 }
 #else
@@ -164,17 +172,19 @@ IMPORT("cli/stdin", "[future-read-1]read-via-stream")
 uint32_t input_result(uint32_t, Outcome *);
 IMPORT("cli/stdin", "[future-drop-readable-1]read-via-stream")
 void drop_input_result(uint32_t);
-IMPORT("cli/stdout", "[stream-new-0]write-via-stream")
-uint64_t new_stream(void);
-IMPORT("cli/stdout", "write-via-stream") uint32_t open_output(uint32_t);
-IMPORT("cli/stdout", "[stream-write-0]write-via-stream")
-uint32_t write_stream(uint32_t, const uint8_t *, size_t);
-IMPORT("cli/stdout", "[stream-drop-writable-0]write-via-stream")
-void drop_output(uint32_t);
-IMPORT("cli/stdout", "[future-read-1]write-via-stream")
-uint32_t output_result(uint32_t, Outcome *);
-IMPORT("cli/stdout", "[future-drop-readable-1]write-via-stream")
-void drop_output_result(uint32_t);
+#define OUTPUT_IMPORTS(name, module)                                           \
+  IMPORT(module, "[stream-new-0]write-via-stream") uint64_t name##_new(void); \
+  IMPORT(module, "write-via-stream") uint32_t name##_open(uint32_t);           \
+  IMPORT(module, "[stream-write-0]write-via-stream")                           \
+  uint32_t name##_write(uint32_t, const uint8_t *, size_t);                   \
+  IMPORT(module, "[stream-drop-writable-0]write-via-stream")                   \
+  void name##_drop(uint32_t);                                                 \
+  IMPORT(module, "[future-read-1]write-via-stream")                            \
+  uint32_t name##_result(uint32_t, Outcome *);                                \
+  IMPORT(module, "[future-drop-readable-1]write-via-stream")                   \
+  void name##_finish(uint32_t)
+OUTPUT_IMPORTS(out, "cli/stdout");
+OUTPUT_IMPORTS(err, "cli/stderr");
 static uint32_t pending;
 // wasi:cli/types.error-code in wasip3.wit.
 static size_t cause(uint8_t code) {
@@ -224,34 +234,38 @@ static Result receive(Array dest) {
     return input_failure;
   return (Result){.value = n};
 }
-static _Bool send_chunk(Bytes src) {
-  uint64_t pair = new_stream();
-  uint32_t future = open_output((uint32_t)pair);
+static inline __attribute__((always_inline)) _Bool send_chunk(OutputStream *channel, Bytes src) {
+  // Both entry points pass a constant channel. Keep each canonical
+  // operation tied to the interface that created its stream and future.
+#define SEND(op) (channel == &err ? err_##op : out_##op)
+  uint64_t pair = SEND(new)();
+  uint32_t future = SEND(open)((uint32_t)pair);
   uint32_t writer = pair >> 32;
   uint32_t end = 0;
   while (src.len && !end) {
-    uint32_t status = write_stream(writer, src.data, src.len);
+    uint32_t status = SEND(write)(writer, src.data, src.len);
     size_t n = status >> 4;
     end = status & 15;
     if (n > src.len || end > 2 || (!end && !n)) {
-      output_failure.value = IO_BINDING;
+      channel->failure = IO_BINDING;
       break;
     }
     src.data += n;
     src.len -= n;
   }
-  drop_output(writer);
+  SEND(drop)(writer);
   Outcome r;
-  uint32_t status = output_result(future, &r);
-  drop_output_result(future);
-  if (output_failure.value == IO_BINDING || status)
+  uint32_t status = SEND(result)(future, &r);
+  SEND(finish)(future);
+#undef SEND
+  if (channel->failure == IO_BINDING || status)
     return 0;
   if (r.failed) {
-    output_failure.value = cause(r.code);
+    channel->failure = cause(r.code);
     return 0;
   }
   if (end == 1 && src.len)
-    output_failure.value = IO_PIPE;
+    channel->failure = IO_PIPE;
   return !src.len && end != 2;
 }
 #endif
@@ -265,34 +279,51 @@ static Result read_input(void *ctx, Array dest) {
     dest.len = LIMIT;
   return receive(dest);
 }
-static Result Stdout_write(void *ctx, Bytes src) {
+static inline __attribute__((always_inline)) Result
+stream_write(OutputStream *channel, Bytes src) {
   if (!src.len)
     return (Result){0};
   if (src.len > LIMIT)
     src.len = LIMIT;
-  if (out_state != FAILED && send_chunk(src))
+  if (channel->state != FAILED && send_chunk(channel, src))
     return (Result){.value = src.len};
-  out_state = FAILED;
-  return output_failure;
+  channel->state = FAILED;
+  return (Result){.error = WRITE_ERROR, .value = channel->failure};
 }
-static Result Stdout_line(void *ctx, Bytes src) {
+static inline __attribute__((always_inline)) Result
+stream_line(OutputStream *channel, Bytes src) {
   while (src.len) {
-    Result r = Stdout_write(ctx, src);
+    Result r = stream_write(channel, src);
     if (r.error)
       return r;
     src.data += r.value;
     src.len -= r.value;
   }
-  Result end = Stdout_write(ctx, (Bytes){(const uint8_t *)"\n", 1});
+  Result end = stream_write(channel, (Bytes){(const uint8_t *)"\n", 1});
   return end.error ? end : (Result){0};
+}
+static Result Stdout_write(void *ctx, Bytes src) {
+  return stream_write(&out, src);
+}
+static Result Stdout_line(void *ctx, Bytes src) {
+  return stream_line(&out, src);
+}
+static Result Stderr_write(void *ctx, Bytes src) {
+  return stream_write(&err, src);
+}
+static Result Stderr_line(void *ctx, Bytes src) {
+  return stream_line(&err, src);
 }
 static Reader input = {NULL, read_input};
 static Writer output = {NULL, Stdout_line};
+static Writer diagnostics = {NULL, Stderr_line};
 static void finish_wasi(void) {
   if (in_state == OPEN)
     finish_input();
 #ifndef P3
-  if (out_state == OPEN)
-    drop_output(output_handle);
+  if (out.state == OPEN)
+    drop_output(out.handle);
+  if (err.state == OPEN)
+    drop_output(err.handle);
 #endif
 }

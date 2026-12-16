@@ -182,6 +182,7 @@ fn validate_entry(
             Effect::File(operation, _) => (operation.name(), target.supports(operation.name())),
             Effect::Stdin => ("Stdin", target.supports("Stdin")),
             Effect::Stdout => ("Stdout", target.supports("Stdout")),
+            Effect::Stderr => ("Stderr", target.supports("Stderr")),
             _ => continue,
         };
         if !supported {

@@ -20,6 +20,7 @@ pub enum Behavior {
     Raise,
     Stdin,
     Stdout,
+    Stderr,
 }
 pub type Promises = BTreeSet<Behavior>;
 
@@ -39,6 +40,7 @@ pub fn parse(words: Vec<String>, site: &Span) -> Result<Promises> {
             "Raise" => Raise,
             "Stdin" => Stdin,
             "Stdout" => Stdout,
+            "Stderr" => Stderr,
             _ => {
                 return Err(Error::new(
                     site.clone(),
@@ -82,8 +84,10 @@ pub fn declaration(sig: &Signature, defs: &crate::effects::Definitions) -> Resul
             Effect::Free(_) => Free,
             Effect::Reset => Reset,
             Effect::Stdout => Stdout,
+            Effect::Stderr => Stderr,
             Effect::Stdin => Stdin,
             Effect::User(i) if defs.services[*i].name == "zzAluHostStdout" => Stdout,
+            Effect::User(i) if defs.services[*i].name == "zzAluHostStderr" => Stderr,
             Effect::User(_) | Effect::File(..) => continue,
         };
         if sig.forbids.contains(&rule) {
@@ -146,6 +150,9 @@ pub fn check(
                             require(selected, sig, span)?;
                         } else if visibility.toolchain(&callee.span) {
                             let name = crate::host::name(&services[service].name);
+                            if name == "Stderr" {
+                                deny(Stderr, name)?;
+                            }
                             if name == "Stdout" {
                                 deny(Stdout, name)?;
                             }
@@ -175,9 +182,15 @@ pub fn check(
                     deny(Wait, "read")?;
                     deny(Stdin, "read")?;
                 }
-                Op::Write(_) => {
+                Op::Write(channel, _) => {
                     deny(Wait, "write")?;
-                    deny(Stdout, "write")?;
+                    deny(
+                        match channel {
+                            LineOutput::Stdout => Stdout,
+                            LineOutput::Stderr => Stderr,
+                        },
+                        "write",
+                    )?;
                 }
                 Op::OpenFile { .. }
                 | Op::CloseFile(..)

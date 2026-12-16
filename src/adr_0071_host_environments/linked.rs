@@ -1,7 +1,7 @@
 //! Inspect dynamic references before replacing a native executable.
 //! The admitted adapter still determines arguments (for example the
 //! openat2 operation passed to syscall) and the scope of each resource.
-use super::{HostService, Program, Ty, native, reachable, requests};
+use super::{Program, Ty, native, reachable, requests};
 use crate::adr_0069_compilation_targets::{Backend, LinuxAbi, Target};
 use object::{Architecture, BinaryFormat, NameOrOrdinal, Object, ObjectKind};
 use std::{collections::BTreeSet, path::Path};
@@ -125,19 +125,11 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
             _ => {}
         }
     }
-    // Standalone commands may receive the original stream interfaces.
-    for service in &program.services {
-        match service {
-            HostService::Input => names.extend(["read", "signal"]),
-            HostService::Output | HostService::Diagnostics => names.extend(["write", "signal"]),
-            HostService::Native | HostService::Request(_) => {}
-        }
-    }
     for i in reachable(program, entry) {
         for request in requests(program, i).into_iter().filter(|r| r.host) {
             match request.service {
                 "Stdin" => names.extend(["read"]),
-                "Stdout" => names.extend(["write", "signal"]),
+                "Stdout" | "Stderr" => names.extend(["write", "signal"]),
                 "Entropy" => names.extend([if darwin { "getentropy" } else { "getrandom" }]),
                 "MonoNow" | "WallNow" => names.extend(["clock_gettime"]),
                 "FsOpenRead" | "FsOpenAppend" => {

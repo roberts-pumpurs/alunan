@@ -6,6 +6,7 @@ use std::{
 };
 
 const PILOT: &str = include_str!("../examples/grep.alu");
+const PILOT_PROOFS: [&str; 4] = ["main", "search", "matches", "StandardInput.read"];
 
 fn invoke(home: &Path, file: &Path, cmd: &str, args: &[&str]) -> Output {
     // Preload the small input. A rejected edit can exit before a parent write.
@@ -39,9 +40,18 @@ fn incremental_edits_recheck_the_changed_matcher_and_execute_the_new_body() {
     let home = tmp.path();
     let file = home.join("source.alu");
     fs::write(&file, PILOT).unwrap();
-    assert_eq!(trace(home, &file).matches("rerun arithmetic").count(), 3);
+    let first = trace(home, &file);
+    for function in PILOT_PROOFS {
+        assert!(
+            first.contains(&format!("rerun arithmetic({function})")),
+            "{first}"
+        );
+    }
     fs::write(&file, format!("// shifted\n{PILOT}")).unwrap();
-    assert_eq!(trace(home, &file).matches("reuse arithmetic").count(), 3);
+    assert_eq!(
+        trace(home, &file).matches("reuse arithmetic").count(),
+        PILOT_PROOFS.len()
+    );
     let prefix = PILOT.replace("start <=", "start == 0 && start <=");
     fs::write(&file, &prefix).unwrap();
     let edited = trace(home, &file);
@@ -53,7 +63,10 @@ fn incremental_edits_recheck_the_changed_matcher_and_execute_the_new_body() {
     assert_eq!(cached.stdout, b"ark\n");
     assert!(cached.status.success());
     fs::write(&file, PILOT).unwrap();
-    assert_eq!(trace(home, &file).matches("reuse arithmetic").count(), 3);
+    assert_eq!(
+        trace(home, &file).matches("reuse arithmetic").count(),
+        PILOT_PROOFS.len()
+    );
     assert_eq!(run(home).stdout, b"bark\nark\n");
 }
 
@@ -2092,7 +2105,10 @@ fn disk_cache_ignores_function_renumbering_but_preserves_call_equality() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();
     let file = home.join("source.alu");
-    for (source, count) in [(PILOT, 3), (include_str!("programs/observed-call.alu"), 1)] {
+    for (source, count) in [
+        (PILOT, PILOT_PROOFS.len()),
+        (include_str!("programs/observed-call.alu"), 1),
+    ] {
         fs::write(&file, source).unwrap();
         assert_eq!(
             trace(home, &file).matches("rerun arithmetic").count(),
@@ -5797,11 +5813,18 @@ fn definition_addresses_follow_the_pilot_across_edits_and_clean_builds() {
             .collect::<std::collections::BTreeMap<_, _>>()
     };
     let original = addresses(dir.path(), PILOT);
-    assert_eq!(original.len(), 6);
+    assert_eq!(original.len(), 8);
     let prefix = PILOT.replace("start <=", "start == 0 && start <=");
     let changed = addresses(dir.path(), &prefix);
     for (name, key) in &original {
-        assert_eq!(*key == changed[name], name == "fail", "{name}");
+        assert_eq!(
+            *key == changed[name],
+            matches!(
+                name.as_str(),
+                "fail" | "StandardInput.read" | "Terminal.line"
+            ),
+            "{name}"
+        );
     }
     assert_eq!(
         changed,

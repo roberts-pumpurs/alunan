@@ -42,6 +42,7 @@ Use a minimal world when the larger world would require unrelated grants.
 | --- | --- | --- |
 | Stdin | cli/stdin.get-stdin once, input-stream.blocking-read | cli/stdin.read-via-stream once, retain the stream and future |
 | Stdout | cli/stdout.get-stdout once, output-stream.blocking-write-and-flush | cli/stdout.write-via-stream per chunk, await its result |
+| [Stderr](../adr/0125-standard-error.md) | cli/stderr.get-stderr once, output-stream.blocking-write-and-flush | cli/stderr.write-via-stream per chunk, await its result |
 | MonoNow | clocks/monotonic-clock.now | clocks/monotonic-clock.now |
 | WallNow | clocks/wall-clock.now, checked unsigned seconds | clocks/system-clock.now, signed seconds |
 | Entropy | random/random.get-random-bytes, exact length | random/random.get-random-bytes, accumulate short reads |

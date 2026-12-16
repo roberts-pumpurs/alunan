@@ -1,26 +1,22 @@
 use std::io::*;
 
-effect Input {
-    fn read(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, ReadError>;
-}
-
 fn mark(left: &mut [u8], right: &mut [u8]) -> Unit {
     if left.len() > 0 { left[0] = b'L'; }
     if right.len() > 0 { right[0] = b'R'; }
 }
 
-fn fill(chunk: &mut [u8], used: usize) -> Result<Unit, ReadError> needs Input, Stdout {
+fn fill(chunk: &mut [u8], used: usize) -> Result<Unit, ReadError> needs Stdin, Stdout {
     let n = chunk.len();
     if used < n {
         let prefix = &chunk[0..used];
-        let count = Input.read(&mut chunk[used..n])?;
+        let count = Stdin.read(&mut chunk[used..n])?;
         discard Stdout.line(prefix);
         discard Stdout.line(&chunk[used..used + count]);
     }
     Ok(())
 }
 
-fn main(argv: &[Bytes]) -> Int needs Input, Stdout {
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout {
     let mut data = [b'.'; 8];
     mark(&mut data[1..3], &mut data[3..7]);
     discard Stdout.line(&data[0..8]);

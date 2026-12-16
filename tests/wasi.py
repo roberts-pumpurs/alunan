@@ -10,12 +10,12 @@ from pathlib import Path
 alu = Path(sys.argv[1] if len(sys.argv) > 1 else "target/debug/alunan").resolve()
 sources = {
     "core": "fn main() -> Unit {}",
-    "unused": """use std::io::{Stdin, Stdout};
+    "unused": """use std::io::{Stdin, Stdout, Stderr};
 fn helper() -> Unit needs Stdin {
     let mut buffer = [0u8; 1];
     discard Stdin.read(&mut buffer);
 }
-fn main() -> Unit needs Stdin, Stdout {}""",
+fn main() -> Unit needs Stdin, Stdout, Stderr {}""",
     "bits": Path("tests/programs/unsigned-bits.alu").read_text(),
     "signed": Path("tests/programs/signed-record.alu").read_text(),
     "signed-int": Path("tests/library/signed-int.alu").read_text(),
@@ -35,6 +35,17 @@ fn main() -> Int needs Stdin {
 }""",
     "line": """use std::io::*;
 fn main() -> Unit needs Stdout { discard Stdout.line(b"hi"); }""",
+    "diagnostic": """use std::io::*;
+fn main() -> Unit needs Stderr { discard Stderr.line(b"error"); }""",
+    "both": """use std::io::{Stdout, Stderr};
+fn main() -> Int needs Stderr, Stdout {
+    let data = [97u8; 4097];
+    match Stderr.write(&data[0..data.len()]) {
+        Ok(n) => {if n != 4096 {return 1;}}, Err(_) => {return 2;},
+    };
+    match Stdout.line(b"result") { Ok(_) => {}, Err(_) => {return 3;}, };
+    match Stderr.line(b"\\x00\\xff") { Ok(_) => 0, Err(_) => 4, }
+}""",
     "library-line": """use std::io::{line, Stdout};
 fn main() -> Int needs Stdout, Stall {
     match line(b"hi") { Ok(_) => {}, Err(_) => {return 1;}, };
@@ -85,11 +96,13 @@ def verify(tmp, profile, version):
         "signed": set(),
         "signed-int": set(),
         "clock": clocks,
-        "io": io | {"cli/stdin", "cli/stdout"},
+        "io": io | {"cli/stdin", "cli/stdout", "cli/stderr"},
         "widths": set(),
         "codecs": set(),
         "early": io | {"cli/stdin"},
         "line": io | {"cli/stdout"},
+        "diagnostic": io | {"cli/stderr"},
+        "both": io | {"cli/stdout", "cli/stderr"},
         "library-line": io | {"cli/stdout"},
         "streams": io | clocks | {"cli/stdin", "cli/stdout", "random/random"},
     }
@@ -128,6 +141,12 @@ def verify(tmp, profile, version):
             assert run(*cmd, data=b"skip" * 8192) == b""
         elif name == "line":
             assert run(*cmd) == b"hi\n"
+        elif name in {"diagnostic", "both"}:
+            result = subprocess.run(cmd, check=False, capture_output=True, timeout=30)
+            assert result.returncode == 0, result
+            assert result.stdout == (b"" if name == "diagnostic" else b"result\n"), result
+            expected = b"error\n" if name == "diagnostic" else b"a" * 4096 + b"\x00\xff\n"
+            assert result.stderr == expected, result
         elif name == "library-line":
             assert run(*cmd) == b"hi\n\n"
         elif name == "streams":

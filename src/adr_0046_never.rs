@@ -31,7 +31,7 @@ pub fn event_loop(body: &Body, head: BlockId, services: &[Service], span: &Span)
     if body.blocks[head].instructions.iter().any(|i| match i.op {
         Op::Read(_)
         | Op::FileRead(..)
-        | Op::Write(_)
+        | Op::Write(_, _)
         | Op::OpenFile { .. }
         | Op::CloseFile(..)
         | Op::FileAppend(..)

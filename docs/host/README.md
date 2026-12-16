@@ -21,7 +21,7 @@ ones a specific executable includes and which grants it needs.
 
 ## Full specification
 
-The eleven requests describe the first implementation milestone. The
+The twelve requests describe the first implementation milestone. The
 following contracts cover the entire pinned inventory, including calls
 that only a runtime or privileged host can make.
 
@@ -71,7 +71,7 @@ binding still counts. Preallocate bounded scratch or declare the effects.
 
 | Required operation | Darwin arm64 | Linux x86_64 and arm64 | WASI 0.2.12 and 0.3.3 |
 | --- | --- | --- | --- |
-| Stdin.read and Stdout.write | Granted streams | Granted streams | Granted binary streams |
+| Stdin.read, Stdout.write and Stderr.write | Granted streams | Granted streams | Granted binary streams |
 | FsOpenRead and FsOpenAppend | Conditional on verified flags and tree | Conditional on openat2 and tree | Excluded |
 | FsRead, FsAppend, FsSync and FsClose | Qualified file handles | Qualified file handles | Excluded |
 | WallNow and MonoNow | Public clocks | Public clocks | Versioned clock imports |

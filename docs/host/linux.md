@@ -32,7 +32,7 @@ These are the relevant families for the [shared contracts](contracts.md).
 | Contract | Family | x86_64 | arm64 |
 | --- | --- | --- | --- |
 | Stdin, FsRead | read | 0 | 63 |
-| Stdout, FsAppend | write | 1 | 64 |
+| Stdout, Stderr, FsAppend | write | 1 | 64 |
 | FsClose | close | 3 | 57 |
 | FsSync | fsync | 74 | 82 |
 | Grant validation only | fstat, newfstatat, fcntl | 5, 262, 72 | 80, 79, 25 |

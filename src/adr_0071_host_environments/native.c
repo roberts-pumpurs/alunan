@@ -47,23 +47,29 @@ static size_t Threads_count(void *ctx) {
   return n > 0 ? (size_t)n : 0;
 #endif
 }
-static _Atomic _Bool invalid_output;
-static Result output_result(Result r) {
+static _Atomic _Bool invalid_output, invalid_diagnostics;
+static Result standard_write(int fd, _Atomic _Bool *invalid, Bytes src,
+                             _Bool line) {
+  if (!line && !src.len)
+    return (Result){0};
+  if (atomic_load(invalid))
+    return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
+  Result r = line ? write_line(&fd, src) : write_prefix(fd, src);
   if (r.error && r.value == IO_BINDING)
-    atomic_store(&invalid_output, 1);
+    atomic_store(invalid, 1);
   return r;
 }
 static Result Stdout_line(void *ctx, Bytes src) {
-  if (atomic_load(&invalid_output))
-    return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
-  return output_result(write_line(&output_fd, src));
+  return standard_write(STDOUT_FILENO, &invalid_output, src, 1);
 }
 static Result Stdout_write(void *ctx, Bytes src) {
-  if (!src.len)
-    return (Result){0};
-  if (atomic_load(&invalid_output))
-    return (Result){.error = WRITE_ERROR, .value = IO_BINDING};
-  return output_result(write_prefix(STDOUT_FILENO, src));
+  return standard_write(STDOUT_FILENO, &invalid_output, src, 0);
+}
+static Result Stderr_line(void *ctx, Bytes src) {
+  return standard_write(STDERR_FILENO, &invalid_diagnostics, src, 1);
+}
+static Result Stderr_write(void *ctx, Bytes src) {
+  return standard_write(STDERR_FILENO, &invalid_diagnostics, src, 0);
 }
 #ifdef ALU_RandomError
 #ifdef __linux__

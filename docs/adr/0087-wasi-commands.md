@@ -51,6 +51,8 @@ EOF or command return. The 0.3 adapter retains the input stream and
 completion future. On early return it drops the read end and waits for
 completion. A write starts a consumer, transfers a chunk, drops the
 producer and checks the future. Failure retires the stream.
+[Standard error](0125-standard-error.md) and standard output have
+separate imports and failure state.
 
 The command waits synchronously. Wasmtime must drive pending operations.
 For 0.3 the runner enables p3 and component-model-more-async-builtins.
