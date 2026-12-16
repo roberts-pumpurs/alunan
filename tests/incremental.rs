@@ -4837,3 +4837,35 @@ fn mutual_tail_checks_reachability_before_counting_equal_transfers() {
         }
     }
 }
+
+#[test]
+fn length_guard_join_keeps_only_the_selected_length() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/length-guard-join.alu");
+    for choice in [
+        "if mid == 1 { data } else { other }",
+        "match mid == 1 { true => data, false => other, }",
+        "if mid == 1 { other } else { data }",
+    ] {
+        let edit = source.replace("if mid == 1 { data } else { other }", choice);
+        fs::write(&file, &edit).unwrap();
+        trace(home, &file);
+        let run = invoke(home, &file, "run", &[]);
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(run, invoke(&home.join("clean"), &file, "run", &[]));
+    }
+    let different = include_str!("programs/length-guard-join-other.alu");
+    for invalid in [
+        different.to_owned(),
+        different.replace("mid <= other", "mid <= data"),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &invalid);
+        assert!(
+            diagnostic.contains("invalidate borrowed bytes")
+                && !diagnostic.contains("numeric guards overlap"),
+            "{diagnostic}"
+        );
+    }
+}

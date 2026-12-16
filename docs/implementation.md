@@ -825,10 +825,16 @@ for the packaged compiler.
   and `adr_0061_constraint_checking.rs` require the same result for
   `n` and `n - 0` behind an impossible guard. Run
   `cargo test --locked mutual_tail` and compare the graph timings.
-- [ ] Keep the length of a view selected before a loop under ADRs
+- [x] [Keep the length of a view selected before a loop](adr/0054-borrow-conditions.md#length-after-a-choice) under ADRs
   0053 and 0054. In `adr_0054_borrow_conditions.rs` preserve one
   stable length for the selection without equating it to either
   input. Run `cargo test --locked length_guard`.
+- [ ] Check every literal reaching a directory open after branch
+  joins under ADRs 0029, 0033, 0034 and 0057. In
+  `adr_0034_general_refinements.rs` keep unchecked dynamic input and
+  literals in either arm order. Report each invalid name once per
+  open and keep runtime checks for unchecked input. Run
+  `cargo test --locked path_choice` and `cargo test --locked checked_open`.
 
 ### Verification rules
 

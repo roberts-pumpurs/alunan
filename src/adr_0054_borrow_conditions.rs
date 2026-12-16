@@ -24,6 +24,7 @@ enum Input<'a> {
     Parameter(&'a str, u64),
     Constant(usize),
     Snapshot(u64),
+    SelectedLength(u64),
     Derived(&'a Op),
 }
 
@@ -81,7 +82,21 @@ fn inputs<'a>(body: &'a Body, signature: &'a Signature) -> BTreeMap<LocalId, Inp
                 continue;
             };
             if !defined.insert(id) || matches!(inst.op, Op::ForgetCounter) {
-                inputs.remove(&id);
+                // Multiple arms can initialize one immutable view. Outside
+                // a cycle only one arm runs, so keep its length as a fresh
+                // snapshot without equating it to any particular source.
+                let selected = sequence(body.locals[id].0)
+                    && matches!(inst.op, Op::Copy(_))
+                    && !repeated.contains(&block)
+                    && matches!(
+                        inputs.get(&id),
+                        Some(Input::Snapshot(_) | Input::SelectedLength(_))
+                    );
+                if selected {
+                    inputs.insert(id, Input::SelectedLength(max));
+                } else {
+                    inputs.remove(&id);
+                }
                 unstable.insert(id);
                 continue;
             }
@@ -194,6 +209,26 @@ impl Proofs<'_> {
         for &(_, a, b, _) in &guards {
             pending.extend([a, b]);
         }
+        let mut needed = std::collections::BTreeSet::new();
+        let mut include_inputs = |pending: &mut Vec<LocalId>| {
+            let mut selected = false;
+            while let Some(id) = pending.pop() {
+                if !needed.insert(id) {
+                    continue;
+                }
+                match stable.get(&id) {
+                    Some(Input::SelectedLength(_)) => selected = true,
+                    Some(Input::Derived(op)) => match **op {
+                        Op::Copy(x) | Op::Len(x) => pending.push(x),
+                        Op::Binary(_, x, y) => pending.extend([x, y]),
+                        _ => unreachable!(),
+                    },
+                    _ => {}
+                }
+            }
+            selected
+        };
+        let selected_guard = include_inputs(&mut pending);
         if let Some((view, write)) = overlap {
             view.inputs(&mut pending);
             write.inputs(&mut pending);
@@ -207,18 +242,7 @@ impl Proofs<'_> {
                 }
             }
         }
-        let mut needed = std::collections::BTreeSet::new();
-        while let Some(id) = pending.pop() {
-            if needed.insert(id)
-                && let Some(Input::Derived(op)) = stable.get(&id)
-            {
-                match **op {
-                    Op::Copy(x) | Op::Len(x) => pending.push(x),
-                    Op::Binary(_, x, y) => pending.extend([x, y]),
-                    _ => unreachable!(),
-                }
-            }
-        }
+        include_inputs(&mut pending);
         stable.retain(|id, _| needed.contains(id));
         // The dataflow pass rediscovers conflicts on every revision.
         // Only reuse the numeric contradiction for this precise query.
@@ -252,7 +276,10 @@ impl Proofs<'_> {
                 .entry(id)
                 .or_insert_with(|| {
                     let x = Int::fresh_const("input");
-                    if let Input::Parameter(_, max) | Input::Snapshot(max) = stable[&id] {
+                    if let Input::Parameter(_, max)
+                    | Input::Snapshot(max)
+                    | Input::SelectedLength(max) = stable[&id]
+                    {
                         solver.assert(x.ge(0));
                         solver.assert(x.le(Int::from_u64(max)));
                     }
@@ -335,7 +362,9 @@ impl Proofs<'_> {
             SatResult::Sat => {
                 // A model witnesses the displayed comparisons only. Other
                 // path constraints and the values of calls are unknown.
-                if let Some(model) = solver.get_model() {
+                // A selected length is independent of its possible sources
+                // in the solver. Its model need not realize the source choice.
+                if !selected_guard && let Some(model) = solver.get_model() {
                     let values = terms
                         .iter()
                         .filter_map(|(id, x)| {

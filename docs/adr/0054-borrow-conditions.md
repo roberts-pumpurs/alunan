@@ -156,3 +156,19 @@ contracts](../../tests/programs/borrow-contract-overlap.alu) and
 after [changing the calls](../../tests/programs/borrow-contract-caller.alu).
 The first edit reports both writes. The second reports both arguments.
 The generated C retains only the two source branches in `write`.
+
+## Length after a choice
+
+In [length-guard-join.alu](../../tests/programs/length-guard-join.alu),
+search for `saved`. An `if` selects a view once before the loop.
+Every iteration sees the same length, so the two guards exclude
+each other. The compiler gives that length one symbol. It cannot
+assume the choice always selects `data` or always selects `other`.
+
+[Reading a different length](../../tests/programs/length-guard-join-other.alu)
+allows a conflict. The diagnostic marks the guards and the last use.
+It omits example values when a guard depends on a choice the solver
+cannot reconstruct. A choice inside the loop can change on each visit.
+
+Run `cargo test --locked length_guard` for both arm orders, a `match`,
+and edits that use the length of either input in the second guard.

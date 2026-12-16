@@ -3928,6 +3928,7 @@ fn io_variant_distinguishes_named_and_other_host_failures() {
 #[test]
 fn length_guard_preserves_only_the_loop_choice_and_write_conditions() {
     check_guarded_output("length-guard", 3, &["L\nL\nR\nR\nR\nR"]);
+    check_guarded_output("length-guard-join", 4, &["L\nL\nR\nR\nL\nL"]);
 }
 
 #[test]

@@ -1,0 +1,19 @@
+fn select(data: Bytes, other: Bytes, mid: usize) -> Unit needs Stdout {
+    let saved = if mid == 1 { data } else { other };
+    let mut left = [b'L'; 1];
+    let mut right = [b'R'; 1];
+    let mut i = 0;
+    while i < 2 {
+        let line = if saved.len() < mid { &left[0..1] } else { &right[0..1] };
+        if mid <= saved.len() { left[0] = b'x'; }
+        discard Stdout.line(line);
+        i += 1;
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdout {
+    select(b"", b"a", 1);
+    select(b"a", b"", 1);
+    select(b"aa", b"", 2);
+    0
+}
