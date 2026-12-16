@@ -166,6 +166,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0120. Managed directories](adr/0120-managed-directories.md) | Accepted for the prototype | Require a qualified tree and preserve an interrupted close. |
 | [0121. Directory inputs](adr/0121-directory-inputs.md) | Accepted for the prototype | Choose grants by access mode and policy. Release launch resources in reverse order. |
 | [0122. Signed command results](adr/0122-signed-status.md) | Accepted for the prototype | Compare signed values at the target width and reject invalid exit statuses. |
+| [0123. Transfer cancellation](adr/0123-transfer-cancellation.md) | Accepted for the prototype | Report cancellation on the operation that stopped and preserve frame boundaries on shutdown. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

@@ -343,8 +343,10 @@ pub fn emit(
         c.push_str(include_str!("wasi.c"));
         return bindings;
     }
-    if names.iter().any(|s| s.starts_with("Net")) {
-        c.push_str("\n#define ALU_NETWORK\n");
+    let network = names.iter().any(|s| s.starts_with("Net"));
+    if network {
+        // The shared stdio loops precede the target provider.
+        c.insert_str(0, "#define ALU_NETWORK\n");
     }
     for (service, flag) in [
         ("NetAccept", "LISTEN"),
@@ -357,7 +359,7 @@ pub fn emit(
         }
     }
     c.push_str(include_str!("native.c"));
-    if names.iter().any(|s| s.starts_with("Net")) {
+    if network {
         let outbound = if names.contains("NetConnect") {
             crate::adr_0039_native_backend::outbound_slots(program, entry)
         } else {

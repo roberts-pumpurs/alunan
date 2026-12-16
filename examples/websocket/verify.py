@@ -9,18 +9,20 @@ from contextlib import asynccontextmanager
 import hashlib
 import os
 from pathlib import Path
+import select
 import signal
 import socket
 import struct
 import subprocess
 import sys
+import tempfile
 
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 
 BIN = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "target/aarch64-apple-darwin/websocket"
 HOST = "127.0.0.1"
-BASE = {k: v for k, v in os.environ.items() if not k.startswith("ALUNAN_")}
+BASE = {k: v for k, v in os.environ.items() if not k.startswith("ALUNAN_") and k != "FAIL_ADOPTION"}
 
 
 def unused_port():
@@ -97,14 +99,19 @@ async def client_protocol_errors():
         assert await masked(reader, 129) == b"test"
         writer.write(invalid)
         await writer.drain()
-        return await masked(reader, 136)
+        close = await masked(reader, 136)
+        assert await reader.read() == b"", "client sent bytes after close"
+        return close
 
-    for invalid, expected in [
-        (frame(129, b"wrong mask"), 1002),
-        (b"\x81\x01\xff", 1007),
-        (b"\x88\x02\x03\xe8", 1000),
-        (b"\x82\x7f" + struct.pack("!Q", 1 << 63), 1002),
-        (b"\x82\x7f" + struct.pack("!Q", 1048577), 1009),
+    for invalid, expected, output in [
+        (frame(129, b"wrong mask"), 1002, b""),
+        (b"\x81\x01\xff", 1007, b""),
+        (b"\x88\x02\x03\xe8", 1000, b""),
+        (b"\x82\x7f" + struct.pack("!Q", 1 << 63), 1002, b""),
+        (b"\x82\x7f" + struct.pack("!Q", 1048577), 1009, b""),
+        # A reply starts the client's close handshake. An invalid reply
+        # to that close must fail without sending a second close.
+        (b"\x81\x01x\x88\x01x", 1000, b"x"),
     ]:
         result = asyncio.get_running_loop().create_future()
 
@@ -117,8 +124,51 @@ async def client_protocol_errors():
                 writer.close()
 
         async with await asyncio.start_server(handler, HOST, 0) as bad:
-            assert await client(bad.sockets[0].getsockname()[1], "test", status=1) == b""
+            assert await client(bad.sockets[0].getsockname()[1], "test", status=1) == output
             assert await asyncio.wait_for(result, 2) == struct.pack("!H", expected)
+
+
+async def client_shutdown():
+    closed = asyncio.Event()
+
+    async def reply(peer):
+        assert await peer.recv() == "test"
+        await peer.send(bytes(1048576))
+        await peer.wait_closed()
+        closed.set()
+
+    async with serve(reply, HOST, 0, compression=None) as server:
+        address = f"{HOST}:{server.sockets[0].getsockname()[1]}"
+        for reading in [True, False]:
+            # Keep both ends open. Only the signal can end the blocked transfer.
+            r, w = os.pipe()
+            with os.fdopen(r, "rb", buffering=0) as source, os.fdopen(w, "wb", buffering=0) as sink:
+                if reading:
+                    sink.write(b"x")
+                proc = await asyncio.create_subprocess_exec(
+                    BIN / "client", address, "/echo", "--binary-stdin" if reading else "test",
+                    env=dict(BASE, ALUNAN_CONNECT=address),
+                    stdin=source if reading else asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.DEVNULL if reading else sink)
+                try:
+                    # Wait for an empty input pipe or a full output pipe.
+                    for _ in range(300):
+                        ready, writable, _ = select.select([source], [sink], [], 0)
+                        if (reading and not ready) or (not reading and not writable):
+                            break
+                        await asyncio.sleep(.01)
+                    else:
+                        raise TimeoutError("no pipe progress")
+                    proc.send_signal(signal.SIGINT if reading else signal.SIGTERM)
+                    assert await asyncio.wait_for(proc.wait(), 3) == 1
+                    assert os.get_blocking(r) and os.get_blocking(w)
+                    if not reading:
+                        await asyncio.wait_for(closed.wait(), 2)
+                finally:
+                    if proc.returncode is None:
+                        proc.kill()
+                        await proc.wait()
+    print("client cancelled blocked stdin and stdout and released the connection", flush=True)
 
 
 def upgrade(key=b"dGhlIHNhbXBsZSBub25jZQ=="):
@@ -399,6 +449,12 @@ async def exercise(port, proc):
     assert len(remaining) == 1, remaining
     print("only listener remains after disconnects", flush=True)
     live = await asyncio.gather(*(connect(uri, proxy=None) for _ in range(2 * workers)))
+    incomplete = []
+    for data in [b"\x82", b"\x82\xfe\x00", frame(130, b"body")[:-1]]:
+        reader, writer = await raw(port)
+        writer.write(data)
+        await writer.drain()
+        incomplete.append((reader, writer))
     async with blocked_reader(port):
         reader, partial = await asyncio.open_connection(HOST, port)
         partial.write(b"GET /")
@@ -409,14 +465,69 @@ async def exercise(port, proc):
         await asyncio.wait_for(reader.read(), 1)
         partial.close()
         await partial.wait_closed()
+    for reader, writer in incomplete:
+        assert await asyncio.wait_for(reader.read(), 1) == b"\x88\x02\x03\xe9"
+        writer.close()
+        await writer.wait_closed()
     await asyncio.gather(*(peer.wait_closed() for peer in live))
     assert all(p.close_code == 1001 for p in live), [p.close_code for p in live]
     print(f"shutdown interrupted a blocked write and closed {len(live)} peers with 1001", flush=True)
 
 
+async def shutdown_faults(binary):
+    for request, expected, status in [
+        (frame(136, b"\x03\xe8"), b"\x88\x02\x03\xe8", 0),
+        (frame(129, b"\xff"), b"\x88\x02\x03\xef", 0),
+        (frame(129, b"hello"), b"\x81\x05he", 0),
+        (None, b"", 2),
+    ]:
+        port = unused_port()
+        env = dict(BASE, ALUNAN_THREADS="all", ALUNAN_LISTEN=f"{HOST}:{port}")
+        if request is None:
+            env["FAIL_ADOPTION"] = "1"
+        proc = await asyncio.create_subprocess_exec(binary, env=env)
+        try:
+            for _ in range(100):
+                try:
+                    if request is None:
+                        reader, writer = await asyncio.open_connection(HOST, port)
+                    else:
+                        reader, writer = await raw(port)
+                    break
+                except ConnectionRefusedError:
+                    await asyncio.sleep(.02)
+            else:
+                raise TimeoutError("shutdown test server startup")
+            if request is not None:
+                writer.write(request)
+                await writer.drain()
+            reply = await asyncio.wait_for(reader.read(), 3)
+            writer.close()
+            await writer.wait_closed()
+            assert reply == expected, (reply, expected)
+            assert await asyncio.wait_for(proc.wait(), 3) == status
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+    print("shutdown sent no extra frame and reported a failed socket release", flush=True)
+
+
 async def main():
+    if len(sys.argv) == 1:
+        root = Path(__file__).resolve().parent
+        compiler = root.parents[1] / "target/debug/alunan"
+        with tempfile.TemporaryDirectory() as work:
+            server = Path(work) / "server"
+            source = subprocess.check_output([compiler, "dump-c", "--locked", "--bin", "server"], cwd=root)
+            subprocess.run(["cc", "-std=c11", "-O1", "-include", root / "shutdown.c",
+                            "-x", "c", "-", "-o", server], input=source, check=True)
+            await shutdown_faults(server)
+    elif len(sys.argv) == 3:
+        await shutdown_faults(sys.argv[2])
     await independent_server()
     await client_protocol_errors()
+    await client_shutdown()
     port = unused_port()
     address = f"{HOST}:{port}"
     env = dict(BASE, ALUNAN_THREADS="all", ALUNAN_LISTEN=address)

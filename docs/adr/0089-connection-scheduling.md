@@ -49,8 +49,9 @@ The kernel buffers and bounded input window apply backpressure.
 
 SIGINT and SIGTERM set an atomic flag. Poll checks it at least once
 per 100 ms timeout, subject to scheduling. Stop admission and resume
-all blocked callbacks. The server attempts close code 1001 for upgraded
-peers. A blocked peer may miss it. Close descriptors, retire task
+all blocked callbacks. The server attempts close code 1001 after a
+[cancelled read or wait](0123-transfer-cancellation.md). A blocked
+peer may miss it. Close descriptors, retire task
 storage, join workers and close the listener. There is no forced
 cancellation of arbitrary user code.
 

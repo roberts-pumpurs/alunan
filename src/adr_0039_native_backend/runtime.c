@@ -30,10 +30,13 @@ static int memcmp(const void *a, const void *b, size_t n) {
 // A native error keeps its errno until the caller matches a portable cause.
 // The component and board ABIs have no errno namespace.
 #ifdef ALU_FREESTANDING
-enum { IO_DENIED=1, IO_WOULD_BLOCK, IO_ENCODING, IO_PIPE, IO_FULL, IO_QUOTA };
+enum { IO_DENIED=1, IO_WOULD_BLOCK, IO_ENCODING, IO_PIPE, IO_FULL, IO_QUOTA,
+       IO_INTR, IO_TIMEOUT, IO_RESET, IO_NOT_CONNECTED, IO_CANCELLED };
 #else
 enum { IO_DENIED=EACCES, IO_WOULD_BLOCK=EAGAIN, IO_ENCODING=EILSEQ,
-       IO_PIPE=EPIPE, IO_FULL=ENOSPC, IO_QUOTA=EDQUOT };
+       IO_PIPE=EPIPE, IO_FULL=ENOSPC, IO_QUOTA=EDQUOT,
+       IO_INTR=EINTR, IO_TIMEOUT=ETIMEDOUT, IO_RESET=ECONNRESET,
+       IO_NOT_CONNECTED=ENOTCONN, IO_CANCELLED=ECANCELED };
 #endif
 #define IO_ZERO (SIZE_MAX - 2)
 #define IO_BINDING (SIZE_MAX - 1)
@@ -46,6 +49,7 @@ static uint64_t write_cause(uint64_t code) {
 static uint64_t read_cause(uint64_t code) {
     switch (write_cause(code)) {
     case IO_DENIED: return IO_DENIED;
+    case IO_INTR: case IO_TIMEOUT: case IO_RESET: case IO_NOT_CONNECTED: case IO_CANCELLED:
     case IO_WOULD_BLOCK: case IO_ENCODING: case IO_BINDING: case SIZE_MAX: return code;
     default: return 0;
     }
@@ -102,6 +106,9 @@ static Bytes argument(Arguments argv, size_t i) {
 }
 
 static int input_fd = STDIN_FILENO, output_fd = STDOUT_FILENO, diagnostics_fd = STDERR_FILENO;
+#ifdef ALU_NETWORK
+static int stdio_ready(int fd, _Bool writing);
+#endif
 static size_t io_request_size(size_t len) {
 #ifdef __linux__
     if (len > 0x7ffff000) return 0x7ffff000;
@@ -115,6 +122,10 @@ static Result read_input(void *context, Array dest) {
     size_t request = io_request_size(dest.len);
     ssize_t n;
     do {
+#ifdef ALU_NETWORK
+        if (context == &input_fd && !stdio_ready(STDIN_FILENO, 0))
+            return (Result){.error=READ_ERROR, .value=errno};
+#endif
         n = read(*(int *)context, dest.data, request);
     } while (n < 0 && errno == EINTR);
     if (n < 0) return (Result){.error=READ_ERROR, .value=errno};
@@ -130,6 +141,10 @@ static Result write_prefix(int fd, Bytes src) {
     size_t request = io_request_size(src.len);
     ssize_t n;
     do {
+#ifdef ALU_NETWORK
+        if (fd == STDOUT_FILENO && !stdio_ready(fd, 1))
+            return (Result){.error=WRITE_ERROR, .value=errno};
+#endif
         n = write(fd, src.data, request);
     } while (n < 0 && errno == EINTR);
     if (n < 0) return (Result){.error=WRITE_ERROR, .value=errno};

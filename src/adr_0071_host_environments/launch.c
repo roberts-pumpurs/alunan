@@ -8,16 +8,20 @@ static int prepare_host(void) {
   if (!endpoint(getenv("ALUNAN_CONNECT"), &remote))
     return 0;
 #endif
+#if defined(ALU_NETWORK) || defined(ALU_OUTPUT)
+  if (signal(SIGPIPE, SIG_IGN) == SIG_ERR)
+    return 0;
+#endif
+#ifdef ALU_NETWORK
+  // A blocking stream transfer must return to the cancellation check.
+  struct sigaction action = {.sa_handler = request_stop};
+  if (sigemptyset(&action.sa_mask) || sigaction(SIGINT, &action, NULL) ||
+      sigaction(SIGTERM, &action, NULL))
+    return 0;
+#endif
 #ifdef ALU_LISTEN
   if (!listen_at(getenv("ALUNAN_LISTEN")))
     return 0;
-#endif
-#if defined(ALU_NETWORK) || defined(ALU_OUTPUT)
-  signal(SIGPIPE, SIG_IGN);
-#endif
-#ifdef ALU_NETWORK
-  signal(SIGINT, request_stop);
-  signal(SIGTERM, request_stop);
 #endif
   return 1;
 }

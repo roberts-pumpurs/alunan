@@ -217,6 +217,7 @@ fn file_failure(failure: &Failure, layout: &str) -> String {
 fn io_code(failure: Failure) -> &'static str {
     use std::io::ErrorKind::*;
     match failure {
+        Failure::ReadCancelled | Failure::WriteCancelled => "IO_CANCELLED",
         Failure::LineTooLong => "SIZE_MAX",
         Failure::ReadBinding | Failure::WriteBinding => "IO_BINDING",
         Failure::Read(kind) | Failure::Write(kind) => match kind {
@@ -227,6 +228,10 @@ fn io_code(failure: Failure) -> &'static str {
             StorageFull => "IO_FULL",
             WriteZero => "IO_ZERO",
             QuotaExceeded => "IO_QUOTA",
+            Interrupted => "IO_INTR",
+            TimedOut => "IO_TIMEOUT",
+            ConnectionReset => "IO_RESET",
+            NotConnected => "IO_NOT_CONNECTED",
             Other => "0",
             _ => unreachable!("no constructor for this I/O failure"),
         },
@@ -825,10 +830,13 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                     payload = index.to_string();
                     (variant_tag.as_str(), payload.as_str())
                 }
-                Failure::Read(_) | Failure::LineTooLong | Failure::ReadBinding => {
-                    ("READ_ERROR", io_code(*failure))
+                Failure::Read(_)
+                | Failure::ReadCancelled
+                | Failure::LineTooLong
+                | Failure::ReadBinding => ("READ_ERROR", io_code(*failure)),
+                Failure::Write(_) | Failure::WriteCancelled | Failure::WriteBinding => {
+                    ("WRITE_ERROR", io_code(*failure))
                 }
-                Failure::Write(_) | Failure::WriteBinding => ("WRITE_ERROR", io_code(*failure)),
                 Failure::OutOfMemory => ("OUT_OF_MEMORY", "0"),
                 Failure::Full => ("FULL", "0"),
                 Failure::Overflow => ("OVERFLOW", "0"),

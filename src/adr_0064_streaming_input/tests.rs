@@ -54,6 +54,33 @@ fn short_reads_preserve_split_patterns_raw_bytes_and_the_final_line() {
 }
 
 #[test]
+fn cancelled_streams_preserve_the_cause_across_handlers() {
+    struct Cancelled;
+    impl Read for Cancelled {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(rustix::io::Errno::CANCELED.into())
+        }
+    }
+    impl io::Write for Cancelled {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(rustix::io::Errno::CANCELED.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let program = compile(STREAM).unwrap();
+    assert_eq!(
+        program.stream(b"ark", &mut Cancelled, &mut Vec::new()),
+        Some(Err(Failure::ReadCancelled))
+    );
+    assert_eq!(
+        program.stream(b"ark", &mut &b"ark\n"[..], &mut Cancelled),
+        Some(Err(Failure::WriteCancelled))
+    );
+}
+
+#[test]
 fn errors_stop_the_loop_without_reporting_an_unfinished_line() {
     let program = compile(STREAM).unwrap();
     let mut input = ShortReads {

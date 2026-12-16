@@ -18,6 +18,18 @@ fn main() -> Int needs Stdin, Stdout, Stall {
         Err(_) => {return 7;}, Ok(_) => {return 8;},
     };
     match Stdin.read(&mut buffer) {
+        Err(ReadError.TimedOut) => {}, Err(_) => {return 31;}, Ok(_) => {return 32;},
+    };
+    match Stdin.read(&mut buffer) {
+        Err(ReadError.Cancelled) => {}, Err(_) => {return 33;}, Ok(_) => {return 34;},
+    };
+    match Stdin.read(&mut buffer) {
+        Err(ReadError.Reset) => {}, Err(_) => {return 35;}, Ok(_) => {return 36;},
+    };
+    match Stdin.read(&mut buffer) {
+        Err(ReadError.NotConnected) => {}, Err(_) => {return 37;}, Ok(_) => {return 38;},
+    };
+    match Stdin.read(&mut buffer) {
         Err(ReadError.BindingError) => {}, Err(_) => {return 9;}, Ok(_) => {return 10;},
     };
     match Stdin.read(&mut buffer) {
@@ -42,6 +54,18 @@ fn main() -> Int needs Stdin, Stdout, Stall {
     match line(b"zero") {
         Err(WriteFailure.WriteZero(n)) => {if n != 1 {return 22;}},
         Err(_) => {return 23;}, Ok(_) => {return 24;},
+    };
+    match Stdout.write(b"a") {
+        Err(WriteError.TimedOut) => {}, Err(_) => {return 39;}, Ok(_) => {return 40;},
+    };
+    match Stdout.write(b"b") {
+        Err(WriteError.Cancelled) => {}, Err(_) => {return 41;}, Ok(_) => {return 42;},
+    };
+    match Stdout.write(b"c") {
+        Err(WriteError.Reset) => {}, Err(_) => {return 43;}, Ok(_) => {return 44;},
+    };
+    match Stdout.write(b"d") {
+        Err(WriteError.NotConnected) => {}, Err(_) => {return 45;}, Ok(_) => {return 46;},
     };
     match writeAll(b"bad") {
         Err(WriteFailure.Uncertain(n, e)) => {

@@ -1,4 +1,5 @@
-use std::net::TcpStream;
+use std::net::{TcpStream, ReceiveFailure};
+use std::io::ReadError;
 use std::net::{serve, NetAccept, NetReceive, NetSend, NetClose};
 use std::thread::{Threads, parallel};
 use websocket::{Peer, acceptUpgrade, receive, sendServer};
@@ -13,18 +14,25 @@ handler Echo implements Peer {
 }
 
 fn connection(stream: &TcpStream) -> Unit
-    needs NetReceive, NetSend, Threads, Stall, Suspend {
+    needs NetReceive, NetSend, Stall, Suspend {
     match acceptUpgrade(stream) {
         Ok(true) => {},
         Ok(false) => {return ();},
         Err(_) => {return ();},
     };
-    discard handle receive(stream, false) with Echo;
-    if Threads.stopping() { discard sendServer(stream, 8u8, b"\x03\xe9"); }
+    let result = handle receive(stream, false) with Echo;
+    match move result {
+        Err(ReceiveFailure.Read(_, cause)) => match move cause {
+            ReadError.Cancelled => { discard sendServer(stream, 8u8, b"\x03\xe9"); },
+            _: ReadError => {},
+        },
+        Err(_) => {},
+        Ok(_) => {},
+    }
 }
 
 fn worker(index: usize, total: usize) -> Int
-    needs NetAccept, NetReceive, NetSend, NetClose, Threads, Stall, Suspend {
+    needs NetAccept, NetReceive, NetSend, NetClose, Stall, Suspend {
     serve(connection)
 }
 

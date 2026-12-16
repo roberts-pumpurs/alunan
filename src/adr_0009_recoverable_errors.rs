@@ -207,7 +207,7 @@ pub fn success_type(
 pub struct IoVariant(&'static str, pub crate::stream::Failure);
 
 impl IoVariant {
-    pub const ALL: [Self; 14] = {
+    pub const ALL: [Self; 24] = {
         use crate::stream::Failure::*;
         use std::io::ErrorKind::*;
         [
@@ -217,6 +217,11 @@ impl IoVariant {
             Self("Denied", Read(PermissionDenied)),
             Self("Encoding", Read(InvalidData)),
             Self("BindingError", ReadBinding),
+            Self("Interrupted", Read(Interrupted)),
+            Self("TimedOut", Read(TimedOut)),
+            Self("Reset", Read(ConnectionReset)),
+            Self("NotConnected", Read(NotConnected)),
+            Self("Cancelled", ReadCancelled),
             Self("BrokenPipe", Write(BrokenPipe)),
             Self("Full", Write(StorageFull)),
             Self("WriteZero", Write(WriteZero)),
@@ -224,6 +229,11 @@ impl IoVariant {
             Self("WouldBlock", Write(WouldBlock)),
             Self("Denied", Write(PermissionDenied)),
             Self("Encoding", Write(InvalidData)),
+            Self("Interrupted", Write(Interrupted)),
+            Self("TimedOut", Write(TimedOut)),
+            Self("Reset", Write(ConnectionReset)),
+            Self("NotConnected", Write(NotConnected)),
+            Self("Cancelled", WriteCancelled),
             Self("BindingError", WriteBinding),
         ]
     };
@@ -231,7 +241,7 @@ impl IoVariant {
     pub fn member(self) -> Errors {
         use crate::stream::Failure;
         match self.1 {
-            Failure::Write(_) | Failure::WriteBinding => Errors::WRITE,
+            Failure::Write(_) | Failure::WriteCancelled | Failure::WriteBinding => Errors::WRITE,
             _ => Errors::READ,
         }
     }

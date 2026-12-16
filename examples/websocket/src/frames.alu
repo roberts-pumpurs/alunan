@@ -99,15 +99,15 @@ fn payload(stream: &TcpStream, data: &mut [u8], masked: Bool) -> Result<Unit, Re
     Ok(())
 }
 
-fn fail(stream: &TcpStream, reason: Bytes) -> Result<Bool, ReceiveFailure> needs Peer, Suspend {
-    discard Peer.send(stream, 8u8, reason);
+fn fail(stream: &TcpStream, closing: Bool, reason: Bytes) -> Result<Bool, ReceiveFailure> needs Peer, Suspend {
+    if !closing { discard Peer.send(stream, 8u8, reason); }
     Ok(false)
 }
 
 fn closeFrame(stream: &TcpStream, data: Bytes, closing: Bool)
     -> Result<Bool, ReceiveFailure> needs Peer, Suspend {
-    if !validClose(data) { return fail(stream, b"\x03\xea"); }
-    if data.len() >= 2 && !validUtf8(&data[2..data.len()]) { return fail(stream, b"\x03\xef"); }
+    if !validClose(data) { return fail(stream, closing, b"\x03\xea"); }
+    if data.len() >= 2 && !validUtf8(&data[2..data.len()]) { return fail(stream, closing, b"\x03\xef"); }
     if closing { return Ok(true); }
     discard Peer.send(stream, 8u8, data);
     Ok(false)
@@ -132,7 +132,12 @@ pub fn receive(stream: &TcpStream, client: Bool) -> Result<Bool, ReceiveFailure>
     let mut kind = 0u8;
     let mut closing = false;
     loop {
-        if !client && kind == 0u8 && !NetReceive.wait(stream) { return Ok(false); }
+        if !client && kind == 0u8 {
+            match NetReceive.wait(stream) {
+                Ok(_) => {},
+                Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
+            };
+        }
         let got = match NetReceive.read(stream, &mut head) {
             Ok(n) => n,
             Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
@@ -141,36 +146,36 @@ pub fn receive(stream: &TcpStream, client: Bool) -> Result<Bool, ReceiveFailure>
         if got == 1 { readExact(stream, &mut head[1..2])?; }
         let fin = head[0] >= 128u8;
         let masked = head[1] >= 128u8;
-        if masked == client { return fail(stream, b"\x03\xea"); }
+        if masked == client { return fail(stream, closing, b"\x03\xea"); }
         let code = bitAnd(head[0], 0x7fu8);
-        if code > 10u8 || (code > 2u8 && code < 8u8) { return fail(stream, b"\x03\xea"); }
+        if code > 10u8 || (code > 2u8 && code < 8u8) { return fail(stream, closing, b"\x03\xea"); }
         let n = match length(stream, head[1]) {
             Ok(size) => size,
-            Err(LengthError.Malformed) => { return fail(stream, b"\x03\xea"); },
+            Err(LengthError.Malformed) => { return fail(stream, closing, b"\x03\xea"); },
             Err(e: ReceiveFailure) => { return Err(move e); },
         };
         if code >= 8u8 {
-            if !fin || n > small.len() { return fail(stream, b"\x03\xea"); }
+            if !fin || n > small.len() { return fail(stream, closing, b"\x03\xea"); }
             payload(stream, &mut small[0..n], masked)?;
             let data = &small[0..n];
             if code == 8u8 { return closeFrame(stream, data, closing); }
             if code == 9u8 && !Peer.send(stream, 10u8, data) { return Ok(false); }
         } else {
             if code == 0u8 {
-                if kind == 0u8 { return fail(stream, b"\x03\xea"); }
+                if kind == 0u8 { return fail(stream, closing, b"\x03\xea"); }
             } else {
-                if kind != 0u8 { return fail(stream, b"\x03\xea"); }
+                if kind != 0u8 { return fail(stream, closing, b"\x03\xea"); }
                 kind = code;
             }
             let end = match fragment(stream, &mut message, used, n, masked) {
                 Ok(end) => end,
-                Err(FragmentError.TooLarge) => { return fail(stream, b"\x03\xf1"); },
+                Err(FragmentError.TooLarge) => { return fail(stream, closing, b"\x03\xf1"); },
                 Err(e: ReceiveFailure) => { return Err(move e); },
             };
             used = end;
             if fin {
                 let data = &message[0..end];
-                if kind == 1u8 && !validUtf8(data) { return fail(stream, b"\x03\xef"); }
+                if kind == 1u8 && !validUtf8(data) { return fail(stream, closing, b"\x03\xef"); }
                 if !closing && !Peer.deliver(stream, kind, data) { return Ok(false); }
                 if client && !closing {
                     if !Peer.send(stream, 8u8, b"\x03\xe8") { return Ok(false); }

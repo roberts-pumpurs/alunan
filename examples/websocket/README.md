@@ -79,6 +79,20 @@ reader through a 32 MiB transfer and checks 36 shutdown close codes.
 A second slow reader stays blocked during shutdown. The test checks
 that the process joins its workers within four seconds. Linux uses
 the process affinity mask. Darwin uses the online CPU count.
+
+The test interrupts the client while it waits on input and while
+its output pipe is full. It interrupts the server during a frame
+header, an extended length and a payload. Each of those three
+peers receives exactly one close with code 1001.
+
+With no arguments the test also compiles a temporary server with
+[injected failures](shutdown.c). It checks the bytes through EOF
+when shutdown interrupts a close or a partial echo. It checks status
+2 when releasing a rejected socket fails. See the
+[cancellation rules](../../docs/adr/0123-transfer-cancellation.md).
+When testing prebuilt binaries, supply this extra server as the second
+argument to include these checks.
+
 Each worker can serve 32 streams. The test fills all 576 slots on
 18 CPUs and checks that client 577 waits until one stream closes.
 Allow at least 600 open files per process for this run. Check the
@@ -99,7 +113,9 @@ for name in server client; do
     xcrun clang -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
         "target/sanitized/$name.c" -o "target/sanitized/$name"
 done
-uv run verify.py target/sanitized
+xcrun clang -std=c11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -include shutdown.c target/sanitized/server.c -o target/sanitized/stop
+uv run verify.py target/sanitized target/sanitized/stop
 ```
 
 [Worker lifetimes](../../docs/adr/0082-scoped-parallelism.md),

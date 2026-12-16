@@ -438,7 +438,7 @@ impl Io<'_> {
                 writer
                     .line(stack[arg].bytes(stack))
                     .map(|()| 0)
-                    .map_err(|e| Failure::Write(e.kind()))
+                    .map_err(Failure::from_write)
             }
         }
     }
@@ -490,6 +490,7 @@ impl Reporter<'_> {
             .map_err(|error| match error.outer() {
                 Failure::Write(kind) => kind,
                 Failure::WriteBinding => io::ErrorKind::InvalidData,
+                Failure::WriteCancelled => io::Error::from(rustix::io::Errno::CANCELED).kind(),
                 _ => unreachable!("checked WriteError result"),
             }))
     }
@@ -1463,15 +1464,13 @@ impl Program {
                             unreachable!("read requires an opened reader")
                         };
                         let out = writable(stack, scope.slot(*data));
-                        Value::plain(f.read(out).map_err(|e| Failure::Read(e.kind())).and_then(
-                            |n| {
-                                if n <= out.len() {
-                                    Ok(n)
-                                } else {
-                                    Err(Failure::ReadBinding)
-                                }
-                            },
-                        ))
+                        Value::plain(f.read(out).map_err(Failure::from_read).and_then(|n| {
+                            if n <= out.len() {
+                                Ok(n)
+                            } else {
+                                Err(Failure::ReadBinding)
+                            }
+                        }))
                     }
                     Op::SyncFile(file, failed) => {
                         let result = match get(*file) {
@@ -1492,7 +1491,7 @@ impl Program {
                             }
                         };
                         Value::plain(match result {
-                            Err(e) => Err(Failure::Write(e.kind())),
+                            Err(e) => Err(Failure::from_write(e)),
                             Ok(n) if n > bytes.len() => Err(Failure::WriteBinding),
                             Ok(0) if !bytes.is_empty() => {
                                 Err(Failure::Write(io::ErrorKind::WriteZero))
@@ -1507,7 +1506,7 @@ impl Program {
                             Value::File(f) => f.append(bytes),
                             _ => unreachable!("checked append handle"),
                         };
-                        Value::plain(result.map(|()| 0).map_err(|e| Failure::Write(e.kind())))
+                        Value::plain(result.map(|()| 0).map_err(Failure::from_write))
                     }
                     Op::Write(line) => {
                         Value::plain(io.request(HostService::Output, &[*line], &scope, stack))

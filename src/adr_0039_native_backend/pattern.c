@@ -8,12 +8,14 @@ static int fail(const char *message) {
 static int failed_result(uint32_t error, size_t value) {
     switch (error) {
     case READ_ERROR:
+        if (value == IO_CANCELLED) return fail("read failed: cancelled");
         if (value == IO_BINDING) return fail("read failed: invalid provider count");
         if (!value) return fail("read failed: other error");
         if (value == SIZE_MAX) return fail("read failed: line too long");
         fprintf(stderr, "read failed: %s\n", io_error(value));
         break;
     case WRITE_ERROR:
+        if (value == IO_CANCELLED) return fail("write failed: cancelled");
         if (value == IO_BINDING) return fail("write failed: invalid provider count");
         if (value == IO_ZERO) return fail("write failed: write zero");
         fprintf(stderr, "write failed: %s\n", io_error(value));

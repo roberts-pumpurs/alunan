@@ -1863,16 +1863,22 @@ fn io_variant_matches_host_failures_after_releasing_the_buffer() {
     }
     let program = compile(include_str!("../../tests/programs/io-variant.alu")).unwrap();
     let mut allocator = Counting::default();
-    assert_eq!(
-        program.command(
-            &[],
-            &mut Fault(ErrorKind::ConnectionReset),
-            &mut Vec::new(),
-            &mut Vec::new(),
-            &mut allocator
-        ),
-        Some(11)
-    );
+    for (failure, code) in [
+        (ErrorKind::ConnectionReset, 19),
+        (ErrorKind::Other, 11),
+        (ErrorKind::TimedOut, 13),
+    ] {
+        assert_eq!(
+            program.command(
+                &[],
+                &mut Fault(failure),
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut allocator
+            ),
+            Some(code)
+        );
+    }
     assert!(allocator.requests.is_empty());
     for (failure, code) in [
         (ErrorKind::BrokenPipe, 6),

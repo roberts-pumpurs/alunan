@@ -114,10 +114,12 @@ static int wait_ready(int fd, short events, int64_t until) {
       errno = ECANCELED;
       return 0;
     }
-    int64_t now = milliseconds();
-    if (now < 0 || (until && now >= until)) {
-      errno = ETIMEDOUT;
-      return 0;
+    if (until) {
+      int64_t now = milliseconds();
+      if (now < 0 || now >= until) {
+        errno = ETIMEDOUT;
+        return 0;
+      }
     }
     int rc = poll(&p, 1, 100);
     if (rc > 0)
@@ -127,12 +129,24 @@ static int wait_ready(int fd, short events, int64_t until) {
   }
 }
 
-static int adopt(int fd, Stream *slot) {
-  int one = 1;
-  if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one)) {
-    close(fd);
+// Do not change file status flags shared with the launching process.
+static int stdio_ready(int fd, _Bool writing) {
+  int flags = fcntl(fd, F_GETFL);
+  if (flags < 0)
+    return 0;
+  if (!(flags & O_NONBLOCK) && !wait_ready(fd, writing ? POLLOUT : POLLIN, 0))
+    return 0;
+  if (atomic_load(&stopping)) {
+    errno = ECANCELED;
     return 0;
   }
+  return 1;
+}
+
+static int adopt(int fd, Stream *slot) {
+  int one = 1;
+  if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one))
+    return 0;
   slot->token.f0 = slot - slots;
   slot->fd = fd;
   slot->invalid = 0;
@@ -163,8 +177,10 @@ static intptr_t with_connection(void *ctx,
 #else
   Stream *slot = &slots[MAX_STREAMS];
 #endif
-  if (!adopt(fd, slot))
+  if (!adopt(fd, slot)) {
+    close(fd);
     return 2;
+  }
 #if ALU_OUTBOUND_STREAMS > 1
   depth++;
 #endif
@@ -279,16 +295,15 @@ static intptr_t serve_connections(void *ctx, Visit visit) {
       if (fd < 0) {
         if (errno != EAGAIN && errno != EINTR && errno != ECONNABORTED)
           status = 2;
-      } else if (!nonblocking(fd))
-        close(fd);
-      else if (adopt(fd, free_slot)) {
-        if (prepare_task(free_slot, (size_t)page))
-          count++;
-        else {
-          close(fd);
-          free_slot->fd = -1;
+      } else if (!nonblocking(fd) || !adopt(fd, free_slot)) {
+        if (close(fd))
           status = 2;
-        }
+      } else if (prepare_task(free_slot, (size_t)page)) {
+        count++;
+      } else {
+        close(fd);
+        free_slot->fd = -1;
+        status = 2;
       }
     }
     int64_t now = milliseconds();
@@ -350,16 +365,18 @@ static void fair_turn(Stream *s) {
     park(s, 0, 0);
 #endif
 }
-static _Bool NetReceive_wait(void *ctx, const TcpStream *stream) {
+static Result NetReceive_wait(void *ctx, const TcpStream *stream) {
   Stream *s = resolve_stream(stream);
-  if (s->invalid || atomic_load(&stopping))
-    return 0;
-  if (s->received < s->buffered)
-    return 1;
-  if (!stream_ready(s, POLLIN, 0))
-    return 0;
-  s->deadline = milliseconds() + 30000;
-  return 1;
+  if (s->invalid)
+    return (Result){.error = READ_ERROR, .value = IO_BINDING};
+  if (atomic_load(&stopping))
+    return (Result){.error = READ_ERROR, .value = ECANCELED};
+  if (s->received == s->buffered) {
+    if (!stream_ready(s, POLLIN, 0))
+      return (Result){.error = READ_ERROR, .value = errno};
+    s->deadline = milliseconds() + 30000;
+  }
+  return (Result){0};
 }
 static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
   if (!dest.len)
@@ -371,9 +388,9 @@ static Result NetReceive_read(void *ctx, const TcpStream *stream, Array dest) {
     return (Result){.error = READ_ERROR, .value = EBADF};
   if (s->received == s->buffered) {
     for (;;) {
+      fair_turn(s);
       if (atomic_load(&stopping))
         return (Result){.error = READ_ERROR, .value = ECANCELED};
-      fair_turn(s);
       ssize_t n = recv(s->fd, s->bytes, sizeof s->bytes, 0);
       if (n >= 0) {
         if ((size_t)n > sizeof s->bytes) {

@@ -73,6 +73,10 @@ any uncertain progress on the last write.
 
 ## TCP transfers
 
+`NetReceive.wait(stream)` now returns `Result<Unit, ReadError>`.
+Match `Ok(_)` before reading. An idle connection can report
+[`ReadError.Cancelled`](../adr/0123-transfer-cancellation.md) during shutdown.
+
 [readExact](../../src/library/readExact.alu) and
 [sendAll](../../src/library/sendAll.alu) return the confirmed count
 and the cause on failure. The [count](../adr/0116-tcp-transfer-errors.md)
