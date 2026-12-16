@@ -498,6 +498,7 @@ pub type BlockId = Idx<Block>;
 pub enum Target {
     Abstract(String),
     Function(Call),
+    Tail(usize),
     Operation {
         service: usize,
         provider: Provider,
@@ -519,6 +520,7 @@ impl Target {
     ) -> Option<&'a Signature> {
         match self {
             Self::Function(call) => Some(&functions[call.function]),
+            Self::Tail(index) => Some(&functions[*index]),
             Self::Operation { service, slot, .. } => Some(&services[*service].operations[*slot]),
             Self::Abstract(_) => None,
         }
@@ -718,11 +720,12 @@ impl Body {
             .values()
             .flat_map(|b| &b.instructions)
             .filter_map(|inst| {
-                if let Op::Call(Target::Function(call), ..) = &inst.op {
-                    Some((call.function, &self.sites[inst.site]))
-                } else {
-                    None
-                }
+                let callee = match &inst.op {
+                    Op::Call(Target::Function(call), ..) => call.function,
+                    Op::Call(Target::Tail(index), ..) => *index,
+                    _ => return None,
+                };
+                Some((callee, &self.sites[inst.site]))
             });
         // An installed handler can call back into the installer through a helper.
         let methods = self

@@ -3300,3 +3300,49 @@ fn selected_field_keeps_one_address_through_each_source_choice() {
     compare_sanitized_program("selected-field-bound", "");
     compare_statuses("selected-field-refined", &[0, 0]);
 }
+
+#[test]
+fn mutual_tail_transfers_swap_arguments_on_a_small_stack_even_without_optimization() {
+    let source = "tests/programs/mutual-tail.alu";
+    let tmp = tempfile::tempdir().unwrap();
+    let exe = tmp.path().join("mutual");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", source])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let build = run(
+        Command::new("xcrun")
+            .args(["clang", "-O0", "-std=c11", "-Werror", "-xc", "-", "-o"])
+            .arg(&exe),
+        &dump.stdout,
+    );
+    assert!(build.status.success(), "{build:?}");
+    let small_stack = |command: &str, args: &[&str]| {
+        Command::new("sh")
+            .args(["-c", "ulimit -s 1024 && exec \"$@\"", "sh", command])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let reference = small_stack(ALUNAN, &["run", source]);
+    assert!(reference.status.success(), "{reference:?}");
+    assert_eq!(reference, small_stack(exe.to_str().unwrap(), &[]));
+    sanitize(&dump.stdout, &exe);
+    let other = small_stack(ALUNAN, &["run", source, "x"]);
+    assert_eq!(other.status.code(), Some(1), "{other:?}");
+    assert_eq!(other, Command::new(&exe).arg("x").output().unwrap());
+}
+
+#[test]
+fn mutual_tail_transfers_release_array_storage_before_switching_frames() {
+    compare_statuses("mutual-tail-arrays", &[0, 1, 0, 1]);
+    compare_sanitized_program("mutual-tail-tuple", "");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", "tests/programs/mutual-tail-arrays.alu"])
+        .output()
+        .unwrap();
+    let c = String::from_utf8(dump.stdout).unwrap();
+    // Two bytes in the caller plus the larger of the two tail frames.
+    assert!(c.contains("arrays[1048579]"), "{c}");
+}

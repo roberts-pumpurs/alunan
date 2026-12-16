@@ -544,6 +544,15 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
         }
         Op::Not(x) => format!("!{}", local(*x)),
         Op::Call(Target::Abstract(_), ..) => unreachable!("abstract method in reachable code"),
+        Op::Call(Target::Tail(next), args, _) => {
+            let values = args
+                .iter()
+                .copied()
+                .map(local)
+                .collect::<Vec<_>>()
+                .join(", ");
+            return format!("__attribute__((musttail)) return f{next}({values});");
+        }
         Op::Call(Target::Function(call), args, _) => {
             let mut values = args.iter().copied().map(local).collect::<Vec<_>>();
             for p in &call.providers {
@@ -1179,7 +1188,14 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         writeln!(c, "    goto {};", label(body.entry)).unwrap();
         for (id, block) in body.blocks.iter() {
             writeln!(c, "{}:", label(id)).unwrap();
+            let tail = block
+                .instructions
+                .last()
+                .is_some_and(|i| matches!(i.op, Op::Call(Target::Tail(_), ..)));
             for inst in &block.instructions {
+                if frame && matches!(inst.op, Op::Call(Target::Tail(_), ..)) {
+                    c.push_str("    next_frame = frame;\n");
+                }
                 writeln!(
                     c,
                     "    {} // line {}",
@@ -1187,6 +1203,9 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
                     line(&body.sites[inst.site])
                 )
                 .unwrap();
+            }
+            if tail {
+                continue;
             }
             if frame && matches!(block.exit, Exit::Return(_)) {
                 c.push_str("    next_frame = frame;\n");

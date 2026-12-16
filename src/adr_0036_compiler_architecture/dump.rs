@@ -91,6 +91,7 @@ impl Program {
             Op::Call(target, args, _) => {
                 let callee = match target {
                     Target::Abstract(name) => format!("trait {name}"),
+                    Target::Tail(i) => format!("tail call {}#{i}", self.signatures[*i].name),
                     Target::Function(call) => format!("call {}", self.call_name(call)),
                     Target::Operation {
                         service,

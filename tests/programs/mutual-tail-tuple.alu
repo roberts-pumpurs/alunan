@@ -1,0 +1,18 @@
+fn rows(r: u32, c: u32) -> Bool {
+    if r == 0u32 { return c == 0u32; }
+    columns(r - 1u32, 3u32)
+}
+
+fn columns(r: u32, c: u32) -> Bool {
+    if c == 0u32 { return false; }
+    last(r, c - 1u32)
+}
+
+fn last(r: u32, c: u32) -> Bool {
+    if c > 0u32 { return rows(r, c - 1u32); }
+    false
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if rows(0u32, 0u32) && !rows(12u32, 0u32) { 0 } else { 1 }
+}

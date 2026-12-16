@@ -607,16 +607,16 @@ impl Program {
         self.interpret::<false>(index, scope, stack, allocators, io, &mut Work::default())
     }
 
-    fn interpret<'a, const BOUNDED: bool>(
+    fn interpret<'scope, 'a: 'scope, const BOUNDED: bool>(
         &'a self,
         index: usize,
-        mut scope: Scope<'_>,
+        mut scope: Scope<'scope>,
         stack: &mut Vec<Value<'a>>,
         allocators: &mut [&mut dyn Allocator],
         io: &mut Io<'_>,
         work: &mut Work,
     ) -> Result<Value<'a>, Aborted> {
-        let body = &self.bodies[index];
+        let mut body = &self.bodies[index];
         if BOUNDED {
             work.charge(body.locals.len())?;
             work.depth -= 1;
@@ -666,7 +666,7 @@ impl Program {
                             | Op::Binary(..)
                             | Op::FloatBinary(..)
                             | Op::WrappingAdd(..)
-                            | Op::Call(Target::Function(_), ..)
+                            | Op::Call(Target::Function(_) | Target::Tail(_), ..)
                     )
                 {
                     return Err(Aborted);
@@ -1120,6 +1120,28 @@ impl Program {
                         let (parent, call, state) = match target {
                             Target::Abstract(_) => unreachable!("checked concrete receiver"),
                             Target::Function(call) => (&scope, call, &[][..]),
+                            Target::Tail(next) => {
+                                // Snapshot argument permutations in spare stack slots.
+                                let end = stack.len();
+                                for &arg in args {
+                                    stack.push(stack[scope.slot(arg)].copy());
+                                }
+                                for i in 0..args.len() {
+                                    stack.swap(scope.base + i, end + i);
+                                }
+                                stack.truncate(scope.base + args.len());
+                                body = &self.bodies[*next];
+                                scope.body = body;
+                                scope.bindings.clear();
+                                if BOUNDED {
+                                    work.charge(body.locals.len())?;
+                                }
+                                stack.resize_with(scope.base + body.locals.len(), || {
+                                    Value::Scalar(0)
+                                });
+                                block = body.entry;
+                                continue 'run;
+                            }
                             Target::Operation { provider, slot, .. } => {
                                 match scope.method(*provider, *slot) {
                                     Ok(method) => method,

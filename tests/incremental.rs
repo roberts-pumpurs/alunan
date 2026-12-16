@@ -2942,3 +2942,51 @@ fn selected_field_forgets_bounds_only_for_possible_targets() {
         );
     }
 }
+
+#[test]
+fn mutual_tail_checks_each_edge_and_rejects_pending_work_after_an_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/mutual-tail.alu");
+    fs::write(&file, source).unwrap();
+    let first = trace(home, &file);
+    assert!(
+        first.contains("rerun arithmetic(ping)") && first.contains("rerun arithmetic(pong)"),
+        "{first}"
+    );
+    let ir = invoke(home, &file, "dump-ir", &[]);
+    assert_eq!(
+        String::from_utf8(ir.stdout)
+            .unwrap()
+            .matches("tail call ")
+            .count(),
+        2
+    );
+    for edge in ["ping", "pong"] {
+        let same = source.replace(&format!("{edge}(n - 1"), &format!("{edge}(n"));
+        let error = rejected_edits(home, &file, &same);
+        assert!(
+            error.contains("recursive calls decrease") && error.contains(&format!("{edge}(n,")),
+            "{error}"
+        );
+    }
+    let stalled = rejected_edits(
+        home,
+        &file,
+        include_str!("programs/mutual-tail-stalled.alu"),
+    );
+    assert_eq!(stalled.matches("recursive calls decrease").count(), 2);
+    let pending = source.replace("pong(n - 1", "!pong(n - 1");
+    assert!(rejected_edits(home, &file, &pending).contains("outside tail position"));
+    fs::write(&file, format!("// shift\n{source}")).unwrap();
+    let restored = trace(home, &file);
+    assert!(
+        restored.contains("reuse arithmetic(ping)") && restored.contains("reuse arithmetic(pong)"),
+        "{restored}"
+    );
+    assert_eq!(
+        invoke(home, &file, "dump-c", &[]),
+        invoke(&home.join("restored"), &file, "dump-c", &[])
+    );
+}

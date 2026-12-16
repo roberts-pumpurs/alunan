@@ -1,0 +1,23 @@
+fn first(n: usize) -> u8 {
+    let a = [b'A'; 16];
+    if n == 0 { return a[0]; }
+    second(n - 1)
+}
+
+fn second(n: usize) -> u8 {
+    let a = [b'B'; 1048576];
+    let b = [b'B'; 1];
+    if n == 0 {
+        if a[1048575] == b[0] { return b[0]; }
+        return b'?';
+    }
+    first(n - 1)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let data = [b'X'; 2];
+    let result = first(argv.len());
+    if data[1] != b'X' { return 2; }
+    if result == b'B' { return 0; }
+    1
+}

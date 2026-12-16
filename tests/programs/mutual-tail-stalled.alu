@@ -1,0 +1,9 @@
+fn ping(n: usize) -> Bool needs Stall {
+    if n == 0 { return true; }
+    pong(n)
+}
+
+fn pong(n: usize) -> Bool needs Stall {
+    if n == 0 { return false; }
+    ping(n)
+}

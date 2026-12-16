@@ -128,7 +128,7 @@ pub fn stream_loop(
     ))
 }
 
-// Follow unconditional calls only after recursive cycles have been rejected.
+// Follow ordinary calls only. Tail transfers carry no input service.
 // A declared permission alone says nothing about whether a helper uses it.
 fn requests_input(op: &Op, bodies: &[Body], services: &[Service]) -> bool {
     match op {
@@ -147,17 +147,23 @@ fn requests_input(op: &Op, bodies: &[Body], services: &[Service]) -> bool {
     }
 }
 
+fn scalar(ty: Ty) -> bool {
+    use crate::data::ResultShape;
+    matches!(ResultShape::from_value(ty), Some(ResultShape::Scalar(_)))
+}
+
+fn scalar_parameters(sig: &Signature) -> bool {
+    sig.captures.is_empty()
+        && sig.callbacks.is_empty()
+        && sig.params.iter().all(|(_, t)| scalar(*t))
+        && sig.params.iter().any(|(_, t)| t.is_counter())
+}
+
 // A direct tail call becomes a loop only when it can keep the same
 // providers and no caller cleanup follows it. The arithmetic checker
 // must prove a strict lexicographic decrease before either engine runs.
 pub fn tail_calls(index: usize, signature: &Signature, body: &mut Body) {
-    if !signature.captures.is_empty()
-        || !signature.callbacks.is_empty()
-        || !signature.params.iter().all(|(_, t)| {
-            t.is_counter() || matches!(t, Ty::U8 | Ty::Bool | Ty::Int | Ty::Float | Ty::Unit)
-        })
-        || !signature.params.iter().any(|(_, t)| t.is_counter())
-    {
+    if !scalar_parameters(signature) {
         return;
     }
     let params: Vec<_> = body
@@ -212,26 +218,93 @@ pub fn tail_calls(index: usize, signature: &Signature, body: &mut Body) {
     }
 }
 
-pub fn check_calls(bodies: &[Body]) -> Result<()> {
-    fn visit(i: usize, bodies: &[Body], active: &mut [bool], done: &mut [bool]) -> Result<()> {
-        if done[i] {
-            return Ok(());
+// A cycle can reuse a frame when every internal edge is a tail
+// transfer with the same scalar calling convention. A common ordered
+// tuple makes the separate decrease proofs compose around the cycle.
+pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> {
+    use crate::effects::Effect;
+    use petgraph::{algo::kosaraju_scc, graph::DiGraph};
+
+    let mut graph = DiGraph::new();
+    let nodes: Vec<_> = (0..bodies.len()).map(|i| graph.add_node(i)).collect();
+    for (i, body) in bodies.iter().enumerate() {
+        for (next, _) in body.callees() {
+            graph.add_edge(nodes[i], nodes[next], ());
         }
-        active[i] = true;
-        for (callee, site) in bodies[i].callees() {
-            if active[callee] {
-                return Err(Error::new(site.clone(), "recursive calls are unsupported"));
-            }
-            visit(callee, bodies, active, done)?;
-        }
-        active[i] = false;
-        done[i] = true;
-        Ok(())
     }
-    let mut active = vec![false; bodies.len()];
-    let mut done = vec![false; bodies.len()];
-    for i in 0..bodies.len() {
-        visit(i, bodies, &mut active, &mut done)?;
+    for component in kosaraju_scc(&graph) {
+        if component.len() == 1 && !graph.contains_edge(component[0], component[0]) {
+            continue;
+        }
+        let members: std::collections::BTreeSet<_> = component.iter().map(|&n| graph[n]).collect();
+        let first = &signatures[*members.first().unwrap()];
+        for &i in members.iter().rev() {
+            let sig = &signatures[i];
+            let body = &mut bodies[i];
+            let reason = if members.len() == 1 {
+                Some("return the recursive call directly with a decreasing unsigned argument")
+            } else if !body.installations.is_empty()
+                || !sig
+                    .needs
+                    .iter()
+                    .all(|effect| matches!(effect, Effect::Stall))
+            {
+                Some("mutual recursion cannot retain a handler or effect provider")
+            } else if !scalar_parameters(sig)
+                || !scalar(sig.result)
+                || sig.result != first.result
+                || !sig
+                    .params
+                    .iter()
+                    .map(|p| p.1)
+                    .eq(first.params.iter().map(|p| p.1))
+            {
+                Some("use matching scalar signatures and a decreasing unsigned argument")
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                let (_, site) = body.callees().find(|(j, _)| members.contains(j)).unwrap();
+                return Err(Error::new(
+                    site.clone(),
+                    format!("recursive calls are unsupported here: {reason}"),
+                ));
+            }
+            for block in body.blocks.values_mut() {
+                let len = block.instructions.len();
+                for (pos, inst) in block.instructions.iter_mut().enumerate() {
+                    let Op::Call(target, args, _) = &mut inst.op else {
+                        continue;
+                    };
+                    let Target::Function(call) = target else {
+                        continue;
+                    };
+                    if !members.contains(&call.function) {
+                        continue;
+                    }
+                    if pos + 1 != len || block.exit != Exit::Return(Some(inst.dest)) {
+                        return Err(Error::new(
+                            body.sites[inst.site].clone(),
+                            "recursive calls are unsupported outside tail position, return the call directly after cleanup",
+                        ));
+                    }
+                    let pairs = body
+                        .locals
+                        .iter()
+                        .zip(args)
+                        .filter_map(|((id, local), arg)| local.0.is_counter().then_some((id, *arg)))
+                        .collect();
+                    *target = Target::Tail(call.function);
+                    let check = Instruction {
+                        dest: body.locals.alloc(Local(Ty::Unit)),
+                        op: Op::CheckDecrease(pairs),
+                        site: inst.site,
+                    };
+                    block.instructions.insert(pos, check);
+                    break;
+                }
+            }
+        }
     }
     Ok(())
 }

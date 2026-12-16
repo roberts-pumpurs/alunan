@@ -37,39 +37,55 @@ fn visit(
     if let Some(&size) = sizes.get(&key) {
         return size;
     }
-    let body = &program.bodies[function];
-    let mut locals = Vec::new();
-    let resolve = |provider, locals: &[usize]| match provider {
-        Provider::Parameter(i) => key.1[i],
-        Provider::Local(i) => locals[i],
-    };
-    // These are the same acyclic edges checked by termination::check_calls.
-    // Operation calls only look up costs computed outside the installation.
-    let mut cost = |call: &Call, locals: &[usize]| {
-        let parameters = call.providers.iter().map(|&p| resolve(p, locals)).collect();
-        visit(program, call.function, parameters, sizes)
-    };
-    for handler in &body.installations {
-        let size = handler
-            .methods
-            .iter()
-            .map(|method| cost(method, &locals))
+    // A tail transfer releases the current frame. The group needs
+    // the largest of its members, including their ordinary callees.
+    let mut pending = vec![function];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut peak = 0;
+    while let Some(member) = pending.pop() {
+        if !seen.insert(member) {
+            continue;
+        }
+        let body = &program.bodies[member];
+        let mut locals = Vec::new();
+        let resolve = |provider, locals: &[usize]| match provider {
+            Provider::Parameter(i) => key.1[i],
+            Provider::Local(i) => locals[i],
+        };
+        // These are the same acyclic edges checked by termination::check_calls.
+        // Operation calls only look up costs computed outside the installation.
+        let mut cost = |call: &Call, locals: &[usize]| {
+            let parameters = call.providers.iter().map(|&p| resolve(p, locals)).collect();
+            visit(program, call.function, parameters, sizes)
+        };
+        for handler in &body.installations {
+            let size = handler
+                .methods
+                .iter()
+                .map(|method| cost(method, &locals))
+                .max()
+                .unwrap_or(0);
+            locals.push(size);
+        }
+        let called = body
+            .blocks
+            .values()
+            .flat_map(|b| &b.instructions)
+            .map(|inst| match &inst.op {
+                Op::Call(Target::Function(call), ..) => cost(call, &locals),
+                Op::Call(Target::Tail(next), ..) => {
+                    pending.push(*next);
+                    0
+                }
+                Op::Call(Target::Operation { provider, .. }, ..) => resolve(*provider, &locals),
+                _ => 0,
+            })
             .max()
             .unwrap_or(0);
-        locals.push(size);
+        peak = peak.max(frame(body).saturating_add(called));
     }
-    let called = body
-        .blocks
-        .values()
-        .flat_map(|b| &b.instructions)
-        .map(|inst| match &inst.op {
-            Op::Call(Target::Function(call), ..) => cost(call, &locals),
-            Op::Call(Target::Operation { provider, .. }, ..) => resolve(*provider, &locals),
-            _ => 0,
-        })
-        .max()
-        .unwrap_or(0);
-    let size = frame(body).saturating_add(called);
-    sizes.insert(key, size);
-    size
+    for member in seen {
+        sizes.insert((member, key.1.clone()), peak);
+    }
+    peak
 }

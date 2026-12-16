@@ -1,0 +1,17 @@
+fn ping(n: usize, left: Bool, right: Bool) -> Bool {
+    if n == 0 { return left; }
+    pong(n - 1, right, left)
+}
+
+fn pong(n: usize, left: Bool, right: Bool) -> Bool {
+    if n == 0 { return right; }
+    ping(n - 1, left, right)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let count = argv.len();
+    let result = ping(count, true, false);
+    if !ping(1000001, true, false) { return 2; }
+    if ping(1000002, true, false) { return 3; }
+    if result { 0 } else { 1 }
+}

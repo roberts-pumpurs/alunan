@@ -111,3 +111,37 @@ for name in caller stream eof stall recursion; do
     dafny verify "$out/$name.dfy"
 done
 ```
+
+## Mutual tail calls
+
+Run `python3 docs/research/pilot/tail_calls.py` on arm64 macOS. The
+[probe](pilot/tail_calls.py) alternates two unsigned recurrences for
+one million steps. A Python loop checks each result modulo 2 to the
+power of 64. Each process runs with a 1 MiB stack. The two functions
+take and return the same types. The third implementation puts both
+updates inside one loop.
+
+| Clang flags | Implementation | Median CPU time, µs | Executable bytes |
+| --- | --- | ---: | ---: |
+| `-O0` | Ordinary call | Signal 11 | 33,560 |
+| `-O0` | Required tail call | 1,787.5 | 33,560 |
+| `-O0` | Loop | 1,711 | 33,544 |
+| `-O2` | Ordinary call | 893 | 33,560 |
+| `-O2` | Required tail call | 894 | 33,560 |
+| `-O2` | Loop | 893 | 33,512 |
+
+Successful variants ran 12 times in rotating order. Compile and link
+took 41 to 62 milliseconds in one build per variant. Those samples
+cannot establish a build speed difference.
+
+Use [Clang's musttail attribute](https://clang.llvm.org/docs/AttributeReference.html#musttail)
+when signatures match. It requires a tail transfer even at `-O0`.
+The loop also stayed within the stack budget. Combining functions
+into one loop would require remapping their locals, branches and
+source tables. The separate functions preserve all three.
+
+Run `cargo test --locked mutual_tail` for Alunan. Both the interpreter
+and unoptimized native program completed calls with depths 1,000,001
+and 1,000,002 on a 1 MiB stack. The interpreter saves all arguments
+above the current frame before replacing its slots. Native code
+releases any reserved array space before transferring control.

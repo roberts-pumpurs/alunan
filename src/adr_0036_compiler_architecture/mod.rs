@@ -122,7 +122,7 @@ pub fn compile_saved(
     for (index, body) in bodies.iter_mut().enumerate() {
         crate::termination::tail_calls(index, &signatures[index], body);
     }
-    crate::termination::check_calls(&bodies)?;
+    crate::termination::check_calls(&signatures, &mut bodies)?;
     crate::adr_0005_suspension::check(&signatures, &bodies)?;
     for (body, loops) in bodies.iter().zip(stream_loops) {
         for (head, span) in loops {

@@ -208,3 +208,25 @@ server. Reconsider the default if routine bounded code needs the marker.
    despite the declared marker. Restore the increment and accept the
    stream loop. Force a proof timeout and verify that the checker
    reports no fabricated cycle.
+
+## Mutual tail calls
+
+Can [ping](../../tests/programs/mutual-tail.alu) reach zero through
+`pong`? Search for both names. Each function tests zero and passes
+`n - 1` to the other. The compiler finds the cycle in the call graph
+and proves a strict decrease at every internal call. For
+[several counters](../../tests/programs/mutual-tail-tuple.alu), it
+compares unsigned parameters in declaration order. A smaller first
+counter permits resetting the second.
+
+Run `cargo test --locked mutual_tail`. Both calls in
+[the stalled cycle](../../tests/programs/mutual-tail-stalled.alu)
+fail even with `Stall`. Changing one call to negate the answer leaves
+work after the call and rules out a tail transfer.
+
+The [stack experiment](../research/termination.md#mutual-tail-calls)
+supports matching scalar parameter and result types. Members can
+declare `Stall`. The current implementation rejects other effects,
+callbacks and handler installations in the cycle. It also rejects
+cycles that decrease only once per round. Numeric helpers used in
+types retain the restrictions in [ADR 0044](0044-pure-functions.md).
