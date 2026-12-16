@@ -237,6 +237,19 @@ pub fn command() -> Result<u8, String> {
         match cmd {
             "check" => {}
             "run" => {
+                if matches!(targets::current().backend, targets::Backend::Wasi(_)) {
+                    use std::os::unix::process::CommandExt;
+                    if !opts.args.is_empty() {
+                        return Err("this WASI command takes no arguments".into());
+                    }
+                    let name = root.binary.as_deref().ok_or("run requires a binary")?;
+                    let exe = unit.build(name, graph.as_ref(), &opts)?;
+                    let error = std::process::Command::new("wasmtime")
+                        .arg("run")
+                        .arg(exe)
+                        .exec();
+                    return Err(format!("cannot run {name} via wasmtime: {error}"));
+                }
                 if target != targets::NATIVE {
                     return Err(format!(
                         "target {target} has no compatible runner on {}",

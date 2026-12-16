@@ -1,9 +1,31 @@
+#ifdef ALU_FREESTANDING
+#include <stddef.h>
+#include <stdint.h>
+#define abort() __builtin_trap()
+#define _Exit(code) __builtin_trap()
+static void *memcpy(void *dst, const void *src, size_t n) {
+    for (size_t i = 0; i < n; i++) ((uint8_t*)dst)[i] = ((const uint8_t*)src)[i];
+    return dst;
+}
+static void *memset(void *dst, int byte, size_t n) {
+    for (size_t i = 0; i < n; i++) ((uint8_t*)dst)[i] = (uint8_t)byte;
+    return dst;
+}
+static int memcmp(const void *a, const void *b, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        int d = ((const uint8_t*)a)[i] - ((const uint8_t*)b)[i];
+        if (d) return d;
+    }
+    return 0;
+}
+#else
 #include <errno.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#endif
 
 typedef struct { const uint8_t *data; size_t len; } Bytes;
 typedef struct { const Bytes *data; size_t len; } TextParts;
@@ -23,17 +45,17 @@ enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL, OVERFLOW, BOUNDS_
 // Keep both payload words intact, including every bit of a u64 or Float.
 #define RESULT_HEADER uint16_t variant; uint8_t error, cause, next_cause, \
     cause_variant, next_variant, member:4, next_member:4
-typedef struct { RESULT_HEADER; size_t value; } Result;
-typedef struct { RESULT_HEADER; size_t value, second; } WideResult;
+typedef struct { RESULT_HEADER; uint64_t value; } Result;
+typedef struct { RESULT_HEADER; uint64_t value, second; } WideResult;
 typedef struct { Result p0, p1; } ResultPair;
 typedef struct { WideResult p0; Result p1; } WideLeftPair;
 typedef struct { Result p0; WideResult p1; } WideRightPair;
 typedef struct { WideResult p0, p1; } WidePair;
-typedef struct { RESULT_HEADER; union { struct { size_t value, second; }; Bytes text; }; } TextResult;
-typedef struct { RESULT_HEADER; union { struct { size_t value, second; }; Result inner; }; } NestedResult;
-typedef struct { RESULT_HEADER; union { struct { size_t value, second; }; WideResult inner; }; } WideNestedResult;
-typedef struct { RESULT_HEADER; union { struct { size_t value, second; }; Buffer buffer; }; } BufferResult;
-typedef struct { RESULT_HEADER; union { size_t value; Buffer buffer; }; size_t second; } WideBufferResult;
+typedef struct { RESULT_HEADER; union { struct { uint64_t value, second; }; Bytes text; }; } TextResult;
+typedef struct { RESULT_HEADER; union { struct { uint64_t value, second; }; Result inner; }; } NestedResult;
+typedef struct { RESULT_HEADER; union { struct { uint64_t value, second; }; WideResult inner; }; } WideNestedResult;
+typedef struct { RESULT_HEADER; union { struct { uint64_t value, second; }; Buffer buffer; }; } BufferResult;
+typedef struct { RESULT_HEADER; union { uint64_t value; Buffer buffer; }; uint64_t second; } WideBufferResult;
 typedef struct { void *context; Result (*call)(void *, Array); } Reader;
 typedef struct { void *context; Result (*call)(void *, Bytes);
     Result (*append_some)(void *, Bytes);
@@ -50,6 +72,7 @@ static Result get_byte(Bytes bytes, size_t index) {
     return (Result){.error=OK, .value=bytes.data[index]};
 }
 
+#ifndef ALU_FREESTANDING
 static Bytes argument(Arguments argv, size_t i) {
     return (Bytes){(const uint8_t *)argv.data[i], strlen(argv.data[i])};
 }
@@ -90,6 +113,7 @@ static Writer diagnostics = {&diagnostics_fd, write_line};
 static uint8_t *system_allocate(void *context, size_t size) { return malloc(size); }
 static void system_release(void *context, uint8_t *block) { free(block); }
 static Allocator system_allocator = {NULL, system_allocate, system_release};
+#endif
 
 // Even a zero-length subslice must have a valid base for pointer addition.
 static Buffer empty_buffer(void) {
@@ -120,6 +144,7 @@ static Result append(Buffer *b, Bytes bytes, Allocator *a) {
     return (Result){.error=OK, .value=0};
 }
 
+#ifndef ALU_FREESTANDING
 static Result append_some(Writer writer, Bytes data) {
     if (!data.len) return (Result){0};
     Result r;
@@ -133,3 +158,4 @@ static Result append_some(Writer writer, Bytes data) {
         return (Result){.error=WRITE_ERROR, .value=EIO};
     return r;
 }
+#endif

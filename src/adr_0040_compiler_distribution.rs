@@ -35,6 +35,7 @@ pub fn build(c: &str, output: &Path, trace: bool) -> Result<(), String> {
                     "-pthread",
                     "-std=c11",
                     "-O2",
+                    "-g0",
                     "-fno-sanitize=undefined",
                 ])
                 .arg(src)
@@ -49,11 +50,37 @@ pub fn build(c: &str, output: &Path, trace: bool) -> Result<(), String> {
             };
         }
         Backend::Thumb => {
-            return Err(
-                "thumbv6m-none-eabi requires an admitted board startup and link layout".into(),
+            let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+            let src = dir.path().join("unit.c");
+            let layout = dir.path().join("chip_a.ld");
+            std::fs::write(&src, c).map_err(|e| e.to_string())?;
+            std::fs::write(
+                &layout,
+                include_str!("adr_0071_host_environments/chip_a.ld"),
+            )
+            .map_err(|e| e.to_string())?;
+            return tool(
+                Command::new("zig")
+                    .args([
+                        "cc",
+                        "-target",
+                        "thumb-freestanding-eabi",
+                        "-mcpu=cortex_m0",
+                        "-std=c11",
+                        "-O2",
+                        "-g0",
+                        "-ffreestanding",
+                        "-nostdlib",
+                        "-T",
+                    ])
+                    .arg(layout)
+                    .arg(src)
+                    .arg("-o")
+                    .arg(output),
+                trace,
             );
         }
-        Backend::Wasi => return Err(format!("{} component backend unavailable", target.name)),
+        Backend::Wasi(version) => return component(c, output, version, trace),
     }
     let clang = xcrun(&["--find", "clang"])?;
     let sdk = xcrun(&["--sdk", "macosx", "--show-sdk-path"])?;
@@ -76,4 +103,71 @@ pub fn build(c: &str, output: &Path, trace: bool) -> Result<(), String> {
         return Err(format!("native build failed with {status}"));
     }
     sent.map_err(|e| e.to_string())
+}
+
+fn tool(cmd: &mut Command, trace: bool) -> Result<(), String> {
+    if trace {
+        eprintln!("{cmd:?}");
+    }
+    let name = cmd.get_program().to_string_lossy().to_string();
+    let status = cmd
+        .status()
+        .map_err(|e| format!("cannot start {name}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{name} failed with {status}"))
+    }
+}
+
+fn component(c: &str, output: &Path, version: &str, trace: bool) -> Result<(), String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let path = dir.path();
+    let src = path.join("unit.c");
+    let core = path.join("core.wasm");
+    let wit = path.join("command.wit");
+    let module = path.join("module.wasm");
+    let qualifier = if version == "0.3.3" { "async " } else { "" };
+    std::fs::write(&wit, format!("package wasi:cli@{version}; interface run {{ run: {qualifier}func() -> result; }} world command {{ export run; }}")).map_err(|e| e.to_string())?;
+    std::fs::write(&src, c).map_err(|e| e.to_string())?;
+    tool(
+        Command::new("zig")
+            .args([
+                "cc",
+                "-target",
+                "wasm32-freestanding",
+                "-std=c11",
+                "-O2",
+                "-g0",
+                "-ffreestanding",
+                "-nostdlib",
+                "-Wl,--no-entry",
+                "-Wl,--export-memory",
+            ])
+            .arg(src)
+            .arg("-o")
+            .arg(&core),
+        trace,
+    )?;
+    tool(
+        Command::new("wasm-tools")
+            .args(["component", "embed"])
+            .arg(wit)
+            .arg(core)
+            .arg("-o")
+            .arg(&module),
+        trace,
+    )?;
+    tool(
+        Command::new("wasm-tools")
+            .args(["component", "new"])
+            .arg(module)
+            .arg("-o")
+            .arg(output),
+        trace,
+    )?;
+    tool(
+        Command::new("wasm-tools").arg("validate").arg(output),
+        trace,
+    )
 }

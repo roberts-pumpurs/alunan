@@ -1,0 +1,20 @@
+pub use std::board::chipA::{ProbeRead, LampWrite, EventsQuery, OverrunAck, LineConfigure};
+
+pub fn withLine<E: NoRaise>(
+    seen: &mut [u8],
+    onEvent: fn(&mut [u8]) -> Unit needs E forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise,
+    take: fn(&mut [u8]) -> Bool forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise
+) -> Bool needs LineConfigure, E {
+    LineConfigure.enable();
+    if LineConfigure.pending() { onEvent(&mut seen); }
+    LineConfigure.disable();
+    take(&mut seen)
+}
+
+pub fn ackOverrun(seen: &mut [u8]) -> Unit needs EventsQuery, OverrunAck
+    forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
+    if seen.len() > 0 && EventsQuery.overrun() {
+        OverrunAck.clear();
+        seen[0] = 1u8;
+    }
+}

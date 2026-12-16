@@ -1,0 +1,22 @@
+use station::{sample, Fault, Input, Indicator};
+use board::{overrun, ProbeRead, LampWrite, EventsQuery, OverrunAck, LineConfigure};
+
+handler ProbeInput implements Input {
+    fn read() -> Result<u8, Fault> needs ProbeRead {
+        let code = ProbeRead.sample();
+        if code == 255u8 { return Err(Fault.Read); }
+        Ok(code)
+    }
+}
+handler LampOutput implements Indicator {
+    fn set(on: Bool) -> Result<Unit, Fault> needs LampWrite {
+        LampWrite.set(on);
+        Ok(())
+    }
+}
+
+fn main() -> Int needs ProbeRead, LampWrite, EventsQuery, OverrunAck, LineConfigure {
+    if overrun() { return 2; }
+    let result = handle (handle sample() with ProbeInput) with LampOutput;
+    match move result { Ok(_) => 0, Err(_) => 1, }
+}

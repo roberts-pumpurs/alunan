@@ -1,0 +1,14 @@
+pub enum Fault { Read, Write }
+
+pub effect Input {
+    fn read() -> Result<u8, Fault>;
+}
+
+pub effect Indicator {
+    fn set(on: Bool) -> Result<Unit, Fault>;
+}
+
+pub fn sample() -> Result<Unit, Fault> needs Input, Indicator {
+    let code = Input.read()?;
+    Indicator.set(code >= 30u8)
+}

@@ -1,0 +1,17 @@
+effect zzAluHostProbeRead {
+    fn sample() -> u8;
+}
+effect zzAluHostLampWrite {
+    fn set(on: Bool) -> Unit;
+}
+effect zzAluHostEventsQuery {
+    fn overrun() -> Bool;
+}
+effect zzAluHostOverrunAck {
+    fn clear() -> Unit;
+}
+effect zzAluHostLineConfigure {
+    fn enable() -> Unit;
+    fn pending() -> Bool;
+    fn disable() -> Unit;
+}

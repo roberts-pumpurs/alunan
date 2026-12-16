@@ -1030,7 +1030,12 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             targets.extend(h.methods.iter().map(|call| call.function));
         }
     }
-    let mut c = String::from(include_str!("runtime.c"));
+    use crate::adr_0069_compilation_targets::{Backend, current};
+    let mut c = String::new();
+    if matches!(current().backend, Backend::Thumb | Backend::Wasi(_)) {
+        c.push_str("#define ALU_FREESTANDING\n");
+    }
+    c.push_str(include_str!("runtime.c"));
     writeln!(c,"_Static_assert(sizeof(void*) == {} && sizeof(size_t) == sizeof(void*) && sizeof(intptr_t) == sizeof(void*) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, \"unexpected target layout\");",crate::adr_0069_compilation_targets::current().bits/8).unwrap();
     // An installation needs its interface even if the body never
     // requests it. Abstract policy interfaces have no runtime users.
@@ -1102,7 +1107,7 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
     {
         c.push_str("typedef struct { uint8_t value, tag; } ByteUnion;\n");
         c.push_str("typedef struct { uint32_t value; uint8_t tag; } U32Union;\n");
-        c.push_str("typedef struct { size_t value; uint8_t tag; } ScalarUnion;\n");
+        c.push_str("typedef struct { uint64_t value; uint8_t tag; } ScalarUnion;\n");
     }
     if float {
         c.push_str(include_str!("float.c"));
@@ -1163,26 +1168,26 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             if matches!(layout, Ty::Record(_)) && recoveries.contains(&(i, RecoveryLayout::Pair)) {
                 writeln!(
                     c,
-                    "typedef struct {{ uint32_t error; union {{ Buffer buffer; struct {{ size_t value; R{i} record; }}; }}; }} Recovery{i};"
+                    "typedef struct {{ uint32_t error; union {{ Buffer buffer; struct {{ uint64_t value; R{i} record; }}; }}; }} Recovery{i};"
                 )
                 .unwrap();
             }
             if matches!(layout, Ty::Record(_))
                 && recoveries.contains(&(i, RecoveryLayout::WithBuffer))
             {
-                writeln!(c, "typedef struct {{ RESULT_HEADER; union {{ size_t value; Buffer buffer; }}; size_t second; R{i} record; }} BufferRecovery{i};").unwrap();
+                writeln!(c, "typedef struct {{ RESULT_HEADER; union {{ uint64_t value; Buffer buffer; }}; uint64_t second; R{i} record; }} BufferRecovery{i};").unwrap();
             }
             if matches!(layout, Ty::Record(_))
                 && recoveries.contains(&(i, RecoveryLayout::WithScalar))
             {
-                writeln!(c, "typedef struct {{ RESULT_HEADER; size_t value, second; R{i} record; }} WideRecovery{i};").unwrap();
+                writeln!(c, "typedef struct {{ RESULT_HEADER; uint64_t value, second; R{i} record; }} WideRecovery{i};").unwrap();
             }
             if matches!(layout, Ty::Record(_)) && results.contains(&(i, false)) {
-                writeln!(c, "typedef struct {{ RESULT_HEADER; union {{ struct {{ size_t value, second; }}; R{i} record; }}; }} RecordResult{i};").unwrap();
+                writeln!(c, "typedef struct {{ RESULT_HEADER; union {{ struct {{ uint64_t value, second; }}; R{i} record; }}; }} RecordResult{i};").unwrap();
             }
             if matches!(layout, Ty::Record(_)) && results.contains(&(i, true)) {
                 // Cleanup carries both the record and the second payload.
-                writeln!(c, "typedef struct {{ RESULT_HEADER; union {{ size_t value; R{i} record; }}; size_t second; }} WideRecordResult{i};").unwrap();
+                writeln!(c, "typedef struct {{ RESULT_HEADER; union {{ uint64_t value; R{i} record; }}; uint64_t second; }} WideRecordResult{i};").unwrap();
             }
         }
     }
@@ -1219,8 +1224,8 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
         BTreeSet::new()
     };
     let peak = arrays::peak(program, entry);
-    let reserve = peak > 1024 * 1024;
-    if reserve && crate::host::native(program) {
+    let reserve = peak > 1024 * 1024 || peak > 0 && current().bits == 32;
+    if reserve && crate::host::native(program) && current().backend != Backend::Thumb {
         writeln!(c,"static _Thread_local uint8_t arrays[{peak}];\nstatic _Thread_local uint8_t *next_frame;").unwrap();
     } else if reserve {
         writeln!(
@@ -1466,7 +1471,23 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             " return status >= 0 && status <= 255 ? (int)status : 2;",
         ),
     };
-    if crate::host::native(program) {
+    if current().backend == Backend::Thumb {
+        if !crate::host::native(program) {
+            return Err(
+                "thumbv6m-none-eabi requires an admitted board startup and link layout".into(),
+            );
+        }
+        writeln!(
+            c,
+            "static int command(void) {{ {ret}f{entry}({});{end} }}",
+            args.join(", ")
+        )
+        .unwrap();
+        c.push_str(include_str!("../adr_0071_host_environments/startup.c"));
+    } else if let Backend::Wasi(version) = current().backend {
+        writeln!(c, "static int command(void) {{ {ret}f{entry}();{end} }}").unwrap();
+        writeln!(c, "__attribute__((export_name(\"wasi:cli/run@{version}#run\"))) int run(void) {{ return command() != 0; }}").unwrap();
+    } else if crate::host::native(program) {
         if !files.is_empty() {
             return Err(
                 "native provider needs an explicit launch adapter for file capabilities".into(),

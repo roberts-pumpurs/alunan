@@ -8,7 +8,7 @@ pub const NATIVE: &str = env!("ALUNAN_TARGET");
 pub enum Backend {
     Darwin,
     Linux(&'static str),
-    Wasi,
+    Wasi(&'static str),
     Thumb,
 }
 #[derive(Clone, Copy)]
@@ -36,12 +36,12 @@ const TARGETS: &[Target] = &[
     Target {
         name: "wasm32-wasip2",
         bits: 32,
-        backend: Backend::Wasi,
+        backend: Backend::Wasi("0.2.12"),
     },
     Target {
         name: "wasm32-wasip3",
         bits: 32,
-        backend: Backend::Wasi,
+        backend: Backend::Wasi("0.3.3"),
     },
     Target {
         name: "thumbv6m-none-eabi",
@@ -73,8 +73,8 @@ pub fn list() {
         let tools = match target.backend {
             Backend::Darwin => "check/build/run (xcrun)",
             Backend::Linux(_) => "check/build (zig cc)",
-            Backend::Wasi => "core check, component backend unavailable",
-            Backend::Thumb => "core check, requires board startup and link layout",
+            Backend::Wasi(_) => "core check/build (zig cc, wasm-tools), run (wasmtime)",
+            Backend::Thumb => "core check, virtual Chip A build (zig cc)",
         };
         println!(
             "{}  {}-bit little-endian  {}{}",
@@ -91,53 +91,54 @@ pub fn list() {
 }
 pub fn validate(program: &Program) -> Result<(), String> {
     let target = current();
-    if matches!(target.backend, Backend::Darwin | Backend::Linux(_)) {
-        if crate::host::native(program) {
-            crate::adr_0074_trusted_declarations::admit()?;
-        }
-        return Ok(());
-    }
     let Some(entry) = program.command else {
         return Ok(());
     };
     let root = &program.signatures[entry];
-    if !root.params.is_empty() {
+    let posix = matches!(target.backend, Backend::Darwin | Backend::Linux(_));
+    if !posix && !root.params.is_empty() {
         return Err(format!(
             "{} has no launcher for the requested entry arguments",
             target.name
         ));
     }
-    let mut pending = vec![entry];
-    let mut seen = std::collections::BTreeSet::new();
-    while let Some(i) = pending.pop() {
-        if !seen.insert(i) {
-            continue;
-        }
-        let body = &program.bodies[i];
-        for inst in body.blocks.values().flat_map(|b| &b.instructions) {
-            let op = match inst.op {
-                Op::Read(_) => "Stdin",
-                Op::Write(_) => "Stdout",
-                Op::Call(TargetCall::Operation { service, .. }, ..)
-                    if program
-                        .aliases
-                        .visibility
-                        .toolchain(&program.interfaces[service].operations[0].span) =>
-                {
-                    crate::host::name(&program.interfaces[service].name)
-                }
-                _ => continue,
-            };
+    for effect in &root.needs {
+        let (op, supported) = match effect {
+            Effect::User(i) => {
+                let s = &program.interfaces[*i];
+                let chip = program.aliases.visibility.toolchain(&s.operations[0].span)
+                    && crate::host::chip_service(&s.name);
+                (
+                    crate::host::name(&s.name),
+                    if chip {
+                        target.backend == Backend::Thumb
+                    } else {
+                        posix
+                    },
+                )
+            }
+            Effect::Stdin => ("Stdin", posix),
+            Effect::Stdout => ("Stdout", posix),
+            _ => continue,
+        };
+        if !supported {
             return Err(format!(
-                "{} has no binding for {op} required by {}",
-                target.name, program.signatures[i].name
+                "{} has no binding for {op} required by main",
+                target.name
             ));
         }
-        pending.extend(body.callees().map(|(i, _)| i));
     }
-    if root.needs.iter().any(|e| matches!(e, Effect::User(_))) && !crate::host::native(program) {
-        return Err(format!("{} has no host service bindings", target.name));
+    if crate::host::native(program) {
+        if root
+            .params
+            .iter()
+            .any(|(_, ty)| matches!(ty, Ty::AppendFile(_) | Ty::Capability(..)))
+        {
+            return Err(
+                "native provider needs an explicit launch adapter for file capabilities".into(),
+            );
+        }
+        crate::adr_0074_trusted_declarations::admit()?;
     }
     Ok(())
 }
-use crate::data::Target as TargetCall;

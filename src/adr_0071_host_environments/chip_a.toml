@@ -1,0 +1,4 @@
+schema = 2
+targets = ["thumbv6m-none-eabi"]
+revision = 1
+digest = "1a146ea287d8fbdf1f21ab28b5ae831999df91833b9cc4c35fecb45b72d646e5"

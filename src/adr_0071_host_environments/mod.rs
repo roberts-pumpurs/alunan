@@ -9,7 +9,13 @@ use std::collections::BTreeSet;
 
 pub const PREFIX: &str = "zzAluHost";
 pub const PARALLEL: &str = "zzAluHostParallel";
-const INTERFACES: &str = include_str!("services.alu");
+const INTERFACES: &str = concat!(include_str!("services.alu"), include_str!("chip_a.alu"));
+pub fn chip_service(service: &str) -> bool {
+    matches!(
+        name(service),
+        "ProbeRead" | "LampWrite" | "EventsQuery" | "OverrunAck" | "LineConfigure"
+    )
+}
 pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
     let mut result = String::new();
     for (name, def) in [
@@ -171,6 +177,12 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
             }
         }
     }
+    if crate::adr_0069_compilation_targets::current().backend
+        == crate::adr_0069_compilation_targets::Backend::Thumb
+    {
+        c.push_str(include_str!("chip_a.c"));
+        return bindings;
+    }
     if names.iter().any(|s| s.starts_with("Net")) {
         c.push_str("\n#define ALU_NETWORK\n");
     }
@@ -308,6 +320,7 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<(), Stri
             "NetReceive.read" | "NetSend.write" | "NetClose.close" | "NetAccept.park" => {
                 "current worker stream"
             }
+            n if chip_service(n.split('.').next().unwrap()) => "virtual Chip A, fixed register",
             _ => "launcher or explicit provider",
         };
         println!("binding {op}  {grant}");

@@ -5,7 +5,13 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <time.h>
+#if defined(__linux__) && defined(__x86_64__)
+// A writable ELF segment with no file bytes trips Rosetta's loader.
+// Back just this word with data and leave the large worker arrays in BSS.
+static _Atomic int stopping __attribute__((section(".data")));
+#else
 static _Atomic int stopping;
+#endif
 static void request_stop(int sig) {
   (void)sig;
   atomic_store(&stopping, 1);

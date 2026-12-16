@@ -597,3 +597,50 @@ fn append_sync_requires_a_grant_and_an_existing_regular_file() {
     write(dir, "sync.alu", &src.replace(", FsSync<S, G>", ""));
     err(dir, &["check", "sync.alu"], "requires FsSync");
 }
+
+#[test]
+fn station_simulation_is_core_only_and_board_bindings_are_target_specific() {
+    let dir = &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/weather");
+    ok(dir, &["run", "--locked", "-p", "simulation"]);
+    ok(
+        dir,
+        &[
+            "check",
+            "--locked",
+            "--workspace",
+            "--target",
+            "thumbv6m-none-eabi",
+        ],
+    );
+    for cmd in ["check", "run", "build"] {
+        err(
+            dir,
+            &[cmd, "--locked", "-p", "firmware"],
+            "no binding for ProbeRead",
+        );
+    }
+    let trace = ok(
+        dir,
+        &[
+            "explain",
+            "--host",
+            "-p",
+            "firmware",
+            "--locked",
+            "--target",
+            "thumbv6m-none-eabi",
+        ],
+    );
+    let text = String::from_utf8(trace.stdout).unwrap();
+    for op in [
+        "ProbeRead.sample",
+        "LampWrite.set",
+        "OverrunAck.clear",
+        "EventsQuery.overrun",
+        "LineConfigure.disable",
+    ] {
+        assert!(text.contains(op), "{text}");
+    }
+    let sim = ok(dir, &["explain", "--host", "-p", "simulation", "--locked"]);
+    assert!(!String::from_utf8(sim.stdout).unwrap().contains("provider "));
+}

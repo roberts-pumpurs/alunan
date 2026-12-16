@@ -1,0 +1,15 @@
+pub use chip::{ProbeRead, LampWrite, EventsQuery, OverrunAck, LineConfigure};
+use chip::{withLine, ackOverrun};
+
+fn takeOverrun(seen: &mut [u8]) -> Bool
+    forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
+    if seen.len() == 0 { return false; }
+    let previous = seen[0];
+    seen[0] = 0u8;
+    previous == 1u8
+}
+
+pub fn overrun() -> Bool needs EventsQuery, OverrunAck, LineConfigure {
+    let mut seen = [0u8; 1];
+    withLine(&mut seen, ackOverrun, takeOverrun)
+}

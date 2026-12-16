@@ -1,5 +1,6 @@
-//! Versioned admission for the toolchain's POSIX providers. Package
+//! Versioned admission for the toolchain's target providers. Package
 //! manifests cannot extend the admitted set, even through re-exports.
+use crate::adr_0069_compilation_targets::{Backend, current};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -11,7 +12,15 @@ struct Record {
     digest: String,
 }
 const RECORD: &str = include_str!("adr_0071_host_environments/provider.toml");
-const INPUTS: [&str; 9] = [
+const CHIP: &str = include_str!("adr_0071_host_environments/chip_a.toml");
+const BOARD: &[&str] = &[
+    include_str!("adr_0071_host_environments/chip_a.alu"),
+    include_str!("adr_0071_host_environments/chip_a.c"),
+    include_str!("adr_0071_host_environments/startup.c"),
+    include_str!("adr_0071_host_environments/chip_a.ld"),
+    include_str!("adr_0039_native_backend/runtime.c"),
+];
+const INPUTS: &[&str] = &[
     include_str!("adr_0071_host_environments/services.alu"),
     include_str!("adr_0071_host_environments/parallel.alu"),
     include_str!("adr_0071_host_environments/native.c"),
@@ -23,9 +32,21 @@ const INPUTS: [&str; 9] = [
     include_str!("adr_0039_native_backend/runtime.c"),
 ];
 
+fn profile(backend: Backend) -> (&'static str, &'static [&'static str]) {
+    match backend {
+        Backend::Thumb => (CHIP, BOARD),
+        Backend::Darwin | Backend::Linux(_) => (RECORD, INPUTS),
+        Backend::Wasi(_) => unreachable!("WASI commands have no imported services"),
+    }
+}
+
 pub fn identity() -> blake3::Hash {
+    digest(profile(current().backend).1)
+}
+
+fn digest(inputs: &[&str]) -> blake3::Hash {
     let mut hasher = blake3::Hasher::new();
-    for src in INPUTS {
+    for src in inputs {
         hasher.update(blake3::hash(src.as_bytes()).as_bytes());
     }
     hasher.finalize()
@@ -44,15 +65,12 @@ fn verify(text: &str, target: &str, digest: blake3::Hash) -> Result<(), String> 
     Ok(())
 }
 pub fn admit() -> Result<(), String> {
-    verify(
-        RECORD,
-        crate::adr_0069_compilation_targets::current().name,
-        identity(),
-    )
+    verify(profile(current().backend).0, current().name, identity())
 }
 
 #[test]
 fn provider_identity_covers_target_declarations_and_support_code() {
+    verify(CHIP, "thumbv6m-none-eabi", digest(BOARD)).unwrap();
     let target = "aarch64-apple-darwin";
     verify(RECORD, target, identity()).unwrap();
     assert!(verify(RECORD, target, blake3::hash(b"new implementation")).is_err());

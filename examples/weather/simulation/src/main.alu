@@ -1,0 +1,34 @@
+use station::{sample, Fault, Input, Indicator};
+
+handler FixedInput(probe: &mut [u8]) implements Input {
+    fn read() -> Result<u8, Fault> {
+        if probe.len() == 0 { return Err(Fault.Read); }
+        Ok(probe[0])
+    }
+}
+
+handler RecordOutput(state: &mut [u8]) implements Indicator {
+    fn set(on: Bool) -> Result<Unit, Fault> {
+        if state.len() == 0 { return Err(Fault.Write); }
+        if on { state[0] = 1u8; } else { state[0] = 0u8; }
+        Ok(())
+    }
+}
+
+fn cycle(probe: &mut [u8], state: &mut [u8]) -> Bool {
+    let result = handle (handle sample() with FixedInput(&mut probe))
+        with RecordOutput(&mut state);
+    match move result { Ok(_) => true, Err(_) => false, }
+}
+
+fn main() -> Int {
+    let mut probe = [29u8; 1];
+    let mut state = [2u8; 1];
+    if !cycle(&mut probe, &mut state) || state[0] != 0u8 { return 1; }
+    probe[0] = 30u8;
+    if !cycle(&mut probe, &mut state) || state[0] != 1u8 { return 2; }
+    state[0] = 2u8;
+    if cycle(&mut probe[0..0], &mut state) || state[0] != 2u8 { return 3; }
+    if cycle(&mut probe, &mut state[0..0]) { return 4; }
+    0
+}

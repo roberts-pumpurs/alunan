@@ -183,8 +183,9 @@ async def framing(port):
 async def slow_reader(port, uri):
     reader, writer = await raw(port)
     sock = writer.get_extra_info("socket")
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+    # The producer sends more than either kernel can buffer.
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 131072)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 131072)
     writer.transport.pause_reading()
     block = frame(130, bytes(131072))
 
@@ -211,6 +212,15 @@ async def slow_reader(port, uri):
 
 
 def descriptors(pid):
+    if sys.platform == "linux":
+        sockets = []
+        for fd in Path(f"/proc/{pid}/fd").iterdir():
+            try:
+                if os.readlink(fd).startswith("socket:"):
+                    sockets.append(fd.name)
+            except FileNotFoundError:
+                pass
+        return sockets
     result = subprocess.run(["lsof", "-nP", "-a", "-p", str(pid), "-iTCP", "-Ff"],
                             capture_output=True, text=True, check=True)
     return [s for s in result.stdout.splitlines() if s.startswith("f")]
@@ -228,8 +238,11 @@ async def exercise(port, proc):
             await asyncio.sleep(.03)
     else:
         raise TimeoutError("server startup")
-    workers = os.cpu_count()
-    threads = subprocess.check_output(["ps", "-M", "-p", str(proc.pid)], text=True).splitlines()[1:]
+    workers = os.sysconf("SC_NPROCESSORS_ONLN")
+    if sys.platform == "linux":
+        threads = list(Path(f"/proc/{proc.pid}/task").iterdir())
+    else:
+        threads = subprocess.check_output(["ps", "-M", "-p", str(proc.pid)], text=True).splitlines()[1:]
     assert len(threads) == workers + 1, (len(threads), workers)
     print(f"{workers} workers plus launcher", flush=True)
     await parallel_handshakes(port,proc.pid,workers)

@@ -1,0 +1,40 @@
+version = 1
+
+[[package]]
+name = "board"
+version = "0.1.0"
+source = "board"
+
+[package.dependencies]
+chip = "chip-a"
+
+[[package]]
+name = "chip-a"
+version = "0.1.0"
+source = "chip-a"
+
+[package.dependencies]
+
+[[package]]
+name = "firmware"
+version = "0.1.0"
+source = "firmware"
+
+[package.dependencies]
+board = "board"
+station = "station"
+
+[[package]]
+name = "simulation"
+version = "0.1.0"
+source = "simulation"
+
+[package.dependencies]
+station = "station"
+
+[[package]]
+name = "station"
+version = "0.1.0"
+source = "station"
+
+[package.dependencies]

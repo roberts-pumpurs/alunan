@@ -138,7 +138,8 @@ pub fn check(
                             if name == "Stdout" {
                                 deny(Stdout, name)?;
                             }
-                            if name != "Encoding"
+                            if !crate::host::chip_service(name)
+                                && name != "Encoding"
                                 && !(name == "Threads" && callee.name == "stopping")
                             {
                                 deny(Wait, name)?;

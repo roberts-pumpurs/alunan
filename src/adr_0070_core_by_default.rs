@@ -42,6 +42,16 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "readExact",
         ],
     ),
+    (
+        "std::board::chipA",
+        &[
+            "ProbeRead",
+            "LampWrite",
+            "EventsQuery",
+            "OverrunAck",
+            "LineConfigure",
+        ],
+    ),
     ("std::thread", &["Threads", "parallel"]),
     ("std::time", &["MonoNow", "WallNow"]),
     ("std::random", &["Entropy", "fillAll"]),
@@ -92,7 +102,11 @@ pub fn resolve(path: &str) -> Result<String, String> {
             ("std::thread", "parallel") => crate::host::PARALLEL.into(),
             ("std::io", "readExact") => "zzAluHoststdinExact".into(),
             ("std::io", "Stdout" | "writeAll")
-            | ("std::net" | "std::thread" | "std::random" | "std::time" | "std::encoding", _) => {
+            | (
+                "std::board::chipA" | "std::net" | "std::thread" | "std::random" | "std::time"
+                | "std::encoding",
+                _,
+            ) => {
                 format!("{}{name}", crate::host::PREFIX)
             }
             _ => name.into(),

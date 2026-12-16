@@ -1,4 +1,8 @@
 #include <sys/stat.h>
+#ifdef __linux__
+#include <linux/openat2.h>
+#include <sys/syscall.h>
+#endif
 
 // All grants name existing directories. Resolve at most one child
 // directory and one regular file, always relative to an open descriptor.
@@ -13,29 +17,46 @@ static int open_regular(int root, Bytes name, int access) {
   char path[PATH_MAX];
   memcpy(path, name.data, name.len);
   path[name.len] = 0;
-  char *file = path;
-  int parent = root;
   char *slash = strchr(path, '/');
+  if (*path == '.' || slash == path ||
+      (slash && (!slash[1] || slash[1] == '.' || strchr(slash + 1, '/'))))
+    return -1;
+  int flags = access | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW;
+#ifdef __linux__
+  // No fallback on kernels missing atomic mount and symlink checks.
+  struct open_how how = {.flags = (unsigned)flags,
+                         .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS |
+                                    RESOLVE_NO_XDEV};
+  int fd = syscall(SYS_openat2, root, path, &how, sizeof how);
+#else
+  struct stat base;
+  if (fstat(root, &base))
+    return -1;
+  int parent = root;
   if (slash) {
     *slash = 0;
-    file = slash + 1;
-    if (!*path || *path == '.' || strchr(file, '/'))
-      return -1;
     parent =
         openat(root, path, O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW);
     if (parent < 0)
       return -1;
+    struct stat child;
+    if (fstat(parent, &child) || child.st_dev != base.st_dev) {
+      close(parent);
+      return -1;
+    }
   }
-  int fd =
-      !*file || *file == '.'
-          ? -1
-          : openat(parent, file, access | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+  int fd = openat(parent, slash ? slash + 1 : path, flags);
   if (parent != root)
     close(parent);
+#endif
   if (fd < 0)
     return -1;
   struct stat status;
-  if (fstat(fd, &status) || !S_ISREG(status.st_mode)) {
+  if (fstat(fd, &status) || !S_ISREG(status.st_mode)
+#ifndef __linux__
+      || status.st_dev != base.st_dev
+#endif
+  ) {
     close(fd);
     return -1;
   }
