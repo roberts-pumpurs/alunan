@@ -245,7 +245,7 @@ pub fn tail_calls(index: usize, signature: &Signature, body: &mut Body) {
 // A cycle can reuse a frame when every internal edge is a tail
 // transfer with the same scalar calling convention. A common ordered
 // tuple makes the separate decrease proofs compose around the cycle.
-pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> {
+pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<Vec<usize>> {
     use crate::effects::Effect;
     use petgraph::{algo::kosaraju_scc, graph::DiGraph};
 
@@ -256,7 +256,9 @@ pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> 
             graph.add_edge(nodes[i], nodes[next], ());
         }
     }
+    let mut order = Vec::with_capacity(nodes.len());
     for component in kosaraju_scc(&graph) {
+        order.extend(component.iter().map(|&n| graph[n]));
         if component.len() == 1 && !graph.contains_edge(component[0], component[0]) {
             continue;
         }
@@ -297,6 +299,14 @@ pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> 
             for block in body.blocks.values_mut() {
                 let len = block.instructions.len();
                 for (pos, inst) in block.instructions.iter_mut().enumerate() {
+                    if let Op::Comptime(target, _) = inst.op
+                        && members.contains(&target)
+                    {
+                        return Err(Error::new(
+                            body.sites[inst.site].clone(),
+                            "cyclic comptime dependency",
+                        ));
+                    }
                     let Op::Call(target, args, _) = &mut inst.op else {
                         continue;
                     };
@@ -333,7 +343,7 @@ pub fn check_calls(signatures: &[Signature], bodies: &mut [Body]) -> Result<()> 
             }
         }
     }
-    Ok(())
+    Ok(order)
 }
 
 pub struct Transfer {

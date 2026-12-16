@@ -150,7 +150,7 @@ fn compile_observed(
     for (index, body) in bodies.iter_mut().enumerate() {
         crate::termination::tail_calls(index, &signatures[index], body);
     }
-    crate::termination::check_calls(&signatures, &mut bodies)?;
+    let call_order = crate::termination::check_calls(&signatures, &mut bodies)?;
     crate::adr_0005_suspension::check(&signatures, &bodies)?;
     for (body, loops) in bodies.iter().zip(stream_loops) {
         for (head, span) in loops {
@@ -211,6 +211,7 @@ fn compile_observed(
         Ok(checks.literals)
     }))?;
     crate::termination::check_cycles(transfers)?;
+    program.fold_comptime(call_order, cache, trace)?;
     // Predicate declarations can follow their callers. Only execute
     // checked, erased bodies, even on a hit in the arithmetic cache.
     Error::collect(
@@ -218,9 +219,6 @@ fn compile_observed(
             .into_iter()
             .map(|checks| program.check_literals(checks, trace)),
     )?;
-    if trace {
-        program.definition_addresses().trace(&program);
-    }
     // After source checks, both engines consume the same tagged returns.
     for sig in program.signatures.iter_mut().chain(
         program

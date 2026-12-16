@@ -201,7 +201,10 @@ impl Definition {
             block.instructions.len().hash(&mut self.hash);
             for inst in &block.instructions {
                 inst.dest.hash(&mut self.hash);
-                if let Op::Call(target, args, _) = &inst.op {
+                if let Op::Comptime(target, args) = &inst.op {
+                    self.references.push(*target);
+                    (std::mem::discriminant(&inst.op), args).hash(&mut self.hash);
+                } else if let Op::Call(target, args, _) = &inst.op {
                     (
                         std::mem::discriminant(&inst.op),
                         std::mem::discriminant(target),

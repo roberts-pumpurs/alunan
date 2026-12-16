@@ -260,6 +260,7 @@ pub enum Kind {
     Method(Box<Expr>, String, Vec<Expr>),
     Index(Box<Expr>, Box<Expr>),
     PolicyCall(String, (String, Span), Vec<Expr>),
+    Comptime(String, Vec<Expr>),
     Call(String, Vec<Expr>),
     Try(Box<Expr>, Span),
 }

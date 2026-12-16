@@ -119,3 +119,11 @@ the calls that can pass equal counters.
 
 Run `cargo test --locked mutual_tail`. The [edit comparison](../research/termination.md#reusing-local-decrease-proofs)
 checks the diagnostics against a fresh compiler cache after each change.
+
+## Required evaluations
+
+The [compile-time evaluator](0003-compile-time-evaluation.md) stores
+one scalar per successful request. Its key includes the definition
+address, literal inputs and work limit. A digest covers the key and
+the entire answer. Run `cargo test --locked comptime` for renamed
+helpers, changed inputs, imported dependencies and damaged entries.

@@ -79,7 +79,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
                 expression(part, sites);
             }
         }
-        Kind::Call(name, args) | Kind::PolicyCall(name, _, args) => {
+        Kind::Comptime(name, args) | Kind::Call(name, args) | Kind::PolicyCall(name, _, args) => {
             sites.calls.push(Site {
                 grants: sites.grants.clone(),
                 name,

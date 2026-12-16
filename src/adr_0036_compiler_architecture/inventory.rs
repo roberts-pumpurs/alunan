@@ -19,6 +19,7 @@ macro_rules! witnesses {
 }
 
 witnesses!(Op,
+    "tests/programs/comptime.alu" => [Comptime],
     "tests/programs/handler-cleanup.alu" => [
         Abort, Constant, Bytes, Copy, CheckLive, CheckCallbackExit, ReserveRelease,
         Array, Store, Slice, Call, Write, Failure, Ok,
@@ -116,8 +117,14 @@ fn ownership_model_inventory_checks_source_sites_across_erasure() {
                 .get(kind)
                 .unwrap_or_else(|| panic!("{path} did not emit {kind}"));
             if !erased.contains(&kind) {
+                let expected = if kind == "Comptime" {
+                    assert!(!after.contains_key(kind));
+                    "Constant"
+                } else {
+                    kind
+                };
                 let kept = after
-                    .get(kind)
+                    .get(expected)
                     .unwrap_or_else(|| panic!("{path} lost {kind}"));
                 assert!(
                     sites.is_subset(kept),

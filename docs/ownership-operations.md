@@ -20,15 +20,16 @@ it frees `a`. Neither engine needs a lifetime check.
 ## How to trace a variant
 
 The [inventory](../src/adr_0036_compiler_architecture/inventory.rs)
-names a source file for each of the 88 operations and five exits in
+names a source file for each of the 89 operations and five exits in
 [the graph](../src/adr_0059_compiler_data.rs). Search for the variant
 name there, then for `Op::Name` or `Exit::Name` in `src`. The two
 exhaustive matches make a new variant a test compilation error until
 it has a source case.
 
-The test loads 24 distinct sources with their imports. For each listed
+The test loads 25 distinct sources with their imports. For each listed
 variant it requires an occurrence just before erasure. It checks that
-the 19 proof operations disappear and that each other listed variant
+the 19 proof operations disappear, that `Comptime` becomes a constant
+and that each other listed variant
 keeps its function and source spans in its example. Local numbers can
 change. This checks which instructions reach the engines. It cannot
 tell whether a particular input executes an instruction or whether
@@ -74,6 +75,7 @@ the main file. The last two columns describe the
 | --- | --- | --- | --- |
 | `Ok`, `Failure`, `IsCase`, `Payload`, `ReadSuccess` | `lower.rs` and `matching.rs` distinguish inspection from transfer. In [recovery-value](../tests/programs/recovery-value.alu) reading the count leaves the result available for `?`. | Inspect a tag, copy a scalar or view, borrow a receiver or take the owner. | Construct and test a tagged result, then project its value, field or address. |
 | `ScalarError`, `WrapError`, `Recovery`, `PairError`, `UnwrapError` | `errors.rs` and `matching.rs` distinguish a reason from a retry owner. Cleanup follows the owner through wrapping, combining and extraction. | Save causes and move owned fields into or out of a failure. | Populate and project the error, cause and payload fields. |
+| `Comptime` | `lower.rs` checks the effect set and literal inputs. [Evaluation](../src/adr_0003_compile_time_evaluation.rs) folds the call after proof erasure. No owner crosses the call. | Read a scalar constant. | Emit the constant. |
 | `Call` | `lower.rs` checks arguments and captures. Cleanup transfers consuming arguments at the call. Loans follow the signature's return sources. | Enter a frame, transfer arguments or dispatch through a provider. | Pass arguments and providers to a function, tail call or callback. |
 | `Read`, `Write` | `lower.rs` checks exclusive access to input storage and a live output view. The input count must satisfy the read contract. | Dispatch to the input or output service. | Call the host with its context and view. |
 | `MatchesPath`, `OpenFile`, `LendFile`, `FileAppend`, `CloseFile` | `lower.rs` and `append.rs` check path and data loans, policy, grant and owner. Close consumes the file even on failure. | Match bytes, open a handle, lend it for append and take it for close. | Check a raw path, open the file and call its writer or close function. |

@@ -41,7 +41,7 @@ compiler builds its graph. Both engines matched the expected output
 for every legal case. The [finite model](#one-allocation-and-two-bindings)
 checks the compiler's verdict and graph for 154 straight-line functions
 and 74 functions with a branch. The [operation inventory](ownership-operations.md)
-traces all 88 operations and five exits through the compiler. Only the
+traces all 89 operations and five exits through the compiler. Only the
 fragment below has a proof of preservation.
 
 ## What counts as a failure
@@ -215,7 +215,7 @@ open wherever the model still excludes an operation.
 - [x] Trace each [operation and exit](ownership-operations.md) from
   lowering through checks and erasure to both engines.
   `cargo test --locked ownership_model_inventory` checks source
-  sites in 24 programs. Loading imports covers the success read in
+  sites in 25 programs. Loading imports covers the success read in
   [recovery-value](../tests/programs/recovery-value.alu). The
   [branch example](../tests/programs/branch-owner.alu) covers a legal
   escape check alongside the rejected edit below.
@@ -314,7 +314,8 @@ exit status. The last column gives the observed result for that input.
 | `handler-cleanup.alu` | Read an exclusively captured array | Prints `oo` then `X` |
 | `handoff.alu` | Leave another owner live at a permanent call | Aborts with 134 |
 
-Only arithmetic and numeric borrow proofs can be reused. The test
+The compiler reuses arithmetic and numeric borrow proofs. It caches
+[`comptime` results](adr/0003-compile-time-evaluation.md) separately. The test
 checks for both cache hits in [adjacent-write](../tests/programs/adjacent-write.alu).
 For a separate comparison across the whole [program corpus](research/pilot/corpus.py),
 run `cargo build --locked --release` then

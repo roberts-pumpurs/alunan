@@ -5,8 +5,7 @@
 mod adr_0000_first_compiler;
 mod adr_0001_typed_effects;
 mod adr_0002_definition_identity;
-#[doc = include_str!("../docs/adr/0003-compile-time-evaluation.md")]
-mod adr_0003_compile_time_evaluation {}
+mod adr_0003_compile_time_evaluation;
 mod adr_0004_allocation;
 mod adr_0005_suspension;
 #[doc = include_str!("../docs/adr/0006-traits-and-effects.md")]
@@ -95,6 +94,7 @@ mod adr_0063_stateful_handlers;
 mod adr_0064_streaming_input;
 
 use adr_0001_typed_effects as effects;
+use adr_0003_compile_time_evaluation as comptime;
 use adr_0004_allocation as allocation;
 use adr_0007_explicit_effects as explicit;
 use adr_0009_recoverable_errors as recover;

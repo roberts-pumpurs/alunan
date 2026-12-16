@@ -616,6 +616,7 @@ pub struct LoopCounter {
 pub enum Op {
     Abort,
     Constant(usize),
+    Comptime(usize, Vec<crate::comptime::Input>),
     Bytes(std::sync::Arc<[u8]>),
     Copy(LocalId),
     Take(LocalId),
@@ -811,7 +812,7 @@ impl Body {
             .filter_map(|inst| {
                 let callee = match &inst.op {
                     Op::Call(Target::Function(call), ..) => call.function,
-                    Op::Call(Target::Tail(index), ..) => *index,
+                    Op::Call(Target::Tail(index), ..) | Op::Comptime(index, _) => *index,
                     _ => return None,
                 };
                 Some((callee, &self.sites[inst.site]))

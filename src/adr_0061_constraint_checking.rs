@@ -311,6 +311,7 @@ fn value(inst: &Instruction, state: &State, vars: &mut Vec<Int>, max: &Int) -> I
         | Op::LoadRef(_)
         | Op::BoundCall(..)
         | Op::Call(..)
+        | Op::Comptime(..)
         | Op::Failure(_)
         | Op::Read(_)
         | Op::ForgetCounter
@@ -697,6 +698,7 @@ fn check_with_budget(
                     | Op::SliceText(..)
                     | Op::Utf8(_)
                     | Op::BoundCall(..)
+                    | Op::Comptime(..)
                     | Op::Call(..)
             ) {
                 let mut ok = fits(&result, &max);

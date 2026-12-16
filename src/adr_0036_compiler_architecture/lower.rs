@@ -11,6 +11,7 @@ mod traits;
 use crate::adr_0050_explicit_propagation::Route;
 use crate::{adr_0016_typed_blocks::Attempt, defer::Timing};
 mod matching;
+use crate::comptime::Input;
 use crate::syntax::{Expr, Kind, Statement, Stmt};
 use crate::{
     data::*,
@@ -1248,24 +1249,48 @@ impl Builder<'_> {
                     .collect::<Result<_>>()?;
                 (Ty::TextParts, Op::TextParts(parts))
             }
-            Kind::Text(text) => (Ty::Text, Op::Bytes(text.as_bytes().into())),
-            Kind::Bytes(bytes) => (Ty::Bytes, Op::Bytes(bytes.as_slice().into())),
-            Kind::Constant(n, Ty::Usize) if let Some(ty @ (Ty::U32 | Ty::U64)) = expected => {
-                if ty == Ty::U32 && *n > u32::MAX as usize {
-                    return Err(Error::new(span.clone(), "literal does not fit u32"));
-                }
-                (ty, Op::Constant(*n))
+            Kind::Text(_) | Kind::Bytes(_) | Kind::Constant(..) => {
+                let (ty, value) = literal(expr, expected)?;
+                (
+                    ty,
+                    match value {
+                        Input::Bytes(bytes) => Op::Bytes(bytes),
+                        Input::Scalar(n) => Op::Constant(n),
+                    },
+                )
             }
-            Kind::Constant(n, Ty::Usize)
-                if expected == Some(Ty::Int)
-                    || matches!(expected, Some(Ty::Union(set)) if set.contains(Scalar::Int) && !set.contains(Scalar::Usize)) =>
-            {
-                if *n > isize::MAX as usize {
-                    return Err(Error::new(span.clone(), "literal does not fit Int"));
+            Kind::Comptime(name, args) => {
+                let function = self
+                    .target(name, span)
+                    .filter(|_| self.callback(name).is_none())
+                    .ok_or_else(|| {
+                        Error::new(
+                            span.clone(),
+                            format!("comptime requires a named function, found `{name}`"),
+                        )
+                    })?;
+                let sig = &self.signatures[function];
+                if let Some(&effect) = sig.needs.first() {
+                    return Err(Error::new(
+                        span.clone(),
+                        format!(
+                            "comptime cannot call `{name}`: requires {}",
+                            self.defs.name(effect)
+                        ),
+                    )
+                    .related(sig.span.clone(), "effect declared here"));
                 }
-                (Ty::Int, Op::Constant(*n))
+                crate::comptime::check_signature(sig, args.len(), span)?;
+                let mut inputs = Vec::new();
+                for (arg, &(_, ty)) in args.iter().zip(&sig.params) {
+                    let (actual, input) = literal(arg, Some(ty))?;
+                    if actual != ty {
+                        return Err(self.mismatch(&arg.span, ty, actual));
+                    }
+                    inputs.push(input);
+                }
+                (sig.result, Op::Comptime(function, inputs))
             }
-            Kind::Constant(value, ty) => (*ty, Op::Constant(*value)),
             Kind::Name(name) if name == "None" => {
                 let Some(ty @ Ty::Optional(_)) = expected else {
                     return Err(Error::new(
@@ -2579,4 +2604,34 @@ impl Builder<'_> {
             ),
         ))
     }
+}
+
+fn literal(expr: &Expr, expected: Option<Ty>) -> Result<(Ty, Input)> {
+    let span = &expr.span;
+    Ok(match &expr.kind {
+        Kind::Text(text) => (Ty::Text, Input::Bytes(text.as_bytes().into())),
+        Kind::Bytes(bytes) => (Ty::Bytes, Input::Bytes(bytes.as_slice().into())),
+        Kind::Constant(n, Ty::Usize) if let Some(ty @ (Ty::U32 | Ty::U64)) = expected => {
+            if ty == Ty::U32 && *n > u32::MAX as usize {
+                return Err(Error::new(span.clone(), "literal does not fit u32"));
+            }
+            (ty, Input::Scalar(*n))
+        }
+        Kind::Constant(n, Ty::Usize)
+            if expected == Some(Ty::Int)
+                || matches!(expected, Some(Ty::Union(set)) if set.contains(Scalar::Int) && !set.contains(Scalar::Usize)) =>
+        {
+            if *n > isize::MAX as usize {
+                return Err(Error::new(span.clone(), "literal does not fit Int"));
+            }
+            (Ty::Int, Input::Scalar(*n))
+        }
+        Kind::Constant(value, ty) => (*ty, Input::Scalar(*value)),
+        _ => {
+            return Err(Error::new(
+                span.clone(),
+                "comptime requires a literal argument known at build time",
+            ));
+        }
+    })
 }

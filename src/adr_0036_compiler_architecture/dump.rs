@@ -294,6 +294,7 @@ impl Program {
                     .name(&self.aliases, matches!(ty, Ty::Error(_)))
             }
             Op::Failure(reason) => format!("Err({reason:?})"),
+            Op::Comptime(..) => unreachable!("comptime calls folded before execution"),
             Op::Abort => "abort()".into(),
             Op::CheckDecrease(_)
             | Op::CheckProgress(_)

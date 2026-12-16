@@ -732,6 +732,7 @@ impl Program {
                 }
                 let get = |id: LocalId| &stack[scope.slot(id)];
                 let value = match &instr.op {
+                    Op::Comptime(..) => unreachable!("comptime calls folded before execution"),
                     Op::Abort => return Err(Aborted),
                     Op::Bytes(bytes) => Value::Bytes(bytes),
                     Op::Record(values) => Value::Record(
@@ -1527,6 +1528,32 @@ impl Program {
             Ok(Value::Scalar(n)) => Some(n),
             _ => None,
         }
+    }
+
+    pub(crate) fn evaluate_comptime(
+        &self,
+        function: usize,
+        inputs: &[crate::comptime::Input],
+    ) -> Result<usize, &'static str> {
+        use crate::comptime::{BUDGET, Input};
+        let stack = inputs
+            .iter()
+            .map(|arg| match arg {
+                Input::Bytes(bytes) => Value::Bytes(bytes),
+                Input::Scalar(n) => Value::Scalar(*n),
+            })
+            .collect();
+        let mut work = Work {
+            steps: BUDGET,
+            ..Work::default()
+        };
+        self.bounded_answer(function, stack, &mut work).ok_or({
+            if work.exhausted {
+                "comptime evaluation budget exhausted"
+            } else {
+                "operation unsupported during comptime evaluation"
+            }
+        })
     }
 
     pub(super) fn check_literals(

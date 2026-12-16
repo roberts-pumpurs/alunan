@@ -5811,3 +5811,143 @@ fn definition_addresses_follow_the_pilot_across_edits_and_clean_builds() {
     );
     assert_eq!(original, addresses(dir.path(), PILOT));
 }
+
+#[test]
+fn comptime_matches_follow_dependencies_inputs_and_rebuilds() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/comptime.alu")
+        .replace("comptime matches(", "comptime saved(")
+        + "\nfn saved(a: Bytes, b: Bytes) -> Bool { matches(a, b) }";
+    let check = |src: &str, action: &str, expected: &[u8]| {
+        fs::write(&file, src).unwrap();
+        let log = trace(home, &file);
+        assert!(log.contains(&format!("{action} comptime(saved)")), "{log}");
+        let fresh = tempfile::tempdir().unwrap();
+        let output = invoke(home, &file, "run", &[]);
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        assert_eq!(output.stdout, expected);
+        assert_eq!(output, invoke(fresh.path(), &file, "run", &[]));
+        let ir = invoke(home, &file, "dump-ir", &[]);
+        let ir = String::from_utf8(ir.stdout).unwrap();
+        let main = ir
+            .split_once(
+                "
+fn ",
+            )
+            .unwrap()
+            .0;
+        assert_eq!(main.matches("call ").count(), 1, "{main}");
+        assert!(!main.contains("call saved#"), "{main}");
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        {
+            let exe = home.join("matcher");
+            let build = invoke(home, &file, "build", &["-o", exe.to_str().unwrap()]);
+            assert!(build.status.success(), "{build:?}");
+            assert_eq!(output, Command::new(exe).output().unwrap());
+        }
+    };
+    check(&source, "evaluate", b"match\n");
+    check(
+        &source
+            .replace("matches", "accepts")
+            .replace("pattern", "needle"),
+        "reuse",
+        b"match\n",
+    );
+    check(
+        &source.replace("start <=", "start == 0 && start <="),
+        "evaluate",
+        b"",
+    );
+    check(&source.replace("bark", "tree"), "evaluate", b"");
+    check(&source, "reuse", b"match\n");
+}
+
+#[test]
+fn comptime_rejects_unknown_inputs_effects_and_excess_work_in_every_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/comptime.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    let line = include_str!("../examples/line.alu");
+    for (bad, reason, site) in [
+        (
+            source.replace("comptime matches(b\"bark\"", "comptime matches(argv[1]"),
+            "literal argument",
+            "argv[1]",
+        ),
+        (
+            format!("{line}\nfn unused() -> Bool {{ comptime report(b\"bark\", b\"ark\") }}"),
+            "requires Output",
+            "comptime report",
+        ),
+        (
+            format!("{line}\nfn unused() -> Bool {{ comptime report(b\"oak\", b\"ark\") }}"),
+            "requires Output",
+            "comptime report",
+        ),
+        (
+            include_str!("programs/countdown.alu")
+                .replace("if alternate(100001", "if comptime alternate(100001"),
+            "budget exhausted",
+            "comptime alternate",
+        ),
+        (
+            source.replace("i < pattern.len()", "i <= pattern.len()"),
+            "cannot prove the byte index",
+            "pattern[i]",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &bad);
+        assert!(
+            diagnostic.contains(reason) && diagnostic.contains(site),
+            "{diagnostic}"
+        );
+    }
+    fs::write(&file, source).unwrap();
+    assert!(trace(home, &file).contains("reuse comptime(matches)"));
+}
+
+#[test]
+fn comptime_folds_inner_calls_before_their_imported_callers() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("main.alu");
+    let helper = home.join("helpers.alu");
+    let source = r#"import "helpers.alu";
+fn main(argv: &[Bytes]) -> Int {
+    if comptime saved() { 0 } else { 1 }
+}"#;
+    fs::write(&file, source).unwrap();
+    let library = "pub fn saved() -> Bool { comptime accept(true) }
+fn accept(x: Bool) -> Bool { x }";
+    for (body, status) in [
+        (library.to_owned(), 0),
+        (library.replace("{ x }", "{ !x }"), 1),
+    ] {
+        fs::write(&helper, body).unwrap();
+        let log = trace(home, &file);
+        assert!(
+            log.contains("evaluate comptime(accept)") && log.contains("evaluate comptime(saved)"),
+            "{log}"
+        );
+        let run = invoke(home, &file, "run", &[]);
+        assert_eq!(run.status.code(), Some(status), "{run:?}");
+        let c = invoke(home, &file, "dump-c", &[]);
+        assert!(c.status.success(), "{c:?}");
+        let text = String::from_utf8(c.stdout).unwrap();
+        assert!(
+            !text.contains("// saved at") && !text.contains("// accept at"),
+            "{text}"
+        );
+    }
+    let diagnostic = rejected_edits(home, &file, &source.replace("saved()", "accept(true)"));
+    assert!(diagnostic.contains("private"), "{diagnostic}");
+}

@@ -102,6 +102,7 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
             match &mut inst.op {
                 Op::NoView
                 | Op::Abort
+                | Op::Comptime(..)
                 | Op::Constant(_)
                 | Op::Bytes(_)
                 | Op::Failure(_)

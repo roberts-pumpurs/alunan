@@ -1,4 +1,4 @@
-//! Cache successful arithmetic and numeric borrow proofs only. Never load executable code,
+//! Cache successful arithmetic and borrow proofs and evaluated scalars. Never load executable code,
 //! program graphs, declarations or diagnostic locations from disk.
 use crate::data::{Body, Op, Target};
 use std::{
@@ -42,6 +42,12 @@ impl Cache {
             inputs,
         )
             .hash(&mut hash);
+        self.proof(hash.0.finalize())
+    }
+
+    pub fn comptime(&self, address: blake3::Hash, inputs: &[crate::comptime::Input]) -> Proof {
+        let mut hash = Digest::default();
+        ("comptime v1", address, inputs, crate::comptime::BUDGET).hash(&mut hash);
         self.proof(hash.0.finalize())
     }
 
@@ -136,8 +142,25 @@ impl Proof {
     // One byte per mutual tail call in graph order. Bind each answer to
     // this proof so corruption cannot turn equality into strict progress.
     pub fn transfers(&self, calls: usize) -> Option<Vec<bool>> {
+        self.read(calls)?
+            .into_iter()
+            .map(|n| match n {
+                0 => Some(false),
+                1 => Some(true),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn scalar(&self) -> Option<usize> {
+        Some(usize::from_le_bytes(
+            self.read(size_of::<usize>())?.try_into().ok()?,
+        ))
+    }
+
+    fn read(&self, bytes: usize) -> Option<Vec<u8>> {
         let info = self.path.symlink_metadata().ok()?;
-        let size = (self.receipt.len() + calls) as u64;
+        let size = (self.receipt.len() + bytes) as u64;
         if !info.is_file() || info.len() != size {
             return None;
         }
@@ -150,11 +173,8 @@ impl Proof {
         if data.len() as u64 != size {
             return None;
         }
-        let (digest, flags) = data.split_at(self.receipt.len());
-        if digest != self.digest(flags) || flags.iter().any(|&v| v > 1) {
-            return None;
-        }
-        Some(flags.iter().map(|&v| v == 1).collect())
+        let (digest, value) = data.split_at(self.receipt.len());
+        (digest == self.digest(value)).then(|| value.to_vec())
     }
 
     fn digest(&self, flags: &[u8]) -> [u8; 32] {
@@ -171,11 +191,19 @@ impl Proof {
 
     pub fn publish_transfers(&self, forwarding: &[bool]) -> io::Result<()> {
         let flags: Vec<_> = forwarding.iter().copied().map(u8::from).collect();
+        self.write(&flags)
+    }
+
+    pub fn publish_scalar(&self, value: usize) -> io::Result<()> {
+        self.write(&value.to_le_bytes())
+    }
+
+    fn write(&self, value: &[u8]) -> io::Result<()> {
         let dir = self.path.parent().unwrap();
         fs::create_dir_all(dir)?;
         let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-        temp.write_all(&self.digest(&flags))?;
-        temp.write_all(&flags)?;
+        temp.write_all(&self.digest(value))?;
+        temp.write_all(value)?;
         temp.persist(&self.path)?;
         Ok(())
     }
@@ -184,6 +212,24 @@ impl Proof {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comptime_ignores_damaged_or_misplaced_answers() {
+        let home = tempfile::tempdir().unwrap();
+        let cache = Cache(home.path().to_owned());
+        let addr = blake3::hash(b"count");
+        let entry = cache.comptime(addr, &[]);
+        entry.publish_scalar(17).unwrap();
+        let mut bytes = fs::read(&entry.path).unwrap();
+        let other = cache.comptime(addr, &[crate::comptime::Input::Scalar(1)]);
+        fs::write(&other.path, &bytes).unwrap();
+        assert_eq!(other.scalar(), None);
+        bytes[32] ^= 1;
+        fs::write(&entry.path, &bytes).unwrap();
+        assert_eq!(entry.scalar(), None);
+        fs::write(&entry.path, &bytes[..32]).unwrap();
+        assert_eq!(entry.scalar(), None);
+    }
 
     #[test]
     fn mutual_tail_proof_rejects_truncated_or_changed_progress_flags() {

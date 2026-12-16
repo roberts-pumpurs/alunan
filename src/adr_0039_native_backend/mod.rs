@@ -234,6 +234,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
     };
     let dst = local(inst.dest);
     let expr = match &inst.op {
+        Op::Comptime(..) => unreachable!("comptime calls folded before execution"),
         Op::Abort => return format!("_Exit({});", crate::adr_0047_abort::STATUS),
         Op::FixedArena(size) => format!("&(Arena){{storage_{dst}, {size}, 0}}"),
         Op::OpenArena(id) => format!(
