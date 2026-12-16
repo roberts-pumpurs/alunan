@@ -4233,3 +4233,46 @@ fn buffer_pair_edits_preserve_ownership_and_last_use_checks() {
         assert!(diagnostic.contains(reason), "{diagnostic}");
     }
 }
+
+#[test]
+fn pair_pattern_checks_coverage_access_and_ownership_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/pair-pattern.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    for (edit, reason) in [
+        (
+            include_str!("programs/pair-pattern-stale.alu").to_owned(),
+            "exclusive access would invalidate borrowed bytes",
+        ),
+        (
+            include_str!("programs/pair-pattern-lost.alu").to_owned(),
+            "cannot discard an owner in a pair",
+        ),
+        (
+            source.replace("match &mut result", "match &result"),
+            "cannot write through a shared field reference",
+        ),
+        (
+            source.replace("Ok((data, title))", "Ok((data, data))"),
+            "duplicate binding `data`",
+        ),
+        (
+            source.replace("Err(_) => 1,", ""),
+            "missing match arm for Err",
+        ),
+        (
+            source.replace("Err(_) => false,", "Ok(_) => false, Err(_) => false,"),
+            "unreachable or invalid Result pattern",
+        ),
+        (
+            include_str!("programs/pair-values.alu").replace("Ok(n)", "Ok((a, b))"),
+            "requires a pair in the success type",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &edit);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

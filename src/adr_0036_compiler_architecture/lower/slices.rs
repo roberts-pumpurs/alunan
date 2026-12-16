@@ -97,12 +97,7 @@ impl Builder<'_> {
         Ok(None)
     }
 
-    pub(super) fn unpack_pair(
-        &mut self,
-        names: &[String; 2],
-        expr: &Expr,
-        span: &Span,
-    ) -> Result<()> {
+    pub(super) fn check_pair_names(&self, names: &[String; 2], span: &Span) -> Result<()> {
         for name in names {
             if name == "_" {
                 continue;
@@ -118,6 +113,49 @@ impl Builder<'_> {
                 ));
             }
         }
+        Ok(())
+    }
+
+    pub(super) fn split_storage_pair(
+        &mut self,
+        pair: LocalId,
+        names: &[String; 2],
+        borrow: Option<Access>,
+        span: &Span,
+    ) -> Result<()> {
+        let decl = self
+            .defs
+            .aliases
+            .records
+            .get(self.ty(pair).record().unwrap());
+        for (i, name) in names.iter().enumerate() {
+            if name == "_" {
+                if borrow.is_none() {
+                    return Err(Error::new(
+                        span.clone(),
+                        "cannot discard an owner in a pair, bind and release or transfer each owner",
+                    ));
+                }
+                continue;
+            }
+            let value = match borrow {
+                Some(access) => {
+                    self.borrow_field(pair, access == Access::Exclusive, i, access, span)?
+                }
+                None => self.field_value(pair, i, &decl.fields[i], span),
+            };
+            self.names.insert(name.clone(), (value, false));
+        }
+        Ok(())
+    }
+
+    pub(super) fn unpack_pair(
+        &mut self,
+        names: &[String; 2],
+        expr: &Expr,
+        span: &Span,
+    ) -> Result<()> {
+        self.check_pair_names(names, span)?;
         if let Kind::Shared(name) | Kind::Borrow(name) = &expr.kind {
             let (pair, mutable) = self.binding_info(name, &expr.span)?;
             let storage = self
@@ -147,13 +185,11 @@ impl Builder<'_> {
                     "name at least one element to borrow",
                 ));
             }
+            if storage {
+                return self.split_storage_pair(pair, names, Some(access), span);
+            }
             for (i, binding) in names.iter().enumerate() {
                 if binding == "_" {
-                    continue;
-                }
-                if storage {
-                    let alias = self.borrow_field(pair, mutable, i, access, span)?;
-                    self.names.insert(binding.clone(), (alias, false));
                     continue;
                 }
                 let place = Place::field(pair, i);
@@ -168,20 +204,9 @@ impl Builder<'_> {
         }
         let pair = self.expr(expr)?;
         if let Ty::Record(record) = self.ty(pair)
-            && let decl = self.defs.aliases.records.get(record)
-            && decl.positional
+            && self.defs.aliases.records.get(record).positional
         {
-            for (i, name) in names.iter().enumerate() {
-                if name == "_" {
-                    return Err(Error::new(
-                        span.clone(),
-                        "cannot discard an owner in a pair, bind and release or transfer each owner",
-                    ));
-                }
-                let value = self.field_value(pair, i, &decl.fields[i], span);
-                self.names.insert(name.clone(), (value, false));
-            }
-            return Ok(());
+            return self.split_storage_pair(pair, names, None, span);
         }
         if let Ty::RecoveryPair(record, errors) = self.ty(pair) {
             let [owner, reason] = names;

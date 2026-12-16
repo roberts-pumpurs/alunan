@@ -1,0 +1,33 @@
+fn build<A>(alloc: &mut Allocator<A>) -> Result<(Buffer<A>, String<A>), OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    errdefer Buffer.free(move buffer, alloc);
+    appendGrowing(&mut buffer, b"sent", alloc)?;
+    let title = String.concat(&["hi"], alloc)?;
+    Ok((move buffer, move title))
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut result = build(alloc);
+    let valid = match &result {
+        Ok((data, title)) => data.*.len() == 4 && bytes(title.*.asStr()).len() == 2,
+        Err(_) => false,
+    };
+    let changed = match &mut result {
+        Ok((data, _)) => {
+            data.*.clear();
+            data.*.len() == 0
+        },
+        Err(_) => false,
+    };
+    match move result {
+        Ok((data, title)) => {
+            defer Buffer.free(move data, alloc);
+            defer String.free(move title, alloc);
+            discard Stdout.line(bytes(title.asStr()));
+            discard Stdout.line(data.bytes());
+            if valid && changed && data.len() == 0 { 0 } else { 2 }
+        },
+        Err(_) => 1,
+    }
+}

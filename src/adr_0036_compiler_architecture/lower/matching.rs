@@ -5,6 +5,21 @@ use crate::{
 };
 
 impl Builder<'_> {
+    fn borrowed_payload(
+        &mut self,
+        record: crate::adr_0035_library_policies::Record,
+        exclusive: bool,
+        projection: Op,
+        span: &Span,
+    ) -> LocalId {
+        let writes = if exclusive {
+            self.defs.aliases.writes.intern((0..record.width).collect())
+        } else {
+            None
+        };
+        self.emit(Ty::SelfRef(record, writes), projection, span)
+    }
+
     pub(super) fn match_expression(
         &mut self,
         input: &Expr,
@@ -171,7 +186,7 @@ impl Builder<'_> {
             {
                 let ignored = bindings.iter().all(|n| n == "_");
                 match case {
-                    Case::Ok(_) if ignored && borrow.is_none() => {
+                    Case::Ok(_) if ignored && borrow.is_none() && bindings.len() == 1 => {
                         return Err(Error::new(
                             arm.span.clone(),
                             if self.ty(value).file_result() {
@@ -209,14 +224,32 @@ impl Builder<'_> {
                 }
             }
             let arm_depth = self.loans.len();
+            // Project the whole success once. Both bindings refer to the
+            // same payload, including when a borrowed arm updates it.
+            let fields = if let (
+                Test::Result(Case::Ok(_), Some(ResultShape::Record(r))),
+                Pattern::Pair(names),
+            ) = (case, &arm.pattern)
+            {
+                self.check_pair_names(names, &arm.span)?;
+                let pair = if borrow.is_some() {
+                    self.borrowed_payload(r, exclusive, Op::Payload(value), &arm.span)
+                } else {
+                    self.emit(Ty::Record(r), Op::Payload(value), &arm.span)
+                };
+                self.split_storage_pair(pair, names, borrow.map(|(_, access)| access), &arm.span)?;
+                &[][..]
+            } else {
+                bindings
+            };
             // Read the non-owning field before transferring the owner.
-            for offset in 0..bindings.len() {
+            for offset in 0..fields.len() {
                 let index = if retry.is_some() {
                     offset
                 } else {
-                    bindings.len() - 1 - offset
+                    fields.len() - 1 - offset
                 };
-                let name = &bindings[index];
+                let name = &fields[index];
                 if name == "_" {
                     continue;
                 }
@@ -269,17 +302,12 @@ impl Builder<'_> {
                             && index == 0
                             && let Some(r) = c.record_owner(shape) =>
                     {
-                        let writes = if exclusive {
-                            self.defs.aliases.writes.intern((0..r.width).collect())
-                        } else {
-                            None
-                        };
                         let projection = if matches!(c, Case::Ok(_)) {
                             Op::Payload(value)
                         } else {
                             Op::UnwrapError(value, 0)
                         };
-                        self.emit(Ty::SelfRef(r, writes), projection, &arm.span)
+                        self.borrowed_payload(r, exclusive, projection, &arm.span)
                     }
                     Test::Result(Case::Ok(_), success) => {
                         self.emit(success.unwrap().ty(), Op::Payload(value), &arm.span)

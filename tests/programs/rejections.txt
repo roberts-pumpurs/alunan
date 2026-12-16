@@ -128,6 +128,8 @@ overlapping-guards.alu exclusive access would invalidate borrowed bytes, cannot 
 overlapping-write.alu exclusive access would invalidate borrowed bytes, cannot prove the byte ranges are disjoint
 owned-field-leak.alu owner may leave scope without releasing or transferring field `payload` in State without { count }
 owned-wildcard.alu cannot discard a buffer owner in Ok(_), bind and release it
+pair-pattern-lost.alu cannot discard an owner in a pair, bind and release or transfer each owner
+pair-pattern-stale.alu exclusive access would invalidate borrowed bytes
 pair-reuse.alu use of a moved result
 paired-wrong.alu expected Int, found WriteError
 panic-forward.alu validate can panic, add `?` to forward it or handle the call with CatchPanic

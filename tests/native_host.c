@@ -2,18 +2,30 @@
 #include <assert.h>
 #include <string.h>
 
+// A digit in release_order names the one-based allocation request.
+// The order stays observable even if the program clears a buffer.
+static const char *release_order;
+static uint8_t *blocks[10];
 static int requests, releases, reads, writes, limit, fail_allocation, fail_read, fail_write;
 
 static uint8_t *count_allocate(void *context, size_t n) {
     const char *size = getenv("ALUNAN_TEST_FIRST_SIZE");
     if (size && !requests) assert(n == (size_t)atoi(size));
     if (++requests == fail_allocation) return NULL;
-    return system_allocate(context, n);
+    uint8_t *block = system_allocate(context, n);
+    if (release_order) {
+        assert(requests < 10);
+        blocks[requests] = block;
+    }
+    return block;
 }
 
 static void count_release(void *context, uint8_t *block) {
-    const char *order = getenv("ALUNAN_TEST_RELEASE_PREFIXES");
-    if (order) assert(order[releases] && *block == (uint8_t)order[releases]);
+    if (release_order) {
+        int request = release_order[releases] - '0';
+        assert(request > 0 && request <= requests && block == blocks[request]);
+        blocks[request] = NULL;
+    }
     ++releases;
     system_release(context, block);
 }
@@ -37,6 +49,7 @@ static Result checked_diagnostic(void *context, Bytes bytes) {
 int main(int argc, char **argv) {
     int pass_args = argc >= 8 && !strcmp(argv[7], "--");
     assert(pass_args || argc == 7 || argc == 8);
+    release_order = getenv("ALUNAN_TEST_RELEASE_ORDER");
     limit = atoi(argv[1]);
     fail_allocation = atoi(argv[2]);
     fail_read = atoi(argv[3]);
@@ -52,7 +65,6 @@ int main(int argc, char **argv) {
     assert(requests == atoi(argv[5]));
     assert(writes == atoi(argv[6]));
     assert(releases == requests - (fail_allocation && requests >= fail_allocation));
-    const char *order = getenv("ALUNAN_TEST_RELEASE_PREFIXES");
-    if (order) assert(strlen(order) == (size_t)releases);
+    if (release_order) assert(strlen(release_order) == (size_t)releases);
     return status;
 }

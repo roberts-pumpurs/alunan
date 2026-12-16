@@ -1,0 +1,9 @@
+fn release<A>(result: Result<(Buffer<A>, String<A>), OutOfMemory>, alloc: &mut Allocator<A>)
+    -> Unit needs Free<A> {
+    match move result {
+        Ok((data, _)) => { Buffer.free(move data, alloc); },
+        Err(_) => {},
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }

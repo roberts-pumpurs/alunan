@@ -69,6 +69,21 @@ Reject `let (file, _) = move resources` if the second field owns a buffer.
 Accept `let (file, _) = &resources` because the owner keeps the buffer.
 The same rule applies to resources nested inside an error.
 
+## Matching a pair inside Ok
+
+In [the pair pattern](../../tests/programs/pair-pattern.alu), search
+for `Ok((data,`. The first match reads both values. The second
+borrows the buffer exclusively and clears it. The wildcard leaves
+the string in the result. The final match moves both owners. It
+prints `hi` and an empty line, then frees the string and the buffer.
+
+A pattern that binds both positions covers every success. A second
+`Ok(_)` arm would be unreachable. On a move, [ignoring a position](../../tests/programs/pair-pattern-lost.alu)
+would abandon its allocation. A [view saved from an earlier arm](../../tests/programs/pair-pattern-stale.alu)
+keeps the result borrowed through its last use. Run
+`cargo test --locked pair_pattern` to check all three access modes,
+coverage and cleanup after each allocation failure.
+
 ## Checks for the prototype
 
 1. Remove the `Both` arm from `exitCode`. Report the missing case even

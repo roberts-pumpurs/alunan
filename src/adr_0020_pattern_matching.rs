@@ -261,6 +261,17 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
             (Some(ResultShape::Union(set)), Some("Ok"), Pattern::Binding(_, Some(name))) => {
                 Case::OkMember(members(aliases, set, name, &arm.span)?)
             }
+            (Some(ResultShape::Record(r)), Some("Ok"), Pattern::Pair(_))
+                if aliases.records.get(r).positional =>
+            {
+                Case::Ok(None)
+            }
+            (Some(_), Some("Ok"), Pattern::Pair(_)) => {
+                return Err(Error::new(
+                    arm.span.clone(),
+                    "Ok((left, right)) requires a pair in the success type",
+                ));
+            }
             (Some(_), Some("Ok"), Pattern::Bool(b)) => Case::Ok(Some(*b)),
             (Some(_), Some("Ok"), Pattern::Binding(_, None)) => Case::Ok(None),
             (Some(ResultShape::Recovery(..)), Some("Err"), _) if errors.owns() => {

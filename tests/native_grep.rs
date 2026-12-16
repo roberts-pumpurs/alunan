@@ -3749,11 +3749,11 @@ fn buffer_pair_releases_only_acquired_blocks_in_order() {
         "4",
         &[
             ("8 1 0 0 1 0", 1, "", ""),
-            ("8 2 0 0 2 0", 1, "l", ""),
-            ("8 0 0 0 2 0 none", 2, "rl", ""),
-            ("8 0 0 1 2 1", 3, "lr", ""),
-            ("8 0 0 2 2 2", 3, "lr", "left\n"),
-            ("8 0 0 0 2 2", 0, "lr", "left\nright\n"),
+            ("8 2 0 0 2 0", 1, "1", ""),
+            ("8 0 0 0 2 0 none", 2, "21", ""),
+            ("8 0 0 1 2 1", 3, "12", ""),
+            ("8 0 0 2 2 2", 3, "12", "left\n"),
+            ("8 0 0 0 2 2", 0, "12", "left\nright\n"),
         ],
     );
 }
@@ -3764,12 +3764,12 @@ fn buffer_pair_finish_returns_both_values_when_close_fails() {
         "tests/programs/buffer-pair-finish.alu",
         "2",
         &[
-            ("8 0 0 0 2 2 none", 0, "sh", "hi\nsent\n"),
+            ("8 0 0 0 2 2 none", 0, "21", "hi\nsent\n"),
             ("8 1 0 0 1 0 none", 1, "", ""),
-            ("8 2 0 0 2 0 none", 1, "h", ""),
-            ("8 0 0 0 2 2", 2, "sh", "hi\nsent\n"),
+            ("8 2 0 0 2 0 none", 1, "1", ""),
+            ("8 0 0 0 2 2", 2, "21", "hi\nsent\n"),
             ("8 1 0 0 1 0", 3, "", ""),
-            ("8 2 0 0 2 0", 3, "h", ""),
+            ("8 2 0 0 2 0", 3, "1", ""),
         ],
     );
 }
@@ -3778,10 +3778,10 @@ fn check_pair_releases(source: &str, first: &str, cases: &[(&str, i32, &str, &st
     let dir = tempfile::tempdir().unwrap();
     let exe = dir.path().join("pair");
     sanitized_command(source, &exe);
-    for &(args, status, prefixes, stdout) in cases {
+    for &(args, status, order, stdout) in cases {
         let native = Command::new(&exe)
             .env("ALUNAN_TEST_FIRST_SIZE", first)
-            .env("ALUNAN_TEST_RELEASE_PREFIXES", prefixes)
+            .env("ALUNAN_TEST_RELEASE_ORDER", order)
             .args(args.split_whitespace())
             .output()
             .unwrap();
@@ -3789,4 +3789,18 @@ fn check_pair_releases(source: &str, first: &str, cases: &[(&str, i32, &str, &st
         assert_eq!(native.stdout, stdout.as_bytes());
         assert!(native.stderr.is_empty());
     }
+}
+
+#[test]
+fn pair_pattern_mutation_reaches_the_transferred_owner() {
+    check_pair_releases(
+        "tests/programs/pair-pattern.alu",
+        "4",
+        &[
+            ("8 1 0 0 1 0", 1, "", ""),
+            ("8 2 0 0 2 0", 1, "1", ""),
+            ("8 0 0 0 2 2", 0, "21", "hi\n\n"),
+            ("8 0 0 1 2 2", 0, "21", "\n"),
+        ],
+    );
 }

@@ -1777,3 +1777,32 @@ fn buffer_pair_finish_preserves_both_values_or_releases_the_partial_pair() {
         );
     }
 }
+
+#[test]
+fn pair_pattern_last_borrow_ends_before_both_owners_move() {
+    let program = compile(include_str!("../../tests/programs/pair-pattern.alu")).unwrap();
+    for (fail_at, status, released, bytes) in [
+        (Some(1), 1, vec![], ""),
+        (Some(2), 1, vec![&b"sent"[..]], ""),
+        (None, 0, vec![&b"hi"[..], &b""[..]], "hi\n\n"),
+    ] {
+        let mut alloc = Counting {
+            fail_at,
+            ..Default::default()
+        };
+        let mut out = vec![];
+        assert_eq!(
+            program.command(
+                &[b"test"],
+                &mut io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut alloc
+            ),
+            Some(status)
+        );
+        assert_eq!(alloc.requests, [4, 2][..fail_at.unwrap_or(2)]);
+        assert_eq!(alloc.released, released);
+        assert_eq!(out, bytes.as_bytes());
+    }
+}

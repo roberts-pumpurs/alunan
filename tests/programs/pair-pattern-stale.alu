@@ -1,0 +1,17 @@
+fn inspect<A>(result: Result<(Buffer<A>, String<A>), OutOfMemory>, alloc: &mut Allocator<A>)
+    -> usize needs Free<A> {
+    let view = match &result {
+        Ok((data, _)) => data.*.bytes(),
+        Err(_) => b"",
+    };
+    match move result {
+        Ok((data, title)) => {
+            Buffer.free(move data, alloc);
+            String.free(move title, alloc);
+            view.len()
+        },
+        Err(_) => 0,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int { 0 }
