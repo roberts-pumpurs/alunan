@@ -1,0 +1,9 @@
+type Io = ReadError | WriteError;
+
+fn bad(result: Result<Unit, ReadError | Overflow>) -> Bool {
+    match move result {
+        Err(_: Io) => false,
+        Err(_: Overflow) => false,
+        Ok(_) => true,
+    }
+}

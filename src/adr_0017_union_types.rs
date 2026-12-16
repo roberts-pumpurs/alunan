@@ -108,6 +108,18 @@ impl Errors {
         self.0 | self.1
     }
 
+    pub fn iter(self) -> impl Iterator<Item = Self> {
+        let mut bits = self.members();
+        std::iter::from_fn(move || {
+            if bits == 0 {
+                return None;
+            }
+            let bit = 1u64 << bits.trailing_zeros();
+            bits &= !bit;
+            Some(Self(self.0 & bit, self.1 & bit))
+        })
+    }
+
     pub fn owns(self) -> bool {
         self.1 & !self.0 != 0
     }

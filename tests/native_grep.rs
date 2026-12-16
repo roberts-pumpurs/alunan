@@ -3282,3 +3282,8 @@ fn union_result_nested_preserves_borrowed_pairs_and_each_catch() {
 fn finish_union_recovers_the_original_member_and_cleanup_error() {
     compare_sanitized_program("finish-union", "");
 }
+
+#[test]
+fn error_group_keeps_both_utf8_tags_and_each_enum_payload() {
+    compare_sanitized_program("error-group", "");
+}

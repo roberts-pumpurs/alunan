@@ -1,0 +1,55 @@
+enum Issue { Empty, Bad(usize), Both(PanicInfo, PanicInfo) }
+type Input = Utf8Error | Issue;
+type Problem = Input | WriteError;
+
+fn decode(mode: usize) -> Result<Unit, Problem> {
+    if mode == 0 { return Err(WriteError.Full); }
+    if mode == 1 { discard utf8(b"ab\xff")?; }
+    if mode == 2 { discard utf8(b"ab\xe2")?; }
+    if mode == 3 { return Err(Issue.Empty); }
+    if mode == 4 { return Err(Issue.Bad(5)); }
+    if mode == 5 { return Err(Issue.Both(PanicInfo(7), PanicInfo(9))); }
+    Ok(())
+}
+
+fn filter(mode: usize) -> Result<Bool, Input> {
+    match decode(mode) {
+        Err(e: Input) => Err(e),
+        Err(_: WriteError) => Ok(false),
+        Ok(_) => Ok(true),
+    }
+}
+
+fn relay(mode: usize) -> Result<Bool, Problem> {
+    match filter(mode) {
+        Err(e) => Err(e),
+        Ok(b) => Ok(b),
+    }
+}
+
+fn verify(mode: usize) -> Bool {
+    let result = relay(mode);
+    let failed = match &result {
+        Err(_: Input) => true,
+        Err(_: WriteError) => false,
+        Ok(_) => false,
+    };
+    if failed != (mode > 0 && mode < 6) { return false; }
+    match move result {
+        Err(e: Utf8Error) => e.offset() == 2 && e.incomplete() == (mode == 2),
+        Err(Issue.Empty) => mode == 3,
+        Err(Issue.Bad(offset)) => mode == 4 && offset == 5,
+        Err(Issue.Both(a, b)) => mode == 5 && a.code() == 7 && b.code() == 9,
+        Err(_: WriteError) => false,
+        Ok(b) => b == (mode == 6),
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let mut i = 0;
+    while i <= 6 {
+        if !verify(i) { return 1; }
+        i += 1;
+    }
+    0
+}

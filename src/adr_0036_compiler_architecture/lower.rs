@@ -1590,7 +1590,17 @@ impl Builder<'_> {
                     && let Some(&(id, _)) = self.names.get(name)
                 {
                     match self.ty(id) {
-                        Ty::Error(member) if errors.contains(member) => {
+                        Ty::Error(member) => {
+                            if !errors.contains(member) {
+                                return Err(Error::new(
+                                    arg.span.clone(),
+                                    format!(
+                                        "invalid error for {}, cannot return {}",
+                                        errors.name(&self.defs.aliases),
+                                        member.except(errors).name(&self.defs.aliases)
+                                    ),
+                                ));
+                            }
                             return Ok(self.emit(ty, Op::Copy(id), span));
                         }
                         Ty::BorrowedError(_) => {

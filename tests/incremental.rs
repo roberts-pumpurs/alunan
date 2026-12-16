@@ -2738,3 +2738,45 @@ fn finish_union_rechecks_the_recovered_work_type_and_field_tag() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
 }
+
+#[test]
+fn error_group_rechecks_alias_members_and_forwarding() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("source.alu");
+    let source = include_str!("programs/error-group.alu");
+    fs::write(&file, source).unwrap();
+    let result = invoke(dir.path(), &file, "run", &[]);
+    assert!(result.status.success(), "{result:?}");
+    for (bad, expected) in [
+        (
+            include_str!("programs/error-group-outside.alu").to_owned(),
+            "WriteError is outside the error union",
+        ),
+        (
+            source.replace("Err(e: Input)", "Err(e: Issue)"),
+            "missing match arm for Err(error: Utf8Error)",
+        ),
+        (
+            source
+                .replace("Err(e: Input)", "Err(e: Problem)")
+                .replace("Err(_: WriteError) => Ok(false),", ""),
+            "cannot return WriteError",
+        ),
+        (
+            source.replace("Err(e) => Err(e)", "Err(_) => Ok(true), Err(e) => Err(e)"),
+            "unreachable or invalid Result pattern",
+        ),
+        (
+            source.replace(
+                "match decode(mode) {",
+                "let result = decode(mode); match &result {",
+            ),
+            "cannot return a borrowed error by value",
+        ),
+    ] {
+        let diagnostic = rejected_edits(dir.path(), &file, &bad);
+        assert!(diagnostic.contains(expected), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(dir.path(), &file, "run", &[]), result);
+}

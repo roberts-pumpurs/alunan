@@ -397,6 +397,7 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             format!("{x}.error == PANIC_INFO && {x}.variant == {variant}")
         }
         Op::IsCase(x, case) => {
+            let input = body.locals[*x].0;
             let x = local(*x);
             match case {
                 Case::Ok(None) => format!("{x}.error == OK"),
@@ -412,10 +413,20 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                         tag(*e)
                     )
                 }
-                Case::Err(Errors::UTF8) => {
-                    format!("({x}.error == UTF8_INVALID || {x}.error == UTF8_INCOMPLETE)")
+                Case::Err(e) if matches!(input, Ty::Result(_, all) if *e == all) => {
+                    format!("{x}.error != OK")
                 }
-                Case::Err(e) => format!("{x}.error == {}", tag(*e)),
+                Case::Err(group) => group
+                    .iter()
+                    .map(|member| {
+                        if member == Errors::UTF8 {
+                            format!("({x}.error == UTF8_INVALID || {x}.error == UTF8_INCOMPLETE)")
+                        } else {
+                            format!("{x}.error == {}", tag(member))
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" || "),
             }
         }
         Op::CheckedAdd(a, b) => {

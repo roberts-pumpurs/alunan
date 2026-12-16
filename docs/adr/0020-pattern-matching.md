@@ -142,3 +142,21 @@ pairs hold two scalar successes. Their errors can carry
 `cargo test --locked borrowed_pairs` for 32 combinations of access,
 position and last use, opposite branches, and a cached edit that
 moves the transfer before the match.
+
+## Matching a group of errors
+
+Which failures can escape `filter` in [error-group.alu](../../tests/programs/error-group.alu)?
+Search for `Err(e: Input)` and `type Input`. The arm selects every
+`Issue` variant and both UTF-8 failures. `Err(e)` forwards the original
+tag and payload. The separate `WriteError` arm returns `Ok(false)`.
+
+In a pattern, `Err(e)` accepts any error left after earlier arms.
+The binding has the declared error union. Name a subset when the
+destination accepts fewer types. The checker rejects an [alias with
+an extra member](../../tests/programs/error-group-outside.alu) and
+names the type outside the input. Matching by reference still prevents
+returning the borrowed error by value.
+
+Run `cargo test --locked error_group` for the six failures, a success
+and edits that change coverage or ownership. The native backend checks
+only the error tag. A whole-union pattern needs just the success test.

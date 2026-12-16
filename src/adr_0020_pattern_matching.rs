@@ -41,20 +41,17 @@ impl Case {
             (Self::Wrapped(c), Err(Failure::Variant(actual, i))) => {
                 c.member == actual && c.index == i
             }
-            (Self::Err(member), Err(error)) => {
-                member
-                    == match error {
-                        Failure::Read(_) | Failure::LineTooLong => Errors::READ,
-                        Failure::Write(_) => Errors::WRITE,
-                        Failure::OutOfMemory => Errors::MEMORY,
-                        Failure::Full => Errors::FULL,
-                        Failure::Overflow => Errors::OVERFLOW,
-                        Failure::Panic(_) => Errors::PANIC,
-                        Failure::Utf8 { .. } => Errors::UTF8,
-                        Failure::Variant(actual, _) => actual,
-                        Failure::BoundsError => Errors::BOUNDS,
-                    }
-            }
+            (Self::Err(member), Err(error)) => member.contains(match error {
+                Failure::Read(_) | Failure::LineTooLong => Errors::READ,
+                Failure::Write(_) => Errors::WRITE,
+                Failure::OutOfMemory => Errors::MEMORY,
+                Failure::Full => Errors::FULL,
+                Failure::Overflow => Errors::OVERFLOW,
+                Failure::Panic(_) => Errors::PANIC,
+                Failure::Utf8 { .. } => Errors::UTF8,
+                Failure::Variant(actual, _) => actual,
+                Failure::BoundsError => Errors::BOUNDS,
+            }),
             _ => false,
         }
     }
@@ -259,7 +256,7 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
                 }
                 Case::Variant(member, index)
             }
-            (Some("Err"), Pattern::Binding(_, None)) if errors.single() => Case::Err(errors),
+            (Some("Err"), Pattern::Binding(_, None)) => Case::Err(errors),
             (Some("Err"), Pattern::Binding(_, Some(name))) => Case::Err(
                 aliases
                     .errors(name)
@@ -272,11 +269,22 @@ pub fn coverage(ty: Ty, arms: &[Arm], aliases: &Aliases, span: &Span) -> Result<
                 ));
             }
         };
+        if let Case::Err(group) = case
+            && !errors.contains(group)
+        {
+            return Err(Error::new(
+                arm.span.clone(),
+                format!(
+                    "unreachable or invalid Result pattern, {} is outside the error union",
+                    group.except(errors).name(aliases)
+                ),
+            ));
+        }
         let before = remaining.len();
         remaining.retain(|c| match (case, *c) {
             (Case::Ok(None), Case::Ok(_)) => false,
-            (Case::Err(member), Case::Variant(e, _)) => member != e,
-            (Case::Err(member), Case::Wrapped(c)) => member != c.member,
+            (Case::Err(group), Case::Err(e) | Case::Variant(e, _)) => !group.contains(e),
+            (Case::Err(group), Case::Wrapped(c)) => !group.contains(c.member),
             _ => *c != case,
         });
         if remaining.len() == before {

@@ -43,6 +43,7 @@ emit-wrong.alu report requires Emit<usize>
 empty-ptr.alu cannot prove the view is nonempty for `.ptr`, guard the borrow with `.len() > 0`
 enum-missing.alu missing match arm for Err(PatternError.Newline)
 errdefer-leak.alu owner may leave scope without Buffer.free
+error-group-outside.alu unreachable or invalid Result pattern, WriteError is outside the error union
 escaping-arm.alu borrowed bytes would outlive the array in this branch
 failed-close-retry.alu use of a moved struct
 false-minimum.alu cannot prove the required count bound
