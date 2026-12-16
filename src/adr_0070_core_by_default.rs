@@ -77,6 +77,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "EventsQuery",
             "OverrunAck",
             "LineConfigure",
+            "withLine",
         ],
     ),
     ("std::thread", &["Threads", "parallel"]),
@@ -133,6 +134,7 @@ pub fn resolve(path: &str) -> Result<String, String> {
             .any(|(n, items)| *n == m && items.contains(&name))
     {
         return Ok(match (m, name) {
+            ("std::board::chipA", "withLine") => crate::host::LINE.into(),
             ("std::thread", "parallel") => crate::host::PARALLEL.into(),
             ("std::io", "Stdout")
             | (

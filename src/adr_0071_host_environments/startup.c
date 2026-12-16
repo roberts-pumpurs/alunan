@@ -12,4 +12,8 @@ __attribute__((noreturn)) void _start(void) {
     __asm__ volatile("wfi");
 }
 __attribute__((used, section(".vectors"))) static const uintptr_t vectors[] = {
-    (uintptr_t)&_stack_top, (uintptr_t)_start};
+    (uintptr_t)&_stack_top, (uintptr_t)_start,
+#ifdef ALU_IRQ
+    [16] = (uintptr_t)irq0,
+#endif
+};

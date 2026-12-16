@@ -8,6 +8,7 @@ use crate::{
 use std::collections::BTreeSet;
 
 pub const PREFIX: &str = "zzAluHost";
+pub const LINE: &str = "zzAluHostWithLine";
 pub const PARALLEL: &str = "zzAluHostParallel";
 const INTERFACES: &str = concat!(include_str!("services.alu"), include_str!("chip_a.alu"));
 pub fn chip_service(service: &str) -> bool {
@@ -37,9 +38,15 @@ pub fn declarations(items: &BTreeSet<String>) -> Result<String, String> {
             .split_whitespace()
             .nth(1)
             .ok_or("missing service name")?;
-        if items.contains(name) || name == "zzAluHostThreads" && items.contains(PARALLEL) {
+        if items.contains(name)
+            || name == "zzAluHostLineConfigure" && items.contains(LINE)
+            || name == "zzAluHostThreads" && items.contains(PARALLEL)
+        {
             result.push_str(service);
         }
+    }
+    if items.contains(LINE) {
+        result.push_str(include_str!("line.alu"));
     }
     if items.contains(PARALLEL) {
         result.push_str(include_str!("parallel.alu"));
@@ -56,9 +63,12 @@ pub fn native(program: &Program) -> bool {
 pub fn trusted(sig: &Signature, visibility: &crate::explicit::sources::Visibility) -> bool {
     sig.name == PARALLEL && visibility.toolchain(&sig.span)
 }
+pub fn line(sig: &Signature, visibility: &crate::explicit::sources::Visibility) -> bool {
+    sig.name == LINE && visibility.toolchain(&sig.span)
+}
 pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
     let visibility = &program.aliases.visibility;
-    for body in &program.bodies {
+    for (sig, body) in program.signatures.iter().zip(&program.bodies) {
         for installation in &body.installations {
             let service = &program.interfaces[installation.service];
             if !service.callback
@@ -72,6 +82,18 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
             }
         }
         for inst in body.blocks.values().flat_map(|b| &b.instructions) {
+            if let Op::Call(Target::Operation { service, .. }, ..) = &inst.op {
+                let svc = &program.interfaces[*service];
+                if svc.name == "zzAluHostLineConfigure"
+                    && visibility.toolchain(&svc.operations[0].span)
+                    && !line(sig, visibility)
+                {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "only the scoped withLine provider can change delivery",
+                    ));
+                }
+            }
             let Op::Call(Target::Function(call), ..) = &inst.op else {
                 continue;
             };
@@ -144,6 +166,12 @@ pub fn emit(program: &Program, used: &BTreeSet<usize>, c: &mut String) -> BTreeS
     if crate::adr_0069_compilation_targets::current().backend
         == crate::adr_0069_compilation_targets::Backend::Thumb
     {
+        if used
+            .iter()
+            .any(|&i| line(&program.signatures[i], &program.aliases.visibility))
+        {
+            c.push_str("\n#define ALU_IRQ\n");
+        }
         c.push_str(include_str!("chip_a.c"));
         return bindings;
     }

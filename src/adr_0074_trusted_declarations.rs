@@ -23,6 +23,8 @@ const COMPONENT: &[&str] = &[
 const CHIP: &str = include_str!("adr_0071_host_environments/chip_a.toml");
 const BOARD: &[&str] = &[
     include_str!("adr_0071_host_environments/chip_a.alu"),
+    include_str!("adr_0071_host_environments/line.alu"),
+    include_str!("adr_0071_host_environments/line.inc"),
     include_str!("adr_0071_host_environments/chip_a.c"),
     include_str!("adr_0071_host_environments/startup.c"),
     include_str!("adr_0071_host_environments/chip_a.ld"),

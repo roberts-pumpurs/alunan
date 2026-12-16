@@ -1298,6 +1298,11 @@ pub fn emit(program: &Program, source: &str) -> Result<String, String> {
             prototype(&program.signatures[i], i, methods.contains(&i))
         )
         .unwrap();
+        if crate::host::line(sig, &program.aliases.visibility) {
+            c.push_str(include_str!("../adr_0071_host_environments/line.inc"));
+            c.push_str("}\n");
+            continue;
+        }
         if crate::host::trusted(sig, &program.aliases.visibility) {
             c.push_str("    return run_parallel(s1.ctx0, s1.op0);\n}\n");
             continue;

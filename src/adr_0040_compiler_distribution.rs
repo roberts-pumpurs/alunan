@@ -59,7 +59,7 @@ pub fn build(c: &str, output: &Path, trace: bool) -> Result<(), String> {
                 include_str!("adr_0071_host_environments/chip_a.ld"),
             )
             .map_err(|e| e.to_string())?;
-            return tool(
+            tool(
                 Command::new("zig")
                     .args([
                         "cc",
@@ -71,12 +71,18 @@ pub fn build(c: &str, output: &Path, trace: bool) -> Result<(), String> {
                         "-g0",
                         "-ffreestanding",
                         "-nostdlib",
+                        "-fstack-size-section",
                         "-T",
                     ])
                     .arg(layout)
                     .arg(src)
                     .arg("-o")
                     .arg(output),
+                trace,
+            )?;
+            return crate::adr_0078_interrupts::verify(
+                output,
+                c.contains("\n#define ALU_IRQ\n"),
                 trace,
             );
         }

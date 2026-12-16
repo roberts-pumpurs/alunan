@@ -791,3 +791,46 @@ fn wasi_profiles_reject_sockets_and_directory_grants_before_linking() {
         }
     }
 }
+
+#[test]
+fn the_irq_scope_requires_both_authorities_and_a_bounded_handler() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let target = "thumbv6m-none-eabi";
+    let source = r#"
+use std::board::chipA::{LineConfigure, withLine, OverrunAck};
+fn handleEvent(state: &mut [u8]) -> Unit needs OverrunAck forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise {
+    OverrunAck.clear();
+}
+fn take(state: &mut [u8]) -> Bool forbids Wait, Suspend, Stall, Alloc, Panic, Abort, Raise { true }
+fn main() -> Unit needs LineConfigure, OverrunAck {
+    let mut state = [0u8; 1];
+    discard withLine(&mut state,handleEvent,take);
+}
+"#;
+    write(path, "irq.alu", source);
+    ok(path, &["check", "irq.alu", "--target", target]);
+    for (invalid, diagnostic) in [
+        (
+            source.replace("needs LineConfigure, OverrunAck", "needs LineConfigure"),
+            "requires OverrunAck",
+        ),
+        (
+            source.replace("needs LineConfigure, OverrunAck", "needs OverrunAck"),
+            "requires LineConfigure",
+        ),
+        (
+            source.replacen("forbids Wait, Suspend", "forbids Suspend", 1),
+            "forbids Wait",
+        ),
+        (
+            source.replace("let mut state", "LineConfigure.enable(); let mut state"),
+            "only the scoped withLine provider",
+        ),
+    ] {
+        write(path, "irq.alu", &invalid);
+        for cmd in ["check", "build", "run"] {
+            err(path, &[cmd, "irq.alu", "--target", target], diagnostic);
+        }
+    }
+}

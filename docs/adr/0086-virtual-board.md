@@ -30,10 +30,20 @@ layout to produce a firmware image.
 
 The [layout](../../src/adr_0071_host_environments/chip_a.ld) reserves
 128 KiB of flash at 0x08000000 and 32 KiB of SRAM at 0x20000000.
-The vector table supplies the initial stack pointer and Thumb entry.
-Startup copies initialized data and clears BSS. The linker leaves at
-least 8 KiB for stack. That reservation gives no proof of worst-case
-stack use. A write of the command status completes a run.
+The vector table supplies the initial stack pointer, Thumb entry and
+IRQ0 at slot 16 when the program uses withLine. Startup copies
+initialized data and clears BSS. The linker leaves at least 8 KiB
+for stack. A write of the command status completes a run.
+
+The [image check](../../src/adr_0078_interrupts.rs) verifies these
+vectors against the ELF symbols. It sums the static frame sizes in
+the linked image. Since ordinary calls form an acyclic graph and tail
+transfers become jumps, this overestimates one context. Count the sum
+twice for foreground and interrupt code, then add 36 bytes for the
+exception frame and alignment. Reject missing frame data or a bound
+above 8192 bytes. The weather build with Zig 0.14.1 reported 196 bytes.
+A large image can fail this conservative test even if its largest
+functions run on disjoint paths.
 
 All register accesses are aligned, little-endian 32-bit operations at
 offsets from 0x40000000.
@@ -45,18 +55,29 @@ offsets from 0x40000000.
 | 0x10 | EventsQuery.overrun | Read bit 1. Bit 0 reports completion. |
 | 0x10 | OverrunAck.clear | Write exactly 2, then issue DSB. Preserve completion. |
 | 0x14 | LineConfigure.enable, disable | Write 1 or 0. Disable ends with DSB. |
-| 0x18 | LineConfigure.pending | Read the scripted pending indication. |
 | 0x1c | Startup completion | Write the command status. |
 
-The virtual device delivers at one explicit sample point. The
-[chip helper](../../examples/weather/chip-a/src/lib.alu) enables the
-line, checks pending, calls the named callback at most once, disables
-the line and reborrows the flag for the foreground. The callback
-must exclude waiting, suspension, unbounded work, allocation, panic,
-abort and escaping raises. Nothing retains a pointer across that call.
+## IRQ0
 
-The absence of asynchronous delivery makes the trace reproducible.
-It cannot prove interrupt exclusion on silicon. Keep the preemptive
-[borrowed binding](0078-interrupts-and-concurrency.md) unavailable
-until a concrete provider verifies routing, alias exclusion, stack,
-nesting and teardown as required by the [hardware review](reviews/hardware.md).
+The virtual controller starts masked. It serves one line on one core
+and serializes entries. The [binding](../../src/adr_0071_host_environments/line.inc)
+publishes the callback and its loan before enabling delivery. The
+provider orders publication with DMB, then completes the register
+write with DSB and ISB. A short foreground window permits delivery.
+After disabling the line and completing the barriers, it clears the
+context pointer and lends the state to the foreground callback.
+Only this provider can enable or disable the line. The callbacks
+must exclude waiting, suspension, unbounded work, allocation, panic,
+abort and escaping raises. The [source checks](../../tests/packages.rs)
+also require the callback's own device effects.
+
+The emulator pauses the foreground at an instruction boundary, saves
+the register context, reserves the exception frame and runs the linked
+IRQ0 vector on the interrupted stack. It checks stack restoration,
+then resumes the foreground. A second delivery sees the flag left
+by the first. Writes of 2 clear overrun while preserving completion.
+After a disable, the controller delivers no pending request.
+
+This verifies a single virtual route with no nested delivery. The
+[hardware review](reviews/hardware.md) still requires evidence for
+routing, alias exclusion, device ordering and teardown on silicon.

@@ -37,8 +37,11 @@ zero from nonzero status.
 
 The script also builds the ARM ELF and loads its flash segments in
 Unicorn. It starts with dirty SRAM and follows the vector table. Each
-of 40 runs checks register addresses, widths, access order and status.
-The cases combine five sensor inputs, four event bit patterns and two
-pending indications. The emulator supplies the register values and
-records writes. It does not model preemption, bus latency or real
-silicon. Never flash this image onto a physical board.
+of 80 runs checks register addresses, widths, access order and status.
+The cases combine five inputs and four event patterns with four IRQ0
+schedules. The emulator enters the linked vector immediately, later
+in the enabled window, twice, or never. It checks the acknowledgement
+mask and the handler's stack pointer before resuming the foreground.
+Run the firmware build with `--trace` to see the static stack bound.
+This virtual board has no nested interrupts or physical bus timing.
+Never flash this image onto a physical board.

@@ -19,6 +19,7 @@ tempfile = "3.27.0"
 toml = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 semver = "1.0.28"
+object = { version = "0.40.0", default-features = false, features = ["read_core", "elf", "std"] }
 
 # Avoid Z3's interactive debug assertions in the compiler process.
 [profile.dev.package.z3-sys]

@@ -12,6 +12,5 @@ effect zzAluHostOverrunAck {
 }
 effect zzAluHostLineConfigure {
     fn enable() -> Unit;
-    fn pending() -> Bool;
     fn disable() -> Unit;
 }

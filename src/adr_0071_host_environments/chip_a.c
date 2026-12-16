@@ -1,5 +1,3 @@
-// The virtual board has five fixed, aligned 32-bit registers. The emulator
-// delivers a pending line at explicit sampling points, without preemption.
 #define REG32(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
 static uint8_t ProbeRead_sample(void *ctx) {
   return (uint8_t)REG32(0x40000000);
@@ -17,12 +15,28 @@ static uint8_t OverrunAck_clear(void *ctx) {
   return 0;
 }
 static uint8_t LineConfigure_enable(void *ctx) {
+  __asm__ volatile("dmb" ::: "memory");
   REG32(0x40000014) = 1;
+  __asm__ volatile("dsb\n isb" ::: "memory");
   return 0;
 }
-static _Bool LineConfigure_pending(void *ctx) { return REG32(0x40000018) != 0; }
 static uint8_t LineConfigure_disable(void *ctx) {
   REG32(0x40000014) = 0;
-  __asm__ volatile("dsb" ::: "memory");
+  __asm__ volatile("dsb\n isb" ::: "memory");
   return 0;
 }
+
+#ifdef ALU_IRQ
+typedef struct {
+  Array state;
+  void *context;
+  uint8_t (*invoke)(void *, Array);
+} Binding;
+// Only IRQ0 can enter this image. The controller serializes delivery and
+// masks it at reset. The caller waits for disable before retiring the loan.
+static Binding *volatile bound;
+static void irq0(void) {
+  Binding *line = bound;
+  line->invoke(line->context, line->state);
+}
+#endif
