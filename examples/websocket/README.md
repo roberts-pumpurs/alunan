@@ -12,6 +12,14 @@ Search for `serve_connections` and `close_stream` in the network
 provider to see when the stream loan starts and ends. The
 `explain --host` command below prints those paths for the selected target.
 
+In the frame loop, `Session.run` reads each header. `Role` determines
+whether the peer must mask its bytes. `parseOpcode` and `wireOpcode`
+convert between bytes and [enum values](../../docs/adr/0127-fieldless-enums.md).
+Follow `MessageState.next` to see which fragments may follow a text
+frame. Even an empty first fragment starts a message. The session
+uses a separate buffer for control frames and tracks whether it has
+sent a close. The client succeeds only on `Outcome.CloseConfirmed`.
+
 The upgrade calls [SHA-1](../../src/library/sha1.alu) and
 [Base64](../../src/library/base64.alu) in core. The client asks the
 host for random mask bytes. The [masking loop](../../src/library/bytes.alu)

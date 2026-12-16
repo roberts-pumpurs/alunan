@@ -421,6 +421,10 @@ async def framing(port):
     reader, writer = await raw(port)
     writer.write(frame(1, b"\xf0\x9f") + frame(137, b"?") + frame(128, b"\x8c\x8d"))
     assert await reader.readexactly(9) == b"\x8a\x01?\x81\x04\xf0\x9f\x8c\x8d"
+    # The next message starts with an empty binary fragment. Its length
+    # cannot distinguish it from an idle connection.
+    writer.write(frame(2, b"") + frame(0, b"\xff") + frame(128, b"!"))
+    assert await reader.readexactly(4) == b"\x82\x02\xff!"
     writer.write(frame(136, b"\x03\xe8bye"))
     assert await reader.readexactly(7) == b"\x88\x05\x03\xe8bye"
     writer.close()
@@ -440,6 +444,10 @@ async def framing(port):
         await writer.wait_closed()
     for data, code in [
         (b"\x81\x00", 1002), (frame(193, b""), 1002), (frame(128, b""), 1002),
+        (frame(1, b"") + frame(130, b"second start"), 1002),
+        (frame(2, b"binary") + frame(129, b"second start"), 1002),
+        (frame(1, b"\xf0") + frame(128, b"bad"), 1007),
+        (frame(131, b""), 1002), (frame(139, b""), 1002),
         (frame(137, b"a" * 126), 1002), (frame(9, b""), 1002),
         (frame(136, b"\x01"), 1002), (frame(136, b"\x03\xed"), 1002),
         (frame(129, b"\xff"), 1007), (frame(136, b"\x03\xe8\xff"), 1007),

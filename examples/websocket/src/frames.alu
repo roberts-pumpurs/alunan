@@ -4,18 +4,57 @@ use std::net::{NetReceive, NetSend, readExact, sendAll};
 use std::net::{SendFailure, ReceiveFailure};
 use std::random::{Entropy, RandomError};
 
-pub effect Peer {
-    fn send(stream: &TcpStream, code: u8, data: Bytes) -> Bool;
-    fn deliver(stream: &TcpStream, code: u8, data: Bytes) -> Bool;
+pub enum Role { Client, Server }
+pub enum Outcome { CloseConfirmed, PeerClosed, Disconnected, Failed }
+pub enum Opcode { Continuation, Text, Binary, Close, Ping, Pong }
+pub enum CloseCode { Normal, GoingAway, ProtocolError, InvalidText, TooLarge }
+
+pub fn closePayload(code: CloseCode) -> Bytes {
+    match code {
+        CloseCode.Normal => b"\x03\xe8",
+        CloseCode.GoingAway => b"\x03\xe9",
+        CloseCode.ProtocolError => b"\x03\xea",
+        CloseCode.InvalidText => b"\x03\xef",
+        CloseCode.TooLarge => b"\x03\xf1",
+    }
 }
 
-pub enum FrameError { InvalidOpcode, Length }
+pub effect Peer {
+    fn send(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool;
+    fn deliver(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool;
+}
 
-fn prefix(stream: &TcpStream, code: u8, n: usize, masked: Bool) -> Result<Unit, FrameError | SendFailure> needs NetSend, Stall, Suspend {
+pub enum FrameError { Length }
+enum IncomingError { Protocol, InvalidText, TooLarge }
+
+fn wireOpcode(opcode: Opcode) -> u8 {
+    match opcode {
+        Opcode.Continuation => 0u8,
+        Opcode.Text => 1u8,
+        Opcode.Binary => 2u8,
+        Opcode.Close => 8u8,
+        Opcode.Ping => 9u8,
+        Opcode.Pong => 10u8,
+    }
+}
+
+fn parseOpcode(first: u8) -> Result<Opcode, IncomingError> {
+    // Keep the reserved bits. The handshake negotiates no extensions.
+    let code = bitAnd(first, 0x7fu8);
+    if code == 0u8 { return Ok(Opcode.Continuation); }
+    if code == 1u8 { return Ok(Opcode.Text); }
+    if code == 2u8 { return Ok(Opcode.Binary); }
+    if code == 8u8 { return Ok(Opcode.Close); }
+    if code == 9u8 { return Ok(Opcode.Ping); }
+    if code == 10u8 { return Ok(Opcode.Pong); }
+    Err(IncomingError.Protocol)
+}
+
+fn prefix(stream: &TcpStream, opcode: Opcode, n: usize, role: Role)
+    -> Result<Unit, FrameError | SendFailure> needs NetSend, Stall, Suspend {
     let mut head = [0u8; 10];
-    if code > 15u8 { return Err(FrameError.InvalidOpcode); }
-    head[0] = bitOr(0x80u8, code);
-    let flag = if masked { 0x80u8 } else { 0u8 };
+    head[0] = bitOr(0x80u8, wireOpcode(opcode));
+    let flag = if role == Role.Client { 0x80u8 } else { 0u8 };
     let len = if n < 126 {
         head[1] = bitOr(flag, lowByte(n));
         2
@@ -34,17 +73,19 @@ fn prefix(stream: &TcpStream, code: u8, n: usize, masked: Bool) -> Result<Unit, 
     Ok(())
 }
 
-pub fn sendServer(stream: &TcpStream, code: u8, data: Bytes) -> Result<Unit, FrameError | SendFailure> needs NetSend, Stall, Suspend {
-    prefix(stream, code, data.len(), false)?;
+pub fn sendServer(stream: &TcpStream, opcode: Opcode, data: Bytes)
+    -> Result<Unit, FrameError | SendFailure> needs NetSend, Stall, Suspend {
+    prefix(stream, opcode, data.len(), Role.Server)?;
     sendAll(stream, data)?;
     Ok(())
 }
 
-pub fn sendClient(stream: &TcpStream, code: u8, data: Bytes) -> Result<Unit, FrameError | SendFailure | RandomError> needs NetSend, Stall, Entropy, Suspend {
+pub fn sendClient(stream: &TcpStream, opcode: Opcode, data: Bytes)
+    -> Result<Unit, FrameError | SendFailure | RandomError> needs NetSend, Stall, Entropy, Suspend {
     let mut mask = [0u8; 4];
     let mut buf = [0u8; 16384];
     Entropy.fill(&mut mask)?;
-    prefix(stream, code, data.len(), true)?;
+    prefix(stream, opcode, data.len(), Role.Client)?;
     sendAll(stream, &mask[0..4])?;
     let mut at = 0;
     while at < data.len() {
@@ -70,120 +111,178 @@ fn validClose(data: Bytes) -> Bool {
     n >= 1000 && n <= 1014 && n != 1004 && n != 1005 && n != 1006
 }
 
-enum LengthError { Malformed }
-
-fn length(stream: &TcpStream, second: u8) -> Result<usize, LengthError | ReceiveFailure> needs NetReceive, Stall, Suspend {
+fn readLength(stream: &TcpStream, second: u8)
+    -> Result<usize, IncomingError | ReceiveFailure> needs NetReceive, Stall, Suspend {
     let n = widenUsize(bitAnd(second, 0x7fu8));
     if n < 126 { return Ok(n); }
     let mut ext = [0u8; 8];
     if n == 126 {
         readExact(stream, &mut ext[0..2])?;
         let count = readShort(&ext[0..2]);
-        if count < 126 { return Err(LengthError.Malformed); }
+        if count < 126 { return Err(IncomingError.Protocol); }
         return Ok(count);
     }
     readExact(stream, &mut ext)?;
     let count = match readBig(&ext[0..8]) {
         Ok(value) => value,
-        Err(_) => { return Err(LengthError.Malformed); },
+        Err(_) => { return Err(IncomingError.Protocol); },
     };
-    if ext[0] >= 128u8 || count < 65536 { return Err(LengthError.Malformed); }
+    if ext[0] >= 128u8 || count < 65536 { return Err(IncomingError.Protocol); }
     Ok(count)
 }
 
-fn payload(stream: &TcpStream, data: &mut [u8], masked: Bool) -> Result<Unit, ReceiveFailure> needs NetReceive, Stall, Suspend {
+struct Header { opcode: Opcode, fin: Bool, length: usize }
+
+impl Header {
+    fn isControl(&self) -> Bool {
+        self.opcode == Opcode.Close || self.opcode == Opcode.Ping || self.opcode == Opcode.Pong
+    }
+}
+
+fn decodeHeader(stream: &TcpStream, role: Role, first: u8, second: u8)
+    -> Result<Header, IncomingError | ReceiveFailure> needs NetReceive, Stall, Suspend {
+    let masked = second >= 128u8;
+    if masked != (role == Role.Server) { return Err(IncomingError.Protocol); }
+    let opcode = parseOpcode(first)?;
+    let n = readLength(stream, second)?;
+    Ok(Header { opcode: opcode, fin: first >= 128u8, length: n })
+}
+
+fn readPayload(stream: &TcpStream, data: &mut [u8], role: Role)
+    -> Result<Unit, ReceiveFailure> needs NetReceive, Stall, Suspend {
+    if role == Role.Client { return readExact(stream, &mut data); }
     let mut mask = [0u8; 4];
-    if masked { readExact(stream, &mut mask)?; }
+    readExact(stream, &mut mask)?;
     readExact(stream, &mut data)?;
-    if masked { xorCycle(&mut data, &mask[0..4]); }
+    xorCycle(&mut data, &mask[0..4]);
     Ok(())
 }
 
-fn fail(stream: &TcpStream, closing: Bool, reason: Bytes) -> Result<Bool, ReceiveFailure> needs Peer, Suspend {
-    if !closing { discard Peer.send(stream, 8u8, reason); }
-    Ok(false)
+enum Fragment { Idle, Text, Binary }
+struct MessageState { fragment: Fragment, used: usize }
+
+impl MessageState {
+    fn idle(&self) -> Bool { self.fragment == Fragment.Idle }
+
+    fn next(&self, opcode: Opcode) -> Result<Fragment, IncomingError> {
+        if self.idle() {
+            if opcode == Opcode.Text { return Ok(Fragment.Text); }
+            if opcode == Opcode.Binary { return Ok(Fragment.Binary); }
+        } else {
+            if opcode == Opcode.Continuation { return Ok(self.fragment); }
+        }
+        Err(IncomingError.Protocol)
+    }
+
+    fn append(&mut self, stream: &TcpStream, role: Role, frame: &Header, message: &mut [u8])
+        -> Result<{ end: usize | end <= message.len() }, IncomingError | ReceiveFailure>
+        needs NetReceive, Stall, Suspend {
+        let next = self.next(frame.opcode)?;
+        let start = self.used;
+        if start > message.len() || frame.length > message.len() - start {
+            return Err(IncomingError.TooLarge);
+        }
+        let end = start + frame.length;
+        readPayload(stream, &mut message[start..end], role)?;
+        self.fragment = next;
+        self.used = end;
+        Ok(end)
+    }
+
+    fn finish(&mut self, data: Bytes) -> Result<Opcode, IncomingError> {
+        let kind = self.fragment;
+        self.fragment = Fragment.Idle;
+        self.used = 0;
+        if kind == Fragment.Text && !validUtf8(data) { return Err(IncomingError.InvalidText); }
+        match kind {
+            Fragment.Text => Ok(Opcode.Text),
+            Fragment.Binary => Ok(Opcode.Binary),
+            Fragment.Idle => Err(IncomingError.Protocol),
+        }
+    }
 }
 
-fn closeFrame(stream: &TcpStream, data: Bytes, closing: Bool)
-    -> Result<Bool, ReceiveFailure> needs Peer, Suspend {
-    if !validClose(data) { return fail(stream, closing, b"\x03\xea"); }
-    if data.len() >= 2 && !validUtf8(&data[2..data.len()]) { return fail(stream, closing, b"\x03\xef"); }
-    if closing { return Ok(true); }
-    discard Peer.send(stream, 8u8, data);
-    Ok(false)
-}
+enum CloseState { Open, Sent }
+struct Session { role: Role, close: CloseState }
 
-enum FragmentError { TooLarge }
+impl Session {
+    fn fail(&self, stream: &TcpStream, code: CloseCode) -> Outcome needs Peer, Suspend {
+        if self.close == CloseState.Open {
+            discard Peer.send(stream, Opcode.Close, closePayload(code));
+        }
+        Outcome.Failed
+    }
 
-fn fragment(stream: &TcpStream, message: &mut [u8], used: usize, n: usize, masked: Bool)
-    -> Result<{ end: usize | end <= message.len() }, FragmentError | ReceiveFailure> needs NetReceive, Stall, Suspend {
-    if used > message.len() || n > message.len() - used { return Err(FragmentError.TooLarge); }
-    let end = used + n;
-    payload(stream, &mut message[used..end], masked)?;
-    Ok(end)
-}
+    fn onClose(&self, stream: &TcpStream, data: Bytes)
+        -> Result<Outcome, IncomingError> needs Peer, Suspend {
+        if !validClose(data) { return Err(IncomingError.Protocol); }
+        if data.len() >= 2 && !validUtf8(&data[2..data.len()]) { return Err(IncomingError.InvalidText); }
+        if self.close == CloseState.Sent { return Ok(Outcome.CloseConfirmed); }
+        discard Peer.send(stream, Opcode.Close, data);
+        Ok(Outcome.PeerClosed)
+    }
 
-pub fn receive(stream: &TcpStream, client: Bool) -> Result<Bool, ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
-    let mut message = [0u8; 1048576];
-    // A ping cannot overwrite a fragmented message.
-    let mut small = [0u8; 125];
-    let mut head = [0u8; 2];
-    let mut used = 0;
-    let mut kind = 0u8;
-    let mut closing = false;
-    loop {
-        if !client && kind == 0u8 {
-            match NetReceive.wait(stream) {
-                Ok(_) => {},
+    fn onMessage(&mut self, stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs Peer, Suspend {
+        if self.close == CloseState.Sent { return true; }
+        if !Peer.deliver(stream, opcode, data) { return false; }
+        if self.role == Role.Client {
+            if !Peer.send(stream, Opcode.Close, closePayload(CloseCode.Normal)) { return false; }
+            self.close = CloseState.Sent;
+        }
+        true
+    }
+
+    fn run(&mut self, stream: &TcpStream)
+        -> Result<Outcome, IncomingError | ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
+        let mut head = [0u8; 2];
+        let mut message = [0u8; 1048576];
+        let mut state = MessageState { fragment: Fragment.Idle, used: 0 };
+        // A ping cannot overwrite a fragmented message.
+        let mut control = [0u8; 125];
+        loop {
+            if self.role == Role.Server && state.idle() {
+                match NetReceive.wait(stream) {
+                    Ok(_) => {},
+                    Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
+                };
+            }
+            let got = match NetReceive.read(stream, &mut head) {
+                Ok(n) => n,
                 Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
             };
-        }
-        let got = match NetReceive.read(stream, &mut head) {
-            Ok(n) => n,
-            Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
-        };
-        if got == 0 { return Ok(false); }
-        if got == 1 { readExact(stream, &mut head[1..2])?; }
-        let fin = head[0] >= 128u8;
-        let masked = head[1] >= 128u8;
-        if masked == client { return fail(stream, closing, b"\x03\xea"); }
-        let code = bitAnd(head[0], 0x7fu8);
-        if code > 10u8 || (code > 2u8 && code < 8u8) { return fail(stream, closing, b"\x03\xea"); }
-        let n = match length(stream, head[1]) {
-            Ok(size) => size,
-            Err(LengthError.Malformed) => { return fail(stream, closing, b"\x03\xea"); },
-            Err(e: ReceiveFailure) => { return Err(move e); },
-        };
-        if code >= 8u8 {
-            if !fin || n > small.len() { return fail(stream, closing, b"\x03\xea"); }
-            payload(stream, &mut small[0..n], masked)?;
-            let data = &small[0..n];
-            if code == 8u8 { return closeFrame(stream, data, closing); }
-            if code == 9u8 && !Peer.send(stream, 10u8, data) { return Ok(false); }
-        } else {
-            if code == 0u8 {
-                if kind == 0u8 { return fail(stream, closing, b"\x03\xea"); }
-            } else {
-                if kind != 0u8 { return fail(stream, closing, b"\x03\xea"); }
-                kind = code;
-            }
-            let end = match fragment(stream, &mut message, used, n, masked) {
-                Ok(end) => end,
-                Err(FragmentError.TooLarge) => { return fail(stream, closing, b"\x03\xf1"); },
-                Err(e: ReceiveFailure) => { return Err(move e); },
-            };
-            used = end;
-            if fin {
-                let data = &message[0..end];
-                if kind == 1u8 && !validUtf8(data) { return fail(stream, closing, b"\x03\xef"); }
-                if !closing && !Peer.deliver(stream, kind, data) { return Ok(false); }
-                if client && !closing {
-                    if !Peer.send(stream, 8u8, b"\x03\xe8") { return Ok(false); }
-                    closing = true;
+            if got == 0 { return Ok(Outcome.Disconnected); }
+            if got == 1 { readExact(stream, &mut head[1..2])?; }
+
+            let frame = decodeHeader(stream, self.role, head[0], head[1])?;
+            if frame.isControl() {
+                let n = frame.length;
+                if !frame.fin || n > control.len() { return Err(IncomingError.Protocol); }
+                readPayload(stream, &mut control[0..n], self.role)?;
+                let data = &control[0..n];
+                if frame.opcode == Opcode.Close { return Ok(self.onClose(stream, data)?); }
+                if frame.opcode == Opcode.Ping && !Peer.send(stream, Opcode.Pong, data) {
+                    return Ok(Outcome.Failed);
                 }
-                used = 0;
-                kind = 0u8;
+            } else {
+                let end = state.append(stream, self.role, &frame, &mut message)?;
+                if frame.fin {
+                    let data = &message[0..end];
+                    let opcode = state.finish(data)?;
+                    if !self.onMessage(stream, opcode, data) { return Ok(Outcome.Failed); }
+                }
             }
         }
+    }
+}
+
+pub fn receive(stream: &TcpStream, role: Role)
+    -> Result<Outcome, ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
+    let mut session = Session { role: role, close: CloseState.Open };
+    match session.run(stream) {
+        Ok(outcome) => Ok(outcome),
+        Err(IncomingError.Protocol) => Ok(session.fail(stream, CloseCode.ProtocolError)),
+        Err(IncomingError.InvalidText) => Ok(session.fail(stream, CloseCode.InvalidText)),
+        Err(IncomingError.TooLarge) => Ok(session.fail(stream, CloseCode.TooLarge)),
+        Err(e: ReceiveFailure) => Err(move e),
     }
 }

@@ -3,30 +3,31 @@ use std::net::{TcpStream, ConnectError};
 use std::net::{withConnection, NetConnect, NetReceive, NetSend, NetClose};
 use std::io::{Stdin, Stdout, Stderr, writeAll};
 use std::random::Entropy;
-use websocket::{Peer, requestUpgrade, receive, sendClient};
+use websocket::{Peer, Role, Opcode, Outcome, requestUpgrade, receive, sendClient};
 
 handler Client implements Peer {
-    fn send(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Entropy, Stall, Suspend {
-        match sendClient(stream, code, data) { Ok(_) => true, Err(_) => false, }
+    fn send(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs NetSend, Entropy, Stall, Suspend {
+        match sendClient(stream, opcode, data) { Ok(_) => true, Err(_) => false, }
     }
-    fn deliver(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs Stdout, Stall {
+    fn deliver(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs Stdout, Stall {
         match writeAll(data) { Ok(_) => true, Err(_) => false, }
     }
 }
 
-fn connected(host: Bytes, path: Bytes, message: Bytes, binary: Bool, stream: &TcpStream) -> Int
+fn connected(host: Bytes, path: Bytes, message: Bytes, opcode: Opcode, stream: &TcpStream) -> Int
     needs Entropy, NetSend, NetReceive, Stdout, Stall, Suspend {
     match requestUpgrade(stream, host, path) {
         Ok(true) => {},
         Ok(false) => { return 1; },
         Err(_) => { return 1; },
     };
-    let code = if binary { 2u8 } else { 1u8 };
-    match sendClient(stream, code, message) { Ok(_) => {}, Err(_) => { return 1; }, };
-    let result = handle receive(stream, true) with Client;
+    match sendClient(stream, opcode, message) { Ok(_) => {}, Err(_) => { return 1; }, };
+    let result = handle receive(stream, Role.Client) with Client;
     match move result {
-        Ok(true) => 0,
-        Ok(false) => 1,
+        Ok(outcome) => {
+            if outcome == Outcome.CloseConfirmed { return 0; }
+            1
+        },
         Err(_) => 1,
     }
 }
@@ -36,10 +37,10 @@ fn fail(message: Bytes, status: Int) -> Int needs Stderr {
     status
 }
 
-fn exchange(host: Bytes, path: Bytes, message: Bytes, binary: Bool) -> Int
+fn exchange(host: Bytes, path: Bytes, message: Bytes, opcode: Opcode) -> Int
     needs NetConnect, NetReceive, NetSend, NetClose, Stdout, Stderr, Entropy, Stall, Suspend {
     // Release the socket before waiting for a diagnostic writer.
-    let result = withConnection(bind(connected, host, path, message, binary));
+    let result = withConnection(bind(connected, host, path, message, opcode));
     match move result {
         Ok(status) => {
             if status == 0 { return 0; }
@@ -67,9 +68,11 @@ fn main(argv: &[Bytes]) -> Int
     let host = argv[1];
     let path = argv[2];
     let message = argv[3];
-    let binary = argv.len() == 5;
-    if binary && !equal(argv[4], b"--binary") { return fail(b"Expected --binary after the message", 2); }
-    if !binary && equal(message, b"--binary-stdin") {
+    if argv.len() == 5 {
+        if !equal(argv[4], b"--binary") { return fail(b"Expected --binary after the message", 2); }
+        return exchange(host, path, message, Opcode.Binary);
+    }
+    if equal(message, b"--binary-stdin") {
         use std::io::{readToEnd, InputFailure};
         let mut buf = [0u8; 1048576];
         let count = match readToEnd(&mut buf) {
@@ -78,8 +81,8 @@ fn main(argv: &[Bytes]) -> Int
             Err(_) => { return fail(b"Could not read standard input", 1); },
         };
         let data = &buf[0..count];
-        return exchange(host, path, data, true);
+        return exchange(host, path, data, Opcode.Binary);
     }
-    if !binary && !validUtf8(message) { return fail(b"Text messages require valid UTF-8", 1); }
-    exchange(host, path, message, binary)
+    if !validUtf8(message) { return fail(b"Text messages require valid UTF-8", 1); }
+    exchange(host, path, message, Opcode.Text)
 }

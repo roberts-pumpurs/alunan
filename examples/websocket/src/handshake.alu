@@ -1,3 +1,4 @@
+use crate::frames::Role;
 use std::net::TcpStream;
 use core::bytes::{find, equal, equalAscii, copyBytes};
 use core::encoding::{base64, sha1};
@@ -132,24 +133,24 @@ fn trim(data: Bytes) -> Bytes {
     &data[0..0]
 }
 
-fn opening(first: Bytes, client: Bool) -> Bool {
+fn opening(first: Bytes, role: Role) -> Bool {
     if !validValue(first) || first.len() < 13 { return false; }
-    if client { return equal(&first[0..13], b"HTTP/1.1 101 "); }
+    if role == Role.Client { return equal(&first[0..13], b"HTTP/1.1 101 "); }
     if first.len() < 14 { return false; }
     equal(&first[0..4], b"GET ") && validTarget(&first[4..first.len() - 9]) && equal(&first[first.len() - 9..first.len()], b" HTTP/1.1")
 }
 
-fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8])
+fn headers(stream: &TcpStream, role: Role, proof: &mut [u8])
     -> Result<Unit, HeaderError | ReceiveFailure> needs NetReceive, Stall, Suspend {
     let mut buf = [0u8; 8192];
     let first = line(stream, &mut buf)?;
-    if first < 2 || !opening(&buf[0..first - 2], client) { return Err(HeaderError.Invalid); }
+    if first < 2 || !opening(&buf[0..first - 2], role) { return Err(HeaderError.Invalid); }
     let mut left = 16384;
     let mut connection = false;
     let mut upgrade = false;
-    let mut version = client;
+    let mut version = role == Role.Client;
     let mut supported = true;
-    let mut host = client;
+    let mut host = role == Role.Client;
     let mut found = false;
     while left > 0 {
         let len = line(stream, &mut buf)?;
@@ -174,24 +175,24 @@ fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8])
         if equalAscii(name, b"Upgrade") {
             upgrade = upgrade || token(value, b"websocket");
         }
-        if !client && equalAscii(name, b"Host") {
+        if role == Role.Server && equalAscii(name, b"Host") {
             if host || !validHost(value) { return Err(HeaderError.Invalid); }
             host = true;
         }
-        if !client && equalAscii(name, b"Sec-WebSocket-Version") {
+        if role == Role.Server && equalAscii(name, b"Sec-WebSocket-Version") {
             if version || !validVersion(value) { return Err(HeaderError.Invalid); }
             supported = equal(value, b"13");
             version = true;
         }
-        if !client && equalAscii(name, b"Sec-WebSocket-Key") {
+        if role == Role.Server && equalAscii(name, b"Sec-WebSocket-Key") {
             if found || value.len() != 24 || !validKey(value) || !digest(value, &mut proof) { return Err(HeaderError.Invalid); }
             found = true;
         }
-        if client && equalAscii(name, b"Sec-WebSocket-Accept") {
+        if role == Role.Client && equalAscii(name, b"Sec-WebSocket-Accept") {
             if found || !equal(value, &proof[0..proof.len()]) { return Err(HeaderError.Invalid); }
             found = true;
         }
-        if client && (equalAscii(name, b"Sec-WebSocket-Extensions")
+        if role == Role.Client && (equalAscii(name, b"Sec-WebSocket-Extensions")
             || equalAscii(name, b"Sec-WebSocket-Protocol")) { return Err(HeaderError.Invalid); }
     }
     Err(HeaderError.TooLong)
@@ -200,7 +201,7 @@ fn headers(stream: &TcpStream, client: Bool, proof: &mut [u8])
 pub fn acceptUpgrade(stream: &TcpStream)
     -> Result<Bool, ReceiveFailure | SendFailure> needs NetReceive, NetSend, Stall, Suspend {
     let mut proof = [0u8; 28];
-    match headers(stream, false, &mut proof) {
+    match headers(stream, Role.Server, &mut proof) {
         Ok(_) => {},
         Err(e: ReceiveFailure) => { return Err(move e); },
         Err(HeaderError.UnsupportedVersion) => {
@@ -233,7 +234,7 @@ pub fn requestUpgrade(stream: &TcpStream, host: Bytes, path: Bytes)
     sendAll(stream, b"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")?;
     sendAll(stream, &key[0..24])?;
     sendAll(stream, b"\r\n\r\n")?;
-    match headers(stream, true, &mut proof) {
+    match headers(stream, Role.Client, &mut proof) {
         Ok(_) => Ok(true),
         Err(_: HeaderError) => Ok(false),
         Err(e: ReceiveFailure) => Err(move e),

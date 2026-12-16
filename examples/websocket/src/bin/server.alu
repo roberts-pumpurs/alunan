@@ -2,14 +2,14 @@ use std::net::{TcpStream, ReceiveFailure};
 use std::io::ReadError;
 use std::net::{serve, NetAccept, NetReceive, NetSend, NetClose};
 use std::thread::{Threads, parallel};
-use websocket::{Peer, acceptUpgrade, receive, sendServer};
+use websocket::{Peer, Role, Opcode, CloseCode, closePayload, acceptUpgrade, receive, sendServer};
 
 handler Echo implements Peer {
-    fn send(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
-        match sendServer(stream, code, data) { Ok(_) => true, Err(_) => false, }
+    fn send(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
+        match sendServer(stream, opcode, data) { Ok(_) => true, Err(_) => false, }
     }
-    fn deliver(stream: &TcpStream, code: u8, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
-        match sendServer(stream, code, data) { Ok(_) => true, Err(_) => false, }
+    fn deliver(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool needs NetSend, Stall, Suspend {
+        match sendServer(stream, opcode, data) { Ok(_) => true, Err(_) => false, }
     }
 }
 
@@ -17,13 +17,15 @@ fn connection(stream: &TcpStream) -> Unit
     needs NetReceive, NetSend, Stall, Suspend {
     match acceptUpgrade(stream) {
         Ok(true) => {},
-        Ok(false) => {return ();},
-        Err(_) => {return ();},
+        Ok(false) => { return (); },
+        Err(_) => { return (); },
     };
-    let result = handle receive(stream, false) with Echo;
+    let result = handle receive(stream, Role.Server) with Echo;
     match move result {
         Err(ReceiveFailure.Read(_, cause)) => match move cause {
-            ReadError.Cancelled => { discard sendServer(stream, 8u8, b"\x03\xe9"); },
+            ReadError.Cancelled => {
+                discard sendServer(stream, Opcode.Close, closePayload(CloseCode.GoingAway));
+            },
             _: ReadError => {},
         },
         Err(_) => {},
