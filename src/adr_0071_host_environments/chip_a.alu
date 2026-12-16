@@ -5,7 +5,7 @@ effect zzAluHostProbeRead {
     fn sample() -> u8;
 }
 effect zzAluHostLampWrite {
-    fn set(on: Bool) -> Unit;
+    fn set(on: Bool) -> Bool;
 }
 effect zzAluHostEventsQuery {
     fn overrun() -> Bool;

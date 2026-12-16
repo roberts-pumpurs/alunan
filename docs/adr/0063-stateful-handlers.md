@@ -41,6 +41,33 @@ earlier writes. The collector checks capacity for a complete line plus
 one newline before changing either local. It returns `WriteError.Full`
 if the line will not fit. Other handlers can choose a different policy.
 
+## Borrowing a record
+
+Can the simulated lamp retry a failed write without the caller noticing?
+
+```sh
+rg -n 'struct Lamp|RecordOutput|lamp.writes|Fault.Write' examples/weather/simulation
+rg -n 'lend_receiver|forget_written_fields' src/adr_0036_compiler_architecture
+```
+
+Follow [cycle](../../examples/weather/simulation/src/main.alu) through
+[sample](../../examples/weather/station/src/lib.alu) to the installed
+handler. The handler records the request before it reports a failure.
+The caller can inspect the same record after the loan ends. Counting
+up to two distinguishes a retry from the single attempt the caller expects.
+
+Allow a handler to borrow a whole mutable record with no borrowed
+views or owned resources. Use the same field permissions as a call
+taking `&mut Lamp`. Keep the loan through the handled expression.
+Another installation can borrow a different lamp or borrow this lamp
+after the expression finishes.
+
+The checker forgets prior bounds on every writable field when the
+handler takes the loan. A request can change a field and then fail.
+Checking only the normal return would leave a stale bound on the error
+path. The caller may have to check the field again even if this
+particular run made no requests.
+
 ## Implementation and limits
 
 In [handler-slices.alu](../../tests/programs/handler-slices.alu),

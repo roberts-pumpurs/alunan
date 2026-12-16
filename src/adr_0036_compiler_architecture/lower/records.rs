@@ -409,16 +409,13 @@ impl Builder<'_> {
         Ok(())
     }
 
-    pub(super) fn lend_fields(&mut self, arg: &Expr, mut target: Ty) -> Result<LocalId> {
+    pub(super) fn lend_fields(&mut self, arg: &Expr, target: Ty) -> Result<LocalId> {
         let site = &arg.span;
         let (Kind::Shared(name) | Kind::Name(name) | Kind::Borrow(name)) = &arg.kind else {
             return Err(Error::new(site.clone(), "borrow the struct with `&`"));
         };
         let (id, mutable) = self.binding_info(name, site)?;
         let ty = self.ty(id);
-        let (Ty::Record(source) | Ty::SelfRef(source, _) | Ty::Fields(source, _)) = ty else {
-            return Err(Error::new(site.clone(), "expected a struct receiver"));
-        };
         if target.writes().is_some()
             && (matches!(arg.kind, Kind::Shared(_))
                 || matches!(ty, Ty::Record(_)) && !matches!(arg.kind, Kind::Borrow(_)))
@@ -434,6 +431,20 @@ impl Builder<'_> {
         {
             return Err(Error::new(site.clone(), "borrow the struct with `&`"));
         }
+        self.lend_receiver(id, mutable, target, site)
+    }
+
+    pub(super) fn lend_receiver(
+        &mut self,
+        id: LocalId,
+        mutable: bool,
+        mut target: Ty,
+        site: &Span,
+    ) -> Result<LocalId> {
+        let ty = self.ty(id);
+        let (Ty::Record(source) | Ty::SelfRef(source, _) | Ty::Fields(source, _)) = ty else {
+            return Err(Error::new(site.clone(), "expected a struct receiver"));
+        };
         let indices =
             crate::adr_0022_receiver_fields::indices(&self.defs.aliases, source, target, site)
                 .map_err(|error| {

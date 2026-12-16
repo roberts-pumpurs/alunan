@@ -506,6 +506,16 @@ impl Resolved {
                     crate::adr_0029_scoped_io::append::policy(&self.defs, &t, &file_parameters)?,
                 ),
                 ("Allocator", _) => Ty::Allocator(identity::brand(&t, &brands)?),
+                (name, []) if let Some(record) = self.defs.aliases.record(name) => {
+                    if record.borrowed || record.brand.is_some() || record.files.is_some() {
+                        return Err(Error::new(
+                            t.span,
+                            "handler state requires a struct without views or owned resources",
+                        ));
+                    }
+                    let writes = self.defs.aliases.writes.intern((0..record.width).collect());
+                    Ty::SelfRef(record, writes)
+                }
                 _ => return Err(Error::new(t.span, "unsupported handler capture type")),
             };
             captures.push((binding_name, ty));

@@ -1324,7 +1324,7 @@ impl Builder<'_> {
                         format!("unknown handler `{handler}`"),
                     ));
                 };
-                let captures = stateful::bind(
+                let mut captures = stateful::bind(
                     &self.defs.aliases,
                     h,
                     args,
@@ -1332,7 +1332,13 @@ impl Builder<'_> {
                     &self.body,
                     |name, span| self.access(name, span, Access::Exclusive),
                 )?;
-                for &id in &captures {
+                let depth = self.loans.len();
+                for ((slot, arg), (_, ty)) in captures.iter_mut().zip(args).zip(&h.captures) {
+                    let id = *slot;
+                    if matches!(ty, Ty::SelfRef(..)) {
+                        *slot = self.lend_receiver(id, true, *ty, &arg.span)?;
+                        continue;
+                    }
                     if matches!(
                         self.ty(id),
                         Ty::Buffer(_) | Ty::ByteArray | Ty::OwnedFile(_)
@@ -1344,6 +1350,8 @@ impl Builder<'_> {
                         self.assign(id, Op::ForgetCounter, site);
                     }
                 }
+                // A request can change a field before an early exit.
+                self.forget_written_fields(depth, site);
                 // Methods use the enclosing providers, before this installation.
                 let methods = h
                     .methods
@@ -1388,6 +1396,7 @@ impl Builder<'_> {
                 self.active.push((h.effect, slot));
                 let result = self.expression(inner, expected);
                 self.active.pop();
+                self.loans.truncate(depth);
                 return result;
             }
             Kind::Method(receiver, name, args)
@@ -2042,7 +2051,12 @@ impl Builder<'_> {
                     .insert(proof, argument(i).span.clone());
             }
         }
-        // The call can update exactly these fields, even if it raises.
+        self.forget_written_fields(start, span);
+        self.loans.truncate(start);
+        Ok(values)
+    }
+
+    fn forget_written_fields(&mut self, start: usize, span: &Span) {
         for i in start..self.loans.len() {
             let loan = &self.loans[i];
             if loan.access == Access::Exclusive
@@ -2051,8 +2065,6 @@ impl Builder<'_> {
                 self.emit(Ty::Unit, Op::ForgetField(loan.place.local, field), span);
             }
         }
-        self.loans.truncate(start);
-        Ok(values)
     }
 
     fn argument(&mut self, arg: &Expr, ty: Ty) -> Result<LocalId> {

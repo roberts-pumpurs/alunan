@@ -17,9 +17,9 @@ static _Bool ProbeWrite_request(void *ctx) {
 static uint8_t ProbeRead_sample(void *ctx) {
   return (uint8_t)REG32(0x40000000);
 }
-static uint8_t LampWrite_set(void *ctx, _Bool on) {
+static _Bool LampWrite_set(void *ctx, _Bool on) {
   REG32(0x40000004) = on;
-  return 0;
+  return (REG32(0x40000008) & 1) == 0;
 }
 static _Bool EventsQuery_overrun(void *ctx) {
   return (REG32(0x40000010) & 2) != 0;

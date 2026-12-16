@@ -1083,7 +1083,58 @@ fn station_simulation_is_core_only_and_board_bindings_are_target_specific() {
         assert!(text.contains(op), "{text}");
     }
     let sim = ok(dir, &["explain", "--host", "-p", "simulation", "--locked"]);
-    assert!(!String::from_utf8(sim.stdout).unwrap().contains("provider "));
+    let trace = String::from_utf8(sim.stdout).unwrap();
+    assert!(trace.contains("FixedInput.read -> readCode<Script>"));
+    assert!(!trace.contains("provider "));
+}
+
+#[test]
+fn firmware_requires_each_device_operation_at_its_handler_installation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/weather");
+    for file in [
+        "alunan.toml",
+        "alunan.lock",
+        "firmware/alunan.toml",
+        "simulation/alunan.toml",
+        "simulation/src/main.alu",
+        "board/alunan.toml",
+        "board/src/lib.alu",
+        "chip-a/alunan.toml",
+        "chip-a/src/lib.alu",
+        "station/alunan.toml",
+        "station/src/lib.alu",
+    ] {
+        let path = dir.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::copy(workspace.join(file), path).unwrap();
+    }
+    let source = include_str!("../examples/weather/firmware/src/main.alu");
+    let (handlers, entry) = source.split_once("fn main").unwrap();
+    for (name, operation) in [
+        ("LampWrite", "LampOutput.set"),
+        ("ProbeWrite", "ProbeInput.read"),
+    ] {
+        let entry = entry.replace(&format!(", {name}"), "");
+        write(
+            dir,
+            "firmware/src/main.alu",
+            &format!("{handlers}fn main{entry}"),
+        );
+        err(
+            dir,
+            &[
+                "check",
+                "--locked",
+                "-p",
+                "firmware",
+                "--target",
+                "thumbv6m-none-eabi",
+            ],
+            &format!("{operation} requires {name}"),
+        );
+    }
 }
 
 #[test]

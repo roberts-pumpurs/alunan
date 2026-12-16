@@ -242,6 +242,24 @@ the sensor grant G and the selected binding. For simulation, stop at
 FixedInput. Keep the chain available for a missing-effect diagnostic.
 No runtime registry or dynamic dispatch table is required by this rule.
 
+## Prototype evidence
+
+The [simulation](../../examples/weather/simulation/src/main.alu)
+lends a script and a lamp to [stateful handlers](0063-stateful-handlers.md#borrowing-a-record).
+The script counts I2C attempts. The lamp records the requested value
+before reporting success or failure. After both loans end, the caller
+checks the exact fault, both counts and the requested value. A failed
+read leaves the initial value 2 and zero write attempts.
+
+The [firmware](../../examples/weather/firmware/src/main.alu) uses
+the [virtual board](0086-virtual-board.md). The chip provides one
+fixed endpoint per service. The prototype still lacks a board owner
+that can split into independently configured, fallible devices.
+
+Run `cargo test --locked -- station_simulation firmware_requires_each record_state_excludes`
+for the handler, effect and loan checks. The [emulator](../../examples/weather/verify.py)
+also checks every register access on the error paths.
+
 ## Checks for the prototype
 
 1. Supply 29 and 30 to the same station function in separate runs.

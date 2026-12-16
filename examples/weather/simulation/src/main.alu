@@ -1,54 +1,56 @@
 use std::hal::i2c::{I2cWriteRead, BusError};
 use station::{readCode, sample, Fault, Input, Indicator};
 
-struct Script { value: u8, consumed: Bool }
+struct Script { value: u8, reads: usize }
 
 impl I2cWriteRead<{}> for Script {
     fn writeRead(&mut self, command: Bytes, into: &mut [u8]) -> Result<Unit, BusError> {
         if command.len() != 1 || command[0] != 1u8 || into.len() != 1 { return Err(BusError.Invalid); }
-        if self.consumed { return Err(BusError.Exhausted); }
-        self.consumed = true;
+        if self.reads < 2 { self.reads += 1; }
+        if self.reads != 1 { return Err(BusError.Exhausted); }
         into[0] = self.value;
         Ok(())
     }
 }
 
-handler FixedInput(probe: &mut [u8]) implements Input {
+handler FixedInput(probe: &mut Script) implements Input {
     fn read() -> Result<u8, Fault> {
-        if probe.len() == 0 { return Err(Fault.Read); }
-        let mut port = Script { value: probe[0], consumed: false };
-        readCode(&mut port)
+        readCode(&mut probe)
     }
 }
 
-handler RecordOutput(state: &mut [u8]) implements Indicator {
+struct Lamp { requested: u8, writes: usize, fail: Bool }
+
+handler RecordOutput(lamp: &mut Lamp) implements Indicator {
     fn set(on: Bool) -> Result<Unit, Fault> {
-        if state.len() == 0 { return Err(Fault.Write); }
-        if on { state[0] = 1u8; } else { state[0] = 0u8; }
+        if lamp.writes < 2 { lamp.writes += 1; }
+        if on { lamp.requested = 1u8; } else { lamp.requested = 0u8; }
+        if lamp.fail { return Err(Fault.Write); }
         Ok(())
     }
 }
 
-fn cycle(probe: &mut [u8], state: &mut [u8]) -> Bool {
+fn cycle(code: u8, fail: Bool, expected: u8) -> Bool {
+    let mut probe = Script { value: code, reads: 0 };
+    let mut lamp = Lamp { requested: 2u8, writes: 0, fail: fail };
     let result = handle (handle sample() with FixedInput(&mut probe))
-        with RecordOutput(&mut state);
-    match move result { Ok(_) => true, Err(_) => false, }
+        with RecordOutput(&mut lamp);
+    if probe.reads != 1 || lamp.requested != expected { return false; }
+    match move result {
+        Err(Fault.Read) => code == 255u8 && lamp.writes == 0,
+        Err(Fault.Write) => code != 255u8 && fail && lamp.writes == 1,
+        Ok(_) => code != 255u8 && !fail && lamp.writes == 1,
+    }
 }
 
 fn main() -> Int {
-    let mut port = Script { value: 42u8, consumed: false };
+    let mut port = Script { value: 42u8, reads: 0 };
     let code = match readCode(&mut port) { Ok(c) => c, Err(_) => {return 5;}, };
-    if code != 42u8 || !port.consumed { return 6; }
+    if code != 42u8 || port.reads != 1 { return 6; }
     match readCode(&mut port) { Ok(_) => {return 7;}, Err(_) => {}, };
-    let mut probe = [29u8; 1];
-    let mut state = [2u8; 1];
-    if !cycle(&mut probe, &mut state) || state[0] != 0u8 { return 1; }
-    probe[0] = 30u8;
-    if !cycle(&mut probe, &mut state) || state[0] != 1u8 { return 2; }
-    state[0] = 2u8;
-    probe[0] = 255u8;
-    if cycle(&mut probe, &mut state) || state[0] != 2u8 { return 3; }
-    probe[0] = 30u8;
-    if cycle(&mut probe, &mut state[0..0]) { return 4; }
+    if !cycle(29u8, false, 0u8) { return 1; }
+    if !cycle(30u8, false, 1u8) { return 2; }
+    if !cycle(255u8, true, 2u8) { return 3; }
+    if !cycle(29u8, true, 0u8) || !cycle(30u8, true, 1u8) { return 4; }
     0
 }

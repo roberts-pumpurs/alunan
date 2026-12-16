@@ -52,6 +52,7 @@ offsets from 0x40000000.
 | --- | --- | --- |
 | 0x00 | ProbeRead.sample | Low byte holds the last completed sample. The driver treats 255 as failure. |
 | 0x04 | LampWrite.set | Write 0 for off and 1 for on. |
+| 0x08 | LampWrite.set | Read once after each write. Bit 0 reports a failed write. |
 | 0x10 | EventsQuery.overrun | Read bit 1. Bit 0 reports completion. |
 | 0x10 | OverrunAck.clear | Write exactly 2, then issue DSB. Preserve completion. |
 | 0x14 | LineConfigure.enable, disable | Write 1 or 0. Disable ends with DSB. |
@@ -60,6 +61,20 @@ offsets from 0x40000000.
 | 0x24 | Arbitration status | Bit 0 reports loss after an address or command byte. |
 | 0x28 | Command | Write 1 to select the identification register. |
 | 0x2c | Receive | Write 1 to latch one byte, send NACK and issue STOP. |
+
+## Lamp completion
+
+Can a failed lamp write cause a second sensor read? Search for
+`LampWrite.set` and `Fault.Write` in the [firmware](../../examples/weather/firmware/src/main.alu).
+Follow `LampWrite_set` in the [provider](../../src/adr_0071_host_environments/chip_a.c)
+to see which status bit it checks. The virtual lamp completes each
+request synchronously. A false result means the provider cannot confirm
+the new state. The operation makes no promise about the previous state.
+
+The firmware reports status 3 after one failed write. It reports 1
+for a read failure and 2 for an overrun. Neither earlier failure
+accesses the lamp. The emulator checks both on and off requests and
+injects a lamp fault alongside an invalid sensor code to check ordering.
 
 ## Sensor endpoint
 

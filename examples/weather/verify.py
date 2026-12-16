@@ -17,7 +17,7 @@ FLASH, RAM, IO = 0x08000000, 0x20000000, 0x40000000
 ALU = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path("../../target/debug/alunan")
 
 
-def execute(image, code, events, injection, loss=0):
+def execute(image, code, events, injection, loss=0, lamp_fault=False):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     cpu.mem_map(FLASH, 128 * 1024)
     cpu.mem_map(RAM, 32 * 1024)
@@ -51,7 +51,7 @@ def execute(image, code, events, injection, loss=0):
                 phase += 1
                 value = int(phase == loss)
             else:
-                value = {0: code, 16: remaining}[offset]
+                value = {0: code, 8: int(lamp_fault), 16: remaining}[offset]
             machine.mem_write(addr, struct.pack("<I", value))
             trace.append(("read", offset, value))
         else:
@@ -119,13 +119,19 @@ def execute(image, code, events, injection, loss=0):
             status = int(code == 255)
             if not status:
                 expected.append(("write", 4, int(code >= 30)))
+                expected.append(("read", 8, int(lamp_fault)))
+                if lamp_fault:
+                    status = 3
     expected.append(("write", 28, status))
     assert trace == expected, (trace, expected)
 
 
 for target in ["wasm32-wasip2", "wasm32-wasip3"]:
     subprocess.run([ALU, "run", "--locked", "-p", "simulation", "--target", target], check=True)
-    print(target, "command passed")
+    component = Path("target") / target / "simulation/simulation"
+    wit = subprocess.check_output(["wasm-tools", "component", "wit", component], text=True)
+    assert "import " not in wit, wit
+    print(target, "command passed without imports")
 arm = "thumbv6m-none-eabi"
 subprocess.run([ALU, "build", "--locked", "-p", "firmware", "--target", arm], check=True)
 image = Path("target") / arm / "firmware/firmware"
@@ -135,4 +141,6 @@ for sample in (0, 29, 30, 254, 255):
             execute(image, sample, bits, interrupt)
 for loss in (1, 2, 3):
     execute(image, 42, 0, "disabled", loss)
-print("80 IRQ schedules and 3 arbitration losses matched the ARM register trace")
+for sample in (29, 30, 255):
+    execute(image, sample, 0, "pending", lamp_fault=True)
+print("80 IRQ schedules, 3 arbitration losses and 3 lamp fault cases matched the ARM register trace")

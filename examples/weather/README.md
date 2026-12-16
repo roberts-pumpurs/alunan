@@ -4,8 +4,10 @@ Both programs call [station.sample](station/src/lib.alu). A reading
 below 30 turns the lamp off. A reading of 30 or more turns it on.
 Code 255 means the read failed. In that case the lamp stays untouched.
 
-The [simulator](simulation/src/main.alu) supplies a script and a byte
-of local storage. Its manifest depends only on station. The
+The [simulator](simulation/src/main.alu) lends a script and a lamp
+to the handlers. After each cycle it checks the number of reads and
+writes, the requested lamp state and the exact fault. A failed write
+still counts as one attempt. Its manifest depends only on station. The
 [firmware](firmware/src/main.alu) supplies a port and a lamp backed by
 the [virtual board](../../docs/adr/0086-virtual-board.md). The same
 generic driver calls [I2cWriteRead](../../src/library/i2c.alu) on either
@@ -46,6 +48,9 @@ in the enabled window, twice, or never. It checks the acknowledgement
 mask and the handler's stack pointer before resuming the foreground.
 Three more runs inject arbitration loss. Each checks that the controller
 stops issuing commands and leaves the lamp alone.
+Three cases inject a lamp fault. Readings 29 and 30 each produce one
+write, one status read and exit status 3. Reading 255 produces status
+1 without touching either lamp register.
 Run the firmware build with `--trace` to see the static stack bound.
 This virtual board has no nested interrupts or physical bus timing.
 Never flash this image onto a physical board.

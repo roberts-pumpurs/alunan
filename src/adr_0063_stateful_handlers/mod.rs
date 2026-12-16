@@ -65,21 +65,22 @@ pub fn bind(
     let mut ids = Vec::new();
     for (StateArg { name, span }, (_, expected)) in args.iter().zip(&handler.captures) {
         let (id, mutable) = lookup(name, span)?;
-        if !mutable {
+        let actual = body.locals[id].0;
+        if !mutable && !matches!(actual, Ty::SelfRef(_, Some(_))) {
             return Err(Error::new(
                 span.clone(),
                 format!("cannot borrow immutable `{name}` as mutable"),
             ));
         }
-        let actual = body.locals[id].0;
-        let file = matches!((*expected,actual), (Ty::AppendFile(want),Ty::AppendFile(got) | Ty::OwnedFile(got)) if want.accepts_policy(got));
-        if !file
-            && !matches!(
-                (actual, *expected),
-                (Ty::Buffer(_), Ty::Buffer(_)) | (Ty::Allocator(_), Ty::Allocator(_))
-            )
-            && actual != *expected
-        {
+        let compatible = match (*expected, actual) {
+            (Ty::SelfRef(want, _), Ty::Record(got)) => want == got,
+            (Ty::AppendFile(want), Ty::AppendFile(got) | Ty::OwnedFile(got)) => {
+                want.accepts_policy(got)
+            }
+            (Ty::Buffer(_), Ty::Buffer(_)) | (Ty::Allocator(_), Ty::Allocator(_)) => true,
+            _ => *expected == actual,
+        };
+        if !compatible {
             return Err(Error::new(
                 span.clone(),
                 format!(

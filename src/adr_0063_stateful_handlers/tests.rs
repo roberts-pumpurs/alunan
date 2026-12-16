@@ -119,6 +119,55 @@ fn reject(source: &str, message: &str) {
 }
 
 #[test]
+fn record_state_excludes_aliases_and_invalidates_field_bounds() {
+    let setup = "
+        struct Lamp { on: Bool, calls: usize }
+        effect Indicator { fn set(on: Bool) -> Unit; }
+        handler Output(lamp: &mut Lamp) implements Indicator {
+            fn set(on: Bool) -> Unit {
+                lamp.on = on;
+                if lamp.calls < 2 { lamp.calls += 1; }
+            }
+        }";
+    for (body, message) in [
+        (
+            "handle Indicator.set(lamp.on) with Output(&mut lamp);",
+            "already borrowed",
+        ),
+        (
+            "handle (handle Indicator.set(true) with Output(&mut lamp)) with Output(&mut lamp);",
+            "already borrowed",
+        ),
+        (
+            "let shared = &lamp; handle Indicator.set(true) with Output(&mut lamp); discard shared.on;",
+            "conflicting borrow",
+        ),
+        (
+            "let alias = &mut lamp; handle Indicator.set(lamp.on) with Output(&mut alias);",
+            "already borrowed",
+        ),
+        (
+            "let alias = &mut lamp; let bytes = b\"X\"; handle Indicator.set(true) with Output(&mut alias); discard bytes[lamp.calls];",
+            "cannot prove the byte index",
+        ),
+    ] {
+        reject(
+            &format!(
+                "{setup} fn test() -> Unit {{ let mut lamp = Lamp {{ on: false, calls: 0 }}; {body} }}"
+            ),
+            message,
+        );
+    }
+    reject(
+        &setup.replace(
+            "on: Bool, calls: usize",
+            "on: Bool, calls: usize, view: Bytes",
+        ),
+        "without views or owned resources",
+    );
+}
+
+#[test]
 fn capture_names_types_and_exclusivity_are_checked_even_for_unused_methods() {
     for (body, message) in [
         (
