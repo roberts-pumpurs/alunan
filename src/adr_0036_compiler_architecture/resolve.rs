@@ -413,14 +413,6 @@ pub(super) fn scoped_signature(
         if needs.contains(&effect) {
             continue;
         }
-        if let Some(member) = effect.raised()
-            && needs.iter().any(|e: &Effect| e.raised() == Some(member))
-        {
-            return Err(Error::new(
-                t.span,
-                "Panic and Raise<PanicInfo> cannot share one signature yet",
-            ));
-        }
         needs.push(effect);
     }
     let slices = crate::adr_0056_slice_results::resolve(&defs.aliases, &result, &params)?;

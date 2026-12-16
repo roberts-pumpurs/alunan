@@ -13,6 +13,7 @@ use std::io;
 #[derive(Clone, Copy, Debug)]
 enum Fault {
     Plain(Failure),
+    RaisedInfo(u8),
     Wrapped(Errors, usize, Failure),
     Pair(Errors, usize, Result<usize, Failure>, Failure),
     Cleanup(Errors, usize, Failure),
@@ -22,6 +23,7 @@ impl Fault {
     fn outer(self) -> Failure {
         match self {
             Self::Plain(error) => error,
+            Self::RaisedInfo(code) => Failure::Panic(code),
             Self::Wrapped(member, index, _)
             | Self::Cleanup(member, index, _)
             | Self::Pair(member, index, ..) => Failure::Variant(member, index),
@@ -799,6 +801,23 @@ impl Program {
                         })
                     }
                     Op::Payload(id) if body.locals[*id].0.text_result() => get(*id).copy(),
+                    Op::IsInfoExit(id, kind) => {
+                        let found = matches!(
+                            (get(*id).result(), kind),
+                            (Err(Fault::Plain(Failure::Panic(_))), InfoExit::Panic)
+                                | (Err(Fault::RaisedInfo(_)), InfoExit::Raise)
+                        );
+                        Value::Scalar(usize::from(found))
+                    }
+                    Op::SetInfoExit(id, kind) => {
+                        let Failure::Panic(code) = get(*id).result().unwrap_err().outer() else {
+                            unreachable!("checked PanicInfo")
+                        };
+                        Value::Result(Err(match kind {
+                            InfoExit::Panic => Fault::Plain(Failure::Panic(code)),
+                            InfoExit::Raise => Fault::RaisedInfo(code),
+                        }))
+                    }
                     Op::PanicCode(id) => {
                         let Err(Failure::Panic(code)) = get(*id).result().map_err(Fault::outer)
                         else {
@@ -1053,8 +1072,8 @@ impl Program {
                             get(*src).copy()
                         };
                         match value {
-                            Value::Result(Err(Fault::Plain(e))) => {
-                                Value::Result(Err(Fault::Wrapped(c.member, c.index, e)))
+                            Value::Result(Err(e @ (Fault::Plain(_) | Fault::RaisedInfo(_)))) => {
+                                Value::Result(Err(Fault::Wrapped(c.member, c.index, e.outer())))
                             }
                             success => success,
                         }

@@ -116,6 +116,8 @@ pub fn erase(body: &mut Body, redundant: &std::collections::HashSet<LocalId>) {
                 | Op::Utf8(x)
                 | Op::Utf8Offset(x)
                 | Op::Utf8Incomplete(x)
+                | Op::SetInfoExit(x, _)
+                | Op::IsInfoExit(x, _)
                 | Op::PanicCode(x)
                 | Op::Len(x)
                 | Op::MoveBuffer(x)

@@ -43,6 +43,7 @@ pub enum Ty {
 }
 
 pub use crate::adr_0026_owned_strings::Storage;
+pub use crate::adr_0049_typed_raise::InfoExit;
 pub use crate::unions::Errors;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -492,6 +493,8 @@ pub enum Op {
     IsCase(LocalId, crate::patterns::Case),
     Payload(LocalId),
     PanicCode(LocalId),
+    SetInfoExit(LocalId, InfoExit),
+    IsInfoExit(LocalId, InfoExit),
     NoView,
     IsSome(LocalId),
     SliceText(LocalId, LocalId, LocalId),

@@ -2143,3 +2143,39 @@ fn disk_cache_distinguishes_derived_offsets_with_the_same_operands() {
     fs::write(&file, good).unwrap();
     assert_eq!(invoke(dir.path(), &file, "run", &[]), original);
 }
+
+#[test]
+fn info_exits_recheck_the_effect_identity_when_the_payload_and_code_stay_equal() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/info-exits.alu");
+    let switched = source.replace("panic(PanicInfo(7))", "Raise.raise(PanicInfo(7))");
+    for (src, code) in [(source, 1), (switched.as_str(), 2), (source, 1)] {
+        fs::write(&file, src).unwrap();
+        let warm = invoke(home, &file, "run", &[]);
+        let clean = tempfile::tempdir().unwrap();
+        assert_eq!(warm, invoke(clean.path(), &file, "run", &[]));
+        assert_eq!(warm.status.code(), Some(code));
+        assert!(warm.stderr.is_empty());
+    }
+    let missing = include_str!("programs/info-exits-missing.alu");
+    for (src, required) in [
+        (missing.to_owned(), "Catch<PanicInfo>"),
+        (
+            missing.replace("CatchPanic", "Catch<PanicInfo>"),
+            "CatchPanic",
+        ),
+        (
+            source.replace("Catch<PanicInfo>", "CatchPanic"),
+            "Catch<PanicInfo>",
+        ),
+    ] {
+        let text = rejected_edits(home, &file, &src);
+        assert!(
+            text.contains(&format!("requires {required} here")),
+            "{text}"
+        );
+        assert!(text.contains("this effect can escape the call"));
+    }
+}

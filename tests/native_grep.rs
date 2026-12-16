@@ -3130,3 +3130,23 @@ fn handoff_native_file_closes_match_the_interpreter_on_abort_and_denial() {
         assert_eq!(fs::read(&path).unwrap(), b"old");
     }
 }
+
+#[test]
+fn info_exits_dispatch_equal_codes_and_retag_bound_values_on_both_engines() {
+    compare_statuses("info-exits", &[1, 2, 0]);
+    compare_statuses("info-redirect", &[1, 2, 0]);
+    compare_statuses("info-wrapped", &[0]);
+    for (name, tests) in [("info-exits", 1), ("info-redirect", 2), ("panic-mixed", 0)] {
+        let dump = Command::new(ALUNAN)
+            .args(["dump-c", &format!("tests/programs/{name}.alu")])
+            .output()
+            .unwrap();
+        assert!(dump.status.success(), "{dump:?}");
+        let c = String::from_utf8(dump.stdout).unwrap();
+        assert_eq!(
+            c.matches(".error == PANIC_INFO &&").count(),
+            tests,
+            "{name}"
+        );
+    }
+}

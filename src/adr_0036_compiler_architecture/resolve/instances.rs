@@ -332,7 +332,7 @@ pub fn resolve(
             for cb in &mut sig.callbacks {
                 let Some(Expr {
                     kind: Kind::Name(name),
-                    span,
+                    ..
                 }) = site.args.get(cb.position)
                 else {
                     continue;
@@ -356,12 +356,6 @@ pub fn resolve(
                 }
                 for &e in &needs {
                     if !sig.needs.contains(&e) {
-                        if sig.needs.iter().any(|other| other.raised() == e.raised()) {
-                            return Err(Error::new(
-                                span.clone(),
-                                "Panic and Raise<PanicInfo> cannot share one signature yet",
-                            ));
-                        }
                         sig.needs.push(e);
                     }
                 }

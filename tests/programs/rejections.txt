@@ -66,6 +66,7 @@ hidden-callback.alu print requires Stdout
 hidden-suspension.alu Writer.record requires Suspend
 incomplete-bool.alu missing match arm for false
 incomplete.alu missing match arm for Err(error: WriteError)
+info-exits-missing.alu inspect requires Catch<PanicInfo> here
 literal-invalid.alu valid rejects this byte literal
 literal-underflow.alu cannot prove the required count bound
 loop-stalled.alu cannot prove loop progress on every back edge

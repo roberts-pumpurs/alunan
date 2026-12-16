@@ -1,0 +1,16 @@
+enum Stop { Invalid(PanicInfo) }
+
+fn reject() -> Unit needs Raise<PanicInfo> {
+    Raise.raise(PanicInfo(255))
+}
+
+fn classify() -> Result<Unit, Stop> {
+    (handle reject() with Catch<PanicInfo>).mapErr(Stop.Invalid)
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    match classify() {
+        Ok(_) => 1,
+        Err(Stop.Invalid(info)) => match info.code() == 255 { true => 0, false => 2 },
+    }
+}

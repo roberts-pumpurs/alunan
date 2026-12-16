@@ -1509,7 +1509,12 @@ impl Builder<'_> {
                     return Err(Error::new(span.clone(), "panic expects one PanicInfo"));
                 };
                 let error = if let Kind::Name(_) = info.kind {
-                    self.expect(info, Ty::Error(Errors::PANIC))?
+                    let value = self.expect(info, Ty::Error(Errors::PANIC))?;
+                    self.emit(
+                        Ty::Error(Errors::PANIC),
+                        Op::SetInfoExit(value, InfoExit::Panic),
+                        span,
+                    )
                 } else {
                     let code = crate::adr_0048_panic_recovery::code(info)?;
                     self.emit(

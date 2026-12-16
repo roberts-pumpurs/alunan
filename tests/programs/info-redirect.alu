@@ -1,0 +1,35 @@
+effect Check {
+    fn signal(n: usize) -> Bool needs Panic, Raise<PanicInfo>;
+}
+
+handler Strict implements Check {
+    fn signal(n: usize) -> Bool needs Panic, Raise<PanicInfo> {
+        if n == 1 { panic(PanicInfo(0)); }
+        if n == 2 { Raise.raise(PanicInfo(255)); }
+        true
+    }
+}
+
+fn redirect(n: usize) -> Bool needs Panic, Raise<PanicInfo> {
+    let result = handle (handle (handle Check.signal(n) with Catch<PanicInfo>)
+        with CatchPanic) with Strict;
+    match move result {
+        Err(p: PanicInfo) => Raise.raise(p),
+        Ok(inner) => match move inner {
+            Err(e: PanicInfo) => panic(e),
+            Ok(value) => value,
+        },
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let result = handle (handle redirect(argv.len()) with CatchPanic) with Catch<PanicInfo>;
+    match move result {
+        Err(e: PanicInfo) => match e.code() == 0 { true => 1, false => 4 },
+        Ok(inner) => match move inner {
+            Err(p: PanicInfo) => match p.code() == 255 { true => 2, false => 5 },
+            Ok(false) => 3,
+            Ok(true) => 0,
+        },
+    }
+}

@@ -6,6 +6,14 @@ use crate::{
     syntax::TypeName,
 };
 
+// Both exits carry the same public error value. Only nested catches
+// that distinguish the two effects need to inspect this discriminator.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InfoExit {
+    Panic,
+    Raise,
+}
+
 impl Effect {
     pub fn raised(self) -> Option<Errors> {
         match self {
@@ -146,9 +154,15 @@ mod tests {
             fn g() -> Unit { discard handle f() with CatchPanic; }";
         rejects(src, "requires Catch<PanicInfo>");
         compile(&src.replace("CatchPanic", "Catch<PanicInfo>")).unwrap();
+        let both = include_str!("../tests/programs/info-exits.alu");
+        compile(both).unwrap();
         rejects(
-            "fn f() -> Unit needs Panic, Raise<PanicInfo> {}",
-            "cannot share one signature",
+            &both.replace("with Catch<PanicInfo>", "with CatchPanic"),
+            "requires Catch<PanicInfo>",
+        );
+        rejects(
+            &both.replace("with CatchPanic", "with Catch<PanicInfo>"),
+            "requires CatchPanic",
         );
     }
 }

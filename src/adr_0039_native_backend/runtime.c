@@ -18,8 +18,8 @@ typedef struct {
 } Allocator;
 
 enum Error { OK, READ_ERROR, WRITE_ERROR, OUT_OF_MEMORY, FULL, OVERFLOW, BOUNDS_ERROR, PANIC_INFO, UTF8_INVALID, UTF8_INCOMPLETE = 255 };
-// A plain error has variant zero. Each leaf error tag fits in one
-// byte, including the incomplete UTF-8 tag. Its value keeps all 64 bits.
+// PANIC_INFO uses variant 0 for panic and 1 for Raise<PanicInfo>.
+// Each leaf error tag fits in one byte. Its value keeps all 64 bits.
 typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; size_t value; } Result;
 typedef struct { uint32_t error; uint16_t variant; uint8_t cause, next_cause; size_t value, second; } WideResult;
 typedef struct { Result p0, p1; } ResultPair;

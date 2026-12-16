@@ -1,0 +1,9 @@
+fn inspect(n: usize) -> Unit needs Panic, Raise<PanicInfo> {
+    if n == 1 { panic(PanicInfo(7)); }
+    Raise.raise(PanicInfo(7))
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    discard handle inspect(argv.len()) with CatchPanic;
+    0
+}

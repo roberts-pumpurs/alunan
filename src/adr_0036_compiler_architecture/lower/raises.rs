@@ -146,6 +146,15 @@ impl Builder<'_> {
             )
         };
         self.require(&[Effect::Raise(member)], site, "Raise.raise")?;
+        let error = if member == Errors::PANIC {
+            self.emit(
+                Ty::Error(member),
+                Op::SetInfoExit(error, InfoExit::Raise),
+                site,
+            )
+        } else {
+            error
+        };
         self.escape(error, site);
         Ok(self.local(Ty::Never))
     }
@@ -206,11 +215,17 @@ impl Builder<'_> {
         let yes = self.new_block(&expr.span);
         let no = self.new_block(&expr.span);
         let join = self.new_block(&expr.span);
-        let test = self.emit(
-            Ty::Bool,
-            Op::IsCase(raw, crate::patterns::Case::Err(outside)),
-            &expr.span,
-        );
+        let test = if outside == inside && callee.needs.contains(nearest) {
+            let exit = if *outer == Effect::Panic {
+                InfoExit::Panic
+            } else {
+                InfoExit::Raise
+            };
+            Op::IsInfoExit(raw, exit)
+        } else {
+            Op::IsCase(raw, crate::patterns::Case::Err(outside))
+        };
+        let test = self.emit(Ty::Bool, test, &expr.span);
         self.exit(Exit::Branch { test, yes, no }, &expr.span);
         self.current = yes;
         self.assign(dest, Op::Copy(raw), &expr.span);

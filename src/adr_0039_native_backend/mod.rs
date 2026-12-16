@@ -316,6 +316,18 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             local(*id)
         ),
         Op::IsMember(id, member) => format!("{}.tag == {}", local(*id), *member as u8),
+        Op::SetInfoExit(x, kind) => {
+            let variant = u8::from(*kind == InfoExit::Raise);
+            format!(
+                "(Result){{.error=PANIC_INFO, .variant={variant}, .value={}.value}}",
+                local(*x)
+            )
+        }
+        Op::IsInfoExit(x, kind) => {
+            let variant = u8::from(*kind == InfoExit::Raise);
+            let x = local(*x);
+            format!("{x}.error == PANIC_INFO && {x}.variant == {variant}")
+        }
         Op::IsCase(x, case) => {
             let x = local(*x);
             match case {

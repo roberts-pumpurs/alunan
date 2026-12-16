@@ -1,0 +1,29 @@
+fn signal(n: usize) -> Bool needs Panic, Raise<PanicInfo> {
+    if n == 1 { panic(PanicInfo(7)); }
+    if n == 2 { Raise.raise(PanicInfo(7)); }
+    true
+}
+
+fn through<E>(check: fn(usize) -> Bool needs E, n: usize) -> Bool needs E {
+    check(n)?
+}
+
+fn forward(n: usize) -> Bool needs Raise<PanicInfo>, Panic {
+    let local = attempt -> Result<Bool, PanicInfo> { Ok(signal(n)?) };
+    match move local {
+        Ok(value) => value,
+        Err(_: PanicInfo) => false,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    let result = handle (handle through(forward, argv.len()) with Catch<PanicInfo>) with CatchPanic;
+    match move result {
+        Err(p: PanicInfo) => match p.code() == 7 { true => 1, false => 4 },
+        Ok(inner) => match move inner {
+            Err(e: PanicInfo) => match e.code() == 7 { true => 2, false => 5 },
+            Ok(false) => 3,
+            Ok(true) => 0,
+        },
+    }
+}

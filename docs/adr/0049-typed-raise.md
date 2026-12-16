@@ -83,8 +83,8 @@ the nearest matching handler. A catch for `ReadError` cannot intercept
 after the catch produces a value. It never picks a handler.
 
 Keep `Panic` and `CatchPanic` searchable for failed internal assumptions.
-They use the same control and ownership rules. Whether to spell them
-as aliases for `Raise<PanicInfo>` and `Catch<PanicInfo>` remains open.
+They use the same control and ownership rules. Keep their identities distinct. Replacing `panic(info)` with
+`Raise.raise(info)` changes which handler receives the code.
 
 ### Who owns the buffer?
 
@@ -157,7 +157,27 @@ The compiler currently requires a direct call under the catches.
 It accepts up to two result layers including the function's normal
 result. It checks all escaping effects against the catches before
 generating code. It rejects a union as a catch selector. `Panic` and
-`Raise<PanicInfo>` use separate catches and cannot yet appear together
-in one signature. A [named callback](../../tests/programs/callback-raise.alu) can forward
+`Raise<PanicInfo>` use separate catches even in one signature. A [named callback](../../tests/programs/callback-raise.alu) can forward
 its raise. A [handler method](0001-typed-effects.md) can forward
 the exit when its operation declares it.
+
+## Two exits with the same code
+
+Search [signal](../../tests/programs/info-exits.alu) for
+`PanicInfo(7)`. Both calls deliver the same code. Follow the `?`
+through the attempt and the callback to the two catches in `main`.
+`panic` reaches `CatchPanic` and exits with status 1. `Raise.raise`
+reaches `Catch<PanicInfo>` and exits with status 2. Neither exit
+returns a local error to the attempt.
+
+The interpreter distinguishes the exits until the catch. Native code
+uses the existing variant field in a `PANIC_INFO` result. Zero denotes
+panic and one denotes a typed raise. Only a catch that must distinguish
+both possibilities tests this field. The result layout stays the same.
+
+Run `cargo test --locked -- info_exits panic_and_raise`. The
+[handler example](../../tests/programs/info-redirect.alu) catches each
+code and sends it through the other effect. The new operation chooses
+the destination. [Wrapping the caught error](../../tests/programs/info-wrapped.alu)
+preserves code 255. [Omitting one catch](../../tests/programs/info-exits-missing.alu)
+reports its name and the callee declaration.
