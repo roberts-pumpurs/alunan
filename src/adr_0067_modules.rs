@@ -578,3 +578,23 @@ pub fn uses_modules(path: &Path) -> Result<bool> {
             || first == ":" && second == ":"
     }))
 }
+
+pub fn readable(message: &str) -> String {
+    let mut out = String::new();
+    let mut rest = message;
+    while let Some((before, after)) = rest.split_once("zzAlu") {
+        out.push_str(before);
+        rest = if let Some(word) = after.strip_prefix("Host") {
+            word
+        } else if let Some((number, word)) = after.split_once('_')
+            && number.parse::<usize>().is_ok()
+        {
+            word
+        } else {
+            out.push_str("zzAlu");
+            after
+        };
+    }
+    out.push_str(rest);
+    out
+}

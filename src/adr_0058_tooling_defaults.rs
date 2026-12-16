@@ -81,7 +81,12 @@ struct Checked {
     program: compiler::Program,
 }
 
-fn check(root: Root, graph: Option<&Graph>, opts: &Options) -> Result<Checked, String> {
+fn check(
+    hints: bool,
+    root: Root,
+    graph: Option<&Graph>,
+    opts: &Options,
+) -> Result<Checked, String> {
     let modules = graph.is_some() || crate::adr_0067_modules::uses_modules(&root.file)?;
     let (sources, declarations, visibility) = if modules {
         Sources::from_crate(crate::adr_0067_modules::load(&root, graph)?)?
@@ -89,8 +94,15 @@ fn check(root: Root, graph: Option<&Graph>, opts: &Options) -> Result<Checked, S
         Sources::load(&root.file)?
     };
     let cache = crate::adr_0038_cache_lifetime::Cache::for_source(&root.file);
-    let program = compiler::compile_saved(declarations, visibility, opts.trace, cache.as_ref())
-        .map_err(|e| e.render_files(&sources))?;
+    let program = compiler::compile_observed(
+        declarations,
+        visibility,
+        opts.trace,
+        cache.as_ref(),
+        Some((&sources, hints)),
+        |_, _| {},
+    )
+    .map_err(|e| e.render_files(&sources))?;
     if modules
         && root.binary.is_some()
         && program.command.is_none()
@@ -156,7 +168,7 @@ pub fn command() -> Result<u8, String> {
     }
     let checked = roots
         .into_iter()
-        .map(|r| check(r, graph.as_ref(), &opts))
+        .map(|r| check(cmd == "check", r, graph.as_ref(), &opts))
         .collect::<Result<Vec<_>, _>>()?;
     for unit in &checked {
         let Checked {

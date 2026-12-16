@@ -55,6 +55,7 @@ impl Signature {
 type LibraryBody = (Signature, Vec<Stmt>);
 
 struct Builder<'a> {
+    required: Vec<(Effect, Span)>,
     directory_callbacks: Vec<(usize, Vec<Ty>)>,
     library: Vec<LibraryBody>,
     instance: &'a super::resolve::instances::Instance,
@@ -78,6 +79,7 @@ struct Builder<'a> {
 }
 
 pub struct Lowered {
+    pub required: Vec<(Effect, Span)>,
     pub directory_callbacks: Vec<(usize, Vec<Ty>)>,
     pub library: Vec<LibraryBody>,
     pub body: Body,
@@ -100,6 +102,7 @@ pub fn lower(
         site: sites.record(&function.span),
     });
     let mut b = Builder {
+        required: vec![],
         directory_callbacks: vec![],
         library: vec![],
         instance,
@@ -194,6 +197,7 @@ pub fn lower(
     }
     b.held.resolve(&mut b.body);
     Ok(Lowered {
+        required: b.required,
         directory_callbacks: b.directory_callbacks,
         library: b.library,
         body: b.body,
@@ -1773,7 +1777,19 @@ impl Builder<'_> {
         Ok(id)
     }
 
-    fn require(&self, effects: &[Effect], site: &Span, operation: &str) -> Result<Vec<Provider>> {
+    fn require(
+        &mut self,
+        effects: &[Effect],
+        site: &Span,
+        operation: &str,
+    ) -> Result<Vec<Provider>> {
+        for &effect in effects {
+            if !self.active.iter().any(|(e, _)| *e == effect)
+                && !self.required.iter().any(|(e, _)| *e == effect)
+            {
+                self.required.push((effect, site.clone()));
+            }
+        }
         explicit::require(
             self.defs,
             self.function,
@@ -2496,7 +2512,7 @@ impl Builder<'_> {
     }
 
     fn call_providers(
-        &self,
+        &mut self,
         mut effects: std::borrow::Cow<'_, [Effect]>,
         span: &Span,
         name: &str,

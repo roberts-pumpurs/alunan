@@ -36,12 +36,13 @@ pub(crate) struct Graphs {
 
 #[cfg(test)]
 pub(crate) fn lower_source(source: &str) -> Result<Graphs> {
-    lower_declarations(crate::syntax::parse(source)?, Default::default())
+    lower_declarations(crate::syntax::parse(source)?, Default::default(), None)
 }
 
 fn lower_declarations(
     declarations: Vec<crate::syntax::Declaration>,
     visibility: crate::explicit::sources::Visibility,
+    hints: Option<(&crate::explicit::sources::Sources, bool)>,
 ) -> Result<Graphs> {
     let resolve::Resolved {
         mut signatures,
@@ -66,7 +67,8 @@ fn lower_declarations(
             sig.outcome()?;
         }
     }
-    let functions = resolve::instances::lower_all(&defs, &mut signatures, &mut trees, instances)?;
+    let functions =
+        resolve::instances::lower_all(&defs, &mut signatures, &mut trees, instances, hints)?;
     Ok(Graphs {
         defs,
         signatures,
@@ -80,14 +82,15 @@ pub fn compile_saved(
     trace: bool,
     cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
 ) -> Result<Program> {
-    compile_observed(declarations, visibility, trace, cache, |_, _| {})
+    compile_observed(declarations, visibility, trace, cache, None, |_, _| {})
 }
 
-fn compile_observed(
+pub(crate) fn compile_observed(
     declarations: Vec<crate::syntax::Declaration>,
     visibility: crate::explicit::sources::Visibility,
     trace: bool,
     cache: Option<&crate::adr_0038_cache_lifetime::Cache>,
+    hints: Option<(&crate::explicit::sources::Sources, bool)>,
     mut before_erasure: impl FnMut(usize, &Body),
 ) -> Result<Program> {
     let start = std::time::Instant::now();
@@ -95,7 +98,7 @@ fn compile_observed(
         defs,
         signatures,
         functions,
-    } = lower_declarations(declarations, visibility)?;
+    } = lower_declarations(declarations, visibility, hints)?;
     let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = functions
         .into_iter()
         .map(|l| (l.body, l.stream_loops))

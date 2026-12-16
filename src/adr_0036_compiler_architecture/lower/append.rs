@@ -162,7 +162,12 @@ impl Builder<'_> {
         ))
     }
 
-    pub(super) fn close_file(&self, class: &str, args: &[Expr], site: &Span) -> Result<(Ty, Op)> {
+    pub(super) fn close_file(
+        &mut self,
+        class: &str,
+        args: &[Expr],
+        site: &Span,
+    ) -> Result<(Ty, Op)> {
         let [
             Expr {
                 kind: Kind::Move(name),

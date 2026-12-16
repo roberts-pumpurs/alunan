@@ -20,6 +20,7 @@ pub struct Sources {
     by_path: BTreeMap<PathBuf, usize>,
 }
 
+#[derive(Clone)]
 struct Module {
     start: usize,
     preceding_lines: usize,
@@ -28,7 +29,7 @@ struct Module {
     imports: BTreeSet<usize>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Visibility {
     pub modular: bool,
     modules: Vec<Module>,

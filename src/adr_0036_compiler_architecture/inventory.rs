@@ -102,9 +102,14 @@ fn ownership_model_inventory_checks_source_sites_across_erasure() {
     for &(path, kinds) in Op::CASES.iter().chain(Exit::CASES) {
         let (_, declarations, visibility) = Sources::load(path.as_ref()).unwrap();
         let mut before = Sites::new();
-        let program = compile_observed(declarations, visibility, false, None, |index, body| {
-            record(index, body, &mut before)
-        })
+        let program = compile_observed(
+            declarations,
+            visibility,
+            false,
+            None,
+            None,
+            |index, body| record(index, body, &mut before),
+        )
         .unwrap();
         let mut after = Sites::new();
         for (index, body) in program.bodies.iter().enumerate() {

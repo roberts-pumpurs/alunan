@@ -367,3 +367,35 @@ fn directory_grants_check_literals_mode_count_and_host_refusal() {
     );
     err(dir, &["check", "read.alu"], "invalidate borrowed bytes");
 }
+
+#[test]
+fn hints_recheck_the_whole_graph_and_preserve_both_aliases_and_grants() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = "effects Session<S, G> = FsOpenAppend<S, G>, FsAppend<S, G>, FsClose<S, G>;
+    fn writeLog<S, G>(file: &mut AppendFile<S, G>, data: Bytes) -> Result<Unit, WriteError> needs Session<S, G> { file.append(data) }";
+    write(dir, "hint.alu", source);
+    let first = ok(dir, &["check", "hint.alu"]);
+    let second = ok(dir, &["check", "hint.alu"]);
+    assert_eq!(first.stderr, second.stderr);
+    let hints = String::from_utf8(first.stderr).unwrap();
+    assert!(
+        hints.contains("use needs FsAppend<S, G>")
+            && hints.contains("unused FsOpenAppend<S, G>, FsClose<S, G>"),
+        "{hints}"
+    );
+    assert_eq!(fs::read_to_string(dir.join("hint.alu")).unwrap(), source);
+    let caller = "fn call<S, G>(f: &mut AppendFile<S, G>) -> Result<Unit, WriteError> needs FsAppend<S, G> { writeLog(f, b\"x\") }";
+    let narrow = source.replace("needs Session<S, G>", "needs FsAppend<S, G>");
+    write(dir, "hint.alu", &format!("{source}\n{caller}"));
+    err(dir, &["check", "hint.alu"], "use needs FsAppend<S, G>");
+    write(dir, "hint.alu", &format!("{narrow}\n{caller}"));
+    assert!(ok(dir, &["check", "hint.alu"]).stderr.is_empty());
+    write(
+        dir,
+        "hint.alu",
+        &narrow.replace("needs FsAppend<S, G>", "needs FsAppend<S>"),
+    );
+    let hint = ok(dir, &["check", "hint.alu"]);
+    assert!(String::from_utf8_lossy(&hint.stderr).contains("use needs FsAppend<S, G>"));
+}

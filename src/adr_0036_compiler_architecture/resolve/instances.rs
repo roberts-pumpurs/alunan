@@ -519,6 +519,7 @@ pub fn lower_all(
     signatures: &mut Vec<Signature>,
     trees: &mut Vec<Vec<Stmt>>,
     mut instances: Vec<Instance>,
+    hints: Option<(&crate::explicit::sources::Sources, bool)>,
 ) -> Result<Vec<super::super::lower::Lowered>> {
     use crate::data::{Op, Target};
     let mut variants = HashMap::new();
@@ -602,6 +603,23 @@ pub fn lower_all(
             }
         }
         results.push(result);
+    }
+    if let Some((sources, show)) = hints
+        && (show || results.iter().any(Result::is_err))
+    {
+        for (i, result) in results.iter().enumerate() {
+            if let Ok(lowered) = result
+                && instances[i].source == i
+                && !instances[i].library
+            {
+                crate::adr_0065_contract_narrowing::suggest(
+                    sources,
+                    defs,
+                    &signatures[i],
+                    &lowered.required,
+                );
+            }
+        }
     }
     Error::collect(results)
 }

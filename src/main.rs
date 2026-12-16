@@ -93,6 +93,7 @@ mod adr_0061_constraint_checking;
 mod adr_0062_parser_architecture;
 mod adr_0063_stateful_handlers;
 mod adr_0064_streaming_input;
+mod adr_0065_contract_narrowing;
 mod adr_0067_modules;
 mod adr_0068_packages;
 mod adr_0069_compilation_targets;
