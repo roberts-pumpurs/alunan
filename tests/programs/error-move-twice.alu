@@ -1,0 +1,8 @@
+enum Issue { Both(Utf8Error, Utf8Error) }
+
+fn wrap(value: Result<Unit, Utf8Error>) -> Result<Unit, Issue> {
+    match move value {
+        Ok(_) => Ok(()),
+        Err(e) => Err(Issue.Both(move e, move e)),
+    }
+}

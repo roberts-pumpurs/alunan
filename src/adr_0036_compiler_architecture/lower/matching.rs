@@ -66,18 +66,7 @@ impl Builder<'_> {
             });
             id
         } else {
-            let id = self.expr(input)?;
-            if matches!(self.ty(id), Ty::Error(_))
-                && let Kind::Name(name) = &input.kind
-            {
-                return Err(Error::new(
-                    input.span.clone(),
-                    format!(
-                        "inspect the error with `match &{name}` or consume it with `match move {name}`"
-                    ),
-                ));
-            }
-            id
+            self.expr(input)?
         };
         if borrow.is_some() && self.ty(value).file_result() {
             return Err(Error::new(

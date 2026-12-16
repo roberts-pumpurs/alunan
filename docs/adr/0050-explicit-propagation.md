@@ -45,7 +45,7 @@ names the exit and returns `Never`.
 A bare `read()` can still bind the entire result. Reject a bare
 `check()` even when its caller declares the effect. Apply the same
 marker to calls forwarding [`Panic`](0048-panic-recovery.md). The
-direct `panic(info)` operation already names the exit. Neither `?`
+direct `panic(move info)` operation already names the exit. Neither `?`
 nor a catch changes [`Abort`](0047-abort.md).
 
 ## When a call can fail both ways

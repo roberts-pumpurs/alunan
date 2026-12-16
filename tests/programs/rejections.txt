@@ -44,6 +44,8 @@ empty-ptr.alu cannot prove the view is nonempty for `.ptr`, guard the borrow wit
 enum-missing.alu missing match arm for Err(PatternError.Newline)
 errdefer-leak.alu owner may leave scope without Buffer.free
 error-group-outside.alu unreachable or invalid Result pattern, WriteError is outside the error union
+error-move-implicit.alu transfer the error with `move e` or inspect the error with `match &e`
+error-move-twice.alu use of a moved error
 escaping-arm.alu borrowed bytes would outlive the array in this branch
 failed-close-retry.alu use of a moved struct
 false-minimum.alu cannot prove the required count bound

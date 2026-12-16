@@ -14,7 +14,7 @@ fn decode(mode: usize) -> Result<Unit, Problem> {
 
 fn filter(mode: usize) -> Result<Bool, Input> {
     match decode(mode) {
-        Err(e: Input) => Err(e),
+        Err(e: Input) => Err(move e),
         Err(_: WriteError) => Ok(false),
         Ok(_) => Ok(true),
     }
@@ -22,7 +22,7 @@ fn filter(mode: usize) -> Result<Bool, Input> {
 
 fn relay(mode: usize) -> Result<Bool, Problem> {
     match filter(mode) {
-        Err(e) => Err(e),
+        Err(e) => Err(move e),
         Ok(b) => Ok(b),
     }
 }

@@ -3,11 +3,11 @@ fn finish<T, W, C>(work: Result<T, W>, cleanup: Result<Unit, C>)
     match move work {
         Ok(value) => match move cleanup {
             Ok(_) => Ok(move value),
-            Err(c) => Err(FinishError.Cleanup(move value, c)),
+            Err(c) => Err(FinishError.Cleanup(move value, move c)),
         },
         Err(w) => match move cleanup {
-            Ok(_) => Err(FinishError.Work(w)),
-            Err(c) => Err(FinishError.Both(w, c)),
+            Ok(_) => Err(FinishError.Work(move w)),
+            Err(c) => Err(FinishError.Both(move w, move c)),
         },
     }
 }

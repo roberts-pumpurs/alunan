@@ -39,9 +39,9 @@ fn inspect(result: Result<Unit, Problem>, i: usize, first: Bool) -> Bool {
 fn verify(a: usize, b: usize) -> Bool {
     match finish(work(a), close(b)) {
         Ok(n) => a == 0 && b == 0 && n == 17,
-        Err(Combined.Work(w)) => b == 0 && inspect(Err(w), a, true),
-        Err(Combined.Cleanup(n, c)) => a == 0 && n == 17 && inspect(Err(c), b, false),
-        Err(Combined.Both(w, c)) => inspect(Err(w), a, true) && inspect(Err(c), b, false),
+        Err(Combined.Work(w)) => b == 0 && inspect(Err(move w), a, true),
+        Err(Combined.Cleanup(n, c)) => a == 0 && n == 17 && inspect(Err(move c), b, false),
+        Err(Combined.Both(w, c)) => inspect(Err(move w), a, true) && inspect(Err(move c), b, false),
     }
 }
 
@@ -60,7 +60,7 @@ fn main(argv: &[Bytes]) -> Int {
         }
         let valid = match wrap(i) {
             Ok(n) => i == 0 && n == 17,
-            Err(Wrapped.Inner(e)) => inspect(Err(e), i, true),
+            Err(Wrapped.Inner(e)) => inspect(Err(move e), i, true),
             Err(_: Combined) => false,
         };
         if !valid { return 2; }
@@ -69,7 +69,7 @@ fn main(argv: &[Bytes]) -> Int {
     let direct: Result<Unit, Wrapped> = Err(Wrapped.Inner(Issue.Bad(1u8)));
     match move direct {
         Ok(_) => 3,
-        Err(Wrapped.Inner(e)) => match inspect(Err(e), 1, false) {
+        Err(Wrapped.Inner(e)) => match inspect(Err(move e), 1, false) {
             true => 0,
             false => 4,
         },

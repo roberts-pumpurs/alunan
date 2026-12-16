@@ -35,9 +35,9 @@ fn complete(a: usize, b: usize) -> Result<usize, Combined> {
 fn verify(a: usize, b: usize) -> Bool {
     match complete(a, b) {
         Ok(n) => a == 0 && b == 0 && n == 9,
-        Err(Combined.Work(w)) => b == 0 && inspect(Err(w), a, true),
-        Err(Combined.Cleanup(n, c)) => a == 0 && n == 9 && inspect(Err(c), b, false),
-        Err(Combined.Both(w, c)) => inspect(Err(w), a, true) && inspect(Err(c), b, false),
+        Err(Combined.Work(w)) => b == 0 && inspect(Err(move w), a, true),
+        Err(Combined.Cleanup(n, c)) => a == 0 && n == 9 && inspect(Err(move c), b, false),
+        Err(Combined.Both(w, c)) => inspect(Err(move w), a, true) && inspect(Err(move c), b, false),
     }
 }
 
@@ -52,14 +52,14 @@ fn main(argv: &[Bytes]) -> Int {
         let wrapped = work(i).mapErr(Wrapped.Inner);
         let valid = match move wrapped {
             Ok(n) => i == 0 && n == 9,
-            Err(Wrapped.Inner(e)) => inspect(Err(e), i, true),
+            Err(Wrapped.Inner(e)) => inspect(Err(move e), i, true),
         };
         if !valid { return 2; }
         i += 1;
     }
     match utf8(b"ab\xe2").mapErr(Wrapped.Inner) {
         Ok(_) => 3,
-        Err(Wrapped.Inner(e)) => match inspect(Err(e), 2, true) {
+        Err(Wrapped.Inner(e)) => match inspect(Err(move e), 2, true) {
             true => 0,
             false => 4,
         },

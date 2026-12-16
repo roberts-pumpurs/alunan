@@ -7,6 +7,10 @@ impl Builder<'_> {
             if self.ty(id) == Ty::BorrowedError(member) {
                 return Ok(id);
             }
+            if self.ty(id) == Ty::Error(member) {
+                self.emit(Ty::Unit, Op::CheckLive(id), &receiver.span);
+                return Ok(id);
+            }
         }
         self.expect(receiver, Ty::Error(member))
     }
@@ -130,7 +134,7 @@ impl Builder<'_> {
 
     pub(super) fn error_field(&mut self, value: &Expr, ty: Ty) -> Result<LocalId> {
         if let Ty::Error(error) = ty {
-            if let Kind::Name(name) | Kind::Move(name) = &value.kind
+            if let Kind::Name(name) | Kind::Move(name) | Kind::Copy(name) = &value.kind
                 && self.names.contains_key(name)
             {
                 let id = self.expr(value)?;

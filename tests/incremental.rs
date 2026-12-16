@@ -2763,7 +2763,10 @@ fn error_group_rechecks_alias_members_and_forwarding() {
             "cannot return WriteError",
         ),
         (
-            source.replace("Err(e) => Err(e)", "Err(_) => Ok(true), Err(e) => Err(e)"),
+            source.replace(
+                "Err(e) => Err(move e)",
+                "Err(_) => Ok(true), Err(e) => Err(move e)",
+            ),
             "unreachable or invalid Result pattern",
         ),
         (
@@ -3158,8 +3161,8 @@ fn match_block_rechecks_arm_scopes_loan_exits_and_tail_types() {
         ),
         ("Stdout.line(line)?;", "Stdout.line(line);", "unused Result"),
         (
-            "Err(e) => { return Err(e);",
-            "Err(e) => { return Err(e); discard true;",
+            "Err(e) => { return Err(move e);",
+            "Err(e) => { return Err(move e); discard true;",
             "unreachable",
         ),
     ] {
@@ -3217,7 +3220,7 @@ fn match_cause_keeps_nested_patterns_exhaustive_across_edits() {
     for last in [
         "match &e { Issue.Empty => seen }",
         "match move e { Issue.Empty => seen }",
-        "-> Bool { let r: Result<Unit, Issue> = Err(e); discard move r; seen }",
+        "-> Bool { let r: Result<Unit, Issue> = Err(move e); discard move r; seen }",
     ] {
         let diagnostic = rejected_edits(
             home,
@@ -3273,6 +3276,38 @@ fn ok_member_checks_alias_members_and_reachability_after_edits() {
         let saved = move f; match &f { _: Flag => true }
     }";
     assert!(rejected_edits(home, &file, stale).contains("use of a moved union"));
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]), original);
+}
+
+#[test]
+fn error_move_rechecks_reads_after_transfers_and_names_the_binding() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/error-move.alu");
+    fs::write(&file, source).unwrap();
+    let original = invoke(home, &file, "run", &[]);
+    assert!(original.status.success(), "{original:?}");
+    let transfer = include_str!("programs/error-move-implicit.alu");
+    let implicit = rejected_edits(home, &file, transfer);
+    assert!(
+        implicit.contains("transfer the error with `move e`"),
+        "{implicit}"
+    );
+    for code in [
+        include_str!("programs/error-move-twice.alu").to_owned(),
+        source.replace(
+            "let saved = move e;",
+            "let saved = move e; discard e.offset();",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &code);
+        assert!(
+            diagnostic.contains("use of a moved error") && diagnostic.contains("first moved here"),
+            "{diagnostic}"
+        );
+    }
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(home, &file, "run", &[]), original);
 }

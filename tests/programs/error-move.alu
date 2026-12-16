@@ -1,0 +1,37 @@
+enum Issue { Invalid(Utf8Error), Both(Utf8Error, Utf8Error) }
+
+fn read(i: usize) -> Result<Unit, Utf8Error> {
+    if i == 1 { discard utf8(b"a\xe2")?; }
+    if i == 2 { discard utf8(b"ab\xff")?; }
+    Ok(())
+}
+
+fn relay(i: usize) -> Result<Unit, Issue> {
+    match read(i) {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            if e.incomplete() {
+                let saved = move e;
+                return Err(Issue.Invalid(move saved));
+            }
+            match read(1) {
+                Ok(_) => Ok(()),
+                Err(second) => Err(Issue.Both(move e, move second)),
+            }
+        },
+    }
+}
+
+fn check(i: usize) -> Bool {
+    match relay(i) {
+        Ok(_) => i == 0,
+        Err(Issue.Invalid(e)) => e.offset() == 1 && e.incomplete() && i == 1,
+        Err(Issue.Both(first, last)) => first.offset() == 2 && !first.incomplete()
+            && last.offset() == 1 && last.incomplete() && i == 2,
+    }
+}
+
+fn main(argv: &[Bytes]) -> Int {
+    if !check(0) || !check(1) || !check(2) { return 1; }
+    0
+}

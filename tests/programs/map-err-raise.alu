@@ -11,7 +11,7 @@ fn relay() -> Result<Unit, RequestError> {
     let result = handle reject() with Catch<RequestError>;
     match move result {
         Ok(_) => Ok(()),
-        Err(e: RequestError) => Err(e),
+        Err(e: RequestError) => Err(move e),
     }
 }
 
@@ -20,7 +20,7 @@ fn unpack() -> Result<Unit, Issue> {
         Ok(_) => Ok(()),
         Err(RequestError.Stopped) => Ok(()),
         Err(RequestError.Read(_)) => Err(Issue.Small),
-        Err(Alias.Send(e)) => Err(e),
+        Err(Alias.Send(e)) => Err(move e),
     }
 }
 

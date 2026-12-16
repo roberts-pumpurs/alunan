@@ -18,7 +18,7 @@ fn send<A>(once: Bool, alloc: &mut Allocator<A>)
                 if once { return Ok(()); }
                 if i == 1 { break; }
             },
-            Err(e) => { return Err(e); },
+            Err(e) => { return Err(move e); },
         };
         i += 1;
     }

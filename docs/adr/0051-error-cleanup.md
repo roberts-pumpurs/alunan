@@ -57,7 +57,7 @@ innermost such body. Only declarations already reached can run.
 | A local catch recovers and the body returns `Ok(move buffer)` | No |
 | The process [aborts](0047-abort.md) | No |
 
-An explicit `return Err(e)` from inside an `attempt` leaves both the
+An explicit `return Err(move e)` from inside an `attempt` leaves both the
 block and the function. Run applicable releases from the inside out.
 A local `Err` that exits only the block runs only the block's releases.
 If the function later propagates that error, its own releases run then.

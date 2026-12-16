@@ -3390,7 +3390,7 @@ fn nested_cause_keeps_the_last_encodable_payload_variant() {
                 let r: Result<Unit, Wrapped> = Err(Wrapped.Detail(Issue.Bad(18446744073709551615)));
                 match move r {{
                     Ok(_) => 4,
-                    Err(Wrapped.Detail(issue)) => check(Err(issue)),
+                    Err(Wrapped.Detail(issue)) => check(Err(move issue)),
                 }}
             }}"#
         );
@@ -3446,4 +3446,9 @@ fn match_cause_inspects_a_borrow_and_then_moves_the_nested_error() {
 #[test]
 fn ok_member_distinguishes_error_tags_and_preserves_narrowed_values() {
     compare_sanitized_program("ok-member", "");
+}
+
+#[test]
+fn error_move_preserves_two_different_utf8_payloads() {
+    compare_sanitized_program("error-move", "");
 }

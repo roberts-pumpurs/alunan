@@ -83,8 +83,8 @@ the nearest matching handler. A catch for `ReadError` cannot intercept
 after the catch produces a value. It never picks a handler.
 
 Keep `Panic` and `CatchPanic` searchable for failed internal assumptions.
-They use the same control and ownership rules. Keep their identities distinct. Replacing `panic(info)` with
-`Raise.raise(info)` changes which handler receives the code.
+They use the same control and ownership rules. Keep their identities distinct. Replacing `panic(move info)` with
+`Raise.raise(move info)` changes which handler receives the code.
 
 ### Who owns the buffer?
 

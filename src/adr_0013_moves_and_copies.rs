@@ -28,18 +28,27 @@ pub fn copy_array(body: &Body, id: LocalId, span: &Span) -> Result<Op> {
             "cannot copy an append handle, pass it by mutable borrow"
         }
         Ty::Buffer(_) | Ty::Allocator(_) => "cannot copy a buffer or allocator",
+        Ty::Error(_) | Ty::BorrowedError(_) => "cannot copy an error, inspect it by reference",
         Ty::ByteArray => "cannot copy an exclusive reference to an array",
         _ => "copy requires a fixed byte array in this subset",
     };
     Err(Error::new(span.clone(), message))
 }
 
-pub fn check_copy(ty: Ty, span: &Span) -> Result<()> {
+pub fn check_copy(ty: Ty, name: &str, span: &Span) -> Result<()> {
     let message = match ty {
         Ty::Receiver(..) | Ty::SelfRef(..) | Ty::Fields(..) => {
             "use the receiver through its declared methods"
         }
         Ty::Record(_) => "use move to transfer a struct or copy to duplicate a Copy value",
+        Ty::Error(_) => {
+            return Err(Error::new(
+                span.clone(),
+                format!(
+                    "transfer the error with `move {name}` or inspect the error with `match &{name}`"
+                ),
+            ));
+        }
         Ty::BorrowedError(_) => "cannot take ownership of a borrowed error",
         Ty::Union(_) => "use move to transfer a union or copy to duplicate it",
         Ty::Optional(_) => "use move to transfer an Option",
@@ -228,6 +237,54 @@ pub(crate) fn check_flow(body: &Body) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use crate::compiler::compile;
+
+    #[test]
+    fn error_move_requires_ownership_for_each_constructor_and_exit() {
+        let source = include_str!("../tests/programs/error-move.alu");
+        let redirect = include_str!("../tests/programs/info-redirect.alu");
+        for (code, reason) in [
+            (
+                source.replace("let saved = move e;", "let saved = e;"),
+                "transfer the error with `move e`",
+            ),
+            (
+                source.replace("move saved", "saved"),
+                "transfer the error with `move saved`",
+            ),
+            (
+                source.replace("move second", "second"),
+                "transfer the error with `move second`",
+            ),
+            (
+                source.replace("move saved", "copy saved"),
+                "cannot copy an error",
+            ),
+            (
+                redirect.replace("panic(move e)", "panic(e)"),
+                "transfer the error with `move e`",
+            ),
+            (
+                redirect.replace("Raise.raise(move p)", "Raise.raise(p)"),
+                "transfer the error with `move p`",
+            ),
+        ] {
+            let diagnostic = compile(&code).err().unwrap().message;
+            assert!(diagnostic.contains(reason), "{diagnostic}");
+        }
+        for code in [
+            source.replace(
+                "let saved = move e;",
+                "let saved = move e; discard e.incomplete();",
+            ),
+            source.replace(
+                "if e.incomplete()",
+                "if i == 1 { let gone = move e; } if e.incomplete()",
+            ),
+        ] {
+            let diagnostic = compile(&code).err().unwrap().message;
+            assert!(diagnostic.contains("use of a moved error"), "{diagnostic}");
+        }
+    }
 
     #[test]
     fn copy_argument_supports_returns_unions_and_handlers_but_excludes_owners() {

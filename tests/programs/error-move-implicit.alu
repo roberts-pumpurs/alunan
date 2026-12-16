@@ -1,0 +1,6 @@
+fn forward(value: Result<Unit, Utf8Error>) -> Result<Unit, Utf8Error> {
+    match move value {
+        Ok(_) => Ok(()),
+        Err(e) => Err(e),
+    }
+}

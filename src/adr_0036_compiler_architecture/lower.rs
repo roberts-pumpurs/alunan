@@ -1206,10 +1206,7 @@ impl Builder<'_> {
             }
             Kind::Name(name) => {
                 let (id, mutable) = self.lookup(name, span)?;
-                crate::moves::check_copy(self.ty(id), span)?;
-                if matches!(self.ty(id), Ty::Error(_)) {
-                    self.emit(Ty::Unit, Op::CheckLive(id), span);
-                }
+                crate::moves::check_copy(self.ty(id), name, span)?;
                 // A later argument can install a handler that changes this counter.
                 if !mutable {
                     return Ok(id);
@@ -1580,7 +1577,7 @@ impl Builder<'_> {
                 let [info] = args.as_slice() else {
                     return Err(Error::new(span.clone(), "panic expects one PanicInfo"));
                 };
-                let error = if let Kind::Name(_) = info.kind {
+                let error = if let Kind::Name(_) | Kind::Move(_) | Kind::Copy(_) = info.kind {
                     let value = self.expect(info, Ty::Error(Errors::PANIC))?;
                     self.emit(
                         Ty::Error(Errors::PANIC),
@@ -1619,7 +1616,7 @@ impl Builder<'_> {
                     let reason = self.error_field(reason, Ty::Error(errors))?;
                     return Ok(self.emit(ty, Op::Recovery([owner, reason]), span));
                 }
-                if let Kind::Name(name) | Kind::Move(name) = &arg.kind
+                if let Kind::Name(name) | Kind::Move(name) | Kind::Copy(name) = &arg.kind
                     && let Some(&(id, _)) = self.names.get(name)
                 {
                     match self.ty(id) {

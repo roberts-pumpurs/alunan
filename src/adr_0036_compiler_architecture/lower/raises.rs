@@ -114,7 +114,8 @@ impl Builder<'_> {
         let [arg] = args else {
             return Err(Error::new(site.clone(), "Raise.raise expects one error"));
         };
-        let (member, error) = if let Kind::Name(name) = &arg.kind
+        let (member, error) = if let Kind::Name(name) | Kind::Move(name) | Kind::Copy(name) =
+            &arg.kind
             && self.names.contains_key(name)
         {
             let id = self.expr(arg)?;

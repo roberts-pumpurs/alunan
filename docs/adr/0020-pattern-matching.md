@@ -147,7 +147,7 @@ moves the transfer before the match.
 
 Which failures can escape `filter` in [error-group.alu](../../tests/programs/error-group.alu)?
 Search for `Err(e: Input)` and `type Input`. The arm selects every
-`Issue` variant and both UTF-8 failures. `Err(e)` forwards the original
+`Issue` variant and both UTF-8 failures. `Err(move e)` forwards the original
 tag and payload. The separate `WriteError` arm returns `Ok(false)`.
 
 In a pattern, `Err(e)` accepts any error left after earlier arms.

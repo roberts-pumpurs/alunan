@@ -36,7 +36,7 @@ fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free
     match finish(move work, move closed) {
         Ok(data) => release(move data, alloc, 0),
         Err(FinishError.Work(_)) => 1,
-        Err(FinishError.Cleanup(data, c)) => release(move data, alloc, status(Err(c), 2)),
-        Err(FinishError.Both(_, c)) => status(Err(c), 3),
+        Err(FinishError.Cleanup(data, c)) => release(move data, alloc, status(Err(move c), 2)),
+        Err(FinishError.Both(_, c)) => status(Err(move c), 3),
     }
 }

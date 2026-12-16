@@ -113,3 +113,23 @@ and `ba` on separate lines. Moving the write above the last use or
 moving the label before copying it fails even after a successful check
 of the original file. The same copy rule applies to a typed binding,
 a function result and an effect argument.
+
+## Forwarding a bound error
+
+Can the same failure fill both fields of `Issue.Both`? Search
+[error-move.alu](../../tests/programs/error-move.alu) for
+`move e`. In the first branch, `e.incomplete()` inspects the failure
+and `let saved = move e` takes it. The other branch pairs the
+original error with a second failure. Each field takes one error.
+
+A pattern such as `Err(e)` introduces a binding. Constructing a new
+result from that binding requires `Err(move e)`. The checker rejects
+[implicit transfer](../../tests/programs/error-move-implicit.alu)
+and [two moves of one error](../../tests/programs/error-move-twice.alu).
+It also checks reads after a transfer, including `e.offset()`.
+A fresh expression such as `Err(Issue.Empty)` needs no move.
+
+The same rule applies to `panic(move e)` and `Raise.raise(move p)`
+in [info-redirect.alu](../../tests/programs/info-redirect.alu).
+Run `cargo test --locked error_move` for ownership edits and two
+different UTF-8 failures in one result.

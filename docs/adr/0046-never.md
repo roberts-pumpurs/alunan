@@ -76,8 +76,8 @@ in [both paths](../../tests/programs/handoff.alu). A caller that
 [only schedules a release](../../tests/programs/handoff-leak.alu)
 would strand the buffer on the background path.
 
-[`abort()`](0047-abort.md), [`panic(info)`](0048-panic-recovery.md)
-and [`Raise.raise(error)`](0049-typed-raise.md) also return `Never`.
+[`abort()`](0047-abort.md), [`panic(move info)`](0048-panic-recovery.md)
+and [`Raise.raise(move error)`](0049-typed-raise.md) also return `Never`.
 Only `abort()` ends the entire process immediately. A handler can
 finish after a panic or raise, but execution never resumes at the
 operation that raised it. Check owners on the path to the handler.

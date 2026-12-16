@@ -19,11 +19,11 @@ fn combine(work: Result<Int, Utf8Error>, cleanup: Result<Unit, Utf8Error>)
     match move work {
         Ok(n) => match move cleanup {
             Ok(_) => Ok(n),
-            Err(c: Utf8Error) => Err(Combined.Cleanup(n, c)),
+            Err(c: Utf8Error) => Err(Combined.Cleanup(n, move c)),
         },
         Err(w: Utf8Error) => match move cleanup {
-            Ok(_) => Err(Combined.Work(w)),
-            Err(c: Utf8Error) => Err(Combined.Both(w, c)),
+            Ok(_) => Err(Combined.Work(move w)),
+            Err(c: Utf8Error) => Err(Combined.Both(move w, move c)),
         },
     }
 }

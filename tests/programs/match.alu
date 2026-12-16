@@ -9,7 +9,7 @@ fn main(x: Bytes) -> Result<Bool, WriteError> {
     match move result {
         Ok(true) => Ok(false),
         Ok(false) => Ok(true),
-        Err(e: WriteError) => Err(e),
+        Err(e: WriteError) => Err(move e),
         Err(e: ReadError) => Ok(true),
     }
 }

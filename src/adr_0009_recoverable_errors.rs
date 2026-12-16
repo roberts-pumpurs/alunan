@@ -345,8 +345,8 @@ mod tests {
             fn main(pattern: Bytes) -> Result<Bool, ReadError | WriteError> needs Stdin, Stdout {
                 match search() {
                     Ok(_) => Ok(true),
-                    Err(SearchError.Read(e)) => Err(e),
-                    Err(SearchError.Write(e)) => Err(e),
+                    Err(SearchError.Read(e)) => Err(move e),
+                    Err(SearchError.Write(e)) => Err(move e),
                     Err(SearchError.Decode(_)) => Ok(false),
                 }
             }

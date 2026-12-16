@@ -23,7 +23,7 @@ fn split() -> (Result<Int, ReadError>, Result<Int, Trouble>) {
     let nested = nest();
     let result = match move nested {
         Ok(inner) => move inner,
-        Err(e: ReadError) => -> Result<Int, Trouble> { Err(e) },
+        Err(e: ReadError) => -> Result<Int, Trouble> { Err(move e) },
     };
     (Ok(0), move result)
 }

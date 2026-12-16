@@ -933,7 +933,7 @@ fn paired_errors_check_order_arity_ownership_and_index_proofs() {
             "expects 2 payload bindings",
         ),
         (
-            program.replace("Both(w, c)),", "Both(w)),"),
+            program.replace("Both(move w, move c)),", "Both(move w)),"),
             "expects 2 payload values",
         ),
         (

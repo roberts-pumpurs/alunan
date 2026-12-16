@@ -14,9 +14,9 @@ fn redirect(n: usize) -> Bool needs Panic, Raise<PanicInfo> {
     let result = handle (handle (handle Check.signal(n) with Catch<PanicInfo>)
         with CatchPanic) with Strict;
     match move result {
-        Err(p: PanicInfo) => Raise.raise(p),
+        Err(p: PanicInfo) => Raise.raise(move p),
         Ok(inner) => match move inner {
-            Err(e: PanicInfo) => panic(e),
+            Err(e: PanicInfo) => panic(move e),
             Ok(value) => value,
         },
     }

@@ -43,7 +43,7 @@ fn release<A>(pending: PendingClose<A>, alloc: &mut Allocator<A>) -> Result<Unit
         Err((last, reason)) => -> Result<Unit, CloseError> {
             let { data } = move last;
             Buffer.free(move data, alloc);
-            Err(reason)
+            Err(move reason)
         },
     }
 }
