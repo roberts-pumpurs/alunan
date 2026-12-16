@@ -279,6 +279,9 @@ impl Program {
             Op::OpenFile { dir, path, .. } => {
                 format!("{}.openAppend({})", local(*dir), local(*path))
             }
+            Op::LendFile(f) if body.locals[*f].0.file_result() => {
+                format!("borrow Ok file from {}", local(*f))
+            }
             Op::LendFile(f) => format!("&mut {}", local(*f)),
             Op::CloseFile(f, _) => format!("AppendFile.close(move {})", local(*f)),
             Op::FileAppend(f, x) => format!("{}.append({})", local(*f), local(*x)),

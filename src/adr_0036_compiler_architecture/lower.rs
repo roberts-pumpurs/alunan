@@ -1101,6 +1101,12 @@ impl Builder<'_> {
             }
             Kind::Move(name) => {
                 let (id, _) = self.access(name, span, Access::Exclusive)?;
+                if matches!(self.ty(id), Ty::AppendFile(_)) {
+                    return Err(Error::new(
+                        span.clone(),
+                        "cannot move a borrowed file, use match move on the owning result",
+                    ));
+                }
                 if matches!(self.ty(id), Ty::BorrowedError(_)) {
                     return Err(Error::new(span.clone(), "cannot move a borrowed error"));
                 }

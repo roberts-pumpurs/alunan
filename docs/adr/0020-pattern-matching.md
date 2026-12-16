@@ -230,3 +230,22 @@ Run `cargo test --locked ok_member` to check all eight scalars,
 two colliding error tags and [a missing Float](../../tests/programs/ok-member-missing.alu).
 The checker rejects a group outside the input type and an arm whose
 members earlier arms already covered.
+
+## Borrowing an opened file
+
+Who closes the file if the writer fails? Search
+[file-borrow.alu](../../tests/programs/file-borrow.alu) for
+`match &mut opened`. The success arm lends the writer to `save`.
+The original result still owns the file. The next `match move opened`
+takes the owner and closes it. `finish` preserves both errors if
+the write and close fail.
+
+A shared match can inspect the open outcome. Only an exclusive
+borrow allows append. Neither borrow lets the arm [close the
+file](../../tests/programs/file-borrow-close.alu) or move the owner.
+The native code passes the writer to the helper. The close function
+stays in the original result.
+
+Run `cargo test --locked file_borrow`. The interpreter and native
+hosts count one close after each successful open, including a failed
+write. A failed open reaches neither the writer nor the close function.

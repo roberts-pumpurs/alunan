@@ -593,6 +593,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             format!("{service}.op{slot}({})", values.join(", "))
         }
         Op::Read(x) => format!("input.call(input.context, {})", local(*x)),
+        Op::LendFile(file) if body.locals[*file].0.file_result() => {
+            format!("{}.file.writer", local(*file))
+        }
         Op::LendFile(file) => format!("{}.writer", local(*file)),
         Op::OpenFile {
             dir,

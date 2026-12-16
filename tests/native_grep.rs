@@ -3452,3 +3452,13 @@ fn ok_member_distinguishes_error_tags_and_preserves_narrowed_values() {
 fn error_move_preserves_two_different_utf8_payloads() {
     compare_sanitized_program("error-move", "");
 }
+
+#[test]
+fn file_borrow_appends_before_consuming_the_open_result() {
+    let source = include_str!("programs/file-borrow.alu");
+    check_directory(source, true);
+    check_directory(
+        &source.replace("save(file, argv[2])", "file.append(argv[2])"),
+        true,
+    );
+}

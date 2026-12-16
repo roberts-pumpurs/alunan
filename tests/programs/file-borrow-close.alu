@@ -1,0 +1,15 @@
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+
+fn close(mut result: Result<AppendFile<Logs>, OpenError>) -> Unit needs FsClose<Logs> {
+    match &mut result {
+        Ok(file) => { discard AppendFile.close(move file); },
+        Err(_) => (),
+    };
+    match move result {
+        Ok(owner) => { discard AppendFile.close(move owner); },
+        Err(_) => (),
+    };
+}

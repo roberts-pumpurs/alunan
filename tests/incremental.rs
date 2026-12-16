@@ -3311,3 +3311,40 @@ fn error_move_rechecks_reads_after_transfers_and_names_the_binding() {
     fs::write(&file, source).unwrap();
     assert_eq!(invoke(home, &file, "run", &[]), original);
 }
+
+#[test]
+fn file_borrow_rechecks_permission_and_close_on_an_edited_arm() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/file-borrow.alu");
+    fs::write(&file, source).unwrap();
+    let good = invoke(home, &file, "dump-c", &[]);
+    assert!(good.status.success(), "{good:?}");
+    for (code, reason) in [
+        (
+            source.replace("match &mut opened", "match &opened"),
+            "cannot append through a shared file",
+        ),
+        (
+            source.replace("FsAppend<Logs>, ", ""),
+            "save requires FsAppend<Logs>",
+        ),
+        (
+            source
+                .replace("AppendFile.close(move owner)", "Ok(())")
+                .replace("let closed =", "let closed: Result<Unit, CloseError> ="),
+            "AppendFile.close",
+        ),
+        (
+            include_str!("programs/file-borrow-close.alu").to_owned(),
+            "AppendFile.close requires an owned file",
+        ),
+    ] {
+        let diagnostic = rejected_edits(home, &file, &code);
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+    fs::write(&file, source).unwrap();
+    assert_eq!(invoke(home, &file, "dump-c", &[]), good);
+    assert_eq!(invoke(&home.join("fresh"), &file, "dump-c", &[]), good);
+}

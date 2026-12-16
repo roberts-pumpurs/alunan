@@ -68,12 +68,6 @@ impl Builder<'_> {
         } else {
             self.expr(input)?
         };
-        if borrow.is_some() && self.ty(value).file_result() {
-            return Err(Error::new(
-                input.span.clone(),
-                "use match move to take ownership of an opened file",
-            ));
-        }
         let cases = patterns::coverage(self.ty(value), arms, &self.defs.aliases, span)?;
         let join = self.new_block(span);
         let mut result = None;
@@ -195,6 +189,11 @@ impl Builder<'_> {
                     ));
                 }
                 let id = match case {
+                    Test::Result(Case::Ok(_), Some(ResultShape::File(scope)))
+                        if borrow.is_some() =>
+                    {
+                        self.emit(Ty::AppendFile(scope), Op::LendFile(value), &arm.span)
+                    }
                     Test::Result(case, Some(success @ ResultShape::Buffer(_)))
                         if borrow.is_some() && index == 0 && case.binds_owner() =>
                     {
@@ -266,7 +265,11 @@ impl Builder<'_> {
                         span: arm.span.clone(),
                     });
                 }
-                let mutable = exclusive && matches!(self.ty(id), Ty::Buffer(_) | Ty::SelfRef(..));
+                let mutable = exclusive
+                    && matches!(
+                        self.ty(id),
+                        Ty::Buffer(_) | Ty::SelfRef(..) | Ty::AppendFile(_)
+                    );
                 self.names.insert(name.clone(), (id, mutable));
             }
             let site = arm.body.last().map_or(&arm.span, |s| &s.span);

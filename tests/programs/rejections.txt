@@ -52,6 +52,7 @@ false-minimum.alu cannot prove the required count bound
 field-growth-wrong.alu allocator identity mismatch in fill: expected S, found P
 field-storage-stale.alu exclusive access would invalidate borrowed bytes
 field-writes-stale.alu exclusive access would invalidate borrowed bytes
+file-borrow-close.alu AppendFile.close requires an owned file
 finish-discard.alu cannot discard the cleanup owner, bind and release or transfer it
 finish-error-unions-narrow.alu cannot propagate FinishError<usize, ReadError | WriteError, ReadError | WriteError> here
 finish-missing.alu missing match arm for Err(FinishError<Int, ReadError, WriteError>.Both(_, _))

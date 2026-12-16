@@ -416,3 +416,64 @@ fn handoff_closes_local_and_transferred_files_once_unless_aborted_directly() {
         assert_eq!(host.calls.into_inner(), calls, "{count} {fail}");
     }
 }
+
+const BORROW: &str = include_str!("../../tests/programs/file-borrow.alu");
+
+#[test]
+fn file_borrow_preserves_the_owner_and_closes_after_a_failed_write() {
+    outcomes(BORROW);
+    outcomes(&BORROW.replace("save(file, argv[2])", "file.append(argv[2])"));
+    outcomes(&BORROW.replace(
+        "save(file, argv[2])",
+        "handle Output.write(argv[2]) with LogOutput(&mut file)",
+    ));
+    let inspected = BORROW.replace("let written:", "discard match &opened { Ok(_) => true, Err(e) => match &e { OpenError.Denied => false } }; let written:");
+    outcomes(&inspected);
+}
+
+#[test]
+fn file_borrow_keeps_shared_handles_read_only_and_blocks_transfers() {
+    for (code, reason) in [
+        (
+            BORROW.replace("match &mut opened", "match &opened"),
+            "cannot append through a shared file",
+        ),
+        (
+            BORROW
+                .replace("match &mut opened", "match &opened")
+                .replace(
+                    "save(file, argv[2])",
+                    "handle Output.write(argv[2]) with LogOutput(&mut file)",
+                ),
+            "cannot borrow immutable",
+        ),
+        (
+            BORROW.replace("save(file, argv[2])", "{ let taken = move opened; Ok(()) }"),
+            "already borrowed",
+        ),
+        (
+            BORROW.replace("save(file, argv[2])", "{ let taken = move file; Ok(()) }"),
+            "cannot move a borrowed file",
+        ),
+        (BORROW.replace("let mut opened", "let opened"), "let mut"),
+        (
+            BORROW.replace(
+                "let closed = AppendFile.close(move owner);",
+                "let closed: Result<Unit, CloseError> = Ok(());",
+            ),
+            "AppendFile.close",
+        ),
+        (
+            include_str!("../../tests/programs/file-borrow-close.alu").to_owned(),
+            "AppendFile.close requires an owned file",
+        ),
+    ] {
+        let error = compile(&code)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {code}"));
+        assert!(
+            error.message.contains(reason),
+            "{error:?} expected {reason}"
+        );
+    }
+}

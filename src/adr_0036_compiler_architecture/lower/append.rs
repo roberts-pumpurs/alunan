@@ -213,6 +213,12 @@ impl Builder<'_> {
         expected: Ty,
         site: &Span,
     ) -> Result<LocalId> {
+        if !mutable && matches!(self.ty(id), Ty::AppendFile(_)) {
+            return Err(Error::new(
+                site.clone(),
+                "cannot append through a shared file, use match &mut on the result",
+            ));
+        }
         if !mutable {
             return Err(Error::new(
                 site.clone(),
