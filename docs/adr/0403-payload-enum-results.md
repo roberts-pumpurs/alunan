@@ -5,22 +5,27 @@
 Can a coordinator read a task index when the scheduler says to wait?
 
 ```sh
-rg -n 'LaunchKind|launch\.task|fn claim' examples/task-graph/{src,tests/caller/src}
+rg -n 'enum Launch|fn claim|Launch\.|match move launch' examples/task-graph/{src,tests/caller/src}
+rg -n 'claim\(|Launch\.' examples/tasks/src
 rg -n 'enum Launch|Launch\.Start|match move|let Ok' tests/payload_enum.rs
 ```
 
 The [scheduler](../../examples/task-graph/src/schedule.alu) returns
-`state.len()` as the task index for both `Wait` and `Done`. A reader
-must check each use of `launch.task` against `launch.kind` in the
-[coordinator](../../examples/task-graph/tests/caller/src/main.alu).
-The [imported example](../../tests/payload_enum.rs) declares
-`enum Launch { Start(usize), Wait, Done }`. Follow `relay` to see which
-errors it maps. In `code`, only `Launch.Start(index)` binds an index.
+`Result<Launch, GraphError>`. In the
+[coordinator](../../examples/task-graph/tests/caller/src/main.alu),
+follow `step` to see how `Launch.Start(task)` supplies the index for
+the name check. The `Wait` and `Done` arms have no index to read.
+
+The [parallel runner](../../examples/tasks/src/bin/parallel.alu) makes
+a second claim while the first task is running. Follow `runBatch` to
+see why `Wait` runs the first task alone. For a second `Start`, the
+runner still checks that the index fits the state slice.
 
 ## Decision
 
 Allow a declared enum as the success type of `Result` when each variant
-has at most one scalar field. The caller handles failure with
+has at most one scalar field. In the [imported example](../../tests/payload_enum.rs),
+follow `relay` to see which errors it maps. The caller handles failure with
 `let Ok(next) = relay(move result) else { return 9; };`. Then
 `match move next` consumes the decision. The compiler checks both
 matches for coverage. A caller can inspect the decision with

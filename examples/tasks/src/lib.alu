@@ -4,7 +4,7 @@ use std::process::{Spawn, ChildWait, SignalSend, ChildError, ToolError, ToolOutp
 use std::thread::Threads;
 use task_command::{Request, prepare as prepareCommand, runPrepared};
 use task_config::{ConfigError, Span as ConfigSpan, Task, item, task, validate as validateConfig};
-use task_graph::{GraphError, LaunchKind, Lookup, Outcome, Problem, Span, cancel, claim, finish, validate as validateGraph};
+use task_graph::{GraphError, Launch, Lookup, Outcome, Problem, Span, cancel, claim, finish, validate as validateGraph};
 
 pub enum Capacity { TooManyTasks }
 
@@ -66,13 +66,17 @@ pub fn plan<E: NoRaise>(data: Bytes, state: &mut [u8], emit: fn(usize, Bytes) ->
     let mut index = 0;
     while index < count {
         let launch = claim(data, &mut state[0..count], reference)?;
-        if launch.kind != LaunchKind.Start { return Err(PlanFailure.Incomplete); }
-        let name = taskName(data, launch.task)?;
+        let taskIndex = match move launch {
+            Launch.Start(i) => i,
+            Launch.Wait => { return Err(PlanFailure.Incomplete); },
+            Launch.Done => { return Err(PlanFailure.Incomplete); },
+        };
+        let name = taskName(data, taskIndex)?;
         if name.start >= name.end || name.end > data.len() {
             return Err(GraphError.At(name.start, Problem.InvalidSpan));
         }
         if !emit(index, &data[name.start..name.end]) { return Err(PlanFailure.Output); }
-        if !finish(&mut state[0..count], launch.task, Outcome.Succeeded) {
+        if !finish(&mut state[0..count], taskIndex, Outcome.Succeeded) {
             return Err(PlanFailure.Completion);
         }
         index += 1;
@@ -176,9 +180,13 @@ pub fn execute<E: NoRaise>(batch: fn(Bytes, &mut [u8], Bytes, usize) -> Result<u
         let Ok(launch) = claim(data, &mut state[0..count], reference) else {
             return fail(b"invalid task graph", 1);
         };
-        if launch.kind == LaunchKind.Done { break; }
-        if launch.kind != LaunchKind.Start || launch.task >= count { return fail(b"invalid task launch", 2); }
-        match batch(data, &mut state[0..count], &offsets[0..offsets.len()], launch.task) {
+        let index = match move launch {
+            Launch.Start(i) => i,
+            Launch.Wait => { return fail(b"invalid task launch", 2); },
+            Launch.Done => { break; },
+        };
+        if index >= count { return fail(b"invalid task launch", 2); }
+        match batch(data, &mut state[0..count], &offsets[0..offsets.len()], index) {
             Ok(status) => {
                 if firstFailure == 0 && status != 0 { firstFailure = status; }
                 batches += 1;

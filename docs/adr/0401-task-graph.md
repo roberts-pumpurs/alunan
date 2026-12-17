@@ -7,7 +7,7 @@ What if the coordinator cancels while both jobs run?
 
 ```sh
 rg -n 'diamond|verify|sorter.done|cancel' examples/task-graph/verify.py
-rg -n 'fn (reference|validate|edge|claim|finish|cancel)|LaunchKind|Outcome' examples/task-graph/{src,tests/caller/src}
+rg -n 'fn (reference|validate|edge|claim|finish|cancel)|Launch\.|Outcome' examples/task-graph/{src,tests/caller/src}
 ```
 
 The [diamond](../../examples/task-graph/verify.py) declares `verify`

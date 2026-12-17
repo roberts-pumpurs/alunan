@@ -70,8 +70,8 @@ first caller. Each step below can fail independently.
       Failed prerequisites and cancellation must prevent launch.
 - [x] [Return a payload enum in Ok](adr/0403-payload-enum-results.md).
       Check moves, borrows and exhaustiveness in both engines.
-- [ ] Replace the scheduler's unused index for `Wait` and `Done` with
-      variants that carry no index.
+- [x] [Return the task index only on `Start`](../examples/task-graph/src/schedule.alu).
+      Check `Wait` and `Done` in the serial, parallel and cached runners.
 - [x] [Plan the example manifest](adr/0404-task-planning.md). Compare
       the order in both engines and reject a malformed graph before
       emitting a task name.

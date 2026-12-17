@@ -1,7 +1,7 @@
 use std::io::{Stdin, Stdout, Stderr};
 use std::process::{Spawn, ChildWait, SignalSend, ToolError, ToolPairOutput, runToolPair};
 use std::thread::Threads;
-use task_graph::{LaunchKind, Outcome, claim, finish};
+use task_graph::{Launch, Outcome, claim, finish};
 use tasks::{RunError, complete, execute, reference, requestAt, runOne};
 
 fn capturePair(data: Bytes, offsets: Bytes, left: usize, right: usize,
@@ -29,12 +29,18 @@ fn runBatch(data: Bytes, state: &mut [u8], offsets: Bytes, left: usize)
         discard finish(&mut state, left, Outcome.Failed);
         return Err(RunError.Graph);
     };
-    if next.kind == LaunchKind.Wait { return runOne(data, &mut state, offsets, left); }
-    if next.kind != LaunchKind.Start || next.task >= state.len() {
+    let right = match move next {
+        Launch.Start(index) => index,
+        Launch.Wait => { return runOne(data, &mut state, offsets, left); },
+        Launch.Done => {
+            discard finish(&mut state, left, Outcome.Failed);
+            return Err(RunError.Launch);
+        },
+    };
+    if right >= state.len() {
         discard finish(&mut state, left, Outcome.Failed);
         return Err(RunError.Launch);
     }
-    let right = next.task;
     let mut out1 = [0u8; 16384];
     let mut err1 = [0u8; 16384];
     let mut out2 = [0u8; 16384];

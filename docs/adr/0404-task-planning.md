@@ -7,7 +7,7 @@ If `lint` depends on a missing task, can the planner still print `check`?
 
 ```sh
 rg -n 'tasks\.|deps' examples/task-config/tasks.toml
-rg -n 'plan|prepare|taskAt|reference|claim|finish|LaunchKind' examples/tasks/src
+rg -n 'plan|prepare|taskAt|reference|claim|finish|Launch\.' examples/tasks/src
 rg -n 'fn (validate|task|item|edge|claim|finish)|state\[dep\]' examples/{task-config,task-graph}/src
 ```
 

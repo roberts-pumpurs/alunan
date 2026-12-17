@@ -7,7 +7,7 @@ from starting even though the manifest lists it first?
 
 ```sh
 rg -n 'tasks\.|deps' examples/task-config/tasks.toml
-rg -n 'execute|runOne|prepare|reference|claim|launch\.task|runPrepared|finish|cancel|exitStatus' examples/tasks/src/{bin/run,lib}.alu
+rg -n 'execute|runOne|prepare|reference|claim|Launch\.Start|runPrepared|finish|cancel|exitStatus' examples/tasks/src/{bin/run,lib}.alu
 rg -n 'fn (ready|claim|finish|cancel)|state\[dep\]' examples/task-graph/src/schedule.alu
 rg -n 'prepare|checkName|runPrepared|runTool' examples/task-command/src/lib.alu
 rg -n 'Spawn_capture|tool_grant|stopping|wait_child' src/adr_0071_host_environments/child.c
@@ -35,7 +35,7 @@ directory, executable and grants.
 
 The runner records each declaration's byte offset during preparation.
 Two bytes per offset cover the 16,384-byte manifest limit. The runner
-uses `launch.task` to look up that offset. For this build the first
+uses the index in `Launch.Start` to look up that offset. The first
 launch selects declaration 1, `check`. Declaration 0, `test`, runs last
 if all three prerequisites succeed. Using the position in the preview
 as a declaration index would run the tests before the checks.

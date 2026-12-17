@@ -44,8 +44,9 @@ the reference programs.
 The [repository search commands](#search-progress) pass the
 [release checks](general-purpose.md#search-release-check) within the
 limits below. The [task runner](#task-runner-progress) runs real builds
-and skips current outputs. Its scheduler proof and indexed planning remain
-open. The [document client](#document-client-progress) is in progress.
+and skips current outputs. The scheduler proof still needs the checks
+that select a job. The [document client](#document-client-progress)
+is in progress.
 Keep the [reference programs](#p0-keep-the-reference-programs-working)
 working as the library grows. The [delivery plan](general-purpose.md)
 lists dependencies and acceptance tests for all six waves.
@@ -94,9 +95,10 @@ The [planner](adr/0404-task-planning.md) connects the
 [dependency graph](adr/0401-task-graph.md). For the
 [package manifest](../examples/task-config/tasks.toml) it prints `check`,
 `format`, `lint` and `test` in that order. A cycle leaves stdout empty.
-A [payload enum](adr/0403-payload-enum-results.md) can attach the task
-index to `Launch.Start` alone. The released scheduler still uses a
-separate kind and index.
+The [scheduler](../examples/task-graph/src/schedule.alu) returns
+[`Launch.Start(index)`](adr/0403-payload-enum-results.md), `Wait` or
+`Done`. Only `Start` gives the runner a task index.
+
 The [indexed preview](adr/0415-task-index.md) reads 128 task declarations
 once each on a reverse chain. The callback preview called the same
 decoder 25,271,101 times for identical output. These measurements

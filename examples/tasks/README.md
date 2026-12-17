@@ -121,7 +121,7 @@ To control task completion yourself, use the lower-level functions.
    the task count. Discard the state on error.
 2. Pass the same input, the first `count` bytes of state and the
    `reference` callback to [claim](../task-graph/README.md#drive-one-run).
-3. For `LaunchKind.Start`, call `taskAt(data, launch.task)` to read the
+3. For `Launch.Start(index)`, call `taskAt(data, index)` to read the
    declaration. Its fields refer to the original manifest. Report the
    outcome with `finish` before claiming the next task in a serial run.
 

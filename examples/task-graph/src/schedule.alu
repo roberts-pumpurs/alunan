@@ -1,7 +1,6 @@
 use crate::graph::{Lookup, Span, GraphError, edge};
 
-pub enum LaunchKind { Start, Wait, Done }
-pub struct Launch implements Copy { pub kind: LaunchKind, pub task: usize }
+pub enum Launch { Start(usize), Wait, Done }
 pub enum Outcome { Succeeded, Failed }
 
 enum State { Pending, Running, Succeeded, Failed, Cancelled }
@@ -32,18 +31,19 @@ fn ready(data: Bytes, state: Bytes, task: usize, reference: fn(Bytes, usize, usi
 
 pub fn claim(data: Bytes, state: &mut [u8], reference: fn(Bytes, usize, usize) -> Result<Span, Lookup>)
     -> Result<Launch, GraphError> {
-    let mut idle = LaunchKind.Done;
+    let mut running = false;
     let mut task = 0;
     while task < state.len() {
         let marker = state[task];
-        if marker == State.Running.marker() { idle = LaunchKind.Wait; }
+        if marker == State.Running.marker() { running = true; }
         if marker == State.Pending.marker() && ready(data, &state[0..state.len()], task, reference)? {
             state[task] = State.Running.marker();
-            return Ok(Launch { kind: LaunchKind.Start, task: task });
+            return Ok(Launch.Start(task));
         }
         task += 1;
     }
-    Ok(Launch { kind: idle, task: state.len() })
+    if running { return Ok(Launch.Wait); }
+    Ok(Launch.Done)
 }
 
 pub fn finish(state: &mut [u8], task: usize, outcome: Outcome) -> Bool {

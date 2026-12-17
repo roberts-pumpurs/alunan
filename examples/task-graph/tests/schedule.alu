@@ -1,4 +1,4 @@
-use task_graph::{Lookup, Span, LaunchKind, Outcome, validate, claim, finish, cancel};
+use task_graph::{Lookup, Span, Launch, Outcome, validate, claim, finish, cancel};
 
 fn tasks() -> Bytes { b"join left right\nleft root\nright root\nroot\nother" }
 
@@ -28,30 +28,50 @@ fn initialize(state: &mut [u8]) -> Bool {
     }
 }
 
-fn expect(state: &mut [u8], kind: LaunchKind, task: usize) -> Bool {
-    match claim(tasks(), &mut state, reference) {
-        Ok(launch) => launch.kind == kind && launch.task == task,
-        Err(_) => false,
+fn expectStart(state: &mut [u8], task: usize) -> Bool {
+    let Ok(launch) = claim(tasks(), &mut state, reference) else { return false; };
+    match move launch {
+        Launch.Start(index) => index == task,
+        Launch.Wait => false,
+        Launch.Done => false,
+    }
+}
+
+fn expectWait(state: &mut [u8]) -> Bool {
+    let Ok(launch) = claim(tasks(), &mut state, reference) else { return false; };
+    match move launch {
+        Launch.Start(_) => false,
+        Launch.Wait => true,
+        Launch.Done => false,
+    }
+}
+
+fn expectDone(state: &mut [u8]) -> Bool {
+    let Ok(launch) = claim(tasks(), &mut state, reference) else { return false; };
+    match move launch {
+        Launch.Start(_) => false,
+        Launch.Wait => false,
+        Launch.Done => true,
     }
 }
 
 fn diamond(first: usize, second: usize) -> Bool {
     let mut state = [0u8; 5];
     initialize(&mut state) &&
-        expect(&mut state, LaunchKind.Start, 3) &&
+        expectStart(&mut state, 3) &&
         finish(&mut state, 3, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Start, 1) &&
-        expect(&mut state, LaunchKind.Start, 2) &&
-        expect(&mut state, LaunchKind.Start, 4) &&
-        expect(&mut state, LaunchKind.Wait, 5) &&
+        expectStart(&mut state, 1) &&
+        expectStart(&mut state, 2) &&
+        expectStart(&mut state, 4) &&
+        expectWait(&mut state) &&
         finish(&mut state, first, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Wait, 5) &&
+        expectWait(&mut state) &&
         finish(&mut state, second, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Start, 0) &&
+        expectStart(&mut state, 0) &&
         finish(&mut state, 0, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Wait, 5) &&
+        expectWait(&mut state) &&
         finish(&mut state, 4, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Done, 5)
+        expectDone(&mut state)
 }
 
 fn testDiamondLeftFirst() -> Bool { diamond(1, 2) }
@@ -61,22 +81,22 @@ fn testDiamondRightFirst() -> Bool { diamond(2, 1) }
 fn testFailedRootLeavesIndependentTask() -> Bool {
     let mut state = [0u8; 5];
     initialize(&mut state) &&
-        expect(&mut state, LaunchKind.Start, 3) &&
+        expectStart(&mut state, 3) &&
         finish(&mut state, 3, Outcome.Failed) &&
-        expect(&mut state, LaunchKind.Start, 4) &&
-        expect(&mut state, LaunchKind.Wait, 5) &&
+        expectStart(&mut state, 4) &&
+        expectWait(&mut state) &&
         finish(&mut state, 4, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Done, 5)
+        expectDone(&mut state)
 }
 
 fn testCancelWhileRunning() -> Bool {
     let mut state = [0u8; 5];
-    if !initialize(&mut state) || !expect(&mut state, LaunchKind.Start, 3) { return false; }
+    if !initialize(&mut state) || !expectStart(&mut state, 3) { return false; }
     cancel(&mut state);
-    expect(&mut state, LaunchKind.Wait, 5) &&
+    expectWait(&mut state) &&
         !finish(&mut state, 4, Outcome.Succeeded) &&
         finish(&mut state, 3, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Done, 5)
+        expectDone(&mut state)
 }
 
 fn testInvalidCompletionsLeaveScheduleIntact() -> Bool {
@@ -84,25 +104,25 @@ fn testInvalidCompletionsLeaveScheduleIntact() -> Bool {
     initialize(&mut state) &&
         !finish(&mut state, 3, Outcome.Failed) &&
         !finish(&mut state, 5, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Start, 3) &&
+        expectStart(&mut state, 3) &&
         finish(&mut state, 3, Outcome.Succeeded) &&
         !finish(&mut state, 3, Outcome.Failed) &&
-        expect(&mut state, LaunchKind.Start, 1)
+        expectStart(&mut state, 1)
 }
 
 fn testFailedBranchBlocksJoin() -> Bool {
     let mut state = [0u8; 5];
     initialize(&mut state) &&
-        expect(&mut state, LaunchKind.Start, 3) &&
+        expectStart(&mut state, 3) &&
         finish(&mut state, 3, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Start, 1) &&
+        expectStart(&mut state, 1) &&
         finish(&mut state, 1, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Start, 2) &&
+        expectStart(&mut state, 2) &&
         finish(&mut state, 2, Outcome.Failed) &&
         !finish(&mut state, 2, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Start, 4) &&
+        expectStart(&mut state, 4) &&
         finish(&mut state, 4, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Done, 5)
+        expectDone(&mut state)
 }
 
 fn testUnknownMarkerCannotStartOrReleaseDependencies() -> Bool {
@@ -110,9 +130,9 @@ fn testUnknownMarkerCannotStartOrReleaseDependencies() -> Bool {
     if !initialize(&mut state) { return false; }
     state[3] = 255u8;
     !finish(&mut state, 3, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Start, 4) &&
+        expectStart(&mut state, 4) &&
         finish(&mut state, 4, Outcome.Succeeded) &&
-        expect(&mut state, LaunchKind.Done, 5)
+        expectDone(&mut state)
 }
 
 fn testEdgeErrorDoesNotClaim() -> Bool {
@@ -120,6 +140,6 @@ fn testEdgeErrorDoesNotClaim() -> Bool {
     if !initialize(&mut state) { return false; }
     match claim(b"join", &mut state, reference) {
         Ok(_) => false,
-        Err(_) => !finish(&mut state, 0, Outcome.Succeeded) && expect(&mut state, LaunchKind.Start, 3),
+        Err(_) => !finish(&mut state, 0, Outcome.Succeeded) && expectStart(&mut state, 3),
     }
 }
