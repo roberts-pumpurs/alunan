@@ -40,7 +40,7 @@ The tests predict the verdict from the source choices before the
 compiler builds its graph. Both engines matched the expected output
 for every legal case. The [finite model](#one-allocation-and-two-bindings)
 checks the compiler's verdict and graph for 154 straight-line functions
-and 74 functions with a branch. The [operation inventory](ownership-operations.md)
+and 74 functions with a branch. Another 54 functions check two views. The [operation inventory](ownership-operations.md)
 traces all 89 operations and five exits through the compiler. Only the
 fragment below has a proof of preservation.
 
@@ -237,8 +237,8 @@ open wherever the model still excludes an operation.
 Run `cargo test --locked ownership_model`. The
 [model](../src/adr_0014_explicit_cleanup/model.rs) starts with one
 live allocation owned by `a`. It records the allocation's liveness,
-two independent ownership bits, a view of either binding or neither,
-and whether the function returned. That gives 48 states.
+two independent ownership bits, two optional views, a version bit
+and whether the function returned. The original model had 48 states.
 
 Exactly one binding must own a live allocation. Neither binding may
 own a dead one. A view needs its original owner. Return requires all
@@ -249,7 +249,7 @@ two steps suffice to break it. Borrow `a`, then free `a`.
 
 | Source | Typed graph | Condition |
 | --- | --- | --- |
-| `let v = a.bytes()` | `BufferView` | The binding owns the block. The model has one view slot. |
+| `let v = a.bytes()` | `BufferView` | The binding owns the block. Record the owner and current version in the selected slot. |
 | `discard v.len()` | `Len` | This is the view's only read in the generated functions. |
 | `let b = move a` | `MoveBuffer` | The source owns the block and its view has ended. |
 | `Buffer.free(move b, alloc)` | `Free` | The binding owns the block and has no live view. |
@@ -269,6 +269,24 @@ two releases. It compares all 154 statement orders that respect
 declaration order with the graph before ownership checks. The compiler
 rejects 149 and preserves the same operations after erasure for the
 five legal functions.
+
+#### Can the first read end both loans?
+
+Search for `ownership_model_two_views` in the [model](../src/adr_0014_explicit_cleanup/model.rs).
+Each view slot is empty or holds one of two bindings and the version
+of the bytes it saw. Clearing a buffer toggles the version. One bit
+suffices because the first invalid change already breaks preservation.
+The two slots and the version bit give 800 candidate states. Check
+all 12 operations from every valid state. A check of only the first
+slot would allow a clear, move or free while the second view still
+needs the original bytes.
+
+Start both views on `a` or move to `b` first. Read the views in either
+order or finish the first read before taking the second view. Try a
+clear at every position. After both declarations, also try a release
+or a move to the remaining binding. The compiler rejected 31 programs
+and accepted 23. The test compares each source with the lowered graph
+and repeats the comparison after erasure for accepted programs.
 
 #### Which owner reaches the join?
 
@@ -321,7 +339,7 @@ For a separate comparison across the whole [program corpus](research/pilot/corpu
 run `cargo build --locked --release` then
 `python3 docs/research/pilot/corpus.py` on arm64 macOS.
 
-The proof covers one allocation and one view at a time. Multiple live
-views and the general correspondence between source and graph remain
+The proof covers one allocation and up to two shared views. Multiple live
+allocations and the general correspondence between source and graph remain
 open. Concurrency, suspension, cancellation and foreign calls need
 their own execution rules before this model can cover them.
