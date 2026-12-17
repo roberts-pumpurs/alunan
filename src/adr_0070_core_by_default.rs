@@ -123,7 +123,7 @@ impl Source {
     }
 }
 
-const LIBRARIES: &[(&str, &[&str])] = &[
+pub(crate) const LIBRARIES: &[(&str, &[&str])] = &[
     (
         "core",
         &[
