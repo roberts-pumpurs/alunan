@@ -23,9 +23,10 @@ the remaining P2 extensions.
    changed guards, byte reads, helper calls and open loop goals.
    Next, prove preservation and exit from a supplied loop invariant.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
-   needs a general step view of the checked graph. Preserve both sites
-   of a duplicated write, compare each step with the operational semantics
-   and retain the source span for every instruction and exit.
+   records [each step](adr/0181-machine-paths.md) of exported functions.
+   Run `python3 -Bu tests/lean.py` for correspondence and both origins
+   of a duplicated write. Next, check selector coverage when adding a
+   new call site and compare split lines with a whole-input reference.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    must connect [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to server dispatch and storage. Reject a shared fragment slot and a

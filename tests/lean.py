@@ -183,6 +183,13 @@ def check_observations(work, driver, source):
         compare_driver(driver, work)
         graph = export("installed", driver)
         print(f"{module} counterexample on native graph", identity(graph, "graph"))
+        if module == "Duplicate":
+            machine = export("installed", "--machine", driver)
+            assert machine.startswith(graph)
+            compile_graph(machine, "MachineRoot", work)
+            audit(work, "MachineChecks", "Subject.machine_agrees", "Subject.MachineView.recorded",
+                  "Subject.MachineView.corresponds", "Subject.MachineView.history",
+                  "MachineChecks.duplicate", "MachineChecks.requestOrigins", "MachineChecks.suspended")
         compile_graph(graph, module + "Root", work)
         audit(work, module, f"{module}.sameAnswer", f"{module}.violates", requirement=f"""
 example : ¬ ReportAction.refines Subject.program := {module}.violates

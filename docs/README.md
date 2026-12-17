@@ -227,6 +227,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0178. Worker buffer](adr/0178-worker-buffer.md) | Accepted for macOS and Linux | Join one worker before freeing its input on the parent. |
 | [0179. Native Rust std](adr/0179-native-rust-std.md) | Accepted for macOS and Linux | Require a std ceiling on each path and explicit root permission for the native runtime. |
 | [0180. Prove totality for a checked function](adr/0180-automatic-totality.md) | Accepted for the prototype | Generate a Lean proof and report unresolved obligations. |
+| [0181. Extract every step of a checked function](adr/0181-machine-paths.md) | Accepted for the prototype | Keep intermediate machines and ordered events with a checked path to the same endpoint. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

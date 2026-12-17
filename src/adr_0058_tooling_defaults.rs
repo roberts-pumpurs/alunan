@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
+const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
        alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace|evidence] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
 
 #[derive(Default)]
@@ -27,6 +27,7 @@ struct Options {
     bin: Option<String>,
     item: Option<String>,
     assumptions: Vec<String>,
+    machine: bool,
     target: Option<String>,
     trace: bool,
     locked: bool,
@@ -52,6 +53,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
                     return Err(format!("repeated {flag}"));
                 }
             }
+            "--machine" if cmd == "dump-lean" => opts.machine = true,
             "--assume" if cmd == "dump-lean" => {
                 opts.assumptions
                     .push(iter.next().and_then(|s| s.to_str()).ok_or(USAGE)?.into());
@@ -553,15 +555,18 @@ pub fn command() -> Result<u8, String> {
                 unit,
                 opts.item.as_deref().ok_or(USAGE)?,
             )?,
-            "dump-lean" => output(
-                &crate::adr_0102_lean::extract(
+            "dump-lean" => {
+                let export = crate::adr_0102_lean::extract(
                     program,
                     sources,
                     opts.item.as_deref().ok_or(USAGE)?,
                     &opts.assumptions,
-                )?
-                .render(),
-            )?,
+                )?;
+                output(&export.render())?;
+                if opts.machine {
+                    output(include_str!("adr_0102_lean/machine.lean"))?;
+                }
+            }
             "dump-ir" => output(&program.dump(&sources.text))?,
             "dump-c" => output(&native::emit(program, &sources.text)?)?,
             _ => unreachable!(),

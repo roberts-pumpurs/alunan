@@ -161,6 +161,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0178. Consume a buffer in a joined worker scope](0178-worker-buffer.md)
 * [0179. Admit Rust std for a native executable](0179-native-rust-std.md)
 * [0180. Prove totality for a checked function](0180-automatic-totality.md)
+* [0181. Extract every step of a checked function](0181-machine-paths.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
 * [0157. Share a read deadline across WebSocket fragments](0157-websocket-message-deadlines.md)
 * [0168. Leave room for outbound sockets when accepting a connection](0168-tcp-admission.md)

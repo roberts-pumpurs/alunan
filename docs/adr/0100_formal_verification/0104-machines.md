@@ -2,6 +2,9 @@
 
 Status: Proposed
 
+[Machine paths](../0181-machine-paths.md) expose every step and prove
+correspondence for the single actor Lean export.
+
 [The report prototype](../0139-report-refinement.md) observes requests
 and replies at distinct steps and keeps both sites of a repeated write.
 
