@@ -5,7 +5,7 @@ use crate::matches;
 use std::fs::*;
 use std::io::*;
 
-type ScanError = ReadError | WriteFailure | OutOfMemory | Full | Overflow;
+pub type ScanError = ReadError | WriteFailure | OutOfMemory | Full | Overflow;
 
 effect Input {
     fn read(into: &mut [u8])
@@ -63,7 +63,7 @@ fn scanFile<S, A>(
     handle scan(prefix, path, pattern, output, alloc) with FileInput(&mut file)
 }
 
-fn status(path: Bytes, result: Result<Bool, ScanError>) -> Int needs Stderr {
+pub fn status(path: Bytes, result: Result<Bool, ScanError>) -> Int needs Stderr {
     match move result {
         Ok(true) => 0,
         Ok(false) => 1,
