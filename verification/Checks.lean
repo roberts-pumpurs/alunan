@@ -37,6 +37,18 @@ example : byteAt.run 2 [.bytes [10], .scalar .usize 0] =
 example : byteAt.run 2 [.bytes [10], .scalar .usize 1] = some (.stuck []) := by decide +kernel
 example : byteAt.run 2 [.bytes [256], .scalar .usize 0] = none := by decide +kernel
 
+private def argumentAt : Program :=
+  program ⟨[.arguments, .usize], .bytes, [.arguments, .usize, .bytes], [⟨[⟨2, .index 0 1⟩], .ret 2⟩]⟩
+
+example : argumentAt.run 2 [.arguments [[], [255]], .scalar .usize 1] =
+    some (.returned (.bytes [255]) []) := by decide +kernel
+example : argumentAt.run 2 [.arguments [[]], .scalar .usize 1] = some (.stuck []) := by decide +kernel
+example : { byteAt with root := { byteAt.root with
+    params := [.arguments, .usize], locals := [.arguments, .usize, .u8] } }.wellFormed = false :=
+  by decide +kernel
+example : { argumentAt with root := { argumentAt.root with
+    blocks := [⟨[⟨2, .slice 0 1 1⟩], .ret 2⟩] } }.wellFormed = false := by decide +kernel
+
 private def invoke (target : Target) (args : List Nat) : Program :=
   program {copyByte with blocks := [⟨[⟨1, .call target args⟩], .ret 1⟩]}
 

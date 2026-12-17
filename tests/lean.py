@@ -66,11 +66,11 @@ def exercise(source, item, cases, work, subject=None):
     return data
 
 
-def compare_driver(file, work, status=0):
-    execute(ALUNAN, "run", file, status=status)
+def compare_driver(file, work, status=0, args=()):
+    execute(ALUNAN, "run", file, "--", *args, status=status)
     binary = work / "driver"
     execute(ALUNAN, "build", file, "-o", binary)
-    execute(binary, status=status)
+    execute(binary, *args, status=status)
 
 
 def compile_graph(data, module, work):
@@ -212,6 +212,35 @@ def cursor(work):
     assert "outcome 3" in failure and "is false" in failure and failure.count("error:") == 1, failure
     proof = (LIB / "CursorChecks.lean").read_text()
     compile_graph(proof.replace("(broken, .cell 3)", "(broken, .cell 2)"), "Changed", work)
+
+
+def arguments(work):
+    fixture = ROOT / "tests/programs/guarded-byte.alu"
+    cases = []
+    for args, status in [((), 2), (("ok", "x"), 0), (("x", "ok"), 1), (("ok", ""), 3)]:
+        compare_driver(fixture, work, status, args)
+        argv = [list(s.encode()) for s in ("p", *args)]
+        cases.append((f".arguments {argv}", f".signed {status}"))
+    prove(export("main", "--machine", fixture), cases, work)
+
+
+def lending_caller(work):
+    fixture = ROOT / "tests/programs/lending-cursor.alu"
+    compare_driver(fixture, work)
+    compare_driver(fixture, work, args=("", "ab"))
+    compile_graph(export("main", "--machine", fixture), "MachineRoot", work)
+    audit(work, "CallerChecks", "CallerChecks.empty", "CallerChecks.noExtras",
+          "CallerChecks.supplied", "Subject.machine_agrees")
+
+    changed = work / "changed.alu"
+    changed.write_text(fixture.read_text().replace("&first[1..2]", "&first[0..1]"))
+    compare_driver(changed, work, status=6)
+    compare_driver(changed, work, status=6, args=("", "ab"))
+    compile_graph(export("main", "--machine", changed), "MachineRoot", work)
+    failure = execute("lean", "CallerChecks.lean", cwd=LIB, status=1)
+    assert failure.count("is false") == failure.count("error:") == 3, failure
+    proof = (LIB / "CallerChecks.lean").read_text()
+    compile_graph(proof.replace(".signed 0", ".signed 6").replace("[98]", "[97]"), "Changed", work)
 
 
 def lending_cursor(work):
@@ -1004,6 +1033,8 @@ def main(work):
                               ":= Version.rejectLongVersion")
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
     cursor(work)
+    arguments(work)
+    lending_caller(work)
     lending_cursor(work)
     reader(work)
     scan(work)
@@ -1015,10 +1046,10 @@ def main(work):
     ready_writes(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 117 cases. "
+    print("Lean, interpreter and native code agree on 123 cases. "
           "Lean and native tasks agree on three single-writer and five paired writeAllWhenReady "
           "runs and detect busy retry, wrong suffixes and writes after cancellation. "
-          "The wasm32 width check passed. Lean rejected 30 mutations, stopped four invalid accesses "
+          "The wasm32 width check passed. Lean rejected 31 mutations, stopped five invalid accesses "
           "and blocked two oversized read replies.")
 
 

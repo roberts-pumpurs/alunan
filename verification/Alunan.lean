@@ -41,7 +41,7 @@ def Fault.family : Fault → Family
   | .variant name variants _ => .declared name variants
 
 inductive Ty where
-  | bool | int | u8 | u32 | u64 | usize | bytes | array | unit | allocator | buffer
+  | bool | int | u8 | u32 | u64 | usize | bytes | arguments | array | unit | allocator | buffer
   | writeError | optionalByte | optionalBytes | cell | boolCell | cursor | cursorRef
   | result (ok : Ty) (err : Family)
   | capture (localType : Ty)
@@ -54,7 +54,7 @@ def Ty.limit (bits : Nat) : Ty → Nat
   | .u32 => 2^32
   | .u64 => 2^64
   | .usize => 2^bits
-  | .int | .optionalByte | .optionalBytes | .cursor | .cursorRef
+  | .int | .arguments | .optionalByte | .optionalBytes | .cursor | .cursorRef
   | .cell | .boolCell | .writeError | .bytes | .array | .allocator | .buffer | .result .. | .capture .. => 0
 
 @[simp] private def Ty.cellField : Ty → Option Ty
@@ -88,6 +88,7 @@ inductive Value where
   | signed (n : Int)
   | scalar (ty : Ty) (n : Nat)
   | bytes (data : List Nat)
+  | arguments (items : List (List Nat))
   | view (owner first past : Nat)
   | waitingWrite
   | ok (payload : Value)
@@ -109,6 +110,7 @@ def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
     expected == .int && -sign ≤ n && n < sign
   | .scalar t n => expected == t && n < t.limit bits
   | .bytes xs => validBytes bits expected xs
+  | .arguments xs => expected == .arguments && xs.length < 2^bits && xs.all (validBytes bits .bytes)
   | .ok v => match expected with
     | .result t _ => v.valid bits t
     | _ => false
@@ -323,8 +325,9 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
       | _, _ => false
     | .copy x | .take x => !t.isCell && t != .cursor && t != .array && t != .buffer && t != .allocator && has x t
     | .neg x => t == .bool && has x .bool
-    | .len x => t == .usize && readable x
-    | .index x k => t == .u8 && readable x && has k .usize
+    | .len x => t == .usize && (readable x || has x .arguments)
+    | .index x k => has k .usize &&
+      ((t == .u8 && readable x) || (t == .bytes && has x .arguments))
     | .getByte x k => t == .result .u8 .bounds && readable x && has k .usize
     | .ok x => match t with
       | .result ok _ => has x ok
@@ -605,12 +608,16 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .scalar .bool n ← f.read x | none
     return boolean (n == 0)
   | .len x => do
-    let .bytes xs ← f.value x | none
-    return .scalar .usize xs.length
+    match ← f.value x with
+    | .bytes xs => return .scalar .usize xs.length
+    | .arguments xs => return .scalar .usize xs.length
+    | _ => none
   | .index x k => do
-    let .bytes xs ← f.value x | none
     let .scalar .usize i ← f.read k | none
-    return .scalar .u8 (← byteAt? xs i)
+    match ← f.value x with
+    | .bytes xs => return .scalar .u8 (← byteAt? xs i)
+    | .arguments xs => return .bytes (← xs[i]?)
+    | _ => none
   | .getByte x k => do
     let .bytes xs ← f.value x | none
     let .scalar .usize i ← f.read k | none
