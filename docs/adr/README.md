@@ -45,6 +45,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0122. Signed command results](0122-signed-status.md)
 * [0127. Fieldless enums](0127-fieldless-enums.md)
 * [0129. Enum methods](0129-enum-methods.md)
+* [0163. Return structs and fieldless enums from trait methods](0163-trait-values.md)
 
 ### Ownership and cleanup
 

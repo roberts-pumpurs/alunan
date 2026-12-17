@@ -3343,6 +3343,11 @@ fn slice_results_return_named_views_across_two_frames() {
 }
 
 #[test]
+fn specialized_trait_methods_return_records_and_enums() {
+    compare_sanitized_program("trait-values", "");
+}
+
+#[test]
 fn fieldless_values_preserve_their_family_when_used_as_causes() {
     compare_sanitized_program("enum-cause", "");
 }

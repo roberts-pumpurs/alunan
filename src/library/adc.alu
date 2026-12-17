@@ -1,0 +1,7 @@
+pub struct Format { pub bits: u8, pub signed: Bool }
+pub enum SampleError { Format, Busy, Timeout, Device }
+
+pub trait Sample<E> {
+    fn format(&self) -> Format;
+    fn sample(&mut self) -> Result<i64, SampleError> needs E;
+}

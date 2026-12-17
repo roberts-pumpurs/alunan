@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
     adr_0006_traits_and_effects::{Implementation, ReceiverEffects, Trait},
+    data::ResultShape,
     syntax::Parameter,
 };
 
@@ -25,7 +26,7 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
     }
     let success = match sig.result {
         Ty::Result(shape, _) => Some(shape),
-        ty => crate::data::ResultShape::from_value(ty),
+        ty => ResultShape::from_value(ty),
     };
     if sig
         .params
@@ -36,14 +37,30 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
         || !sig.owners.is_empty()
         || !sig.file_parameters.is_empty()
         || sig.result_predicate.is_some()
-        || sig.result.owns_resource()
-        || success
-            .and_then(crate::unions::Scalars::from_shape)
-            .is_none()
     {
         return Err(Error::new(
             sig.span,
-            "trait methods take values or byte slices and return a scalar or a Result with scalar success",
+            "trait methods take values or byte slices and permit count bounds only on results",
+        ));
+    }
+    if sig.result.owns_resource() || sig.result.borrowed_view() {
+        return Err(Error::new(
+            sig.span,
+            "a trait method cannot return a borrowed view or a resource owner",
+        ));
+    }
+    if !matches!(
+        success,
+        Some(
+            ResultShape::Scalar(_)
+                | ResultShape::Union(_)
+                | ResultShape::Enum(_)
+                | ResultShape::Record(_)
+        )
+    ) {
+        return Err(Error::new(
+            sig.span,
+            "a trait method returns a scalar, fieldless enum, scalar union or plain struct, directly or in Result",
         ));
     }
     Ok(sig)
@@ -533,5 +550,6 @@ pub(super) fn parameter(defs: &Definitions, header: &mut Header) -> Result<Recei
             effects.required.insert(slot);
         }
     }
+    effects.variables = variables;
     Ok(effects)
 }

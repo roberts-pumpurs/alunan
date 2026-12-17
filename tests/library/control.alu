@@ -1,0 +1,111 @@
+use std::hal::adc::{Format, Sample, SampleError};
+use std::hal::pwm::{Duty, Ticks, DutyError};
+use std::hal::time::{Delay, DelayError};
+
+struct Differential { bits: u8, raw: i64, ready: Bool }
+
+impl Sample<{}> for Differential {
+    fn format(&self) -> Format { Format { bits: self.bits, signed: true } }
+    fn sample(&mut self) -> Result<i64, SampleError> {
+        if !self.ready { return Err(SampleError.Busy); }
+        self.ready = false;
+        Ok(self.raw)
+    }
+}
+
+struct Timer { elapsed: u64 }
+
+impl Delay<{}> for Timer {
+    fn delayNs(&mut self, duration: u64) -> Result<Unit, DelayError> {
+        if duration == 0u64 { return Ok(()); }
+        if duration > 18446744073709551615u64 - self.elapsed { return Err(DelayError.Range); }
+        self.elapsed = self.elapsed + duration;
+        Ok(())
+    }
+}
+
+struct Output { pending: u32, active: u32 }
+
+impl Duty<{}> for Output {
+    fn period(&self) -> Ticks { Ticks { count: 1000u32 } }
+    fn setDuty(&mut self, ticks: Ticks) -> Result<Unit, DutyError> {
+        let period = self.period();
+        if ticks.count > period.count { return Err(DutyError.Range); }
+        self.pending = ticks.count;
+        Ok(())
+    }
+}
+
+impl Output {
+    fn nextCycle(&mut self) -> Unit { self.active = self.pending; }
+}
+
+type Fault = SampleError | DelayError | DutyError;
+
+fn regulate<A, D, P, S: Sample<A>, T: Delay<D>, O: Duty<P>>(
+    sensor: &mut S, timer: &mut T, output: &mut O
+) -> Result<Unit, Fault> needs A, D, P {
+    let format = sensor.format();
+    if !format.signed || format.bits != 12u8 { return Err(SampleError.Format); }
+    timer.delayNs(500u64)?;
+    let raw = sensor.sample()?;
+    if raw < 0i64 {
+        let high = output.period();
+        output.setDuty(move high)?;
+    } else {
+        output.setDuty(Ticks { count: 0u32 })?;
+    }
+    Ok(())
+}
+
+fn exercise() -> Result<Bool, Fault> {
+    let mut timer = Timer { elapsed: 0u64 };
+    let mut sensor = Differential { bits: 10u8, raw: -1i64, ready: true };
+    let mut output = Output { pending: 0u32, active: 0u32 };
+    match regulate(&mut sensor, &mut timer, &mut output) {
+        Err(SampleError.Format) => {},
+        Err(_) => { return Ok(false); },
+        Ok(_) => { return Ok(false); },
+    };
+    if timer.elapsed != 0u64 || !sensor.ready || output.pending != 0u32 { return Ok(false); }
+    sensor.bits = 12u8;
+    regulate(&mut sensor, &mut timer, &mut output)?;
+    if timer.elapsed != 500u64 || output.active != 0u32 { return Ok(false); }
+    output.nextCycle();
+    if output.active != 1000u32 { return Ok(false); }
+    match regulate(&mut sensor, &mut timer, &mut output) {
+        Err(SampleError.Busy) => {},
+        Err(_) => { return Ok(false); },
+        Ok(_) => { return Ok(false); },
+    };
+    sensor.ready = true;
+    sensor.raw = 0i64;
+    regulate(&mut sensor, &mut timer, &mut output)?;
+    if output.active != 1000u32 { return Ok(false); }
+    output.nextCycle();
+    if output.active != 0u32 { return Ok(false); }
+    output.setDuty(Ticks { count: 350u32 })?;
+    match output.setDuty(Ticks { count: 1001u32 }) {
+        Err(DutyError.Range) => {},
+        Err(_) => { return Ok(false); },
+        Ok(_) => { return Ok(false); },
+    };
+    output.nextCycle();
+    timer.delayNs(0u64)?;
+    match timer.delayNs(18446744073709551615u64) {
+        Err(DelayError.Range) => {},
+        Err(_) => { return Ok(false); },
+        Ok(_) => { return Ok(false); },
+    };
+    let period = output.period();
+    Ok(output.active == 350u32 && period.count == 1000u32 && timer.elapsed == 1500u64)
+}
+
+pub fn control() -> Int {
+    match exercise() {
+        Ok(valid) => match valid { true => 0, false => 1, },
+        Err(_) => 2,
+    }
+}
+
+fn main() -> Int { control() }

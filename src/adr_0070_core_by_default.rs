@@ -45,6 +45,9 @@ pub const SOURCES: &[Source] = &[
         provider: true,
         ..library!("std::board::chipA", "lamp", ; "Lamp", "LampWrite")
     },
+    library!("std::hal::adc", "adc", ; "Format", "Sample", "SampleError"),
+    library!("std::hal::pwm", "pwm", ; "Ticks", "Duty", "DutyError"),
+    library!("std::hal::time", "delay", ; "Delay", "DelayError"),
     library!("std::hal::gpio", "gpio", ; "InputPin", "OutputPin", "OutputState", "PinError"),
     library!("std::hal::i2c", "i2c", ; "BusError", "BusPhase", "I2cWriteRead"),
     library!("std::hal::serial", "serial", ; "Receive", "Transmit", "Drain", "Progress", "SerialFault", "SerialError"),

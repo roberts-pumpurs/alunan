@@ -66,6 +66,7 @@ subset leaves the rest of a proposal open.
 | 0009, 0018, 0159 | [Error wrappers](adr/0159-wrapped-transfers.md) retain a count and a cause. The WebSocket client diagnoses control frame write timeouts. The relay stops at a partial downstream write even if upstream cleanup also fails. | A wrapper can use two words. Counts cover one write helper call. |
 | 0076, 0127, 0160 | [Named enum causes](adr/0160-enum-causes.md) preserve the I²C phase through arbitration loss. A second handler sees the unavailable port without touching the controller. | The virtual sensor reads one byte. All three loss points precede the reply. |
 | 0025, 0061, 0161 | [UTF-8 prefix checking](adr/0161-utf8-prefix.md) preserves the input bound on a validation error. Both WebSocket peers reject invalid text before the last fragment. | The checker tracks direct validations through local bindings. The caller must preserve the validated bytes. |
+| 0076, 0163 | [Trait methods](adr/0163-trait-values.md) return plain structs and fieldless enums, directly or in Result. The [control loop](adr/0076-portable-hardware-interfaces.md#adc-pwm-and-delay-evidence) checks a signed ADC format, a virtual delay and PWM updates. | Trait returns exclude owners and borrowed views. The board test simulates all three devices. |
 
 ### What changed after writing the WebSocket pair
 

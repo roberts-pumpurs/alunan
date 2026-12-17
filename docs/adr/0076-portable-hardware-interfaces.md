@@ -256,6 +256,36 @@ takes the first byte, another drain delivers the second. Empty sends
 and receives leave the pending data alone.
 
 The model runs without host imports on both WASI targets. The
-[ARM entry point](../../tests/library/board-serial.alu) uses LampWrite
+[ARM entry point](../../tests/library/board-hal.alu) uses LampWrite
 to report the result. Chip A has no UART. The model tests the order
 of operations and leaves physical transmission timing unverified.
+
+## ADC, PWM and delay evidence
+
+Does an invalid duty request overwrite the value waiting for the
+next PWM cycle? Can an incompatible sensor start a delay?
+
+```sh
+rg -n 'fn regulate|fn exercise|nextCycle|pending' tests/library/control.alu
+rg -n 'trait (Sample|Duty|Delay)' src/library
+```
+
+The [control loop](../../tests/library/control.alu) checks the ADC
+format before touching the timer. The [sample](../../src/library/adc.alu)
+is a raw i64 so a negative reading keeps its sign on 32-bit targets.
+An endpoint must represent its whole input range in that type.
+The driver needs a signed 12-bit input. A 10-bit input leaves the
+timer, sensor and output untouched.
+
+[Delay](../../src/library/delay.alu) takes a u64 nanosecond count.
+The model advances a virtual clock. Zero leaves it unchanged and
+an interval that would overflow returns `Range` before advancing.
+[PWM](../../src/library/pwm.alu) uses [Ticks](0163-trait-values.md).
+Zero and the full period apply at the next cycle. A request for
+1,001 ticks on a 1,000-tick output fails. The next cycle still
+applies the pending 350 ticks.
+
+Both WASI profiles run the loop without host imports. On virtual ARM
+the [entry point](../../tests/library/board-hal.alu) signals success
+through the lamp. The ADC, timer and PWM are simulations. The test
+cannot measure conversion accuracy, elapsed wall time or pin voltage.

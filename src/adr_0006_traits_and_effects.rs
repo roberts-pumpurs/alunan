@@ -264,8 +264,10 @@ impl Families {
 
 /// Method requirements use positions in the trait declaration. Generic
 /// helpers map each receiver argument to their own effect variables.
-#[derive(Clone, Default, Hash)]
+#[derive(Clone, Default)]
 pub struct ReceiverEffects {
+    // Caller spellings are for diagnostics. Definition identity uses slots.
+    pub variables: Vec<String>,
     pub bindings: BTreeMap<usize, Vec<usize>>,
     pub required: std::collections::BTreeSet<usize>,
 }
@@ -451,6 +453,55 @@ mod tests {
             Some(0)
         );
         assert_eq!(out, b"metrics\napp/hits\naudit\napp/hits\n");
+    }
+
+    #[test]
+    fn trait_returns_keep_nominal_types_and_exclude_loans_and_owners() {
+        let source = include_str!("../tests/programs/trait-values.alu");
+        let p = compile(source).unwrap();
+        assert_eq!(
+            p.command(
+                &[],
+                &mut std::io::empty(),
+                &mut vec![],
+                &mut vec![],
+                &mut crate::allocation::System
+            ),
+            Some(0)
+        );
+        reject(
+            &source
+                .replace(
+                    "trait Meter {",
+                    "struct Other { raw: i64, valid: Bool } trait Meter {",
+                )
+                .replacen("Result<Reading, Fault>", "Result<Other, Fault>", 1),
+            "method does not match Meter.read",
+        );
+        reject(
+            &source
+                .replace("trait Meter {", "enum Other { Idle, Ready } trait Meter {")
+                .replacen("-> Mode;", "-> Other;", 1),
+            "method does not match Meter.mode",
+        );
+        for result in ["Outer", "Result<Outer, Fault>"] {
+            reject(
+                &format!(
+                    "struct Label {{ text: Bytes }} struct Outer {{ inner: Label }}
+                    enum Fault {{ Empty }}
+                    trait Decoder {{ fn decode(&self, bytes: Bytes) -> {result} from bytes; }}"
+                ),
+                "cannot return a borrowed view",
+            );
+        }
+        reject(
+            r#"use std::fs::*;
+            trait PathPolicy { const pattern: Bytes }
+            struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+            struct Held<S> { log: AppendFile<S> }
+            trait Driver { fn open(&self) -> Held<Logs>; }"#,
+            "or a resource owner",
+        );
     }
 
     #[test]

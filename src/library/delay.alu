@@ -1,0 +1,5 @@
+pub enum DelayError { Range, Interrupted, Device }
+
+pub trait Delay<E> {
+    fn delayNs(&mut self, duration: u64) -> Result<Unit, DelayError> needs E;
+}

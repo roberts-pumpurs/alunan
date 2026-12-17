@@ -1,0 +1,7 @@
+pub struct Ticks { pub count: u32 }
+pub enum DutyError { Range, Busy, Device }
+
+pub trait Duty<E> {
+    fn period(&self) -> Ticks;
+    fn setDuty(&mut self, ticks: Ticks) -> Result<Unit, DutyError> needs E;
+}

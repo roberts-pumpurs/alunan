@@ -129,7 +129,8 @@ impl Definition {
         }
         (
             sig.receiver_access,
-            &sig.receiver_effects,
+            &sig.receiver_effects.bindings,
+            &sig.receiver_effects.required,
             &sig.forbids,
             sig.brands.len(),
             &sig.owners,

@@ -2048,6 +2048,31 @@ fn append_sync_requires_a_grant_and_an_existing_regular_file() {
 }
 
 #[test]
+fn control_loop_checks_each_driver_effect_and_distinguishes_ticks_from_time() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/control.alu");
+    write(dir, "control.alu", source);
+    ok(dir, &["run", "control.alu"]);
+    for (needs, missing) in [
+        ("D, P", "Sample effect parameter A"),
+        ("A, P", "Delay effect parameter D"),
+        ("A, D", "Duty effect parameter P"),
+    ] {
+        write(
+            dir,
+            "invalid.alu",
+            &source.replace("needs A, D, P", &format!("needs {needs}")),
+        );
+        for cmd in ["check", "build", "run"] {
+            err(dir, &[cmd, "invalid.alu"], missing);
+        }
+    }
+    write(dir, "wrong.alu", &source.replace("move high", "high.count"));
+    err(dir, &["check", "wrong.alu"], "expected Ticks");
+}
+
+#[test]
 fn serial_progress_bounds_and_drain_are_distinct() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

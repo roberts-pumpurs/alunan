@@ -1,0 +1,48 @@
+enum Mode { Idle, Ready }
+enum Fault { Busy }
+struct Reading { raw: i64, valid: Bool }
+
+trait Meter {
+    fn mode(&self) -> Mode;
+    fn read(&mut self) -> Result<Reading, Fault>;
+    fn settle(&self) -> Result<Mode, Fault>;
+}
+
+struct Port { available: Bool }
+
+impl Meter for Port {
+    fn mode(&self) -> Mode {
+        if self.available { return Mode.Ready; }
+        Mode.Idle
+    }
+
+    fn read(&mut self) -> Result<Reading, Fault> {
+        if !self.available { return Err(Fault.Busy); }
+        self.available = false;
+        Ok(Reading { raw: -7i64, valid: true })
+    }
+
+    fn settle(&self) -> Result<Mode, Fault> {
+        if self.available { return Err(Fault.Busy); }
+        Ok(Mode.Idle)
+    }
+}
+
+fn probe<M: Meter>(port: &mut M) -> Result<Bool, Fault> {
+    match port.mode() { Mode.Ready => {}, Mode.Idle => { return Ok(false); }, };
+    let reading = port.read()?;
+    let mode = port.settle()?;
+    match mode {
+        Mode.Idle => Ok(reading.valid && reading.raw == -7i64),
+        Mode.Ready => Ok(false),
+    }
+}
+
+fn main() -> Int {
+    let mut port = Port { available: true };
+    match probe(&mut port) {
+        Ok(valid) => { if !valid { return 1; } },
+        Err(_) => { return 2; },
+    };
+    match port.read() { Err(Fault.Busy) => 0, Ok(_) => 3, }
+}

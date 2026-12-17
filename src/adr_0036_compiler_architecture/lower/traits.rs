@@ -105,7 +105,7 @@ impl<'a> Builder<'a> {
                 site.clone(),
                 format!(
                     "propagate the {} effect parameter {} in needs",
-                    contract.name, contract.parameters[slot]
+                    contract.name, self.function.receiver_effects.variables[variable]
                 ),
             )
             .related(self.function.span.clone(), "generic caller declared here"));

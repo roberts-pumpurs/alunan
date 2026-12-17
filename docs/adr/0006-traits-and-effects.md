@@ -97,14 +97,14 @@ and search for `call Matcher<Prefix>` and `request Emit<LineNumber>`.
 See the [dispatch experiment](../research/trait-dispatch.md) for the
 cost of this choice.
 
-The prototype supports one shared, trait-bound receiver per helper.
-Methods take values and return a scalar, a scalar union or a
-`Result` whose success has one of those types.
-A concrete receiver can call a method directly if only one implemented
-trait defines it. The [borrowed matcher](../../tests/programs/matcher-view.alu)
-exercises both call forms. Mutable receivers and general type parameters
-remain open. [Policy traits](0035-library-policies.md) can require
-associated byte constants.
+A helper can take [multiple receivers](0084-trait-effect-bounds.md)
+by shared or exclusive borrow. Methods can return a scalar, a scalar
+union, a [plain struct or a fieldless enum](0163-trait-values.md).
+A `Result` can carry any of these on success.
+A concrete receiver can call a method directly if only one visible
+implemented trait defines it. The [borrowed matcher](../../tests/programs/matcher-view.alu)
+exercises both call forms. [Policy traits](0035-library-policies.md)
+can require associated byte constants.
 
 ## Effects on trait methods
 
