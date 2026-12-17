@@ -250,6 +250,14 @@ needs one observable result across the service, database and live clients.
       Compare the store and search grants. Exercise read and close failures.
       Retire the built-in `std::fs::readFile` after migrating the callers.
 
+## Language reference and conformance
+
+- [x] [Check the first reference cases](adr/1200-language-reference.md).
+      Compare diagnostics on the host and both WASI profiles. Compare
+      interpreter and native output, including a change that preserves status.
+- [ ] Cover ownership, cleanup, capabilities, concurrency and modules.
+      Keep target limits and experimental features visible.
+
 ## Check and run grep
 
 - [x] Parse the [runnable matcher](../examples/line.alu) directly from source.

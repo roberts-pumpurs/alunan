@@ -400,6 +400,7 @@ driver and interrupt APIs to the rules they depend on.
 | [1101. Ship Base64 as a core-only package](adr/1101-base64-package.md) | Implemented | Which bytes remain after the caller runs out of space? |
 | [1102. Separate ordered byte ranges from store replay](adr/1102-ordered-bytes.md) | Verified with store replay | Move sorted lookup, insertion and deletion into a package. Only insertion requires an allocator. |
 | [1103. Read a whole file through a locked package](adr/1103-file-reader-package.md) | Verified in both engines | Test short reads, growth refusal and cleanup with an independently installed caller. |
+| [1200. Pair language rules with executable cases](adr/1200-language-reference.md) | Partial reference | Why can a conversion succeed when the runner rejects the same number as a status? |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

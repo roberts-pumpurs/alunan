@@ -253,6 +253,7 @@ subset leaves the rest of a proposal open.
 | 1101 | The [Base64 package](adr/1101-base64-package.md) encodes into caller storage under an ordinary path dependency. | A short buffer can retain whole output blocks. A path lock identifies the location and version, so local source changes still take effect. |
 | 1102 | [Ordered byte ranges](adr/1102-ordered-bytes.md) store the latest value for each byte key. | The caller must keep the original bytes, live count and sequence together. |
 | 1103 | [Whole-file reads](adr/1103-file-reader-package.md) return an owned buffer through a locked package. | The caller supplies the allocator and directory grant and handles close failure. |
+| 1200 | The [language reference](adr/1200-language-reference.md) pairs integer and short-circuit rules with observable cases. | WASI checks types and widths. The execution comparison covers two native-host engines. |
 
 ### What changed after writing the WebSocket pair
 

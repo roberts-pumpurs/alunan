@@ -305,6 +305,15 @@ through their own package locks. The caller still supplies a read grant and
 allocator. Removing `std::fs::readFile` reduced the total to 248 public
 paths. The number of implicit names stayed at 59.
 
+### Language reference and conformance
+
+[Version 1 of the reference](reference/README.md) covers integer arithmetic,
+checked conversions and short-circuit evaluation. [ADR 1200](adr/1200-language-reference.md)
+connects each rule to [executable cases](../tests/conformance/README.md).
+The runner accepts `toInt(256)` as a conversion but returns 2 for an
+invalid process status. Both engines must also agree on the output
+when a branch changes without changing the exit status.
+
 ## Implementation order
 
 Keep P0 green throughout. The following five priorities link each
