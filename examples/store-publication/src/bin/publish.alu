@@ -1,0 +1,31 @@
+use alloc::{Allocator, Buffer, appendGrowing};
+use std::fs::publish::{PublishError, FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename};
+use std::io::Stdin;
+use store_publication::{ReplacementError, publish};
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
+    needs Stdin, Alloc<A>, Free<A>, FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename, Stall {
+    if argv.len() != 1 { return 2; }
+    let mut data: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move data, alloc);
+    let mut chunk = [0u8; 4096];
+    loop {
+        let Ok(n) = Stdin.read(&mut chunk) else { return 2; };
+        if n == 0 { break; }
+        let Ok(_appended) = appendGrowing(&mut data, &chunk[0..n], alloc) else { return 2; };
+    }
+    match publish(data.bytes()) {
+        Ok(_) => 0,
+        Err(ReplacementError.Incomplete) => 3,
+        Err(ReplacementError.Corrupt) => 4,
+        Err(PublishError.Destination(_, _)) => 5,
+        Err(PublishError.Create(_, _)) => 5,
+        Err(PublishError.Write(_, _)) => 5,
+        Err(PublishError.Sync(_, _)) => 5,
+        Err(PublishError.Close(_, _)) => 5,
+        Err(PublishError.Rename(_, _)) => 5,
+        Err(PublishError.UnknownProgress(_, _)) => 6,
+        Err(PublishError.Published(_, _)) => 7,
+        Err(PublishError.PublishedClose(_, _)) => 8,
+    }
+}
