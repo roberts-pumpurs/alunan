@@ -184,7 +184,7 @@ impl Aliases {
         Ok(())
     }
 
-    pub fn resolve_payloads(&mut self, pending: Vec<(Errors, usize, Vec<TypeName>)>) -> Result<()> {
+    fn resolve_payloads(&mut self, pending: Vec<(Errors, usize, Vec<TypeName>)>) -> Result<()> {
         let mut causes = vec![];
         let mut cause = |ty: &TypeName, sole: bool| -> Result<Errors> {
             let group = Errors::parse(ty, self)?;
@@ -195,15 +195,25 @@ impl Aliases {
         for (member, index, types) in pending {
             let first = match types.as_slice() {
                 [ty, ..] if !self.is_error_type(ty) => {
-                    let Some(set) = ResultShape::from_value(self.ty(ty)?)
-                        .and_then(crate::unions::Scalars::from_shape)
-                    else {
+                    let value = self.ty(ty)?;
+                    if let Ty::Record(record) = value {
+                        if types.len() != 1 || record.borrowed || value.owns_resource() {
+                            return Err(Error::new(
+                                ty.span.clone(),
+                                "a struct payload must be the only field and contain no owners or borrowed views",
+                            ));
+                        }
+                        Field::Record(record)
+                    } else if let Some(set) =
+                        ResultShape::from_value(value).and_then(crate::unions::Scalars::from_shape)
+                    {
+                        Field::Value(crate::recover::CompletedValue::Scalars(set))
+                    } else {
                         return Err(Error::new(
                             ty.span.clone(),
-                            "expected a scalar, a scalar union or an error as the first field",
+                            "expected a scalar, a scalar union, a struct or an error as the first field",
                         ));
-                    };
-                    Field::Value(crate::recover::CompletedValue::Scalars(set))
+                    }
                 }
                 _ => Field::Error(cause(&types[0], types.len() == 1)?),
             };
@@ -212,12 +222,6 @@ impl Aliases {
         }
         // An alias or a wrapper can precede the enum it contains.
         self.payloads = payloads;
-        // Result aliases resolve before the fields of their success enums.
-        for alias in self.names.values() {
-            if let Alias::Value(Ty::Result(ResultShape::Payload(member), _)) = alias {
-                self.check_success_enum(*member)?;
-            }
-        }
         for (group, site, sole) in causes {
             self.check_payload(group, &site, sole)?;
         }
@@ -231,6 +235,26 @@ impl Aliases {
 
     pub fn check_cause(&self, group: Errors, site: &crate::data::Span) -> Result<()> {
         self.check_payload(group, site, false)
+    }
+
+    pub fn check_error_type(&self, group: Errors, site: &crate::data::Span) -> Result<()> {
+        for member in group.iter() {
+            if self.wrappers.contains(&member)
+                && self
+                    .payloads
+                    .iter()
+                    .any(|(&(e, _), p)| member == e && matches!(p.first, Field::Record(_)))
+            {
+                return Err(Error::new(
+                    site.clone(),
+                    format!(
+                        "{} carries a struct and can only be used as a Result success",
+                        member.name(self)
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn check_payload(&self, group: Errors, site: &crate::data::Span, sole: bool) -> Result<()> {
@@ -252,7 +276,7 @@ impl Aliases {
                     && match p.first {
                         Field::Value(_) => false,
                         Field::Error(error) => !self.fieldless_enum(error),
-                        Field::Owner(_) => true,
+                        Field::Owner(_) | Field::Record(_) => true,
                     }
             }) {
                 return Err(Error::new(
@@ -295,15 +319,18 @@ impl Aliases {
                 continue;
             };
             if payload.second.is_none()
-                && let Field::Value(value) = payload.first
-                && matches!(value.shape(), ResultShape::Scalar(_))
+                && match payload.first {
+                    Field::Record(_) => true,
+                    Field::Value(value) => matches!(value.shape(), ResultShape::Scalar(_)),
+                    Field::Error(_) | Field::Owner(_) => false,
+                }
             {
                 continue;
             }
             return Err(Error::new(
                 decl.span.clone(),
                 format!(
-                    "{}.{variant} can carry only one scalar as a Result success",
+                    "{}.{variant} can carry only one scalar or one plain struct as a Result success",
                     decl.name
                 ),
             ));
@@ -939,7 +966,9 @@ pub fn resolve(
     aliases: &mut Aliases,
     declarations: Vec<(String, Pending)>,
     functions: &[Function],
+    payloads: Vec<(Errors, usize, Vec<TypeName>)>,
 ) -> Result<()> {
+    let mut results = Vec::new();
     aliases.functions = functions
         .iter()
         .enumerate()
@@ -1093,10 +1122,24 @@ pub fn resolve(
             {
                 return Err(Error::new(span, format!("cannot redefine {name}")));
             }
+            if let Alias::Value(Ty::Result(success, errors)) = alias {
+                results.push((success, errors, span));
+            }
             aliases.names.insert(name.to_owned(), alias);
             Ok(())
         },
-    )
+    )?;
+    // Result aliases resolve before the fields of their enums.
+    aliases.resolve_payloads(payloads)?;
+    for (success, errors, site) in results {
+        match success {
+            ResultShape::Payload(member) => aliases.check_success_enum(member)?,
+            ResultShape::Nested(_, inner) => aliases.check_error_type(inner, &site)?,
+            _ => {}
+        }
+        aliases.check_error_type(errors, &site)?;
+    }
+    Ok(())
 }
 
 fn validate_shape(f: &crate::data::Signature) -> Result<()> {

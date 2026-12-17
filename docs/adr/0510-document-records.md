@@ -6,7 +6,7 @@ If an open issue precedes a malformed closed issue, does the first row
 reach stdout?
 
 ```sh
-rg -n 'fn (report|openIssuesCsv|nextIssue)|issue\.(open|done)|writeAll' examples/document-records/{src,tests/caller/src}
+rg -n 'fn (report|openIssuesCsv|nextIssue)|issue\.open|Step\.End|writeAll' examples/document-records/{src,tests/caller/src}
 ```
 
 Start at [main](../../examples/document-records/tests/caller/src/main.alu).
@@ -22,7 +22,7 @@ Accept the [issue schema](../../examples/document-records/README.md#accepted-jso
 as a complete array of UTF-8 JSON objects. The caller owns the source,
 one title buffer and the output. The [decoder](../../examples/document-records/src/json.alu)
 returns the ID, open flag, decoded title length and next input position.
-Only a final step with `done` set confirms the end of the document.
+[`Step.End`](0511-record-payloads.md) confirms the closing bracket and the end of the document.
 
 Keep the byte positions in the original body. For example, the escape
 `\u00e9` takes six bytes in the body and two in the title buffer.

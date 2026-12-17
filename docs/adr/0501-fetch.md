@@ -8,7 +8,7 @@ the final zero chunk. Can a caller see the first issue on stdout?
 ```sh
 rg -n 'issues-csv|readBody|\.done|openIssuesCsv|writeAll' examples/fetch/src
 rg -n 'Phase\.(Size|Trailers|Done)|UnexpectedEof' examples/http-codec/src/body.alu
-rg -n 'openIssuesCsv|nextIssue|issue.done|csvRow' examples/document-records/src/export.alu
+rg -n 'openIssuesCsv|nextIssue|Step.End|csvRow' examples/document-records/src/export.alu
 ```
 
 GET can write the entire array before it reports the error.

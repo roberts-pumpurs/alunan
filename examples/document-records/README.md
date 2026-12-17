@@ -72,17 +72,18 @@ embedded quotes and preserves line breaks.
 
 ## Select records yourself
 
-Call `nextIssue(body, 0, &mut title)` to start. When `step.done` is
-false, read `step.id` and `step.open`. Check `step.titleLen <= title.len()`
-before slicing `&title[0..step.titleLen]`. The next call overwrites the
+Call `nextIssue(body, 0, &mut title)` to start. Match the returned
+`Step` after handling any decode error. In `Step.Record(issue)`, read
+`issue.id` and `issue.open`. Check `issue.titleLen <= title.len()`
+before slicing `&title[0..issue.titleLen]`. The next call overwrites the
 title. To write one row without the header, pass those UTF-8 bytes to
 `csvRow(id, titleBytes, &mut dest)`. The writer trusts the decoder's
 UTF-8 check. If the row does not fit, it leaves `dest` unchanged.
 
-Call `nextIssue` again with the same body and `step.next`. The first
+Call `nextIssue` again with the same body and `issue.next`. The first
 call checks UTF-8 for the whole body. Later calls rely on that check.
 Do not start at an arbitrary byte or switch bodies mid-array. Continue
-until `done` confirms the closing bracket and trailing whitespace.
+until `Step.End` confirms the closing bracket and trailing whitespace.
 Only then has the decoder checked the whole document.
 [ADR 0510](../../docs/adr/0510-document-records.md) explains the storage choice.
 

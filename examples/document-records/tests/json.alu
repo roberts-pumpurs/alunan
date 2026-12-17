@@ -1,35 +1,39 @@
 use core::bytes::equal;
-use document_records::{DecodeError, Problem, nextIssue};
+use document_records::{DecodeError, Problem, Step, nextIssue};
 
 fn ends(data: Bytes, at: usize) -> Bool {
     let mut title = [0u8; 1];
     let Ok(step) = nextIssue(data, at, &mut title) else { return false; };
-    step.done && step.next == data.len()
+    match move step { Step.End => true, Step.Record(_) => false, }
 }
 
 fn testArray() -> Bool {
     let data = b" \r\n[ { \"op\\u0065n\" : true , \"title\":\"x\\n\", \"id\":42 } ,{\"id\":0,\"open\":false,\"title\":\"y\"}] \t";
     let mut title = [0u8; 2];
-    let Ok(first) = nextIssue(data, 0, &mut title) else { return false; };
-    if first.done || first.id != 42 || !first.open || first.next != 52 ||
+    let Ok(result) = nextIssue(data, 0, &mut title) else { return false; };
+    let first = match move result { Step.Record(row) => move row, Step.End => { return false; }, };
+    if first.id != 42 || !first.open || first.next != 52 ||
         first.titleLen != 2 || !equal(&title[0..title.len()], b"x\n") { return false; }
-    let Ok(last) = nextIssue(data, first.next, &mut title) else { return false; };
-    !last.done && last.id == 0 && !last.open && last.next > first.next &&
+    let Ok(finalStep) = nextIssue(data, first.next, &mut title) else { return false; };
+    let last = match move finalStep { Step.Record(row) => move row, Step.End => { return false; }, };
+    last.id == 0 && !last.open && last.next > first.next &&
         last.titleLen == 1 && title[0] == b'y' && ends(data, last.next)
 }
 
 fn testEmpty() -> Bool {
     let data = b"[{\"id\":0,\"title\":\"\",\"open\":false}]";
     let mut title = [0u8; 1];
-    let Ok(step) = nextIssue(data, 0, &mut title[0..0]) else { return false; };
-    !step.done && step.titleLen == 0 && ends(data, step.next) && ends(b" [\r\n] \t", 0)
+    let Ok(result) = nextIssue(data, 0, &mut title[0..0]) else { return false; };
+    let step = match move result { Step.Record(row) => move row, Step.End => { return false; }, };
+    step.titleLen == 0 && ends(data, step.next) && ends(b" [\r\n] \t", 0)
 }
 
 fn decodes(data: Bytes, expected: Bytes) -> Bool {
     let mut title = [0u8; 32];
-    let Ok(step) = nextIssue(data, 0, &mut title) else { return false; };
+    let Ok(result) = nextIssue(data, 0, &mut title) else { return false; };
+    let step = match move result { Step.Record(row) => move row, Step.End => { return false; }, };
     let n = step.titleLen;
-    !step.done && n <= title.len() && equal(&title[0..n], expected) && ends(data, step.next)
+    n <= title.len() && equal(&title[0..n], expected) && ends(data, step.next)
 }
 
 fn testEscapes() -> Bool {
@@ -72,7 +76,8 @@ fn rejects(data: Bytes, offset: usize, expected: Problem) -> Bool {
 fn testTitleCapacity() -> Bool {
     let data = b"[{\"title\":\"\\ud83d\\ude00\",\"id\":1,\"open\":true}]";
     let mut title = [0u8; 4];
-    let Ok(step) = nextIssue(data, 0, &mut title) else { return false; };
+    let Ok(result) = nextIssue(data, 0, &mut title) else { return false; };
+    let step = match move result { Step.Record(row) => move row, Step.End => { return false; }, };
     step.titleLen == 4 && equal(&title[0..title.len()], b"\xf0\x9f\x98\x80") &&
         rejects(b"[{\"title\":\"a\\ud83d\\ude00\"}]", 12, Problem.TitleTooLong) &&
         rejects(b"[{\"title\":\"abcde\"}]", 15, Problem.TitleTooLong)
@@ -100,7 +105,8 @@ fn testIdSyntax() -> Bool {
 fn testIdLimit() -> Bool {
     let data = b"[{\"id\":18446744073709551615,\"title\":\"\",\"open\":true}]";
     let mut title = [0u8; 1];
-    let Ok(step) = nextIssue(data, 0, &mut title) else { return false; };
+    let Ok(result) = nextIssue(data, 0, &mut title) else { return false; };
+    let step = match move result { Step.Record(row) => move row, Step.End => { return false; }, };
     step.id == 18446744073709551615 && ends(data, step.next) &&
         rejects(b"[{\"id\":18446744073709551616}]", 26, Problem.IdOverflow) &&
         rejects(b"[{\"id\":99999999999999999999}]", 26, Problem.IdOverflow)
@@ -139,7 +145,8 @@ fn testSyntax() -> Bool {
 
 fn invalidTail(data: Bytes, offset: usize) -> Bool {
     let mut title = [0u8; 1];
-    let Ok(first) = nextIssue(data, 0, &mut title) else { return false; };
+    let Ok(result) = nextIssue(data, 0, &mut title) else { return false; };
+    let first = match move result { Step.Record(row) => move row, Step.End => { return false; }, };
     match nextIssue(data, first.next, &mut title) {
         Ok(_) => false,
         Err(DecodeError.At(at, _)) => at == offset,

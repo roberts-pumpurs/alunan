@@ -118,6 +118,7 @@ first caller. Each step below can fail independently.
       Compare split reads and pipeline boundaries with an independent
       HTTP implementation. Deliver partial chunks before the next read.
 - [x] [Select and export issue records](adr/0510-document-records.md).
+- [x] [Distinguish a decoded issue from end of input](adr/0511-record-payloads.md).
       Compare JSON and CSV bytes and reject malformed input before output.
 - [x] [Fetch a document](adr/0501-fetch.md) from a
       [named peer](adr/0502-tcp-authority.md). Verify request bytes,

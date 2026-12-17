@@ -1,7 +1,9 @@
 use core::bytes::equal;
 use crate::strings::{Cursor, DecodeError, Problem};
 
-pub struct Step { pub done: Bool, pub id: usize, pub titleLen: usize, pub open: Bool, pub next: usize }
+pub struct Issue { pub id: usize, pub titleLen: usize, pub open: Bool, pub next: usize }
+
+pub enum Step { Record(Issue), End }
 
 fn skipSpace(input: &mut Cursor) -> Unit {
     let data = input.data;
@@ -74,7 +76,7 @@ fn record(input: &mut Cursor, title: &mut [u8]) -> Result<Step, DecodeError> {
     while at < input.data.len() {
         if input.take(b'}') {
             if !hasId || !hasTitle || !hasOpen { return Err(DecodeError.At(at, Problem.MissingField)); }
-            return Ok(Step { done: false, id, titleLen, open, next: input.at });
+            return Ok(Step.Record(Issue { id, titleLen, open, next: input.at }));
         }
         if hasId || hasTitle || hasOpen { expect(&mut input, b',')?; }
         let start = input.at;
@@ -111,7 +113,7 @@ fn record(input: &mut Cursor, title: &mut [u8]) -> Result<Step, DecodeError> {
     Err(DecodeError.At(at, Problem.Syntax))
 }
 
-// Start at zero and pass each step.next with the same body until done.
+// Start at zero and pass each issue.next with the same body until Step.End.
 // A record leaves next immediately after its closing brace.
 pub fn nextIssue(data: Bytes, at: usize, title: &mut [u8]) -> Result<Step, DecodeError> {
     let mut input = Cursor { data, at };
@@ -126,7 +128,7 @@ pub fn nextIssue(data: Bytes, at: usize, title: &mut [u8]) -> Result<Step, Decod
     if input.take(b']') {
         skipSpace(&mut input);
         if input.at != data.len() { return Err(DecodeError.At(input.at, Problem.Syntax)); }
-        return Ok(Step { done: true, id: 0, titleLen: 0, open: false, next: input.at });
+        return Ok(Step.End);
     }
     if at != 0 { expect(&mut input, b',')?; }
     record(&mut input, &mut title)

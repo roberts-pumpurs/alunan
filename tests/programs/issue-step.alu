@@ -1,0 +1,16 @@
+struct Issue { id: usize, titleLen: usize, open: Bool, next: usize }
+enum Step { Record(Issue), End }
+enum DecodeError { Invalid }
+
+fn nextIssue() -> Result<Step, DecodeError> {
+    let issue = Issue { id: 0, titleLen: 0, open: false, next: 33 };
+    Ok(Step.Record(move issue))
+}
+
+fn main() -> Int {
+    let Ok(step) = nextIssue() else { return 1; };
+    match move step {
+        Step.Record(issue) => { if issue.next == 33 { return 0; } 2 },
+        Step.End => 3,
+    }
+}

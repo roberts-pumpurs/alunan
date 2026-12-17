@@ -24,7 +24,8 @@ runner still checks that the index fits the state slice.
 ## Decision
 
 Allow a declared enum as the success type of `Result` when each variant
-has at most one scalar field. In the [imported example](../../tests/payload_enum.rs),
+has at most one scalar field. [ADR 0511](0511-record-payloads.md) extends
+this rule to a plain record. In the [imported example](../../tests/payload_enum.rs),
 follow `relay` to see which errors it maps. The caller handles failure with
 `let Ok(next) = relay(move result) else { return 9; };`. Then
 `match move next` consumes the decision. The compiler checks both

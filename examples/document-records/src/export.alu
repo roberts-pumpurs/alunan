@@ -1,6 +1,6 @@
 use core::bytes::copyBytes;
 use crate::csv::{CsvError, csvRow};
-use crate::json::nextIssue;
+use crate::json::{Step, nextIssue};
 use crate::strings::{DecodeError, Problem};
 
 pub fn openIssuesCsv(data: Bytes, title: &mut [u8], dest: &mut [u8])
@@ -11,8 +11,11 @@ pub fn openIssuesCsv(data: Bytes, title: &mut [u8], dest: &mut [u8])
     let mut used = header.len();
     let mut at = 0;
     while at < data.len() {
-        let issue = nextIssue(data, at, &mut title)?;
-        if issue.done { return Ok(used); }
+        let step = nextIssue(data, at, &mut title)?;
+        let issue = match move step {
+            Step.Record(row) => move row,
+            Step.End => { return Ok(used); },
+        };
         if issue.next <= at || issue.titleLen > title.len() {
             return Err(DecodeError.At(at, Problem.Syntax));
         }

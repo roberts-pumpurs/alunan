@@ -20,8 +20,10 @@ FULL_TITLE = "🚀".encode() * 256
 ACCEPTED = [
     b"[]",
     b' [{"title":"hidden","open":false,"id":2}]\n',
-    b'[{"title":"","id":0,"open":true}, {"open":false,"id":1,"title":"skip"},'
-    b'{"open":true,"title":"last","id":18446744073709551615}]',
+    (
+        b'[{"title":"","id":0,"open":true}, {"open":false,"id":1,"title":"skip"},'
+        b'{"open":true,"title":"last","id":18446744073709551615}]'
+    ),
     UNICODE,
     TITLE + br'\uD83D\uDE80 R\u012Bga \u6771\u4eac"}]',
     br'[{"\u0069d":42,"op\u0065n":true,"titl\u0065":"\",\r\n\t\/\\\b\f\u0000"}]',
@@ -84,7 +86,7 @@ def reference(data):
 
 def compare(compiler, binary, data, offset=None):
     native = subprocess.run(
-        [binary], input=data, capture_output=True, cwd=CALLER, timeout=30
+        [binary], input=data, capture_output=True, cwd=CALLER, timeout=30, check=False
     )
     if offset is None:
         expected = reference(data)
@@ -103,6 +105,7 @@ def compare(compiler, binary, data, offset=None):
         capture_output=True,
         cwd=CALLER,
         timeout=120,
+        check=False,
     )
     if interpreted.returncode != 0 or interpreted.stdout or interpreted.stderr:
         raise AssertionError((data, expected, interpreted))
@@ -110,6 +113,16 @@ def compare(compiler, binary, data, offset=None):
 
 def main(compiler):
     with TemporaryDirectory(dir=PACKAGE) as work:
+        issue = Path(work) / "issue"
+        subprocess.run(
+            [compiler, "run", "--locked", "--bin", "issue"], cwd=CALLER, check=True
+        )
+        subprocess.run(
+            [compiler, "build", "--locked", "--bin", "issue", "-o", issue],
+            cwd=CALLER,
+            check=True,
+        )
+        subprocess.run([issue], cwd=CALLER, check=True)
         binary = Path(work) / "caller"
         subprocess.run(
             [compiler, "build", "--locked", "--bin", "caller", "-o", binary],

@@ -1,0 +1,22 @@
+use document_records::{Issue, Step, nextIssue};
+
+fn emptyTitle(issue: Issue) -> Bool {
+    issue.id == 0 && !issue.open && issue.titleLen == 0
+}
+
+fn main() -> Int {
+    let data = b"[{\"id\":0,\"title\":\"\",\"open\":false}]";
+    let mut title = [0u8; 1];
+    let Ok(step) = nextIssue(data, 0, &mut title) else { return 1; };
+    let next = match &step {
+        Step.Record(issue) => issue.next,
+        Step.End => { return 2; },
+    };
+    let valid = match move step {
+        Step.Record(issue) => emptyTitle(move issue),
+        Step.End => false,
+    };
+    if !valid { return 3; }
+    let Ok(last) = nextIssue(data, next, &mut title) else { return 4; };
+    match move last { Step.Record(_) => 5, Step.End => 0, }
+}

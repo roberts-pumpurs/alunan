@@ -166,6 +166,7 @@ impl Errors {
             else {
                 return Err(Error::new(part.span.clone(), "expected an error type"));
             };
+            aliases.check_error_type(error, &part.span)?;
             errors = errors.union(error);
         }
         Ok(errors)

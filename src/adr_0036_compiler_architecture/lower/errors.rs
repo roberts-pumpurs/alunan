@@ -71,6 +71,9 @@ impl Builder<'_> {
                 ),
             ));
         }
+        self.defs
+            .aliases
+            .check_error_type(c.member, &constructor.span)?;
         Ok((Ty::Result(ok, c.member), Op::WrapError(value, c)))
     }
 
@@ -113,6 +116,7 @@ impl Builder<'_> {
         let mut field = |i: usize| {
             let ty = match c.payload.field(i) {
                 recover::Field::Value(set) => set.shape().ty(),
+                recover::Field::Record(record) => Ty::Record(record),
                 recover::Field::Error(errors)
                     if i == 1
                         && let Some((ResultShape::Recovery(record, _), _)) = expected =>
@@ -145,7 +149,10 @@ impl Builder<'_> {
         let op = if c.payload.second.is_some() {
             let second = field(1)?;
             Op::PairError([first, second], c)
-        } else if matches!(c.payload.first, recover::Field::Value(_)) {
+        } else if matches!(
+            c.payload.first,
+            recover::Field::Value(_) | recover::Field::Record(_)
+        ) {
             Op::ScalarError(first, c)
         } else {
             Op::WrapError(first, c)

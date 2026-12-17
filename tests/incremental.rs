@@ -2769,6 +2769,31 @@ fn subtract_assign_rechecks_guards_and_counter_progress_after_edits() {
 }
 
 #[test]
+fn payload_enum_rechecks_the_declared_record_after_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("step.alu");
+    let source = include_str!("programs/issue-step.alu");
+    fs::write(&file, source).unwrap();
+    let original = invoke(home, &file, "run", &[]);
+    assert!(original.status.success(), "{original:?}");
+
+    let other = source.lines().next().unwrap().replace("Issue", "Other");
+    let changed = format!(
+        "{other}\n{}",
+        source.replace("Record(Issue)", "Record(Other)")
+    );
+    let error = rejected_edits(home, &file, &changed);
+    assert!(
+        error.contains("expected Other, found Issue") && error.contains("step.alu:8:"),
+        "{error}"
+    );
+
+    fs::write(&file, changed.replace("issue = Issue", "issue = Other")).unwrap();
+    assert_eq!(invoke(home, &file, "run", &[]), original);
+}
+
+#[test]
 fn scalar_error_rechecks_the_payload_and_destination_after_edits() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("source.alu");

@@ -67,6 +67,7 @@ pub enum CleanupOwner {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Field {
     Value(CompletedValue),
+    Record(crate::adr_0035_library_policies::Record),
     Owner(CleanupOwner),
     Error(Errors),
 }
@@ -75,6 +76,7 @@ impl Field {
     pub fn name(self, aliases: &crate::aliases::Aliases) -> String {
         match self {
             Self::Value(set) => set.shape().ty().name(aliases),
+            Self::Record(record) => Ty::Record(record).name(aliases),
             Self::Owner(CleanupOwner::Buffer(view)) => view.owner_name().to_owned(),
             Self::Owner(CleanupOwner::Record(id)) => aliases.records.name(id),
             Self::Owner(CleanupOwner::File { .. }) => "AppendFile".to_owned(),
@@ -377,6 +379,92 @@ fn main() -> Int {
 }
 "#;
 
+    const STEP: &str = r#"
+struct Issue { id: usize, titleLen: usize, open: Bool, next: usize }
+enum Step { Record(Issue), End }
+enum DecodeError { Invalid }
+type Decoded = Result<Step, DecodeError>;
+
+fn decode(done: Bool) -> Decoded {
+    if done { return Ok(Step.End); }
+    let issue = Issue { id: 1, titleLen: 2, open: true, next: 4 };
+    Ok(Step.Record(move issue))
+}
+
+fn forward(result: Decoded) -> Result<Step, DecodeError> {
+    let step = (move result)?;
+    match move step {
+        Step.Record(row) => Ok(Step.Record(move row)),
+        Step.End => Ok(Step.End),
+    }
+}
+
+fn main() -> Int {
+    let result = decode(false);
+    let active = match &result {
+        Ok(step) => match &step { Step.Record(row) => row.open, Step.End => false },
+        Err(_) => false,
+    };
+    let Ok(step) = forward(move result) else { return 1; };
+    match move step {
+        Step.Record(row) => { if active && row.next == 4 { return 0; } 2 },
+        Step.End => 3,
+    }
+}
+"#;
+
+    #[test]
+    fn result_payload_enum_carries_a_struct_by_value() {
+        compile(STEP).unwrap();
+        let via_alias = STEP.replace("Record(Issue)", "Record(Row)");
+        compile(&format!("type Row = Issue; {via_alias}")).unwrap();
+    }
+
+    #[test]
+    fn result_payload_enum_checks_struct_identity_and_moves() {
+        for (original, replacement, reason) in [
+            (
+                "let issue = Issue",
+                "let issue = Other",
+                "expected Issue, found Other",
+            ),
+            (
+                "Record(move issue)",
+                "Record(issue)",
+                "use move to transfer a struct",
+            ),
+            (
+                "Record(move issue)",
+                "Record(copy issue)",
+                "does not implement Copy",
+            ),
+            (
+                "Ok(Step.Record",
+                "let taken = move issue; Ok(Step.Record",
+                "moved struct",
+            ),
+            (
+                "row.open",
+                "{ let taken = move row; true }",
+                "cannot move a shared receiver",
+            ),
+            ("row.open", "&row.open", "borrowed field would outlive"),
+            ("Step.End);", "Step.End(1));", "does not take a payload"),
+        ] {
+            let src = format!(
+                "struct Other {{ id: usize, titleLen: usize, open: Bool, next: usize }} {}",
+                STEP.replacen(original, replacement, 1)
+            );
+            let error = compile(&src)
+                .err()
+                .expect("invalid record payload accepted");
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+    }
+
     #[test]
     fn result_payload_enum_survives_let_else_match_and_propagation() {
         compile(LAUNCH).unwrap();
@@ -436,7 +524,67 @@ fn main() -> Int {
     }
 
     #[test]
-    fn result_payload_enum_only_accepts_single_scalar_fields() {
+    fn result_payload_enum_rejects_owners_views_and_nested_struct_payloads() {
+        for (declaration, reason) in [
+            ("struct Row { text: Bytes }", "borrowed views"),
+            (
+                "struct Row { issue: View } struct View { title: &str }",
+                "borrowed views",
+            ),
+            ("struct Row<A> { data: Buffer<A> }", "allocator identity"),
+            ("struct Row<S, G> { file: AppendFile<S, G> }", "file policy"),
+            (
+                "struct Row { n: usize } enum Outer { Wrap(Step) }",
+                "cannot nest Step",
+            ),
+            (
+                "struct Row { n: usize } enum Other { Pair(Row, DecodeError) }",
+                "only field",
+            ),
+        ] {
+            let source = format!(
+                "type Decoded = Result<Step, DecodeError>;
+                 enum Step {{ Record(Row), End }}
+                 enum DecodeError {{ Invalid }}
+                 {declaration}"
+            );
+            let error = compile(&source)
+                .err()
+                .expect("invalid struct payload accepted");
+            assert!(
+                error.message.contains(reason),
+                "{error:?} expected {reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn result_payload_enum_with_a_struct_cannot_be_an_error() {
+        for use_site in [
+            "type Failure = Result<usize, Step>;",
+            "type Failure = Result<Result<usize, Step>, DecodeError>;",
+            "fn fail() -> Result<usize, Step | DecodeError> { Err(Step.End) }",
+            "fn fail() -> Int needs Raise<Step> { Raise.raise(Step.End) }",
+        ] {
+            let source = format!("{STEP} {use_site}");
+            let error = compile(&source).err().expect("used Step as an error");
+            assert!(error.message.contains("Step carries a struct"), "{error:?}");
+            assert!(error.span.start >= STEP.len(), "{error:?}");
+        }
+        let error = compile(
+            "struct Row { id: usize }
+             enum Step { Record(Row), Failed(ReadError) }
+             fn map(result: Result<usize, ReadError>) -> Unit {
+                 let mapped = (move result).mapErr(Step.Failed);
+             }",
+        )
+        .err()
+        .expect("mapped an error to Step");
+        assert!(error.message.contains("Step carries a struct"), "{error:?}");
+    }
+
+    #[test]
+    fn result_payload_enum_rejects_errors_pairs_and_unions() {
         for field in ["GraphError", "usize, GraphError", "usize | Bool"] {
             for declaration in [
                 "type Claim = Result<Launch, GraphError>;",

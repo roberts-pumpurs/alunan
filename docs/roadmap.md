@@ -143,7 +143,9 @@ The [fetch command](../examples/fetch/README.md) checks the
 [requested name and port](adr/0502-tcp-authority.md) before DNS lookup.
 The resolved address needs a separate connection grant. [GET](adr/0501-fetch.md)
 streams bytes as they arrive. The [issue exporter](adr/0510-document-records.md)
-waits for complete framing and valid JSON before writing CSV.
+waits for complete framing and valid JSON before writing CSV. Only
+[`Step.Record(issue)`](adr/0511-record-payloads.md) carries a row.
+`Step.End` confirms the end of the array.
 
 Local peers on macOS and Linux verified deadlines, cancellation and
 backpressure. The client closes after one request and rejects redirects.
