@@ -90,6 +90,10 @@ the remaining P2 extensions.
    schedules recover both admission slots. Lean checks the individual
    traces. The native probe checks wake order and cleanup with scripted
    writes. Delivery to stdout and eventual readiness remain open.
+   The [fallible cursor](../tests/programs/fallible-finite-cursor.alu)
+   passes the compiler's progress check. Lean export of `scan` stops at
+   `Result<Bool, Fault>`. Compare the exported return and final counter
+   with both engines for byte 0, byte 255, exhaustion and failure.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run
