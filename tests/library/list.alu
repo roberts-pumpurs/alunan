@@ -1,0 +1,17 @@
+use std::fs::{FsList, readDir, ListError};
+use std::io::{Stdout, writeAll};
+
+fn main() -> Int needs FsList, Stall, Stdout {
+    let mut buffer = [0u8; 16];
+    let n = match readDir(&mut buffer) {
+        Ok(n) => n,
+        Err(ListError.Full) => { return 3; },
+        Err(ListError.Open(_)) => { return 4; },
+        Err(ListError.Read(_)) => { return 5; },
+        Err(ListError.Close(_)) => { return 6; },
+        Err(ListError.OpenClose(_)) => { return 7; },
+        Err(ListError.ReadClose(_)) => { return 8; },
+        Err(ListError.FullClose(_)) => { return 9; },
+    };
+    match writeAll(&buffer[0..n]) { Ok(_) => 0, Err(_) => 11, }
+}

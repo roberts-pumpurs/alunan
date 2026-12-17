@@ -4568,3 +4568,48 @@ fn supervised_child_needs_all_permissions_and_the_launch_thread() {
         fn main() -> Int needs Threads, Spawn, ChildWait, SignalSend, Stall {{ parallel(work) }}"));
     err(dir, &["check", "child.alu"], "worker cannot supervise");
 }
+
+#[test]
+fn directory_listing_keeps_names_whole_and_consumes_each_cursor() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/list.alu");
+    write(dir, "list.alu", source);
+    ok(dir, &["build", "list.alu", "-o", "list"]);
+    write(dir, "visit.alu", include_str!("library/visit-dir.alu"));
+    ok(dir, &["build", "visit.alu", "-o", "visit"]);
+    with_faults(dir, source, include_str!("library/list-errors.c"));
+    assert!(
+        Command::new("python3")
+            .arg("tests/library/list.py")
+            .arg(dir.join("list"))
+            .arg(dir.join("caller"))
+            .arg(dir.join("visit"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let report = ok(dir, &["explain", "--host", "list.alu"]);
+    assert!(
+        String::from_utf8(report.stdout)
+            .unwrap()
+            .contains("binding FsList.entries  ALUNAN_DIR_LIST=")
+    );
+    err(
+        dir,
+        &["check", "list.alu", "--target", "wasm32-wasip3"],
+        "has no binding for FsList",
+    );
+    write(dir, "list.alu", &source.replace("needs FsList, ", "needs "));
+    err(dir, &["check", "list.alu"], "FsList");
+    write(
+        dir,
+        "list.alu",
+        &source.replace("match readDir(", "match FsList.entries("),
+    );
+    err(
+        dir,
+        &["check", "list.alu"],
+        "directory enumeration requires readDir",
+    );
+}

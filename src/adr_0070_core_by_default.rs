@@ -36,6 +36,7 @@ pub const SOURCES: &[Source] = &[
     library!("std::fs", "recordSynced", "recordSynced"; "SyncedError"),
     library!("std::fs", "readInto", "readInto"),
     library!("std::fs", "readFile", "readFile"),
+    library!("std::fs", "visitDir", "visitDir"),
     library!("std::time", "elapsed", "elapsed"),
     library!("std::time", "elapsedSince", "elapsedSince"),
     Source {
@@ -174,6 +175,9 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     (
         "std::fs",
         &[
+            "FsList",
+            "ListError",
+            "readDir",
             "PathPolicy",
             "ReadDir",
             "ReadFile",
@@ -230,6 +234,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
     {
         let space = match name {
             "parallel"
+            | "readDir"
             | "runChild"
             | "serve"
             | "withConnection"
@@ -245,9 +250,11 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::net", "serve") => crate::host::SERVE.into(),
                 ("std::net", "withConnection") => crate::host::CONNECT.into(),
                 ("std::net", "withResolvedConnection") => crate::host::RESOLVED_CONNECT.into(),
+                ("std::fs", "readDir") => crate::host::READ_DIR.into(),
                 ("std::process", "runChild") => crate::host::RUN_CHILD.into(),
                 ("std::thread", "parallel") => crate::host::PARALLEL.into(),
-                ("std::io", "Stdout" | "Stderr")
+                ("std::fs", "FsList" | "ListError")
+                | ("std::io", "Stdout" | "Stderr")
                 | (
                     "std::board::chipA" | "std::net" | "std::thread" | "std::process"
                     | "std::random" | "std::time",

@@ -23,6 +23,7 @@ pub const LAMP: &str = "zzAluHostLamp";
 pub const EVENTS: &str = "zzAluHostEvents";
 pub const IRQ0: &str = "zzAluHostIrq0";
 pub const LINE: &str = "zzAluHostWithLine";
+pub const READ_DIR: &str = "zzAluHostReadDir";
 pub const RUN_CHILD: &str = "zzAluHostRunChild";
 pub const PARALLEL: &str = "zzAluHostParallel";
 pub fn chip_service(service: &str) -> bool {
@@ -93,6 +94,14 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     }) {
         select!("child.alu");
     }
+    if items.iter().any(|s| {
+        matches!(
+            s.as_str(),
+            READ_DIR | "zzAluHostFsList" | "zzAluHostListError"
+        )
+    }) {
+        select!("list.alu");
+    }
     if items.contains(PARALLEL) {
         select!("parallel.alu");
     }
@@ -138,6 +147,8 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         }
         "zzAluHostNetClose" => any(&[CONNECT, RESOLVED_CONNECT, SERVE]),
         "zzAluHostLineConfigure" => items.contains(LINE),
+        "zzAluHostListError" => any(&[READ_DIR, "zzAluHostFsList"]),
+        "zzAluHostFsList" => items.contains(READ_DIR),
         "zzAluHostChildError" => any(&[RUN_CHILD, "zzAluHostSpawn"]),
         "zzAluHostSpawn" | "zzAluHostChildWait" | "zzAluHostSignalSend" => {
             items.contains(RUN_CHILD)
@@ -267,6 +278,15 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         },
                     ));
                 }
+                if svc.name == "zzAluHostFsList"
+                    && visibility.toolchain(&svc.operations[0].span)
+                    && !(sig.name == READ_DIR && visibility.toolchain(&sig.span))
+                {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "directory enumeration requires readDir",
+                    ));
+                }
                 if matches!(name(&svc.name), "Spawn" | "ChildWait" | "SignalSend")
                     && visibility.toolchain(&svc.operations[0].span)
                     && !(sig.name == RUN_CHILD && visibility.toolchain(&sig.span))
@@ -363,6 +383,11 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 {
                     return Err(fail(
                         "a connection callback cannot block its worker on name resolution",
+                    ));
+                }
+                if serving && callee.name == READ_DIR && visibility.toolchain(&callee.span) {
+                    return Err(fail(
+                        "a connection callback cannot block its worker on directory enumeration",
                     ));
                 }
                 if callee.name == RUN_CHILD && visibility.toolchain(&callee.span) {
@@ -469,6 +494,7 @@ pub fn emit(
         if !matches!(
             family,
             "zzAluHostRandomError"
+                | "zzAluHostListError"
                 | "zzAluHostChildError"
                 | "zzAluHostClockError"
                 | "zzAluHostConnectError"
@@ -522,7 +548,7 @@ pub fn emit(
         // The shared stdio loops precede the target provider.
         c.insert_str(0, "#define ALU_NETWORK\n");
     }
-    if directory || network {
+    if directory || network || names.contains("FsList") {
         c.push_str("\n#define ALU_BIND_STDIO\n");
         for service in ["Stdin", "Stdout", "Stderr"] {
             let used = u8::from(names.contains(service));
@@ -549,6 +575,7 @@ pub fn emit(
         ("NetConnect", "CONNECT"),
         ("Resolve", "RESOLVE"),
         ("Spawn", "CHILD"),
+        ("FsList", "LIST_DIR"),
     ] {
         if names.contains(service) {
             c.push_str(&format!("\n#define ALU_{flag}\n"));
@@ -573,6 +600,9 @@ pub fn emit(
         c.push_str("\n#define ALU_PARALLEL\n");
     }
     c.push_str(include_str!("native.c"));
+    if names.contains("FsList") {
+        c.push_str(include_str!("list.c"));
+    }
     if names.contains("Spawn") {
         c.push_str(include_str!("child.c"));
     }

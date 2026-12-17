@@ -41,6 +41,10 @@ static int prepare_host(void) {
   if (signal(SIGPIPE, SIG_IGN) == SIG_ERR)
     return 0;
 #endif
+#ifdef ALU_LIST_DIR
+  if (!list_grant())
+    return 0;
+#endif
 #ifdef ALU_CHILD
   if (!child_grant())
     return 0;

@@ -77,6 +77,7 @@ subset leaves the rest of a proposal open.
 | 0005, 0089, 0171 | [Task output](adr/0171-task-output.md) lets a third peer finish while stdout and stderr are both full on one worker. The WebSocket client resumes a 1 MiB reply after a short write. | On macOS and Linux, open output streams used by a connection callback must have `O_NONBLOCK`. Regular files can still block. |
 | 0151, 0172 | [Delimited reads](adr/0172-delimited-reads.md) preserve buffered bytes after LF. Both WebSocket roles reject a header block that cannot fit its terminator. | The line helper consumes a full destination on overflow. The caller checks CRLF. |
 | 0173 | [Supervised child](adr/0173-supervised-child.md) runs one launcher-selected executable with empty environment and private standard streams. | Native launch thread only. No descriptor export, caller arguments, sandbox or control over descendants. |
+| 0174 | [Directory listing](adr/0174-directory-listing.md) returns complete names in caller storage. The visitor runs after successful close. | Native, one managed directory per command. No recursion or continuation. |
 
 ### What changed after writing the WebSocket pair
 

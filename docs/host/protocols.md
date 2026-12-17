@@ -9,6 +9,10 @@ visible through handlers. A wrapper cannot silently weaken a guarantee.
 
 ## Files and publication
 
+The [native listing](../adr/0174-directory-listing.md) implements
+readDir for one managed directory and closes the cursor before the
+first visit. Recursive walks and continuations remain proposals.
+
 * readDir borrows a qualified directory, opens one cursor, consumes whole
   entries under FsList and releases the cursor on every exit. Treat a
   continuation as opaque and valid only for that cursor. walkDir adds

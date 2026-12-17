@@ -138,6 +138,18 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                         names.extend(["syscall", "__fxstat"]);
                     }
                 }
+                "FsList" => names.extend([
+                    "getenv",
+                    "strncmp",
+                    "strlen",
+                    "open",
+                    "close",
+                    "fdopendir",
+                    "readdir",
+                    "closedir",
+                    "strcmp",
+                    "fcntl",
+                ]),
                 "FsRead" => names.extend(["read"]),
                 "FsAppend" => names.extend(["write"]),
                 "FsSync" => names.extend(["fsync"]),

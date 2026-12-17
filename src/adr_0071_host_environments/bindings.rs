@@ -51,6 +51,7 @@ const NATIVE: &[Binding] = bindings! {
     NetSend.deadline => NetSend_deadline in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetSend.writeBefore => NetSend_writeBefore in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetSend.write => NetSend_write in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
+    FsList.entries => FsList_entries in "adr_0071_host_environments/list.c", "ALUNAN_DIR_LIST=managed:/absolute/directory";
     FsOpenRead.openRead => grant_read in "adr_0071_host_environments/files.c", "ReadDir loan";
     FsOpenAppend.openAppend => grant_append in "adr_0071_host_environments/files.c", "AppendDir loan";
     FsRead.read => read_regular in "adr_0071_host_environments/files.c", "ReadFile loan";
@@ -138,6 +139,7 @@ impl Binding {
             ("EventsQuery" | "LineConfigure" | "OverrunAck", _) => {
                 "src/adr_0071_host_environments/chip_a.alu"
             }
+            ("FsList", _) => "src/adr_0071_host_environments/list.alu",
             (s, _) if s.starts_with("Fs") => "src/adr_0036_compiler_architecture/lower/append.rs",
             _ => "src/adr_0071_host_environments/services.alu",
         }

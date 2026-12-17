@@ -24,6 +24,11 @@ for cpu in aarch64 x86_64; do
     "$alu" dump-c --target "$target" tests/library/child.alu > "$dir/child.c"
     compile -include "$PWD/tests/library/child-wait.c" "$dir/child.c" -o "$dir/observed"
     compile tests/library/child-probe.c -o "$dir/probe"
+    "$alu" build --target "$target" tests/library/list.alu -o "$dir/list"
+    "$alu" dump-c --target "$target" tests/library/list.alu > "$dir/list.c"
+    compile -include "$PWD/tests/library/list-errors.c" "$dir/list.c" -o "$dir/list-errors"
+    "$alu" build --target "$target" tests/library/visit-dir.alu -o "$dir/visit"
+    cp tests/library/list.py "$dir/"
     cp tests/library/child.py "$dir/"
     cp tests/library/task-output.py "$dir/"
     "$alu" build --target "$target" tests/library/i2c.alu -o "$dir/i2c"
@@ -44,6 +49,7 @@ for cpu in aarch64 x86_64; do
     docker run --rm --platform "linux/$arch" --network none \
         -v "$dir:/checks:ro" python:3.12-slim sh -ec '
             cd /checks
+            python3 list.py ./list ./list-errors ./visit
             python3 child.py ./child ./observed ./probe
             ./signed
             ./i2c

@@ -1,0 +1,12 @@
+enum zzAluHostListError {
+    Open(usize), Read(usize), Full, Close(usize),
+    OpenClose(usize), ReadClose(usize), FullClose(usize)
+}
+effect zzAluHostFsList {
+    fn entries(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, zzAluHostListError>;
+}
+
+fn zzAluHostReadDir(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, zzAluHostListError>
+    needs zzAluHostFsList, Stall {
+    zzAluHostFsList.entries(&mut dest)
+}

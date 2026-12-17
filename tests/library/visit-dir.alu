@@ -1,0 +1,19 @@
+use std::fs::{FsList, ListError, visitDir};
+use std::io::{Stdout, writeAll};
+
+fn name(stop: Bool, entry: Bytes) -> Bool needs Stdout, Stall {
+    let end = [0u8; 1];
+    match writeAll(entry) { Ok(_) => {}, Err(_) => { return false; }, };
+    match writeAll(&end[0..1]) { Ok(_) => {}, Err(_) => { return false; }, };
+    !stop
+}
+
+fn main(argv: &[Bytes]) -> Int needs FsList, Stall, Stdout {
+    let stop = argv.len() > 1;
+    let mut storage = [0u8; 16];
+    match visitDir(&mut storage, bind(name, stop)) {
+        Ok(done) => { if done { return 0; } 1 },
+        Err(ListError.Full) => 3,
+        Err(_) => 4,
+    }
+}

@@ -1,0 +1,17 @@
+use std::fs::{FsList, ListError, readDir};
+
+// Return false when the visitor stops. No callback runs until the cursor closes.
+pub fn visitDir<E: NoRaise>(storage: &mut [u8], visit: fn(Bytes) -> Bool needs E)
+    -> Result<Bool, ListError> needs FsList, Stall, E {
+    let n = readDir(&mut storage)?;
+    let mut start = 0;
+    let mut i = 0;
+    while i < n {
+        if storage[i] == 0u8 {
+            if !visit(&storage[start..i]) { return Ok(false); }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    Ok(true)
+}

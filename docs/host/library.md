@@ -24,6 +24,9 @@ The table includes proposed helpers. Declare effects on
 | io.visitLines on stdin | whether any visit returned true | Stdin, Stall, Alloc<A>, Free<A> and callback effects |
 | net.readExact on a TcpStream | Unit | NetReceive, Stall, Suspend |
 | net.sendAll and net.sendAllBefore on a TcpStream | Unit | NetSend, Stall, Suspend |
+| [fs.readDir](../adr/0174-directory-listing.md) | byte count for complete names, including zero terminators | FsList, Stall |
+| [fs.visitDir](../../src/library/visitDir.alu) | whether every visitor call returned true | FsList, Stall and callback effects |
+| [process.runChild](../adr/0173-supervised-child.md) | exit status | Spawn, ChildWait, SignalSend, Stall |
 | fs.append on an AppendFile<S> | Unit | FsAppend<S> |
 | fs.record on an AppendDir<S> | Unit | FsOpenAppend<S>, FsAppend<S>, FsClose<S> |
 | fs.recordSynced | Unit | fs.record set plus FsSync<S> |
