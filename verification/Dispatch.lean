@@ -15,14 +15,14 @@ structure Binding where
   stack : Nat
   fragment : Nat
   limit : Nat
-  deriving DecidableEq, BEq
+  deriving DecidableEq
 
 def Binding.valid (b : Binding) : Bool :=
   b.base ≤ b.message && b.message + 1048576 ≤ b.stack &&
   b.stack ≤ b.fragment && b.fragment < b.limit
 
 def separate (a b : Binding) : Bool :=
-  a.valid && b.valid && a.admission != b.admission && a.fd != b.fd &&
+  a.admission != b.admission && a.fd != b.fd &&
   (a.worker != b.worker || a.slot != b.slot) &&
   (a.limit ≤ b.base || b.limit ≤ a.base)
 
@@ -59,129 +59,310 @@ def matchesStep (before after : Snapshot) (s : Sample) : Bool :=
 
 abbrev Pool := Nat → Snapshot
 
-def bound (a b : Binding) (s : Sample) : Bool :=
-  decide (s.actor = s.storage.admission ∧ (s.storage = a ∨ s.storage = b))
+inductive Action where
+  | admit (b : Binding)
+  | frame (s : Sample) (recipient : Option Nat)
+  | retire (b : Binding)
 
-def replay (a b : Binding) (pool : Pool) : List Sample → Option Pool
-  | [] => some pool
-  | s :: rest => do
-    guard (bound a b s)
-    let next ← interleaved.reference (pool s.actor) s.frame
-    guard (matchesStep (pool s.actor) next s)
-    replay a b (fun i => if i = s.actor then next else pool i) rest
+structure State where
+  live : List Binding
+  seen : List Nat
+  pool : Pool
 
-inductive Follows (a b : Binding) : Pool → List Sample → Pool → Prop where
-  | stop (p) : Follows a b p [] p
-  | advance {p q : Pool} {s : Sample} {rest : List Sample} {next : Snapshot}
-      (bound : s.actor = s.storage.admission ∧ (s.storage = a ∨ s.storage = b))
-      (step : interleaved.reference (p s.actor) s.frame = some next)
-      (bytes : matchesStep (p s.actor) next s)
-      (tail : Follows a b (fun i => if i = s.actor then next else p i) rest q) :
-      Follows a b p (s :: rest) q
+def initial : State := ⟨[], [], fun _ => interleaved.initial⟩
 
-theorem checked {a b : Binding} {p q : Pool} {samples : List Sample}
-    (result : replay a b p samples = some q) : Follows a b p samples q := by
-  induction samples generalizing p with
-  | nil => simp [replay] at result; subst q; exact .stop _
-  | cons s rest ih =>
-    by_cases valid : bound a b s
-    · cases h : interleaved.reference (p s.actor) s.frame with
-      | none => simp [replay, valid, h] at result
-      | some next =>
-        by_cases bytes : matchesStep (p s.actor) next s
-        · simp [replay, valid, h, bytes] at result
-          exact .advance (of_decide_eq_true valid) h bytes (ih result)
-        · simp [replay, guard, failure, valid, h, bytes] at result
-    · simp [replay, guard, valid] at result
+def Sample.destination (s : Sample) : Option Nat :=
+  if s.output.isEmpty then none else some s.actor
 
-theorem sessions {a b : Binding} {p q : Pool} {samples : List Sample}
-    (history : Sessions p) (run : Follows a b p samples q) : Sessions q := by
-  induction run with
-  | stop => exact history
-  | advance _ step _ _ ih => exact ih (.advance _ _ history step)
+def step (p : State) : Action → Option State
+  | .admit b =>
+    if b.admission ∉ p.seen ∧ b.valid ∧ ∀ a ∈ p.live, separate b a then
+      some {p with live := b :: p.live, seen := b.admission :: p.seen}
+    else none
+  | .frame s recipient => do
+    guard (s.storage ∈ p.live ∧ s.actor = s.storage.admission ∧ recipient = s.destination)
+    let next ← interleaved.reference (p.pool s.actor) s.frame
+    guard (matchesStep (p.pool s.actor) next s)
+    return {p with pool := fun i => if i = s.actor then next else p.pool i}
+  | .retire b =>
+    if b ∈ p.live then
+      some {p with live := p.live.filter (·.admission != b.admission)}
+    else none
 
-def initial : Pool := fun _ => interleaved.initial
+def replay (p : State) (xs : List Action) := xs.foldlM step p
 
-theorem untouched {a b : Binding} {p q : Pool} {samples : List Sample}
-    (run : Follows a b p samples q) {i : Nat}
-    (ha : i ≠ a.admission) (hb : i ≠ b.admission) : q i = p i := by
-  induction run with
-  | stop => rfl
-  | @advance p q s rest next live _ _ _ ih =>
+structure Invariant (p : State) : Prop where
+  storage : ∀ b ∈ p.live, b.valid ∧ b.admission ∈ p.seen
+  apart : p.live.Pairwise fun b a => separate b a
+  fresh : ∀ i ∉ p.seen, p.pool i = interleaved.initial
+  history : Sessions p.pool
+
+theorem frameStep {p q : State} {s : Sample} {recipient}
+    (ok : step p (.frame s recipient) = some q) :
+    s.storage ∈ p.live ∧ s.actor = s.storage.admission ∧ recipient = s.destination ∧
+    ∃ next, interleaved.reference (p.pool s.actor) s.frame = some next ∧
+      matchesStep (p.pool s.actor) next s ∧
+      q = {p with pool := fun i => if i = s.actor then next else p.pool i} := by
+  simp [step, guard] at ok
+  split at ok
+  · next bound =>
+    simp at ok
+    obtain ⟨next, ref, bytes⟩ := Option.bind_eq_some_iff.mp ok
+    simp [failure] at bytes
+    split at bytes
+    · next matchBytes =>
+      simp at bytes
+      exact ⟨bound.1, bound.2.1, bound.2.2, next, ref, matchBytes, bytes.symm⟩
+    · contradiction
+  · contradiction
+
+theorem Invariant.preserve {p q : State} {e : Action} (inv : Invariant p)
+    (ok : step p e = some q) : Invariant q := by
+  cases e with
+  | admit b =>
+    simp [step] at ok
+    obtain ⟨⟨_, valid, apart⟩, rfl⟩ := ok
+    refine ⟨?_, List.pairwise_cons.mpr ⟨apart, inv.apart⟩, ?_, inv.history⟩
+    · intro a ha
+      rcases List.mem_cons.mp ha with rfl | mem
+      · exact ⟨valid, .head _⟩
+      · exact ⟨(inv.storage a mem).1, .tail _ (inv.storage a mem).2⟩
+    · exact fun i unseen => inv.fresh i (fun mem => unseen (.tail _ mem))
+  | retire b =>
+    simp [step] at ok
+    obtain ⟨_, rfl⟩ := ok
+    exact ⟨fun a mem => inv.storage a (List.mem_filter.mp mem).1,
+      inv.apart.filter _, inv.fresh, inv.history⟩
+  | frame s recipient =>
+    obtain ⟨mem, actor, _, next, ref, _, rfl⟩ := frameStep ok
+    refine ⟨inv.storage, inv.apart, ?_, .advance _ _ inv.history ref⟩
+    intro i unseen
     have other : i ≠ s.actor := by
-      rcases live with ⟨eq, rfl | rfl⟩ <;> simp_all
-    simpa [other] using ih
+      intro eq
+      exact unseen (by rw [eq, actor]; exact (inv.storage _ mem).2)
+    exact (ite_eq_right other).trans (inv.fresh i unseen)
 
-def complete (q : Pool) (a b : Binding) : Bool :=
-  (q a.admission).delivered != .Idle && (q b.admission).delivered != .Idle
+theorem checked {p q : State} {xs : List Action} (inv : Invariant p)
+    (run : replay p xs = some q) : Invariant q := by
+  induction xs generalizing p with
+  | nil => simp [replay] at run; exact run ▸ inv
+  | cons e xs ih =>
+    rw [replay, List.foldlM_cons] at run
+    obtain ⟨r, first, rest⟩ := Option.bind_eq_some_iff.mp run
+    exact ih (inv.preserve first) rest
 
-def Delivered (q : Pool) (a b : Binding) : Prop :=
+theorem starts : Invariant initial :=
+  ⟨by simp [initial], .nil, fun _ _ => rfl, .start⟩
+
+theorem prefixes {q : State} {xs ys : List Action}
+    (run : replay initial (xs ++ ys) = some q) :
+    ∃ p, replay initial xs = some p ∧ Invariant p ∧ replay p ys = some q := by
+  rw [replay, List.foldlM_append] at run
+  obtain ⟨p, first, rest⟩ := Option.bind_eq_some_iff.mp run
+  exact ⟨p, first, checked starts first, rest⟩
+
+def Action.affects (i : Nat) : Action → Prop
+  | .admit _ => False
+  | .frame s _ => s.actor = i
+  | .retire b => b.admission = i
+
+theorem untouched {p q : State} {xs : List Action} {b : Binding}
+    (run : replay p xs = some q) (live : b ∈ p.live)
+    (other : ∀ e ∈ xs, ¬ e.affects b.admission) :
+    b ∈ q.live ∧ q.pool b.admission = p.pool b.admission := by
+  induction xs generalizing p with
+  | nil => simp [replay] at run; subst q; exact ⟨live, rfl⟩
+  | cons e xs ih =>
+    rw [replay, List.foldlM_cons] at run
+    obtain ⟨r, first, rest⟩ := Option.bind_eq_some_iff.mp run
+    have once : b ∈ r.live ∧ r.pool b.admission = p.pool b.admission := by
+      have diff := other e (.head _)
+      cases e with
+      | admit a =>
+        simp [step] at first
+        rw [← first.2]
+        exact ⟨.tail _ live, rfl⟩
+      | retire a =>
+        simp [step] at first
+        rw [← first.2]
+        exact ⟨List.mem_filter.mpr ⟨live, bne_iff_ne.mpr (Ne.symm diff)⟩, rfl⟩
+      | frame s recipient =>
+        obtain ⟨_, _, _, _, _, _, rfl⟩ := frameStep first
+        exact ⟨live, ite_eq_right (Ne.symm diff)⟩
+    obtain ⟨last, eq⟩ := ih rest once.1 (fun a mem => other a (.tail _ mem))
+    exact ⟨last, eq.trans once.2⟩
+
+def State.retired (p : State) (i : Nat) : Prop :=
+  i ∈ p.seen ∧ ∀ b ∈ p.live, b.admission ≠ i
+
+theorem retirement {p q : State} {b : Binding} (inv : Invariant p)
+    (ok : step p (.retire b) = some q) :
+    q.retired b.admission ∧ q.pool = p.pool := by
+  simp [step] at ok
+  obtain ⟨mem, rfl⟩ := ok
+  exact ⟨⟨(inv.storage b mem).2, fun _ h => by simpa using (List.mem_filter.mp h).2⟩, rfl⟩
+
+theorem staysRetired {p q : State} {xs : List Action} {i : Nat}
+    (old : p.retired i) (run : replay p xs = some q) :
+    q.retired i ∧ q.pool i = p.pool i := by
+  induction xs generalizing p with
+  | nil => simp [replay] at run; subst q; exact ⟨old, rfl⟩
+  | cons e xs ih =>
+    rw [replay, List.foldlM_cons] at run
+    obtain ⟨r, first, rest⟩ := Option.bind_eq_some_iff.mp run
+    have once : r.retired i ∧ r.pool i = p.pool i := by
+      cases e with
+      | admit b =>
+        simp [step] at first
+        obtain ⟨⟨fresh, _⟩, rfl⟩ := first
+        refine ⟨⟨.tail _ old.1, ?_⟩, rfl⟩
+        intro a mem
+        rcases List.mem_cons.mp mem with rfl | live
+        · exact fun eq => fresh (eq.symm ▸ old.1)
+        · exact old.2 _ live
+      | retire b =>
+        simp [step] at first
+        obtain ⟨_, rfl⟩ := first
+        exact ⟨⟨old.1, fun a mem => old.2 a (List.mem_filter.mp mem).1⟩, rfl⟩
+      | frame s recipient =>
+        obtain ⟨mem, actor, _, _, _, _, rfl⟩ := frameStep first
+        exact ⟨old, ite_eq_right (by rw [actor]; exact (old.2 _ mem).symm)⟩
+    obtain ⟨last, eq⟩ := ih once.1 rest
+    exact ⟨last, eq.trans once.2⟩
+
+-- A byte of the message array or the fragment tag on the task stack.
+def Binding.owns (b : Binding) (addr : Nat) : Prop :=
+  b.message ≤ addr ∧ addr < b.message + 1048576 ∨ addr = b.fragment
+
+theorem disjoint {p : State} (inv : Invariant p) {a b : Binding}
+    (ha : a ∈ p.live) (hb : b ∈ p.live) (diff : a ≠ b) :
+    a.admission ≠ b.admission ∧ a.fd ≠ b.fd ∧ (a.worker, a.slot) ≠ (b.worker, b.slot) ∧
+    (a.limit ≤ b.base ∨ b.limit ≤ a.base) ∧ ∀ addr, a.owns addr → ¬ b.owns addr := by
+  have pairs := inv.apart.imp (S := fun x y => x ≠ y → separate x y = true) (fun h _ => h)
+  have both := pairs.forall_of_forall_of_flip (fun _ _ h => (h rfl).elim)
+    (inv.apart.imp (by
+      intro x y h _
+      simp [separate, ne_comm, or_comm] at h ⊢
+      exact h))
+  have apart := both ha hb diff
+  simp [separate] at apart
+  obtain ⟨⟨⟨id, fd⟩, slot⟩, bounds⟩ := apart
+  refine ⟨id, fd, ?_, bounds, ?_⟩
+  · simp; grind
+  · intro addr left right
+    have va := (inv.storage a ha).1
+    have vb := (inv.storage b hb).1
+    simp [Binding.valid] at va vb
+    unfold Binding.owns at left right
+    omega
+
+theorem admission {p q : State} {b : Binding} (inv : Invariant p)
+    (ok : step p (.admit b) = some q) :
+    b.admission ∉ p.seen ∧ p.pool b.admission = interleaved.initial ∧ q.pool = p.pool := by
+  simp [step] at ok
+  obtain ⟨⟨fresh, _⟩, rfl⟩ := ok
+  exact ⟨fresh, inv.fresh _ fresh, rfl⟩
+
+theorem finish {p q : State} {s : Sample} {recipient} (inv : Invariant p)
+    (ok : step p (.frame s recipient) = some q) (last : s.frame = .Finish) :
+    recipient = some s.actor ∧
+    s.output.head? = some (if (p.pool s.actor).expected == .Text then 0x81 else 0x82) := by
+  obtain ⟨_, _, dest, next, ref, bytes, _⟩ := frameStep ok
+  rw [last] at ref
+  have sent := finishOpcode inv.history s.actor ref
+  cases h : interleaved.stream with
+  | none => simp [h] at sent
+  | some stream =>
+    simp [matchesStep, h, last] at bytes
+    simp [h] at sent
+    rw [bytes.1.1.2] at sent
+    refine ⟨?_, by simpa using sent⟩
+    rw [dest, Sample.destination]
+    cases he : s.output
+    · simp [he] at sent
+    · rfl
+
+-- The two original native schedules use the same event replay.
+def reads (samples : List Sample) : List Action :=
+  samples.map fun s => .frame s s.destination
+
+def openPair (a b : Binding) (samples : List Sample) : List Action :=
+  [.admit a] ++ reads (samples.take 1) ++ [.admit b] ++ reads (samples.drop 1)
+
+def complete (q : State) (a b : Binding) : Bool :=
+  (q.pool a.admission).delivered != .Idle && (q.pool b.admission).delivered != .Idle
+
+def Delivered (q : State) (a b : Binding) : Prop :=
   ∀ i, i = a.admission ∨ i = b.admission →
-    (q i).delivered = (q i).expected ∧ (q i).delivered ≠ .Idle
+    (q.pool i).delivered = (q.pool i).expected ∧ (q.pool i).delivered ≠ .Idle
 
-theorem delivered {q : Pool} {a b : Binding} (history : Sessions q)
+theorem delivered {q : State} {a b : Binding} (inv : Invariant q)
     (done : complete q a b) : Delivered q a b := by
   intro i hi
-  have same := sameTypeAcrossSessions history i
-  change (q i).delivered = .Idle ∨ (q i).delivered = (q i).expected at same
+  have same := sameTypeAcrossSessions inv.history i
+  change (q.pool i).delivered = .Idle ∨ (q.pool i).delivered = (q.pool i).expected at same
   simp [complete] at done
-  have sent : (q i).delivered ≠ .Idle := by rcases hi with rfl | rfl <;> simp_all
+  have sent : (q.pool i).delivered ≠ .Idle := by rcases hi with rfl | rfl <;> simp_all
   exact ⟨same.resolve_left sent, sent⟩
 
 def accepts (a b : Binding) (samples : List Sample) : Bool :=
-  separate a b && match replay a b initial samples with
-    | none => false
-    | some q => complete q a b
+  match replay initial (openPair a b samples) with
+  | none => false
+  | some q => complete q a b
 
 def Verified (a b : Binding) (samples : List Sample) : Prop :=
-  separate a b ∧ ∃ q, Follows a b initial samples q ∧ Delivered q a b
+  ∃ q, replay initial (openPair a b samples) = some q ∧ Invariant q ∧ Delivered q a b
 
 theorem refines {a b : Binding} {samples : List Sample} (h : accepts a b samples) :
     Verified a b samples := by
-  obtain ⟨apart, done⟩ := Bool.and_eq_true_iff.mp h
-  cases result : replay a b initial samples with
-  | none => simp [result] at done
-  | some q =>
-    have run := checked result
-    exact ⟨apart, q, run, delivered (sessions .start run) (by simpa [result] using done)⟩
+  unfold accepts at h
+  split at h
+  · contradiction
+  · next q run => exact ⟨q, run, checked starts run, delivered (checked starts run) h⟩
 
--- The dispatcher retires a and admits c in its slot. Only b stays live.
 def replaces (a b c : Binding) : Prop :=
-  separate a b ∧ separate c b ∧ a.worker = c.worker ∧ a.slot = c.slot ∧
-  a.admission < b.admission ∧ b.admission < c.admission
+  a.worker = c.worker ∧ a.slot = c.slot ∧ a.admission < b.admission ∧ b.admission < c.admission
 
 instance (a b c : Binding) : Decidable (replaces a b c) := by unfold replaces; infer_instance
 
 def reuse (a b c : Binding) (earlier later : List Sample) : Bool :=
-  decide (replaces a b c) && match replay a b initial earlier with
+  decide (replaces a b c) && match replay initial (openPair a b earlier) with
     | none => false
-    | some p => pending (p a.admission) && pending (p b.admission) &&
-      match replay c b p later with
+    | some p => pending (p.pool a.admission) && pending (p.pool b.admission) &&
+      match replay p (.retire a :: .admit c :: reads later) with
       | none => false
       | some q => complete q c b
 
 def Reused (a b c : Binding) (earlier later : List Sample) : Prop :=
-  replaces a b c ∧ ∃ p q, Follows a b initial earlier p ∧
-    pending (p a.admission) ∧ pending (p b.admission) ∧
-    p c.admission = interleaved.initial ∧ Follows c b p later q ∧
-    q a.admission = p a.admission ∧ Delivered q c b
+  replaces a b c ∧ ∃ p q, replay initial (openPair a b earlier) = some p ∧
+    pending (p.pool a.admission) ∧ pending (p.pool b.admission) ∧
+    p.pool c.admission = interleaved.initial ∧
+    replay p (.retire a :: .admit c :: reads later) = some q ∧
+    q.pool a.admission = p.pool a.admission ∧ Invariant q ∧ Delivered q c b
 
 theorem reused {a b c : Binding} {earlier later : List Sample}
     (h : reuse a b c earlier later) : Reused a b c earlier later := by
   obtain ⟨slots, done⟩ := Bool.and_eq_true_iff.mp h
-  have live := of_decide_eq_true slots
-  obtain ⟨_, _, _, _, ab, bc⟩ := live
-  cases first : replay a b initial earlier with
+  cases first : replay initial (openPair a b earlier) with
   | none => simp [first] at done
   | some p =>
-    cases second : replay c b p later with
+    cases second : replay p (.retire a :: .admit c :: reads later) with
     | none => simp [first, second] at done
     | some q =>
       simp only [first, second, Bool.and_eq_true] at done
-      have left := checked first
-      have right := checked second
-      exact ⟨of_decide_eq_true slots, p, q, left, done.1.1, done.1.2,
-        untouched left (by omega) (by omega), right, untouched right (by omega) (by omega),
-        delivered (sessions (sessions .start left) right) done.2⟩
+      have left := checked starts first
+      have right := checked left second
+      refine ⟨of_decide_eq_true slots, p, q, first, done.1.1, done.1.2, ?_, second, ?_,
+        right, delivered right done.2⟩
+      all_goals
+        rw [replay, List.foldlM_cons] at second
+        obtain ⟨r, close, rest⟩ := Option.bind_eq_some_iff.mp second
+        obtain ⟨old, same⟩ := retirement left close
+      · rw [List.foldlM_cons] at rest
+        obtain ⟨_, openNew, _⟩ := Option.bind_eq_some_iff.mp rest
+        rw [← same]
+        exact (admission (left.preserve close) openNew).2.1
+      · rw [← same]
+        exact (staysRetired old rest).2
 
 end Dispatch
