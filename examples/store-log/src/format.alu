@@ -1,0 +1,30 @@
+pub enum Kind { Put, Delete }
+
+pub struct Operation implements Copy {
+    pub kind: Kind,
+    pub keyStart: usize,
+    pub keyEnd: usize,
+    pub valueStart: usize,
+    pub valueEnd: usize,
+}
+
+pub fn crc32(data: Bytes, dest: { b: &mut [u8] | b.len() == 4 }) -> Unit {
+    let mut crc = 0xffffffffu32;
+    let mut i = 0;
+    while i < data.len() {
+        crc = bitXor(crc, widenU32(data[i]));
+        let mut bit = 0;
+        while bit < 8 {
+            let odd = bitAnd(crc, 1u32) == 1u32;
+            crc = shiftRight(crc, 1);
+            if odd { crc = bitXor(crc, 0xedb88320u32); }
+            bit += 1;
+        }
+        i += 1;
+    }
+    let sum = bitXor(crc, 0xffffffffu32);
+    dest[0] = lowByte(shiftRight(sum, 24));
+    dest[1] = lowByte(shiftRight(sum, 16));
+    dest[2] = lowByte(shiftRight(sum, 8));
+    dest[3] = lowByte(sum);
+}
