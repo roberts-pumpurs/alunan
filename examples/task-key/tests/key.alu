@@ -1,0 +1,38 @@
+use core::bytes::equal;
+use task_key::{Field, addDependency, addField, addFile, finish, sha256, startKey};
+
+fn testTaskKeyV1() -> Bool {
+    let mut state = sha256();
+    let mut tail = [0xffu8; 64];
+    let tool = [b't'; 32];
+    let contents = [b'f'; 32];
+    let dependency = [b'k'; 32];
+    if !startKey(&mut state, &mut tail, b"test", b"alunan", &tool[0..32]) ||
+        !addField(&mut state, &mut tail, Field.Argument, b"a") ||
+        !addField(&mut state, &mut tail, Field.Argument, b"bc") ||
+        !addField(&mut state, &mut tail, Field.Environment, b"MODE=") ||
+        !addField(&mut state, &mut tail, Field.Input, b"src") ||
+        !addField(&mut state, &mut tail, Field.Output, b"out") ||
+        !addFile(&mut state, &mut tail, b"src/a", &contents[0..32]) ||
+        !addDependency(&mut state, &mut tail, b"check", &dependency[0..32]) { return false; }
+    let mut key = [0u8; 32];
+    finish(&mut state, &mut tail, &mut key);
+    let expected = b"\xe5\x13\x87\x2e\xae\xe5\xa9\xc9\x97\x99\x73\xd8\xd7\xf3\xff\x61\x49\x8e\xed\xdd\xf9\xf6\x26\xd7\xcc\xcb\x63\xf5\x4a\xb6\xbb\x35";
+    equal(&key[0..32], expected)
+}
+
+fn testMissingIsDistinctFromZeroDigest() -> Bool {
+    let mut missing = sha256();
+    let mut present = sha256();
+    let mut tail = [0xffu8; 64];
+    let zeros = [0u8; 32];
+    let mut first = [0u8; 32];
+    let mut second = [0u8; 32];
+    if !startKey(&mut missing, &mut tail, b"build", b"cc", &zeros[0..32]) ||
+        !addField(&mut missing, &mut tail, Field.Missing, b"config.h") { return false; }
+    finish(&mut missing, &mut tail, &mut first);
+    if !startKey(&mut present, &mut tail, b"build", b"cc", &zeros[0..32]) ||
+        !addFile(&mut present, &mut tail, b"config.h", &zeros[0..32]) { return false; }
+    finish(&mut present, &mut tail, &mut second);
+    !equal(&first[0..32], &second[0..32])
+}

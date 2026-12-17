@@ -1,0 +1,5 @@
+mod sha256;
+mod key;
+
+pub use crate::sha256::{Sha256, sha256, update, finish};
+pub use crate::key::{Field, startKey, addField, addFile, addDependency};
