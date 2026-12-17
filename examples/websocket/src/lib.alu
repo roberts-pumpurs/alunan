@@ -2,4 +2,4 @@ mod handshake;
 pub use crate::handshake::{HeaderError, acceptUpgrade, requestUpgrade};
 mod frames;
 pub use crate::frames::{Peer, Message, Role, Opcode, Outcome, SessionError, CloseCode, FrameError};
-pub use crate::frames::{sendServer, sendClient, receive};
+pub use crate::frames::{Frame, binaryMessage, textMessage, pingFrame, pongFrame, closeFrame, receive};

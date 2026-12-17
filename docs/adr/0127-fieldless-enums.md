@@ -9,11 +9,11 @@ the server role? Which byte does the server send for a close frame?
 
 ```sh
 rg -n 'enum Role|enum Opcode|fn wire|fn parseOpcode|fn receive' examples/websocket/src
-rg -n 'Opcode.Close|Role.Server' examples/websocket/src/bin/server.alu
+rg -n 'Opcode.Close|Role.Server' examples/websocket/src/{frames,bin/server}.alu
 ```
 
-The [server](../../examples/websocket/src/bin/server.alu) names both
-values. The signature of [receive](../../examples/websocket/src/frames.alu)
+The [server](../../examples/websocket/src/bin/server.alu) names its
+role. The signature of [receive](../../examples/websocket/src/frames.alu)
 answers the first question. Follow `Opcode.wire` to see why
 `Opcode.Close` produces byte 8. This adds one lookup when reading the
 send site. It puts the wire mapping in one place and lets the compiler

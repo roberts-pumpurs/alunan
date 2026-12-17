@@ -12,8 +12,9 @@ rg -n 'bind\(|fn connected|withConnection' examples/websocket/src/bin/{client.al
 rg -n 'visit|TcpStream' src/adr_0071_host_environments/connect.alu
 ```
 
-The [client](../../examples/websocket/src/bin/client.alu) binds four
-inputs. The network library supplies the fifth. The function header
+The [client](../../examples/websocket/src/bin/client.alu) binds the
+host, path and [message](0155-bound-records.md). The network library
+supplies the fourth argument, a stream. The function header
 lists the inputs in that order. A reader must follow the callback
 argument to find the binding site. The first prototype passed the
 command's argument vector through the network provider. That forced
@@ -47,7 +48,7 @@ to another worker or sharing it across live connection tasks.
 
 Can the client reuse its input buffer while the socket waits for a
 reply? Search the [command](../../examples/websocket/src/bin/command/mod.alu)
-for `readToEnd` and `let data`, then the [client](../../examples/websocket/src/bin/client.alu)
+for `readToEnd` and `binaryMessage`, then the [client](../../examples/websocket/src/bin/client.alu)
 for `bind(connected`. Follow
 `connected` to see which call sends the message. The loan lasts
 through `withConnection`, including any suspension. The client used

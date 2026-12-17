@@ -9,13 +9,14 @@ binary reply?
 
 ```sh
 rg -n 'witness|StartBinary|Finish|wire' examples/websocket/model/FragmentCases.lean
-rg -n 'deliver|message.opcode' examples/websocket/src/bin/server.alu
+rg -n 'deliver|message.frame' examples/websocket/src/bin/server.alu
+rg -n 'textMessage|binaryMessage' tests/finite.py
 rg -n 'cover|replay_tcp|emit_replays' src/adr_0110_verification/finite
 ```
 
 The [witness](../../examples/websocket/model/FragmentCases.lean)
-starts with text. Replacing `message.opcode()` with `Opcode.Text` in
-[Echo.deliver](../../examples/websocket/src/bin/server.alu) passed
+starts with text. Rebuilding every reply with `textMessage` in
+[Echo.deliver](../../examples/websocket/src/bin/server.alu) passes
 all 45 runs of that witness. The model still established its safety
 property. It distinguishes text and binary even if the server ignores
 the distinction.

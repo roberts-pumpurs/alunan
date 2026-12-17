@@ -57,6 +57,18 @@ impl<'a> Builder<'a> {
 
     fn bound_input(&mut self, expr: &Expr, ty: Ty) -> Result<LocalId> {
         let span = &expr.span;
+        if let Ty::SelfRef(record, None) = ty {
+            // A shared receiver can omit the allocator parameter even when
+            // the record owns a buffer. Inspect the declaration itself.
+            let fields = &self.defs.aliases.records.get(record).fields;
+            if fields.iter().any(|field| field.ty.owns_resource()) {
+                return Err(Error::new(
+                    span.clone(),
+                    "bind cannot capture a record that owns resources",
+                ));
+            }
+            return self.lend_fields(expr, ty);
+        }
         let scalar = matches!(
             ResultShape::from_value(ty),
             Some(ResultShape::Scalar(_) | ResultShape::Enum(_))
@@ -64,7 +76,7 @@ impl<'a> Builder<'a> {
         if !scalar && !matches!(ty, Ty::Bytes | Ty::Arguments) {
             return Err(Error::new(
                 span.clone(),
-                "bind expects a scalar, Bytes or command arguments",
+                "bind expects a scalar, Bytes, command arguments or a shared record",
             ));
         }
         let name = match &expr.kind {

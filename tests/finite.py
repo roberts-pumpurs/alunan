@@ -273,7 +273,13 @@ def fragments(work):
     assert "step 2: observation mismatch" in pkg.replay(2).stderr
     server = work / "src/bin/server.alu"
     original = server.read_text()
-    server.write_text(original.replace("message.opcode()", "Opcode.Binary"))
+    server.write_text(
+        "use websocket::binaryMessage;\n"
+        + original.replace(
+            "let frame = message.frame();",
+            "let wrong = binaryMessage(message.data()); let frame = wrong.frame();",
+        )
+    )
     pkg.explore("established", 0)
     mismatch = pkg.replay_json(1)
     assert mismatch["outcome"] == "established"
@@ -298,7 +304,17 @@ def fragments(work):
     old = binary.stat()
     # The required witness only sends text. The other paths must still
     # reject this server when building a client in the same package.
-    server.write_text(original.replace("message.opcode()", "Opcode.Text"))
+    server.write_text(
+        "use websocket::textMessage;\n"
+        + original.replace(
+            "let frame = message.frame();",
+            """let wrong = match textMessage(message.data()) {
+                Ok(text) => move text,
+                Err(_) => { return false; },
+            };
+            let frame = wrong.frame();""",
+        )
+    )
     result = json.loads(pkg.run("verify", "--locked", "--json", status=1).stdout)
     assert result["outcome"] == "established"
     assert all(r["outcome"] == "matched" for r in result["concrete"])
@@ -369,7 +385,8 @@ def shutdown(work):
         + deliver.replace(
             "Err(_) => false",
             """Err(_) => {
-                discard sendServer(stream, Opcode.Close, CloseCode.Normal.payload());
+                let close = CloseCode.Normal.frame();
+                discard close.sendServer(stream);
                 false
             }""",
             1,

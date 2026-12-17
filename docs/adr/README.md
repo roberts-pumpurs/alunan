@@ -76,6 +76,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0056. Mutable slice results](0056-slice-results.md)
 * [0080. Callback lifetimes](0080-callback-lifetimes.md)
 * [0088. Bound callbacks](0088-bound-callbacks.md)
+* [0155. Borrow a record in a scoped callback](0155-bound-records.md)
 * [0097. Foreign callbacks and concurrency](0090_rust_support/0097-callbacks-and-concurrency.md)
 * [0134. Rust visitors](0134-rust-visitors.md)
 * [0114. Unsigned bits](0114-unsigned-bits.md)

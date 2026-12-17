@@ -11,7 +11,7 @@ pub enum Opcode { Continuation, Text, Binary, Close, Ping, Pong }
 pub enum CloseCode { Normal, GoingAway, ProtocolError, InvalidText, TooLarge, InternalError }
 
 impl CloseCode {
-    pub fn payload(self) -> Bytes {
+    fn payload(self) -> Bytes {
         match self {
             CloseCode.Normal => b"\x03\xe8",
             CloseCode.GoingAway => b"\x03\xe9",
@@ -21,6 +21,10 @@ impl CloseCode {
             CloseCode.InternalError => b"\x03\xf3",
         }
     }
+
+    pub fn frame(self) -> Frame {
+        Frame { opcode: Opcode.Close, data: self.payload() }
+    }
 }
 
 pub struct Message { opcode: Opcode, data: Bytes }
@@ -28,10 +32,40 @@ pub struct Message { opcode: Opcode, data: Bytes }
 impl Message {
     pub fn opcode(&self) -> Opcode { self.opcode }
     pub fn data(&self) -> Bytes from self { self.data }
+    pub fn frame(&self) -> Frame from self {
+        Frame { opcode: self.opcode, data: self.data }
+    }
+}
+
+pub fn binaryMessage(data: Bytes) -> Message from data {
+    Message { opcode: Opcode.Binary, data: data }
+}
+
+pub fn textMessage(data: Bytes) -> Result<Message, SessionError> from data {
+    if !validUtf8(data) { return Err(SessionError.InvalidText); }
+    Ok(Message { opcode: Opcode.Text, data: data })
+}
+
+pub struct Frame { opcode: Opcode, data: Bytes }
+
+pub fn pingFrame(data: Bytes) -> Result<Frame, FrameError> from data {
+    if data.len() > 125 { return Err(FrameError.Length); }
+    Ok(Frame { opcode: Opcode.Ping, data: data })
+}
+
+pub fn pongFrame(data: Bytes) -> Result<Frame, FrameError> from data {
+    if data.len() > 125 { return Err(FrameError.Length); }
+    Ok(Frame { opcode: Opcode.Pong, data: data })
+}
+
+pub fn closeFrame(data: Bytes) -> Result<Frame, SessionError> from data {
+    if data.len() > 125 || !validClose(data) { return Err(SessionError.Protocol); }
+    if data.len() >= 2 && !validUtf8(&data[2..data.len()]) { return Err(SessionError.InvalidText); }
+    Ok(Frame { opcode: Opcode.Close, data: data })
 }
 
 pub effect Peer {
-    fn send(stream: &TcpStream, opcode: Opcode, data: Bytes) -> Bool;
+    fn send(stream: &TcpStream, frame: &Frame) -> Bool;
     fn deliver(stream: &TcpStream, message: &Message) -> Bool;
 }
 
@@ -98,32 +132,39 @@ fn prefix(stream: &TcpStream, deadline: &WriteDeadline, opcode: Opcode, n: usize
     Ok(())
 }
 
-pub fn sendServer(stream: &TcpStream, opcode: Opcode, data: Bytes)
-    -> Result<Unit, FrameError | SendFailure> needs NetSend, Stall, Suspend {
-    let deadline = writeDeadline(stream, 30000u32)?;
-    prefix(stream, &deadline, opcode, data.len(), Role.Server)?;
-    sendAllBefore(stream, &deadline, data)?;
-    Ok(())
-}
+impl Frame {
+    pub fn opcode(&self) -> Opcode { self.opcode }
+    pub fn data(&self) -> Bytes from self { self.data }
 
-pub fn sendClient(stream: &TcpStream, opcode: Opcode, data: Bytes)
-    -> Result<Unit, FrameError | SendFailure | RandomError> needs NetSend, Stall, Entropy, Suspend {
-    let mut mask = [0u8; 4];
-    let mut buf = [0u8; 16384];
-    Entropy.fill(&mut mask)?;
-    let deadline = writeDeadline(stream, 30000u32)?;
-    prefix(stream, &deadline, opcode, data.len(), Role.Client)?;
-    sendAllBefore(stream, &deadline, &mask[0..4])?;
-    let mut at = 0;
-    while at < data.len() {
-        let mut count = data.len() - at;
-        if count > 16384 { count = 16384; }
-        copyBytes(&data[at..at + count], &mut buf[0..count]);
-        xorCycle(&mut buf[0..count], &mask[0..4]);
-        sendAllBefore(stream, &deadline, &buf[0..count])?;
-        at += count;
+    pub fn sendServer(&self, stream: &TcpStream)
+        -> Result<Unit, FrameError | SendFailure> needs NetSend, Stall, Suspend {
+        let data = self.data;
+        let deadline = writeDeadline(stream, 30000u32)?;
+        prefix(stream, &deadline, self.opcode, data.len(), Role.Server)?;
+        sendAllBefore(stream, &deadline, data)?;
+        Ok(())
     }
-    Ok(())
+
+    pub fn sendClient(&self, stream: &TcpStream)
+        -> Result<Unit, FrameError | SendFailure | RandomError> needs NetSend, Stall, Entropy, Suspend {
+        let mut mask = [0u8; 4];
+        let mut buf = [0u8; 16384];
+        Entropy.fill(&mut mask)?;
+        let data = self.data;
+        let deadline = writeDeadline(stream, 30000u32)?;
+        prefix(stream, &deadline, self.opcode, data.len(), Role.Client)?;
+        sendAllBefore(stream, &deadline, &mask[0..4])?;
+        let mut at = 0;
+        while at < data.len() {
+            let mut count = data.len() - at;
+            if count > 16384 { count = 16384; }
+            copyBytes(&data[at..at + count], &mut buf[0..count]);
+            xorCycle(&mut buf[0..count], &mask[0..4]);
+            sendAllBefore(stream, &deadline, &buf[0..count])?;
+            at += count;
+        }
+        Ok(())
+    }
 }
 
 fn readShort(data: { b: Bytes | b.len() == 2 }) -> usize {
@@ -214,10 +255,9 @@ impl MessageState {
         let kind = self.fragment;
         self.fragment = Fragment.Idle;
         self.used = 0;
-        if kind == Fragment.Text && !validUtf8(data) { return Err(SessionError.InvalidText); }
         match kind {
-            Fragment.Text => Ok(Message { opcode: Opcode.Text, data: data }),
-            Fragment.Binary => Ok(Message { opcode: Opcode.Binary, data: data }),
+            Fragment.Text => textMessage(data),
+            Fragment.Binary => Ok(binaryMessage(data)),
             Fragment.Idle => Err(SessionError.Protocol),
         }
     }
@@ -230,15 +270,15 @@ struct Session { role: Role, close: CloseState }
 impl Session {
     fn fail(&self, stream: &TcpStream, code: CloseCode) -> Unit needs Peer, Suspend {
         if self.close == CloseState.Open {
-            discard Peer.send(stream, Opcode.Close, code.payload());
+            let frame = code.frame();
+            discard Peer.send(stream, &frame);
         }
     }
 
     fn onClose(&self, stream: &TcpStream, data: Bytes)
         -> Result<Step, SessionError> needs Peer, Suspend {
-        if !validClose(data) { return Err(SessionError.Protocol); }
-        if data.len() >= 2 && !validUtf8(&data[2..data.len()]) { return Err(SessionError.InvalidText); }
-        if self.close == CloseState.Open && !Peer.send(stream, Opcode.Close, data) {
+        let close = closeFrame(data)?;
+        if self.close == CloseState.Open && !Peer.send(stream, &close) {
             return Err(SessionError.Send);
         }
         Ok(Step.PeerClosed)
@@ -249,7 +289,8 @@ impl Session {
         if self.close == CloseState.Sent { return Ok(()); }
         if !Peer.deliver(stream, &message) { return Err(SessionError.Delivery); }
         if self.role == Role.Client {
-            if !Peer.send(stream, Opcode.Close, CloseCode.Normal.payload()) {
+            let close = CloseCode.Normal.frame();
+            if !Peer.send(stream, &close) {
                 return Err(SessionError.Send);
             }
             self.close = CloseState.Sent;
@@ -282,8 +323,9 @@ impl Session {
             readPayload(stream, &mut control[0..n], self.role)?;
             let data = &control[0..n];
             if frame.opcode == Opcode.Close { return Ok(self.onClose(stream, data)?); }
-            if frame.opcode == Opcode.Ping && !Peer.send(stream, Opcode.Pong, data) {
-                return Err(SessionError.Send);
+            if frame.opcode == Opcode.Ping {
+                let pong = Frame { opcode: Opcode.Pong, data: data };
+                if !Peer.send(stream, &pong) { return Err(SessionError.Send); }
             }
         } else {
             let end = state.append(stream, self.role, &frame, &mut message)?;

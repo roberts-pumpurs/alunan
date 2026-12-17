@@ -1,0 +1,38 @@
+use websocket::{binaryMessage, textMessage, pingFrame, pongFrame, closeFrame};
+use websocket::{Opcode, CloseCode, FrameError, SessionError};
+use core::bytes::equal;
+
+fn main() -> Int {
+    let binary = binaryMessage(b"\xff");
+    let frame = binary.frame();
+    if frame.opcode() != Opcode.Binary || !equal(frame.data(), b"\xff") { return 1; }
+    match textMessage(b"\xff") {
+        Err(SessionError.InvalidText) => {},
+        Ok(_) => { return 2; },
+        Err(_) => { return 2; },
+    };
+    let bytes = [0u8; 126];
+    match pingFrame(&bytes[0..125]) {
+        Ok(ping) => {
+            if ping.opcode() != Opcode.Ping || ping.data().len() != 125 { return 3; }
+        },
+        Err(_) => { return 4; },
+    };
+    match pongFrame(&bytes[0..126]) {
+        Err(FrameError.Length) => {},
+        Ok(_) => { return 5; },
+    };
+    match closeFrame(b"\x03\xed") {
+        Err(SessionError.Protocol) => {},
+        Ok(_) => { return 6; },
+        Err(_) => { return 6; },
+    };
+    match closeFrame(b"\x03\xe8\xff") {
+        Err(SessionError.InvalidText) => {},
+        Ok(_) => { return 7; },
+        Err(_) => { return 7; },
+    };
+    let close = CloseCode.GoingAway.frame();
+    if close.opcode() != Opcode.Close || !equal(close.data(), b"\x03\xe9") { return 8; }
+    0
+}

@@ -28,6 +28,21 @@ binary messages reach `Peer.deliver`. The server echoes the bytes
 directly from the receive buffer. The client writes them to stdout.
 The client succeeds only on `Outcome.CloseConfirmed`.
 
+To send a message, call `textMessage` or `binaryMessage`, then borrow
+its [frame](../../docs/adr/0155-bound-records.md#websocket-senders).
+The server already has a validated message in `Echo.deliver`.
+
+```alunan
+let frame = message.frame();
+match frame.sendServer(stream) { Ok(_) => true, Err(_) => false, }
+```
+
+The client uses `frame.sendClient(stream)` to mask the bytes with fresh
+entropy. For control frames use `pingFrame`, `pongFrame`, `closeFrame`
+or a known code such as `CloseCode.Normal.frame()`. A caller cannot
+attach a different opcode to validated bytes or send a continuation
+as a complete message.
+
 After sending Close, the client gives the peer
 [three seconds](../../docs/adr/0151-tcp-read-deadlines.md#reading-frames)
 to reply. Pings and partial frames share that deadline. Expiry keeps
@@ -146,8 +161,8 @@ adding a newline and closes. Add `--binary` after the message to send
 argument bytes as binary. Replace the message with `--binary-stdin`
 to read up to 1 MiB from stdin, including NUL bytes. An oversized
 input or invalid UTF-8 text fails before connecting. The client
-[binds a view](../../docs/adr/0088-bound-callbacks.md#local-byte-views)
-of the input buffer for the duration of the socket call. The first
+[binds a shared Message](../../docs/adr/0155-bound-records.md)
+that borrows the input buffer for the duration of the socket call. The first
 two arguments supply the HTTP Host field and request path. The launch
 grant selects the actual network destination. Use Ctrl-C to stop the server.
 

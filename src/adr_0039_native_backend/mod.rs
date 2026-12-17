@@ -1580,7 +1580,7 @@ static {result} alu_rust_{index}({view}) {{
         if bound > 0 {
             c.push_str("typedef struct {\n");
             for (n, (_, t)) in sig.params[..bound].iter().enumerate() {
-                writeln!(c, "    const {} *v{n};", ty(*t)).unwrap();
+                writeln!(c, "    {} const *v{n};", ty(*t)).unwrap();
             }
             for (slot, service) in services(sig).enumerate() {
                 writeln!(c, "    S{service} s{slot};").unwrap();

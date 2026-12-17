@@ -178,7 +178,11 @@ fn view_inputs<'a>(body: &'a Body, op: &'a Op) -> impl Iterator<Item = LocalId> 
         crate::effects::Provider::Parameter(_) => &[][..],
         crate::effects::Provider::Local(slot) => body.installations[slot].captures.as_slice(),
     });
-    direct_inputs(op).chain(bound.copied().filter(|&id| body.locals[id].0 == Ty::Bytes))
+    direct_inputs(op).chain(
+        bound
+            .copied()
+            .filter(|&id| body.locals[id].0.borrowed_view()),
+    )
 }
 
 fn direct_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {

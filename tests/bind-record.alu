@@ -1,0 +1,36 @@
+struct Message { text: Bool, data: Bytes }
+
+fn read(message: &Message, index: usize) -> Bool {
+    let data = message.data;
+    message.text && index < data.len() && data[index] == b'a'
+}
+
+fn twice(action: fn(usize) -> Bool) -> Bool {
+    action(0) && action(1)
+}
+
+fn visit(dest: &mut [u8], action: fn(usize) -> Bool) -> Bool {
+    if dest.len() > 0 { dest[0] = b'x'; }
+    twice(action)
+}
+
+fn forward(message: &Message) -> Bool {
+    twice(bind(read, message))
+}
+
+fn update(target: &mut Message, action: fn(usize) -> Bool) -> Bool {
+    target.text = false;
+    twice(action)
+}
+
+fn main() -> Int {
+    let mut buf = [b'a'; 4];
+    let mut message = Message { text: true, data: &buf[0..2] };
+    if !forward(&message) { return 1; }
+    if !visit(&mut buf[2..4], bind(read, &message)) { return 2; }
+    let mut other = Message { text: true, data: b"" };
+    if !update(&mut other, bind(read, &message)) { return 3; }
+    message.text = false;
+    buf[0] = b'z';
+    if buf[0] == b'z' && buf[2] == b'x' && !other.text { 0 } else { 4 }
+}

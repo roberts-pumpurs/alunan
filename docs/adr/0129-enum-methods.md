@@ -8,7 +8,7 @@ When the server shuts down between frames, which close code does it
 send? Can a caller accidentally use an opcode as the close code?
 
 ```sh
-rg -n 'ReadError.Cancelled|CloseCode.GoingAway|code.payload' examples/websocket/src/frames.alu
+rg -n 'ReadError.Cancelled|CloseCode.GoingAway|code.frame' examples/websocket/src/frames.alu
 rg -n 'impl CloseCode|fn payload|GoingAway =>|impl Opcode|fn wire' examples/websocket/src/frames.alu
 ```
 
@@ -17,8 +17,9 @@ The [frame loop](../../examples/websocket/src/frames.alu) calls
 sends `Opcode.Close` with that code's payload. Follow the two
 [implementations](../../examples/websocket/src/frames.alu) to see the
 opcode byte 8 and the payload bytes 03 e9 in hexadecimal, code 1001.
-Only `CloseCode` has a `payload` method. The sender still accepts
-arbitrary bytes because it also echoes a peer's validated close payload.
+Only `CloseCode` has a `payload` method. The sender takes a
+[validated frame](0155-bound-records.md#websocket-senders).
+The peer's close payload goes through `closeFrame` before the echo.
 
 ## Decision
 

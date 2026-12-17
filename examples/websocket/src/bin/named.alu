@@ -3,11 +3,11 @@ use crate::command::{connected, report, runClient};
 use std::net::{withResolvedConnection, Resolve, NetConnect, NetReceive, NetSend, NetClose};
 use std::io::{Stdin, Stdout, Stderr};
 use std::random::Entropy;
-use websocket::Opcode;
+use websocket::Message;
 
-fn exchange(host: Bytes, path: Bytes, message: Bytes, opcode: Opcode) -> Int
+fn exchange(host: Bytes, path: Bytes, message: &Message) -> Int
     needs Resolve, NetConnect, NetReceive, NetSend, NetClose, Stdout, Stderr, Entropy, Stall, Suspend {
-    let result = withResolvedConnection(bind(connected, host, path, message, opcode));
+    let result = withResolvedConnection(bind(connected, host, path, message));
     report(move result)
 }
 

@@ -2287,6 +2287,153 @@ fn scoped_callback_inputs_survive_forwarding_and_repeated_calls() {
 }
 
 #[test]
+fn websocket_senders_require_a_validated_frame_with_a_live_payload() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/websocket");
+    write(
+        path,
+        "alunan.toml",
+        &format!(
+            "{}[dependencies]\nwebsocket={{path={:?}}}",
+            manifest("sender"),
+            library
+        ),
+    );
+    write(
+        path,
+        "src/main.alu",
+        include_str!("library/websocket-frames.alu"),
+    );
+    ok(path, &["run"]);
+    ok(path, &["build", "--locked", "-o", "sender"]);
+    assert!(
+        Command::new(path.join("sender"))
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    for (body, reason) in [
+        (
+            r#"let forged = Frame { opcode: Opcode.Continuation, data: b"" };"#,
+            "private",
+        ),
+        (
+            r#"let forged = Message { opcode: Opcode.Text, data: b"\xff" };"#,
+            "private",
+        ),
+        (
+            r#"let mut close = CloseCode.Normal.frame(); close.data = b"x";"#,
+            "private",
+        ),
+        (
+            "let mut buf = [1u8; 2]; let msg = binaryMessage(&buf[0..2]);
+          let frame = msg.frame(); buf[0] = 2u8; discard frame.data();",
+            "invalidate borrowed bytes",
+        ),
+    ] {
+        write(
+            path,
+            "src/main.alu",
+            &format!("use websocket::*; fn main() -> Unit {{ {body} }}"),
+        );
+        for cmd in ["check", "build", "run"] {
+            err(path, &[cmd, "--locked"], reason);
+        }
+    }
+}
+
+#[test]
+fn scoped_callbacks_borrow_records_and_their_byte_views() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let src = include_str!("bind-record.alu");
+    write(path, "main.alu", src);
+    ok(path, &["run", "main.alu"]);
+    ok(path, &["build", "main.alu", "-o", "bound"]);
+    assert!(Command::new(path.join("bound")).status().unwrap().success());
+
+    for (invalid, reason) in [
+        (
+            src.replace("update(&mut other", "update(&mut message"),
+            "already borrowed",
+        ),
+        (
+            src.replace(
+                "target: &mut Message, action: fn(usize) -> Bool",
+                "action: fn(usize) -> Bool, target: &mut Message",
+            )
+            .replace(
+                "update(&mut other, bind(read, &message))",
+                "update(bind(read, &message), &mut message)",
+            ),
+            "already borrowed",
+        ),
+        (
+            "use alloc::*;
+             struct Packet<A> { data: Buffer<A> }
+             fn read(packet: &Packet, index: usize) -> Bool { true }
+             fn invoke(action: fn(usize) -> Bool) -> Bool { action(0) }
+             fn forward(packet: &Packet) -> Bool { invoke(bind(read, packet)) }
+             fn main() -> Unit {}"
+                .to_owned(),
+            "record that owns resources",
+        ),
+        (src.replace("2..4", "1..4"), "invalidate borrowed bytes"),
+        (
+            src.replace("if !visit", "buf[0] = b'z'; if !visit"),
+            "invalidate borrowed bytes",
+        ),
+        (
+            src.replace("fn read(message: &Message", "fn read(message: &mut Message"),
+            "shared record",
+        ),
+        (
+            src.replace("bind(read, &message)", "bind(read, message)"),
+            "borrow the struct",
+        ),
+    ] {
+        write(path, "main.alu", &invalid);
+        for cmd in ["check", "build", "run"] {
+            err(path, &[cmd, "main.alu"], reason);
+        }
+    }
+}
+
+#[test]
+fn callback_record_loans_cannot_cross_workers_or_concurrent_connections() {
+    let dir = tempfile::tempdir().unwrap();
+    for program in [
+        "use std::thread::{Threads, parallel};
+         fn worker(s: &Settings, index: usize, total: usize) -> Int { 0 }
+         fn main() -> Int needs Threads, Stall {
+             let s = Settings { live: true };
+             parallel(bind(worker, &s))
+         }",
+        "use std::net::{TcpStream, serve, NetAccept, NetClose};
+         fn connection(s: &Settings, stream: &TcpStream) -> Unit {}
+         fn main() -> Int needs NetAccept, NetClose, Stall, Suspend {
+             let s = Settings { live: true };
+             serve(bind(connection, &s))
+         }",
+    ] {
+        write(
+            dir.path(),
+            "main.alu",
+            &format!("struct Settings {{ live: Bool }}\n{program}"),
+        );
+        for cmd in ["check", "build", "run"] {
+            err(
+                dir.path(),
+                &[cmd, "main.alu"],
+                "require an unbound callback",
+            );
+        }
+    }
+}
+
+#[test]
 fn callback_views_stay_live_across_branches_loops_and_exclusive_arguments() {
     let dir = tempfile::tempdir().unwrap();
     let src = include_str!("bind.alu");

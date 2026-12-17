@@ -59,6 +59,7 @@ subset leaves the rest of a proposal open.
 | 0045, 0064, 0152 | The compiler follows [checked reads through helpers](adr/0152-stream-helpers.md). The WebSocket client and relay share a [three-second close deadline](adr/0151-tcp-read-deadlines.md#reading-frames) across all remaining frame reads. | A service request can return zero. The close deadline bounds reads. Writes have their own timeout. |
 | 0089, 0116, 0153 | A [write deadline](adr/0153-tcp-write-deadlines.md) covers each HTTP request, HTTP response or WebSocket frame. A partial echo ends at the confirmed prefix. | The provider limits new attempts. A send already in progress can finish later. |
 | 0068, 0069, 0154 | [Package builds](adr/0154-package-build-outputs.md) verify every selected binary before replacing any executable. | Each rename is atomic. An interruption between renames can leave a partial installation. |
+| 0088, 0131, 0155 | [Scoped callbacks](adr/0155-bound-records.md) borrow records with byte views. Both clients and the relay preserve a validated message through the socket call. | Shared records only. The callback cannot capture an owner or return a view into the record. |
 
 ### What changed after writing the WebSocket pair
 

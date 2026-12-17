@@ -8,6 +8,12 @@ Each request gets a fresh upstream connection. Both sides use the
 plain TCP and no authentication. The [two grants](../../docs/adr/0149-numeric-tcp-grants.md)
 can select IPv4 and IPv6 independently.
 
+`Downstream.deliver` passes the complete message to
+`withConnection(bind(request, message))`. The [shared record](../../docs/adr/0155-bound-records.md)
+keeps the incoming bytes borrowed until the upstream call returns.
+`request` sends the original opcode and payload with a fresh mask.
+`Upstream.deliver` sends the reply without a mask on the downstream socket.
+
 Build the compiler from the repository root with `cargo build --locked`.
 Then run these commands from this directory on arm64 macOS.
 

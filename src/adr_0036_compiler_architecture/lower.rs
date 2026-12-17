@@ -2093,7 +2093,6 @@ impl Builder<'_> {
             }
         }
         self.forget_written_fields(start, span);
-        self.loans.truncate(start);
         Ok(values)
     }
 
@@ -2313,7 +2312,9 @@ impl Builder<'_> {
         let callback = self.defs.services[id]
             .callback
             .then(|| self.callback(name).unwrap().0);
+        let start = self.loans.len();
         let values = self.call_arguments(name, op, None, callback, args, span)?;
+        self.loans.truncate(start);
         let mut result = op.result;
         if let Some(callback) = callback
             && !op.file_parameters.is_empty()
@@ -2685,6 +2686,9 @@ impl Builder<'_> {
         if raising {
             crate::adr_0050_explicit_propagation::check(&self.defs.aliases, callee, span, &route)?;
         }
+        // Keep explicit argument loans through bind. The callee can write
+        // through a receiver before invoking any of its callbacks.
+        let start = self.loans.len();
         let values = self
             .call_arguments(name, callee, receiver, None, args, span)
             .map_err(|e| {
@@ -2737,6 +2741,7 @@ impl Builder<'_> {
                 route == Route::Catch,
             )?);
         }
+        self.loans.truncate(start);
         let bound = callee
             .result_bound
             .as_ref()
