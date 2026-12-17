@@ -1,0 +1,3 @@
+pub fn contains(index: usize, length: usize) -> Bool {
+    index < length
+}
