@@ -231,6 +231,31 @@ def lending_cursor(work):
           "LendingChecks.accepted", "LendingChecks.wrongOffset", "LendingChecks.mismatch",
           "Subject.machine_agrees")
 
+    reset = export("nextOrReset", "--machine", fixture)
+    assert identity(export("nextOrReset", driver), "graph") == identity(reset, "graph")
+    replies = [
+        (".cursor [97, 98, 99] 1, .scalar .bool 1", ".optionalBytes (some [98, 99])"),
+        (".cursor [97, 98, 99] 1, .scalar .bool 0", ".optionalBytes none"),
+        (".cursor [97, 98, 99] 2, .scalar .bool 1", ".optionalBytes none")]
+    prove(reset, replies, work)
+    compile_graph(export("reset", "--machine", driver), "MachineRoot", work)
+    audit(work, "ResetChecks", "ResetChecks.kept", "ResetChecks.discarded",
+          "ResetChecks.exhausted", "Subject.machine_agrees")
+
+    # Exhaustion still returns None, but restores the wrong offset to the owner.
+    changed = source.replace("None => { pairs.at = 0;", "None => { pairs.at = 1;")
+    driver.write_text(changed + checks)
+    compare_driver(driver, work, status=8)
+    prove(export("nextOrReset", "--machine", driver), replies, work)
+    compile_graph(export("reset", "--machine", driver), "MachineRoot", work)
+    failure = execute("lean", "ResetChecks.lean", cwd=LIB, status=1)
+    assert "outcome 2 true 0" in failure and "is false" in failure and failure.count("error:") == 1, failure
+    driver.write_text(changed + checks.replace("reset(2, true, 0)", "reset(2, true, 1)"))
+    compare_driver(driver, work)
+    proof, exhausted = (LIB / "ResetChecks.lean").read_text().split("theorem exhausted")
+    adjusted = exhausted.replace("outcome 2 true 0", "outcome 2 true 1").replace("abc 0", "abc 1")
+    compile_graph(proof + "theorem exhausted" + adjusted, "Changed", work)
+
     # On abd both scans return false at offset 2. Only the second view changes.
     view = "Some(&data[i..i + 2])"
     changed = "if data[i + 1] == b'd' { return Some(&data[0..2]); } " + view
@@ -990,10 +1015,10 @@ def main(work):
     ready_writes(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 114 cases. "
+    print("Lean, interpreter and native code agree on 117 cases. "
           "Lean and native tasks agree on three single-writer and five paired writeAllWhenReady "
           "runs and detect busy retry, wrong suffixes and writes after cancellation. "
-          "The wasm32 width check passed. Lean rejected 29 mutations, stopped four invalid accesses "
+          "The wasm32 width check passed. Lean rejected 30 mutations, stopped four invalid accesses "
           "and blocked two oversized read replies.")
 
 

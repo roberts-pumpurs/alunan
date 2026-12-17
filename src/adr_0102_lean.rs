@@ -239,7 +239,7 @@ impl Graph<'_, '_> {
         n
     }
 
-    fn op(&mut self, op: &Op, dest: Ty, span: &Span) -> Result<String> {
+    fn op(&mut self, op: &Op, dest: Ty, span: &Span, param_count: usize) -> Result<String> {
         let program = self.program;
         let locals = &self.body.locals;
         let mut slot = |id| self.local(id, span);
@@ -269,10 +269,13 @@ impl Graph<'_, '_> {
                 format!(".cursor {} {}", slot(fields[0])?, slot(fields[1])?)
             }
             Op::Copy(x) if byte_cursor(dest, &program.aliases) => {
-                if !matches!((locals[x].0, dest), (Ty::Record(r), Ty::SelfRef(s, _)) if r == s) {
-                    return Err(unsupported("cursor copies or reborrows"));
+                let src = slot(x)?;
+                match (locals[x].0, dest) {
+                    (Ty::Record(r), Ty::SelfRef(s, _)) if r == s => (),
+                    (t @ Ty::SelfRef(..), _) if t == dest && src < param_count => (),
+                    _ => return Err(unsupported("cursor copies or temporary reborrows")),
                 }
-                format!(".borrow {}", slot(x)?)
+                format!(".borrow {src}")
             }
             Op::Take(_) if byte_cursor(dest, &program.aliases) => {
                 return Err(unsupported("cursor moves"));
@@ -584,6 +587,7 @@ impl Graph<'_, '_> {
             self.checked_type(sig.result, &sig.span)?
         };
         let params = self.bind_parameters(sig)?;
+        let param_count = self.types.len();
         self.block(body.entry);
         let mut blocks = Vec::new();
         while let Some(&id) = self.queue.get(blocks.len()) {
@@ -600,7 +604,7 @@ impl Graph<'_, '_> {
                         "Lean export does not support mutable array aliases",
                     ));
                 }
-                let op = self.op(&inst.op, body.locals[inst.dest].0, span)?;
+                let op = self.op(&inst.op, body.locals[inst.dest].0, span, param_count)?;
                 let dest = self.local(inst.dest, span)?;
                 self.sites
                     .push((Origin::Instruction { block, offset }, span.clone()));

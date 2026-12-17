@@ -14,11 +14,24 @@ fn pulls(data: Bytes, left: u8, right: u8) -> Bool {
     match pairs.next() { Some(_) => false, None => pairs.at == 2 }
 }
 
+fn reset(at: usize, keep: Bool, expected: usize) -> Bool {
+    let mut pairs = Pairs { data: b"abc", at };
+    let expectView = keep && at == 1;
+    let valid = match nextOrReset(&mut pairs, keep) {
+        Some(view) => expectView && view.len() == 2 && view[0] == b'b' && view[1] == b'c',
+        None => !expectView,
+    };
+    valid && pairs.at == expected
+}
+
 fn main() -> Int {
     if !scan(b"", 0) || !exhausted(b"") { return 1; }
     if !scan(b"a", 0) || !exhausted(b"a") { return 2; }
     if !scan(b"abc", 2) || !pulls(b"abc", b'b', b'c') { return 3; }
     if scan(b"abc", 1) { return 4; }
     if scan(b"abd", 2) || !pulls(b"abd", b'b', b'd') { return 5; }
+    if !reset(1, true, 2) { return 6; }
+    if !reset(1, false, 0) { return 7; }
+    if !reset(2, true, 0) { return 8; }
     0
 }

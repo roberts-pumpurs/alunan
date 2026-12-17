@@ -115,8 +115,15 @@ private def duplicateCursorLoan : Program :=
 
 example : duplicateCursorLoan.run 8 [.bytes [97], .scalar .usize 0] = some (.stuck []) :=
   by decide +kernel
-example : (program ⟨[.cursorRef], .unit, [.cursorRef, .cursorRef],
-    [⟨[⟨1, .borrow 0⟩], .retUnit⟩]⟩).wellFormed = false := by decide +kernel
+
+private def duplicateReborrow : Program :=
+  {duplicateCursorLoan with root :=
+    ⟨[.cursorRef], .unit, [.cursorRef, .cursorRef, .cursorRef, .unit],
+      [⟨[⟨1, .borrow 0⟩, ⟨2, .borrow 0⟩, ⟨3, .call (.body 1) [1, 2]⟩], .retUnit⟩]⟩}
+
+example : duplicateReborrow.run 8 [.cursor [97] 0] = some (.stuck []) := by decide +kernel
+example : (program ⟨[.cursorRef], .unit, [.cursorRef, .cursorRef, .cursorRef],
+    [⟨[⟨1, .borrow 0⟩, ⟨2, .borrow 1⟩], .retUnit⟩]⟩).wellFormed = false := by decide +kernel
 example : (program ⟨[.cursor], .unit, [.cursor], [⟨[], .retUnit⟩]⟩).wellFormed = false :=
   by decide +kernel
 example : (Value.cursor [256] 0).valid 32 .cursorRef = false := by decide +kernel
