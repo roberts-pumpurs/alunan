@@ -17,7 +17,7 @@ fn encode(key: Bytes, dest: &mut [u8]) -> Bool {
 }
 
 pub fn issue(reader: &mut [u8], editor: &mut [u8])
-    -> Result<Sessions, IssueError> from { reader, editor } needs Entropy, MonoNow, Stall {
+    -> Result<Sessions, IssueError> from { reader, editor } needs Entropy, MonoNow {
     if reader.len() != 31 || editor.len() != 31 { return Err(IssueError.BufferSize); }
     let mut keys = [0u8; 32];
     match Entropy.fill(&mut keys) { Ok(_) => {}, Err(_) => { return Err(IssueError.Random); }, };
