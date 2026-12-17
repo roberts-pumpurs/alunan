@@ -22,6 +22,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 semver = "1.0.28"
 object = { version = "0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 wasmparser = { version = "0.264.0", default-features = false, features = ["component-model"] }
+wasmi = { version = "=2.0.6", default-features = false, features = ["stable", "std", "validate", "portable-dispatch"] }
+wast = { version = "264.0.0", default-features = false, features = ["wasm-module"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 

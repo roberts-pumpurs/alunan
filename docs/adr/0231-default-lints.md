@@ -93,9 +93,8 @@ Run the command again. Lint exits 0 if only warnings remain.
 A malformed, unused, or ambiguous expectation fails lint with exit 2.
 Lint ignores expectations for disabled rules.
 
-The workspace policy accepts exact built-in IDs with `off`, `warn`, or
-`deny`. A standalone file ignores nearby policies and project rule IDs.
-Invalid policies, project rule definitions, `lint inspect`, and
-`ALUNAN_LINT_TRUST` fail lint with exit 2. The prototype does not run
-extensions. The `check`, `build`, and `run` commands ignore lint levels
-and expectations.
+The workspace policy accepts exact IDs with `off`, `warn`, or `deny`.
+[ADR 0246](0246-project-lint-rules.md) shows how to inspect and approve
+a project rule that selects only discarded diagnostic writes. A
+standalone file ignores nearby policies and project rule IDs. The
+`check`, `build`, and `run` commands ignore lint levels and expectations.

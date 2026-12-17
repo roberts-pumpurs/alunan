@@ -16,6 +16,7 @@ use std::{
 };
 
 const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
+       alunan lint inspect
        alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace|evidence] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
 
 #[derive(Default)]
@@ -191,6 +192,34 @@ fn identity(info: &fs::Metadata) -> (u64, u64) {
     (info.dev(), info.ino())
 }
 
+fn aliases_lint_input(lints: &Path, out: &Path) -> std::io::Result<bool> {
+    if out.canonicalize()?.starts_with(lints) {
+        return Ok(true);
+    }
+    let dest = out.metadata()?;
+    if dest.nlink() == 1 {
+        return Ok(false);
+    }
+    for namespace in fs::read_dir(lints)? {
+        let namespace = namespace?;
+        if !namespace.file_type()?.is_dir() {
+            continue;
+        }
+        for file in fs::read_dir(namespace.path())? {
+            let file = file?;
+            if file
+                .path()
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("wat"))
+                && identity(&file.metadata()?) == identity(&dest)
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 // A new file can change discovery even when it replaces no existing inode.
 fn reserved_output(
     graph: &Graph,
@@ -200,7 +229,17 @@ fn reserved_output(
 ) -> std::io::Result<bool> {
     let mut dirs: Vec<_> = graph.verification_projects().collect();
     let lints = graph.root.join("lints");
+    if out
+        .file_name()
+        .is_some_and(|s| s.eq_ignore_ascii_case("lints"))
+        && parent.canonicalize().is_ok_and(|p| p == graph.root)
+    {
+        return Ok(true);
+    }
     if lints.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        if out.try_exists()? && aliases_lint_input(&lints, out)? {
+            return Ok(true);
+        }
         dirs.push(lints);
     }
     let extension = |ext: &str| out.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext));
@@ -401,7 +440,10 @@ pub fn command() -> Result<u8, String> {
     };
     let lint = cmd == "lint";
     if lint && args.first().is_some_and(|arg| arg == "inspect") {
-        return Err("lint inspect is not supported yet".into());
+        if args.len() != 1 {
+            return Err(USAGE.into());
+        }
+        return crate::lint::inspect(&Graph::discover()?);
     }
     let cmd = if lint { "check" } else { cmd };
     let opts = options(cmd, args)?;

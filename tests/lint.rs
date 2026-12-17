@@ -16,16 +16,23 @@ fn main(argv: &[Bytes]) -> Int {
 ";
 
 fn invoke(dir: &Path, args: &[&str], code: i32) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_alunan"))
-        .current_dir(dir)
+    let (stdout, stderr) = run(dir, args, None, code);
+    assert!(stdout.is_empty());
+    stderr
+}
+
+fn run(dir: &Path, args: &[&str], trust: Option<&str>, code: i32) -> (String, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_alunan"));
+    cmd.current_dir(dir)
         .env_remove("ALUNAN_LINT_TRUST")
-        .args(args)
-        .output()
-        .unwrap();
+        .args(args);
+    if let Some(trust) = trust {
+        cmd.env("ALUNAN_LINT_TRUST", trust);
+    }
+    let out = cmd.output().unwrap();
     let err = String::from_utf8(out.stderr).unwrap();
     assert_eq!(out.status.code(), Some(code), "{args:?} {err}");
-    assert!(out.stdout.is_empty());
-    err
+    (String::from_utf8(out.stdout).unwrap(), err)
 }
 
 fn lint(source: &str) -> String {
@@ -387,20 +394,6 @@ fn invalid_policy_fails_before_printing_any_findings() {
             "{err}"
         );
     }
-    assert!(invoke(dir, &["lint"], 2).contains("project rules are not supported"));
-    assert!(invoke(dir, &["lint", "inspect"], 2).contains("not supported"));
-    let trusted = Command::new(env!("CARGO_BIN_EXE_alunan"))
-        .current_dir(dir)
-        .env("ALUNAN_LINT_TRUST", "test")
-        .arg("lint")
-        .output()
-        .unwrap();
-    assert_eq!(trusted.status.code(), Some(2));
-    assert!(
-        String::from_utf8(trusted.stderr)
-            .unwrap()
-            .contains("ALUNAN_LINT_TRUST")
-    );
     fs::write(
         dir.join("src/main.alu"),
         source.replace("head[1] =", "head[2] ="),
@@ -582,4 +575,376 @@ fn workspace_policy_applies_once_per_original_file_across_selected_roots() {
         "{err}"
     );
     assert!(err.contains("app/src/shared.alu:4:14"), "{err}");
+}
+
+const EXAMPLE: &str = include_str!("lints/team/lost_diagnostic.wat");
+const POLICY: &str = include_str!("lints/policy.toml");
+const TRUST: &str = "2fbac9e5815bb18d29c8aa8fc45ecc13a2c26ed47062d853a568c7fcf6dc0c79";
+const MODULE: &str = "lints/team/lost_diagnostic.wat";
+const PROGRAM: &str = r#"use std::io::{Stderr, Stdout, WriteError};
+mod local;
+fn helper() -> Result<Unit, WriteError> needs Stderr { Stderr.line(b"nested") }
+fn uncalled() -> Result<Unit, WriteError> needs Stderr, Stdout {
+    discard helper();
+    discard Stdout.line(b"stdout");
+    discard Stderr.line(b"lost");
+    discard Stderr.line(b"handled")?;
+    Ok(())
+}
+fn main() -> Unit {}
+"#;
+
+fn example() -> tempfile::TempDir {
+    let temp = package();
+    let dir = temp.path();
+    fs::create_dir_all(dir.join("lints/team")).unwrap();
+    fs::write(dir.join("lints/policy.toml"), POLICY).unwrap();
+    fs::write(dir.join(MODULE), EXAMPLE).unwrap();
+    fs::write(dir.join("src/main.alu"), PROGRAM).unwrap();
+    fs::write(
+        dir.join("src/local.alu"),
+        r#"use std::io::WriteError;
+effect Stderr { fn line(data: Bytes) -> Result<Unit, WriteError>; }
+fn uncalled() -> Unit needs Stderr { discard Stderr.line(b"other"); }
+"#,
+    )
+    .unwrap();
+    temp
+}
+
+#[test]
+fn reviewed_rule_selects_only_the_resolved_diagnostic_write() {
+    let temp = example();
+    let dir = temp.path();
+    let inspection = run(dir, &["lint", "inspect"], None, 0).0;
+    assert!(inspection.contains("team/lost_diagnostic deny version=1.0.0 abi=1 lints/team/lost_diagnostic.wat sha256=ed1f9f11"));
+    assert!(inspection.contains(&format!("trust ID: {TRUST}")));
+    assert!(!dir.join("alunan.lock").exists());
+    invoke(dir, &["check"], 0);
+    let args = ["lint", "--locked", "--bin", "app"];
+    let (_, report) = run(dir, &args, Some(TRUST), 1);
+    assert_eq!(report.matches("deny[").count(), 1, "{report}");
+    assert!(
+        report.contains("deny[team/lost_diagnostic@1.0.0]: Handle the diagnostic write error")
+            && report.contains("src/main.alu:7:5")
+            && report.contains("alunan/redundant_discard"),
+        "{report}"
+    );
+    let path = dir.join("src/main.alu");
+    assert_eq!(fs::read_to_string(&path).unwrap(), PROGRAM);
+    let excepted = PROGRAM.replace("    discard Stderr.line(b\"lost\");",
+        "    // lint-expect team/lost_diagnostic because the exit status reports failure\n    discard Stderr.line(b\"lost\");");
+    fs::write(&path, &excepted).unwrap();
+    assert!(!run(dir, &args, Some(TRUST), 0).1.contains("team/"));
+    fs::write(
+        &path,
+        excepted.replace("    discard Stderr.line(b\"lost\");", ""),
+    )
+    .unwrap();
+    let err = run(dir, &args, Some(TRUST), 2).1;
+    assert!(
+        err.contains("unused lint-expect") && !err.contains("warning["),
+        "{err}"
+    );
+    let moved = example();
+    assert_eq!(run(moved.path(), &["lint"], Some(TRUST), 1).1, report);
+}
+
+#[test]
+fn pins_and_trust_apply_even_without_locked_and_after_policy_removal() {
+    let temp = example();
+    let dir = temp.path();
+    assert!(invoke(dir, &["lint"], 2).contains("missing ALUNAN_LINT_TRUST"));
+    let (out, err) = run(dir, &["lint", "inspect"], Some("stale"), 2);
+    assert!(err.contains("mismatch") && !out.contains("trust ID"));
+    fs::write(dir.join(MODULE), format!("{EXAMPLE}\n")).unwrap();
+    let (out, err) = run(dir, &["lint", "inspect"], None, 2);
+    assert!(
+        out.contains("sha256=") && !out.contains("trust ID") && err.contains("expected sha256")
+    );
+    assert!(
+        run(dir, &["lint"], Some(TRUST), 2)
+            .1
+            .contains("expected sha256")
+    );
+    fs::write(dir.join(MODULE), EXAMPLE).unwrap();
+    let policy = dir.join("lints/policy.toml");
+    for text in [format!("{POLICY}\n"), "version=1".to_owned()] {
+        fs::write(&policy, text).unwrap();
+        assert!(run(dir, &["lint"], Some(TRUST), 2).1.contains("mismatch"));
+    }
+    fs::remove_file(policy).unwrap();
+    assert!(
+        run(dir, &["lint"], Some(TRUST), 2)
+            .1
+            .contains("without lints/policy.toml")
+    );
+}
+
+fn sha256(bytes: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn fixture_rule(dir: &Path, wat: &str) -> String {
+    let policy = POLICY.replace(&sha256(EXAMPLE), &sha256(wat));
+    fs::write(dir.join(MODULE), wat).unwrap();
+    fs::write(dir.join("lints/policy.toml"), &policy).unwrap();
+    sha256(&format!("alunan-lint-v1{policy}"))
+}
+
+fn module(body: &str) -> String {
+    format!(
+        r#"(module (memory (export "memory") 1 1) (func (export "lint_v1") (param i32) {body}))"#
+    )
+}
+
+#[test]
+fn validation_and_execution_fail_closed_before_any_report() {
+    let temp = example();
+    let dir = temp.path();
+    for (wat, cause) in [
+        (module("unreachable"), "unreachable"),
+        (module("local.get 0 call 0"), "stack"),
+        (module("loop br 0 end"), "fuel"),
+        (module(&"nop ".repeat(1600)), "fuel"),
+        (
+            module("i32.const 0 i32.const 0 i32.store8"),
+            "changed input",
+        ),
+        (module("i32.const 3 i32.const 2 i32.store8"), "invalid mark"),
+        (module("i32.const 1 memory.grow drop"), "memory.grow"),
+        (module("f32.const 0 drop"), "float"),
+        (
+            module("").replace(
+                "(memory",
+                "(import \"wasi_snapshot_preview1\" \"fd_write\" (func)) (memory",
+            ),
+            "imports",
+        ),
+        (module("").replace("(memory", "(start 0) (memory"), "start"),
+        (
+            module("").replace("(memory", "(table 1 funcref) (memory"),
+            "tables",
+        ),
+        (
+            module("").replace("(memory", "(data (i32.const 0) \"x\") (memory"),
+            "data",
+        ),
+        (module("").replace("1 1", "1 2"), "fixed memory"),
+        (module("").replace("lint_v1", "lint_v2"), "lint_v1"),
+        (module("").replace("param i32", "param i64"), "lint_v1"),
+        (
+            module(&format!("{}{}", "(block ".repeat(65), ")".repeat(65))),
+            "nesting",
+        ),
+        (
+            module(&format!("{}{}", "block ".repeat(65), "end ".repeat(65))),
+            "nesting",
+        ),
+        ("(module binary \"\")".into(), "binary"),
+        ("(module quote \"\")".into(), "validate"),
+    ] {
+        let trust = fixture_rule(dir, &wat);
+        let err = run(dir, &["lint"], Some(&trust), 2).1;
+        assert!(
+            err.contains(MODULE)
+                && err.contains(cause)
+                && !err.contains("warning[")
+                && !err.contains("deny["),
+            "{cause}: {err}"
+        );
+    }
+}
+
+#[test]
+fn function_batches_preserve_order_propagation_and_fresh_memory() {
+    let temp = example();
+    let dir = temp.path();
+    let wat = module(
+        r#"
+        (if (i32.load8_u (i32.const 64)) (then unreachable))
+        (i32.store8 (i32.const 64) (i32.const 1))
+        (if (i32.eq (local.get 0) (i32.const 4)) (then
+            (if (i32.ne (i32.load (i32.const 0)) (i32.const 2)) (then unreachable))
+            (if (i32.ne (i32.load (i32.const 4)) (i32.const 0x0202)) (then unreachable))
+            (if (i32.ne (i32.load (i32.const 8)) (i32.const 0x0102)) (then unreachable))
+            (if (i32.ne (i32.load (i32.const 12)) (i32.const 0x010101)) (then unreachable))
+            (i32.store8 (i32.const 11) (i32.const 1))
+        ) (else
+            (if (i32.ne (local.get 0) (i32.const 1)) (then unreachable))
+            (if (i32.ne (i32.load (i32.const 0)) (i32.const 2)) (then unreachable))
+        ))
+    "#,
+    );
+    let trust = fixture_rule(dir, &wat);
+    assert!(
+        run(dir, &["lint"], Some(&trust), 1)
+            .1
+            .contains("src/main.alu:7:5")
+    );
+}
+
+#[test]
+fn no_extension_runs_during_inspection_or_ordinary_commands() {
+    let temp = example();
+    let dir = temp.path();
+    let trust = fixture_rule(dir, &module("unreachable"));
+    run(dir, &["lint", "inspect"], None, 0);
+    for cmd in ["check", "build", "run"] {
+        run(dir, &[cmd], Some(&trust), 0);
+    }
+    fs::hard_link(dir.join(MODULE), dir.join("alias")).unwrap();
+    for output in ["alias", "lints/team/unrelated"] {
+        assert!(invoke(dir, &["build", "-o", output], 2).contains("package input"));
+    }
+    fs::write(
+        dir.join("src/main.alu"),
+        PROGRAM.replace("discard helper();", "helper();"),
+    )
+    .unwrap();
+    let err = invoke(dir, &["check"], 2);
+    assert!(err.contains("unused"), "{err}");
+    assert_eq!(run(dir, &["lint"], Some(&trust), 2).1, err);
+}
+
+#[test]
+fn policy_rejects_bad_definitions_and_skips_disabled_code() {
+    let temp = example();
+    let dir = temp.path();
+    let path = dir.join("lints/policy.toml");
+    for (before, after) in [
+        ("abi = 1", "abi = 2"),
+        ("abi = 1", "abi = 1\nextra = true"),
+        ("1.0.0", "latest"),
+        ("Handle", "Handle\\t"),
+        ("team/lost_diagnostic", "Team/lost_diagnostic"),
+        ("team/lost_diagnostic", "../escaped"),
+        ("team/lost_diagnostic", "alunan/self_assignment"),
+    ] {
+        fs::write(&path, POLICY.replace(before, after)).unwrap();
+        let err = invoke(dir, &["lint"], 2);
+        assert!(
+            err.contains("lints/policy.toml") && !err.contains("warning["),
+            "{err}"
+        );
+    }
+    let many = (0..33)
+        .map(|i| POLICY[POLICY.find("[rules.").unwrap()..].replace("team/", &format!("team{i}/")))
+        .collect::<String>();
+    fs::write(&path, format!("version = 1\n{many}")).unwrap();
+    assert!(invoke(dir, &["lint"], 2).contains("32"));
+    fixture_rule(dir, "invalid WAT");
+    let text = fs::read_to_string(&path)
+        .unwrap()
+        .replace("\"team/lost_diagnostic\" = \"deny\"", "");
+    fs::write(&path, text).unwrap();
+    assert!(!invoke(dir, &["lint"], 0).contains("team/"));
+}
+
+#[test]
+fn module_paths_reject_links_nonfiles_and_oversize_text() {
+    use std::os::unix::fs::symlink;
+    let temp = example();
+    let dir = temp.path();
+    let file = dir.join(MODULE);
+    fs::write(&file, " ".repeat(256 * 1024 + 1)).unwrap();
+    assert!(invoke(dir, &["lint"], 2).contains("256 KiB"));
+    fs::remove_file(&file).unwrap();
+    assert!(invoke(dir, &["lint"], 2).contains(MODULE));
+    fs::create_dir(&file).unwrap();
+    assert!(invoke(dir, &["lint"], 2).contains("regular file"));
+    fs::remove_dir(&file).unwrap();
+    fs::write(dir.join("outside"), EXAMPLE).unwrap();
+    symlink("../../outside", &file).unwrap();
+    assert!(run(dir, &["lint"], Some(TRUST), 2).1.contains(MODULE));
+    fs::remove_file(&file).unwrap();
+    fs::write(&file, EXAMPLE).unwrap();
+    fs::rename(dir.join("lints/team"), dir.join("other")).unwrap();
+    symlink("../other", dir.join("lints/team")).unwrap();
+    assert!(run(dir, &["lint"], Some(TRUST), 2).1.contains(MODULE));
+}
+
+#[test]
+fn dependency_policy_and_discards_do_not_enter_the_selected_root() {
+    let temp = example();
+    let dir = temp.path();
+    let dep = dir.join("lib");
+    fs::create_dir_all(dep.join("src")).unwrap();
+    fs::write(
+        dep.join("alunan.toml"),
+        "[package]\nname='helper'\nversion='1.0.0'",
+    )
+    .unwrap();
+    fs::write(
+        dep.join("src/lib.alu"),
+        r#"use std::io::Stderr;
+pub fn report() -> Unit needs Stderr { discard Stderr.line(b"library"); }"#,
+    )
+    .unwrap();
+    policy(&dep, "'unknown/invalid'='deny'");
+    fs::write(
+        dir.join("alunan.toml"),
+        "[package]\nname='app'\nversion='1.0.0'\n[dependencies]\nhelper={path='lib'}",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/main.alu"),
+        "use helper::report; use std::io::Stderr; fn main() -> Unit needs Stderr { report(); }",
+    )
+    .unwrap();
+    let trust = fixture_rule(dir, &module("unreachable"));
+    assert_eq!(run(dir, &["lint"], Some(&trust), 0).1, "");
+}
+
+#[test]
+fn one_page_holds_exactly_16384_discards() {
+    let temp = example();
+    let dir = temp.path();
+    for (count, status) in [(16_384, 0), (16_385, 2)] {
+        let source = format!(
+            "fn main() -> Unit {{\n{}}}\n",
+            "    discard 1;\n".repeat(count)
+        );
+        fs::write(dir.join("src/main.alu"), source).unwrap();
+        let err = run(dir, &["lint"], Some(TRUST), status).1;
+        if status == 2 {
+            assert!(err.contains("16384"), "{err}");
+        } else {
+            assert!(err.is_empty(), "{err}");
+        }
+    }
+}
+
+#[test]
+fn rule_order_does_not_change_reports_and_one_trap_discards_all_findings() {
+    let temp = example();
+    let dir = temp.path();
+    let second = dir.join("lints/team/second.wat");
+    fs::write(&second, EXAMPLE).unwrap();
+    let (levels, rule) = POLICY.split_once("[rules.").unwrap();
+    let levels = format!("{levels}\"team/second\" = \"warn\"\n");
+    let other = rule.replace("team/lost_diagnostic", "team/second");
+    let report = |first: &str, second: &str, status| {
+        let policy = format!("{levels}[rules.{first}[rules.{second}");
+        fs::write(dir.join("lints/policy.toml"), &policy).unwrap();
+        let trust = sha256(&format!("alunan-lint-v1{policy}"));
+        run(dir, &["lint"], Some(&trust), status).1
+    };
+    let both = report(rule, &other, 1);
+    assert!(
+        both.contains("warning[team/second@1.0.0]")
+            && both.contains("deny[team/lost_diagnostic@1.0.0]")
+    );
+    assert_eq!(report(&other, rule, 1), both);
+    let trap = module("unreachable");
+    fs::write(second, &trap).unwrap();
+    let err = report(rule, &other.replace(&sha256(EXAMPLE), &sha256(&trap)), 2);
+    assert!(
+        err.contains("team/second execute") && !err.contains("deny[") && !err.contains("warning["),
+        "{err}"
+    );
 }

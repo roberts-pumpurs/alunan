@@ -1,0 +1,11 @@
+version = 1
+
+[levels]
+"alunan/discarded_result" = "off"
+"team/lost_diagnostic" = "deny"
+
+[rules."team/lost_diagnostic"]
+version = "1.0.0"
+abi = 1
+sha256 = "ed1f9f11b8b5c0ffbbff8cfeacf36fec334b7bceb9a3372d902dd4fdf3d216ee"
+message = "Handle the diagnostic write error or explain why it can be lost."
