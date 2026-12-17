@@ -1,0 +1,40 @@
+use core::bytes::{equal, fieldEnd, splitField, trimAscii, trimAsciiStart, trimAsciiEnd};
+use std::io::Stdout;
+
+fn fields(data: Bytes, delimiter: u8) -> Unit needs Stdout {
+    let mut start = 0;
+    while start <= data.len() {
+        let field = splitField(&data[start..data.len()], delimiter);
+        discard Stdout.line(field);
+        let end = start + field.len();
+        if end == data.len() { return (); }
+        start = end + 1;
+    }
+}
+
+fn main() -> Int needs Stdout {
+    fields(b"", b',');
+    fields(b", a ,,\t\xff ,", b',');
+    fields(b"x\x00 y\xfflast", 0xffu8);
+    discard Stdout.line(trimAscii(b""));
+    discard Stdout.line(trimAscii(b"\x09\x0a\x0b\x0c\x0d "));
+    discard Stdout.line(trimAscii(b"\t\xff \xc2\xa0\x0c"));
+    let data = b"\xc3\xa9: \xe2\x82\xac \t:";
+    let first = fieldEnd(data, 0, b':');
+    if first != 2 { return 1; }
+    let start = first + 1;
+    let end = fieldEnd(data, start, b':');
+    if end != 9 { return 2; }
+    let field = &data[start..end];
+    let left = trimAsciiStart(field);
+    let right = trimAsciiEnd(field, left);
+    if start + left != 4 || start + right != 7 { return 3; }
+    if !equal(&field[left..right], b"\xe2\x82\xac") { return 4; }
+    let mut buf = [b' '; 3];
+    buf[1] = b'x';
+    let view = trimAscii(&buf[0..3]);
+    if !equal(view, b"x") { return 5; }
+    buf[1] = b'y';
+    discard Stdout.line(trimAscii(&buf[0..3]));
+    0
+}
