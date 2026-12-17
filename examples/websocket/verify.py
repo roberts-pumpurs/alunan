@@ -621,6 +621,26 @@ async def worker_storage(binary, mode):
                                                 stdout=asyncio.subprocess.PIPE)
     peers = []
     try:
+        if mode in ("runnable", "deadline"):
+            reader, writer = await first_peer(port, mode == "runnable")
+            peers.append((reader, writer))
+            if mode == "runnable":
+                payload = bytes(range(256))
+                writer.write(frame(130, payload))
+                assert await reader.readexactly(260) == b"\x82\x7e\x01\x00" + payload
+                writer.write(frame(136, b"\x03\xe8"))
+                assert await reader.read() == b"\x88\x02\x03\xe8"
+            else:
+                assert await reader.read() == b""
+            proc.send_signal(signal.SIGTERM)
+            assert await proc.wait() == 0
+            trace = await proc.stdout.read()
+            if mode == "deadline":
+                assert trace == b"MIU", trace
+            else:
+                assert trace.startswith(b"MII") and trace.endswith(b"U") and b"X" not in trace, trace
+            print(f"interrupted poll handled {mode} task, {trace!r}", flush=True)
+            return
         if mode == "guard":
             reader, writer = await first_peer(port, False)
             peers.append((reader, writer))
@@ -664,7 +684,8 @@ async def worker_storage(binary, mode):
 
 
 async def shutdown_faults(binary):
-    await asyncio.wait_for(worker_storage(binary, "guard"), 5)
+    for mode in ("runnable", "deadline", "guard"):
+        await asyncio.wait_for(worker_storage(binary, mode), 5)
     await asyncio.wait_for(worker_storage(binary, "echo"), 15)
     for request, expected, status in [
         (frame(136, b"\x03\xe8"), b"\x88\x02\x03\xe8", 0),

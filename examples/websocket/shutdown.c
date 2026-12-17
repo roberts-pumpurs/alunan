@@ -3,7 +3,9 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <signal.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -17,8 +19,14 @@ static void report(char event) {
     abort();
 }
 
+static _Thread_local int sends;
 static ssize_t signal_send(int fd, const void *buf, size_t n, int flags) {
-  if (getenv("TRACE_WORKERS")) {
+  const char *mode = getenv("TRACE_WORKERS");
+  if (mode) {
+    if (!strcmp(mode, "runnable")) {
+      sends++;
+      return send(fd, buf, n ? 1 : 0, flags);
+    }
     if (n == 8 && !memcmp(buf, "together", 8)) {
       char release;
       report('E');
@@ -44,6 +52,35 @@ static ssize_t signal_send(int fd, const void *buf, size_t n, int flags) {
 // and releasing thread before reporting a successful unmap.
 static _Thread_local void *task;
 static _Thread_local size_t task_size;
+// Fail a poll at the dispatch boundary. A ready task must resume, or an
+// expired read must close, before the next poll on this worker.
+static _Thread_local int interrupted, previous_sends;
+static int test_clock(clockid_t id, struct timespec *t) {
+  int rc = clock_gettime(id, t);
+  if (!rc && id == CLOCK_MONOTONIC && interrupted)
+    t->tv_sec += 11;
+  return rc;
+}
+static int test_poll(struct pollfd *fds, nfds_t n, int timeout) {
+  const char *mode = getenv("TRACE_WORKERS");
+  if (task && mode && ((!strcmp(mode, "runnable") && !timeout) ||
+                       !strcmp(mode, "deadline"))) {
+    if (previous_sends == sends && (interrupted || sends)) {
+      report('X');
+      raise(SIGTERM);
+    } else {
+      report('I');
+    }
+    previous_sends = sends;
+    interrupted = !strcmp(mode, "deadline");
+    errno = EINTR;
+    return -1;
+  }
+  return poll(fds, n, timeout);
+}
+#define clock_gettime test_clock
+#define poll test_poll
+
 static void *trace_map(void *addr, size_t size, int prot, int flags, int fd,
                        off_t offset) {
   void *p = mmap(addr, size, prot, flags, fd, offset);

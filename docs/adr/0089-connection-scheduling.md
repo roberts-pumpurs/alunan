@@ -79,3 +79,17 @@ closes half the connections before requesting shutdown. It checks
 that those mappings have gone before signalling the rest. A separate
 run fails guard page setup after the mapping succeeds. That worker
 must unmap the region, close the connection and report status 2.
+
+An interrupted poll gives the dispatcher no readiness information.
+Discard all readiness flags, including the listener's. Still run tasks
+that used their 64 operations and check deadlines before polling again.
+Previously the worker restarted the loop on every interruption. A
+signal could delay both a runnable echo and an expired read.
+
+Search `test_poll` in the [test provider](../../examples/websocket/shutdown.c).
+One case limits sends to one byte and interrupts each zero-timeout
+poll. The other advances the monotonic clock past a blocked read's
+deadline on the first interruption. The [driver](../../examples/websocket/verify.py)
+requires progress before another poll and checks that the worker
+releases each mapping. Readiness-dependent I/O still needs a successful
+poll or a deadline.

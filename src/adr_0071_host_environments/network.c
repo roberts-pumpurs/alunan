@@ -329,13 +329,14 @@ static intptr_t serve_connections(void *ctx, Visit visit) {
       fds[i] = (struct pollfd){s->fd, s->wait, 0};
     }
     fds[MAX_STREAMS] = (struct pollfd){free_slot ? listener : -1, POLLIN, 0};
-    if (!atomic_load(&stopping) && poll(fds, MAX_STREAMS + 1, timeout) < 0) {
-      if (errno == EINTR)
-        continue;
+    // EINTR gives no readiness information. Still run tasks that yielded
+    // their budget and check expired deadlines before polling again.
+    int ready = atomic_load(&stopping) ? 0 : poll(fds, MAX_STREAMS + 1, timeout);
+    if (ready < 0 && errno != EINTR) {
       status = 2;
       atomic_store(&stopping, 1);
     }
-    if (!atomic_load(&stopping) && free_slot && fds[MAX_STREAMS].revents) {
+    if (ready > 0 && !atomic_load(&stopping) && free_slot && fds[MAX_STREAMS].revents) {
       int fd = accept(listener, NULL, NULL);
       if (fd < 0) {
         if (errno != EAGAIN && errno != EINTR && errno != ECONNABORTED)
@@ -360,7 +361,7 @@ static intptr_t serve_connections(void *ctx, Visit visit) {
       Stream *s = &slots[i];
       if (s->fd < 0)
         continue;
-      if (s->wait && !fds[i].revents && (!s->until || now < s->until) &&
+      if (s->wait && !(ready > 0 && fds[i].revents) && (!s->until || now < s->until) &&
           !atomic_load(&stopping))
         continue;
       s->budget = 64;
