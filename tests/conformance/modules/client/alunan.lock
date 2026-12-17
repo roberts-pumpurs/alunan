@@ -1,0 +1,33 @@
+version = 1
+
+[[package]]
+name = "client"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+roles = "roles"
+
+[[package]]
+name = "base64"
+version = "0.1.0"
+source = "../../../../examples/base64"
+
+[package.dependencies]
+
+[[package]]
+name = "issue_auth"
+version = "0.1.0"
+source = "../../../../examples/issue-auth"
+
+[package.dependencies]
+base64_codec = "../../../../examples/base64"
+
+[[package]]
+name = "roles"
+version = "0.1.0"
+source = "roles"
+
+[package.dependencies]
+base64_codec = "../../../../examples/base64"
+issue_auth = "../../../../examples/issue-auth"

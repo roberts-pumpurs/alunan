@@ -1,0 +1,7 @@
+[package]
+name = "roles"
+version = "0.1.0"
+
+[dependencies]
+issue_auth = { path = "../../../../../examples/issue-auth" }
+base64_codec = { package = "base64", path = "../../../../../examples/base64" }
