@@ -199,6 +199,10 @@ fn reserved_output(
     out: &Path,
 ) -> std::io::Result<bool> {
     let mut dirs: Vec<_> = graph.verification_projects().collect();
+    let lints = graph.root.join("lints");
+    if lints.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        dirs.push(lints);
+    }
     let extension = |ext: &str| out.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext));
     if extension("alu") {
         dirs.extend(graph.nodes.keys().map(|dir| dir.join("src")));
@@ -251,6 +255,7 @@ fn build(
     let inputs = std::cell::LazyCell::new(|| {
         checked_inputs
             .chain(graph.into_iter().flat_map(Graph::inputs))
+            .chain(graph.map(|g| g.root.join("lints/policy.toml")))
             .chain(resolution.rust.values().flat_map(|r| {
                 r.library_roots
                     .keys()
@@ -477,8 +482,7 @@ pub fn command() -> Result<u8, String> {
     }
     let units = &checked[..selected];
     if lint {
-        crate::lint::report(graph.as_ref(), units)?;
-        return Ok(0);
+        return crate::lint::report(graph.as_ref(), units);
     }
     let install = || {
         // Verification may have checked additional crates, even for --bin.

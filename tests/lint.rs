@@ -295,37 +295,291 @@ fn selected_crates_report_original_module_locations_in_file_order() {
     assert!(!dir.join("target").exists());
 }
 
-#[test]
-fn unsupported_policy_never_looks_like_a_clean_lint_run() {
-    let temp = package();
-    let dir = temp.path();
-    fs::create_dir(dir.join("lints")).unwrap();
-    fs::write(
-        dir.join("src/main.alu"),
-        HEADER.replace("end = n;", "end = end;"),
-    )
-    .unwrap();
+fn policy(dir: &Path, levels: &str) {
+    fs::create_dir_all(dir.join("lints")).unwrap();
     fs::write(
         dir.join("lints/policy.toml"),
-        "version = 1\n[levels]\n\"alunan/self_assignment\" = \"deny\"",
+        format!("version = 1\n[levels]\n{levels}\n"),
     )
     .unwrap();
-    invoke(dir, &["check"], 0);
-    let err = invoke(dir, &["lint", "-p", "app"], 2);
+}
+
+#[test]
+fn only_project_lint_applies_levels_and_denials() {
+    let temp = package();
+    let dir = temp.path();
+    let source = HEADER
+        .replace("end = n;", "end = end;")
+        .replace("end != n", "end != end")
+        .replace("log();", "discard log();");
+    fs::write(dir.join("src/main.alu"), &source).unwrap();
+    policy(
+        dir,
+        "'alunan/self_assignment' = 'deny'\n'alunan/self_comparison' = 'off'",
+    );
+    assert_eq!(invoke(dir, &["check"], 0), "");
+    let err = invoke(dir, &["lint", "-p", "app", "--locked"], 1);
     assert!(
-        err.contains("lints/policy.toml") && !err.contains("warning["),
+        err.contains("deny[alunan/self_assignment]")
+            && err.contains("src/main.alu:5:11")
+            && err.contains("warning[alunan/redundant_discard]")
+            && !err.contains("self_comparison"),
         "{err}"
     );
-    let file = ["lint", "src/main.alu"];
-    assert!(invoke(dir, &file, 0).contains("alunan/self_assignment"));
+    assert!(!dir.join("target").exists());
+    let standalone = invoke(dir, &["lint", "src/main.alu"], 0);
+    assert!(
+        standalone.contains("warning[alunan/self_assignment]")
+            && standalone.contains("warning[alunan/self_comparison]")
+    );
+    assert!(invoke(dir, &["build", "--locked"], 0).starts_with("built "));
+    assert_eq!(invoke(dir, &["run", "--locked", "--", "example"], 0), "");
+    assert_eq!(
+        fs::read_to_string(dir.join("src/main.alu")).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn discarded_result_checks_the_type_after_propagation() {
+    let temp = package();
+    let dir = temp.path();
+    let writer = include_str!("programs/explicit-discard.alu");
+    fs::write(dir.join("src/main.alu"), writer).unwrap();
+    assert_eq!(invoke(dir, &["lint"], 0), "");
+    policy(dir, "'alunan/discarded_result' = 'warn'");
+    let err = invoke(dir, &["lint", "--locked"], 0);
+    assert_eq!(
+        err.matches("warning[alunan/discarded_result]").count(),
+        1,
+        "{err}"
+    );
+    assert!(
+        err.contains("discard Writer.send(b\"first\");") && !err.contains("suggestion"),
+        "{err}"
+    );
+}
+
+#[test]
+fn invalid_policy_fails_before_printing_any_findings() {
+    let temp = package();
+    let dir = temp.path();
+    let source = HEADER.replace("end = n;", "end = end;");
+    fs::write(dir.join("src/main.alu"), &source).unwrap();
+    fs::create_dir(dir.join("lints")).unwrap();
+    for config in [
+        "[levels]",
+        "version=2",
+        "version='1'",
+        "version=1\nother=true",
+        "version=1\n[levels]\n'alunan/*'='deny'",
+        "version=1\n[levels]\n'alunan/unused'='off'",
+        "version=1\n[levels]\n'alunan/self_assignment'='allow'",
+        "version=1\n[levels]\n'alunan/self_assignment'={deny={}}",
+        "version=1\n[levels]\n'alunan/self_assignment'='off'\n'alunan/self_assignment'='warn'",
+        "version=1\n[levels]\n'project/custom'='warn'",
+        "version=1\n[rules.'project/custom']\nabi=1",
+    ] {
+        fs::write(dir.join("lints/policy.toml"), config).unwrap();
+        let err = invoke(dir, &["lint"], 2);
+        assert!(
+            err.contains("lints/policy.toml") && !err.contains("warning["),
+            "{err}"
+        );
+    }
+    assert!(invoke(dir, &["lint"], 2).contains("project rules are not supported"));
+    assert!(invoke(dir, &["lint", "inspect"], 2).contains("not supported"));
+    let trusted = Command::new(env!("CARGO_BIN_EXE_alunan"))
+        .current_dir(dir)
+        .env("ALUNAN_LINT_TRUST", "test")
+        .arg("lint")
+        .output()
+        .unwrap();
+    assert_eq!(trusted.status.code(), Some(2));
+    assert!(
+        String::from_utf8(trusted.stderr)
+            .unwrap()
+            .contains("ALUNAN_LINT_TRUST")
+    );
     fs::write(
         dir.join("src/main.alu"),
-        HEADER.replace(
-            "end = n;",
-            "// lint-expect alunan/self_assignment because test\n    end = end;",
-        ),
+        source.replace("head[1] =", "head[2] ="),
     )
     .unwrap();
-    let err = invoke(dir, &file, 2);
-    assert!(err.contains("lint-expect") && !err.contains("warning["));
+    let check = invoke(dir, &["check"], 2);
+    assert!(check.contains("cannot prove the byte index"));
+    assert_eq!(invoke(dir, &["lint"], 2), check);
+}
+
+#[test]
+fn policy_is_a_bounded_regular_file_and_cannot_be_a_build_output() {
+    use std::os::unix::fs::symlink;
+    let temp = package();
+    let dir = temp.path();
+    fs::write(dir.join("src/main.alu"), HEADER).unwrap();
+    policy(dir, "");
+    let path = dir.join("lints/policy.toml");
+    fs::hard_link(&path, dir.join("alias")).unwrap();
+    for dest in ["alias", "lints/policy.toml", "lints/app"] {
+        assert!(invoke(dir, &["build", "-o", dest], 2).contains("package input"));
+    }
+    fs::write(&path, format!("version=1\n#{}", "x".repeat(256 * 1024))).unwrap();
+    assert!(invoke(dir, &["lint"], 2).contains("256 KiB"));
+    fs::remove_file(&path).unwrap();
+    fs::write(dir.join("alias"), "version=1").unwrap();
+    symlink("../alias", &path).unwrap();
+    assert!(invoke(dir, &["lint"], 2).contains("lints/policy.toml"));
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(invoke(dir, &["lint"], 2).contains("regular file"));
+    fs::rename(dir.join("lints"), dir.join("outside")).unwrap();
+    symlink("outside", dir.join("lints")).unwrap();
+    fs::remove_dir(dir.join("outside/policy.toml")).unwrap();
+    assert!(invoke(dir, &["lint"], 2).contains("lints/policy.toml"));
+}
+
+#[test]
+fn expectations_consume_one_finding_on_the_next_statement_even_at_deny() {
+    let temp = package();
+    let dir = temp.path();
+    policy(
+        dir,
+        "'alunan/self_comparison'='deny'\n'alunan/self_assignment'='deny'",
+    );
+    let source = HEADER
+        .replace("end = n;", "// lint-expect alunan/self_assignment because this tests the binding\n    end = end; end = end;")
+        .replace("if end != n", "// lint-expect alunan/self_comparison because this tests the false branch\n    if end !=\n        end");
+    let path = dir.join("src/main.alu");
+    fs::write(&path, &source).unwrap();
+    let err = invoke(dir, &["lint"], 1);
+    assert_eq!(err.matches("deny[").count(), 1, "{err}");
+    assert!(
+        err.contains("src/main.alu:6:22") && err.contains("deny[alunan/self_assignment]"),
+        "{err}"
+    );
+    let expected = source.replace("end = end; end = end;", "end = end;");
+    fs::write(&path, &expected).unwrap();
+    assert_eq!(invoke(dir, &["lint", "--locked"], 0), "");
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    assert_eq!(invoke(dir, &["lint", "src/main.alu"], 0), "");
+}
+
+#[test]
+fn stale_invalid_and_ambiguous_expectations_fail_the_entire_batch() {
+    let temp = package();
+    let dir = temp.path();
+    let source = HEADER.replace("log();", "discard log();");
+    for (directive, statement, reason) in [
+        ("alunan/self_assignment because test", "end = n;", "unused"),
+        (
+            "alunan/self_assignment because test",
+            "\nend = end;",
+            "unused",
+        ),
+        (
+            "alunan/self_assignment because test",
+            "if n == 1 { end = end; }",
+            "unused",
+        ),
+        (
+            "alunan/self_assignment because test",
+            "log(); end = end;",
+            "unused",
+        ),
+        (
+            "alunan/self_comparison because test",
+            "if n == n || n != n { return 1; }",
+            "ambiguous",
+        ),
+        (
+            "alunan/self_comparison because test",
+            "end = end;",
+            "unused",
+        ),
+        ("alunan/self_assignment", "end = end;", "because"),
+        ("alunan/self_assignment because   ", "end = end;", "because"),
+        (
+            "alunan/self_assignment alunan/self_comparison because test",
+            "end = end;",
+            "because",
+        ),
+        ("alunan/typo because test", "end = end;", "unknown"),
+        ("alunan/* because test", "end = end;", "unknown"),
+        ("team/lost_diagnostic because test", "end = end;", "unknown"),
+    ] {
+        let program = source.replace(
+            "end = n;",
+            &format!("// lint-expect {directive}\n    {statement}"),
+        );
+        fs::write(dir.join("src/main.alu"), program).unwrap();
+        let err = invoke(dir, &["lint"], 2);
+        assert!(
+            err.contains("src/main.alu:5:")
+                && err.contains("lint-expect")
+                && err.contains(reason)
+                && !err.contains("warning["),
+            "{err}"
+        );
+        assert_eq!(invoke(dir, &["check", "--locked"], 0), "");
+    }
+}
+
+#[test]
+fn standalone_skips_project_ids_and_disabled_rules_but_checks_builtin_ids() {
+    let source = HEADER
+        .replace(
+            "end = n;",
+            "// lint-expect team/lost_diagnostic because the caller handles it\n    end = n;",
+        )
+        .replace(
+            "log();",
+            "// lint-expect alunan/discarded_result because the caller handles it\n    log();",
+        )
+        .replace(
+            "let mut end = 0;",
+            "let mut end = 0; // lint-expect invalid",
+        );
+    assert_eq!(lint(&source), "");
+    let temp = tempfile::tempdir().unwrap();
+    for invalid in ["alunan/missing", "team/*", "team/rule/more"] {
+        fs::write(
+            temp.path().join("header.alu"),
+            source.replace("team/lost_diagnostic", invalid),
+        )
+        .unwrap();
+        assert!(invoke(temp.path(), &["lint", "header.alu"], 2).contains("unknown"));
+    }
+}
+
+#[test]
+fn workspace_policy_applies_once_per_original_file_across_selected_roots() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let app = dir.join("app");
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::write(dir.join("alunan.toml"), "[workspace]\nmembers=['app']").unwrap();
+    fs::write(
+        app.join("alunan.toml"),
+        "[package]\nname='app'\nversion='1.0.0'",
+    )
+    .unwrap();
+    policy(dir, "'alunan/self_comparison'='deny'");
+    policy(&app, "'alunan/missing'='deny'");
+    fs::write(app.join("src/main.alu"), "mod shared; fn main() -> Unit {}").unwrap();
+    fs::write(app.join("src/lib.alu"), "mod shared;").unwrap();
+    let shared = "mod inner {\n    fn same(n: usize) -> Bool {\n        // lint-expect alunan/self_comparison because this is the control case\n        n == n\n    }\n}\n";
+    fs::write(app.join("src/shared.alu"), shared).unwrap();
+    assert_eq!(invoke(&app, &["lint", "--workspace"], 0), "");
+    fs::write(
+        app.join("src/shared.alu"),
+        shared.replace("lint-expect", "previously expected"),
+    )
+    .unwrap();
+    let err = invoke(dir, &["lint", "--workspace", "--locked"], 1);
+    assert_eq!(
+        err.matches("deny[alunan/self_comparison]").count(),
+        1,
+        "{err}"
+    );
+    assert!(err.contains("app/src/shared.alu:4:14"), "{err}");
 }

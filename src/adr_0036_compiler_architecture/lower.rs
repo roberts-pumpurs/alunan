@@ -64,6 +64,7 @@ enum FieldAllocator {
 
 struct Builder<'a> {
     lints: Option<&'a mut Vec<Fact>>,
+    lint_statement: usize,
     required: Vec<(Effect, Span)>,
     directory_callbacks: Vec<(usize, Vec<Ty>)>,
     library: Vec<LibraryBody>,
@@ -113,6 +114,7 @@ pub fn lower(
     });
     let mut b = Builder {
         lints,
+        lint_statement: function.span.start,
         required: vec![],
         directory_callbacks: vec![],
         library: vec![],
@@ -543,7 +545,9 @@ impl Builder<'_> {
         let mut bindings = Vec::new();
         let mut returned = false;
         let mut last_store = None;
+        let enclosing_statement = self.lint_statement;
         for (position, s) in stmts.iter().enumerate() {
+            self.lint_statement = s.span.start;
             let previous = last_store.take();
             if returned {
                 return Err(Error::new(
@@ -1090,6 +1094,7 @@ impl Builder<'_> {
                 );
             }
         }
+        self.lint_statement = enclosing_statement;
         Ok((returned, tail))
     }
 
@@ -1752,6 +1757,7 @@ impl Builder<'_> {
                     && let Some(right) = Operand::read(b, &self.names)
                 {
                     lints.push(Fact::Binary {
+                        statement: self.lint_statement,
                         op: *op,
                         ty: input,
                         left,

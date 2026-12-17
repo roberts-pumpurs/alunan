@@ -62,18 +62,40 @@ none for `prefix`. An out-of-bounds index must still fail before linting.
 
 ## Prototype
 
-Run `alunan lint header.alu` for the research example. In the WebSocket
-package, run `alunan lint --bin client --locked`.
+Run `alunan lint header.alu` for the research example. The command uses
+the same selection, targets, locks, and required proofs as `check`.
+After they pass, lint checks each selected crate, including uncalled
+functions. It skips dependencies and roots added only for proofs.
+Only a single-line direct call after `discard` and horizontal space gets
+a suggested replacement. No rule edits source.
 
-The prototype uses the same selection, targets, locks, and required
-proofs as `check`. After they pass, it runs the four default rules on
-each selected crate, including uncalled functions. It skips dependencies
-and roots added only for proofs. Warnings go to stderr and leave the
-exit status at 0.
+The four default rules warn. To deny discarded results in the WebSocket
+package, save this as `lints/policy.toml` beside `alunan.lock`.
 
-Only a single-line direct call after `discard` and horizontal space
-gets a suggested replacement. No rule edits source. The prototype
-leaves `discarded_result` off and has no rule levels, exceptions, or
-extensions. It exits 2 for `lint inspect`, `ALUNAN_LINT_TRUST`, a whole-line
-`lint-expect` directive, or a `lints/policy.toml` beside the project lock.
-A standalone file ignores nearby project policy.
+```toml
+version = 1
+
+[levels]
+"alunan/discarded_result" = "deny"
+```
+
+Run `alunan lint --bin client --locked`. The client discards the result
+of `Stderr.line` in [`fail`](../../examples/websocket/src/bin/command/mod.alu).
+Lint reports the discard on stderr and exits 1. To accept this one
+failure, place the comment directly above the statement.
+
+```text
+// lint-expect alunan/discarded_result because the exit status already reports failure
+discard Stderr.line(message);
+```
+
+Run the command again. Lint exits 0 if only warnings remain.
+A malformed, unused, or ambiguous expectation fails lint with exit 2.
+Lint ignores expectations for disabled rules.
+
+The workspace policy accepts exact built-in IDs with `off`, `warn`, or
+`deny`. A standalone file ignores nearby policies and project rule IDs.
+Invalid policies, project rule definitions, `lint inspect`, and
+`ALUNAN_LINT_TRUST` fail lint with exit 2. The prototype does not run
+extensions. The `check`, `build`, and `run` commands ignore lint levels
+and expectations.
