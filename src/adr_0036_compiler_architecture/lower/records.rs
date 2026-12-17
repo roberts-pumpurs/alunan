@@ -912,10 +912,7 @@ impl Builder<'_> {
                         format!("use `{name}.*.clear()` to clear the borrowed field"),
                     ));
                 }
-                let read = match view {
-                    View::Bytes => "bytes",
-                    View::Text => "asStr",
-                };
+                let read = view.read_method();
                 return Err(Error::new(
                     site.clone(),
                     format!(

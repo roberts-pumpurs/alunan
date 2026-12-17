@@ -130,6 +130,7 @@ impl OptionItem {
 pub enum View {
     Bytes,
     Text,
+    Records(crate::adr_0035_library_policies::Record),
 }
 
 impl View {
@@ -137,6 +138,7 @@ impl View {
         match self {
             Self::Bytes => Ty::Bytes,
             Self::Text => Ty::Text,
+            Self::Records(record) => Ty::RecordSlice(record),
         }
     }
 }
@@ -505,6 +507,12 @@ impl Ty {
                 );
             }
             Self::Allocator(_) => "Allocator",
+            Self::Buffer(Storage {
+                view: View::Records(record),
+                ..
+            }) => {
+                return format!("Sequence<{}>", aliases.records.name(record.id));
+            }
             Self::Buffer(storage) => storage.name(),
             Self::RecoveryPair(r, errors) => {
                 return format!(

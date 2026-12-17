@@ -86,7 +86,7 @@ impl Pattern {
         }
         if matches!(
             t.name.as_str(),
-            "Buffer" | "String" | "Allocator" | "AppendFile" | "ReadFile"
+            "Buffer" | "String" | "Sequence" | "Allocator" | "AppendFile" | "ReadFile"
         ) {
             return Err(Error::new(
                 t.span.clone(),

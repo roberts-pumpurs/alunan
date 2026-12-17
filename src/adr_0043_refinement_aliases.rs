@@ -428,8 +428,8 @@ impl Aliases {
         if t.name == "Never" && t.args.is_empty() && t.bound.is_none() {
             return Ok(Ty::Never);
         }
-        if matches!(t.name.as_str(), "Buffer" | "String") && t.bound.is_none() {
-            return Ok(Ty::Buffer(crate::data::Storage::resolve(t, brands)?));
+        if matches!(t.name.as_str(), "Buffer" | "String" | "Sequence") && t.bound.is_none() {
+            return Ok(Ty::Buffer(crate::data::Storage::resolve(t, brands, self)?));
         }
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()
@@ -539,11 +539,11 @@ impl Aliases {
         }
         if t.name == "Result"
             && let [value, error] = t.args.as_slice()
-            && matches!(value.name.as_str(), "Buffer" | "String")
+            && matches!(value.name.as_str(), "Buffer" | "String" | "Sequence")
             && value.bound.is_none()
             && t.bound.is_none()
         {
-            let storage = crate::data::Storage::resolve(value, brands)?;
+            let storage = crate::data::Storage::resolve(value, brands, self)?;
             return Ok(Ty::Result(
                 ResultShape::Buffer(storage),
                 Errors::parse_in(

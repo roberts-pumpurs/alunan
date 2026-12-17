@@ -17,7 +17,7 @@ impl Builder<'_> {
         let Kind::Move(name) = &expr.kind else {
             return Err(Error::new(
                 expr.span.clone(),
-                "use move to transfer an owned Buffer or String",
+                "use move to transfer an owned Buffer, String or Sequence",
             ));
         };
         let (id, _) = self.access(name, &expr.span, Access::Exclusive)?;
@@ -38,25 +38,6 @@ impl Builder<'_> {
                 .related(release.span.clone(), "scheduled release"));
         }
         Ok(())
-    }
-
-    pub(super) fn initialize_buffer(
-        &mut self,
-        ty: &crate::syntax::TypeName,
-        init: &Expr,
-    ) -> Result<LocalId> {
-        let storage = Storage::resolve(ty, &self.brands)?;
-        let id = self.expr_with_type(init, Some(Ty::Buffer(storage)))?;
-        if self.ty(id) != Ty::Buffer(storage) {
-            return Err(Error::new(
-                init.span.clone(),
-                format!(
-                    "expected an owned {} with the declared allocator identity",
-                    storage.name()
-                ),
-            ));
-        }
-        Ok(id)
     }
 
     pub(super) fn resource(&mut self, arg: &Expr, expected: Resource) -> Result<(LocalId, usize)> {
@@ -249,7 +230,7 @@ impl Builder<'_> {
         };
         let start = self.loans.len();
         let field = self.append_field(dest, receiver.is_none())?;
-        let (buffer, brand, part_type) = if let Some((place, view)) = field {
+        let (buffer, brand, view) = if let Some((place, view)) = field {
             let brand = match self.field_allocator(place) {
                 FieldAllocator::Named(id) => Some(id),
                 FieldAllocator::Hidden(..) => None,
@@ -268,7 +249,7 @@ impl Builder<'_> {
                 access: Access::Exclusive,
                 span: dest.span.clone(),
             });
-            (place, brand, view.ty())
+            (place, brand, view)
         } else if receiver.is_some() {
             let Kind::Name(local) = &dest.kind else {
                 return Err(Error::new(
@@ -298,16 +279,27 @@ impl Builder<'_> {
                 access: Access::Exclusive,
                 span: dest.span.clone(),
             });
-            (Place::whole(id), Some(brand), Ty::Text)
+            (Place::whole(id), Some(brand), View::Text)
         } else {
             let (id, brand) = self.resource(dest, Resource::Buffer)?;
-            if self.ty(id).storage().unwrap().view != View::Bytes {
+            let view = self.ty(id).storage().unwrap().view;
+            if view == View::Text {
                 return Err(Error::new(
                     dest.span.clone(),
                     format!("raw writes require a Buffer, use message.{name} with &str"),
                 ));
             }
-            (Place::whole(id), Some(brand), Ty::Bytes)
+            (Place::whole(id), Some(brand), view)
+        };
+        let part_type = match view {
+            View::Records(record) if alloc.is_some() => Ty::Record(record),
+            View::Records(_) => {
+                return Err(Error::new(
+                    dest.span.clone(),
+                    "use appendGrowing with a Sequence",
+                ));
+            }
+            View::Bytes | View::Text => view.ty(),
         };
         let bytes = self.argument(part, part_type)?;
         let (allocator, errors) = if let Some(arg) = alloc {
@@ -359,7 +351,7 @@ impl Builder<'_> {
         let (function, args) = match &expr.kind {
             Kind::Method(receiver, member, args)
                 if member == "free"
-                    && matches!(&receiver.kind, Kind::Name(n) if matches!(n.as_str(),"Buffer"|"String")) =>
+                    && matches!(&receiver.kind, Kind::Name(n) if matches!(n.as_str(),"Buffer"|"String"|"Sequence")) =>
             {
                 return self.free_buffer(expr, receiver, args, timing);
             }
@@ -424,7 +416,8 @@ impl Builder<'_> {
             None
         };
         self.loans.truncate(start);
-        let (_, effects) = crate::identity::instantiate(callee, &self.brands, &types)?;
+        let (_, effects) =
+            crate::identity::instantiate(&self.defs.aliases, callee, &self.brands, &types)?;
         self.require(&effects, &expr.span, &callee.name)?;
         Ok(Release {
             timing,

@@ -241,6 +241,9 @@ impl Program {
             Op::EmptyBuffer => format!("{}.empty()", ty.storage().unwrap().name()),
             Op::BufferView(x) if ty == Ty::ByteArray => format!("{}.bytesMut()", local(*x)),
             Op::BufferView(x) if ty == Ty::Text => format!("{}.asStr()", local(*x)),
+            Op::BufferView(x) if matches!(ty, Ty::RecordSlice(_)) => {
+                format!("{}.items()", local(*x))
+            }
             Op::BufferView(x) => format!("{}.bytes()", local(*x)),
             Op::Swap([a, b]) => format!("swap({}, {})", storage(*a), storage(*b)),
             Op::Clear(x) => format!("{}.clear()", storage(*x)),

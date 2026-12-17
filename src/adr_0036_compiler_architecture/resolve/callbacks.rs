@@ -17,10 +17,15 @@ fn storage_argument<'a>(defs: &Definitions, ty: &'a TypeName) -> Option<&'a str>
     {
         return storage_argument(defs, first);
     }
+    let name = source.name.strip_prefix("&mut ").unwrap_or(&source.name);
+    if name == "Sequence"
+        && let [_, brand] = source.args.as_slice()
+    {
+        return Some(&brand.name);
+    }
     let [arg] = source.args.as_slice() else {
         return None;
     };
-    let name = source.name.strip_prefix("&mut ").unwrap_or(&source.name);
     (matches!(name, "Buffer" | "String" | "Allocator")
         || defs.aliases.record(name).is_some_and(|r| r.has_storage()))
     .then_some(&arg.name)

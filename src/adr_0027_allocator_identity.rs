@@ -5,7 +5,7 @@ use crate::{
     syntax::TypeName,
 };
 
-fn declared(arg: &TypeName, names: &[String]) -> Option<usize> {
+pub(crate) fn declared(arg: &TypeName, names: &[String]) -> Option<usize> {
     if !arg.args.is_empty() || arg.bound.is_some() {
         return None;
     }
@@ -140,6 +140,7 @@ pub fn mismatch(expected: Ty, actual: Ty, names: &[String]) -> Option<String> {
 // A callee's identity parameters are local to its signature. Infer each
 // substitution from the actual buffer and allocator arguments.
 pub fn instantiate(
+    aliases: &crate::aliases::Aliases,
     callee: &Signature,
     caller_brands: &[String],
     args: &[(Ty, &Span)],
@@ -151,7 +152,11 @@ pub fn instantiate(
         {
             return Err(Error::new(
                 span.clone(),
-                format!("expected {}, found {}", want.name(), got.name()),
+                format!(
+                    "expected {}, found {}",
+                    formal.name(aliases),
+                    actual.name(aliases)
+                ),
             ));
         }
         for (index, brand) in parameters(*formal).zip(parameters(actual)) {
