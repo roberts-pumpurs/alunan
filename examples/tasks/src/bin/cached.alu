@@ -1,0 +1,207 @@
+mod cached_key;
+
+use alloc::*;
+use core::bytes::{copyBytes, readBig};
+use crate::cached_key::taskKey;
+use std::fs::*;
+use std::fs::publish::{FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose as PublishClose, FsRemove, FsRename};
+use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend};
+use std::io::{Stdin, Stdout, Stderr, readToEnd};
+use std::process::{Spawn, ChildWait, SignalSend};
+use std::thread::Threads;
+use task_cache::{invalidate, lookup, publishSuccess};
+use task_command::{prepare as prepareCommand, runPrepared};
+use task_config::{ConfigError, Span, item, task};
+use task_graph::{GraphError, LaunchKind, Outcome, cancel, claim, finish};
+use task_inputs::{Lookup, Selection, lookup as findPath, outputDigest, projectPaths};
+use tasks::{Capacity, prepare, reference, preflight, offsetSlot, forward, fail, exitStatus, toolFailure};
+
+struct Project implements PathPolicy { const pattern: Bytes = b"**" }
+struct Tools implements PathPolicy { const pattern: Bytes = b"*" }
+struct Cache implements PathPolicy { const pattern: Bytes = b"*" }
+
+fn validPaths(data: Bytes, span: Span) -> Bool {
+    if span.end == 0 { return true; }
+    if span.start >= span.end || span.end > data.len() { return false; }
+    let mut at = span.start + 1;
+    while at < span.end {
+        let Ok(entry) = item(data, at) else { return false; };
+        if entry.done { return true; }
+        if entry.start >= entry.end || entry.end > span.end || entry.next <= at { return false; }
+        if !matchesPath(b"**", &data[entry.start..entry.end]) { return false; }
+        at = entry.next;
+    }
+    false
+}
+
+fn checkPaths(data: Bytes, count: usize) -> Bool {
+    let mut at = 0;
+    let mut i = 0;
+    while i < count {
+        let Ok(current) = task(data, at) else { return false; };
+        let { next, inputs, outputs, ..rest } = move current;
+        if !validPaths(data, move inputs) || !validPaths(data, move outputs) { return false; }
+        at = next;
+        i += 1;
+    }
+    true
+}
+
+enum Observation { Invalid, ReadOutputs, ReadCache }
+
+fn outputsPresent(paths: Bytes, data: Bytes, span: Span) -> Result<Bool, Observation> {
+    if span.end == 0 { return Ok(true); }
+    if span.start >= span.end || span.end > data.len() { return Err(Observation.Invalid); }
+    let mut at = span.start + 1;
+    let mut present = true;
+    while at < span.end {
+        let Ok(entry) = item(data, at) else { return Err(Observation.Invalid); };
+        if entry.done { return Ok(present); }
+        if entry.start >= entry.end || entry.end > span.end || entry.next <= at { return Err(Observation.Invalid); }
+        match findPath(paths, &data[entry.start..entry.end], Selection.Inputs) {
+            Err(Lookup.Missing) => { present = false; },
+            Err(Lookup.Invalid) => { return Err(Observation.Invalid); },
+            Ok(range) => {
+                if range.start >= paths.len() || paths[range.start] != b'F' { return Err(Observation.Invalid); }
+            },
+        };
+        at = entry.next;
+    }
+    Err(Observation.Invalid)
+}
+
+fn hasInputs(data: Bytes, span: Span) -> Bool {
+    if span.start >= span.end { return false; }
+    let Ok(first) = item(data, span.start + 1) else { return false; };
+    !first.done
+}
+
+fn reusable(project: &ReadDir<Project>, cache: &ReadDir<Cache>, paths: Bytes, data: Bytes,
+    id: Bytes, key: { b: Bytes | b.len() == 32 }, inputs: Span, outputs: Span) -> Result<Bool, Observation>
+    needs FsOpenRead<Project>, FsRead<Project>, FsClose<Project>, FsOpenRead<Cache>, FsRead<Cache>, FsClose<Cache>, Stall {
+    let present = outputsPresent(paths, data, copy outputs)?;
+    if !present || !hasInputs(data, move inputs) { return Ok(false); }
+    let mut digest = [0u8; 32];
+    if !outputDigest(project, paths, data, move outputs, &mut digest) { return Err(Observation.ReadOutputs); }
+    match lookup(cache, id, key, &digest[0..32]) {
+        Ok(hit) => Ok(hit),
+        Err(_) => Err(Observation.ReadCache),
+    }
+}
+
+fn failed(message: Bytes) -> Int needs Stderr, Threads {
+    if Threads.stopping() { return 130; }
+    fail(message, 2)
+}
+
+fn keySlot(index: { i: usize | i < 256 }) -> { start: usize | start <= 8160 } {
+    index * 32
+}
+
+fn main<A>(project: &ReadDir<Project>, tools: &ReadDir<Tools>, cache: &ReadDir<Cache>, alloc: &mut Allocator<A>)
+    -> Int needs Stdin, Stdout, Stderr, Threads, Spawn, ChildWait, SignalSend, Stall,
+    FsList, FsInspect, Descend, Alloc<A>, Free<A>, FsOpenRead<Project>, FsRead<Project>, FsClose<Project>,
+    FsOpenRead<Tools>, FsRead<Tools>, FsClose<Tools>, FsOpenRead<Cache>, FsRead<Cache>, FsClose<Cache>,
+    FsOpenWrite, FsCreate, FsWrite, FsSync, PublishClose, FsRemove, FsRename {
+    let mut buffer = [0u8; 16384];
+    let Ok(n) = readToEnd(&mut buffer) else {
+        return failed(b"cannot read manifest within 16384 bytes");
+    };
+    let data = &buffer[0..n];
+    let mut state = [0u8; 256];
+    let count = match prepare(data, &mut state) {
+        Ok(value) => value,
+        Err(_: ConfigError) => { return fail(b"invalid manifest", 1); },
+        Err(_: GraphError) => { return fail(b"invalid task graph", 1); },
+        Err(_: Capacity) => { return fail(b"manifest exceeds 256 tasks", 2); },
+    };
+
+    let mut offsets = [0u8; 512];
+    let mut args = [0u8; 16384];
+    let mut env = [0u8; 16384];
+    if !preflight(data, count, &mut offsets, &mut args, &mut env) {
+        return fail(b"invalid tool request", 1);
+    }
+    if !checkPaths(data, count) { return fail(b"invalid task path", 1); }
+
+    let mut paths: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move paths, alloc);
+    if !projectPaths(&mut paths, alloc) { return failed(b"cannot list project"); }
+    let mut keys = [0u8; 8192];
+    let mut out = [0u8; 16384];
+    let mut err = [0u8; 16384];
+    let mut firstFailure = 0;
+    let mut completed = 0;
+    while completed < count {
+        if Threads.stopping() {
+            cancel(&mut state[0..count]);
+            return 130;
+        }
+        let Ok(launch) = claim(data, &mut state[0..count], reference) else {
+            return fail(b"invalid task graph", 1);
+        };
+        if launch.kind == LaunchKind.Done { break; }
+        let index = launch.task;
+        if launch.kind != LaunchKind.Start || index >= count { return fail(b"invalid task launch", 2); }
+        let slot = offsetSlot(index);
+        let Ok(offset) = readBig(&offsets[slot..slot + 2]) else { return fail(b"invalid task offset", 2); };
+        let Ok(current) = task(data, offset) else { return fail(b"invalid manifest", 1); };
+        let { name, inputs, outputs, ..rest } = move current;
+        if name.start >= name.end || name.end > data.len() { return fail(b"invalid task name", 1); }
+        let id = &data[name.start..name.end];
+        let mut key = [0u8; 32];
+        if !taskKey(project, tools, paths.bytes(), data, index, count, &keys[0..8192], &mut key) {
+            return failed(b"cannot observe task inputs or tool");
+        }
+        let hit = match reusable(project, cache, paths.bytes(), data, id, &key[0..32], move inputs, copy outputs) {
+            Ok(value) => value,
+            Err(Observation.Invalid) => { return failed(b"invalid task output"); },
+            Err(Observation.ReadOutputs) => { return failed(b"cannot read task outputs"); },
+            Err(Observation.ReadCache) => { return failed(b"cannot read task cache"); },
+        };
+        if Threads.stopping() { return 130; }
+        let mut status = 0;
+        if !hit {
+            let Ok(request) = prepareCommand(data, offset, &mut args, &mut env) else {
+                return fail(b"invalid tool request", 1);
+            };
+            let Ok(invalidated) = invalidate(id) else { return failed(b"cannot invalidate task"); };
+            let result = match runPrepared(data, &request, &args[0..args.len()], &env[0..env.len()], &mut out, &mut err) {
+                Ok(output) => move output,
+                Err(error) => {
+                    cancel(&mut state[0..count]);
+                    discard finish(&mut state[0..count], index, Outcome.Failed);
+                    return toolFailure(Err(move error));
+                },
+            };
+            if !forward(&result, &out[0..out.len()], &err[0..err.len()]) {
+                return failed(b"cannot forward tool output");
+            }
+            status = result.status;
+            if Threads.stopping() { return 130; }
+            if !projectPaths(&mut paths, alloc) { return failed(b"cannot refresh project"); }
+            if status == 0 {
+                let mut digest = [0u8; 32];
+                if !outputDigest(project, paths.bytes(), data, move outputs, &mut digest) {
+                    return failed(b"cannot verify task outputs");
+                }
+                if Threads.stopping() { return 130; }
+                let Ok(published) = publishSuccess(id, &key[0..32], &digest[0..32]) else {
+                    return failed(b"cannot publish task success");
+                };
+            }
+        }
+        let outcome = if status == 0 {
+            let start = keySlot(index);
+            copyBytes(&key[0..32], &mut keys[start..start + 32]);
+            Outcome.Succeeded
+        } else {
+            if firstFailure == 0 { firstFailure = status; }
+            Outcome.Failed
+        };
+        if !finish(&mut state[0..count], index, outcome) { return fail(b"task completion rejected", 2); }
+        completed += 1;
+    }
+    if Threads.stopping() { return 130; }
+    exitStatus(firstFailure)
+}

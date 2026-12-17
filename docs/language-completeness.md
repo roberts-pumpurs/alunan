@@ -206,6 +206,7 @@ subset leaves the rest of a proposal open.
 | 0410 | [Success records](adr/0410-task-cache.md) match the task name, key and output digest. Invalidation replaces the old result before launch. | Requires one writer and a private cache directory with matching read and publication grants. |
 | 0411 | [Serial execution](adr/0411-task-execution.md) prepares every request before starting jobs. Failed prerequisites block dependents. Independent jobs continue. | Returns the first nonzero child status on ordinary completion. Captures retain the first 16,384 bytes of each stream per task. |
 | 0412 | [Parallel builds](adr/0412-parallel-tasks.md) claim up to two eligible tasks, wait for both children and forward results in claim order. | A free slot waits for its sibling. Parallel and serial runs can choose different task orders and report different first failures. |
+| 0413 | [Cached builds](adr/0413-incremental-tasks.md) rerun the owner of a missing output. An edited tool also changes dependent keys. Failed or interrupted runs leave no reusable success. | Serial execution. A hit requires declared inputs, matching grants, stable files and a private cache. |
 
 ### What changed after writing the WebSocket pair
 

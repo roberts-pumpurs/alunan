@@ -110,8 +110,12 @@ successful set of prerequisites allows `test` to start.
 a change to `check`, which also affects `test`, from an edit to a comment.
 [File observations](adr/0409-task-inputs.md) hash declared inputs and
 the executable. [Success records](adr/0410-task-cache.md) store the key
-and output digest. The runner must invalidate a previous success before
-launch and check the new outputs after the command succeeds.
+and output digest. The [cached runner](adr/0413-incremental-tasks.md)
+invalidates a previous success before launch. It checks outputs again
+after a successful command. Run the [three-task example](../examples/tasks/CACHED.md)
+twice. The second run starts no tools. Changing the generator starts
+`generate` and `bundle`, leaving `docs` untouched.
+
 [Cancellation and completion](adr/0408-task-machine.md) agree on 237
 cases across Lean, the interpreter and native code. These checks cover
 the final task bytes. The proof of which job can start next still needs

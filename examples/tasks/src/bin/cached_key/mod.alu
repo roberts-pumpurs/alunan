@@ -1,0 +1,55 @@
+use std::fs::{FsClose, FsOpenRead, FsRead, ReadDir};
+use task_config::{Span, item};
+use task_graph::edge;
+use task_inputs::{addInputs, toolDigest};
+use task_key::{Field, Sha256, addDependency, addField, finish, sha256, startKey};
+use tasks::{reference, taskAt};
+
+fn addFields(state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }, data: Bytes,
+    span: &Span, field: Field) -> Bool {
+    if span.end == 0 { return true; }
+    if span.start >= span.end || span.end > data.len() { return false; }
+    let mut at = span.start + 1;
+    while at < span.end {
+        let Ok(entry) = item(data, at) else { return false; };
+        if entry.done { return true; }
+        if entry.start > entry.end || entry.end > span.end || entry.next <= at { return false; }
+        if !addField(&mut state, &mut tail, field, &data[entry.start..entry.end]) { return false; }
+        at = entry.next;
+    }
+    false
+}
+
+pub fn taskKey<P, T>(project: &ReadDir<P>, tools: &ReadDir<T>, paths: Bytes, data: Bytes,
+    index: usize, count: usize, keys: Bytes, dest: { b: &mut [u8] | b.len() == 32 }) -> Bool
+    needs FsOpenRead<P>, FsRead<P>, FsClose<P>, FsOpenRead<T>, FsRead<T>, FsClose<T>, Stall {
+    let Ok(current) = taskAt(data, index) else { return false; };
+    let { name, tool, args, env, inputs, outputs, ..rest } = move current;
+    if name.start >= name.end || name.end > data.len() { return false; }
+    if tool.start >= tool.end || tool.end > data.len() { return false; }
+    let id = &data[tool.start..tool.end];
+    let mut digest = [0u8; 32];
+    if !toolDigest(tools, id, &mut digest) { return false; }
+    let mut state = sha256();
+    let mut tail = [0u8; 64];
+    if !startKey(&mut state, &mut tail, &data[name.start..name.end], id, &digest[0..32]) ||
+        !addFields(&mut state, &mut tail, data, &args, Field.Argument) ||
+        !addFields(&mut state, &mut tail, data, &env, Field.Environment) ||
+        !addFields(&mut state, &mut tail, data, &inputs, Field.Input) ||
+        !addFields(&mut state, &mut tail, data, &outputs, Field.Output) ||
+        !addInputs(&mut state, &mut tail, project, paths, data, move inputs) { return false; }
+
+    let mut slot = 0;
+    while slot < count {
+        slot += 1;
+        let Ok(dep) = edge(data, count, index, slot, reference) else { return false; };
+        if dep == count { break; }
+        let Ok(span) = reference(data, index, slot) else { return false; };
+        if span.start >= span.end || span.end > data.len() { return false; }
+        if dep >= keys.len() / 32 { return false; }
+        let start = dep * 32;
+        if !addDependency(&mut state, &mut tail, &data[span.start..span.end], &keys[start..start + 32]) { return false; }
+    }
+    finish(&mut state, &mut tail, &mut dest);
+    true
+}

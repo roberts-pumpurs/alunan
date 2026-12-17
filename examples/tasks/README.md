@@ -74,6 +74,12 @@ If both jobs fail, the runner returns the status of `check` even when
 jobs. [ADR 0412](../../docs/adr/0412-parallel-tasks.md) explains how
 the graph determines that order.
 
+## Reuse successful results
+
+Run the [cached build](CACHED.md) to skip work when the tool, declared
+inputs, prerequisite keys and output contents still match. This command
+runs one job at a time. An empty input list forces the job to run.
+
 ## Preview the order
 
 Preview the order without granting access to any tools.
@@ -122,7 +128,7 @@ To control task completion yourself, use the lower-level functions.
 [ADR 0404](../../docs/adr/0404-task-planning.md) explains how the
 planner resolves forward references and reports byte offsets.
 
-## Verify both commands
+## Verify the commands
 
 Use Python 3.11 or later to verify the serial and parallel runners
 and their shared planner.
@@ -136,6 +142,7 @@ alunan build --locked
 python3 -B verify.py "$(command -v alunan)"
 python3 -B verify_run.py "$(command -v alunan)"
 python3 -B verify_parallel.py "$(command -v alunan)"
+python3 -B verify_cached.py "$(command -v alunan)"
 ```
 
 The [verifier](verify.py) uses Python's `tomllib` and `TopologicalSorter`

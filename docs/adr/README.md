@@ -219,6 +219,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0410. Invalidate the previous success before running a task](0410-task-cache.md)
 * [0411. Run the package build from the validated task graph](0411-task-execution.md)
 * [0412. Run two ready tasks together](0412-parallel-tasks.md)
+* [0413. Reuse a task after verifying its inputs and outputs](0413-incremental-tasks.md)
 
 ### Hardware libraries
 

@@ -94,10 +94,12 @@ first caller. Each step below can fail independently.
       tool and project grants. Detect edited, removed and denied files.
 - [x] [Invalidate a cache entry](adr/0410-task-cache.md) and publish its
       replacement. Test an interrupted write and a stale or damaged record.
-- [ ] Connect both steps to the runner. Publish only after a successful
-      command and a fresh check of its declared outputs.
-- [ ] Skip current outputs on an unchanged run. Change an input, the tool
-      or one task definition and check exactly which tasks rerun.
+- [x] [Connect both steps to the runner](adr/0413-incremental-tasks.md).
+      Publish only after a successful command and a fresh check of its
+      declared outputs.
+- [x] [Skip current outputs](../examples/tasks/verify_cached.py) on an
+      unchanged run. Change an input, the tool or one task definition
+      and check exactly which tasks rerun.
 - [x] [Extract `cancel` and `finish`](adr/0408-task-machine.md).
       Check pending and running tasks separately. Mutate the state update
       while preserving the return value.

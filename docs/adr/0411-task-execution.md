@@ -65,6 +65,6 @@ This loses the timing and relative order of writes across streams.
 The two truncation flags tell the caller which streams lost bytes.
 
 The [native comparison](../../examples/tasks/verify_run.py) checks the
-[package build](../../examples/tasks/README.md#verify-both-commands)
+[package build](../../examples/tasks/README.md#verify-the-commands)
 against direct commands. It also checks which children actually start
 after a failure or an interrupt.

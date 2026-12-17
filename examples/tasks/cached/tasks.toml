@@ -1,0 +1,19 @@
+[tasks.bundle]
+tool = "copy"
+args = ["bundle", "generated", "bundle.txt", ".zip"]
+deps = ["generate"]
+inputs = ["generated"]
+outputs = ["bundle.txt"]
+
+[tasks.generate]
+tool = "generate"
+args = ["generate", "source", "generated"]
+env = ["PREFIX=v1-"]
+inputs = ["source"]
+outputs = ["generated"]
+
+[tasks.docs]
+tool = "copy"
+args = ["docs", "notes", "docs.txt"]
+inputs = ["notes"]
+outputs = ["docs.txt"]

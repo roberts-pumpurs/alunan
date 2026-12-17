@@ -353,6 +353,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0410. Invalidate the previous success before running a task](adr/0410-task-cache.md) | Implemented for a local cache | Check why reverting an input after a failed command still requires a rerun. |
 | [0411. Run the package build from the validated task graph](adr/0411-task-execution.md) | Implemented for native serial builds | Trace an exit code from a package command through the graph to the caller. |
 | [0412. Run two ready tasks together](adr/0412-parallel-tasks.md) | Implemented for two direct children | Trace which task supplies the first failed status when children finish in reverse order. |
+| [0413. Reuse a task after verifying its inputs and outputs](adr/0413-incremental-tasks.md) | Implemented for serial builds | Find why a task ran again and which changes invalidate its dependents. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
