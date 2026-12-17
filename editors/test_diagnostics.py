@@ -1,3 +1,4 @@
+import hashlib
 import json
 import select
 import subprocess
@@ -32,7 +33,12 @@ class Diagnostics(unittest.TestCase):
         compiler.write_text(f"""#!{sys.executable} -I
 from pathlib import Path
 import sys, time
-assert sys.argv[1:] == ["check", "--json", "--locked"]
+if sys.argv[1] == "editor":
+    assert sys.argv[2] == "--locked"
+    assert Path(sys.argv[4]) == Path.cwd() / "main file.alu"
+    assert sys.argv[3::2] == Path("expected").read_text().splitlines()
+else:
+    assert sys.argv[1:] == ["check", "--json", "--locked"]
 Path("started").touch()
 while Path("wait").exists():
     time.sleep(0.01)
@@ -216,11 +222,14 @@ sys.exit(int(Path("exit").read_text()))
         wait.touch()
         self.initialize()
         self.open()
+        self.wait_for_compiler()
+        return wait
+
+    def wait_for_compiler(self):
         deadline = time.monotonic() + 5
         while not (self.root / "started").exists():
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.01)
-        return wait
 
     def test_external_write_during_check_discards_old_byte_offsets(self):
         wait = self.open_during_slow_check()
@@ -243,6 +252,77 @@ sys.exit(int(Path("exit").read_text()))
         (error,) = self.diagnostics(2)
         self.assertEqual(error["message"], "missing")
         self.assertEqual(error["range"]["start"], error["range"]["end"])
+
+    def start_queries(self):
+        self.report(0, [])
+        self.initialize()
+        self.open()
+        self.assertEqual(self.diagnostics(1), [])
+        self.document = {"uri": self.uri, "version": 1}
+
+    def query(self, method, argument, result, **params):
+        (self.root / "started").unlink(missing_ok=True)
+        (self.root / "expected").write_text(f"{method}\n{argument}")
+        (self.root / "stdout").write_text(json.dumps({"version": 1, method: result}))
+        self.send("textDocument/definition" if method == "definition" else "alunan/exports",
+                  {"textDocument": self.document, **params}, 2)
+
+    def test_definition_translates_both_files_and_checks_dependency_bytes(self):
+        self.start_queries()
+        target = self.root.parent / "dep #é.alu"
+        data = "π\r\n😀pub fn bad()".encode()
+        target.write_bytes(data)
+        label = {"path": str(target), "start": 15, "end": 18,
+                 "sha256": hashlib.sha256(data).hexdigest()}
+        cursor = {"line": 1, "character": 4}
+        self.query("definition", 14, label, position=cursor)
+        self.assertEqual(self.receive()["result"], {
+            "uri": target.as_uri(), "sha256": label["sha256"],
+            "range": {"start": {"line": 1, "character": 9},
+                      "end": {"line": 1, "character": 12}},
+        })
+        target.write_bytes(data.replace(b"bad", b"new"))
+        self.query("definition", 14, label, position=cursor)
+        self.assertEqual(self.receive()["error"]["code"], -32801)
+        self.query("definition", 14, None, position=cursor)
+        self.assertIsNone(self.receive()["result"])
+        self.query("definition", 14, None, position={"line": 1, "character": 2})
+        self.assertEqual(self.receive()["error"]["code"], -32602)
+        self.assertFalse((self.root / "started").exists())
+
+    def test_exports_require_a_current_document_and_a_successful_locked_check(self):
+        self.start_queries()
+        self.query("exports", "crate::routes", ["Route", "decode"], module="crate::routes")
+        self.assertEqual(self.receive()["result"], ["Route", "decode"])
+        (self.root / "exit").write_text("1")
+        self.query("exports", "dep", ["old"], module="dep")
+        self.assertIn("error", self.receive())
+        self.document["version"] = 0
+        self.query("exports", "dep", ["old"], module="dep")
+        self.assertEqual(self.receive()["error"]["code"], -32801)
+        self.assertFalse((self.root / "started").exists())
+
+    def test_changed_source_discards_query_reply(self):
+        self.start_queries()
+        wait = self.root / "wait"
+        wait.touch()
+        self.query("exports", "dep", ["old"], module="dep")
+        self.wait_for_compiler()
+        self.source.write_text(self.text)
+        wait.unlink()
+        self.assertEqual(self.receive()["error"]["code"], -32801)
+
+    def test_edit_invalidates_pending_definition_before_compiler_returns(self):
+        self.start_queries()
+        wait = self.root / "wait"
+        wait.touch()
+        self.addCleanup(wait.unlink)
+        self.query("definition", 13, None, position={"line": 1, "character": 3})
+        self.wait_for_compiler()
+        self.change("edited")
+        replies = [self.receive(), self.receive()]
+        reply = next(m for m in replies if m.get("id") == 2)
+        self.assertEqual(reply["error"]["code"], -32801)
 
     def test_missing_manifest_cannot_select_an_ancestor_package(self):
         (self.root / "alunan.toml").rename(self.root.parent / "alunan.toml")

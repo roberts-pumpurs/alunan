@@ -1,6 +1,7 @@
-"""Saved Alunan diagnostics for one document in a trusted package."""
+"""Saved Alunan editor requests for one document in a trusted package."""
 
 import asyncio
+import hashlib
 import json
 import sys
 from contextlib import suppress
@@ -9,11 +10,26 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 
+class ContentChanged(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class Document:
     uri: str
     version: int
     text: str
+
+    def saved(self, root):
+        path = local_path(self.uri)
+        source = read_source(root, path)
+        if normalized(source.decode()) != normalized(self.text):
+            raise ContentChanged("Buffer differs from the saved file. Save it to check again.")
+        return path, source
+
+    def require_unchanged(self, root, path, source):
+        if local_path(self.uri) != path or read_source(root, path) != source:
+            raise ContentChanged("The saved file changed during the check. Save it to check again.")
 
     def publish(self, diagnostics, message=None):
         send(method="textDocument/publishDiagnostics", params={
@@ -59,10 +75,24 @@ def normalized(text):
     return text.replace("\r\n", "\n")
 
 
+def source_offset(source, position):
+    line, character = position["line"], position["character"]
+    if type(line) is not int or type(character) is not int or min(line, character) < 0:
+        raise ValueError("Invalid UTF-16 position")
+    lines = source.split(b"\n")
+    if line >= len(lines):
+        raise ValueError("Invalid line")
+    text = lines[line].removesuffix(b"\r").decode().encode("utf-16-le")
+    if 2 * character > len(text):
+        raise ValueError("Invalid column")
+    prefix = text[:2 * character].decode("utf-16-le")
+    return sum(len(row) + 1 for row in lines[:line]) + len(prefix.encode())
+
+
 def source_range(source, label):
     start, end = label["start"], label["end"]
     if not 0 <= start <= end <= len(source):
-        raise ValueError("Invalid diagnostic range")
+        raise ValueError("Invalid source range")
 
     def position(offset):
         prefix = source[:offset]
@@ -99,12 +129,12 @@ def translate(root, selected, source, errors, related):
     return diagnostics, "\n".join(elsewhere)
 
 
-async def run_check(compiler, root):
+async def run(compiler, root, *args):
     manifest = (root / "alunan.toml").resolve()
     if not manifest.is_relative_to(root) or not manifest.is_file():
         raise ValueError("Expected alunan.toml in the trusted package root")
     proc = await asyncio.create_subprocess_exec(
-        compiler, "check", "--json", "--locked", cwd=root,
+        compiler, *args, cwd=root,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )
@@ -120,15 +150,9 @@ async def run_check(compiler, root):
 
 async def check(compiler, root, doc, related):
     try:
-        path = local_path(doc.uri)
-        source = read_source(root, path)
-        if normalized(source.decode()) != normalized(doc.text):
-            doc.publish([], "Buffer differs from the saved file. Save it to check again.")
-            return
-        status, stdout, detail = await run_check(compiler, root)
-        if local_path(doc.uri) != path or read_source(root, path) != source:
-            doc.publish([], "The saved file changed during the check. Save it to check again.")
-            return
+        path, source = doc.saved(root)
+        status, stdout, detail = await run(compiler, root, "check", "--json", "--locked")
+        doc.require_unchanged(root, path, source)
         if status not in (0, 1):
             doc.publish([], f"Alunan check failed (exit {status}): {detail}")
             return
@@ -140,13 +164,69 @@ async def check(compiler, root, doc, related):
             doc.publish([], f"Alunan proof failed: {detail}")
         else:
             doc.publish(*translate(root, path, source, errors, related))
+    except ContentChanged as error:
+        doc.publish([], str(error))
     except (OSError, ValueError, TypeError, KeyError) as error:
         doc.publish([], f"Alunan check failed: {error}")
 
 
+def definition(label):
+    if label is None:
+        return None
+    target = Path(label["path"])
+    if not target.is_absolute() or target.suffix != ".alu" or not target.is_file():
+        raise ValueError("Expected an absolute .alu definition path")
+    data = target.read_bytes()
+    if hashlib.sha256(data).hexdigest() != label["sha256"]:
+        raise ContentChanged("The definition changed during the check.")
+    return {"uri": target.as_uri(), "range": source_range(data, label), "sha256": label["sha256"]}
+
+
+async def query(compiler, root, doc, request, method, params):
+    try:
+        item = params["textDocument"]
+        if not doc or item["uri"] != doc.uri or item.get("version", doc.version) != doc.version:
+            raise ContentChanged("Expected the current document.")
+        path, source = doc.saved(root)
+        if method == "textDocument/definition":
+            action, arg = "definition", str(source_offset(source, params["position"]))
+        else:
+            action, arg = "exports", params["module"]
+            if not isinstance(arg, str) or not arg:
+                raise ValueError("Expected a module path")
+        status, stdout, detail = await run(compiler, root, "editor", "--locked", action, path, arg)
+        doc.require_unchanged(root, path, source)
+        if status:
+            message = f"Alunan {action} failed (exit {status}): {detail}"
+            send(id=request, error={"code": -32803, "message": message})
+            return
+        report = json.loads(stdout)
+        if report["version"] != 1:
+            raise ValueError("Invalid Alunan editor report")
+        result = report[action]
+        if action == "definition":
+            result = definition(result)
+        elif not isinstance(result, list) or not all(isinstance(name, str) for name in result):
+            raise ValueError("Invalid Alunan exports")
+        send(id=request, result=result)
+    except asyncio.CancelledError:
+        send(id=request, error={"code": -32801, "message": "The document changed."})
+    except ContentChanged as error:
+        send(id=request, error={"code": -32801, "message": str(error)})
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        send(id=request, error={"code": -32602, "message": str(error)})
+
+
 async def serve(compiler, root):
     phase = "starting"
-    doc = pending = None
+    doc = None
+    pending = set()
+
+    def start(coro):
+        task = asyncio.create_task(coro)
+        pending.add(task)
+        task.add_done_callback(pending.discard)
+
     loop = asyncio.get_running_loop()
     while msg := await loop.run_in_executor(None, read_message):
         method = msg.get("method")
@@ -167,19 +247,22 @@ async def serve(compiler, root):
                 phase = "running"
                 send(id=request, result={"capabilities": {
                     "positionEncoding": "utf-16",
+                    "definitionProvider": True,
                     "textDocumentSync": {
                         "openClose": True, "change": 1, "save": {"includeText": True},
                     },
                 }})
             elif phase == "running" and method == "shutdown":
                 phase = "shutdown"
-                if pending:
-                    pending.cancel()
+                for task in pending:
+                    task.cancel()
                 send(id=request, result=None)
             elif phase == "starting":
                 send(id=request, error={"code": -32002, "message": "Server not initialized"})
             elif phase == "shutdown" or method == "initialize":
                 send(id=request, error={"code": -32600, "message": "Invalid request"})
+            elif method in ("textDocument/definition", "alunan/exports"):
+                start(query(compiler, root, doc, request, method, params))
             else:
                 send(id=request, error={"code": -32601, "message": "Method not found"})
             continue
@@ -197,11 +280,10 @@ async def serve(compiler, root):
             doc = Document(uri, item["version"], item["text"])
         elif not doc or doc.uri != uri:
             continue
+        for task in pending:
+            task.cancel()
         if pending:
-            pending.cancel()
-            with suppress(asyncio.CancelledError):
-                await pending
-            pending = None
+            await asyncio.gather(*pending, return_exceptions=True)
         if method == "textDocument/didClose":
             doc.publish([])
             doc = None
@@ -213,7 +295,7 @@ async def serve(compiler, root):
         ):
             doc.publish([], "Saved text differs from the current buffer.")
         else:
-            pending = asyncio.create_task(check(compiler, root, doc, related))
+            start(check(compiler, root, doc, related))
     return 0 if phase == "shutdown" else 1
 
 
