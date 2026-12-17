@@ -380,6 +380,15 @@ def fragments(work):
     assert "wrong property" in wrong["diagnostic"] and not wrong["completed"]
     print("Rejected a different property from the same model")
 
+    # The independent-session proof must also constrain the model's wire encoder.
+    cases = work / "model/FragmentCases.lean"
+    cases.write_text(cases.read_text().replace("then 129 else 130", "then 129 else 129"))
+    pkg.select("interleaved")
+    failure = pkg.run("check", "--locked", status=2)
+    assert "FragmentCases.lean:" in failure.stderr and "unsolved goals" in failure.stderr
+    assert "0 states, 0 transitions" in failure.stderr
+    print("Lean rejected a text opcode for a binary reply before exploration")
+
 
 def shutdown(work):
     shutil.copytree(APP / "src", work / "src")

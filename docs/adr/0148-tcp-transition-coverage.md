@@ -21,6 +21,21 @@ all 45 runs of that witness. The model still established its safety
 property. It distinguishes text and binary even if the server ignores
 the distinction.
 
+## Interleaved sessions
+
+Search for `rememberFirst`, `Sessions` and `finishOpcode` in the
+[executable model](../../examples/websocket/model/FragmentCases.lean).
+A start sets the expected type. Every other enabled frame preserves it.
+The active and delivered types must each be idle or equal to that type.
+Induction over any finite sequence of session and frame choices proves
+`Fragments.sameType` for every session. Each identity represents one
+fragmented message. A step changes only the selected identity.
+
+The final reply theorem checks the first output byte of the selected
+stream encoder. Changing the binary opcode to text fails compilation
+before exploration. Changing the Alunan reply instead fails replay.
+Neither result proves isolation in the native scheduler.
+
 ## Decision
 
 For a package with [TCP replay](0143-stream-interruptions.md), keep

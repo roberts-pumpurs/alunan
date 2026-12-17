@@ -93,4 +93,69 @@ def pending (s : Snapshot) : Bool := s.active != .Idle
 def endless := { interleaved with stream := none }
 def eventuallyFinal := { endless with weakFair := [.Finish] }
 
+
+theorem rememberFirst {s t : Snapshot} (frame : Frame)
+    (step : interleaved.reference s frame = some t) :
+    t.expected = match frame with
+      | .StartText => .Text
+      | .StartBinary => .Binary
+      | _ => s.expected := by
+  change nextState ⟨false⟩ s frame = some t at step
+  cases frame <;> simp [nextState, guard] at step
+  all_goals
+    split at step <;> simp [failure] at step
+    subst t
+    rfl
+
+private def consistent (s : Snapshot) : Prop :=
+  (s.active = .Idle ∨ s.active = s.expected) ∧
+  (s.delivered = .Idle ∨ s.delivered = s.expected)
+
+private theorem preserve {s t : Snapshot} (frame : Frame)
+    (ok : consistent s) (step : interleaved.reference s frame = some t) :
+    consistent t := by
+  change nextState ⟨false⟩ s frame = some t at step
+  cases frame <;> simp [nextState, guard] at step
+  all_goals
+    split at step <;> simp [failure] at step
+    subst t
+    simp_all [consistent]
+
+-- Index by connection identity. A reuse of a socket number is a new identity.
+inductive Sessions : (Nat → Snapshot) → Prop where
+  | start : Sessions (fun _ => interleaved.initial)
+  | advance {before : Nat → Snapshot} {after : Snapshot} (id : Nat) (frame : Frame)
+      (history : Sessions before)
+      (step : interleaved.reference (before id) frame = some after) :
+      Sessions (fun i => if i = id then after else before i)
+
+private theorem allConsistent {sessions : Nat → Snapshot}
+    (history : Sessions sessions) : ∀ i, consistent (sessions i) := by
+  induction history with
+  | start => exact fun _ => ⟨Or.inl rfl, Or.inl rfl⟩
+  | advance id frame _ step ih =>
+    intro i
+    dsimp only
+    split
+    · exact preserve frame (ih id) step
+    · exact ih i
+
+theorem sameTypeAcrossSessions {sessions : Nat → Snapshot}
+    (history : Sessions sessions) (id : Nat) :
+    Fragments.sameType (⟨false⟩ : Config) (sessions id) :=
+  (allConsistent history id).2
+
+theorem finishOpcode {sessions : Nat → Snapshot} (history : Sessions sessions)
+    (id : Nat) {after : Snapshot}
+    (step : interleaved.reference (sessions id) .Finish = some after) :
+    (interleaved.stream.bind fun (_, encode) =>
+      (encode (sessions id) .Finish after).output.head?) =
+      some (if (sessions id).expected == .Text then 0x81 else 0x82) := by
+  change (wire (sessions id) .Finish after).output.head? = _
+  have ok := (allConsistent history id).1
+  change nextState ⟨false⟩ (sessions id) .Finish = some after at step
+  simp [nextState, guard] at step
+  split at step <;> simp [failure] at step
+  subst after
+  simp_all [wire]
 end FragmentCases

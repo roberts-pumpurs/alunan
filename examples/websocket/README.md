@@ -96,6 +96,15 @@ test](verify.py) for the corresponding exchange. The [model
 declaration](fragments.toml) runs separately from the version proof.
 [ADR 0141](../../docs/adr/0141-finite-models.md) shows how to replay
 the four steps and render the full nine-state graph.
+
+Can another session's ping change a binary reply into text? Search
+for `Sessions`, `sameTypeAcrossSessions` and `finishOpcode` in
+[FragmentCases](model/FragmentCases.lean). Lean checks every finite
+interleaving of independent model sessions, with one message per
+identity. A step updates only the selected session. The proof assumes
+that isolation. The native tests exercise worker storage and concurrent
+transfers. They do not prove that every native schedule satisfies it.
+
 [ADR 0142](../../docs/adr/0142-stream-replay.md) explains how replay
 calls [connection](src/bin/server.alu) with a simulated stream.
 With 4,096-byte reads and writes, the upgrade, pong, text echo and
