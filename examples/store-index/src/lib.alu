@@ -1,9 +1,7 @@
-mod ordered;
-
 use alloc::{Allocator, OutOfMemory, Sequence};
-use store_log::{Stop, nextOperation, readTransaction};
-use crate::ordered::{apply, find};
-pub use crate::ordered::{Entry, Missing};
+use ordered_bytes::{delete, entryAt as orderedEntryAt, find, put};
+pub use ordered_bytes::{Entry, Missing};
+use store_log::{Kind, Stop, nextOperation, readTransaction};
 
 pub struct Index {
     live: usize,
@@ -16,8 +14,7 @@ pub fn emptyIndex() -> Index {
 }
 
 pub fn entryAt(index: &Index, items: &[Entry], at: usize) -> Result<Entry, Missing> {
-    if at >= index.live || at >= items.len() { return Err(Missing.Absent); }
-    Ok(items[at])
+    orderedEntryAt(items, index.live, at)
 }
 
 pub fn lookup(index: &Index, items: &[Entry], data: Bytes, key: Bytes) -> Result<Entry, Missing> {
@@ -45,13 +42,21 @@ pub fn rebuild<A>(data: Bytes, index: &mut Index, alloc: &mut Allocator<A>)
         while remaining > 0 {
             remaining -= 1;
             let Ok(op) = nextOperation(data, &mut tx) else { break; };
-            live = match apply(data, &mut entries, live, move op, alloc) {
-                Ok(n) => n,
-                Err(err) => {
-                    Sequence.free(move entries, alloc);
-                    return Err(move err);
-                },
-            };
+            let { kind, keyStart, keyEnd, valueStart, valueEnd } = move op;
+            if kind == Kind.Delete {
+                if keyStart <= keyEnd && keyEnd <= data.len() {
+                    live = delete(data, &mut entries, live, &data[keyStart..keyEnd]);
+                }
+            } else {
+                let entry = Entry { keyStart, keyEnd, valueStart, valueEnd };
+                live = match put(data, &mut entries, live, move entry, alloc) {
+                    Ok(n) => n,
+                    Err(err) => {
+                        Sequence.free(move entries, alloc);
+                        return Err(move err);
+                    },
+                };
+            }
         }
     }
     index.live = live;

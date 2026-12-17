@@ -3,4 +3,5 @@ name = "store_index"
 version = "0.1.0"
 
 [dependencies]
+ordered_bytes = { path = "../ordered-bytes" }
 store_log = { path = "../store-log" }
