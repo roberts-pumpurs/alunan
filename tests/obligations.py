@@ -156,6 +156,25 @@ with tempfile.TemporaryDirectory() as directory:
             assert diagnostic in failure and "i0" in failure, failure
     print("Lean rejected a stalled countdown, underflow and a read before the decrement")
 
+    (work / "Obligations.lean").write_text(prove("seek").stdout)
+    graph = subprocess.check_output(
+        [ALUNAN, "dump-lean", "--item", "seek", SOURCE], text=True,
+    )
+    before, between, after = graph.split(".constant 1")
+    assert graph.count(".binary .add") == graph.count(".binary .sub") == 1
+    for mutant in [
+        f"{before}.constant 0{between}.constant 1{after}",
+        f"{before}.constant 1{between}.constant 0{after}",
+        graph.replace(".binary .add", ".binary .sub"),
+        graph.replace(".binary .sub", ".binary .add"),
+    ]:
+        (work / "Subject.lean").write_text(mutant)
+        lean("-o", "Subject.olean", "Subject.lean")
+        failure = lean("Obligations.lean", status=1)
+        assert "omega" in failure and "i0" in failure and "x1" in failure, failure
+    print("Lean rejected a stall and a step away from the target in each arm of seek")
+
+prove("seek", "--target", "wasm32-wasip2")
 prove("countBackAndForth", "--target", "wasm32-wasip2")
 prove("chooseSearch", "--target", "wasm32-wasip2")
 prove("twoCounts")
@@ -168,14 +187,16 @@ prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
 prove("parity")
-loop = prove("seek", status=2)
+loop = prove("reducePair", status=2)
 for expected in [
-    "open obligation for seek",
+    "open obligation for reducePair",
     "obligations.alu",
     "-- exit",
     "unsolved goals",
+    "x0",
+    "x1",
     "∃ fuel",
 ]:
     assert expected in loop.stderr, loop.stderr
 assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
-print("Proved descending loops. A loop with two directions still leaves a fuel goal.")
+print("Proved seek at wasm32 width. A sum of two counters still leaves a fuel goal.")

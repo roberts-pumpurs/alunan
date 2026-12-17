@@ -153,3 +153,19 @@ fn seek(start: usize, target: usize) -> usize {
     }
     i
 }
+
+fn reducePair(a: usize, b: usize) -> Bool {
+    let mut left = a;
+    let mut right = b;
+    while left > 1 || right > 1 {
+        if left >= 2 {
+            if right >= 2 { break; }
+            left -= 2;
+            right += 1;
+        } else {
+            right -= 2;
+            left += 1;
+        }
+    }
+    left == 0
+}

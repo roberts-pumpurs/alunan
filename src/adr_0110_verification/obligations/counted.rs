@@ -21,7 +21,13 @@ struct Level {
     exit: BlockId,
     step: BlockId,
     counter: LocalId,
-    descending: bool,
+    measure: Measure,
+}
+
+enum Measure {
+    Increasing,
+    Descending,
+    Distance { target: LocalId, arms: [BlockId; 2] },
 }
 
 fn indent(text: &str) -> String {
@@ -47,13 +53,13 @@ fn levels(body: &Body, exit: &ExitProof) -> Option<Vec<Level>> {
         };
         let mut search = String::new();
         let mut reverse_input = None;
-        let (step, nested) = match blocks[yes].exit {
-            Exit::Jump(target) if target == header => (yes, false),
+        let (step, nested, arms) = match blocks[yes].exit {
+            Exit::Jump(target) if target == header => (yes, false, None),
             Exit::Jump(inner) => {
                 let Exit::Branch { no, .. } = blocks[inner].exit else {
                     return None;
                 };
-                (no, true)
+                (no, true, None)
             }
             Exit::Branch { yes: hit, no, .. } if matches!(blocks[hit].exit, Exit::Return(_)) => {
                 let input = blocks[yes].instructions.iter().find_map(|i| match i.op {
@@ -75,15 +81,28 @@ fn levels(body: &Body, exit: &ExitProof) -> Option<Vec<Level>> {
                     },
                     hit = indent(&exit.after(steps(hit)))
                 );
-                (no, false)
+                (no, false, None)
+            }
+            Exit::Branch { yes, no, .. } => {
+                let Exit::Jump(join) = blocks[yes].exit else {
+                    return None;
+                };
+                if blocks[no].exit != Exit::Jump(join) {
+                    return None;
+                }
+                (join, false, Some([yes, no]))
             }
             _ => return None,
         };
         if blocks[step].exit != Exit::Jump(header) {
             return None;
         }
-        let update = if reverse_input.is_some() { yes } else { step };
-        let (counter, descending) =
+        let update = match arms {
+            Some([arm, _]) => arm,
+            None if reverse_input.is_some() => yes,
+            None => step,
+        };
+        let (counter, direction) =
             blocks[update]
                 .instructions
                 .iter()
@@ -91,10 +110,21 @@ fn levels(body: &Body, exit: &ExitProof) -> Option<Vec<Level>> {
                     Op::Binary(op @ (Binary::Add | Binary::Sub), x, _)
                         if inst.dest == x && body.locals[x].0 == Ty::Usize =>
                     {
-                        Some((x, op == Binary::Sub))
+                        Some((x, op))
                     }
                     _ => None,
                 })?;
+        let measure = match arms {
+            Some(arms) => {
+                let Op::Binary(Binary::Ne, _, target) = blocks[header].instructions.last()?.op
+                else {
+                    return None;
+                };
+                Measure::Distance { target, arms }
+            }
+            None if direction == Binary::Sub => Measure::Descending,
+            None => Measure::Increasing,
+        };
         if levels.iter().any(|l: &Level| l.header == header)
             || levels[group..].iter().any(|l| l.counter == counter)
         {
@@ -110,7 +140,7 @@ fn levels(body: &Body, exit: &ExitProof) -> Option<Vec<Level>> {
             exit: no,
             step,
             counter,
-            descending,
+            measure,
         });
         if nested {
             parent = Some(levels.len() - 1);
@@ -411,7 +441,14 @@ fn induction(
     // A scalar changed by a later loop needs a bound even at the
     // earlier headers. Temporary slots can still hold arbitrary values.
     for level in &levels {
-        for block in [level.header, level.first, level.step] {
+        let arms = match &level.measure {
+            Measure::Distance { arms, .. } => arms.as_slice(),
+            _ => &[],
+        };
+        for block in [level.header, level.first, level.step]
+            .into_iter()
+            .chain(arms.iter().copied())
+        {
             for inst in &blocks[block].instructions {
                 assigned.insert(layout.slots[inst.dest], body.locals[inst.dest].0);
             }
@@ -463,20 +500,49 @@ fn induction(
                 slots.push(format!("s{slot}"));
             }
         }
-        let on_entry = nested
-            .take()
-            .unwrap_or_else(|| level.search.clone() + &advance(depth));
-        let on_exit = match level.parent {
+        let on_exit = indent(&match level.parent {
             Some(parent) => advance(parent),
             None => std::mem::take(&mut proof),
+        });
+        let (induction, branches) = match level.measure {
+            Measure::Distance {
+                target,
+                arms: [yes, no],
+            } => {
+                let target = call.params.get(layout.slots[target])?;
+                let branches = format!(
+                    include_str!("seek.lean"),
+                    depth = depth,
+                    on_exit = on_exit,
+                    test = steps(level.first),
+                    yes = steps(yes) + steps(level.step),
+                    no = steps(no) + steps(level.step),
+                    update = indent(&indent(include_str!("update.lean"))),
+                );
+                (format!("approaching ({target}) rfl"), branches)
+            }
+            Measure::Increasing | Measure::Descending => {
+                let on_entry = nested
+                    .take()
+                    .unwrap_or_else(|| level.search.clone() + &advance(depth));
+                let branches = format!(
+                    include_str!("guard.lean"),
+                    depth = depth,
+                    on_exit = on_exit,
+                    on_entry = indent(&on_entry),
+                );
+                let induction = if matches!(level.measure, Measure::Descending) {
+                    "descending"
+                } else {
+                    "increasing"
+                };
+                (induction.to_owned(), branches)
+            }
         };
         let induction = format!(
             include_str!("level.lean"),
-            induction = if level.descending {
-                "descending"
-            } else {
-                "increasing"
-            },
+            induction = induction,
+            branches = branches.trim_end(),
             depth = depth,
             bits = bits,
             intro = intro,
@@ -488,8 +554,6 @@ fn induction(
             block = layout.blocks[level.header],
             start = steps(level.start),
             head = steps(level.header),
-            on_entry = indent(&on_entry),
-            on_exit = indent(&on_exit)
         );
         if level.parent.is_some() {
             nested = Some(induction);

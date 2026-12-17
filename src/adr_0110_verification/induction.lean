@@ -27,3 +27,14 @@ theorem descending {limit : Nat} {pred : Nat → Prop}
   exact descending next (i-1) (by omega)
 termination_by i
 decreasing_by omega
+
+theorem approaching (value : Value) {target : Nat} (h : value = .scalar .usize target)
+    {limit : Nat} {pred : Nat → Prop}
+    (next : ∀ i, i < limit → (∀ j, j < limit →
+      j - target + (target - j) < i - target + (target - i) → pred j) → pred i)
+    (i : Nat) (lt : i < limit) : pred i := by
+  apply next i lt
+  intro j bound closer
+  exact approaching value h next j bound
+termination_by i - target + (target - i)
+decreasing_by exact closer
