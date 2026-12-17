@@ -35,6 +35,28 @@ fn trace(home: &Path, file: &Path) -> String {
 }
 
 #[test]
+fn websocket_package_proves_decimal_ports_with_and_without_cached_binaries() {
+    // Checking a single binary missed a timeout in the last copy of the URI loop.
+    let home = tempfile::tempdir().unwrap();
+    let check = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_alunan"))
+            .current_dir("examples/websocket")
+            .env("HOME", home.path())
+            .args(["check", "--locked"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    check(&[]);
+    check(&["--bin", "named"]);
+}
+
+#[test]
 fn incremental_edits_recheck_the_changed_matcher_and_execute_the_new_body() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();

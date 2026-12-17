@@ -438,7 +438,11 @@ pub fn check(
         if let Some(name) = trace {
             eprintln!("rerun arithmetic({name}) no matching proof");
         }
-        let flags = check_with_budget(body, declaration, trace, remaining)?;
+        // Keep the solver's choice of loop invariants independent of which
+        // earlier proofs happened to miss the cache.
+        let flags = z3::with_z3_config(&z3::Config::new(), || {
+            check_with_budget(body, declaration, trace, remaining)
+        })?;
         assert_eq!(flags.len(), tails.len());
         if let Some(proof) = proof
             && let Err(error) = proof.publish_transfers(&flags)
@@ -619,6 +623,12 @@ fn check_with_budget(
     let mut target_bounds = Vec::new();
     for inst in body.blocks.values().flat_map(|b| &b.instructions) {
         match inst.op {
+            // Small symbolic words help Spacer find loop invariants, but
+            // can overflow even a bounded multiply. Keep the word symbolic
+            // above the smallest supported width for such functions.
+            Op::Binary(Binary::Mul, ..) if body.locals[inst.dest].0 == Ty::Usize => {
+                largest = largest.max(u32::MAX as usize);
+            }
             Op::Constant(n) if body.locals[inst.dest].0 == Ty::Usize => largest = largest.max(n),
             Op::Bytes(ref bytes) => largest = largest.max(bytes.len()),
             Op::SliceLiteral(ref parts) => largest = largest.max(parts.len()),

@@ -96,3 +96,30 @@ A failed group still needs individual checks. Run
 [the invalid reduction](../../tests/programs/loop-progress-sum-underflow.alu).
 The [experiment](../research/termination.md#grouping-loop-checks) includes
 a matcher edit that exhausted the budget with a concrete word size.
+
+## Repeat a proof after a cache hit
+
+Can checking the named WebSocket client first change the proof of
+an IPv6 index in the server?
+
+```sh
+rg -n 'fn ipv6|data\[0\]|groups' src/library/uri.alu
+rg -n 'transfers\(|with_z3_config|fresh_const' src/adr_0061_constraint_checking.rs
+cargo test --locked websocket_package_proves_decimal_ports
+```
+
+Follow the length guard before the first index. The checker groups it
+with the loop and the final slice. When that group consumed the entire
+budget during a Linux build, the diagnostic identified the first index.
+The same graph passed on retry with earlier checks cached.
+
+Each uncached function now gets a fresh Z3 context. Earlier queries
+can no longer change the allocation of solver symbols for this graph.
+This costs one context setup per uncached function. It leaves the
+five-second budget and rejection of inconclusive results in place.
+Elapsed time still depends on host load.
+
+In a cold x86-64 Linux target check, the four copies of the IPv6 loop
+took 657 to 723 ms each. Search the trace for `ipv6` and
+[decimal](0166-unsigned-products.md#checking-the-same-loop-in-several-binaries)
+to compare the two loops.

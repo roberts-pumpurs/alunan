@@ -53,3 +53,31 @@ with the firmware so the stack checker can follow the call. It uses
 32-bit multiplies and retains carries from the low halves.
 [The board program](../../tests/library/board-division.alu) reads a
 sensor byte to exercise the linked arithmetic at run time.
+
+## Checking the same loop in several binaries
+
+Run the following command in `examples/websocket` with a fresh cache.
+
+```sh
+HOME=$(mktemp -d) ../../target/debug/alunan check --trace --locked
+```
+
+Search the trace for `decimal`. The library and three binaries check
+the same loop. Previously the [symbolic query](0061-constraint-checking.md)
+allowed a maximum word as small as the largest literal. A product could
+overflow that word even with the port bound. The checker then tried the
+exact target width separately for the product and sum. In one cold run
+the product took 277 ms in one binary and exhausted the five-second
+function budget in the next. Checking either binary alone passed.
+
+For a function with a `usize` product, require the symbolic maximum
+to be at least 4,294,967,295. Every [supported target](../../src/adr_0069_compilation_targets.rs)
+has at least 32 bits. The query still includes the selected target.
+Keep smaller symbolic bounds for other loops. Applying the same floor
+to all functions exhausted the budget in IPv4, IPv6 and Base64 checks.
+
+With [isolated solver contexts](0061-constraint-checking.md#repeat-a-proof-after-a-cache-hit),
+the four combined queries took 56 to 59 ms in a cold x86-64 Linux
+target check. The [package test](../../tests/incremental.rs) checks the whole
+package with an empty cache and then selects the named client. The
+[width test](../../tests/cli.rs) still rejects `65536 * 65536` on wasm32.
