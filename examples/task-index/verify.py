@@ -148,6 +148,22 @@ def check_caller(compiler, binary):
         check("output refused", run(command, chain(8), CALLER), (4, b"", b""))
 
 
+def check_failures(compiler, work):
+    source = subprocess.check_output([compiler, "dump-c", "--locked", "--bin", "tasks"], cwd=TASKS)
+    host = (PACKAGE.parents[1] / "tests" / "native_host.c").read_bytes()
+    binary = work / "faults"
+    subprocess.run(
+        ["cc", "-std=c11", "-UNDEBUG", "-x", "c", "-", "-o", binary],
+        input=b"#define main run_program\n" + source + b"\n" + host, check=True,
+    )
+    # Read limit, failing allocation, failing read, failing write, requests, writes.
+    data = chain(8)
+    refused = run([binary, "16384", "2", "0", "0", "2", "0"], data)
+    check("allocation refused", refused, (2, b"", b"out of memory\n"))
+    partial = run([binary, "16384", "0", "0", "2", "-", "2"], data)
+    check("second write refused", partial, (2, b"t7\n", b"cannot write task name\n"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
@@ -171,6 +187,8 @@ def main():
         for count, (label, data, expected) in enumerate([*small_cases(), *limits()], 1):
             check(label, run([tasks], data), expected)
         print(f"Native tasks passed {count} cases.", flush=True)
+        check_failures(compiler, Path(work))
+        print("Native tasks passed allocation and output failure checks.", flush=True)
         check_caller(compiler, compare)
         print("Native and interpreted callers agreed on order, offsets and refusals.", flush=True)
         if args.bench:
