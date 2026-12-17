@@ -1,4 +1,4 @@
-use core::bytes::{copyBytes, readBig, writeBig};
+use core::bytes::{copyBytes, equal, readBig, writeBig};
 use issue_auth::{Role, Sessions, authorize, issue};
 use issue_http::{Status, Step, header, parse, route};
 use issue_service::{Access, Response, ServiceError, handleDecoded};
@@ -64,7 +64,7 @@ fn respond(sessions: &Sessions, data: Bytes) -> Bool
             };
         },
         Err(ServiceError.BadRequest) => { return reply(b'R', Status.Bad, b"", 0); },
-        Err(ServiceError.Denied) => b"HTTP/1.1 401 Unauthorized\r\n",
+        Err(ServiceError.Denied) => b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer\r\n",
         Err(ServiceError.Forbidden) => b"HTTP/1.1 403 Forbidden\r\n",
         Err(ServiceError.Missing) => b"HTTP/1.1 404 Not Found\r\n",
         Err(ServiceError.Stale) => b"HTTP/1.1 412 Precondition Failed\r\n",
@@ -76,6 +76,10 @@ fn respond(sessions: &Sessions, data: Bytes) -> Bool
 }
 
 fn main() -> Int needs Stdin, Stdout, Entropy, MonoNow, Spawn, ChildWait, SignalSend, Stall {
+    let mut hello = [0u8; 9];
+    let Ok(_hello) = readExact(&mut hello) else { return 2; };
+    if !equal(&hello[0..9], b"issues/1\n") { return 2; }
+
     let mut reader = [0u8; 31];
     let mut editor = [0u8; 31];
     let Ok(sessions) = issue(&mut reader, &mut editor) else { return 2; };

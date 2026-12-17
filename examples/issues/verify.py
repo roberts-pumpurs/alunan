@@ -53,6 +53,8 @@ async def receive(reader):
     headers = [field.lower().split(b": ", 1) for field in fields]
     for key, value in ((b"connection", b"close"), (b"content-length", str(len(body)).encode())):
         expect([v for k, v in headers if k == key], [value])
+    if code == b"401":
+        expect([v for k, v in headers if k == b"www-authenticate"], [b"bearer"])
     return int(code), body
 
 
@@ -73,12 +75,26 @@ def committed(directory, row, events):
                           "FROM events ORDER BY event_id").fetchall(), events)
 
 
-async def missing_grants(binary, work):
+async def check_launch(binary, work):
+    shared = work / "shared"
+    shared.mkdir()
+    shared.chmod(0o755)
+    link = work / "alias"
+    link.symlink_to(work)
+    for path in (shared, link):
+        try:
+            async with launch(binary, path):
+                raise AssertionError("accepted an unsafe working directory")
+        except PermissionError:
+            pass
+
     directory = work / "denied"
     directory.mkdir(mode=0o700)
-    denied = subprocess.run([binary], cwd=directory, env={}, input=b"",
-                            capture_output=True, timeout=4)
-    expect((denied.returncode, len(denied.stdout), len(denied.stderr)), (2, 0, 0))
+    tools = {"ALUNAN_TOOLS": "1"}
+    for grants, greeting in (({}, b"issues/1\n"), (tools, b""), (tools, b"issues/0\n")):
+        denied = subprocess.run([binary], cwd=directory, env=grants, input=greeting,
+                                capture_output=True, timeout=4)
+        expect((denied.returncode, len(denied.stdout), len(denied.stderr)), (2, 0, 0))
     wrapper = work / "limited"
     for key in ("ALUNAN_TOOL_issue_store", "ALUNAN_ARGV_issue_store"):
         wrapper.write_text(f"#!/bin/sh\nunset {key}\nexec {shlex.quote(str(binary))}\n")
@@ -90,7 +106,7 @@ async def missing_grants(binary, work):
 
 
 async def verify(binary, work):
-    await missing_grants(binary, work)
+    await check_launch(binary, work)
     directory = work / "private"
     events = []
     title = 'Rīga "Save"\0🚀'
@@ -124,6 +140,16 @@ async def verify(binary, work):
         expect(await send(service, get), (200, original))
         expect(events, [])
         committed(directory, (1, 1, title, 1), [])
+
+        with closing(sqlite3.connect(directory / "issues.sqlite3")) as db:
+            db.execute("""
+                CREATE TRIGGER reject_event BEFORE INSERT ON events
+                BEGIN SELECT RAISE(ABORT, 'event rejected'); END
+            """)
+            expect(await send(service, edit(editor, "rollback")), (500, b""))
+            db.execute("DROP TRIGGER reject_event")
+        committed(directory, (1, 1, title, 1), [])
+        expect(events, [])
 
         titles = ("left 🚀", "right 🐛")
         replies = await asyncio.gather(*(send(service, edit(editor, t)) for t in titles))
