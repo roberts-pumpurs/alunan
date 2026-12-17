@@ -1,0 +1,47 @@
+use core::bytes::equal;
+use issue_service::{Access, Response, ServiceError, handleRequest};
+use std::io::{Stdin, Stdout, readToEnd, writeAll};
+use std::process::{Spawn, ChildWait, SignalSend};
+
+fn send(kind: Bytes, body: Bytes, n: usize) -> Int needs Stdout, Stall {
+    if n > body.len() { return 2; }
+    let Ok(_written) = writeAll(kind) else { return 2; };
+    match writeAll(&body[0..n]) { Ok(_) => 0, Err(_) => 2, }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout, Spawn, ChildWait, SignalSend, Stall {
+    if argv.len() != 6 && argv.len() != 7 { return 2; }
+    let access = if equal(argv[1], b"editor") {
+        Access.Editor
+    } else if equal(argv[1], b"reader") {
+        Access.ReadOnly
+    } else if equal(argv[1], b"denied") {
+        Access.Denied
+    } else {
+        return 2;
+    };
+    let mut title = [0u8; 1025];
+    let Ok(size) = readToEnd(&mut title) else { return 2; };
+    let mut dest = [0u8; 6254];
+    let capacity = if argv.len() == 7 { dest.len() - 1 } else { dest.len() };
+    let result = handleRequest(access, argv[2], argv[3], argv[4], argv[5], &title[0..size], &mut dest[0..capacity]);
+    let body = &dest[0..capacity];
+    let error = match move result {
+        Ok(response) => {
+            return match move response {
+                Response.Created(n) => send(b"Created\n", body, n),
+                Response.Fetched(n) => send(b"Fetched\n", body, n),
+                Response.Edited(n) => send(b"Edited\n", body, n),
+            };
+        },
+        Err(ServiceError.Denied) => b"Denied",
+        Err(ServiceError.Forbidden) => b"Forbidden",
+        Err(ServiceError.BadRequest) => b"BadRequest",
+        Err(ServiceError.Missing) => b"Missing",
+        Err(ServiceError.Stale) => b"Stale",
+        Err(ServiceError.Full) => b"Full",
+        Err(ServiceError.Unavailable) => b"Unavailable",
+        Err(ServiceError.Uncertain) => b"Uncertain",
+    };
+    match writeAll(error) { Ok(_) => 0, Err(_) => 2, }
+}
