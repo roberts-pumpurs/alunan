@@ -84,3 +84,25 @@ example : (detect (.boolean true)).wellFormed = false := by decide +kernel
 example : (detect (.write .Quota)).wellFormed = false := by decide +kernel
 example : (detect .error).run 2 [.error .bounds] =
     some (.returned (.scalar .bool 1) []) := by decide +kernel
+
+private def unwrap : Program :=
+  program ⟨[.optionalByte], .u8, [.optionalByte, .u8], [⟨[⟨1, .payload 0⟩], .ret 1⟩]⟩
+
+example : unwrap.run 2 [.optionalByte none] = some (.stuck []) := by decide +kernel
+example : unwrap.run 2 [.optionalByte (some 256)] = none := by decide +kernel
+
+private def declared : Program :=
+  let t := Ty.result .bool (.declared [70] [[65], [66]])
+  program ⟨[t], t, [t], [⟨[], .ret 0⟩]⟩
+
+example : declared.run 1 [.error (.variant [70] [[65], [66]] 2)] = none := by decide +kernel
+example : declared.run 1 [.error (.variant [71] [[65], [66]] 0)] = none := by decide +kernel
+example : declared.run 1 [.error (.variant [70] [[66], [65]] 0)] = none := by decide +kernel
+
+private def overlap : Program :=
+  ⟨32, ⟨[.cell], .unit, [.cell, .cell, .cell, .unit],
+    [⟨[⟨1, .borrow 0⟩, ⟨2, .borrow 0⟩, ⟨3, .call (.body 1) [1, 2]⟩], .retUnit⟩]⟩,
+    [⟨[.cell, .cell], .unit, [.cell, .cell], [⟨[], .retUnit⟩]⟩], []⟩
+
+example : overlap.run 8 [.cell 0] = some (.stuck []) := by decide +kernel
+example : overlap.run 8 [.cell (2^32)] = none := by decide +kernel
