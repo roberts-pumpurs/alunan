@@ -420,6 +420,7 @@ def trace(
                 dispatch(1, "StartText", 1, b"bc\xe2" if parallel else b"b\xe2")
                 dispatch(0, "Continue", 0, b"\x80", reject=True)
                 if replacement is not None:
+                    dispatch(1, "Continue", 0, b"\x82\xac")
                     before = len(admission)
                     admit()
                     reserved = [
@@ -431,11 +432,11 @@ def trace(
                     else:
                         assert bindings[2][1] == bindings[1][1]
                         assert bindings[2][2] != bindings[1][2]
-                    dispatch(1, "Continue", 0, b"\x82\xac")
+                    dispatch(1, "Continue", 0, b"!")
                     dispatch(2, "StartText", 1, b"new\xf0")
                     dispatch(1, "Ping", 137, b"?")
                     dispatch(2, "Continue", 0, b"\x9f\x8c")
-                    dispatch(1, "Finish", 128, b"!")
+                    dispatch(1, "Finish", 128, b"")
                     dispatch(2, "Finish", 128, b"\x8d!")
                     retire(2)
                     dispatch(1, "StartText", 1, b"b\xe2")

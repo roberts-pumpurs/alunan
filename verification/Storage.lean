@@ -52,68 +52,82 @@ theorem firstText {p q waiting r : State} {b : Binding} {s : Sample} {recipient 
     (inv : Invariant p) (admit : step p (.admit b) = some q)
     (between : replay q gap = some waiting) (other : ∀ e ∈ gap, ¬ e.affects b.admission)
     (read : step waiting (.frame s recipient) = some r)
-    (bound : s.storage = b) (text : s.frame = .StartText) :
-    b ∈ waiting.live ∧ waiting.pool b.admission = emptyMessage ∧
+    (id : s.actor = b.admission) (text : s.frame = .StartText) :
+    s.storage = b ∧ b ∈ waiting.live ∧ waiting.pool b.admission = emptyMessage ∧
     s.entry.active = 0 ∧ s.entry.used = 0 ∧ s.entry.validated = 0 ∧
     (r.pool s.actor).data = s.chunk := by
   obtain ⟨_, fresh, same, live⟩ := admission inv admit
   obtain ⟨still, kept⟩ := untouched between live other
   rw [same, fresh] at kept
-  obtain ⟨_, actor, _, next, _, bytes, rfl⟩ := frameStep read
+  obtain ⟨here, actor, _, next, _, bytes, rfl⟩ := frameStep read
+  have bound : s.storage = b := by
+    by_contra diff
+    exact (disjoint (checked (inv.preserve admit) between) here still diff).1 (actor.symm.trans id)
   have entry : represents s.entry (waiting.pool s.actor) := by
     simp only [matchesStep, matchesInput, Bool.and_eq_true] at bytes
     exact bytes.1.1.1.2
-  rw [actor, bound, kept] at entry
+  rw [id, kept] at entry
   change (s.entry.active == 0 && s.entry.used == 0 && s.entry.validated == 0) = true at entry
   simp at entry
-  exact ⟨still, kept, entry.1.1, entry.1.2, entry.2, by simp [Sample.update, text]⟩
+  exact ⟨bound, still, kept, entry.1.1, entry.1.2, entry.2, by simp [Sample.update, text]⟩
 
-def Isolated (before gap : List Action) (old peer fresh : Binding)
+def Isolated (before intervening gap : List Action) (old peer fresh : Binding)
     (invalid : Option (Sample × Nat)) (s : Sample) (dest : Option Nat) : Prop :=
-  ∃ p admitted waiting q, replay initial before = some p ∧
-    replay p [.retire old invalid, .admit fresh] = some admitted ∧
-    replay admitted gap = some waiting ∧ step waiting (.frame s dest) = some q ∧
+  ∃ p closed available admitted waiting q, replay initial before = some p ∧
+    step p (.retire old invalid) = some closed ∧ replay closed intervening = some available ∧
+    step available (.admit fresh) = some admitted ∧ replay admitted gap = some waiting ∧
+    step waiting (.frame s dest) = some q ∧
     q.retired old.admission ∧ q.pool old.admission = p.pool old.admission ∧
-    peer ∈ admitted.live ∧ admitted.pool peer.admission = p.pool peer.admission ∧
+    peer ∈ closed.live ∧ closed.pool peer.admission = p.pool peer.admission ∧
+    (peer ∈ admitted.live ↔ peer ∈ available.live) ∧
+    admitted.pool peer.admission = available.pool peer.admission ∧
     q.live = waiting.live ∧ q.pool peer.admission = waiting.pool peer.admission ∧
-    fresh ∈ waiting.live ∧ waiting.pool fresh.admission = emptyMessage ∧
+    s.storage = fresh ∧ fresh ∈ waiting.live ∧ waiting.pool fresh.admission = emptyMessage ∧
     s.entry.active = 0 ∧ s.entry.used = 0 ∧ s.entry.validated = 0 ∧
     (q.pool s.actor).data = s.chunk
 
-theorem Verified.replacement {h log xs before gap after old peer fresh invalid s dest}
+theorem Verified.replacement {h log xs before intervening gap after old peer fresh invalid s dest}
     (ok : Verified h log xs)
-    (shape : xs = before ++ .retire old invalid :: .admit fresh :: (gap ++ .frame s dest :: after))
+    (shape : xs = before ++ .retire old invalid ::
+      (intervening ++ .admit fresh :: (gap ++ .frame s dest :: after)))
     (live : (replay initial before).any (fun p => peer ∈ p.live))
     (other : peer.admission ≠ old.admission)
     (quiet : ∀ e ∈ gap, ¬ e.affects fresh.admission)
-    (bound : s.storage = fresh) (text : s.frame = .StartText) :
-    Isolated before gap old peer fresh invalid s dest := by
+    (id : s.actor = fresh.admission) (text : s.frame = .StartText) :
+    Isolated before intervening gap old peer fresh invalid s dest := by
   obtain ⟨_, run, _⟩ := ok.ended
   rw [shape] at run
   obtain ⟨p, first, inv, rest⟩ := prefixes run
   simp [first] at live
   simp only [replay, List.foldlM_cons, List.foldlM_append] at rest
-  obtain ⟨r, close, rest⟩ := Option.bind_eq_some_iff.mp rest
-  obtain ⟨t, admit, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨closed, close, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨available, prior, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨admitted, admit, rest⟩ := Option.bind_eq_some_iff.mp rest
   obtain ⟨waiting, between, rest⟩ := Option.bind_eq_some_iff.mp rest
   obtain ⟨q, read, _⟩ := Option.bind_eq_some_iff.mp rest
-  have pair : replay p [.retire old invalid, .admit fresh] = some t := by
-    simp [replay, close, admit]
-  obtain ⟨present, kept⟩ := untouched pair live (by simp [Action.affects, Ne.symm other])
-  have later : replay r (.admit fresh :: (gap ++ [.frame s dest])) = some q := by
-    simp [replay, List.foldlM_append, admit, between, read]
+  have later : replay closed (intervening ++ .admit fresh :: (gap ++ [.frame s dest])) = some q := by
+    simp [replay, List.foldlM_append, prior, admit, between, read]
   obtain ⟨retired, unchanged⟩ := retirement inv close
   obtain ⟨still, frozen⟩ := staysRetired retired later
-  have start := firstText (inv.preserve close) admit between quiet read bound text
-  obtain ⟨_, actor, _, _, _, _, rfl⟩ := frameStep read
-  have distinct : peer.admission ≠ s.actor := by
-    rw [actor, bound]
-    have seen := (inv.storage peer live).2
-    have unseen := (admission (inv.preserve close) admit).1
+  have present : peer ∈ closed.live := by
     simp [step] at close
-    rw [← close.2] at unseen
-    exact fun eq => unseen (eq ▸ seen)
-  exact ⟨p, t, waiting, _, first, pair, between, read, still, by rw [frozen, unchanged],
-    present, kept, rfl, ite_eq_right distinct, start⟩
+    rw [← close.2]
+    exact List.mem_filter.mpr ⟨live, bne_iff_ne.mpr other⟩
+  have ready := checked (inv.preserve close) prior
+  have seen : peer.admission ∈ available.seen := by
+    rcases liveOrRetired (inv.preserve close) present prior with here | gone
+    · exact (ready.storage _ here).2
+    · exact gone.1
+  obtain ⟨unseen, _, kept, _⟩ := admission ready admit
+  have distinct : peer.admission ≠ fresh.admission := fun eq => unseen (eq ▸ seen)
+  have peers : peer ∈ admitted.live ↔ peer ∈ available.live := by
+    simp [step] at admit
+    rw [← admit.2]
+    simp [show peer ≠ fresh from fun eq => distinct (congrArg Binding.admission eq)]
+  have start := firstText ready admit between quiet read id text
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := frameStep read
+  exact ⟨p, closed, available, admitted, waiting, _, first, close, prior, admit, between, read,
+    still, by rw [frozen, unchanged], present, by rw [unchanged], peers, by rw [kept],
+    rfl, ite_eq_right (id.symm ▸ distinct : peer.admission ≠ s.actor), start⟩
 
 end Storage
