@@ -145,28 +145,9 @@ fn handler_sites_distinguish_repeated_requests_and_shared_source() {
 }
 
 #[test]
-fn mutable_views_cannot_cross_a_lean_frame_by_value() {
-    let directory = tempfile::tempdir().unwrap();
-    let file = directory.path().join("view.alu");
-    fs::write(
-        &file,
-        "fn write(buf: &mut [u8]) -> Unit {
-    if buf.len() > 0 { buf[0] = 9u8; }
-}
-
-fn throughSlice() -> u8 {
-    let mut buffer = [7u8; 3];
-    write(&mut buffer[1..3]);
-    buffer[1]
-}",
-    )
-    .unwrap();
-    let error = export(&file, "throughSlice").unwrap_err();
-    assert!(
-        error.contains("mutable array aliases") && error.contains("view.alu:7:11"),
-        "{error}"
-    );
-    let error = export(&file, "write").unwrap_err();
+fn a_mutable_loan_needs_an_internal_caller_to_receive_the_updates() {
+    let file = Path::new("verification/ranges.alu");
+    let error = export(file, "mark").unwrap_err();
     assert!(error.contains("does not support type [u8]"), "{error}");
 }
 

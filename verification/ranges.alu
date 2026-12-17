@@ -1,0 +1,27 @@
+fn mark(left: &mut [u8], right: &mut [u8]) -> Unit {
+    if left.len() > 0 { left[0] = 17u8; }
+    if right.len() > 0 { right[0] = 91u8; }
+}
+
+fn adjacent(index: usize) -> u8 {
+    let mut buffer = [7u8; 6];
+    mark(&mut buffer[1..3], &mut buffer[3..5]);
+    if index < 6 { return buffer[index]; }
+    0u8
+}
+
+fn nestedRange(index: usize) -> u8 {
+    let mut buffer = [7u8; 6];
+    let mut middle = &mut buffer[1..5];
+    middle[1] = 33u8;
+    mark(&mut middle[0..1], &mut middle[2..4]);
+    if index < 6 { return buffer[index]; }
+    0u8
+}
+
+fn emptyRange() -> u8 {
+    let mut buffer = [7u8; 2];
+    mark(&mut buffer[1..1], &mut buffer[0..2]);
+    if buffer[0] != 91u8 { return 254u8; }
+    buffer[1]
+}

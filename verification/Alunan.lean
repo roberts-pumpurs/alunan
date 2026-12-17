@@ -41,11 +41,13 @@ def Ty.unsigned : Ty → Bool
 inductive Value where
   | scalar (ty : Ty) (n : Nat)
   | bytes (data : List Nat)
+  | view (owner first past : Nat)
   | ok (payload : Value)
   | error (cause : Fault)
   deriving DecidableEq
 
 def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
+  | .view .. => false
   | .scalar t n => expected == t && n < t.limit bits
   | .bytes xs => (expected == .bytes || expected == .array) && xs.length < 2^bits && xs.all (· < 256)
   | .ok v => match expected with
@@ -162,7 +164,9 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
     | .fill b n => t == .array && i.dest ≥ d.params.length && b < 256 && n < 2^p.bits
     | .copyArray x n => t == .array && i.dest ≥ d.params.length && has x .array && n < 2^p.bits
     | .storeByte x k b => t == .unit && has x .array && has k .usize && has b .u8
-    | .slice x a b => t == .bytes && readable x && has a .usize && has b .usize
+    | .slice x a b =>
+      ((t == .bytes && readable x) || (t == .array && has x .array && i.dest ≥ d.params.length)) &&
+        has a .usize && has b .usize
     | .copy x | .take x => t != .array && has x t
     | .neg x => t == .bool && has x .bool
     | .len x => t == .usize && readable x
@@ -286,6 +290,32 @@ def Binary.eval (bits : Nat) (ty : Ty) (x y : Nat) : Binary → Option Value
 
 def byteAt? (xs : List Nat) (i : Nat) : Option Nat := xs[i]?
 
+-- Mutable views retain the base slot and absolute endpoints, including
+-- when the source of a new slice is itself a view.
+private structure Region where
+  owner : Nat
+  first : Nat
+  past : Nat
+  deriving DecidableEq
+
+private def Frame.region (f : Frame) (x : Nat) : Option Region := do
+  match ← f.read x with
+  | .bytes xs => return ⟨x, 0, xs.length⟩
+  | .view owner a b => return ⟨owner, a, b⟩
+  | _ => none
+
+private def Frame.value (f : Frame) (x : Nat) : Option Value := do
+  match ← f.read x with
+  | .view owner a b =>
+    let .bytes xs ← f.read owner | none
+    guard (a ≤ b && b ≤ xs.length)
+    return .bytes ((xs.drop a).take (b - a))
+  | v => return v
+
+private def Region.disjoint (a b : Region) : Bool :=
+  a.owner != b.owner || a.first == a.past || b.first == b.past ||
+    a.past ≤ b.first || b.past ≤ a.first
+
 private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
   | .constant n => some (.scalar ty n)
   | .bytes xs => some (.bytes xs)
@@ -295,9 +325,13 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     guard (xs.length == n)
     return .bytes xs
   | .slice x a b => do
-    let .bytes xs ← f.read x | none
     let .scalar .usize first ← f.read a | none
     let .scalar .usize past ← f.read b | none
+    if ty == .array then
+      let base ← f.region x
+      guard (first ≤ past && base.first + past ≤ base.past)
+      return .view base.owner (base.first + first) (base.first + past)
+    let .bytes xs ← f.value x | none
     guard (first ≤ past && past ≤ xs.length)
     return .bytes ((xs.drop first).take (past - first))
   | .copy x | .take x => f.read x
@@ -305,14 +339,14 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .scalar .bool n ← f.read x | none
     return boolean (n == 0)
   | .len x => do
-    let .bytes xs ← f.read x | none
+    let .bytes xs ← f.value x | none
     return .scalar .usize xs.length
   | .index x k => do
-    let .bytes xs ← f.read x | none
+    let .bytes xs ← f.value x | none
     let .scalar .usize i ← f.read k | none
     return .scalar .u8 (← byteAt? xs i)
   | .getByte x k => do
-    let .bytes xs ← f.read x | none
+    let .bytes xs ← f.value x | none
     let .scalar .usize i ← f.read k | none
     return match byteAt? xs i with
       | some b => .ok (.scalar .u8 b)
@@ -359,8 +393,33 @@ def leave (stack : List Continuation) (v : Value) : Transition :=
   | [] => .finish v
   | c :: rest => .resume (c.frame.store c.dest v) rest (c.site.map fun site => .reply site v)
 
-private def suspend (next : Frame) (params : List Ty) (args : List Nat) : Frame :=
-  (loans params args).foldl (fun f pair => {f with slots := f.slots.set pair.2 none}) next
+private def suspend (next : Frame) (params : List Ty) (args : List Nat) : Option Frame := do
+  if !params.contains .array then return next
+  let mut saved := next
+  let mut taken : List Region := []
+  for (_, slot) in loans params args do
+    let region ← next.region slot
+    guard (taken.all (region.disjoint ·))
+    taken := region :: taken
+    if region.owner == slot then
+      saved := {saved with slots := saved.slots.set slot none}
+  return saved
+
+def restoreRange (parent bytes : List Nat) (a b : Nat) :=
+  parent.take a ++ bytes ++ parent.drop b
+
+-- Re-read the parent's current bytes for each writeback. An earlier
+-- parameter may already have restored a neighbouring range.
+private def Frame.restore (f : Frame) (slot : Nat) (bytes : List Nat) : Option Frame := do
+  match f.read slot with
+  | none => return f.store slot (.bytes bytes)
+  | some (.view owner a b) =>
+    guard (a + bytes.length == b)
+    if a == b then return f
+    let .bytes parent ← f.read owner | none
+    guard (b ≤ parent.length)
+    return f.store owner (.bytes (restoreRange parent bytes a b))
+  | _ => none
 
 -- The saved offset is immediately after the call. Recover the exact
 -- parameter mapping from that instruction on every return path.
@@ -376,7 +435,7 @@ private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
   let mut frame := c.frame
   for (param, slot) in loans d.params args do
     let .bytes xs ← m.active.read param | none
-    frame := frame.store slot (.bytes xs)
+    frame ← frame.restore slot xs
   return leave ({c with frame} :: rest) v
 
 private def advance (p : Program) (m : Machine) : Option Transition := do
@@ -386,14 +445,15 @@ private def advance (p : Program) (m : Machine) : Option Transition := do
   if let some i := block.code[f.offset]? then
     let next := {f with offset := f.offset + 1}
     if let .storeByte x k b := i.op then
-      let .bytes xs ← f.read x | none
+      let region ← f.region x
+      let .bytes xs ← f.read region.owner | none
       let .scalar .usize index ← f.read k | none
       let .scalar .u8 byte ← f.read b | none
-      guard (index < xs.length)
-      let updated := next.store x (.bytes (xs.set index byte))
+      guard (region.first + index < region.past && region.past ≤ xs.length)
+      let updated := next.store region.owner (.bytes (xs.set (region.first + index) byte))
       return .resume (updated.store i.dest (.scalar .unit 0)) m.callers
     if let .call target operands := i.op then
-      let args ← operands.mapM f.read
+      let args ← operands.mapM f.value
       match target with
       | .assumed k =>
         let a ← p.assumptions[k]?
@@ -404,7 +464,7 @@ private def advance (p : Program) (m : Machine) : Option Transition := do
         let site : Option Site := match target with
           | .handler name _ => some ⟨f.function, f.block, f.offset, name, k⟩
           | _ => none
-        let saved := suspend next child.params operands
+        let saved ← suspend next child.params operands
         return .resume (child.start k args) (⟨saved, i.dest, site⟩ :: m.callers)
           (site.map fun s => .request s args)
     let value ← evaluate p f (← d.locals[i.dest]?) i.op

@@ -37,9 +37,10 @@ the remaining P2 extensions.
    for all 20 split points in both native commands. [Local arrays](adr/0191-local-byte-arrays.md)
    cover byte writes and read-only slices, including the server's `trim`.
    [Whole-array loans](adr/0196-mutable-call-loans.md) preserve writes
-   through nested calls and errors. Next, pass adjacent mutable slices
-   to one helper. Check both writes and the untouched ends of the parent.
-   The stream loop also needs mutable handlers and dynamic allocation.
+   through nested calls and errors. [Mutable slices](adr/0197-mutable-ranges.md)
+   preserve adjacent writes and untouched bytes. Next, check a handler
+   that writes before returning an error. The stream loop also needs
+   dynamic allocation.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run

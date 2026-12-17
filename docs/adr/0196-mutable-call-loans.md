@@ -34,9 +34,8 @@ keeps one source for the operand order.
 
 Exclusivity lets the machine represent a loan by moving a value.
 Native code passes a pointer. The compiler's loan check still rules
-out conflicting accesses. A mutable subrange needs an offset and a
-rule to preserve the rest of the parent array. The exporter rejects
-such loans.
+out conflicting accesses. [Mutable subranges](0197-mutable-ranges.md)
+use offsets to preserve the rest of the parent array.
 
 ## Check
 

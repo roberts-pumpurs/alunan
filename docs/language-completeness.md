@@ -99,7 +99,8 @@ subset leaves the rest of a proposal open.
 | 0193 | [Check native admission counts against worker reservations](adr/0193-admission-accounting.md) proves conservation at each prefix of a replayed admission history. | A compatible ordering does not prove all native memory operations correct. |
 | 0194 | [Check the slice selected by the Alunan checksum caller](adr/0194-checksum-window.md) ties the caller’s endpoints and event bytes to the translated Rust entry. | The live allocation and native token correspondence remain premises. |
 | 0195 | [Prove a sequence of calls to counting loops](adr/0195-repeated-loop-calls.md) covers repeated calls and passing a result into the next loop. | Branches between calls can still leave a fuel goal. |
-| 0196 | [Transfer whole arrays through internal Lean calls](adr/0196-mutable-call-loans.md) covers nested exclusive loans of fixed arrays with reordered arguments. | Mutable subranges, mutable handler arguments and heap allocation remain open. |
+| 0196 | [Transfer whole arrays through internal Lean calls](adr/0196-mutable-call-loans.md) covers nested exclusive loans of fixed arrays with reordered arguments. | See 0197 for mutable subranges. |
+| 0197 | [Preserve neighboring bytes across mutable slice calls](adr/0197-mutable-ranges.md) covers adjacent, nested and empty ranges, including error returns. | Mutable handler arguments and heap allocation remain open. |
 
 ### What changed after writing the WebSocket pair
 

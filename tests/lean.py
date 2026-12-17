@@ -134,6 +134,30 @@ def storage(work):
         (str(i), f"{want}u8", f".scalar .usize {i}", f".scalar .u8 {want}")
         for i, want in enumerate([81, 7, 81])
     ], work)
+    exercise(file.read_text(), "partialError", [
+        (str(i), "81u8", f".scalar .usize {i}", ".scalar .u8 81")
+        for i in [1, 2]
+    ], work)
+
+    audit(work, "RangeChecks", "restoreRange_contents")
+    source = (LIB / "ranges.alu").read_text()
+    for item, expected in [("adjacent", [7, 17, 7, 91, 7, 7]),
+                           ("nestedRange", [7, 17, 33, 91, 7, 7])]:
+        graph = exercise(source, item, [
+            (str(i), f"{x}u8", f".scalar .usize {i}", f".scalar .u8 {x}")
+            for i, x in enumerate(expected)
+        ], work)
+        if item == "adjacent":
+            # Distinct slots can still refer to overlapping bytes.
+            assert graph.count(".slice 1 5 6") == 1
+            invalid = graph.replace(".slice 1 5 6", ".slice 1 2 6")
+            check = work / "Overlap.lean"
+            check.write_text(invalid +
+                             "example : Subject.program.run 64 [.scalar .usize 0] "
+                             "= some (.stuck []) := by decide +kernel\n")
+            execute("lean", check, cwd=work)
+    exercise(source, "emptyRange", [("", "7u8", "", ".scalar .u8 7")], work)
+
     # Export the actual server item. Compare with the isolated driver before
     # checking both executables and Lean on empty and nonempty header values.
     server = ROOT / "examples/websocket"
@@ -390,8 +414,8 @@ def main(work):
     storage(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 52 cases. "
-          "The wasm32 width check passed. Lean rejected eight mutations and stopped three invalid accesses.")
+    print("Lean, interpreter and native code agree on 67 cases. "
+          "The wasm32 width check passed. Lean rejected eight mutations and stopped four invalid accesses.")
 
 
 if __name__ == "__main__":

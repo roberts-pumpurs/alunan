@@ -27,3 +27,11 @@ fn afterError(index: usize) -> u8 {
     let result = checkedWrite(&mut buffer, index);
     match move result { Ok(value) => value, Err(_) => buffer[0], }
 }
+
+fn partialError(index: usize) -> u8 {
+    let mut buffer = [7u8; 4];
+    let result = checkedWrite(&mut buffer[1..3], index);
+    discard move result;
+    if buffer[0] != 7u8 || buffer[3] != 7u8 { return 254u8; }
+    buffer[1]
+}

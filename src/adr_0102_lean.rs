@@ -327,7 +327,9 @@ impl Graph<'_, '_> {
             let mut code = Vec::new();
             for (offset, inst) in b.instructions.iter().enumerate() {
                 let span = &body.sites[inst.site];
-                if body.locals[inst.dest].0 == Ty::ByteArray && !matches!(inst.op, Op::Array(..)) {
+                if body.locals[inst.dest].0 == Ty::ByteArray
+                    && !matches!(inst.op, Op::Array(..) | Op::Slice(..))
+                {
                     return Err(Error::new(
                         span.clone(),
                         "Lean export does not support mutable array aliases",
