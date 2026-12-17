@@ -227,20 +227,22 @@ impl Graph<'_, '_> {
                 };
                 format!(".binary .{name} {} {}", slot(x)?, slot(y)?)
             }
-            Op::Call(
-                Target::Operation {
+            Op::Call(ref target, ref args, _) => {
+                if let Target::Operation {
                     service,
                     slot: method,
                     ..
-                },
-                ref args,
-                _,
-            ) if calls::host_stdout(program, service)
-                && program.interfaces[service].operations[method].name == "write" =>
-            {
-                format!(".writePrefix {}", slot(args[0])?)
-            }
-            Op::Call(ref target, ref args, _) => {
+                } = *target
+                    && calls::host_stdout(program, service)
+                {
+                    match program.interfaces[service].operations[method].name.as_str() {
+                        "write" => return Ok(format!(".writePrefix {}", slot(args[0])?)),
+                        "writeWhenReady" => {
+                            return Ok(format!(".writeWhenReady {}", slot(args[0])?));
+                        }
+                        _ => {}
+                    }
+                }
                 let mut operands = Vec::new();
                 let target = self.target(target, &mut operands, span)?;
                 for &id in args {

@@ -1,9 +1,12 @@
 """Run from the repository root with Lean 4.36.0 and a debug alunan build."""
 
 import os
+import socket
 import subprocess
 import tempfile
 from pathlib import Path
+
+from stream_replay import connect
 
 ROOT = Path(__file__).resolve().parents[1]
 ALUNAN = ROOT / "target/debug/alunan"
@@ -344,6 +347,93 @@ def writes(work):
             execute(ALUNAN, "run", interpreted, status=status)
 
 
+def ready_binary(work, code):
+    # Observe both returns from swapcontext. Deliver SIGTERM while the task is parked.
+    for anchor, replacement in [
+        ("static Result write_prefix(", (LIB / "write-ready.c").read_text() + "\nstatic Result write_prefix("),
+        ("write(fd, src.data, request)", "scripted_write(fd, src.data, request)"),
+        ("current_task = NULL;", """current_task = NULL;
+      if (!s->done) {
+        if (s->wait_fd != output_fd || s->wait != POLLOUT) abort();
+        fputs("park ", stderr);
+        if (attempts == 4 && !strcmp(getenv("OUTCOME"), "cancelled")) raise(SIGTERM);
+      }"""),
+        ("switch_task(&s->task, &reactor.dispatcher, 0);", """switch_task(&s->task, &reactor.dispatcher, 0);
+  fputs(atomic_load(&stopping) ? "stop " : "ready ", stderr);"""),
+    ]:
+        assert code.count(anchor) == 1, anchor
+        code = code.replace(anchor, replacement)
+    c = work / "ready.c"
+    c.write_text(code)
+    binary = work / "ready"
+    execute("cc", "-std=c11", c, "-o", binary)
+    return binary
+
+
+def ready_native(binary, outcome):
+    with socket.socket() as reserve:
+        reserve.bind(("127.0.0.1", 0))
+        address = reserve.getsockname()
+    env = dict(os.environ, ALUNAN_LISTEN=f"127.0.0.1:{address[1]}", OUTCOME=outcome)
+    read, write = os.pipe()
+    with os.fdopen(read, "rb"), os.fdopen(write, "wb") as stdout:
+        os.set_blocking(write, False)
+        with subprocess.Popen([binary], env=env, stdout=stdout, stderr=subprocess.PIPE) as proc:
+            try:
+                with connect(proc, address) as peer, peer.makefile("rb") as stream:
+                    result = stream.read()
+                if outcome != "cancelled":
+                    proc.terminate()
+                _, events = proc.communicate(timeout=3)
+                assert proc.returncode == 0, events
+                return (events + result).decode()
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
+
+def ready_writes(work):
+    caller = LIB / "write-ready.alu"
+    graph = export("send", "--machine", caller)
+    compile_graph(graph, "MachineRoot", work)
+    audit(work, "ReadyChecks", "ReadyChecks.success", "ReadyChecks.broken",
+          "ReadyChecks.cancelled", "ReadyChecks.requiresWake", "Subject.MachineView.agrees")
+    outcomes = ["success", "broken", "cancelled"]
+    probe = work / "ReadyTrace.lean"
+    probe.write_text("import ReadyChecks\n" + "".join(
+        f"#eval IO.println (ReadyChecks.trace .{case})\n" for case in outcomes))
+    traces = execute("lean", probe.name, cwd=work).splitlines()
+    code = execute(ALUNAN, "dump-c", caller)
+    native = ready_binary(work, code)
+    for outcome, expected in zip(outcomes, traces, strict=True):
+        observed = ready_native(native, outcome)
+        assert observed == expected, (observed, expected)
+
+    # Busy retry gives the same offers and result. Only the scheduler trace differs.
+    wait = "if (!socket_ready(fd, POLLOUT, 0))"
+    assert code.count(wait) == 1
+    spinning = ready_binary(work, code.replace(wait, "if (0)"))
+    observed = ready_native(spinning, "success")
+    assert observed != traces[0] and observed == traces[0].replace("park ready ", ""), observed
+
+    driver = caller.read_text()
+    library = (ROOT / "src/library/writeAll.alu").read_text()
+    included = driver[driver.index("use std::net"):].replace("fn send(", library + "fn send(")
+    mutant = work / "changed.alu"
+    mutant.write_text(included)
+    assert identity(export("send", mutant), "graph") == identity(graph, "graph")
+    checks = (LIB / "ReadyChecks.lean").read_text()
+    for original, change in [
+        ("data[at..data.len()]", "data[0..data.len() - at]"),
+        ("Uncertain(at,", "Uncertain(0,"),
+        ("Stdout.writeWhenReady(data)", "Stdout.write(data)"),
+    ]:
+        assert included.count(original) == 1
+        mutant.write_text(included.replace(original, change))
+        compile_graph(export("send", "--machine", mutant), "MachineRoot", work)
+        must_fail(checks, work)
+
+
 def stream_traces(work, source, cases):
     compile_graph(export("run", "--machine", source), "MachineRoot", work)
     compile_graph((LIB / "StreamSpec.lean").read_text(), "StreamSpec", work)
@@ -626,10 +716,12 @@ def main(work):
     split_lines(work)
     stream(work)
     writes(work)
+    ready_writes(work)
     results(work)
     report(work)
     print("Lean, interpreter and native code agree on 94 cases. "
-          "The wasm32 width check passed. Lean rejected 18 mutations, stopped four invalid accesses "
+          "Lean and native tasks agree on three writeAllWhenReady traces and detect busy retry. "
+          "The wasm32 width check passed. Lean rejected 21 mutations, stopped four invalid accesses "
           "and blocked two oversized read replies.")
 
 
