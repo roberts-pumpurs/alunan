@@ -285,8 +285,10 @@ driver and interrupt APIs to the rules they depend on.
 | [0237. Split one buffer loan between two joined workers](adr/0237-split-worker-loan.md) | Accepted for the prototype | Lend disjoint ranges of one initialized buffer to two workers until both join. |
 | [0238. Exchange a fixed reply over WASI 0.3.3 TCP streams](adr/0238-wasi-loopback-streams.md) | Accepted for the prototype | Check the destination before a WASI 0.3.3 TCP exchange and await both stream results. |
 | [0240. Trace suspension in writeAllWhenReady](adr/0240-write-all-when-ready.md) | Accepted for the prototype | Compare two waits in the extracted library loop with native task switches. Check the suffix after each wake and the count after cancellation. |
+| [0243. Prove branches in a byte search update](adr/0243-inner-update-branches.md) | Accepted for the prototype | Generate a proof for each return and each one-byte or two-byte step of a nested search. Lean checks the bounds of both reads. |
 | [0245. Check UTF-8 progress across live WebSocket fragments](adr/0245-split-utf8-dispatch.md) | Accepted for the prototype | Track the validated prefix of a fragmented text message while another peer makes progress. Check close code 1007 for invalid and truncated text. |
 | [0246. Run reviewed project rules on checked discards](adr/0246-project-lint-rules.md) | Proposed | Inspect pinned WebAssembly rules before approving a policy. Each rule sees four bytes per discard and has a fixed execution budget. |
+| [0250. Check two suspended writers at different offsets](adr/0250-two-suspended-writers.md) | Accepted for the prototype | Check that two parked tasks retry the right suffix in either wake order and keep their separate counts on shutdown. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

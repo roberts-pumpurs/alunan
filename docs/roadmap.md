@@ -47,9 +47,11 @@ the remaining P2 extensions.
    order. The [nested byte search](adr/0215-byte-search-totality.md)
    in `matches` terminates for arbitrary valid inputs with either
    `i < n` or `n > i`. [Entry guards](adr/0233-entry-guards.md)
-   cover a separate return for an empty pattern. A branch inside the
-   inner update still leaves a fuel goal, the guard span and bounds
-   for both inputs.
+   cover a separate return for an empty pattern. [Branching updates](adr/0243-inner-update-branches.md)
+   prove that `matchesPairs` can advance by one or two bytes and still
+   terminate. Replace the early return with `break` to see the open
+   fuel goal, both comparison spans and both inputs' bounds. The next
+   proof must carry the exit facts into the full-match test.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
@@ -76,9 +78,11 @@ the remaining P2 extensions.
    compare `writeAllWhenReady` with native task switches. After two
    short writes of `abcdef`, the task offers `def` on readiness and
    confirms three bytes on cancellation. A busy retry returns the
-   right result but skips both waits. Next, park two writers with
-   different confirmed counts. On readiness, require each to resume
-   at its own offset. On shutdown, check both counts independently.
+   right result but skips both waits. [Two parked writers](adr/0250-two-suspended-writers.md)
+   resume with `cdef` and `def` in either order. Shutdown preserves
+   counts of two and three. Lean checks the individual traces. Python
+   checks the observed wake order. Next, shut down after one writer
+   finishes. Require the parked task to retain only its own count.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run
@@ -143,7 +147,7 @@ the remaining P2 extensions.
 | Verified | [Build](../src/adr_0058_tooling_defaults.rs) checks one target per invocation. It stages the selected binaries and protects source and proof inputs. Each rename commits separately. | Run the package suite, `python3 tests/native-imports.py` and `python3 tests/verification.py`. Fail the second binary's link check and preserve both old executables. Reject output aliases of required inputs. |
 | Verified | [Core exports](../src/adr_0070_core_by_default.rs) need no host by default. [Bindings](../src/adr_0071_host_environments/bindings.rs) select explicit services. Native code covers the [twelve initial requests](host/contracts.md#operation-list), TCP and workers. | Check missing grants before entry, partial I/O, failed sync and consuming close in [provider fixtures](../tests/library). Run `python3 tests/wasi.py` for exact imports on both WASI versions. |
 | Verified | [Standard library](../src/library) covers byte slices, UTF-8, unsigned decimal formatting, URI, codecs, bounded streams, file copy, clocks and entropy. [WriteError.Closed](../src/adr_0009_recoverable_errors.rs) distinguishes an unavailable descriptor from a broken pipe. | Distinguish a [closed stream](adr/0170-inherited-streams.md) from a broken pipe in [the inherited stream test](../tests/library/inherited.alu). Preserve confirmed counts on a short write followed by failure. Keep the catchall for unknown errors. |
-| Partial | [Ownership](ownership-correctness.md) covers selected views, cleanup and swaps. The [finite model](../src/adr_0014_explicit_cleanup/model.rs) covers two allocations and two independent shared views. | Run `cargo test --locked ownership_model` for [failed growth and swaps](../tests/programs/arena-swap.alu). The compiler and model agree on 54 single-block and 200 two-block view programs. The [loop](../tests/programs/swap-loop.alu) checks fresh views across swaps and release order on exit. [Failed growth](../tests/programs/arena-join.alu) preserves a view across a join and releases both owners to the right arenas. The [physical model](ownership-correctness.md#when-can-growth-release-the-original-allocation) checks a third live allocation, copy before release and both cleanup orders. Run `cargo test --locked --test native_grep arena`. Repeated growth and address reuse remain open. [Two allocator parameters](adr/0216-record-allocators.md) keep direct owners separate. Run `cargo test --locked record_arenas` for both field orders and both allocation failures. |
+| Partial | [Ownership](ownership-correctness.md) covers selected views, cleanup and swaps. The [finite model](../src/adr_0014_explicit_cleanup/model.rs) covers two allocations and two independent shared views. | Run `cargo test --locked ownership_model` for [failed growth and swaps](../tests/programs/arena-swap.alu). The compiler and model agree on 54 single-block and 200 two-block view programs. The [loop](../tests/programs/swap-loop.alu) checks fresh views across swaps and release order on exit. [Failed growth](../tests/programs/arena-join.alu) preserves a view across a join and releases both owners to the right arenas. The [physical model](ownership-correctness.md#when-can-growth-release-the-original-allocation) checks a third live allocation, copy before release and both cleanup orders. Run `cargo test --locked --test native_grep arena`. [Two growth attempts](ownership-correctness.md#can-a-new-request-reuse-the-first-address) cover four allocation outcomes and two release orders. Run `cargo test --locked ownership_model_growth` to check a reused address with a fresh request identity. Longer sequences remain open. [Two allocator parameters](adr/0216-record-allocators.md) keep direct owners separate. Run `cargo test --locked record_arenas` for both field orders and both allocation failures. |
 | Partial | [Rust imports](adr/0090_rust_support/README.md) cover reviewed core calls, byte visitors and selected owners. [Verification](adr/0100_formal_verification/README.md) covers checked graphs and finite traces. | Run [Rust package tests](../tests/packages/rust.rs) and [finite replay](../tests/finite.py). Require changed echo opcodes to fail. Lean checks [independent fragment sessions](../examples/websocket/model/FragmentCases.lean) across arbitrary finite interleavings. The [dispatch test](../tests/dispatch.py) checks recorded frames on one and two workers. A proof for every native dispatch remains open. |
 
 ## P2. Extend the supported subset

@@ -22,6 +22,7 @@ calls](../0195-repeated-loop-calls.md) can pass a scalar result into the next lo
 [Counter resets](../0210-lexicographic-descent.md) can decrease a lexicographic rank even when the sum increases.
 [Byte search](../0215-byte-search-totality.md) checks two nested loops with short-circuit conditions and early returns.
 [Entry guards](../0233-entry-guards.md) pass branch facts into the returns and the loop induction.
+[Inner branches](../0243-inner-update-branches.md) check both reads before a two-byte step and justify each single-byte fallback.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

@@ -50,6 +50,7 @@ the pattern, or stall a counter. Each changed graph must pass the
 graph check and fail the proof. In `tick`, the `delay != 0` guard
 justifies `delay - 1` before the [counter reset loop](0210-lexicographic-descent.md).
 
-Add a branch inside the inner update. The entry guards cannot prove
-that loop. Check the original inner comparison span, the fuel goal,
-and both inputs' length and byte bounds in the diagnostic.
+[ADR 0243](0243-inner-update-branches.md) covers the branch inside
+the inner update. Replace its early return with `break` to see the
+remaining obligation. Check the spans of both comparisons, the fuel
+goal and both inputs' length and byte bounds in the diagnostic.
