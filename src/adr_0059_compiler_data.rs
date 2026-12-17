@@ -851,7 +851,7 @@ pub enum Op {
     FileAppend(LocalId, LocalId),
     FileAppendSome(LocalId, LocalId),
     SyncFile(LocalId, crate::stream::Failure),
-    FileRead(LocalId, LocalId),
+    FileRead(LocalId, Option<LocalId>, LocalId),
     OpenFile {
         dir: LocalId,
         path: LocalId,

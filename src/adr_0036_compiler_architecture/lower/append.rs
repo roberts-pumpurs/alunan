@@ -268,12 +268,12 @@ impl Builder<'_> {
             "AppendFile"
         };
         let op = match (policy.read_only, method) {
-            (true, "read") => Operation::Read,
+            (true, "read" | "readAt") => Operation::Read,
             (false, "append" | "appendSome") => Operation::Append,
             (false, "sync") => Operation::Sync,
             _ => {
                 let allowed = if policy.read_only {
-                    "read"
+                    "read or readAt"
                 } else {
                     "append, appendSome or sync"
                 };
@@ -305,8 +305,22 @@ impl Builder<'_> {
             ("sync", _) => return Err(Error::new(site.clone(), "sync expects no arguments")),
             ("read", [data]) => (
                 Ty::READ,
-                Op::FileRead(file, self.argument(data, Ty::ByteArray)?),
+                Op::FileRead(file, None, self.argument(data, Ty::ByteArray)?),
             ),
+            ("readAt", [offset, data]) => (
+                Ty::Result(ResultShape::USIZE, Errors::READ.union(Errors::OVERFLOW)),
+                Op::FileRead(
+                    file,
+                    Some(self.expect(offset, Ty::Usize)?),
+                    self.argument(data, Ty::ByteArray)?,
+                ),
+            ),
+            ("readAt", _) => {
+                return Err(Error::new(
+                    site.clone(),
+                    "readAt expects an offset and a mutable byte view",
+                ));
+            }
             ("appendSome", [data]) => (
                 Ty::Result(ResultShape::USIZE, Errors::WRITE),
                 Op::FileAppendSome(file, self.argument(data, Ty::Bytes)?),

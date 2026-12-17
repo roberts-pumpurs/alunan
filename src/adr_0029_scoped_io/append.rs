@@ -48,6 +48,9 @@ pub trait File {
     fn read(&self, _into: &mut [u8]) -> std::io::Result<usize> {
         Err(std::io::ErrorKind::PermissionDenied.into())
     }
+    fn read_at(&self, _offset: i64, _into: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::PermissionDenied.into())
+    }
     fn append(&self, bytes: &[u8]) -> std::io::Result<()>;
     fn append_some(&self, bytes: &[u8]) -> std::io::Result<usize> {
         self.append(bytes).map(|()| bytes.len())

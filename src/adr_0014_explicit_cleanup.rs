@@ -232,7 +232,7 @@ pub fn check(
                     }
                 }
                 Op::LendFile(buffer)
-                | Op::FileRead(buffer, _)
+                | Op::FileRead(buffer, ..)
                 | Op::FileAppend(buffer, _)
                 | Op::FileAppendSome(buffer, _)
                 | Op::SyncFile(buffer, _)

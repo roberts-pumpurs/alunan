@@ -315,7 +315,10 @@ impl Program {
                 },
                 local(*f)
             ),
-            Op::FileRead(f, x) => format!("{}.read({})", local(*f), local(*x)),
+            Op::FileRead(f, Some(offset), x) => {
+                format!("{}.readAt({}, {})", local(*f), local(*offset), local(*x))
+            }
+            Op::FileRead(f, None, x) => format!("{}.read({})", local(*f), local(*x)),
             Op::FileAppendSome(f, x) => format!("{}.appendSome({})", local(*f), local(*x)),
             Op::SyncFile(f, _) => format!("{}.sync()", local(*f)),
             Op::FileAppend(f, x) => format!("{}.append({})", local(*f), local(*x)),

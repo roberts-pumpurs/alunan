@@ -1,0 +1,7 @@
+use std::fs::{ReadFile, FsRead};
+use std::io::ReadError;
+
+pub fn readAt<S>(file: &mut ReadFile<S>, offset: usize, dest: &mut [u8])
+    -> Result<{ n: usize | n <= dest.len() }, ReadError | Overflow> needs FsRead<S> {
+    file.readAt(offset, &mut dest)
+}

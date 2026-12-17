@@ -2337,6 +2337,61 @@ type Combined"#
 }
 
 #[test]
+fn read_at_preserves_each_cursor_under_the_existing_read_grant() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/read-at.alu");
+    write(dir, "alunan.toml", &manifest("store"));
+    write(dir, "src/main.alu", source);
+    write(dir, "first.log", "K1=value");
+    write(dir, "second.log", "X2=other");
+    ok(dir, &["check"]);
+    let report = String::from_utf8(ok(dir, &["explain", "--host"]).stdout).unwrap();
+    for method in ["read", "readAt"] {
+        assert!(
+            report.contains(&format!("binding FsRead.{method} ")),
+            "{report}"
+        );
+    }
+    ok(dir, &["build", "--locked", "-o", "lookup"]);
+    let key = "ALUNAN_DIR_READ_Store";
+    let mut lookup = Command::new(dir.join("lookup"));
+    assert_eq!(lookup.env_remove(key).status().unwrap().code(), Some(2));
+    lookup.env(key, managed(dir));
+    assert_eq!(lookup.status().unwrap().code(), Some(0));
+    fs::remove_file(dir.join("second.log")).unwrap();
+    std::os::unix::fs::symlink("first.log", dir.join("second.log")).unwrap();
+    assert_eq!(lookup.status().unwrap().code(), Some(23));
+
+    write(
+        dir,
+        "src/main.alu",
+        &source.replace(", FsRead<Store>,", ","),
+    );
+    err(dir, &["check"], "FsRead<Store>");
+    write(dir, "src/main.alu", &source.replace("readAt, ", ""));
+    err(dir, &["check"], "readAt");
+}
+
+#[test]
+fn read_at_retries_interruption_and_closes_once_on_each_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(dir, "first.log", "K1=value");
+    write(dir, "second.log", "X2=other");
+    let mut lookup = with_faults(
+        dir,
+        include_str!("library/read-at.alu"),
+        include_str!("library/read-at.c"),
+    );
+    lookup.env("ALUNAN_DIR_READ_Store", managed(dir));
+    lookup.env_remove("OVERSIZE_READ");
+    assert_eq!(lookup.status().unwrap().code(), Some(6));
+    lookup.env("OVERSIZE_READ", "1");
+    assert_eq!(lookup.status().unwrap().code(), Some(27));
+}
+
+#[test]
 fn directory_launch_tracks_mode_and_policy_through_renames() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

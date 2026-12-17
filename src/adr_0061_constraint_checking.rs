@@ -911,7 +911,7 @@ fn check_with_budget(
                     Op::GetByte(bytes, index) => {
                         ok = Bool::and(&[ok, state[*index].lt(&state[*bytes])])
                     }
-                    Op::Read(into) | Op::FileRead(_, into) | Op::FileAppendSome(_, into) => {
+                    Op::Read(into) | Op::FileRead(.., into) | Op::FileAppendSome(_, into) => {
                         ok = Bool::and(&[ok, result.le(&state[*into])])
                     }
                     Op::Call(_, _, Some(bound)) => {
