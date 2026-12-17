@@ -14,3 +14,11 @@ version = "0.1.0"
 source = "../.."
 
 [package.dependencies]
+base64_codec = "../../../base64"
+
+[[package]]
+name = "base64"
+version = "0.1.0"
+source = "../../../base64"
+
+[package.dependencies]

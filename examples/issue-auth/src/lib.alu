@@ -1,5 +1,5 @@
 use core::bytes::{copyBytes, equal};
-use core::encoding::base64;
+use base64_codec::base64;
 use std::random::Entropy;
 use std::time::MonoNow;
 

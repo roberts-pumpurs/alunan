@@ -9,9 +9,9 @@ import tempfile
 from pathlib import Path
 
 from stream_replay import compare_native
+from websocket_fixture import APP, copy_websocket
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT / "examples/websocket"
 VERIFY = ROOT / "verification"
 ALUNAN = ROOT / "target/debug/alunan"
 
@@ -151,8 +151,7 @@ def check_interruptions(runs, phases, schedules):
 
 
 def fragments(work):
-    shutil.copytree(APP / "src", work / "src")
-    shutil.copy(APP / "alunan.toml", work)
+    work = copy_websocket(work)
     pkg = Package(work, APP / "model", APP / "fragments.toml")
     pkg.select("interleaved")
     assert (
@@ -391,8 +390,7 @@ def fragments(work):
 
 
 def shutdown(work):
-    shutil.copytree(APP / "src", work / "src")
-    shutil.copy(APP / "alunan.toml", work)
+    work = copy_websocket(work)
     pkg = Package(work, APP / "model", APP / "fragments.toml")
     pkg.select("interleaved")
     binary = work / "client"
@@ -460,8 +458,7 @@ def shutdown(work):
 
 
 def stream_limits(work):
-    shutil.copytree(APP / "src", work / "src")
-    shutil.copy(APP / "alunan.toml", work)
+    work = copy_websocket(work)
     pkg = Package(work, APP / "model", APP / "fragments.toml")
     pkg.manifest.write_text(
         pkg.header

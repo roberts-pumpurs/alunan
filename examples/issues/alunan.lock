@@ -11,6 +11,13 @@ issue_http = "../issue-http"
 issue_service = "../issue-service"
 
 [[package]]
+name = "base64"
+version = "0.1.0"
+source = "../base64"
+
+[package.dependencies]
+
+[[package]]
 name = "issue_api"
 version = "0.1.0"
 source = "../issue-api"
@@ -23,6 +30,7 @@ version = "0.1.0"
 source = "../issue-auth"
 
 [package.dependencies]
+base64_codec = "../base64"
 
 [[package]]
 name = "issue_http"

@@ -122,8 +122,8 @@ message eventually finishes. Without a fairness assumption on the
 peer, a continuation can repeat forever. See [ADR 0144](../../docs/adr/0144-progress.md)
 for the trace and the limits of that assumption.
 
-The upgrade calls [SHA-1](../../src/library/sha1.alu) and
-[Base64](../../src/library/base64.alu) in core. The client asks the
+The upgrade calls [SHA-1](../../src/library/sha1.alu) in core and
+[Base64](../base64/src/lib.alu) through the `base64_codec` dependency. The client asks the
 host for random mask bytes. The [masking loop](../../src/library/bytes.alu)
 uses caller storage and requires no host access.
 

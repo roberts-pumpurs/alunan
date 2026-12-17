@@ -44,7 +44,11 @@ def refused(compiler, caller, env, diagnostic):
 
 def main(compiler):
     with TemporaryDirectory(dir=TESTS) as tmp:
-        work = Path(tmp)
+        work = Path(tmp) / PACKAGE.name
+        work.mkdir()
+        codec = PACKAGE.parent / "base64"
+        shutil.copytree(codec / "src", work.parent / "base64/src")
+        shutil.copy(codec / "alunan.toml", work.parent / "base64")
         env = dict(os.environ, TMPDIR=tmp, CLANG_MODULE_CACHE_PATH=str(work / "modules"))
         shutil.copy(PACKAGE / "alunan.toml", work)
         shutil.copytree(PACKAGE / "src", work / "src")

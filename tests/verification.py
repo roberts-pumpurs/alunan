@@ -7,13 +7,14 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from websocket_fixture import APP, copy_websocket
+
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT / "examples/websocket"
 ALUNAN = ROOT / "target/debug/alunan"
 
 
 def verify(work):
-    shutil.copytree(APP / "src", work / "src")
+    work = copy_websocket(work)
     # Only the required server claim brings this module into a client build.
     server = work / "src/bin/server.alu"
     server.write_text(server.read_text() + "\nmod extra;\n")
@@ -26,7 +27,7 @@ def verify(work):
         APP / "verify", work / "verify", ignore=shutil.ignore_patterns(".lake")
     )
     manifest = work / "alunan.toml"
-    original = (APP / "alunan.toml").read_text()
+    original = manifest.read_text()
     manifest.write_text(original + "\n" + (APP / "verification.toml").read_text())
 
     def run(*args, status=0, trust="", **env):

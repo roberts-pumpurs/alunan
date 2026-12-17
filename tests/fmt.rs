@@ -267,8 +267,12 @@ fn grep_selects_the_same_lines_after_formatting() {
 #[test]
 fn websocket_library_still_checks_after_formatting_its_frames_module() {
     let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/websocket");
+    let dir = &temp.path().join("websocket");
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    for file in ["base64/alunan.toml", "base64/src/lib.alu"] {
+        write(temp.path(), file, &read(examples.as_path(), file));
+    }
+    let example = examples.join("websocket");
     for file in ["alunan.toml", "src/lib.alu", "src/handshake.alu"] {
         write(dir, file, &read(&example, file));
     }

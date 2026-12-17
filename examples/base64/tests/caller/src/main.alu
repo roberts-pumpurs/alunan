@@ -1,5 +1,19 @@
 use base64::{base64 as encode, EncodeError};
 use core::bytes::equal;
+use core::encoding::sha1;
+
+fn encoded(data: Bytes, expected: Bytes) -> Bool {
+    let mut buf = [0u8; 28];
+    match encode(data, &mut buf) {
+        Ok(n) => equal(&buf[0..n], expected),
+        Err(_) => false,
+    }
+}
+
+fn digest(data: Bytes, expected: Bytes) -> Bool {
+    let mut hash = [0u8; 20];
+    sha1(data, &mut hash) && encoded(&hash[0..20], expected)
+}
 
 fn main() -> Int {
     let mut buffer = [0u8; 24];
@@ -15,5 +29,23 @@ fn main() -> Int {
         Err(EncodeError.Full) => {},
     };
     if !equal(&short[0..5], b"Zm9v!") { return 6; }
+    if !encoded(b"", b"") || !encoded(b"f", b"Zg==") || !encoded(b"fo", b"Zm8=")
+        || !encoded(b"foo", b"Zm9v") || !encoded(b"\xfb\xff\xff", b"+///") { return 7; }
+    let mut tiny = [0u8; 3];
+    match encode(b"a", &mut tiny) { Ok(_) => { return 8; }, Err(_) => {}, };
+    let mut block = [b'a'; 128];
+    if !digest(&block[0..0], b"2jmj7l5rSw0yVb/vlWAYkK/YBwk=") { return 9; }
+    if !digest(&block[0..1], b"hvfkN/qlp/zhXR3cuerq6jd2Z7g=") { return 10; }
+    if !digest(&block[0..55], b"wci73CJ5bijA4VFj0giZtlYh1lo=") { return 11; }
+    if !digest(&block[0..56], b"wtszD2CDhUyZ1LW/tujynyAb5pk=") { return 12; }
+    if !digest(&block[0..60], b"E9lWAz2a9Em/4sTveMF8IEacS/E=") { return 13; }
+    if !digest(&block[0..63], b"A/CfWxWKeoza2SC93Cm4HBilUfU=") { return 14; }
+    if !digest(&block[0..64], b"AJi6gktcFkJ716ESKlpEKiXsZE0=") { return 15; }
+    if !digest(&block[0..65], b"EWVTJscI1wMZviYQ6KV9mluVnTs=") { return 16; }
+    if !digest(&block[0..119], b"7pcQZaqgF+BjKoymx3uzv4sd/FY=") { return 17; }
+    if !digest(&block[0..120], b"80wUiDhTRqVXCboFbd0IKA3UxtY=") { return 18; }
+    if !digest(&block[0..128], b"rVs/28tSZ3jCg50vFR6nU5leJqA=") { return 19; }
+    if !digest(b"dGhlIHNhbXBsZSBub25jZQ==258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
+        b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") { return 20; }
     0
 }

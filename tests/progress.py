@@ -1,11 +1,11 @@
 """Use the same pinned Veil installation as tests/finite.py."""
 
 import json
-import shutil
 import tempfile
 from pathlib import Path
 
-from finite import APP, VERIFY, Package
+from finite import VERIFY, Package
+from websocket_fixture import APP, copy_websocket
 
 
 def actions(trace):
@@ -13,9 +13,7 @@ def actions(trace):
 
 
 def websocket(work):
-    shutil.copytree(APP / "src", work / "src")
-    shutil.copy(APP / "alunan.toml", work)
-    return Package(work, APP / "model", APP / "progress.toml")
+    return Package(copy_websocket(work), APP / "model", APP / "progress.toml")
 
 
 def required_delivery(work):
@@ -32,6 +30,7 @@ def required_delivery(work):
 
 def delivery(work):
     pkg = websocket(work)
+    work = pkg.work
     pkg.manifest.write_text(
         pkg.header
         + "\n"
