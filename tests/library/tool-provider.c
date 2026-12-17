@@ -72,6 +72,8 @@ static ssize_t observe_read(int fd, void *dest, size_t len) {
   return n;
 }
 
+// Force short writes on the Linux exec failure pipe.
+#define write(fd, data, len) write(fd, data, 1)
 #define read observe_read
 #define waitpid observe_wait
 #define kill observe_kill
@@ -79,6 +81,7 @@ static ssize_t observe_read(int fd, void *dest, size_t len) {
 #undef kill
 #undef waitpid
 #undef read
+#undef write
 #include "../../src/adr_0071_host_environments/launch.c"
 
 #define BYTES(s) ((Bytes){(const uint8_t *)(s), sizeof(s) - 1})

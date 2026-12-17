@@ -259,7 +259,15 @@ static Result run_child(char **argv, char **env, ChildCapture *capture) {
   if (!pid) {
     close(report[0]);
     int failure = child_exec(argv, env, writers);
-    while (write(report[1], &failure, sizeof failure) < 0 && errno == EINTR) {}
+    size_t sent = 0;
+    while (sent < sizeof failure) {
+      ssize_t n = write(report[1], (char *)&failure + sent, sizeof failure - sent);
+      if (n < 0 && errno == EINTR)
+        continue;
+      if (n <= 0)
+        break;
+      sent += n;
+    }
     _Exit(127);
   }
   int error = errno;
