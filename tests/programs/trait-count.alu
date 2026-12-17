@@ -25,3 +25,16 @@ fn direct(port: &mut Port, data: &mut [u8])
     -> Result<{ n: usize | n <= data.len() }, Fault> {
     port.read(b"query", &mut data)
 }
+
+fn main() -> Int {
+    let mut port = Port { live: true };
+    let mut data = [0u8; 3];
+    let a = match forward(&mut port, &mut data) { Ok(n) => n, Err(_) => { return 1; }, };
+    let b = match direct(&mut port, &mut data[1..3]) { Ok(n) => n, Err(_) => { return 2; }, };
+    if a != 3 || b != 2 { return 3; }
+    port.live = false;
+    match forward(&mut port, &mut data) {
+        Ok(_) => 4,
+        Err(Fault.Timeout) => 0,
+    }
+}
