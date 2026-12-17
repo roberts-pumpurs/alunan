@@ -300,6 +300,14 @@ failed. These probes compare graph operations. The
 [arena example](../tests/programs/arena-swap.alu) checks the bytes after
 a swap and growth.
 
+The [swap loop](../tests/programs/swap-loop.alu) takes fresh views of
+both blocks on each iteration. For zero through three iterations, the
+interpreter must print the blocks in the order predicted by the model.
+The [native harness](../tests/native_grep.rs) also checks each address
+at release. Deferred cleanup frees block 2 first after an even number
+of swaps and block 1 first after an odd number. Moving either read
+after the swap must fail at compile time.
+
 #### Which owner reaches the join?
 
 Run `cargo test --locked ownership_model_joins`. Each arm can keep

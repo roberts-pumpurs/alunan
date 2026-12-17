@@ -4391,3 +4391,28 @@ fn chained_cleanup_native_checks_each_allocation_and_write_failure() {
         .collect::<Vec<_>>();
     check_release_order("tests/programs/chained-cleanup.alu", "4", &inputs);
 }
+
+#[test]
+fn ownership_model_loop_releases_the_blocks_owned_at_exit() {
+    let exe = executable("swap-loop");
+    sanitized_command("tests/programs/swap-loop.alu", &exe);
+    for (count, (order, output)) in [
+        ("21", ""),
+        ("12", "a\nb\n"),
+        ("21", "a\nb\nb\na\n"),
+        ("12", "a\nb\nb\na\na\nb\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let native = Command::new(&exe)
+            .env("ALUNAN_TEST_RELEASE_ORDER", order)
+            .args(["8", "0", "0", "0", "2", &(2 * count).to_string(), "--"])
+            .args(&["step"; 3][..count])
+            .output()
+            .unwrap();
+        assert!(native.status.success(), "{native:?}");
+        assert_eq!(native.stdout, output.as_bytes());
+        assert!(native.stderr.is_empty(), "{native:?}");
+    }
+}

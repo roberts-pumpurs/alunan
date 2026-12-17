@@ -484,3 +484,58 @@ fn ownership_model_swaps_require_both_loans_to_end() {
     }
     assert_eq!(counts, [96, 104]);
 }
+
+#[test]
+fn ownership_model_loop_renews_both_views_after_each_swap() {
+    let source = include_str!("../../tests/programs/swap-loop.alu");
+    let program = compile(source).unwrap();
+    let mut state = PAIR;
+    let mut expected = Vec::new();
+    for count in 0..=3 {
+        let mut out = vec![];
+        let status = program.command(
+            &[b"x".as_slice(); 4][..=count],
+            &mut std::io::empty(),
+            &mut out,
+            &mut vec![],
+            &mut crate::allocation::System,
+        );
+        assert_eq!(status, Some(0));
+        assert_eq!(out, expected);
+        for slot in 0..2 {
+            let borrow = Borrow { owner: slot, slot };
+            assert!(state.permits(borrow));
+            state = state.apply(borrow);
+        }
+        for slot in 0..2 {
+            assert!(!state.permits(Swap));
+            let (_, block, _) = state.views[slot].unwrap();
+            expected.extend([b"ab"[block], b'\n']);
+            state = state.apply(LastUse(slot));
+        }
+        assert!(state.permits(Swap));
+        state = state.apply(Swap);
+        assert!(state.valid());
+    }
+    assert_eq!(state.owners, PAIR.owners);
+
+    for view in ["v", "w"] {
+        let read = format!("discard Stdout.line({view});");
+        let stale = source
+            .replace(&read, "")
+            .replace("i +=", &format!("{read} i +="));
+        let error = compile(&stale).err().expect("view survived swap");
+        assert!(
+            error.message.contains("invalidate borrowed bytes"),
+            "{error:?}"
+        );
+        assert!(
+            error
+                .labels()
+                .iter()
+                .any(|(span, label)| label == "this use still needs the bytes"
+                    && read.contains(&stale[span.clone()])),
+            "{error:?}"
+        );
+    }
+}
