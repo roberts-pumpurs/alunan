@@ -1,0 +1,6 @@
+[package]
+name = "issue_caller"
+version = "0.1.0"
+
+[dependencies]
+issue_storage = { path = "../.." }

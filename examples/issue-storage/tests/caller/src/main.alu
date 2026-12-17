@@ -1,0 +1,73 @@
+use core::bytes::{equal, fieldEnd, find};
+use core::fmt::formatInto;
+use issue_storage::{Issue, StoreError, create, fetch, edit, event, parseNumber, parseOpen};
+use std::io::{Stdin, Stdout, WriteFailure, readToEnd, writeAll};
+use std::process::{Spawn, ChildWait, SignalSend};
+
+fn dispatch(data: Bytes, dest: &mut [u8]) -> Result<Issue, StoreError>
+    needs Spawn, ChildWait, SignalSend, Stall {
+    let end = find(data, b'\n');
+    if end == data.len() { return Err(StoreError.Invalid); }
+    let line = &data[0..end];
+    let title = &data[end + 1..data.len()];
+    let space = find(line, b' ');
+    if space == line.len() { return Err(StoreError.Invalid); }
+    let command = &line[0..space];
+    let args = &line[space + 1..line.len()];
+    if equal(command, b"create") {
+        let open = parseOpen(args)?;
+        return create(open, title, &mut dest);
+    }
+    if equal(command, b"edit") {
+        let idEnd = find(args, b' ');
+        if idEnd == args.len() { return Err(StoreError.Invalid); }
+        let versionEnd = fieldEnd(args, idEnd + 1, b' ');
+        if versionEnd == args.len() { return Err(StoreError.Invalid); }
+        let id = parseNumber(&args[0..idEnd])?;
+        let version = parseNumber(&args[idEnd + 1..versionEnd])?;
+        let open = parseOpen(&args[versionEnd + 1..args.len()])?;
+        return edit(id, version, open, title, &mut dest);
+    }
+    if title.len() != 0 { return Err(StoreError.Invalid); }
+    let id = parseNumber(args)?;
+    if equal(command, b"fetch") { return fetch(id, &mut dest); }
+    if equal(command, b"event") { return event(id, &mut dest); }
+    Err(StoreError.Invalid)
+}
+
+fn number(value: u64) -> Result<Unit, WriteFailure | Full> needs Stdout, Stall {
+    let mut digits = [0u8; 19];
+    let n = formatInto(value, &mut digits)?;
+    writeAll(&digits[0..n])?;
+    Ok(())
+}
+
+fn printIssue(issue: &Issue, title: Bytes) -> Result<Unit, WriteFailure | Full> needs Stdout, Stall {
+    let n = issue.titleLen;
+    if n > title.len() { return Err(Full); }
+    writeAll(b"v1 ")?;
+    number(issue.id)?;
+    writeAll(b" ")?;
+    number(issue.version)?;
+    let flag = if issue.open { b" 1 " } else { b" 0 " };
+    writeAll(flag)?;
+    number(issue.eventId)?;
+    writeAll(b"\n")?;
+    writeAll(&title[0..n])?;
+    Ok(())
+}
+
+fn main() -> Int needs Stdin, Stdout, Spawn, ChildWait, SignalSend, Stall {
+    let mut input = [0u8; 1071];
+    let Ok(n) = readToEnd(&mut input) else { return 2; };
+    let mut title = [0u8; 1024];
+    match dispatch(&input[0..n], &mut title) {
+        Ok(issue) => match printIssue(&issue, &title[0..title.len()]) { Ok(_) => 0, Err(_) => 7, },
+        Err(StoreError.Invalid) => 2,
+        Err(StoreError.Missing) => 3,
+        Err(StoreError.Stale) => 4,
+        Err(StoreError.Storage) => 5,
+        Err(StoreError.Denied) => 6,
+        Err(_) => 7,
+    }
+}
