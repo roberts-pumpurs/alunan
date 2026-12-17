@@ -1,0 +1,61 @@
+use search_filters::{Decision, applyIgnore};
+
+fn testOnlyStrictDescendantsReadRules() -> Bool {
+    applyIgnore(b"src", true, b"src", b"[", Decision.Include) == Decision.Include &&
+        applyIgnore(b"src2/a", false, b"src", b"[", Decision.Exclude) == Decision.Exclude &&
+        applyIgnore(b"lib/a", false, b"src", b"a", Decision.Include) == Decision.Include
+}
+
+fn testAnchorIsRelativeToScope() -> Bool {
+    applyIgnore(b"src/tmp", false, b"src", b"/tmp", Decision.Include) == Decision.Exclude &&
+        applyIgnore(b"src/a/tmp", false, b"src", b"/tmp", Decision.Include) == Decision.Include &&
+        applyIgnore(b"src/a/tmp", false, b"src", b"tmp", Decision.Include) == Decision.Exclude
+}
+
+fn testDeeperScopeOverridesRoot() -> Bool {
+    let path = b"src/lib/a";
+    let root = applyIgnore(path, false, b"", b"src/lib/a", Decision.Include);
+    let nested = applyIgnore(path, false, b"src", b"!lib/a", root);
+    root == Decision.Exclude && nested == Decision.Include &&
+        applyIgnore(path, false, b"src", b"!other", root) == Decision.Exclude &&
+        applyIgnore(path, false, b"src/lib", b"/a", nested) == Decision.Exclude
+}
+
+fn testLastMatchingRuleWins() -> Bool {
+    applyIgnore(b"a", false, b"", b"a\n!a\nb", Decision.Exclude) == Decision.Include &&
+        applyIgnore(b"a", false, b"", b"!a\na", Decision.Include) == Decision.Exclude
+}
+
+fn testLineEndingsAndSpaces() -> Bool {
+    let rules = b"\n  \r\n#[\na   \r\n b  ";
+    applyIgnore(b"a", false, b"", rules, Decision.Include) == Decision.Exclude &&
+        applyIgnore(b" b", false, b"", rules, Decision.Include) == Decision.Exclude &&
+        applyIgnore(b"b", false, b"", rules, Decision.Include) == Decision.Include
+}
+
+fn testDirectoryOnlyRules() -> Bool {
+    applyIgnore(b"lib/out", true, b"", b"out/", Decision.Include) == Decision.Exclude &&
+        applyIgnore(b"lib/out", false, b"", b"out/", Decision.Include) == Decision.Include &&
+        applyIgnore(b"lib/out", true, b"lib", b"!/out/ ", Decision.Exclude) == Decision.Include
+}
+
+fn testUnsupportedRulesCannotBeOverridden() -> Bool {
+    applyIgnore(b"a", false, b"", b"other[abc]/\n!a", Decision.Include) == Decision.Unsupported &&
+        applyIgnore(b"a", false, b"", b"a\nx//y", Decision.Include) == Decision.Unsupported &&
+        applyIgnore(b"a", false, b"", b"!a", Decision.Unsupported) == Decision.Unsupported
+}
+
+fn testIgnoreUsesRawBytes() -> Bool {
+    applyIgnore(b"\xff/\xfe", false, b"\xff", b"/\xfe", Decision.Include) == Decision.Exclude
+}
+
+fn testMissingPatternIsUnsupported() -> Bool {
+    applyIgnore(b"a", false, b"", b"! ", Decision.Include) == Decision.Unsupported &&
+        applyIgnore(b"a", true, b"", b"/", Decision.Include) == Decision.Unsupported &&
+        applyIgnore(b"a", true, b"", b"!/", Decision.Include) == Decision.Unsupported
+}
+
+fn testNegationConsumesOneMarker() -> Bool {
+    applyIgnore(b"!a", false, b"", b"!!a", Decision.Exclude) == Decision.Include &&
+        applyIgnore(b"#a", false, b"", b"!#a", Decision.Exclude) == Decision.Include
+}

@@ -1,0 +1,46 @@
+use core::bytes::{equal, find};
+use crate::glob::{Glob, glob};
+
+pub enum Decision { Include, Exclude, Unsupported }
+
+pub fn applyIgnore(path: Bytes, isDir: Bool, scope: Bytes, rules: Bytes, prior: Decision) -> Decision {
+    if prior == Decision.Unsupported || path.len() <= scope.len() { return prior; }
+    let relative = if scope.len() == 0 {
+        path
+    } else {
+        if path[scope.len()] != b'/' || !equal(&path[0..scope.len()], scope) { return prior; }
+        &path[scope.len() + 1..path.len()]
+    };
+
+    let mut decision = prior;
+    let mut start = 0;
+    while start < rules.len() {
+        let rest = &rules[start..rules.len()];
+        let lf = find(rest, b'\n');
+        if lf == rest.len() { return applyRule(relative, isDir, rest, decision); }
+        let end = if lf > 0 && rest[lf - 1] == b'\r' { lf - 1 } else { lf };
+        decision = applyRule(relative, isDir, &rest[0..end], decision);
+        if decision == Decision.Unsupported { return decision; }
+        start += lf + 1;
+    }
+    decision
+}
+
+fn applyRule(path: Bytes, isDir: Bool, line: Bytes, prior: Decision) -> Decision {
+    let mut end = line.len();
+    while end > 0 && line[end - 1] == b' ' { end -= 1; }
+    if end == 0 || line[0] == b'#' { return prior; }
+    let directoryOnly = line[end - 1] == b'/';
+    if directoryOnly { end -= 1; }
+    let negated = line[0] == b'!';
+    let start = if negated { 1 } else { 0 };
+    if start >= end { return Decision.Unsupported; }
+    match glob(path, &line[start..end]) {
+        Glob.Unsupported => Decision.Unsupported,
+        Glob.Miss => prior,
+        Glob.Match => {
+            if directoryOnly && !isDir { return prior; }
+            if negated { Decision.Include } else { Decision.Exclude }
+        },
+    }
+}
