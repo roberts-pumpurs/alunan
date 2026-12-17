@@ -1,0 +1,52 @@
+use std::fs::*;
+
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Component implements PathPolicy { const pattern: Bytes = b"*" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+
+fn accepts<S: PathPolicy>(raw: Bytes) -> Bool {
+    matchesPath(S.pattern, raw)
+}
+
+fn visit<G>(dir: &AppendDir<Logs, G>, folder: Bytes, stem: Bytes, out: &mut [u8])
+    -> Int needs FsOpenAppend<Logs, G>, FsClose<Logs, G> {
+    if !accepts<Component>(folder) || !accepts<Component>(stem) { return 1; }
+    if out.len() < 5 || folder.len() > out.len() - 5 { return 2; }
+    if stem.len() > out.len() - 5 - folder.len() { return 2; }
+
+    let start = folder.len() + 1;
+    let suffix = start + stem.len();
+    let mut i = 0;
+    while i < folder.len() {
+        out[i] = folder[i];
+        i += 1;
+    }
+    out[folder.len()] = b'/';
+    let mut j = 0;
+    while j < stem.len() {
+        out[start + j] = stem[j];
+        j += 1;
+    }
+    out[suffix] = b'.';
+    out[suffix + 1] = b'l';
+    out[suffix + 2] = b'o';
+    out[suffix + 3] = b'g';
+    let path = &out[0..suffix + 4];
+    match dir.openChecked(path) {
+        Err(_) => 3,
+        Ok(file) => match AppendFile.close(move file) {
+            Err(_) => 4,
+            Ok(_) => 0,
+        },
+    }
+}
+
+fn main(argv: &[Bytes], logs: &AppendDir<Logs>) -> Int needs FsOpenAppend<Logs>, FsClose<Logs> {
+    if argv.len() != 3 { return 5; }
+    let mut data = [b'x'; 16];
+    with grant(logs) as dir<A> {
+        visit(dir, argv[1], argv[2], &mut data)
+    }
+}

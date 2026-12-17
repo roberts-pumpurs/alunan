@@ -3108,6 +3108,46 @@ fn checked_open_counts_matchers_and_checks_each_host_decision() {
     }
 }
 
+#[path = "support/assembled.rs"]
+mod assembled;
+
+#[test]
+fn assembled_path_counts_component_and_completed_name_checks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("assembled.alu");
+    fs::write(&src, assembled::SOURCE).unwrap();
+    let dump = Command::new(ALUNAN)
+        .arg("dump-c")
+        .arg(&src)
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let matcher = "static int path_matches(Bytes rule, Bytes path) {";
+    let c = String::from_utf8(dump.stdout).unwrap().replace(
+        matcher,
+        &format!("{matcher} fputc(rule.len == 1 && rule.data[0] == '*' ? 'C' : 'P', stderr);"),
+    );
+    let host = format!(
+        "#define ALUNAN_EMBEDDED\n#include <stdio.h>\n{c}\n{}",
+        include_str!("directory_host.c")
+    );
+    let exe = tmp.path().join("assembled");
+    sanitize(host.as_bytes(), &exe);
+    let path = tmp.path().join("today.log");
+    fs::write(&path, b"existing").unwrap();
+    for &(folder, stem, scans, status, trace) in assembled::CASES {
+        let result = Command::new(&exe)
+            .arg(&path)
+            .args(["0", folder, stem])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(status.into()), "{result:?}");
+        assert_eq!(result.stdout, trace.as_bytes());
+        assert_eq!(result.stderr, vec![b'C'; scans]);
+    }
+    assert_eq!(fs::read(path).unwrap(), b"existing");
+}
+
 #[test]
 fn checked_offsets_emit_only_the_source_guard_for_a_proved_read() {
     let source = "tests/programs/guarded-byte.alu";

@@ -2110,6 +2110,39 @@ fn signed_int_uses_the_target_sign_bit_and_keeps_errors_distinct() {
 }
 
 #[test]
+fn assembled_path_still_requires_a_managed_directory_and_an_existing_regular_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    // Package imports supply the standalone fixture's policy trait and error types.
+    let main = include_str!("programs/assembled-path.alu")
+        .lines()
+        .filter(|line| !line.starts_with("trait ") && !line.starts_with("enum "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    write(dir, "alunan.toml", &manifest("logs"));
+    write(dir, "src/main.alu", &main);
+    ok(dir, &["check"]);
+    ok(dir, &["build", "--locked", "-o", "logs"]);
+    let mut command = Command::new(dir.join("logs"));
+    command
+        .env_remove("ALUNAN_DIR_APPEND_Logs")
+        .args(["api", "today"]);
+    assert_eq!(command.output().unwrap().status.code(), Some(2));
+    fs::create_dir_all(dir.join("tree/api")).unwrap();
+    command.env("ALUNAN_DIR_APPEND_Logs", managed(&dir.join("tree")));
+    assert_eq!(command.output().unwrap().status.code(), Some(3));
+    let path = dir.join("tree/api/today.log");
+    assert!(!path.exists());
+    write(dir, "tree/api/other.log", "existing");
+    std::os::unix::fs::symlink("other.log", &path).unwrap();
+    assert_eq!(command.output().unwrap().status.code(), Some(3));
+    fs::remove_file(&path).unwrap();
+    write(dir, "tree/api/today.log", "existing");
+    assert_eq!(command.output().unwrap().status.code(), Some(0));
+    assert_eq!(fs::read(path).unwrap(), b"existing");
+}
+
+#[test]
 fn record_grants_append_to_two_managed_directories() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

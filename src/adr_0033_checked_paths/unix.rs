@@ -283,3 +283,170 @@ fn checked_open_requires_the_original_bytes_policy_and_matcher() {
     compile(&OPEN.replace("pathMatches", "permitted")).unwrap();
     compile(&OPEN.replace("visit(first, raw)", "visit<Logs>(first, raw)")).unwrap();
 }
+
+#[path = "../../tests/support/assembled.rs"]
+mod assembled;
+
+#[test]
+fn assembled_path_opens_the_exact_name_after_two_component_checks() {
+    use crate::adr_0029_scoped_io::append::{Directory, File, SCANS};
+    use crate::effects::Grants;
+    use std::{cell::RefCell, fs};
+
+    struct Host {
+        root: tempfile::TempDir,
+        file: RefCell<Option<fs::File>>,
+        trace: RefCell<String>,
+    }
+    impl Directory for Host {
+        fn open_append(&self, path: &[u8]) -> Option<&dyn File> {
+            self.trace.borrow_mut().push('o');
+            if path != b"api/today.log" {
+                assert_eq!(path, b"api/tomorrow.log");
+                return None;
+            }
+            let file = fs::OpenOptions::new()
+                .append(true)
+                .open(self.root.path().join("api/today.log"))
+                .unwrap();
+            assert!(self.file.replace(Some(file)).is_none());
+            Some(self)
+        }
+    }
+    impl File for Host {
+        fn append(&self, _: &[u8]) -> io::Result<()> {
+            panic!("unexpected write")
+        }
+        fn close(&self) -> io::Result<()> {
+            self.trace.borrow_mut().push('c');
+            self.file.take().unwrap();
+            Ok(())
+        }
+    }
+    let host = Host {
+        root: tempfile::tempdir().unwrap(),
+        file: RefCell::default(),
+        trace: RefCell::default(),
+    };
+    fs::create_dir(host.root.path().join("api")).unwrap();
+    fs::write(host.root.path().join("api/today.log"), b"").unwrap();
+    let program = compile(assembled::SOURCE).unwrap();
+    for &(folder, stem, scans, status, trace) in
+        assembled::CASES.iter().chain(&[("api", "a\0b", 2, 1, "")])
+    {
+        SCANS.set((0, 0));
+        let result = program.command_with_grants(
+            &[b"test", folder.as_bytes(), stem.as_bytes()],
+            &mut io::empty(),
+            &mut io::sink(),
+            &mut io::sink(),
+            &mut NoHeap,
+            Grants {
+                directories: &[&host],
+                ..Default::default()
+            },
+        );
+        assert_eq!(result.unwrap().unwrap(), status, "{folder}/{stem}");
+        assert_eq!(SCANS.get(), (scans, 0));
+        assert_eq!(host.trace.take(), trace);
+        assert!(host.file.borrow().is_none());
+    }
+    assert_eq!(
+        program.command(
+            &[b"test", b"api", b"today"],
+            &mut io::empty(),
+            &mut io::sink(),
+            &mut io::sink(),
+            &mut NoHeap
+        ),
+        Some(3)
+    );
+}
+
+#[test]
+fn assembled_path_requires_whole_checked_copies_and_the_exact_literal_bytes() {
+    use assembled::SOURCE;
+    for (old, new) in [
+        (" || !accepts<Component>(stem)", ""),
+        ("!accepts<Component>(folder) || ", ""),
+        ("accepts<Component>(stem)", "accepts<Component>(folder)"),
+        ("matchesPath(S.pattern, raw)", "true"),
+        ("b\"*\"", "b\"*/*\""),
+        ("b'/'", "b'.'"),
+        ("b'g'", "b'x'"),
+        ("*/*.log", "*/*.txt"),
+        ("let mut j = 0", "let mut j = 1"),
+        ("j += 1", "j += 2"),
+        (
+            "while j < stem.len() {",
+            "while j < stem.len() { if j == 1 { break; }",
+        ),
+        ("stem[j]", "stem[0]"),
+        ("start + j", "j"),
+        ("out[suffix + 2]", "out[suffix + 1]"),
+        ("let path =", "out[0] = b'.'; let path ="),
+        (
+            "let path =",
+            "if stem.len() > 1 { out[0] = b'.'; } let path =",
+        ),
+        (
+            "let path =",
+            "let mut alias = &mut out[0..1]; alias[0] = b'.'; let path =",
+        ),
+        ("suffix + 4", "suffix + 3"),
+        ("0..suffix", "1..suffix"),
+    ] {
+        let err = compile(&SOURCE.replace(old, new))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {old} as {new}"));
+        assert!(
+            err.message.contains("openChecked requires a name"),
+            "{old} as {new}: {err:?}"
+        );
+    }
+    let nul = SOURCE
+        .replace("*.log", r"*.lo\x00")
+        .replace("b'g'", r"b'\x00'");
+    let err = compile(&nul).err().unwrap();
+    assert!(
+        err.message.contains("openChecked requires a name"),
+        "{err:?}"
+    );
+    for (old, new, error) in [
+        (
+            "out.len() - 5",
+            "out.len() - 4",
+            "cannot prove the byte index is below the slice length",
+        ),
+        (
+            "if stem.len() > out.len() - 5 - folder.len() { return 2; }",
+            "",
+            "cannot prove the sum fits usize",
+        ),
+        (
+            "visit(dir, argv",
+            "visit(logs, argv",
+            "requires a known grant",
+        ),
+        (
+            "needs FsOpenAppend<Logs, G>, ",
+            "needs ",
+            "requires FsOpenAppend<Logs, G>",
+        ),
+    ] {
+        let err = compile(&SOURCE.replace(old, new))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {new}"));
+        assert!(err.message.contains(error), "{err:?}");
+    }
+    compile(
+        &SOURCE
+            .replace("Logs", "Events")
+            .replace("Component", "Part")
+            .replace("*.log", "*.csv")
+            .replace("b'l'", "b'c'")
+            .replace("b'o'", "b's'")
+            .replace("b'g'", "b'v'"),
+    )
+    .unwrap();
+}

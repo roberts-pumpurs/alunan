@@ -4,6 +4,8 @@ use crate::data::{
 use crate::diagnostic::{Error, Result};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+mod assembled;
+
 #[derive(Default)]
 pub struct Checks {
     pub literals: Vec<LiteralCheck>,
@@ -60,6 +62,14 @@ impl Evidence {
         self.0
             .values()
             .all(|known| known.iter().any(|&p| rules.same(p, predicate)))
+    }
+
+    fn component(&self, rules: &crate::adr_0033_checked_paths::Rules) -> bool {
+        !self.0.is_empty()
+            && self
+                .0
+                .values()
+                .all(|known| known.iter().any(|&p| rules.proves_component(p)))
     }
 
     fn establish(&mut self, predicate: usize) {
@@ -135,7 +145,7 @@ pub fn check(
     while let Some(id) = work.pop() {
         let block = &body.blocks[id];
         let (mut facts, mut guards) = incoming[&id].clone();
-        for inst in &block.instructions {
+        for (index, inst) in block.instructions.iter().enumerate() {
             let dest = Place::whole(inst.dest);
             facts.remove(&dest);
             if let Some(record) = body.locals[inst.dest].0.record() {
@@ -176,7 +186,19 @@ pub fn check(
                                     || known.iter().any(|&p| rules.proves_path(p, policy))
                             })
                     });
-                    if proven {
+                    let assembled = || {
+                        let PathCheck::Checked(Some((_, rule))) = pattern else {
+                            return false;
+                        };
+                        assembled::components(body, id, index, *path, rule).is_some_and(|sources| {
+                            sources.into_iter().all(|src| {
+                                facts
+                                    .get(&Place::whole(src))
+                                    .is_some_and(|e| e.component(rules))
+                            })
+                        })
+                    };
+                    if proven || assembled() {
                         redundant.insert(inst.dest);
                     } else if matches!(pattern, PathCheck::Checked(_)) {
                         let scope = body.locals[*dir].0.file_policy().unwrap();
