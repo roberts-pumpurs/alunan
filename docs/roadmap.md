@@ -170,20 +170,20 @@ the remaining P2 extensions.
 
 ## Language and tooling proposals
 
-The compiler supports direct `else if`, field shorthand, trailing commas
-and integer matches. Run `cargo test --locked else_if`,
+The compiler supports direct `else if`, field shorthand, trailing commas,
+integer matches and `let else`. Run `cargo test --locked else_if`,
 `cargo test --locked --test field_initializers` and
 `cargo test --locked --test integer_match`. The [lint tests](../tests/lint.rs)
 cover four default warnings, one opt-in rule and approved WebAssembly
-rules for discards. These designs still await review. Refutable bindings
-and iterators remain proposals.
+rules for discards. These designs still await review. Iterator support
+remains a proposal.
 
 | Proposed change | First acceptance test | Next boundary |
 | --- | --- | --- |
 | [Conditionals](adr/0226-conditionals.md) | The [branch test](../tests/programs/else-if.alu) checks statements, initializers and function tails. Both engines evaluate each reached test once. Losing the first guard invalidates the index proof. | Add a borrowed `if let` with one pattern. A failed guard must leave no loan in the next branch. |
 | [Field shorthand and trailing commas](adr/0228-syntax-conveniences.md) | The [constructor tests](../tests/field_initializers.rs) compare interpreted results, native output and generated C for both spellings. Calls and signatures accept trailing commas. | A single bare field needs a comma in `Label { text, }`. Keep ownership transfers explicit. Run `cargo test --locked chained_cleanup` to check release order. |
 | [Integer matches](adr/0225-numeric-match.md) | [Both engines](../tests/integer_match.rs) agree with [validClose](../examples/websocket/src/frames.alu) for all 65,536 values. Overlaps point to both arms. | After `32..=4294967295`, the wildcard proves a 32-bit shift safe on wasm32. On a 64-bit target the compiler reports the missing bound. Named constants still need unambiguous syntax. |
-| [Let-else](adr/0227-let-else.md) | Bind `Ok(name)` or `Some(name)` once. Reject failure paths that reach the next statement or abandon a resource. | Compare cleanup order with the equivalent consuming match, including an early return and loop exit. |
+| [Let-else](adr/0227-let-else.md) | Run `cargo test --locked let_else`. The [reader](../tests/incremental.rs) calls the second operation only after a successful first call. Both engines check [release order](../tests/support/let_else.rs) when a failure exits an attempt. | Only `Ok(name)` and `Some(name)` bind a payload. A failure path cannot fall through or abandon an owner. Use `match` for recovery or borrowing. |
 | [Iterators](adr/0224-iterators.md) | Stop a byte cursor at zero, then resume at the next byte. Reject a cursor that returns an item forever without progress. | Test bounded adapters, then fallible reads. Lending a view must prevent a new step until the last use. |
 | [Extensible lints](adr/0229-extensible-lints.md) | [The WebSocket test](../tests/verification.py) requires a server proof even for client linting. Only the workspace reports both injected warnings. An open proof suppresses both. Each exception must identify one finding and give a reason. | The [pinned rule](adr/0246-project-lint-rules.md) checks up to 16,384 discards per function. A stale pin, forbidden import or exhausted budget gives status 2. Rules cannot inspect helper bodies or diagnostic text. |
 | [Default lints](adr/0231-default-lints.md) | The [header example](research/clippy-and-dylint.md#a-passing-program-can-hide-two-mistakes) reports both `end = end` and `end != end` even though the program exits 0. Separate branches stay quiet. A bad index fails before linting. | The [policy example](adr/0231-default-lints.md#prototype) denies a discarded result only in `lint`. Expect status 1 for denial, 0 with one exact exception and 2 after moving the statement. |
