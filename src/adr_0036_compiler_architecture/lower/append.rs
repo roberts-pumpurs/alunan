@@ -50,10 +50,7 @@ impl Builder<'_> {
             return Ok(self.local(Ty::Never));
         }
         if let Some(value) = tail
-            && self
-                .ty(value)
-                .file_policy()
-                .is_some_and(|p| p.grant == Some(index))
+            && self.ty(value).file_scopes().any(|p| p.grant == Some(index))
         {
             return Err(Error::new(
                 body.last().unwrap().span.clone(),

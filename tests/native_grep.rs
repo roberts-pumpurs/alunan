@@ -3047,8 +3047,13 @@ fn ownership_model_native_grant_identity_preserves_operations_and_erases_the_bin
             };
             assert_eq!(code(&dump(&plain)), code(&c));
         }
+        let mode = if source == grants::RECORD_GRANTS {
+            "#define TWO_DIRECTORIES"
+        } else {
+            ""
+        };
         let host = format!(
-            "#define ALUNAN_EMBEDDED\n{c}\n{}",
+            "#define ALUNAN_EMBEDDED\n{mode}\n{c}\n{}",
             include_str!("grant_host.c")
         );
         sanitize(host.as_bytes(), &exe);

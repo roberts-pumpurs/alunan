@@ -126,7 +126,7 @@ impl Records {
             .collect();
         let selected = |decl: &Declaration, id| {
             let mut r = decl.record(id, source.brands);
-            r.files = r.files.and(source.files);
+            r.files = std::array::from_fn(|i| r.files[i].and(source.files[i]));
             r
         };
         let mut records = self.0.borrow_mut();

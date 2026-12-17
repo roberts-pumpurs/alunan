@@ -111,7 +111,10 @@ impl<'a> Builder<'a> {
     ) -> Result<Provider> {
         let (name, bound) = super::super::resolve::callback_input(arg)?;
         let expected = &self.defs.services[formal.service].operations[0];
-        let caller_policy = |i: usize| scopes::file(self.ty(values[formal.file_inputs[i]]));
+        let caller_policy = |i: usize| {
+            let (input, scope) = formal.file_inputs[i];
+            scopes::file(self.ty(values[input]), scope)
+        };
         let caller_brand =
             |&input: &usize| crate::identity::parameter(self.ty(values[input])).unwrap();
         let mismatch = || {
@@ -178,8 +181,8 @@ impl<'a> Builder<'a> {
                     &actual.span,
                 ));
             }
-            for (i, &source) in actual.file_inputs.iter().enumerate() {
-                let got = scopes::file(self.function.params[source].1);
+            for (i, &(source, scope)) in actual.file_inputs.iter().enumerate() {
+                let got = scopes::file(self.function.params[source].1, scope);
                 let want = caller_policy(i);
                 if !got.same(want, expected.file_parameters[i].role) {
                     let display = |p: FileScope| p.name(&self.defs.aliases, &self.file_parameters);
@@ -256,7 +259,7 @@ impl<'a> Builder<'a> {
         let expected = scopes::callback(expected, caller_policy);
         let mut policies = vec![None; actual.file_parameters.len()];
         for ((_, ty), (_, expected)) in actual.params.iter().zip(&expected.params) {
-            if let (Some(scope), Some(p)) = (ty.file_policy(), expected.file_policy()) {
+            for (scope, p) in ty.file_scopes().zip(expected.file_scopes()) {
                 for i in scope.slots() {
                     if scope.grant == Some(i) && p.grant.is_none() {
                         return Err(contract_mismatch(actual, &actual.span));

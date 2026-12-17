@@ -105,7 +105,7 @@ pub fn value_type(
                     || defs
                         .aliases
                         .record(&value.name)
-                        .is_some_and(|r| r.files.is_some())) =>
+                        .is_some_and(|r| r.has_files())) =>
         {
             let resolve = |t: &TypeName| value_type(defs, t, brands, parameters);
             let success = resolve(value)?;
@@ -128,25 +128,28 @@ pub fn value_type(
         }
         (name, [_, ..])
             if let Some(mut r) = defs.aliases.record(name)
-                && let Some(declared) = r.files =>
+                && let Some(declared) = r.files[0] =>
         {
-            let scope = policy_arguments(defs, ty, parameters)?;
-            if declared.grant.is_some() != scope.grant.is_some() {
-                let args = if declared.grant.is_some() {
-                    "a policy and a grant"
-                } else {
-                    "one policy"
-                };
+            let (arity, description) = if r.files[1].is_some() {
+                (4, "two policy and grant pairs")
+            } else if declared.grant.is_some() {
+                (2, "a policy and a grant")
+            } else {
+                (1, "one policy")
+            };
+            if ty.args.len() != arity {
                 return Err(Error::new(
                     ty.span.clone(),
-                    format!("{name} expects {args}"),
+                    format!("{name} expects {description}"),
                 ));
             }
-            r.files = Some(scope);
+            for (slot, args) in r.files.iter_mut().zip(ty.args.chunks(2)) {
+                *slot = Some(policy_arguments(defs, ty, args, parameters)?);
+            }
             match &ty.bound {
                 Some(crate::syntax::Bound::Fields(selection, names)) => {
                     let selected = defs.aliases.records.select(r, *selection, names)?;
-                    if selected.files.is_none() {
+                    if !selected.has_files() {
                         return Err(Error::new(
                             ty.span.clone(),
                             "this selection has no file, omit the policy argument",
@@ -169,15 +172,16 @@ pub fn policy(defs: &Definitions, ty: &TypeName, parameters: &[Parameter]) -> Re
     if ty.bound.is_some() {
         return Err(Error::new(ty.span.clone(), "expected a named PathPolicy"));
     }
-    policy_arguments(defs, ty, parameters)
+    policy_arguments(defs, ty, &ty.args, parameters)
 }
 
 fn policy_arguments(
     defs: &Definitions,
     ty: &TypeName,
+    args: &[TypeName],
     parameters: &[Parameter],
 ) -> Result<FileScope> {
-    let (arg, grant) = match ty.args.as_slice() {
+    let (arg, grant) = match args {
         [arg] => (arg, None),
         [arg, g] => {
             let Some(i) = parameters.iter().position(|p| {

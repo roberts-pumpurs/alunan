@@ -581,7 +581,7 @@ impl Aliases {
                 ));
             }
             let selected = self.records.select(source, *selection, names)?;
-            if selected.files.is_some() {
+            if selected.has_files() {
                 return Err(Error::new(
                     t.span.clone(),
                     "owned file fields require a file policy",
@@ -609,7 +609,7 @@ impl Aliases {
         if t.args.is_empty()
             && let Some(Alias::Value(ty)) = self.names.get(&t.name)
         {
-            if matches!(ty, Ty::Record(r) if r.files.is_some()) {
+            if matches!(ty, Ty::Record(r) if r.has_files()) {
                 return Err(Error::new(
                     t.span.clone(),
                     format!("{} requires a file policy", t.name),
@@ -776,74 +776,82 @@ fn resolve_field(
     parameters: &[String],
 ) -> Result<crate::adr_0035_library_policies::Field> {
     let site = t.span.clone();
-    let (ty, requirement) =
-        if t.name == "AppendFile" || aliases.record(&t.name).is_some_and(|r| r.files.is_some()) {
-            let ty = if t.name == "AppendFile" {
-                Ty::OwnedFile(crate::adr_0031_grant_identity::FileScope {
-                    read_only: false,
-                    policy: crate::adr_0030_generic_scopes::Policy::Parameter(0),
-                    grant: (parameters.len() == 2).then_some(1),
+    let nested = aliases.record(&t.name).filter(|r| r.has_files());
+    let (ty, requirement) = if t.name == "AppendFile" || nested.is_some() {
+        let slot = parameters.chunks(2).position(|pair| {
+            t.args.len() == pair.len()
+                && t.args.iter().zip(pair).all(|(arg, name)| {
+                    arg.name == *name && arg.args.is_empty() && arg.bound.is_none()
                 })
-            } else {
-                Ty::Record(aliases.record(&t.name).unwrap())
-            };
-            if parameters.is_empty()
-                || ty.file_policy().unwrap().grant.is_some() != (parameters.len() == 2)
-                || t.args.len() != parameters.len()
-                || t.args.iter().zip(parameters).any(|(arg, name)| {
-                    arg.name != *name || !arg.args.is_empty() || arg.bound.is_some()
-                })
-                || t.bound.is_some()
+        });
+        let Some(slot) = slot.filter(|_| t.bound.is_none()) else {
+            return Err(Error::new(
+                site,
+                "a file field must use the struct's policy and grant parameters in order",
+            ));
+        };
+        let ty = if let Some(record) = nested {
+            if parameters.len() > 2
+                || record.files[1].is_some()
+                || record.files[0].unwrap().grant.is_some() != (parameters.len() == 2)
             {
                 return Err(Error::new(
                     site,
-                    "a file field must use the struct's policy and grant parameters in order",
+                    "a nested file owner must use the struct's policy and grant parameters in order",
                 ));
             }
-            (ty, None)
-        } else if !parameters.is_empty()
-            && matches!(t.name.as_str(), "String" | "Buffer")
-            && t.bound.is_none()
-            || parameters.len() == 1
-                && aliases
-                    .record(&t.name)
-                    .is_some_and(|r| r.has_storage() && !r.two_brands())
-                && !t.args.is_empty()
-        {
-            (aliases.result_type(&t, parameters)?, None)
-        } else if t.args.is_empty()
-            && t.bound.is_none()
-            && let Some(id) = aliases.value_enum(&t.name)
-        {
-            (Ty::Enum(id), None)
-        } else if let Some(bound) = aliases.parameter_bound(&t, &name, &[])? {
-            (aliases.limit_base(&t)?, Some(Requirement::Bound(bound)))
+            Ty::Record(record)
         } else {
-            match resolve_type(aliases, t)? {
-                Alias::Predicate(index) => (Ty::Bytes, Some(Requirement::Predicate(index))),
-                Alias::Value(
-                    ty @ (Ty::Union(_)
-                    | Ty::Record(_)
-                    | Ty::Bool
-                    | Ty::U8
-                    | Ty::U32
-                    | Ty::U64
-                    | Ty::I64
-                    | Ty::Float
-                    | Ty::Usize
-                    | Ty::Int
-                    | Ty::Unit
-                    | Ty::Bytes
-                    | Ty::Text),
-                ) => (ty, None),
-                _ => {
-                    return Err(Error::new(
-                        site,
-                        "a struct field requires a scalar, union, view, struct or owned storage",
-                    ));
-                }
-            }
+            Ty::OwnedFile(crate::adr_0031_grant_identity::FileScope {
+                read_only: false,
+                policy: crate::adr_0030_generic_scopes::Policy::Parameter(2 * slot),
+                grant: (t.args.len() == 2).then_some(2 * slot + 1),
+            })
         };
+        (ty, None)
+    } else if !parameters.is_empty()
+        && matches!(t.name.as_str(), "String" | "Buffer")
+        && t.bound.is_none()
+        || parameters.len() == 1
+            && aliases
+                .record(&t.name)
+                .is_some_and(|r| r.has_storage() && !r.two_brands())
+            && !t.args.is_empty()
+    {
+        (aliases.result_type(&t, parameters)?, None)
+    } else if t.args.is_empty()
+        && t.bound.is_none()
+        && let Some(id) = aliases.value_enum(&t.name)
+    {
+        (Ty::Enum(id), None)
+    } else if let Some(bound) = aliases.parameter_bound(&t, &name, &[])? {
+        (aliases.limit_base(&t)?, Some(Requirement::Bound(bound)))
+    } else {
+        match resolve_type(aliases, t)? {
+            Alias::Predicate(index) => (Ty::Bytes, Some(Requirement::Predicate(index))),
+            Alias::Value(
+                ty @ (Ty::Union(_)
+                | Ty::Record(_)
+                | Ty::Bool
+                | Ty::U8
+                | Ty::U32
+                | Ty::U64
+                | Ty::I64
+                | Ty::Float
+                | Ty::Usize
+                | Ty::Int
+                | Ty::Unit
+                | Ty::Bytes
+                | Ty::Text),
+            ) => (ty, None),
+            _ => {
+                return Err(Error::new(
+                    site,
+                    "a struct field requires a scalar, union, view, struct or owned storage",
+                ));
+            }
+        }
+    };
     Ok(crate::adr_0035_library_policies::Field {
         name,
         scope: aliases.visibility.member_scope(public, position),
@@ -894,10 +902,23 @@ pub fn resolve(
                     copy,
                     span,
                 } => {
-                    if parameters.len() > 2 || matches!(parameters.as_slice(), [a, b] if a == b) {
+                    if !matches!(parameters.len(), 0..=2 | 4)
+                        || parameters.iter().collect::<BTreeSet<_>>().len() != parameters.len()
+                    {
                         return Err(Error::new(
                             span,
-                            "expected up to two distinct allocator parameters or a policy and a distinct optional grant",
+                            "expected up to two distinct allocator parameters or a policy and a distinct optional grant for each file",
+                        ));
+                    }
+                    if parameters.len() == 4
+                        && (fields.iter().filter(|f| f.ty.name == "AppendFile").count() != 2
+                            || fields
+                                .iter()
+                                .any(|f| matches!(f.ty.name.as_str(), "String" | "Buffer")))
+                    {
+                        return Err(Error::new(
+                            span,
+                            "two grant parameters require two direct AppendFile fields and no allocator",
                         ));
                     }
                     let mut declaration = crate::adr_0035_library_policies::Declaration {
@@ -939,13 +960,19 @@ pub fn resolve(
                         Ok(std::rc::Rc::new(f))
                     }))?;
                     let record = aliases.records.declare(declaration);
-                    if record.files.is_some() && record.has_storage() {
+                    if parameters.len() == 4 && record.files.contains(&None) {
+                        return Err(Error::new(
+                            span,
+                            "each struct grant parameter must name a file field",
+                        ));
+                    }
+                    if record.has_files() && record.has_storage() {
                         return Err(Error::new(
                             span,
                             "a file policy cannot also name an allocator identity",
                         ));
                     }
-                    if parameters.len() == 2 && record.files.is_none() {
+                    if parameters.len() == 2 && !record.has_files() {
                         if !record.two_brands() {
                             return Err(Error::new(
                                 span,
@@ -971,7 +998,7 @@ pub fn resolve(
                             ));
                         }
                     }
-                    if !parameters.is_empty() && !record.has_storage() && record.files.is_none() {
+                    if !parameters.is_empty() && !record.has_storage() && !record.has_files() {
                         return Err(Error::new(span, "unused struct allocator identity"));
                     }
                     (Alias::Value(Ty::Record(record)), span)

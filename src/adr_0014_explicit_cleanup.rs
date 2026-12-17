@@ -114,8 +114,8 @@ pub fn check(
                         .filter(|&id| {
                             body.locals[id]
                                 .0
-                                .file_policy()
-                                .is_some_and(|s| s.grant == Some(*grant))
+                                .file_scopes()
+                                .any(|s| s.grant == Some(*grant))
                         })
                         .min_by_key(|i| i.into_raw())
                     {

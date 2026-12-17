@@ -33,7 +33,6 @@ impl Policy {
 impl Ty {
     pub fn file_policy(self) -> Option<FileScope> {
         match self {
-            Self::Record(r) | Self::Result(ResultShape::Record(r), _) => r.files,
             Self::AppendDir(p)
             | Self::OwnedFile(p)
             | Self::AppendFile(p)
@@ -42,21 +41,31 @@ impl Ty {
         }
     }
 
-    pub fn substitute_file(self, lookup: impl Fn(usize) -> FileScope) -> Self {
-        self.map_file(|scope| scope.substitute(lookup))
+    pub fn file_scopes(self) -> impl Iterator<Item = FileScope> {
+        match self {
+            Self::Record(r) | Self::Result(ResultShape::Record(r), _) => r.files,
+            _ => [self.file_policy(), None],
+        }
+        .into_iter()
+        .flatten()
     }
 
-    pub fn map_file(mut self, update: impl FnOnce(FileScope) -> FileScope) -> Self {
-        if let Self::AppendDir(p)
-        | Self::OwnedFile(p)
-        | Self::AppendFile(p)
-        | Self::Result(ResultShape::File(p), _) = &mut self
-        {
-            *p = update(*p);
-        } else if let Self::Record(r) | Self::Result(ResultShape::Record(r), _) = &mut self
-            && let Some(p) = &mut r.files
-        {
-            *p = update(*p);
+    pub fn substitute_file(self, lookup: impl Fn(usize) -> FileScope) -> Self {
+        self.map_file(|scope| scope.substitute(&lookup))
+    }
+
+    pub fn map_file(mut self, update: impl Fn(FileScope) -> FileScope) -> Self {
+        match &mut self {
+            Self::AppendDir(p)
+            | Self::OwnedFile(p)
+            | Self::AppendFile(p)
+            | Self::Result(ResultShape::File(p), _) => *p = update(*p),
+            Self::Record(r) | Self::Result(ResultShape::Record(r), _) => {
+                for p in r.files.iter_mut().flatten() {
+                    *p = update(*p);
+                }
+            }
+            _ => {}
         }
         self
     }
@@ -77,33 +86,31 @@ pub fn instantiate(
     }
     let mut bindings: Vec<Option<(FileScope, Span)>> = vec![None; callee.file_parameters.len()];
     for ((_, ty), &(actual, span)) in callee.captures.iter().chain(&callee.params).zip(args) {
-        let Some(formal) = ty.file_policy() else {
-            continue;
-        };
-        let got = file(actual);
-        for i in formal.slots() {
-            let param = &callee.file_parameters[i];
-            if param.role == Role::Grant {
-                grants::check_grant(caller, got, bindings[i].as_ref(), span, &callee.name)?;
-            } else if let Some((want, first)) = &bindings[i]
-                && want.policy != got.policy
-            {
-                let name = |p: FileScope| p.policy.name(aliases, caller);
-                return Err(Error::new(
-                    span.clone(),
-                    format!(
-                        "file policy mismatch in {}: expected {}, found {}",
-                        callee.name,
-                        name(*want),
-                        name(got)
-                    ),
-                )
-                .related(
-                    first.clone(),
-                    format!("this file sets {} to {}", param.name, name(*want)),
-                ));
+        for (formal, got) in ty.file_scopes().zip(actual.file_scopes()) {
+            for i in formal.slots() {
+                let param = &callee.file_parameters[i];
+                if param.role == Role::Grant {
+                    grants::check_grant(caller, got, bindings[i].as_ref(), span, &callee.name)?;
+                } else if let Some((want, first)) = &bindings[i]
+                    && want.policy != got.policy
+                {
+                    let name = |p: FileScope| p.policy.name(aliases, caller);
+                    return Err(Error::new(
+                        span.clone(),
+                        format!(
+                            "file policy mismatch in {}: expected {}, found {}",
+                            callee.name,
+                            name(*want),
+                            name(got)
+                        ),
+                    )
+                    .related(
+                        first.clone(),
+                        format!("this file sets {} to {}", param.name, name(*want)),
+                    ));
+                }
+                bindings[i].get_or_insert((got, span.clone()));
             }
-            bindings[i].get_or_insert((got, span.clone()));
         }
     }
     let lookup = |i: usize| bindings[i].as_ref().expect("scope has a file input").0;
@@ -115,8 +122,8 @@ pub fn instantiate(
     Ok(result.substitute_file(lookup))
 }
 
-pub fn file(ty: Ty) -> FileScope {
-    ty.file_policy().expect("checked file input")
+pub fn file(ty: Ty, index: usize) -> FileScope {
+    ty.file_scopes().nth(index).expect("checked file input")
 }
 
 // Resolve both sides of a named callback in the caller's scope. A repeated

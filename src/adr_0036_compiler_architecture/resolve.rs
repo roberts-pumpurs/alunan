@@ -398,6 +398,17 @@ pub(super) fn scoped_signature(
             format!("expected exactly one receiver of type &{parameter}"),
         ));
     }
+    for (i, parameter) in file_parameters.iter().enumerate() {
+        if !params.iter().chain(captures).any(|(_, ty)| {
+            ty.file_scopes()
+                .any(|scope| scope.slots().any(|slot| slot == i))
+        }) {
+            return Err(Error::new(
+                span,
+                format!("no parameter supplies file identity `{}`", parameter.name),
+            ));
+        }
+    }
     for (i, brand) in brands.iter().enumerate() {
         let mut resources = params.iter().chain(captures);
         if resources
@@ -548,7 +559,7 @@ impl Resolved {
                 ),
                 ("Allocator", _) => Ty::Allocator(identity::brand(&t, &brands)?),
                 (name, []) if let Some(record) = self.defs.aliases.record(name) => {
-                    if record.borrowed || record.has_storage() || record.files.is_some() {
+                    if record.borrowed || record.has_storage() || record.has_files() {
                         return Err(Error::new(
                             t.span,
                             "handler state requires a struct without views or owned resources",

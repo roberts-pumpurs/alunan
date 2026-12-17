@@ -258,9 +258,11 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
             let input = sig
                 .params
                 .iter()
-                .position(|(_, ty)| {
-                    ty.file_policy()
-                        .is_some_and(|s| s.slots().any(|i| sig.file_parameters[i].name == name))
+                .enumerate()
+                .find_map(|(input, (_, ty))| {
+                    ty.file_scopes()
+                        .position(|s| s.slots().any(|i| sig.file_parameters[i].name == name))
+                        .map(|scope| (input, scope))
                 })
                 .ok_or_else(|| {
                     Error::new(

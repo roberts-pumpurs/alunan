@@ -27,7 +27,7 @@ pub fn arguments<'a>(aliases: &Aliases, ty: &'a TypeName) -> &'a [TypeName] {
     match source.name.as_str() {
         "AppendFile" | "&mut AppendFile" | "&AppendDir" | "ReadFile" | "&mut ReadFile"
         | "&ReadDir" => &source.args,
-        name if aliases.record(name).is_some_and(|r| r.files.is_some()) => &source.args,
+        name if aliases.record(name).is_some_and(|r| r.has_files()) => &source.args,
         _ => &[],
     }
 }
@@ -48,7 +48,7 @@ pub fn partition<'a>(
         if let Some(position) = role {
             files.push(Parameter {
                 name,
-                role: if position == 0 {
+                role: if position % 2 == 0 {
                     Role::Policy
                 } else {
                     Role::Grant
@@ -70,6 +70,15 @@ pub struct FileScope {
 }
 
 impl FileScope {
+    // Only field declarations use consecutive policy and grant pairs.
+    // Functions can declare their parameters in any order.
+    pub fn record_slot(self) -> usize {
+        let Policy::Parameter(i) = self.policy else {
+            unreachable!("file fields require a policy parameter")
+        };
+        i / 2
+    }
+
     pub fn name(self, aliases: &Aliases, params: &[Parameter]) -> String {
         let mut name = self.policy.name(aliases, params);
         if let Some(i) = self.grant {
@@ -199,6 +208,15 @@ mod tests {
             Ok(())
         }
     }
+    impl Directory for Log<'_> {
+        fn open_append(&self, path: &[u8]) -> Option<&dyn File> {
+            assert_eq!(path, b"api/hits.log");
+            let id = if self.write == 'A' { '1' } else { '2' };
+            self.events.borrow_mut().push(id);
+            (!self.fail.contains(id)).then_some(self)
+        }
+    }
+
     struct Logs<'a>(Log<'a>, Log<'a>);
     impl Directory for Logs<'_> {
         fn open_append(&self, path: &[u8]) -> Option<&dyn File> {
@@ -233,6 +251,8 @@ mod tests {
                     close,
                 };
                 let logs = Logs(file('A', 'a'), file('B', 'b'));
+                let separate: [&dyn Directory; 2] = [&logs.0, &logs.1];
+                let shared: [&dyn Directory; 1] = [&logs];
                 let got = program.command_with_grants(
                     &[b"test", b"event"],
                     &mut io::empty(),
@@ -240,13 +260,121 @@ mod tests {
                     &mut io::sink(),
                     &mut System,
                     Grants {
-                        directories: &[&logs],
+                        directories: if src == grants::RECORD_GRANTS {
+                            &separate
+                        } else {
+                            &shared
+                        },
                         ..Default::default()
                     },
                 );
                 assert_eq!(got.unwrap().unwrap(), expected);
                 assert_eq!(events.into_inner(), trace);
             }
+        }
+    }
+
+    #[test]
+    fn record_grants_check_each_owner_and_effect() {
+        let src = grants::RECORD_GRANTS;
+        for (from, to, reason) in [
+            (
+                "pack(move hits, move copyLog)",
+                "pack(move copyLog, move hits)",
+                "found Pair<Logs, B, Logs, A>",
+            ),
+            (
+                "Pair<P, X, Q, Y>",
+                "Pair<P, Y, Q, X>",
+                "found Pair<P, X, Q, Y>",
+            ),
+            (
+                "Pair<P, X, Q, Y>",
+                "Pair<P, X, Y, Q>",
+                "expected a declared grant identity",
+            ),
+            (
+                "second: AppendFile<T, H>",
+                "second: AppendFile<S, G>",
+                "each struct grant",
+            ),
+            (
+                "Pair<S, G, T, H>, data",
+                "Pair<S, G, T, H> without { first }, data",
+                "no parameter supplies file identity `S`",
+            ),
+            ("FsAppend<T, H>, ", "", "send requires FsAppend<T, H>"),
+            (
+                "FsClose<T, H>",
+                "FsClose<T, G>",
+                "send requires FsClose<T, H>",
+            ),
+            (
+                "let initial = send(move first, data);",
+                "let initial: Int = 0;",
+                "without AppendFile.close",
+            ),
+            (
+                "let last = send(move second, data);",
+                "let last: Int = 0;",
+                "without AppendFile.close",
+            ),
+            (
+                "deliver(move files, argv[1])",
+                "move files",
+                "grant `B` cannot leave this scope",
+            ),
+            (
+                "deliver(move files, argv[1])",
+                "0",
+                "end of grant scope requires AppendFile.close",
+            ),
+        ] {
+            let code = src.replace(from, to);
+            let error = compile(&code)
+                .err()
+                .unwrap_or_else(|| panic!("accepted {to}"));
+            assert!(error.message.contains(reason), "{to}: {error:?}");
+        }
+        let same = src.replace("fn main(", "fn same<S, G>(files: Pair<S, G, S, G>) -> Pair<S, G, S, G> { move files } fn main(")
+            .replace("deliver(move files,", "deliver(same(move files),");
+        let err = compile(&same).err().unwrap();
+        assert_eq!(err.message, "grant mismatch in same: expected A, found B");
+    }
+
+    #[test]
+    fn record_grants_preserve_the_second_grant_in_remainders_and_callbacks() {
+        let code = grants::RECORD_GRANTS
+            .replace(
+                "fn main(",
+                "
+        fn keepSecond<S, G, T, H>(files: Pair<S, G, T, H>) -> Pair<S, G, T, H> without { first }
+            needs FsClose<S, G> {
+            let { first, ..rest } = move files;
+            discard AppendFile.close(move first);
+            move rest
+        }
+        fn forward<S, G, T, H, E: NoRaise>(files: Pair<S, G, T, H>, data: Bytes,
+            save: fn(Pair<S, G, T, H>, Bytes) -> Int needs E) -> Int needs E {
+            save(move files, data)
+        }
+        fn main(",
+            )
+            .replace(
+                "deliver(move files, argv[1])",
+                "forward(move files, argv[1], deliver)",
+            );
+        compile(&code).unwrap();
+        for (from, to, reason) in [
+            ("T, H> without", "T, G> without", "found Pair without"),
+            (
+                "save: fn(Pair<S, G, T, H>",
+                "save: fn(Pair<S, H, T, G>",
+                "file policy mismatch in save",
+            ),
+        ] {
+            let err = compile(&code.replace(from, to)).err().unwrap();
+            assert!(err.message.contains(reason), "{err:?}");
         }
     }
 
