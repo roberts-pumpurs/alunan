@@ -7,15 +7,15 @@ import time
 from pathlib import Path
 
 
-def run(stage, *args, data=b""):
+def run(stage, *args, data=b"", expected_status=0):
     command = list(map(str, args))
     start = time.perf_counter_ns()
     result = subprocess.run(command, input=data, stdout=subprocess.PIPE)
     elapsed = time.perf_counter_ns() - start
     record = dict(stage=stage, wall_ns=elapsed, command=command, status=result.returncode)
     print(json.dumps(record), flush=True)
-    if result.returncode:
-        raise SystemExit(f"{stage} failed with status {result.returncode}")
+    if result.returncode != expected_status:
+        raise SystemExit(f"{stage} returned {result.returncode}, expected {expected_status}")
     return result.stdout
 
 
