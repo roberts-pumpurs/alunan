@@ -60,7 +60,17 @@ impl<'a> Selection<'a> {
     }
 }
 
-pub(super) fn check_contract(sig: &Signature, installed: bool) -> Result<&'static str> {
+#[derive(PartialEq, Eq)]
+pub(super) enum Site {
+    Boundary,
+    Handler,
+    MachineHelper,
+}
+
+pub(super) fn check_contract(sig: &Signature, site: Site) -> Result<&'static str> {
+    // At a closed call both the argument bounds and the return bounds
+    // have been checked. Neither is an input to the machine.
+    let helper = site == Site::MachineHelper && sig.needs.is_empty();
     if sig.needs.iter().any(|e| {
         !matches!(
             e,
@@ -72,11 +82,14 @@ pub(super) fn check_contract(sig: &Signature, installed: bool) -> Result<&'stati
                 | Effect::Alloc(_)
                 | Effect::Free(_)
         )
-    }) || (!installed && !sig.captures.is_empty())
-        || !sig.callbacks.is_empty()
+    }) || (site != Site::Handler && !sig.captures.is_empty())
+        || sig
+            .callbacks
+            .iter()
+            .any(|cb| !helper || !matches!(cb.effects, CallbackEffects::Pure))
         || !sig.predicates.is_empty()
         || sig.result_predicate.is_some()
-        || !sig.limits.is_empty()
+        || (!helper && !sig.limits.is_empty())
         || sig.slices.is_some()
     {
         return Err(Error::new(
@@ -84,10 +97,13 @@ pub(super) fn check_contract(sig: &Signature, installed: bool) -> Result<&'stati
             "Lean export does not support these effects, unbound captures, callbacks or refinements",
         ));
     }
-    let Some((bound, site)) = &sig.result_bound else {
+    let Some((bound, origin)) = &sig.result_bound else {
         return Ok("");
     };
-    if installed && matches!(bound.single(), Some((Binary::Le, Limit::Slot(0)))) {
+    if helper {
+        return Ok("");
+    }
+    if site == Site::Handler && matches!(bound.single(), Some((Binary::Le, Limit::Slot(0)))) {
         match (sig.params.as_slice(), sig.result) {
             ([(_, Ty::ByteArray)], Ty::READ) => return Ok(" .readCount"),
             ([(_, Ty::Bytes)], Ty::Result(ResultShape::USIZE, Errors::WRITE)) => {
@@ -97,8 +113,8 @@ pub(super) fn check_contract(sig: &Signature, installed: bool) -> Result<&'stati
         }
     }
     Err(Error::new(
-        site.declaration.clone(),
-        "Lean export only supports the result bound n <= data.len() on installed read or write handlers",
+        origin.declaration.clone(),
+        "Lean export requires a closed, pure machine helper for this result bound, except for n <= data.len() on installed read or write handlers",
     ))
 }
 
@@ -153,7 +169,7 @@ impl Graph<'_, '_> {
             }
         } else {
             let params = self.parameters(sig)?;
-            check_contract(sig, false)?;
+            check_contract(sig, Site::Boundary)?;
             if !sig.needs.is_empty() {
                 return Err(Error::new(
                     span.clone(),
@@ -237,9 +253,26 @@ impl Graph<'_, '_> {
                 if let Some(id) = self.selection.names.iter().position(|n| n == name) {
                     return self.assume(id, Boundary::Function(call.function), sig, span);
                 }
-                check_contract(sig, false)?;
-                for &provider in &call.providers {
+                let site = if self.machine && self.selection.names.is_empty() {
+                    Site::MachineHelper
+                } else {
+                    Site::Boundary
+                };
+                check_contract(sig, site)?;
+                let (handlers, callbacks) = call.providers.split_at(sig.callback_offset());
+                for &provider in handlers {
                     self.pass_captures(provider, captures, span)?;
+                }
+                for &provider in callbacks {
+                    if let Provider::Local(index) = provider {
+                        let installation = &self.body.installations[index];
+                        if !installation.captures.is_empty() {
+                            return Err(Error::new(
+                                installation.span.clone(),
+                                "Lean export does not support bound callback arguments",
+                            ));
+                        }
+                    }
                 }
                 let providers = call.providers.iter().map(|p| self.provider(*p)).collect();
                 let id = self.selection.register(Instance {
@@ -253,6 +286,22 @@ impl Graph<'_, '_> {
                 provider,
                 slot,
             } => {
+                let caller = &program.signatures[self.instance.function];
+                if let Provider::Parameter(i) = *provider
+                    && i >= caller.callback_offset()
+                {
+                    let Some((owner, index)) = self.instance.providers[i] else {
+                        return Err(Error::new(span.clone(), "unbound Lean callback"));
+                    };
+                    let method = &program.bodies[owner].installations[index].methods[*slot];
+                    let sig = &program.signatures[method.function];
+                    check_contract(sig, Site::MachineHelper)?;
+                    let id = self.selection.register(Instance {
+                        function: method.function,
+                        providers: vec![],
+                    });
+                    return Ok(format!("(.body {id})"));
+                }
                 let interface = &program.interfaces[*service];
                 let op = &interface.operations[*slot];
                 let name = format!("{}.{}", declaration_name(&interface.name), op.name);
@@ -295,7 +344,7 @@ impl Graph<'_, '_> {
                     ));
                 }
                 // Resolution checked the method and operation against the same bound.
-                let bound = check_contract(sig, true)?;
+                let bound = check_contract(sig, Site::Handler)?;
                 self.pass_captures(*provider, captures, span)?;
                 let id = self.selection.register(Instance {
                     function: method.function,

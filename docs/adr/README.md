@@ -348,6 +348,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0196. Transfer whole arrays through internal Lean calls](0196-mutable-call-loans.md)
 * [0197. Preserve neighboring bytes across mutable slice calls](0197-mutable-ranges.md)
 * [0408. Check the task state at cancellation and completion](0408-task-machine.md)
+* [0416. Check which task can start after failure or cancellation](0416-task-eligibility.md)
 * [0198. Check the caller's bytes after a read handler replies](0198-mutable-handler-input.md)
 * [0202. Check the read count against the borrowed range](0202-read-count.md)
 * [0206. Carry handler state between reads](0206-handler-captures.md)

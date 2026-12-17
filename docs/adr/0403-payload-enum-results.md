@@ -54,4 +54,6 @@ It discards that information before execution.
 
 Fieldless enums keep their copy rules. A variant with an owner, a
 nested error, a scalar union or two fields cannot appear in a success
-enum. Lean export reports the unsupported result type at its source.
+enum. [Machine export](0416-task-eligibility.md) supports `Launch` with
+one `usize` payload. Other success layouts can still fail at the result
+type in the source.

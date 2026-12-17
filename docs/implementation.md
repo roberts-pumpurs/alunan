@@ -104,7 +104,7 @@ first caller. Each step below can fail independently.
 - [x] [Extract `cancel` and `finish`](adr/0408-task-machine.md).
       Check pending and running tasks separately. Mutate the state update
       while preserving the return value.
-- [ ] Extract the scheduler's `claim` and `ready` with the dependency
+- [x] [Extract `claim` and `ready`](adr/0416-task-eligibility.md) with the dependency
       callback. Reject a claim after cancellation or a failed prerequisite.
 - [x] [Index task names and dependencies](adr/0415-task-index.md) once. Compare planned order and
       error offsets against the callback implementation. Check duplicate

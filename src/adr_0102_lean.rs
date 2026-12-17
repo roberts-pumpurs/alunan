@@ -43,16 +43,63 @@ fn write_failure(aliases: &crate::aliases::Aliases, errors: Errors) -> bool {
     })
 }
 
-fn fieldless(aliases: &crate::aliases::Aliases, errors: Errors) -> Option<String> {
-    if !aliases.fieldless_enum(errors) {
-        return None;
-    }
+fn enum_names(aliases: &crate::aliases::Aliases, errors: Errors) -> Option<String> {
     let (_, name, variants) = aliases.enums().find(|(member, _, _)| *member == errors)?;
     let names = variants
         .iter()
         .map(|name| name.as_bytes())
         .collect::<Vec<_>>();
     Some(format!("{:?} {names:?}", name.as_bytes()))
+}
+
+fn fieldless(aliases: &crate::aliases::Aliases, errors: Errors) -> Option<String> {
+    aliases.fieldless_enum(errors).then_some(())?;
+    enum_names(aliases, errors)
+}
+
+enum PayloadFamily {
+    Numbered(usize),
+    Located(Errors),
+}
+
+fn payload_family(aliases: &crate::aliases::Aliases, errors: Errors) -> Option<PayloadFamily> {
+    use crate::recover::Field;
+    let (_, _, variants) = aliases.enums().find(|(member, _, _)| *member == errors)?;
+    let mut payloads = (0..variants.len()).filter_map(|i| Some((i, aliases.payload(errors, i)?)));
+    let (index, payload) = payloads.next()?;
+    if payloads.next().is_some()
+        || !matches!(payload.first, Field::Value(value) if value.shape() == ResultShape::USIZE)
+    {
+        return None;
+    }
+    match payload.second {
+        None => Some(PayloadFamily::Numbered(index)),
+        Some(problem) if variants.len() == 1 && aliases.fieldless_enum(problem) => {
+            Some(PayloadFamily::Located(problem))
+        }
+        Some(_) => None,
+    }
+}
+
+fn family_type(aliases: &crate::aliases::Aliases, errors: Errors) -> Option<String> {
+    let family = payload_family(aliases, errors)?;
+    let names = enum_names(aliases, errors)?;
+    Some(match family {
+        PayloadFamily::Numbered(index) => format!("(.numbered {names} {index})"),
+        PayloadFamily::Located(problem) => {
+            format!("(.located {names} {})", enum_names(aliases, problem)?)
+        }
+    })
+}
+
+fn word_pair(t: Ty, aliases: &crate::aliases::Aliases) -> bool {
+    let Ty::Record(r) = t else { return false };
+    let decl = aliases.records.get(r);
+    decl.fields.len() == 2
+        && decl
+            .fields
+            .iter()
+            .all(|f| f.ty == Ty::Usize && f.requirement.is_none())
 }
 
 fn mutable_cell(t: Ty, aliases: &crate::aliases::Aliases) -> Option<&'static str> {
@@ -106,8 +153,24 @@ fn ty(t: Ty, aliases: &crate::aliases::Aliases, machine: bool) -> Option<String>
             let schema = fieldless(aliases, aliases.enum_member(id))?;
             return Some(format!("(.tag {schema})"));
         }
+        Ty::Record(r) if machine && word_pair(t, aliases) => {
+            return Some(format!(
+                "(.wordPair {:?})",
+                aliases.records.get(r).name.as_bytes()
+            ));
+        }
+        Ty::Error(member) if machine => {
+            if let Some(schema) = fieldless(aliases, member) {
+                return Some(format!("(.tag {schema})"));
+            }
+            return Some(format!("(.cause {})", family_type(aliases, member)?));
+        }
         Ty::Optional(OptionItem::U8) => Some(".optionalByte"),
-        Ty::Result(payload @ (ResultShape::Scalar(_) | ResultShape::OptionalByte), errors) => {
+        Ty::Result(payload, errors)
+            if matches!(payload, ResultShape::Scalar(_) | ResultShape::OptionalByte)
+                || machine
+                    && matches!(payload, ResultShape::Record(_) | ResultShape::Payload(_)) =>
+        {
             let family = match errors {
                 Errors::WRITE => ".write".into(),
                 Errors::READ => ".read".into(),
@@ -123,6 +186,7 @@ fn ty(t: Ty, aliases: &crate::aliases::Aliases, machine: bool) -> Option<String>
                 e if payload == ResultShape::UNIT && write_failure(aliases, e) => {
                     ".writeFailure".into()
                 }
+                _ if machine && !aliases.fieldless_enum(errors) => family_type(aliases, errors)?,
                 _ => format!("(.declared {})", fieldless(aliases, errors)?),
             };
             return Some(format!(
@@ -249,6 +313,16 @@ impl Graph<'_, '_> {
     fn op(&mut self, op: &Op, dest: Ty, span: &Span, param_count: usize) -> Result<String> {
         let program = self.program;
         let locals = &self.body.locals;
+        let machine = self.machine;
+        let aliases = &program.aliases;
+        let variant = |t| match t {
+            Ty::Error(member) | Ty::Result(_, member)
+                if machine && payload_family(aliases, member).is_some() =>
+            {
+                Some(member)
+            }
+            _ => None,
+        };
         let mut slot = |id| self.local(id, span);
         let unsupported =
             |name| Error::new(span.clone(), format!("Lean export does not support {name}"));
@@ -271,6 +345,21 @@ impl Graph<'_, '_> {
             }
             Op::ScalarError(n, c) if c.index == 1 && write_failure(&program.aliases, c.member) => {
                 format!(".writeZero {}", slot(n)?)
+            }
+            Op::ScalarError(x, c) if variant(dest) == Some(c.member) => {
+                format!(".variantCtor {} [{}]", c.index, slot(x)?)
+            }
+            Op::PairError([x, y], c) if variant(dest) == Some(c.member) => {
+                format!(".variantCtor {} [{}, {}]", c.index, slot(x)?, slot(y)?)
+            }
+            Op::UnwrapError(x, index) if variant(locals[x].0).is_some() => {
+                format!(".unwrapField {} {index}", slot(x)?)
+            }
+            Op::Record(ref fields) if machine && word_pair(dest, aliases) => {
+                format!(".wordPair {} {}", slot(fields[0])?, slot(fields[1])?)
+            }
+            Op::Field(x, index) if machine && word_pair(locals[x].0, aliases) => {
+                format!(".wordField {} {index}", slot(x)?)
             }
             Op::Record(ref fields) if byte_cursor(dest, &program.aliases) => {
                 format!(".cursor {} {}", slot(fields[0])?, slot(fields[1])?)
@@ -323,6 +412,15 @@ impl Graph<'_, '_> {
                     && locals[x].0 != dest =>
             {
                 format!(".copyResult {}", slot(x)?)
+            }
+            Op::Copy(x)
+                if machine
+                    && locals[x].0 != dest
+                    && matches!((locals[x].0, dest), (Ty::Error(_), _) | (_, Ty::Error(_))) =>
+            {
+                return Err(unsupported(
+                    "conversion between a result and a standalone error",
+                ));
             }
             Op::Copy(x) => format!(".copy {}", slot(x)?),
             Op::Take(x) => format!(".take {}", slot(x)?),
@@ -380,20 +478,24 @@ impl Graph<'_, '_> {
             Op::Payload(x) | Op::ReadSuccess(x)
                 if matches!(
                     locals[x].0,
-                    Ty::Optional(OptionItem::U8)
-                        | OPTIONAL_BYTES
-                        | Ty::Result(ResultShape::Scalar(_) | ResultShape::OptionalByte, _)
+                    Ty::Optional(OptionItem::U8) | OPTIONAL_BYTES | Ty::Result(..)
                 ) =>
             {
                 format!(".payload {}", slot(x)?)
             }
             Op::IsCase(x, case) => {
-                let Ty::Result(ResultShape::Scalar(_) | ResultShape::OptionalByte, errors) =
-                    locals[x].0
-                else {
-                    return Err(unsupported("this result pattern"));
+                let errors = match locals[x].0 {
+                    Ty::Result(_, errors) => errors,
+                    Ty::Error(errors) if variant(locals[x].0).is_some() => errors,
+                    _ => return Err(unsupported("this result pattern")),
                 };
                 let test = match case {
+                    Case::Variant(member, i) if variant(locals[x].0) == Some(member) => {
+                        format!("(.variant {i})")
+                    }
+                    Case::Wrapped(c) if variant(locals[x].0) == Some(c.member) => {
+                        format!("(.variant {})", c.index)
+                    }
                     Case::Ok(None) => ".ok".into(),
                     Case::Ok(Some(value)) => format!("(.boolean {value})"),
                     Case::Err(group) if group == errors => ".error".into(),
@@ -408,6 +510,16 @@ impl Graph<'_, '_> {
             Op::Failure(crate::stream::Failure::BoundsError) => ".error .bounds".into(),
             Op::Failure(crate::stream::Failure::Overflow) => ".error .overflow".into(),
             Op::Failure(crate::stream::Failure::OutOfMemory) => ".error .memory".into(),
+            Op::Failure(crate::stream::Failure::Variant(member, index))
+                if variant(dest) == Some(member) =>
+            {
+                format!(".variantCtor {index} []")
+            }
+            Op::Failure(crate::stream::Failure::Variant(member, index))
+                if machine && dest == Ty::Error(member) && aliases.fieldless_enum(member) =>
+            {
+                format!(".constant {index}")
+            }
             Op::Failure(crate::stream::Failure::Variant(member, index)) => {
                 let schema = fieldless(&program.aliases, member)
                     .ok_or_else(|| unsupported("this error variant"))?;
@@ -718,7 +830,7 @@ pub fn extract_with_mode(
     let sig = &program.signatures[index];
     let files = sources.diagnostic_sources().collect::<Vec<_>>();
     let file_id = |span: &Span| files.partition_point(|(_, _, base)| *base <= span.start) - 1;
-    calls::check_contract(sig, false).map_err(|e| e.render_files(sources))?;
+    calls::check_contract(sig, calls::Site::Boundary).map_err(|e| e.render_files(sources))?;
     let mut selection = Selection::new(index, sig, assumptions);
     let mut definitions = Vec::new();
     let mut layouts = Vec::new();

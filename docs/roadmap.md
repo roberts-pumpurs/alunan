@@ -44,9 +44,9 @@ the reference programs.
 The [repository search commands](#search-progress) pass the
 [release checks](general-purpose.md#search-release-check) within the
 limits below. The [task runner](#task-runner-progress) runs real builds
-and skips current outputs. The scheduler proof still needs the checks
-that select a job. The [document client](#document-client-progress)
-is in progress.
+and skips current outputs. Lean checks which job can start in ten
+scheduler cases. The [document client](#document-client-progress)
+and [store](#durable-store-progress) have working native commands.
 Keep the [reference programs](#p0-keep-the-reference-programs-working)
 working as the library grows. The [delivery plan](general-purpose.md)
 lists dependencies and acceptance tests for all six waves.
@@ -130,8 +130,10 @@ twice. The second run starts no tools. Changing the generator starts
 
 [Cancellation and completion](adr/0408-task-machine.md) agree on 237
 cases across Lean, the interpreter and native code. These checks cover
-the final task bytes. The proof of which job can start next still needs
-the dependency callback.
+the final task bytes. Ten [job selection cases](adr/0416-task-eligibility.md)
+include the caller's dependency lookup. Lean rejects a change that lets
+a dependent task start after its prerequisite fails. These cases cover
+up to three tasks and stop before launching a process.
 The [implementation checklist](implementation.md#task-runner) tracks actual
 launches, filesystem observations and reuse of earlier results.
 

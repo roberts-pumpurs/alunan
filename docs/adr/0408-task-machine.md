@@ -86,8 +86,9 @@ the kernel proofs and two counterexamples. In one temporary copy,
 marks a failed task as `Succeeded`. Each change preserves the return
 value and breaks the state check.
 
-These bounded proofs leave arbitrary lengths, `claim`, `ready`, process
-launch, termination and eventual completion open.
+[ADR 0416](0416-task-eligibility.md) checks `claim` and `ready` with
+the caller's dependency lookup on ten inputs. Arbitrary lengths, process
+launch, termination and eventual completion remain open.
 In a separate [engine test](../../tests/task_machine.py),
 the original caller cancels while `build` and `test` run. It must wait
 for both tasks and refuse to start the independent `docs` task or the

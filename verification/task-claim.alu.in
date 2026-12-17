@@ -1,0 +1,34 @@
+use std::io::{Stdin, Stdout, readToEnd, writeAll};
+
+fn choose(data: Bytes, state: &mut [u8]) -> Result<Launch, GraphError> {
+    claim(data, &mut state, reference)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout, Stall {
+    if argv.len() != 2 { return 2; }
+    let mut state = [0u8; 3];
+    let Ok(n) = readToEnd(&mut state) else { return 2; };
+    let mut decision = [0u8; 2];
+    match choose(argv[1], &mut state[0..n]) {
+        Ok(launch) => match move launch {
+            Launch.Start(task) => {
+                if task >= n { return 3; }
+                decision[1] = lowByte(task);
+            },
+            Launch.Wait => { decision[0] = 1u8; },
+            Launch.Done => { decision[0] = 2u8; },
+        },
+        Err(GraphError.At(at, problem)) => {
+            match move problem {
+                Problem.Missing => {},
+                _: Problem => { return 4; },
+            };
+            if at > 255 { return 4; }
+            decision[0] = 3u8;
+            decision[1] = lowByte(at);
+        },
+    };
+    let Ok(sent) = writeAll(&decision[0..2]) else { return 5; };
+    let Ok(written) = writeAll(&state[0..n]) else { return 5; };
+    0
+}
