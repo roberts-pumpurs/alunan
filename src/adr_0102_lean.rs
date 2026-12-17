@@ -108,8 +108,14 @@ impl Graph<'_, '_> {
             return Ok(n);
         }
         let n = self.types.len();
-        self.types
-            .push(self.checked_type(self.body.locals[id].0, span)?);
+        // Mutable arrays are frame-local. Signatures still go through
+        // checked_type, which rejects mutable references across calls.
+        let ty = self.body.locals[id].0;
+        self.types.push(if ty == Ty::ByteArray {
+            ".array".into()
+        } else {
+            self.checked_type(ty, span)?
+        });
         self.slots.insert(id, n);
         Ok(n)
     }
@@ -223,7 +229,12 @@ impl Graph<'_, '_> {
             }
             Op::Bits(..) => return Err(unsupported("bit operations")),
             Op::Convert(..) => return Err(unsupported("numeric conversions")),
-            Op::Slice(..) => return Err(unsupported("slicing")),
+            Op::Array(crate::moves::ArrayInit::Fill(byte), n) => format!(".fill {byte} {n}"),
+            Op::Array(crate::moves::ArrayInit::Copy(src), n) => {
+                format!(".copyArray {} {n}", slot(src)?)
+            }
+            Op::Store(x, k, b) => format!(".storeByte {} {} {}", slot(x)?, slot(k)?, slot(b)?),
+            Op::Slice(x, a, b) => format!(".slice {} {} {}", slot(x)?, slot(a)?, slot(b)?),
             Op::Abort => return Err(unsupported("abort")),
             Op::Rust(crate::adr_0092_binding_generation::Operation::Invoke(index), ref args) => {
                 let args = args.iter().map(|&x| slot(x)).collect::<Result<Vec<_>>>()?;
@@ -247,7 +258,6 @@ impl Graph<'_, '_> {
             | Op::FieldAddress(..)
             | Op::LoadRef(..)
             | Op::StoreRef(..)
-            | Op::Array(..)
             | Op::FixedArena(..)
             | Op::OpenArena(..)
             | Op::Reset(..)
@@ -258,7 +268,6 @@ impl Graph<'_, '_> {
             | Op::Swap(..)
             | Op::Append { .. }
             | Op::Free { .. }
-            | Op::Store(..)
             | Op::Record(..)
             | Op::Field(..)
             | Op::FieldView(..)
@@ -314,6 +323,12 @@ impl Graph<'_, '_> {
             let mut code = Vec::new();
             for (offset, inst) in b.instructions.iter().enumerate() {
                 let span = &body.sites[inst.site];
+                if body.locals[inst.dest].0 == Ty::ByteArray && !matches!(inst.op, Op::Array(..)) {
+                    return Err(Error::new(
+                        span.clone(),
+                        "Lean export does not support mutable array aliases",
+                    ));
+                }
                 let op = self.op(&inst.op, span)?;
                 let dest = self.local(inst.dest, span)?;
                 self.sites

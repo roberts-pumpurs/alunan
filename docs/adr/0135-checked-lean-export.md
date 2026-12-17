@@ -36,7 +36,8 @@ before execution. Parameters occupy the first slots in declaration order.
 The exporter numbers other slots on first use and blocks in breadth-first
 order, starting at zero. The first branch successor is the true edge.
 
-The supported types are Bool, u8, u32, u64, usize and immutable Bytes.
+The supported types include Bool, u8, u32, u64, usize and immutable Bytes.
+[Fixed local arrays](0191-local-byte-arrays.md) support stores, copies and read-only slices.
 The graph can copy or take a local, compare scalars, negate a Boolean,
 read lengths and bytes, add, subtract, [multiply](0166-unsigned-products.md),
 wrap an addition, compute

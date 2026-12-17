@@ -32,8 +32,10 @@ the remaining P2 extensions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
    of a duplicated write. [Selectors](adr/0185-operation-selectors.md)
    cover both installed handlers. Run `cargo test --locked stream_reports_match`
-   for all 20 split points in both native commands. The Lean exporter
-   still needs mutable storage and allocation to cover the stream loop.
+   for all 20 split points in both native commands. [Local arrays](adr/0191-local-byte-arrays.md)
+   cover byte writes and read-only slices, including the server's `trim`.
+   Next, track a mutable loan through a helper and check that its caller
+   observes the write. The stream loop also needs dynamic allocation.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run

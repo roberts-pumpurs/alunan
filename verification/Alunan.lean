@@ -21,7 +21,7 @@ def Fault.family : Fault → Family
   | .bounds => .bounds
 
 inductive Ty where
-  | bool | u8 | u32 | u64 | usize | bytes | unit
+  | bool | u8 | u32 | u64 | usize | bytes | array | unit
   | result (ok : Ty) (err : Family)
   deriving BEq, DecidableEq
 
@@ -32,7 +32,7 @@ def Ty.limit (bits : Nat) : Ty → Nat
   | .u32 => 2^32
   | .u64 => 2^64
   | .usize => 2^bits
-  | .bytes | .result .. => 0
+  | .bytes | .array | .result .. => 0
 
 def Ty.unsigned : Ty → Bool
   | .u8 | .u32 | .u64 | .usize => true
@@ -47,7 +47,7 @@ inductive Value where
 
 def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
   | .scalar t n => expected == t && n < t.limit bits
-  | .bytes xs => expected == .bytes && xs.length < 2^bits && xs.all (· < 256)
+  | .bytes xs => (expected == .bytes || expected == .array) && xs.length < 2^bits && xs.all (· < 256)
   | .ok v => match expected with
     | .result t _ => v.valid bits t
     | _ => false
@@ -94,6 +94,10 @@ inductive Op where
   | take (src : Nat)
   | neg (src : Nat)
   | len (src : Nat)
+  | fill (byte size : Nat)
+  | copyArray (src size : Nat)
+  | storeByte (dst i byte : Nat)
+  | slice (src first past : Nat)
   | index (src i : Nat)
   | getByte (src i : Nat)
   | binary (op : Binary) (lhs rhs : Nat)
@@ -140,14 +144,19 @@ def Target.signature (p : Program) : Target → Option (List Ty × Ty)
 def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool := Id.run do
   let some t := d.locals[i.dest]? | return false
   let has := fun n ty => d.locals[n]? == some ty
+  let readable := fun n => has n .bytes || has n .array
   return match i.op with
     | .constant n => n < t.limit p.bits
-    | .bytes xs => (Value.bytes xs).valid p.bits t
-    | .copy x | .take x => has x t
+    | .bytes xs => t == .bytes && (Value.bytes xs).valid p.bits t
+    | .fill b n => t == .array && b < 256 && n < 2^p.bits
+    | .copyArray x n => t == .array && has x .array && n < 2^p.bits
+    | .storeByte x k b => t == .unit && has x .array && has k .usize && has b .u8
+    | .slice x a b => t == .bytes && readable x && has a .usize && has b .usize
+    | .copy x | .take x => t != .array && has x t
     | .neg x => t == .bool && has x .bool
-    | .len x => t == .usize && has x .bytes
-    | .index x k => t == .u8 && has x .bytes && has k .usize
-    | .getByte x k => t == .result .u8 .bounds && has x .bytes && has k .usize
+    | .len x => t == .usize && readable x
+    | .index x k => t == .u8 && readable x && has k .usize
+    | .getByte x k => t == .result .u8 .bounds && readable x && has k .usize
     | .ok x => match t with
       | .result ok _ => has x ok
       | _ => false
@@ -185,8 +194,17 @@ def Exit.valid (d : Definition) : Exit → Bool
       d.locals[dest]? == some ok && y < d.blocks.length && n < d.blocks.length
     | _ => false
 
+-- An array belongs to one frame. A call may pass a read-only slice.
+private def Ty.passable : Ty → Bool
+  | .array => false
+  | .result t _ => t.passable
+  | _ => true
+
 def Program.wellFormed (p : Program) : Bool :=
-  (p.bits == 32 || p.bits == 64) && (p.root :: p.helpers).all fun d =>
+  (p.bits == 32 || p.bits == 64) &&
+    (p.assumptions.all fun a => a.params.all Ty.passable && a.result.passable) &&
+    (p.root :: p.helpers).all fun d =>
+    d.params.all Ty.passable && d.result.passable &&
     d.locals.take d.params.length == d.params && !d.blocks.isEmpty && d.blocks.all fun b =>
       b.exit.valid d && b.code.all (Instruction.valid p d)
 
@@ -258,6 +276,17 @@ def byteAt? (xs : List Nat) (i : Nat) : Option Nat := xs[i]?
 private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
   | .constant n => some (.scalar ty n)
   | .bytes xs => some (.bytes xs)
+  | .fill b n => some (.bytes (List.replicate n b))
+  | .copyArray x n => do
+    let .bytes xs ← f.read x | none
+    guard (xs.length == n)
+    return .bytes xs
+  | .slice x a b => do
+    let .bytes xs ← f.read x | none
+    let .scalar .usize first ← f.read a | none
+    let .scalar .usize past ← f.read b | none
+    guard (first ≤ past && past ≤ xs.length)
+    return .bytes ((xs.drop first).take (past - first))
   | .copy x | .take x => f.read x
   | .neg x => do
     let .scalar .bool n ← f.read x | none
@@ -291,7 +320,7 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .ok v ← f.read x | none
     return v
   | .error e => some (.error e)
-  | .call .. => none  -- Calls change the machine stack in advance.
+  | .call .. | .storeByte .. => none  -- These also update the frame in advance.
 
 inductive State where
   | running (machine : Machine)
@@ -323,6 +352,13 @@ private def advance (p : Program) (m : Machine) : Option Transition := do
   let block ← d.blocks[f.block]?
   if let some i := block.code[f.offset]? then
     let next := {f with offset := f.offset + 1}
+    if let .storeByte x k b := i.op then
+      let .bytes xs ← f.read x | none
+      let .scalar .usize index ← f.read k | none
+      let .scalar .u8 byte ← f.read b | none
+      guard (index < xs.length)
+      let updated := next.store x (.bytes (xs.set index byte))
+      return .resume (updated.store i.dest (.scalar .unit 0)) m.callers
     if let .call target operands := i.op then
       let args ← operands.mapM f.read
       match target with

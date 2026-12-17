@@ -1,0 +1,12 @@
+fn first(data: Bytes) -> u8 {
+    if data.len() > 0 { return data[0]; }
+    0u8
+}
+
+fn savedByte(i: usize, byte: u8) -> u8 {
+    let mut buffer = [7u8; 3];
+    if i < 3 { buffer[i] = byte; }
+    let saved = copy buffer;
+    buffer[1] = 45u8;
+    first(&saved[1..3])
+}

@@ -94,6 +94,50 @@ def reject_untrusted_helpers(work):
             raise AssertionError(f"expected rejection of {forbidden}")
 
 
+def storage(work):
+    file = LIB / "array.alu"
+    graph = exercise(file.read_text(), "savedByte", [
+        (f"{i}, 91u8", f"{want}u8", f".scalar .usize {i}, .scalar .u8 91", f".scalar .u8 {want}")
+        for i, want in enumerate([7, 91, 7, 7])
+    ], work)
+    machine = export("savedByte", "--machine", file)
+    assert identity(machine, "graph") == identity(graph, "graph")
+    compile_graph(machine, "MachineRoot", work)
+    audit(work, "ArrayChecks", "ArrayChecks.changes", "ArrayChecks.independent",
+          "Subject.machine_agrees")
+
+    # A store at the length, a reversed range and an oversized end must
+    # get stuck. List.set, drop and take alone would silently accept them.
+    for original, wrong in [(".storeByte 2 0 1", ".storeByte 2 3 1"),
+                            (".slice 6 10 11", ".slice 6 11 10"),
+                            ("⟨11, .constant 3⟩", "⟨11, .constant 4⟩")]:
+        assert graph.count(original) == 1
+        check = work / "Stuck.lean"
+        check.write_text(graph.replace(original, wrong) +
+                         "example : Subject.program.run 64 [.scalar .usize 1, .scalar .u8 91] "
+                         "= some (.stuck []) := by decide +kernel\n")
+        execute("lean", check, cwd=work)
+    must_fail(graph.replace(".storeByte 2 0 1", ".storeByte 12 0 1"), work)
+
+    # Export the actual server item. Compare with the isolated driver before
+    # checking both executables and Lean on empty and nonempty header values.
+    server = ROOT / "examples/websocket"
+    original = export("handshake.alu::trim", "--bin", "server", "--locked", cwd=server)
+    source = (server / "src/handshake.alu").read_text()
+    start = source.index("fn trim(")
+    function = source[start:source.index("\n}", start) + 2]
+    cases = [("", ""), ("  ", ""), (" a ", "a"), ("a b", "a b"), ("\tx\t", "x")]
+    driver = work / "trim.alu"
+    checks = "".join(f'    if !equal(trim(b"{data}"), b"{want}") {{ return {i}; }}\n'
+                     for i, (data, want) in enumerate(cases, 1))
+    driver.write_text("use core::bytes::equal;\n" + function + "\nfn main() -> Int {\n" +
+                      checks.replace("\t", "\\t") + "    0\n}\n")
+    compare_driver(driver, work)
+    assert identity(export("trim", driver), "graph") == identity(original, "graph")
+    prove(original, [(f".bytes {list(s.encode())}", f".bytes {list(w.encode())}")
+                     for s, w in cases], work)
+
+
 def results(work):
     exercise((LIB / "patterns.alu").read_text(), "classify", [
         (f"{n}u8", f"{n}u8", f".scalar .u8 {n}", f".scalar .u8 {n}") for n in range(5)
@@ -328,10 +372,11 @@ def main(work):
                   requirement="example : Specification.rejectLongVersion Subject.program "
                               ":= Version.rejectLongVersion")
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
+    storage(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 37 cases. "
-          "The wasm32 width check passed. Lean rejected six mutations.")
+    print("Lean, interpreter and native code agree on 46 cases. "
+          "The wasm32 width check passed. Lean rejected seven mutations and stopped three invalid accesses.")
 
 
 if __name__ == "__main__":
