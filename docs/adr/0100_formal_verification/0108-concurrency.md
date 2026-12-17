@@ -12,6 +12,7 @@ connections on one worker against the fragment model, including
 [Consecutive messages](../0235-consecutive-fragment-sequences.md) preserve a live binding while resetting fragment state.
 [Split UTF-8](../0245-split-utf8-dispatch.md) checks each validator offset while a second peer completes a binary message.
 [Slot reuse across workers](../0253-split-utf8-slot-reuse.md) checks that the replacement starts at zero while the other peer keeps its own offset.
+[Replacement placement](../0262-replacement-listener.md) checks both workers under the production listener condition.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

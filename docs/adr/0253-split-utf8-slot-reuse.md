@@ -12,7 +12,7 @@ does each connection keep?
 ```sh
 rg -n 'readPhase|MessageState|validated|utf8Prefix' examples/websocket/src/frames.alu
 rg -n 'free_slot|prepare_task|munmap' src/adr_0071_host_environments/network.c
-rg -n 'PROBE_WORKERS|parallel and split|if split|bindings' tests/dispatch.py
+rg -n 'PROBE_WORKERS|if replacement|if split|bindings' tests/dispatch.py
 rg -n 'forget_offset|SplitReuse|Inherited' tests/dispatch_storage.py
 rg -n 'theorem admission|def represents|theorem untouched|theorem finish' verification/Dispatch.lean
 rg -n 'firstText|accepts|refines' verification/Storage.lean
@@ -32,10 +32,10 @@ its first frame until both peers have different worker IDs and the same
 slot number. The workers can park in either order. Match samples at
 `readFrame` return and check the parks in the scheduler history.
 
-In this run, only workers with no live task poll the listener.
-The second peer stays connected, so only the first worker can accept
-the replacement. Check the observed worker and slot again after admission.
-This selects a schedule without depending on which worker wins a race.
+The original probe let only idle workers poll the listener, forcing
+the replacement onto the first worker. [ADR 0262](0262-replacement-listener.md)
+keeps the production listener condition and checks both placements.
+Check the observed worker and slot again after admission.
 
 [Storage.firstText](../../verification/Storage.lean) proves that a text
 start immediately after admission enters with an idle tag and zero

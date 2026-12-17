@@ -55,8 +55,9 @@ Assume the token for each call designates the current loan and that
 stable until return. Byte alignment is one. Trust the generated C wrapper,
 native ABI, compilers, Charon's coverage of reachable code, Aeneas
 translation and library models.
-The static check covers one way to retain a pointer. It gives no general
-escape analysis or guarantees about callbacks, threads or allocators.
+The static check covers one way to retain a pointer. [ADR 0263](0263-checksum-pointer-uses.md)
+also checks uses of the pointer and slice in three extracted bodies.
+Neither check covers arbitrary callbacks, threads or allocators.
 
 Run the [pinned check](../../examples/rust-checksum/README.md#check-the-proof).
 Audit both theorems for dependencies outside `propext`, `Classical.choice`

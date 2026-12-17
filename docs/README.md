@@ -290,10 +290,14 @@ driver and interrupt APIs to the rules they depend on.
 | [0246. Run reviewed project rules on checked discards](adr/0246-project-lint-rules.md) | Proposed | Inspect pinned WebAssembly rules before approving a policy. Each rule sees four bytes per discard and has a fixed execution budget. |
 | [0250. Check two suspended writers at different offsets](adr/0250-two-suspended-writers.md) | Accepted for the prototype | Check that two parked tasks retry the right suffix in either wake order and keep their separate counts on shutdown. |
 | [0251. Grant native entropy to one locked Rust dependency graph](adr/0251-rust-entropy-graph.md) | Accepted on native targets | Pin randomness access to the selected Rust libraries, features and dependency edges. A changed graph needs a fresh review. |
+| [0252. Prove a break in a nested byte search](adr/0252-nested-search-break.md) | Accepted for the prototype | Use the facts at `break` to prove that the outer loop advances if the full-match test fails. |
 | [0253. Check split UTF-8 across workers and slot reuse](adr/0253-split-utf8-slot-reuse.md) | Accepted for the prototype | Keep independent validator offsets on two workers. Start the replacement connection at zero even when it takes the retired slot. |
 | [0254. Test staged MLIR lowering on checked byte loops](adr/0254-mlir-backend.md) | Proposed | Compare specialized C, direct LLVM and MLIR on the WebSocket mask and a byte copy. Keep the existing backend throughout the experiment. |
 | [0255. Inspect a named Option with if let](adr/0255-borrowed-option-conditions.md) | Proposed | Test `&opt` in more than one branch, then consume the same saved value with `move opt`. |
 | [0258. Pin local Rust inputs for native entropy](adr/0258-rust-entropy-sources.md) | Accepted on native targets | Require a new source review when a local manifest, compiled module or included file changes under an entropy graph grant. |
+| [0260. Follow a fallible byte cursor through the Lean machine](adr/0260-fallible-cursor-machine.md) | Accepted for the prototype | Check each returned byte, the move of the option and the remaining count on success and failure. |
+| [0262. Check both workers under the production listener policy](adr/0262-replacement-listener.md) | Accepted for the prototype | Let either worker accept a replacement while the other rolls back its reservation. Check the bytes and offsets for both peers. |
+| [0263. Check how the extracted checksum uses the loan](adr/0263-checksum-pointer-uses.md) | Accepted for the reviewed checksum | Trace the pointer and slice through the bridge, adapter and byte reads. Reject forwarding to an extra helper even if it preserves the checksum. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

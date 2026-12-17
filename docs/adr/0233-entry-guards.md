@@ -51,6 +51,6 @@ graph check and fail the proof. In `tick`, the `delay != 0` guard
 justifies `delay - 1` before the [counter reset loop](0210-lexicographic-descent.md).
 
 [ADR 0243](0243-inner-update-branches.md) covers the branch inside
-the inner update. Replace its early return with `break` to see the
-remaining obligation. Check the spans of both comparisons, the fuel
-goal and both inputs' length and byte bounds in the diagnostic.
+the inner update. [ADR 0252](0252-nested-search-break.md) covers a
+`break` in place of its early return. A decision shared by the two
+arms still leaves an open obligation.

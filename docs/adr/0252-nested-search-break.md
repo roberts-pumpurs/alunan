@@ -36,9 +36,31 @@ the pattern has at least one byte. The outer guard then gives
 to the inner header requires a larger `i`. A return still has to
 produce a valid result.
 
-The proof establishes termination and a valid Boolean. It does not
-say whether the search finds a match. The generator still stops at
-a cycle within the update or a decision it would have to expand twice.
+The proof establishes termination and a valid Boolean. To see the
+limit, insert `if pattern.len() == 1 { return true; }` immediately
+before `i += 1` in [`matches`](../../tests/programs/comptime.alu).
+For `matches(b"a", b"a")` both engines return `true`. Change the
+inserted `return true` to `break` and both return `false`. The loop
+exits with `i` still zero, so the full-match test fails. Lean proves
+totality in both cases. Proving the search finds every match requires
+a separate specification.
+
+The [occurrence specification](../../verification/Occurrence.lean)
+requires the same result as a search over every valid offset. For the
+modified program, export `matches` as the root. At both 32 and 64 bits
+the following evaluation contradicts that specification on byte 97.
+
+```lean
+example : Subject.program.run 128 [.bytes [97], .bytes [97]] =
+    some (.returned (.scalar .bool 0) []) := by decide +kernel
+```
+
+The [independent model](../../verification/MatchModel.lean) finds the
+match at offset zero. The [proof for the original search](../../verification/Matcher.lean)
+establishes agreement for every valid input.
+
+The generator still stops at a cycle within the update or a decision
+it would have to expand twice.
 
 ## Check
 

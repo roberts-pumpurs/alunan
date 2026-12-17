@@ -62,9 +62,14 @@ the remaining P2 extensions.
    `i < n` or `n > i`. [Entry guards](adr/0233-entry-guards.md)
    cover a separate return for an empty pattern. [Branching updates](adr/0243-inner-update-branches.md)
    prove that `matchesPairs` can advance by one or two bytes and still
-   terminate. Replace the early return with `break` to see the open
-   fuel goal, both comparison spans and both inputs' bounds. The next
-   proof must carry the exit facts into the full-match test.
+   terminate. A [break](adr/0252-nested-search-break.md) now carries
+   the inner guard into the full-match test. Redirect it to the inner
+   loop without advancing and require Lean to reject the proof.
+   Check the [occurrence specification](../verification/Occurrence.lean)
+   separately. The `break` variant terminates but misses a one-byte
+   exact match. If two arms reach another decision, the open fuel
+   goal shows three comparison spans and both inputs' bounds. Next,
+   share the proof after that join.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
@@ -98,10 +103,13 @@ the remaining P2 extensions.
    schedules recover both admission slots. Lean checks the individual
    traces. The native probe checks wake order and cleanup with scripted
    writes. Delivery to stdout and eventual readiness remain open.
-   The [fallible cursor](../tests/programs/fallible-finite-cursor.alu)
-   passes the compiler's progress check. Lean export of `scan` stops at
-   `Result<Bool, Fault>`. Compare the exported return and final counter
-   with both engines for byte 0, byte 255, exhaustion and failure.
+   The [finite cursor](adr/0260-fallible-cursor-machine.md) returns
+   `Some(255)`, `Some(0)` and `None` from a starting count of two.
+   All three engines agree on the result and final count for inputs
+   0 through 3. Reject a copied option and a decrement that preserves
+   the error. Next, check that the [I/O reader](../tests/programs/fallible-cursor.alu)
+   makes no second read after EOF. The [lending scan](../tests/programs/lending-cursor.alu)
+   still stops at the two-field `Pairs` constructor during export.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run
@@ -135,9 +143,12 @@ the remaining P2 extensions.
    [Two workers](adr/0253-split-utf8-slot-reuse.md) keep offsets 1 and 2
    in slots with the same local number. After the first peer closes,
    its replacement starts at zero and receives `new🌍!`. The other peer
-   receives `bc€`. The probe lets only idle workers accept connections
-   to force slot reuse. Next, check both possible placements of the
-   replacement with the production listener policy.
+   receives `bc€`. Under the [production listener condition](adr/0262-replacement-listener.md)
+   both workers reserve capacity. Run each worker first and require the
+   other to roll back. The replacement can reuse the retired slot or
+   take a second slot beside the live peer. The proof covers consecutive
+   retirement, admission and first text frame. Next, let the live peer
+   advance between admission and the replacement's first frame.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).
@@ -150,8 +161,12 @@ the remaining P2 extensions.
    check covers `incrementSum(255u8)` on arm64 macOS. A separate
    [compiled probe](adr/0236-checksum-byte-arguments.md) takes every
    byte argument. Five mutations still return true for all 256 inputs.
-   Lean must reject each. Pointer provenance and synchronous returns
-   remain assumptions.
+   Lean must reject each. The [loan check](adr/0263-checksum-pointer-uses.md)
+   follows the pointer into the slice and the slice through the adapter
+   to the byte reads. Reject forwarding to an empty helper, an address
+   cast, a redirected call and pointer recovery before translation.
+   Native pointer provenance, synchronous return and the absence of
+   hidden retention remain assumptions.
 
 ## P0. Keep the reference programs working
 

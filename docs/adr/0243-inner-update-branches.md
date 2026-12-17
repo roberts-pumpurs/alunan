@@ -42,8 +42,8 @@ specify which inputs match.
 
 Allow a shared sequence of jumps, but stop if a path cycles or the
 generator would expand the same decision twice. This limits duplication
-in the proof. A `break` reaches the full-match test that the enclosing
-proof already handles. That path still needs a separate proof.
+in the proof. [ADR 0252](0252-nested-search-break.md) reuses the
+enclosing proof when a `break` reaches the full-match test.
 
 ## Check
 
@@ -53,5 +53,6 @@ Stall either step, advance by three, weaken the second length check,
 use the pattern length as either index or return an uninitialized
 Boolean. Each graph must pass the graph check and fail the proof.
 
-Replace the early return with `break`. Check the original spans of
-both comparisons, the fuel goal and both inputs' length and byte bounds.
+Replace the early return with `break`. Require a proof at both widths.
+Then make both arms reach another decision. Check all three comparison
+spans, the fuel goal and both inputs' length and byte bounds.

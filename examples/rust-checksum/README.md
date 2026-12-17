@@ -118,8 +118,11 @@ The [reuse proof](../../docs/adr/0204-checksum-reuse.md) checks two
 calls on the same local array. Swapping the bytes preserves the sum.
 The second event must still show the new order. The proof gives the
 second loan a fresh identity. The checker rejects a bridge that saves
-the pointer in a static. Neither check detects a dangling native pointer
-at runtime.
+the pointer in a static. The [loan check](../../docs/adr/0263-checksum-pointer-uses.md)
+also follows the pointer through the extracted Rust bodies before
+Aeneas translates them. Passing it to an empty helper fails this check
+even if the checksum stays the same. A dangling native pointer can
+still go undetected at runtime.
 
 The [ordered call proof](../../docs/adr/0211-checksum-answers.md)
 checks `incrementSum` for every first byte. Changing the second byte
