@@ -1,0 +1,17 @@
+version = 1
+
+[[package]]
+name = "probe"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+base64_codec = "vendor/base64"
+
+[[package]]
+name = "base64"
+version = "0.1.0"
+source = "vendor/base64"
+blake3 = "86438fd4e7cf2e4b0d2cc05ee3983f8c45e0079bc24cc60bc609c18257c0cc79"
+
+[package.dependencies]

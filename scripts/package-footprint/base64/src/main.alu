@@ -1,0 +1,9 @@
+use base64_codec::base64;
+use core::bytes::equal;
+
+fn main(args: &[Bytes]) -> Int {
+    if args.len() != 3 { return 2; }
+    let mut buffer = [0u8; 64];
+    let Ok(n) = base64(args[1], &mut buffer) else { return 3; };
+    if equal(&buffer[0..n], args[2]) { 0 } else { 1 }
+}
