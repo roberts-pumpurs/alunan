@@ -34,8 +34,9 @@ to prove that the addition fits.
 ## Decision
 
 Use [`if let`](0226-conditionals.md) to inspect a borrowed result
-inside a branch. Use this declaration when the successful binding
-must stay in scope after the failure block.
+or [option](0255-borrowed-option-conditions.md) inside a branch.
+Use this declaration when the successful binding must stay in scope
+after the failure block.
 
 Allow a local declaration to bind one payload when the other case
 cannot reach the next statement. In the frame reader, bind `count`
@@ -70,7 +71,8 @@ Input = call | method call | "move" Name
 
 Require a fresh, immutable name. Reject `_`, `mut`, and shadowing.
 `Ok(x)` selects every success of a [Result](0009-recoverable-errors.md).
-`Some(x)` selects a present [optional view](0025-bytes-and-text.md).
+`Some(x)` selects a present [byte](0224-iterators.md) or
+[view](0025-bytes-and-text.md).
 Both patterns can fail by type. Plain name, pair and record declarations
 still have to match every input. An irrefutable `let x = f() else { ... };`
 gets a diagnostic at `else` suggesting plain `let`.

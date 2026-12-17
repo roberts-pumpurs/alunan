@@ -4678,3 +4678,8 @@ fn if_let_runs_only_reached_guards_and_reuses_the_proved_index() {
         &["error", "A\nD\nmiss", "A\nB\nhit", "A\nB\nC\nD\nmiss"],
     );
 }
+
+#[test]
+fn if_let_inspects_cursor_bytes_and_views_before_a_move() {
+    compare_statuses("if-let-option", &[0]);
+}

@@ -6239,3 +6239,33 @@ fn if_let_rechecks_the_guard_and_the_scope_after_an_edit() {
     let edited = invoke(home, &file, "run", &["x", "x"]);
     assert_eq!(edited.stdout, b"A\nB\nC\nD\nmiss\n");
 }
+
+#[test]
+fn if_let_option_rechecks_borrows_and_moves_after_an_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/if-let-option.alu");
+    for (from, to, reason) in [
+        ("&saved", "saved", "use &name"),
+        ("move saved", "saved", "move name"),
+        ("move saved", "&saved", "move name"),
+        (
+            "if seen",
+            "if let Some(x) = &saved { return 4; } if seen",
+            "moved Option",
+        ),
+        (
+            "if value ==",
+            "if let Some(x) = &saved { return 4; } if value ==",
+            "moved Option",
+        ),
+        (" && data.len() > 0", "", "cannot prove the byte index"),
+    ] {
+        fs::write(&file, source).unwrap();
+        let run = invoke(home, &file, "run", &[]);
+        assert!(run.status.success(), "{run:?}");
+        let diagnostic = rejected_edits(home, &file, &source.replacen(from, to, 1));
+        assert!(diagnostic.contains(reason), "{diagnostic}");
+    }
+}

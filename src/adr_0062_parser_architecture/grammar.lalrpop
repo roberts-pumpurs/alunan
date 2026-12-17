@@ -278,9 +278,9 @@ IfBranch: Branch = {
         }
         let name = match input.kind {
             Kind::Shared(name) => name,
-            Kind::Move(_) => return Err(Issue::User { error: (input.span, "use match move to consume the result") }),
+            Kind::Move(_) => return Err(Issue::User { error: (input.span, "use match move to consume the value") }),
             Kind::Borrow(_) => return Err(Issue::User { error: (input.span, "use match &mut for exclusive access") }),
-            Kind::Name(_) => return Err(Issue::User { error: (input.span, "if let expects a shared result, use &name") }),
+            Kind::Name(_) => return Err(Issue::User { error: (input.span, "if let expects a shared Result or Option, use &name") }),
             _ => return Err(Issue::User { error: (input.span, "name the result first, then use &name in if let") }),
         };
         if let Some(p) = positions { p.arm(&pattern, input.span.end..end); }

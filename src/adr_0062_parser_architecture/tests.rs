@@ -325,3 +325,65 @@ fn if_let_reading_a_scalar_field_still_needs_the_borrowed_record() {
     assert_eq!(err.labels()[0].0.start, bad.rfind("entry.count").unwrap());
     assert!(err.message.contains("conflicting borrow"), "{err:?}");
 }
+
+#[test]
+fn if_let_option_requires_a_shared_name_and_scopes_the_payload_to_success() {
+    for (statement, reason) in [
+        ("if let Some(x) = move opt {}", "match move"),
+        ("if let Some(x) = &mut opt {}", "match &mut"),
+        ("if let Some(x) = Some(0u8) {}", "name the result"),
+        ("if let Ok(x) = &opt {}", "expected Some"),
+        ("if let Some(x: u8) = &opt {}", "expected Some"),
+        ("if let Some(opt) = &opt {}", "shadows"),
+        ("let Some(x) = move opt;", "expected `else`"),
+        ("let Some(x) = move opt else {};", "must diverge"),
+    ] {
+        let source = format!("fn f(opt: Option<u8>) -> Int {{ {statement} 0 }}");
+        let err = compile(&source).err().expect(statement);
+        assert!(err.message.contains(reason), "{statement}: {err:?}");
+    }
+    for tail in [
+        "else if x == 0u8 { return 2; }",
+        "else { discard x; }",
+        "discard x;",
+    ] {
+        let source = format!(
+            "fn f(opt: Option<u8>) -> Int {{
+                if let Some(x) = &opt && x == 1u8 {{ return 1; }} {tail} 0
+            }}"
+        );
+        let err = compile(&source).err().expect(tail);
+        assert_eq!(&source[err.span], "x");
+        assert!(err.message.contains("unknown variable"));
+    }
+}
+
+#[test]
+fn if_let_option_keeps_the_source_live_through_the_last_view_use() {
+    let program = |body: &str| {
+        format!(
+            "fn f() -> Unit {{
+            let mut buf = [1u8; 3];
+            let hit = Some(&buf[0..3]);
+            {body}
+        }}"
+        )
+    };
+    let test = "if let Some(data) = &hit && data.len() > 0";
+    let write = "buf[0] = 2u8;";
+    let read = "discard data[0];";
+    compile(&program(&format!(
+        "{test} {{ {read} {write} }} else {{ {write} }}"
+    )))
+    .unwrap();
+    for body in [
+        format!("{write} {test} {{ {read} }}"),
+        format!("{test} {{ {write} {read} }}"),
+        format!(r#"let view = {test} {{ data }} else {{ b"" }}; {write} discard view.len();"#),
+    ] {
+        let source = program(&body);
+        let err = compile(&source).err().expect(&body);
+        assert!(err.message.contains("invalidate borrowed bytes"), "{err:?}");
+        assert_eq!(&source[err.span], "buf[0]");
+    }
+}
