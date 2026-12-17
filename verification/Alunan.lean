@@ -30,6 +30,7 @@ def Fault.family : Fault → Family
 inductive Ty where
   | bool | u8 | u32 | u64 | usize | bytes | array | unit
   | result (ok : Ty) (err : Family)
+  | capture (localType : Ty)
   deriving BEq, DecidableEq
 
 def Ty.limit (bits : Nat) : Ty → Nat
@@ -39,7 +40,7 @@ def Ty.limit (bits : Nat) : Ty → Nat
   | .u32 => 2^32
   | .u64 => 2^64
   | .usize => 2^bits
-  | .bytes | .array | .result .. => 0
+  | .bytes | .array | .result .. | .capture .. => 0
 
 def Ty.unsigned : Ty → Bool
   | .u8 | .u32 | .u64 | .usize => true
@@ -152,21 +153,38 @@ structure Program where
 
 def Program.lookup (p : Program) (i : Nat) := (p.root :: p.helpers)[i]?
 
+-- Captures precede the declared parameters. They are private to the
+-- installation, even when a helper forwards them to another call.
+private def Ty.isCapture : Ty → Bool
+  | .capture _ => true
+  | _ => false
+
+private def Ty.localType : Ty → Ty
+  | .capture t => t
+  | t => t
+
+private def Ty.loan (ty : Ty) := ty == .array || ty.isCapture
+
 def Target.signature (p : Program) : Target → Option (List Ty × Ty)
   | .body i | .handler _ i .plain => (p.lookup i).map fun d => (d.params, d.result)
   | .handler _ i .readCount => do
     let d ← p.lookup i
-    guard (d.params == [.array] && d.result == .result .usize .read)
+    guard (d.params.dropWhile Ty.isCapture == [.array] && d.result == .result .usize .read)
     return (d.params, d.result)
   | .assumed i => p.assumptions[i]?.map fun a => (a.params, a.result)
 
--- Each pair identifies a parameter in the child and its slot in the caller.
-private def loans (params : List Ty) (args : List Nat) : List (Nat × Nat) :=
+-- Keep the formal type to distinguish a captured array from the read destination.
+private structure Loan where
+  ty : Ty
+  param : Nat
+  slot : Nat
+
+private def loans (params : List Ty) (args : List Nat) : List Loan :=
   (params.zipIdx.zip args).filterMap fun ((ty, param), slot) =>
-    if ty == .array then some (param, slot) else none
+    if ty.loan then some ⟨ty, param, slot⟩ else none
 
 private def distinctLoans (target : Target) (params : List Ty) (args : List Nat) : Bool :=
-  let slots := (loans params args).map Prod.snd
+  let slots := (loans params args).map Loan.slot
   match target with
   | .body _ | .handler .. => decide slots.Nodup
   | .assumed _ => slots.isEmpty
@@ -201,7 +219,7 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
     | .error e => (Value.error e).valid p.bits t
     | .call target args => match target.signature p with
       | some (params, result) =>
-        t == result && args.map (fun x => d.locals[x]?) == params.map some &&
+        t == result && args.map (fun x => d.locals[x]?) == params.map (fun t => some t.localType) &&
           distinctLoans target params args
       | none => false
     | .binary op x y =>
@@ -229,17 +247,21 @@ def Exit.valid (d : Definition) : Exit → Bool
 
 -- Mutable loans are internal to a program. No array crosses a boundary.
 private def Ty.passable : Ty → Bool
-  | .array => false
+  | .array | .capture _ => false
   | .result t _ => t.passable
   | _ => true
+
+private def validParams (params : List Ty) : Bool :=
+  (params.takeWhile Ty.isCapture).all (fun t => t == .capture .usize || t == .capture .array) &&
+    (params.dropWhile Ty.isCapture).all (fun t => t == .array || t.passable)
 
 def Program.wellFormed (p : Program) : Bool :=
   (p.bits == 32 || p.bits == 64) &&
     p.root.params.all Ty.passable &&
     (p.assumptions.all fun a => a.params.all Ty.passable && a.result.passable) &&
     (p.root :: p.helpers).all fun d =>
-    d.params.all (fun t => t == .array || t.passable) && d.result.passable &&
-    d.locals.take d.params.length == d.params && !d.blocks.isEmpty && d.blocks.all fun b =>
+    validParams d.params && d.result.passable &&
+    d.locals.take d.params.length == d.params.map Ty.localType && !d.blocks.isEmpty && d.blocks.all fun b =>
       b.exit.valid d && b.code.all (Instruction.valid p d)
 
 structure Frame where
@@ -412,10 +434,13 @@ def leave (stack : List Continuation) (v : Value) : Transition :=
   | c :: rest => .resume (c.frame.store c.dest v) rest (c.site.map fun site => .reply site v)
 
 private def suspend (next : Frame) (params : List Ty) (args : List Nat) : Option Frame := do
-  if !params.contains .array then return next
+  if !params.any Ty.loan then return next
   let mut saved := next
   let mut taken : List Region := []
-  for (_, slot) in loans params args do
+  for ⟨ty, _, slot⟩ in loans params args do
+    if ty == .capture .usize then
+      saved := {saved with slots := saved.slots.set slot none}
+      continue
     let region ← next.region slot
     guard (taken.all (region.disjoint ·))
     taken := region :: taken
@@ -448,7 +473,7 @@ def readReplyFits (bytes : List Nat) : Value → Bool
 -- parameter mapping from that instruction on every return path.
 private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
     Option Transition := do
-  if !d.params.contains .array then return leave m.callers v
+  if !d.params.any Ty.loan then return leave m.callers v
   let c :: rest := m.callers | none
   let parent ← p.lookup c.frame.function
   let block ← parent.blocks[c.frame.block]?
@@ -459,9 +484,14 @@ private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
     | .assumed _ => none
   guard (child == m.active.function)
   let mut frame := c.frame
-  for (param, slot) in loans d.params args do
-    let .bytes xs ← m.active.read param | none
-    if let .handler _ _ .readCount := target then guard (readReplyFits xs v)
+  for ⟨ty, param, slot⟩ in loans d.params args do
+    let value ← m.active.read param
+    if ty == .capture .usize then
+      frame := frame.store slot value
+      continue
+    let .bytes xs := value | none
+    if let .handler _ _ .readCount := target then
+      if ty == .array then guard (readReplyFits xs v)
     frame ← frame.restore slot xs
   return leave ({c with frame} :: rest) v
 
@@ -493,7 +523,7 @@ private def advance (p : Program) (m : Machine) : Option Transition := do
           | _ => none
         let saved ← suspend next child.params operands
         return .resume (child.start k args) (⟨saved, i.dest, site⟩ :: m.callers)
-          (site.map fun s => .request s args)
+          (site.map fun s => .request s (args.drop (child.params.takeWhile Ty.isCapture).length))
     let value ← evaluate p f (← d.locals[i.dest]?) i.op
     let out := match i.op with
       | .take x => {next with slots := f.slots.set x none}

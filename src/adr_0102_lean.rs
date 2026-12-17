@@ -80,6 +80,17 @@ fn ty(t: Ty) -> Option<String> {
     .map(str::to_owned)
 }
 
+fn capture_type(ty: Ty, span: &Span) -> Result<&'static str> {
+    match ty {
+        Ty::Usize => Ok(".usize"),
+        Ty::ByteArray => Ok(".array"),
+        _ => Err(Error::new(
+            span.clone(),
+            "Lean export only supports handler captures of &mut usize and &mut [u8]",
+        )),
+    }
+}
+
 enum Origin {
     Definition,
     Instruction { block: usize, offset: usize },
@@ -95,6 +106,7 @@ struct Graph<'a, 's> {
     body: &'a Body,
     slots: la_arena::ArenaMap<LocalId, usize>,
     types: Vec<String>,
+    provider_slots: Vec<std::ops::Range<usize>>,
     blocks: la_arena::ArenaMap<BlockId, usize>,
     queue: Vec<BlockId>,
     sites: Vec<(Origin, Span)>,
@@ -171,8 +183,12 @@ impl Graph<'_, '_> {
                 format!(".binary .{name} {} {}", slot(x)?, slot(y)?)
             }
             Op::Call(ref target, ref args, _) => {
-                let args = args.iter().map(|&x| slot(x)).collect::<Result<Vec<_>>>()?;
-                format!(".call {} {args:?}", self.target(target, span)?)
+                let mut operands = Vec::new();
+                let target = self.target(target, &mut operands, span)?;
+                for &id in args {
+                    operands.push(self.local(id, span)?);
+                }
+                format!(".call {target} {operands:?}")
             }
             Op::CheckedAdd(x, y) => format!(".binary .checkedAdd {} {}", slot(x)?, slot(y)?),
             Op::GetByte(x, k) => format!(".getByte {} {}", slot(x)?, slot(k)?),
@@ -311,17 +327,45 @@ impl Graph<'_, '_> {
             .join(", "))
     }
 
+    fn bind_parameters(&mut self, sig: &Signature) -> Result<String> {
+        // Helpers receive each provider's captures before their own parameters.
+        // Methods already have local IDs for their captures in the checked body.
+        for provider in &self.instance.providers {
+            let start = self.types.len();
+            if let Some((owner, index)) = *provider {
+                let installer = &self.program.bodies[owner];
+                let installation = &installer.installations[index];
+                for &id in &installation.captures {
+                    self.types
+                        .push(capture_type(installer.locals[id].0, &installation.span)?.into());
+                }
+            }
+            self.provider_slots.push(start..self.types.len());
+        }
+        let mut locals = self.body.locals.iter();
+        for (id, local) in locals.by_ref().take(sig.captures.len()) {
+            self.slots.insert(id, self.types.len());
+            self.types.push(capture_type(local.0, &sig.span)?.into());
+        }
+        let mut params: Vec<_> = self
+            .types
+            .iter()
+            .map(|t| format!("(.capture {t})"))
+            .collect();
+        for (id, _) in locals.take(sig.params.len()) {
+            let slot = self.local(id, &sig.span)?;
+            params.push(self.types[slot].clone());
+        }
+        if self.instance == self.selection.queue[0] {
+            return self.parameters(sig);
+        }
+        Ok(params.join(", "))
+    }
+
     fn encode(&mut self, sig: &Signature) -> Result<String> {
         let body = self.body;
         let result = self.checked_type(sig.result, &sig.span)?;
-        for (id, _) in body.locals.iter().take(sig.params.len()) {
-            self.local(id, &sig.span)?;
-        }
-        let params = if self.instance == self.selection.queue[0] {
-            self.parameters(sig)?
-        } else {
-            self.types.join(", ")
-        };
+        let params = self.bind_parameters(sig)?;
         self.block(body.entry);
         let mut blocks = Vec::new();
         while let Some(&id) = self.queue.get(blocks.len()) {
@@ -447,6 +491,7 @@ pub fn extract(
             selection: &mut selection,
             slots: Default::default(),
             types: vec![],
+            provider_slots: vec![],
             blocks: Default::default(),
             queue: vec![],
             sites: vec![(Origin::Definition, sig.span.clone())],

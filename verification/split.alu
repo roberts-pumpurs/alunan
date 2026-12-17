@@ -1,0 +1,118 @@
+use std::io::*;
+
+effect Input {
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError>;
+}
+
+effect Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError>;
+}
+
+handler Source(cursor: &mut usize, split: &mut usize, cancel: &mut usize) implements Input {
+    fn read(into: &mut [u8])
+        -> Result<{ n: usize | n <= into.len() }, ReadError> {
+        let data = b"abc\nd";
+        if cursor >= data.len() {
+            if cursor == data.len() { cursor += 1; }
+            if cancel == 1 {
+                if into.len() > 0 { into[0] = 33u8; }
+                return Err(ReadError.Cancelled);
+            }
+            return Ok(0);
+        }
+        let mut n = 0;
+        while n < into.len() && cursor < data.len() {
+            into[n] = data[cursor];
+            cursor += 1;
+            n += 1;
+            if cursor == split { return Ok(n); }
+        }
+        Ok(n)
+    }
+}
+
+handler Collect(out: &mut [u8], used: &mut usize) implements Output {
+    fn line(bytes: Bytes) -> Result<Unit, WriteError> {
+        if used > out.len() { return Err(WriteError.Full); }
+        if bytes.len() >= out.len() - used { return Err(WriteError.Full); }
+        let mut i = 0;
+        while i < bytes.len() {
+            out[used + i] = bytes[i];
+            i += 1;
+        }
+        used += bytes.len();
+        out[used] = 10u8;
+        used += 1;
+        Ok(())
+    }
+}
+
+fn scan() -> Result<u8, ReadError> needs Input, Output {
+    let mut chunk = [0u8; 5];
+    let mut pending = [0u8; 5];
+    let mut used = 0;
+    let mut reads = 0;
+    while reads < 3 {
+        reads += 1;
+        let n = Input.read(&mut chunk)?;
+        if n == 0 {
+            if used > 0 {
+                match Output.line(&pending[0..used]) {
+                    Ok(_) => {},
+                    Err(_) => { return Ok(2u8); },
+                }
+            }
+            return Ok(0u8);
+        }
+        let mut i = 0;
+        while i < n {
+            if chunk[i] == 10u8 {
+                match Output.line(&pending[0..used]) {
+                    Ok(_) => {},
+                    Err(_) => { return Ok(2u8); },
+                };
+                used = 0;
+            } else {
+                if used >= pending.len() { return Err(ReadError.LineTooLong); }
+                pending[used] = chunk[i];
+                used += 1;
+            }
+            i += 1;
+        }
+    }
+    Ok(3u8)
+}
+
+fn installed(at: usize, stop: Bool) -> u8 {
+    let mut cursor = 0;
+    let mut split = at;
+    let mut cancel = 0;
+    if stop { cancel = 1; }
+    let mut out = [0u8; 6];
+    let mut used = 0;
+    let result = handle (handle scan() with Source(&mut cursor, &mut split, &mut cancel))
+        with Collect(&mut out, &mut used);
+    if cursor != 6 { return 4u8; }
+    if used < 4 || out[0] != 97u8 || out[1] != 98u8 || out[2] != 99u8 || out[3] != 10u8 {
+        return 5u8;
+    }
+    match move result {
+        Ok(code) => {
+            if used != 6 || out[4] != 100u8 || out[5] != 10u8 { return 6u8; }
+            code
+        },
+        Err(ReadError.Cancelled) => { if used == 4 { 1u8 } else { 7u8 } },
+        Err(_) => 8u8,
+    }
+}
+
+fn main() -> Int {
+    let mut at = 0;
+    while at <= 5 {
+        if installed(at, false) != 0u8 { return 1; }
+        if installed(at, true) != 1u8 { return 2; }
+        at += 1;
+    }
+    0
+}
