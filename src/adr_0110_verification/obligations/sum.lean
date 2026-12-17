@@ -1,4 +1,4 @@
-have loop : ∀ (n : Nat) {{{names} : Nat}}, {sum} = n →{bounds}
+have loop : ∀ (n : Nat) {{{names} : Nat}}, {rank} = n →{bounds}
     ∀ {other} : Option Value,
     finishes (.running ⟨⟨{function}, {header}, 0, [{slots}]⟩, [{callers}], [], []⟩) := by
   intro n

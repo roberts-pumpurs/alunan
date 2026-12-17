@@ -217,16 +217,22 @@ fn sum_induction(
         .map(|i| i.dest)
         .collect::<BTreeSet<_>>();
     let mut counters = BTreeSet::new();
+    let mut resets = BTreeSet::new();
     for block in repeated {
         for inst in &body.blocks[block].instructions {
             let x = inst.dest;
             if body.locals[x].0 != Ty::Usize || !initialized.contains(&x) {
                 continue;
             }
-            if !matches!(inst.op, Op::Binary(Binary::Add | Binary::Sub, y, _) if y == x) {
-                return None;
+            let slot = layout.slots[x];
+            match inst.op {
+                Op::Binary(Binary::Add | Binary::Sub, y, _) if y == x => {}
+                Op::Copy(_) | Op::Constant(_) => {
+                    resets.insert(slot);
+                }
+                _ => return None,
             }
-            counters.insert(layout.slots[x]);
+            counters.insert(slot);
         }
     }
     if counters.len() < 2 {
@@ -250,6 +256,17 @@ fn sum_induction(
             slots.push(format!("s{slot}"));
         }
     }
+    // Put resettable words last. One unit of a higher word outweighs
+    // every possible suffix. Lean checks the order on each back edge.
+    let rank = if resets.is_empty() {
+        names.join(" + ")
+    } else {
+        counters
+            .difference(&resets)
+            .chain(&resets)
+            .map(|slot| format!("i{slot}"))
+            .reduce(|high, low| format!("({high} * 2^{bits} + {low})"))?
+    };
     // One traversal to a return or back edge visits each instruction
     // and exit at most once. Lean must still close every resulting goal.
     let steps = body
@@ -260,7 +277,7 @@ fn sum_induction(
     Some(format!(
         include_str!("sum.lean"),
         names = names.join(" "),
-        sum = names.join(" + "),
+        rank = rank,
         bounds = bounds,
         intro = intro,
         slots = slots.join(", "),
