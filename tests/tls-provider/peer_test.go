@@ -148,12 +148,12 @@ func TestExchange(t *testing.T) {
 
 	t.Run("invalid-input", func(t *testing.T) {
 		for _, der := range [][]byte{nil, root[:len(root)-1], append(root, 0)} {
-			if got := exchange(nil, der, now.Unix()); got.status != "setup" {
-				t.Fatalf("accepted invalid root of length %d", len(der))
+			if got := exchange(nil, der, now.Unix()); got.status != "setup" || got.offered != 0 {
+				t.Fatalf("invalid root of length %d: status=%s offered=%d", len(der), got.status, got.offered)
 			}
 		}
-		if got := exchange(nil, root, -1); got.status != "setup" {
-			t.Fatal("accepted negative clock sample")
+		if got := exchange(nil, root, -1); got.status != "setup" || got.offered != 0 {
+			t.Fatalf("negative clock sample: status=%s offered=%d", got.status, got.offered)
 		}
 	})
 	valid := issue(host)
