@@ -1,7 +1,33 @@
-use crate::{data::View, diagnostic::Result, identity, syntax::TypeName};
+use crate::{
+    adr_0035_library_policies::Record,
+    aliases::Aliases,
+    data::{Ty, View},
+    diagnostic::{Error, Result},
+    identity,
+    syntax::TypeName,
+};
 
-/// Both owners use the same runtime block. Only the checker needs the
-/// allocator identity and the invariant on the initialized prefix.
+// Only Copy records without loans or owners can enter a sequence.
+// Do not carry allocator and file scopes in every View.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SequenceElement {
+    id: usize,
+    width: usize,
+}
+
+impl SequenceElement {
+    pub fn record(self) -> Record {
+        Record {
+            id: self.id,
+            width: self.width,
+            borrowed: false,
+            brands: [None; 2],
+            files: [None; 2],
+        }
+    }
+}
+
+/// The allocator identity and the type of the initialized prefix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Storage {
     pub brand: usize,
@@ -9,10 +35,46 @@ pub struct Storage {
 }
 
 impl Storage {
-    pub fn resolve(t: &TypeName, brands: &[String]) -> Result<Self> {
+    pub fn resolve(t: &TypeName, brands: &[String], aliases: &Aliases) -> Result<Self> {
         let view = match t.name.as_str() {
             "String" | "&mut String" => View::Text,
             "Buffer" | "&mut Buffer" => View::Bytes,
+            "Sequence" | "&mut Sequence" => {
+                let [item, allocator] = t.args.as_slice() else {
+                    return Err(Error::new(
+                        t.span.clone(),
+                        "Sequence requires a Copy struct and an allocator identity",
+                    ));
+                };
+                let brand = identity::declared(allocator, brands).ok_or_else(|| {
+                    Error::new(
+                        allocator.span.clone(),
+                        "Sequence requires a declared allocator identity",
+                    )
+                })?;
+                let Ty::Record(record) = aliases.result_type(item, brands)? else {
+                    return Err(Error::new(
+                        item.span.clone(),
+                        "Sequence elements must be Copy structs",
+                    ));
+                };
+                if !aliases.records.get(record).copy
+                    || record.borrowed
+                    || Ty::Record(record).owns_resource()
+                {
+                    return Err(Error::new(
+                        item.span.clone(),
+                        "Sequence elements must implement Copy and contain no borrowed views or owned resources",
+                    ));
+                }
+                return Ok(Self {
+                    brand,
+                    view: View::Records(SequenceElement {
+                        id: record.id,
+                        width: record.width,
+                    }),
+                });
+            }
             _ => unreachable!("checked owner type"),
         };
         Ok(Self {
@@ -31,6 +93,15 @@ impl View {
         match self {
             View::Text => "String",
             View::Bytes => "Buffer",
+            View::Records(_) => "Sequence",
+        }
+    }
+
+    pub fn read_method(self) -> &'static str {
+        match self {
+            View::Text => "asStr",
+            View::Bytes => "bytes",
+            View::Records(_) => "items",
         }
     }
 }

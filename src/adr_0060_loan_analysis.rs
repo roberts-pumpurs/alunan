@@ -32,6 +32,13 @@ struct Conflict {
     overlap: Option<(Region, Write)>,
 }
 
+fn borrowed_data(body: &Body, owner: LocalId) -> &'static str {
+    match body.locals[owner].0.storage().map(|s| s.view) {
+        Some(crate::data::View::Records(_)) => "items",
+        _ => "bytes",
+    }
+}
+
 impl Loan {
     fn record(&mut self, site: &Span, conflict: Conflict) -> bool {
         let key = (site.start, site.end);
@@ -53,6 +60,7 @@ impl Loan {
         span: &Span,
         body: &Body,
         proofs: &mut Proofs,
+        owner: LocalId,
         held: Option<Place>,
         aliases: &crate::aliases::Aliases,
     ) -> Result<()> {
@@ -72,11 +80,12 @@ impl Loan {
                 Error::new(start..end, format!("conflicting borrow of {name}"))
                     .related(span.clone(), "this use still needs the borrow")
             } else {
+                let what = borrowed_data(body, owner);
                 Error::new(
                     start..end,
-                    "exclusive access would invalidate borrowed bytes",
+                    format!("exclusive access would invalidate borrowed {what}"),
                 )
-                .related(span.clone(), "this use still needs the bytes")
+                .related(span.clone(), format!("this use still needs the {what}"))
             }
             .related(self.origin.clone(), "borrow starts here");
             proofs.exclude(body, &conflict.when, conflict.overlap.as_ref(), error)?;
@@ -476,6 +485,7 @@ fn transfer(
                         &body.sites[inst.site],
                         body,
                         proofs,
+                        owner,
                         Some(held.place),
                         aliases,
                     )?;
@@ -601,7 +611,7 @@ fn transfer(
         }
         if reads {
             let record = matches!(body.locals[view].0, Ty::SelfRef(..)).then_some(origin.owner);
-            loan.use_at(&body.sites[inst.site], body, proofs, record, aliases)?;
+            loan.use_at(&body.sites[inst.site], body, proofs, owner, record, aliases)?;
             let inherited = match &inst.op {
                 Op::FindText(source, _) => *source == view,
                 Op::Call(_, args, _) => from.iter().any(|source| {
@@ -775,12 +785,22 @@ fn analyze<const PRUNE: bool>(
                             "borrowed bytes could escape their owner, `{name}.{field}` is outside the declared return sources"
                         )
                     } else {
-                        "borrowed bytes could escape their owner".to_owned()
+                        format!(
+                            "borrowed {} could escape their owner",
+                            borrowed_data(body, owner.local)
+                        )
                     };
                     return Err(Error::new(body.sites[block.site].clone(), message)
                         .related(loan.origin.clone(), "borrow starts here"));
                 }
-                loan.use_at(&body.sites[block.site], body, proofs, None, aliases)?;
+                loan.use_at(
+                    &body.sites[block.site],
+                    body,
+                    proofs,
+                    owner.local,
+                    None,
+                    aliases,
+                )?;
             }
         }
         for next in block.exit.successors() {

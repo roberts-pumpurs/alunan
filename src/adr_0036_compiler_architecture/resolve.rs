@@ -46,6 +46,7 @@ pub(super) fn binding(defs: &Definitions, name: &str, span: &Span) -> Result<()>
             | "Raise"
             | "abort"
             | "Buffer"
+            | "Sequence"
             | "String"
             | "Arena"
             | "ReadDir"
@@ -338,12 +339,12 @@ pub(super) fn scoped_signature(
             ),
             "&mut Arena" if t.args.is_empty() && t.bound.is_none() => Ty::Arena,
             "&mut Allocator" => Ty::Allocator(identity::brand(&t, &brands)?),
-            "&mut Buffer" | "&mut String" => {
-                Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?)
+            "&mut Buffer" | "&mut String" | "&mut Sequence" => {
+                Ty::Buffer(crate::data::Storage::resolve(&t, &brands, &defs.aliases)?)
             }
-            "Buffer" | "String" => {
+            "Buffer" | "String" | "Sequence" => {
                 owners.insert(params.len(), mutable);
-                Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?)
+                Ty::Buffer(crate::data::Storage::resolve(&t, &brands, &defs.aliases)?)
             }
             "AppendFile" | "ReadFile" | "Result" | "(,)" => {
                 let ty = append::value_type(defs, &t, &brands, &file_parameters)?;
@@ -556,7 +557,11 @@ impl Resolved {
             let ty = match (t.name.as_str(), t.args.as_slice()) {
                 ("[u8]", []) => Ty::ByteArray,
                 ("usize", []) => Ty::Usize,
-                ("Buffer" | "String", _) => Ty::Buffer(crate::data::Storage::resolve(&t, &brands)?),
+                ("Buffer" | "String" | "Sequence", _) => Ty::Buffer(crate::data::Storage::resolve(
+                    &t,
+                    &brands,
+                    &self.defs.aliases,
+                )?),
                 ("Arena", []) => Ty::Arena,
                 ("AppendFile" | "ReadFile", _) => Ty::AppendFile(
                     crate::adr_0029_scoped_io::append::policy(&self.defs, &t, &file_parameters)?,

@@ -41,12 +41,12 @@ the reference programs.
 
 ## General-purpose language milestones
 
-The next application is a recursive search command written in Alunan.
+The [repository search commands](#search-progress) pass the
+[release checks](general-purpose.md#search-release-check) within the
+limits below. The next application is the [task runner](#task-runner-progress).
 Keep the [reference programs](#p0-keep-the-reference-programs-working)
 working as the library grows. The [delivery plan](general-purpose.md)
-lists the first wave of parallel work, dependencies and acceptance tests.
-These are planned deliverables. The evidence tables below track what
-already works.
+lists dependencies and acceptance tests for all six waves.
 
 | Wave | Deliverable | How to decide when to move on |
 | --- | --- | --- |
@@ -77,8 +77,8 @@ memory and the load on the test machine.
 
 | Available component | What its tests establish | Remaining integration |
 | --- | --- | --- |
-| [Fields and formatting](adr/0310-search-bytes.md) | Split raw bytes without copying. A short output buffer stays untouched. | Stream long lines that exceed the formatting buffer. |
-| [Generic records and functions](adr/0300-ordinary-type-parameters.md) | Instantiate `Hit<T>` across modules. Reject a mixed instantiation, an illegal copy and an invalid unused helper. | Grow a sequence of typed matches without losing earlier entries after failed allocation. |
+| [Fields and formatting](adr/0310-search-bytes.md) | Split raw bytes without copying. A short output buffer stays untouched. | The commands stream long lines through the shared renderer. They keep one unfinished line in memory. |
+| [Generic records and functions](adr/0300-ordinary-type-parameters.md) | Instantiate `Hit<T>` across modules. Reject a mixed instantiation, an illegal copy and an invalid unused helper. | [Typed sequences](adr/0380-typed-sequences.md) preserve earlier matches on failed growth. Elements must be Copy records without owners or loans. |
 | [Recursive walk](adr/0320-recursive-directory-walk.md) | Visit one path at a time and close outstanding cursors on cancellation. Listing grants no file reads. | Both commands retain sorted paths. Excluded directories still cost a listing. |
 | [Package tests](adr/0340-package-tests.md) and [formatting](adr/0350-source-formatting.md) | Discover direct test files for both commands. Check required proofs before running filtered assertions. | Both commands pass on the combined search package. |
 | [Rust byte patterns](adr/0360-rust-byte-patterns.md) | Distinguish invalid syntax, offset zero and a miss. Release the compiled pattern after the search. | [Regex search](adr/0361-streaming-regex-search.md) reads stdin and explicit files. Literal binaries have no Rust dependency. The selected matcher omits Unicode property tables. |

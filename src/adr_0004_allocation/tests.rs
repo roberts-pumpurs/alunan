@@ -2452,3 +2452,77 @@ fn if_let_and_match_release_both_buffers_on_every_guard_exit() {
         check_attempts(&source, 3);
     }
 }
+
+#[test]
+fn typed_sequence_preserves_records_and_releases_each_successful_allocation() {
+    use super::{Fixed, RecordValue};
+
+    struct Records {
+        arena: Fixed,
+        requests: Vec<usize>,
+        fail_at: Option<usize>,
+    }
+
+    impl Allocator for Records {
+        fn allocate(&mut self, _: usize) -> Result<Vec<u8>, Failure> {
+            panic!("unexpected byte allocation")
+        }
+
+        fn free(&mut self, _: Vec<u8>) {
+            panic!("unexpected byte release")
+        }
+
+        fn allocate_records<'a>(
+            &mut self,
+            count: usize,
+            bytes: usize,
+        ) -> Result<Vec<RecordValue<'a>>, Failure> {
+            self.requests.push(bytes);
+            if self.fail_at == Some(self.requests.len()) {
+                return Err(Failure::OutOfMemory);
+            }
+            (&self.arena).allocate_records(count, bytes)
+        }
+
+        fn free_records(&mut self, block: Vec<RecordValue<'_>>) {
+            (&self.arena).free_records(block);
+        }
+    }
+
+    let source = include_str!("../../tests/programs/typed-sequence.alu");
+    let retry = source.replace(
+        "let third =",
+        "discard appendGrowing(&mut hits, Match { line: 8, start: 0, end: 2 }, alloc); let third =",
+    );
+    let program = compile(source).unwrap();
+    let retried = compile(&retry).unwrap();
+    let stride = 3 * size_of::<usize>();
+    let sizes = [stride, 2 * stride, 4 * stride, 8, 16];
+    let run = |program: &crate::compiler::Program, fail_at, expected, requests: &[usize]| {
+        let mut allocator = Records {
+            arena: Fixed::new(sizes.iter().sum()),
+            requests: vec![],
+            fail_at,
+        };
+        let status = program.command(
+            &[b"typed-sequence"],
+            &mut io::empty(),
+            &mut Vec::new(),
+            &mut io::sink(),
+            &mut allocator,
+        );
+        assert_eq!(status, Some(expected));
+        assert_eq!(allocator.requests, requests);
+        allocator.arena.reset();
+    };
+    run(&program, None, 0, &sizes);
+    for failure in 1..=sizes.len() {
+        run(&program, Some(failure), 2, &sizes[..failure]);
+    }
+    run(
+        &retried,
+        Some(3),
+        0,
+        &[stride, 2 * stride, 4 * stride, 4 * stride, 8, 16],
+    );
+}

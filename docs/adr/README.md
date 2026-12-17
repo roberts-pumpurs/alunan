@@ -188,6 +188,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0279. Divide one buffer loan among a chosen number of workers](0279-partition-worker-loan.md)
 * [0285. Lend records to workers at caller-chosen offsets](0285-worker-cuts.md)
 * [0310. Borrow search fields and render matches into caller storage](0310-search-bytes.md)
+* [0380. Grow a sequence of record values](0380-typed-sequences.md)
 * [0219. Read a byte from a granted shared segment](0219-read-only-shared-memory.md)
 * [0223. Keep the event byte borrowed through DMA cancellation](0223-scoped-event-dma.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)

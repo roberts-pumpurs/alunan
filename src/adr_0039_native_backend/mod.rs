@@ -33,6 +33,59 @@ fn recovery_layout(t: Ty) -> RecoveryLayout {
     }
 }
 
+fn union_width(set: crate::unions::Scalars) -> usize {
+    if set.members().any(|s| {
+        matches!(
+            s,
+            Scalar::Int | Scalar::I64 | Scalar::U64 | Scalar::Usize | Scalar::Float
+        )
+    }) {
+        8
+    } else if set.contains(Scalar::U32) {
+        4
+    } else {
+        1
+    }
+}
+
+// The interpreter charges the target C array stride, including tail padding.
+pub(crate) fn record_layout(
+    aliases: &crate::aliases::Aliases,
+    record: crate::adr_0035_library_policies::Record,
+) -> Option<std::alloc::Layout> {
+    use std::alloc::Layout;
+
+    let fields = &aliases.records.get(record).fields;
+    if fields.is_empty() {
+        return Some(Layout::new::<u8>());
+    }
+    let word = crate::adr_0069_compilation_targets::current().bits as usize / 8;
+    let mut layout = Layout::new::<()>();
+    for field in fields {
+        let member = match field.ty {
+            Ty::Record(inner) => record_layout(aliases, inner)?,
+            Ty::Union(set) => {
+                let width = union_width(set);
+                Layout::from_size_align(width * 2, width).ok()?
+            }
+            ty => {
+                let size = match ty {
+                    Ty::Unit | Ty::U8 | Ty::Bool => 1,
+                    Ty::Enum(id) if id.variants <= 256 => 1,
+                    Ty::Enum(id) if id.variants <= 65536 => 2,
+                    Ty::Enum(_) | Ty::Int | Ty::Usize => word,
+                    Ty::U32 => 4,
+                    Ty::U64 | Ty::I64 | Ty::Float => 8,
+                    _ => unreachable!("checked sequence element"),
+                };
+                Layout::from_size_align(size, size).ok()?
+            }
+        };
+        layout = layout.extend(member).ok()?.0;
+    }
+    Some(layout.pad_to_align())
+}
+
 fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
     match t {
         Ty::Fields(r, None) => return format!("P{}", r.id).into(),
@@ -59,20 +112,11 @@ fn ty(t: Ty) -> std::borrow::Cow<'static, str> {
         Ty::FieldRef | Ty::ResultRef | Ty::SelectedStorage(_, crate::ownership::Access::Shared) => {
             unreachable!("erased field reference")
         }
-        Ty::Union(set) => {
-            if set.members().any(|s| {
-                matches!(
-                    s,
-                    Scalar::Int | Scalar::I64 | Scalar::U64 | Scalar::Usize | Scalar::Float
-                )
-            }) {
-                "ScalarUnion"
-            } else if set.contains(Scalar::U32) {
-                "U32Union"
-            } else {
-                "ByteUnion"
-            }
-        }
+        Ty::Union(set) => match union_width(set) {
+            1 => "ByteUnion",
+            4 => "U32Union",
+            _ => "ScalarUnion",
+        },
         Ty::Never => "void",
         Ty::Bool => "_Bool",
         Ty::Enum(id) if id.variants <= 256 => "uint8_t",
@@ -669,6 +713,15 @@ fn statement(
         Op::Index(x, i) if body.locals[*x].0 == Ty::Arguments => {
             format!("argument({}, {})", local(*x), local(*i))
         }
+        // Fixed arenas can start a record at any byte offset. Copy into the
+        // typed local without forming a misaligned pointer to the record.
+        Op::Index(x, i) if matches!(body.locals[*x].0, Ty::RecordSlice(_)) => {
+            return format!(
+                "memcpy(&{dst}, (const uint8_t *){}.data + {} * sizeof({dst}), sizeof({dst}));",
+                local(*x),
+                local(*i)
+            );
+        }
         Op::Index(x, i) => format!("{}.data[{}]", local(*x), local(*i)),
         Op::ByteRef(x, ByteIndex::First) => format!("{}.data", local(*x)),
         Op::ByteRef(x, ByteIndex::At(i)) => format!("{}.data + {}", local(*x), local(*i)),
@@ -752,6 +805,18 @@ fn statement(
                 local(*buffer),
                 local(*allocator)
             );
+        }
+        Op::Append {
+            buffer,
+            bytes,
+            allocator: Some(a),
+        } if matches!(body.locals[*bytes].0, Ty::Record(_)) => {
+            let item = local(*bytes);
+            format!(
+                "append_record({}, &{item}, sizeof({item}), {})",
+                storage(*buffer),
+                local(*a)
+            )
         }
         Op::Append {
             buffer,
@@ -1418,12 +1483,14 @@ static {result} alu_rust_{index}({view}) {{
     let mut capability = false;
     let mut directory = false;
     let mut arena = false;
+    let mut sequence = false;
     let mut union = false;
     let mut float = false;
     for layout in locals.chain(parameters) {
         capability |= matches!(layout, Ty::Capability(..));
         directory |= matches!(layout, Ty::AppendDir(_)) || layout.owns_file();
         arena |= layout == Ty::Arena;
+        sequence |= matches!(layout, Ty::Buffer(s) if matches!(s.view, View::Records(_)));
         union |= matches!(layout, Ty::Union(_));
         float |= layout == Ty::Float;
         if let Ty::RecordSlice(record) = layout {
@@ -1479,6 +1546,9 @@ static {result} alu_rust_{index}({view}) {{
     if directory {
         c.push_str(include_str!("directory.c"));
     }
+    if sequence {
+        c.push_str(include_str!("sequence.c"));
+    }
     if arena {
         c.push_str(include_str!("arena.c"));
     }
@@ -1527,7 +1597,7 @@ static {result} alu_rust_{index}({view}) {{
             if matches!(layout, Ty::Record(_)) && slices.contains(&i) {
                 writeln!(
                     c,
-                    "typedef struct {{ const R{i} *data; size_t len; }} Parts{i};"
+                    "typedef struct {{ const void *data; size_t len; }} Parts{i};"
                 )
                 .unwrap();
             }

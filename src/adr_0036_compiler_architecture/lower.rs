@@ -519,10 +519,7 @@ impl Builder<'_> {
                     "select mutable fields that share a declared parameter or name the same allocator on both inputs",
                 ));
             }
-            let read = match view {
-                View::Bytes => "bytes",
-                View::Text => "asStr",
-            };
+            let read = view.read_method();
             return Err(Error::new(
                 site.clone(),
                 format!(
@@ -749,15 +746,15 @@ impl Builder<'_> {
                             &init.span,
                         );
                         value
-                    } else if matches!(ty.name.as_str(), "Buffer" | "String") {
-                        self.initialize_buffer(ty, init)?
                     } else {
                         let expected = self.annotation(ty)?;
                         if *mutable {
                             check_mutable_binding(expected, &s.span)?;
                         }
                         let value = self.expect(init, expected)?;
-                        if matches!(init.kind, Kind::Copy(_) | Kind::If(..)) {
+                        if matches!(expected, Ty::Buffer(_))
+                            || matches!(init.kind, Kind::Copy(_) | Kind::If(..))
+                        {
                             value
                         } else {
                             self.bind_local(value, init, &s.span)
@@ -1649,8 +1646,12 @@ impl Builder<'_> {
                             .zip(args)
                             .map(|(&id, arg)| (self.ty(id), &arg.span))
                             .collect::<Vec<_>>();
-                        let (_, mut effects) =
-                            crate::identity::instantiate(method, &self.brands, &types)?;
+                        let (_, mut effects) = crate::identity::instantiate(
+                            &self.defs.aliases,
+                            method,
+                            &self.brands,
+                            &types,
+                        )?;
                         crate::adr_0030_generic_scopes::instantiate(
                             &self.defs.aliases,
                             &self.file_parameters,
@@ -1690,14 +1691,14 @@ impl Builder<'_> {
             {
                 return self.raise(args, span);
             }
-            Kind::Method(receiver, name, args) if matches!(&receiver.kind, Kind::Name(n) if matches!(n.as_str(),"Buffer"|"String")) =>
+            Kind::Method(receiver, name, args) if matches!(&receiver.kind, Kind::Name(n) if matches!(n.as_str(),"Buffer"|"String"|"Sequence")) =>
             {
                 let Kind::Name(owner) = &receiver.kind else {
                     unreachable!()
                 };
                 if owner == "String" && name == "concat" {
                     self.concat(args, span)?
-                } else if name == "swap" {
+                } else if name == "swap" && owner != "Sequence" {
                     self.swap_storage(owner, args, span)?
                 } else if name == "free" {
                     let release = self.release(expr, Timing::Always)?;
@@ -1721,6 +1722,13 @@ impl Builder<'_> {
                         }),
                         Op::EmptyBuffer,
                     )
+                } else if owner == "Sequence" {
+                    let message = if name == "empty" {
+                        "use `let mut items: Sequence<Item, A> = Sequence.empty();`".to_owned()
+                    } else {
+                        format!("invalid Sequence method `{name}`")
+                    };
+                    return Err(Error::new(span.clone(), message));
                 } else {
                     return Err(Error::new(
                         span.clone(),
@@ -1808,13 +1816,13 @@ impl Builder<'_> {
                     && let Ty::Buffer(storage) = self.ty(id)
                 {
                     match name.as_str() {
-                        "clear" if !mutable => {
-                            return Err(Error::new(
-                                span.clone(),
-                                "clear requires a mutable buffer",
-                            ));
-                        }
-                        "clear" => {
+                        "clear" if !matches!(storage.view, View::Records(_)) => {
+                            if !mutable {
+                                return Err(Error::new(
+                                    span.clone(),
+                                    "clear requires a mutable buffer",
+                                ));
+                            }
                             self.access(local, span, Access::Exclusive)?;
                             (Ty::Unit, Op::Clear(Place::whole(id)))
                         }
@@ -1822,8 +1830,9 @@ impl Builder<'_> {
                             let bytes = self.emit(storage.view.ty(), Op::BufferView(id), span);
                             (Ty::Usize, Op::Len(bytes))
                         }
-                        "bytes" if storage.view == View::Bytes => (Ty::Bytes, Op::BufferView(id)),
-                        "asStr" if storage.view == View::Text => (Ty::Text, Op::BufferView(id)),
+                        method if method == storage.view.read_method() => {
+                            (storage.view.ty(), Op::BufferView(id))
+                        }
                         _ => {
                             return Err(Error::new(
                                 span.clone(),
@@ -3044,7 +3053,8 @@ impl Builder<'_> {
                 .enumerate()
                 .map(|(i, &id)| (self.ty(id), &callee.argument_at(receiver, args, i).span))
                 .collect::<Vec<_>>();
-            let (result, mut effects) = crate::identity::instantiate(callee, &self.brands, &types)?;
+            let (result, mut effects) =
+                crate::identity::instantiate(&self.defs.aliases, callee, &self.brands, &types)?;
             let result = crate::adr_0030_generic_scopes::instantiate(
                 &self.defs.aliases,
                 &self.file_parameters,

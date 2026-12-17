@@ -339,6 +339,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0361. Share a compiled regex across streamed inputs](adr/0361-streaming-regex-search.md) | Implemented for native search | Reuse one compiled pattern across reads. Distinguish an invalid pattern from an empty result. |
 | [0370. Stream search results as JSON Lines or colored text](adr/0370-search-output.md) | Implemented for native search | Recover invalid path and line bytes from a JSON record. |
 | [0371. Filter one search entry at a time](adr/0371-search-filters.md) | Implemented for byte paths | Trace why a nested rule restores one file. |
+| [0380. Grow a sequence of record values](adr/0380-typed-sequences.md) | Implemented for Copy records | Trace a failed append from the match list to the allocator and the deferred release. |
 | [0400. Decode task manifests as byte ranges](adr/0400-task-manifests.md) | Implemented for task manifests | Find a dependency name and the byte offset of a malformed field. |
 | [0401. Claim a task only after its prerequisites succeed](adr/0401-task-graph.md) | Implemented for task graphs | Check which jobs can start after a failure or cancellation. |
 

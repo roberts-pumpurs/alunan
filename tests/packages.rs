@@ -327,6 +327,43 @@ fn main() -> Int {
     }
 }
 #[test]
+fn typed_sequence_stores_a_reexported_record_after_an_odd_sized_byte_allocation() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(
+        dir,
+        "shared/src/inner.alu",
+        "pub struct Boxed<T> implements Copy { pub data: T } pub fn value<U>(item: Boxed<U>) -> U { item.data }",
+    );
+    let caller = r#"use api::{Boxed as Imported, value};
+use alloc::*;
+fn main() -> Int needs Alloc, Free, Reset {
+    let mut pool = Arena.fixed(64);
+    let status = with allocator(pool) as a<A> {
+        let mut marker: Buffer<A> = Buffer.empty();
+        defer Buffer.free(move marker, a);
+        discard appendGrowing(&mut marker, b"x", a);
+        let mut rows: Sequence<Imported<usize>, A> = Sequence.empty();
+        defer Sequence.free(move rows, a);
+        discard appendGrowing(&mut rows, Imported { data: 42 }, a);
+        let items = rows.items();
+        if items.len() == 1 {
+            let item = items[0];
+            value(move item) == 42 && marker.bytes().len() == 1
+        } else { false }
+    };
+    pool.reset();
+    if status { 0 } else { 1 }
+}"#;
+    write(dir, "app/src/main.alu", caller);
+    let interpreted = ok(dir, &["run", "-p", "app"]);
+    ok(dir, &["build", "--locked", "-p", "app", "-o", "stored"]);
+    assert_eq!(
+        Command::new(dir.join("stored")).output().unwrap(),
+        interpreted
+    );
+}
+#[test]
 fn package_resolution_checks_cycles_duplicate_roots_and_unreachable_modules() {
     let tmp = setup();
     let dir = tmp.path();

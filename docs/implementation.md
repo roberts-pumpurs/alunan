@@ -21,7 +21,7 @@ drivers, components and virtual firmware.
 - [x] Run `cargo test --locked --test generic_types` for
       [generic value parameters](adr/0300-ordinary-type-parameters.md).
       Compare interpreted and compiled calls with different field types.
-- [ ] Grow a sequence of match records. Keep prior elements on failure,
+- [x] Grow a [sequence of match records](adr/0380-typed-sequences.md). Keep prior elements on failure,
       reject stale views and release once on early return.
 - [x] [Search explicit files and stdin](adr/0330-literal-search.md).
       Follow the [build and verification commands](../examples/search/README.md).

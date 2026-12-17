@@ -1,0 +1,52 @@
+use alloc::*;
+
+struct Match implements Copy { line: usize, start: usize, end: usize }
+struct Mark<T> implements Copy { tag: u8, value: T }
+
+fn found(items: &[Match], at: usize, line: usize, start: usize, end: usize) -> Bool {
+    if at >= items.len() { return false; }
+    let hit = items[at];
+    hit.line == line && hit.start == start && hit.end == end
+}
+
+fn collect<A>(alloc: &mut Allocator<A>) -> Result<Bool, OutOfMemory>
+    needs Alloc<A>, Free<A> {
+    let mut hits: Sequence<Match, A> = Sequence.empty();
+    defer Sequence.free(move hits, alloc);
+    if hits.items().len() != 0 { return Ok(false); }
+
+    appendGrowing(&mut hits, Match { line: 7, start: 2, end: 5 }, alloc)?;
+    appendGrowing(&mut hits, Match { line: 7, start: 8, end: 11 }, alloc)?;
+    let third = appendGrowing(&mut hits, Match { line: 9, start: 0, end: 3 }, alloc);
+    let prefix = hits.items();
+    if !found(prefix, 0, 7, 2, 5) || !found(prefix, 1, 7, 8, 11) { return Ok(false); }
+    match move third {
+        Err(err: OutOfMemory) => -> Unit {
+            if prefix.len() != 2 { return Ok(false); }
+            return Err(move err);
+        },
+        Ok(_) => (),
+    };
+    appendGrowing(&mut hits, Match { line: 12, start: 3, end: 6 }, alloc)?;
+
+    let mut marks: Sequence<Mark<u32>, A> = Sequence.empty();
+    defer Sequence.free(move marks, alloc);
+    appendGrowing(&mut marks, Mark { tag: 1u8, value: 70000u32 }, alloc)?;
+    appendGrowing(&mut marks, Mark { tag: 2u8, value: 90000u32 }, alloc)?;
+    let pair = marks.items();
+    if pair.len() != 2 { return Ok(false); }
+    let first = pair[0];
+    let last = pair[1];
+    let all = hits.items();
+    Ok(first.tag == 1u8 && first.value == 70000u32
+        && last.tag == 2u8 && last.value == 90000u32
+        && all.len() == 4 && found(all, 2, 9, 0, 3) && found(all, 3, 12, 3, 6))
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    match collect(alloc) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    }
+}

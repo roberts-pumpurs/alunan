@@ -136,6 +136,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
         &[
             "Allocator",
             "Buffer",
+            "Sequence",
             "OutOfMemory",
             "Arena",
             "appendGrowing",
