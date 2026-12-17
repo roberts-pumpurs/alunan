@@ -23,6 +23,9 @@ The [language complexity audit](complexity-audit.md) inventories the
 syntax, groups the first 36 ADRs by implementation stage and gives runnable
 checks for parsing and cleanup.
 
+The [implementation roadmap](roadmap.md) lists the next checks for the
+WebSocket pair, compiler, host providers and standard library.
+
 The [language completeness audit](language-completeness.md) compares
 the first 82 decisions with compiler behavior and identifies release checks.
 

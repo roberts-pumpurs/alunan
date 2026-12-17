@@ -1,0 +1,42 @@
+# Alunan implementation roadmap
+
+The [original audit](language-completeness.md#original-audit) describes
+`f0d94d7`. Its single-threaded verdict predates packages and native
+workers. Use [current evidence](language-completeness.md#current-implementation)
+for each decision and the [compiler checklist](implementation.md) for
+individual language rules. A verified row below covers only its named
+test. Partial means a smaller contract works. Missing means the next
+test needs implementation. Deferred identifies a prerequisite or a
+separate design decision.
+
+## P0. Keep the reference programs working
+
+| Status | Contract and source | Acceptance test |
+| --- | --- | --- |
+| Partial | The [checker](../src/adr_0061_constraint_checking.rs) sometimes exhausts the proof budget on [decimal](../src/library/uri.alu) when checking all three binaries together. | In `examples/websocket`, run `HOME=$(mktemp -d) ../../target/debug/alunan check --trace --locked`. Prove every copy of the loop. Reject an overflowing product on wasm32. |
+| Partial | Both [upgrade roles](../examples/websocket/src/handshake.alu) must stop at 16,384 field bytes including the blank line. | In [verify.py](../examples/websocket/verify.py), accept an exact fit followed by a frame. Reject a single byte left and an incomplete field at the limit while the peer keeps writing open. Compare native and replay with `python3 -Bu tests/finite.py`. |
+| Verified | [Typed frames](../examples/websocket/src/frames.alu), plain TCP echo, fragmentation, ping, close and cancellation. The client sends one message. Both roles cap messages at 1 MiB. | Run `sh examples/websocket/verify-all.sh`. Require independent peers in both directions, a 32 MiB slow reader alongside a responsive peer, no second close after partial output, descriptor recovery and port reuse. |
+| Verified | [Joined workers](../src/adr_0071_host_environments/native.c) and [connection scheduling](../src/adr_0071_host_environments/network.c) use all available CPUs with an explicit thread grant. Admission allows up to 32 tasks per worker within the descriptor budget. | The same script counts workers plus the launcher on macOS and Linux, repeats with one CPU and a sparse pair, fills the slots and releases one. The [relay](../examples/websocket-relay/verify.py) must still open upstream sockets under descriptor pressure. This tests concurrency and worker count. It gives no throughput guarantee. |
+
+## P1. Keep the compiler and host contracts consistent
+
+| Status | Contract and source | Acceptance test or next change |
+| --- | --- | --- |
+| Verified | [Modules](../src/adr_0067_modules.rs) and [packages](../src/adr_0068_packages.rs) support visibility, re-exports, local dependencies, workspace selection and a path lock. Edits to locked sources stay live. | `cargo test --locked --test packages` must reject private construction, cycles, ambiguous membership and stale locks. Build the [relay package](../examples/websocket-relay/alunan.toml) against the WebSocket library. |
+| Verified | [Build](../src/adr_0058_tooling_defaults.rs) checks one target per invocation. It stages the selected binaries and protects source and proof inputs. Each rename commits separately. | Run the package suite, `python3 tests/native-imports.py` and `python3 tests/verification.py`. Fail the second binary's link check and preserve both old executables. Reject output aliases of required inputs. |
+| Verified | [Core exports](../src/adr_0070_core_by_default.rs) need no host by default. [Bindings](../src/adr_0071_host_environments/bindings.rs) select explicit services. Native code covers the [twelve initial requests](host/contracts.md#operation-list), TCP and workers. | Check missing grants before entry, partial I/O, failed sync and consuming close in [provider fixtures](../tests/library). Run `python3 tests/wasi.py` for exact imports on both WASI versions. |
+| Partial | [Standard library](../src/library) covers byte slices, UTF-8, unsigned decimal formatting, URI, codecs, bounded streams, file copy, clocks and entropy. Some native errors still share a catchall. | Compare [contracts](host/contracts.md) with [services](../src/adr_0071_host_environments/services.alu). For each new cause, inject it after a short transfer and check the prefix and cause through the helper. Preserve the catchall for unknown errors. |
+| Partial | [Ownership](ownership-correctness.md) covers selected views, cleanup and swaps. The proof covers one allocation and view. | Run `cargo test --locked ownership_model`. For failed growth across arenas, compare owner identity and release counts on success and each failure in the interpreter and native code. |
+| Partial | [Rust imports](adr/0090_rust_support/README.md) cover reviewed core calls, byte visitors and selected owners. [Verification](adr/0100_formal_verification/README.md) covers checked graphs and finite traces. | Run [Rust package tests](../tests/packages/rust.rs) and [finite replay](../tests/finite.py). Require changed echo opcodes to fail. A proof connecting the fragment model to every concurrent execution remains missing. |
+
+## P2. Extend the supported subset
+
+| Status | Work and boundary | First acceptance case |
+| --- | --- | --- |
+| Missing | The [host inventories](host/README.md) include internal and forbidden operations. Native traversal and durable replacement lack public wrappers. | Follow [publication](host/protocols.md#files-and-publication). Separate create, rename and directory sync grants. Inject failure before rename and after publication and distinguish the visible contents. |
+| Missing | WASI commands lack file and socket providers. [WASI contracts](host/wasi-contracts.md) specify version-specific operations. | Start with one preopened read directory. Reject a foreign grant and a path escape, release the handle on short read and check the exact component imports. |
+| Missing | [Scoped parallelism](adr/0082-scoped-parallelism.md) has no general owner transfer, shared mutation or publication rules. [Bound callbacks](adr/0088-bound-callbacks.md) cannot own arbitrary captures. | Specify transfer and join before exposing shared state. Move one buffer to a worker, reject access before join and count one release on cancellation and failed startup. |
+| Partial | [Weather](../examples/weather/verify.py) exercises WASI and virtual Chip A. The board lends fixed devices. | Run the linked board traces. Before DMA, reject reuse during cancellation until the device acknowledges completion. Physical timing and nested interrupts need hardware evidence. |
+| Deferred | Registry resolution and reproducible remote source pinning need a package source policy beyond [local paths](adr/0068-packages.md). | Resolve two versions, then refuse changed bytes under the same lock offline. |
+| Deferred | TLS, negotiated extensions and subprotocols require decisions beyond the [plain WebSocket pair](../examples/websocket/README.md). | Before enabling TLS, require explicit trust inputs and reject a wrong peer name before sending an upgrade. Keep rejecting unsolicited extensions and protocols. |
+| Deferred | General closures, independent resource policies in one record, Rust std and public foreign layouts need contracts beyond the [existing examples](../IDEAS.md). | Start with two separately granted fields. Reject swapping their grants through a helper. For a foreign owner specify who releases it on each exit before adding a new layout. |
