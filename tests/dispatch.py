@@ -255,12 +255,16 @@ def accounting(log, *, failed=False, parallel=False):
 
 def masked(header, data):
     mask = bytes([37, 83, 91, 17])
-    assert len(data) <= len(mask)
-    return (
-        bytes([header, 128 + len(data)])
-        + mask
-        + bytes(x ^ y for x, y in zip(data, mask))
-    )
+    n = len(data)
+    if header & 8:
+        assert n <= 125
+    if n < 126:
+        prefix = bytes([header, 128 + n])
+    elif n <= 65535:
+        prefix = bytes([header, 254]) + n.to_bytes(2, "big")
+    else:
+        prefix = bytes([header, 255]) + n.to_bytes(8, "big")
+    return prefix + mask + bytes(x ^ mask[i % 4] for i, x in enumerate(data))
 
 
 def trace(
@@ -371,7 +375,7 @@ def trace(
             elif not (parallel and len(records) < 2):
                 assert read() == ["park", *bindings[actor]]
             size = row[-1]
-            assert size <= 125
+            assert size <= 1048576 + 10
             recipient = actor
             if storage is not None and (size or reject):
                 live = [peer for peer in peers if peer.fileno() >= 0]
@@ -383,7 +387,9 @@ def trace(
                     output = response.read()
                 peers[actor].close()
             else:
-                output = peers[recipient].recv(size, socket.MSG_WAITALL) if size else b""
+                output = (
+                    peers[recipient].recv(size, socket.MSG_WAITALL) if size else b""
+                )
             record = (
                 actor,
                 row[:9],
@@ -443,20 +449,20 @@ def trace(
                 dispatch(1, "Finish", 128, b"\x82", reject=True)
             elif storage is not None:
                 admit()
-                dispatch(2, "StartText", 1, b"a")
+                dispatch(2, "StartText", 1, bytes(range(125)))
                 retire(1)
                 admit()
                 assert bindings[3][1:3] == bindings[1][1:3]
                 dispatch(3, "StartBinary", 2, b"a")
-                dispatch(2, "Ping", 137, b"?")
+                dispatch(2, "Ping", 137, bytes(range(255, 130, -1)))
                 dispatch(3, "Finish", 128, b"bc")
                 dispatch(3, "StartText", 1, b"n")
                 dispatch(2, "Continue", 0, b"!")
                 dispatch(3, "Ping", 137, b"?")
                 dispatch(3, "Continue", 0, b"e")
                 dispatch(3, "Finish", 128, b"w")
-                for actor in (0, 2):
-                    dispatch(actor, "Finish", 128, b"b")
+                dispatch(0, "Finish", 128, bytes(range(126)))
+                dispatch(2, "Finish", 128, b"")
                 retire(3)
                 retire(0)
                 retire(2)

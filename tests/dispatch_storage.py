@@ -70,6 +70,18 @@ def mutate_echo(source, change):
     )
 
 
+def corrupt_after_ping(source):
+    (array,) = re.findall(r"\|\| (v\d+)\.len != 1048576", source)
+    marker = "observed = t;"
+    return once(
+        source,
+        marker,
+        marker
+        + f"""
+      if (used == 125 && sent[t - tasks] == 127) {array}.data[124] ^= 1;""",
+    )
+
+
 def forget_offset(source, *, inherit=False):
     (append,) = re.findall(r"MessageState\.append at line .*?\n\}", source, re.DOTALL)
     ((update, count),) = re.findall(
@@ -237,7 +249,17 @@ def check(work):
         work, "stale", mutate_echo(source, "data = previous + offset;")
     )
     bad, wrong, wrong_counts = run(work, "wrong", mutate_echo(source, "fd = first;"))
-    assert counts == stale_counts == wrong_counts
+    damaged, changed, damaged_counts = run(work, "damaged", corrupt_after_ping(source))
+    assert counts == stale_counts == wrong_counts == damaged_counts
+    assert records[2][6] == records[4][5] == records[4][6] == [1, 125, 125]
+    assert records[4][4] == [138, 125, *range(255, 130, -1)]
+    assert records[7][6] == records[12][5] == [1, 126, 126]
+    assert records[11][3][:4] == [128, 254, 0, 126]
+    assert records[11][4] == [129, 126, 0, 127, 97, *range(126)]
+    assert records[12][4] == [129, 126, 0, 126, *range(125), 33]
+    expected = [r[4].copy() for r in records]
+    expected[12][4 + 124] ^= 1
+    assert [r[4] for r in changed] == expected
     assert records[5][1] == records[6][1] == records[10][1]
     assert records[5][4] == list(b"\x82\x03abc")
     assert records[10][4] == list(b"\x81\x03new")
@@ -257,6 +279,9 @@ def check(work):
 open Dispatch Scheduler
 set_option maxHeartbeats 4000000
 def nativeCode : Admission.Atomics := {code}
+
+example : lengthBytes 128 65535 = [254, 255, 255] ∧
+    lengthBytes 0 65536 = [127, 0, 0, 0, 0, 0, 1, 0, 0] := by decide +kernel
 
 namespace Live
 {good}
@@ -295,7 +320,34 @@ example : second {{s10 with output := stalePayload}} = false := by decide +kerne
 example : second {{s10 with output := staleOpcode}} = false := by decide +kernel
 example : second s5 = false := by decide +kernel
 example : runs (actions.take 11 ++ [.frame s5 (some 3)]) = false := by decide +kernel
+
+-- The same live binding holds the prefix across slot reuse and the pong.
+def holds (n : Nat) (data : List Nat) :=
+  (replay initial (actions.take n)).any fun p =>
+    decide (b2 ∈ p.live) && (p.pool b2.admission).data == data
+
+theorem boundary : holds 6 s2.chunk ∧ holds 10 s2.chunk ∧ holds 17 (s2.chunk ++ s7.chunk) ∧
+    s2.chunk.length = 125 ∧ s4.chunk.length = 125 ∧ s12.output.take 4 = [129, 126, 0, 126] :=
+  by decide +kernel
+
+def oversized := {{s4 with
+  chunk := s11.chunk
+  input := masked .Ping s11.chunk
+  output := [138, 126] ++ s11.chunk}}
+example : runs (actions.take 9 ++ [.frame oversized (some 2)]) = false := by decide +kernel
+example : Storage.accepts native log (actions.set 17
+    (.frame {{s12 with output := s12.output.set 3 125}} (some 2))) = false := by decide +kernel
+example : Storage.accepts native log (actions.set 16
+    (.frame {{s11 with input := s11.input.set 3 125}} (some 0))) = false := by decide +kernel
 end Live
+
+namespace Damaged
+{damaged}
+example : Storage.accepts native log actions = false ∧
+          Storage.accepts native log (actions.set 17
+            (.frame {{s12 with output := s12.output.set (4 + 124) 124}} (some 2))) = true :=
+  by decide +kernel
+end Damaged
 
 namespace Stale
 {stale}
@@ -371,6 +423,8 @@ end LostOffset
 #print axioms Dispatch.retirement
 #print axioms Dispatch.staysRetired
 #print axioms Dispatch.liveOrRetired
+#print axioms Dispatch.ping
+#print axioms Live.boundary
 #print axioms Live.execution
 """)
 
@@ -384,11 +438,12 @@ def main(work):
     )
     result = observations(work, env, "ObservedStorage.lean")
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 21
+    assert len(audits) == 23
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
         "Checked live storage, slot reuse and consecutive binary and text echoes. "
+        "Checked 125-byte ping, extended lengths and corruption after pong. "
         "Checked split UTF-8, invalid continuation and truncated final closes. "
         "Checked live continuations before and after admission on both workers. "
         "Rejected a lost offset, stale bytes, opcode, frame and wrong recipient."

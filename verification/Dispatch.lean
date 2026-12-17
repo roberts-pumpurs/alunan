@@ -97,23 +97,48 @@ def Sample.update (s : Sample) (before : Message) (next : Snapshot) : Message :=
     | .Ping => before.data
     | .Finish => []⟩
 
-def matchesInput (before : Message) (s : Sample) (wire : List Nat) : Bool :=
-  s.chunk.length ≤ 4 && s.chunk.all (· < 256) &&
-    (s.frame == .Ping || before.data.length + s.chunk.length ≤ 125) &&
-    wire == s.input && represents s.entry before
+-- The finite fixture zips one mask with a short payload. Native frames
+-- repeat the key and encode the length of each fragment independently.
+def lengthBytes (flag n : Nat) : List Nat :=
+  if n < 126 then [flag + n]
+  else if n ≤ 65535 then [flag + 126, n / 256, n % 256]
+  else (flag + 127) :: [56, 48, 40, 32, 24, 16, 8, 0].map fun k => (n >>> k) % 256
+
+def masked (frame : Frame) (chunk : List Nat) : List Nat :=
+  let header := match frame with
+    | .StartText => 1
+    | .StartBinary => 2
+    | .Continue => 0
+    | .Finish => 128
+    | .Ping => 137
+  let key := [37, 83, 91, 17]
+  header :: (lengthBytes 128 chunk.length ++ key ++
+    chunk.mapIdx fun i byte => byte ^^^ key[i % 4]'(Nat.mod_lt i (by decide)))
+
+def reply (before : Message) (next : Snapshot) (s : Sample) : List Nat :=
+  match s.frame with
+  | .Ping => [138, s.chunk.length] ++ s.chunk
+  | .Finish =>
+    let data := before.data ++ s.chunk
+    (if next.delivered == .Text then 0x81 else 0x82) :: (lengthBytes 0 data.length ++ data)
+  | _ => []
+
+def matchesInput (before : Message) (s : Sample) : Bool :=
+  s.chunk.all (· < 256) &&
+    (if s.frame == .Ping then decide (s.chunk.length ≤ 125)
+     else decide (before.data.length + s.chunk.length ≤ 1048576)) &&
+    masked s.frame s.chunk == s.input && represents s.entry before
 
 def matchesStep (before : Message) (next : Snapshot) (s : Sample) : Bool :=
-  let bytes := exchange before.data s.chunk s.frame next
-  matchesInput before s bytes.input &&
+  matchesInput before s &&
     (s.frame != .Finish || before.state.active != .Text ||
       (octets (before.data ++ s.chunk)).validateUTF8) &&
-    bytes.output == s.output && represents s.result (s.update before next)
+    reply before next s == s.output && represents s.result (s.update before next)
 
 -- append leaves state alone on error. finish resets it before checking the suffix.
 def rejectsText (before : Message) (s : Sample) : Bool :=
   let data := before.data ++ s.chunk
-  let bytes := exchange before.data s.chunk s.frame before.state
-  before.state.active == .Text && matchesInput before s bytes.input &&
+  before.state.active == .Text && matchesInput before s &&
     s.output == [136, 2, 3, 239] &&
     match s.frame with
     | .Continue => (utf8Prefix data).isNone && represents s.result before
@@ -395,19 +420,33 @@ theorem inMessage {p q : State} {s : Sample} {recipient}
   rcases middle with h | h <;> rw [h] at ref <;> split at ref
   all_goals first | contradiction | simp [Sample.update, h]; exact rememberFirst _ ref
 
+theorem ping {p q : State} {s : Sample} {recipient}
+    (ok : step p (.frame s recipient) = some q) (control : s.frame = .Ping) :
+    s.chunk.length ≤ 125 ∧ recipient = some s.actor ∧
+    s.output = [138, s.chunk.length] ++ s.chunk ∧
+    (q.pool s.actor).data = (p.pool s.actor).data ∧
+    q.live = p.live ∧ ∀ i ≠ s.actor, q.pool i = p.pool i := by
+  obtain ⟨_, _, dest, next, _, bytes, rfl⟩ := frameStep ok
+  simp [matchesStep, matchesInput, reply, control] at bytes
+  have sent := bytes.1.2.symm
+  exact ⟨bytes.1.1.1.1.2, by simp [dest, Sample.destination, sent], sent,
+    by simp [Sample.update, control], rfl, fun _ diff => ite_eq_right diff⟩
+
 theorem finish {p q : State} {s : Sample} {recipient} (inv : Invariant p)
     (ok : step p (.frame s recipient) = some q) (last : s.frame = .Finish) :
     let data := (p.pool s.actor).data ++ s.chunk
     recipient = some s.actor ∧
-    s.output = [if (p.pool s.actor).state.expected == .Text then 0x81 else 0x82,
-      data.length] ++ data ∧
+    s.output = (if (p.pool s.actor).state.expected == .Text then 0x81 else 0x82) ::
+      (lengthBytes 0 data.length ++ data) ∧
     q.live = p.live ∧ q.seen = p.seen ∧
     (q.pool s.actor).data = [] ∧ ready (q.pool s.actor).state = interleaved.initial := by
   obtain ⟨_, _, dest, next, ref, bytes, rfl⟩ := frameStep ok
   rw [last] at ref
   obtain ⟨_, delivered, echo⟩ := finishEcho inv.history s.actor (p.pool s.actor).data s.chunk ref
   simp only [matchesStep, Bool.and_eq_true, beq_iff_eq, last] at bytes
-  have sent := bytes.1.2.symm.trans echo
+  have opcode := (List.cons.inj echo).1
+  have sent := bytes.1.2.symm
+  simp only [reply, last, opcode] at sent
   exact ⟨by simp [dest, Sample.destination, sent], sent, rfl, rfl,
     by simp [Sample.update, last], by simp [Sample.update, ready, delivered]⟩
 
