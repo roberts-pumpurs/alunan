@@ -1,0 +1,6 @@
+[package]
+name = "store_index"
+version = "0.1.0"
+
+[dependencies]
+store_log = { path = "../store-log" }
