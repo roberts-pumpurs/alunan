@@ -1,0 +1,28 @@
+use core::bytes::equal;
+use std::process::{runToolPair, Spawn, ChildWait, SignalSend, ToolError, ToolPairOutput};
+
+fn main() -> Int needs Spawn, ChildWait, SignalSend, Stall {
+    let mut out1 = [0u8; 4];
+    let mut err1 = [0u8; 2];
+    let mut out2 = [0u8; 3];
+    let mut err2 = [0u8; 3];
+    let pair: ToolPairOutput = match runToolPair(
+        b"large", b"\x05\0large", b"", &mut out1, &mut err1,
+        b"probe", b"\x09\0two words\0\0", b"\x07\0MARK=ok", &mut out2, &mut err2
+    ) {
+        Ok(output) => move output,
+        Err(ToolError.Denied) => { return 10; },
+        Err(ToolError.Invalid) => { return 11; },
+        Err(ToolError.Child(_)) => { return 12; },
+        Err(ToolError.Capture(_)) => { return 13; },
+    };
+    let { first, second } = move pair;
+    if first.status != 38 || second.status != 37 { return 20; }
+    if first.outLen != 4 || first.errLen != 2 { return 21; }
+    if !first.outTruncated || !first.errTruncated { return 22; }
+    if !equal(&out1[0..4], b"oooo") || !equal(&err1[0..2], b"ee") { return 23; }
+    if second.outLen != 3 || second.errLen != 3 { return 24; }
+    if second.outTruncated || second.errTruncated { return 25; }
+    if !equal(&out2[0..3], b"out") || !equal(&err2[0..3], b"err") { return 26; }
+    0
+}

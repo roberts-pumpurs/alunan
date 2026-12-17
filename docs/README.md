@@ -345,6 +345,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0402. Run a granted tool and capture both streams](adr/0402-granted-tools.md) | Implemented on native launch threads | Trace executable, argument and environment grants separately. Check both captured prefixes and truncation flags. |
 | [0404. Validate the whole manifest before printing a plan](adr/0404-task-planning.md) | Implemented for serial planning | Trace the declared dependencies that move the first task to the end of the plan. |
 | [0405. Identify a task by its declared fields and observed inputs](adr/0405-task-keys.md) | Implemented for supplied observations | Check which tasks change when a tool, file, dependency or argument changes. |
+| [0406. Run two granted tools on the launch thread](adr/0406-tool-pair.md) | Implemented for two direct children | Check both grants, capture limits and cleanup if either launch fails. |
 | [0407. Prepare a declared command before launch](adr/0407-task-command.md) | Implemented for native task requests | Follow a task from its byte offset through argument encoding to the captured child output. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).

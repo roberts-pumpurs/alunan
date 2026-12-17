@@ -5056,13 +5056,16 @@ fn supervised_child_entries_reject_nul_and_short_storage_before_writing() {
 fn supervised_child_captures_granted_tools() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    write(dir, "tool.alu", include_str!("library/tool.alu"));
+    let single = include_str!("library/tool.alu").replace("runTool,", "runTool, runToolPair,");
+    write(dir, "tool.alu", &single);
     let report = String::from_utf8(ok(dir, &["explain", "--host", "tool.alu"]).stdout).unwrap();
     for grant in ["ALUNAN_TOOL_", "ALUNAN_ARGV_", "ALUNAN_ENV_"] {
         assert!(report.contains(grant), "{report}");
     }
     assert!(!report.contains("ALUNAN_SPAWN"), "{report}");
-    fs::write(dir.join("tool.c"), ok(dir, &["dump-c", "tool.alu"]).stdout).unwrap();
+    assert!(!report.contains("ALUNAN_PARALLEL_TOOLS"), "{report}");
+    write(dir, "pair.alu", include_str!("library/tool-pair.alu"));
+    fs::write(dir.join("tool.c"), ok(dir, &["dump-c", "pair.alu"]).stdout).unwrap();
     for bin in ["tool-probe", "tool-provider"] {
         assert!(
             Command::new("cc")
@@ -5098,6 +5101,121 @@ fn supervised_child_captures_granted_tools() {
     assert_eq!(run.status().unwrap().code(), Some(0));
     run.env("ALUNAN_TOOL_probe", dir.join("missing"));
     assert_eq!(run.status().unwrap().code(), Some(12));
+}
+
+#[test]
+fn supervised_child_pair_checks_both_grants_before_starting_either_tool() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/tool-pair.alu");
+    write(dir, "pair.alu", source);
+    ok(dir, &["build", "pair.alu", "-o", "pair"]);
+    write(
+        dir,
+        "invalid.alu",
+        &source.replace(r"\x09\0two words", r"\xff\0two words"),
+    );
+    ok(dir, &["build", "invalid.alu", "-o", "invalid"]);
+    for (name, script) in [
+        (
+            "large",
+            r#"[ "$1" = large ] || exit 1
+printf ooooo
+printf eee >&2
+exit 38"#,
+        ),
+        (
+            "probe",
+            r#"[ "$#" = 2 ] && [ "$1" = "two words" ] && [ -z "$2" ] && [ "$MARK" = ok ] || exit 1
+printf out
+printf err >&2
+exit 37"#,
+        ),
+    ] {
+        write(
+            dir,
+            name,
+            &format!("#!/bin/sh\n: > {name}.started\n{script}\n"),
+        );
+        fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let run = |program: &str| {
+        let mut cmd = Command::new(dir.join(program));
+        cmd.current_dir(dir)
+            .env_clear()
+            .env("ALUNAN_TOOLS", "1")
+            .env("ALUNAN_PARALLEL_TOOLS", "1")
+            .env("ALUNAN_TOOL_large", dir.join("large"))
+            .env("ALUNAN_ARGV_large", "all")
+            .env("ALUNAN_TOOL_probe", dir.join("probe"))
+            .env("ALUNAN_ARGV_probe", "all")
+            .env("ALUNAN_ENV_probe", "all");
+        cmd
+    };
+    for (key, code) in [
+        ("ALUNAN_TOOLS", 2),
+        ("ALUNAN_PARALLEL_TOOLS", 2),
+        ("ALUNAN_TOOL_large", 10),
+        ("ALUNAN_ARGV_large", 10),
+        ("ALUNAN_TOOL_probe", 10),
+        ("ALUNAN_ARGV_probe", 10),
+        ("ALUNAN_ENV_probe", 10),
+    ] {
+        assert_eq!(
+            run("pair").env_remove(key).status().unwrap().code(),
+            Some(code),
+            "{key}"
+        );
+    }
+    assert_eq!(run("invalid").status().unwrap().code(), Some(11));
+    assert!(!dir.join("large.started").exists());
+    assert!(!dir.join("probe.started").exists());
+    assert_eq!(run("pair").status().unwrap().code(), Some(0));
+    assert!(dir.join("large.started").exists());
+    assert!(dir.join("probe.started").exists());
+}
+
+#[test]
+fn supervised_child_pair_needs_all_permissions_and_the_launch_thread() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/tool-pair.alu");
+    write(dir, "child.alu", source);
+    ok(dir, &["check", "child.alu"]);
+    let report = String::from_utf8(ok(dir, &["explain", "--host", "child.alu"]).stdout).unwrap();
+    for grant in [
+        "binding Spawn.capturePair ",
+        "ALUNAN_TOOLS=1",
+        "ALUNAN_PARALLEL_TOOLS=1",
+        "ALUNAN_TOOL_<id>",
+        "ALUNAN_ARGV_<id>",
+        "ALUNAN_ENV_<id>",
+    ] {
+        assert!(report.contains(grant), "{report}");
+    }
+    assert!(!report.contains("ALUNAN_SPAWN"), "{report}");
+    err(
+        dir,
+        &["check", "child.alu", "--target", "wasm32-wasip2"],
+        "has no binding",
+    );
+    write(dir, "child.alu", &source.replace("runToolPair, ", ""));
+    err(
+        dir,
+        &["check", "child.alu"],
+        "requires an explicit use of std::process::runToolPair",
+    );
+    write(
+        dir,
+        "child.alu",
+        &source.replace("match runToolPair(", "match Spawn.capturePair("),
+    );
+    err(dir, &["check", "child.alu"], "child operations require");
+    write(dir, "child.alu", &source.replace("&mut err2", "&mut out1"));
+    err(dir, &["check", "child.alu"], "already borrowed");
+    check_child_permissions(dir, source);
 }
 
 #[test]

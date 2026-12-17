@@ -18,6 +18,11 @@ static int child_grant(void) {
   if (!tools || strcmp(tools, "1"))
     return 0;
 #endif
+#ifdef ALU_TOOL_PAIR
+  const char *parallel = getenv("ALUNAN_PARALLEL_TOOLS");
+  if (!parallel || strcmp(parallel, "1"))
+    return 0;
+#endif
   // Automatic reaping would let the kernel reuse the PID before cancellation.
   struct sigaction action;
   sigset_t mask;
@@ -135,117 +140,14 @@ static int start_child(pid_t *pid, char **argv, char **env, const int *writers) 
 #endif
 
 typedef struct {
-  Array dest;
-  size_t used;
-  _Bool truncated;
-} ChildStream;
-
-typedef struct {
-  int writers[2];
-  struct pollfd readers[2];
-  ChildStream streams[2];
-} ChildCapture;
-
-#ifdef ALU_TOOL
-static void close_child_fd(int *fd) {
-  if (*fd >= 0)
-    close(*fd);
-  *fd = -1;
-}
-
-static Result drain_child(ChildCapture *capture, _Bool exited) {
-  struct pollfd *fds = capture->readers;
-  while (fds[0].fd >= 0 || fds[1].fd >= 0) {
-    if (!exited && atomic_load(&stopping))
-      break;
-    if (poll(fds, 2, 10) < 0) {
-      if (errno == EINTR)
-        continue;
-      return ToolError_Capture(errno);
-    }
-    // One read per ready pipe keeps a busy writer from starving its peer
-    // or delaying the next shutdown check.
-    for (int i = 0; i < 2; i++) {
-      // After exit wins a shutdown race, keep buffered bytes but never
-      // wait for another process that inherited the write end.
-      if (exited && fds[i].fd >= 0 && !(fds[i].revents & POLLHUP))
-        return ChildError_Cancelled;
-      if (!fds[i].revents)
-        continue;
-      uint8_t bytes[8192];
-      ssize_t n = read(fds[i].fd, bytes, sizeof bytes);
-      if (n < 0) {
-        if (errno == EINTR || errno == EAGAIN)
-          continue;
-        return ToolError_Capture(errno);
-      }
-      if (!n) {
-        close_child_fd(&fds[i].fd);
-        continue;
-      }
-      ChildStream *stream = &capture->streams[i];
-      size_t room = stream->dest.len - stream->used;
-      size_t keep = (size_t)n;
-      if (keep > room) {
-        stream->truncated = 1;
-        keep = room;
-      }
-      if (keep)
-        memcpy(stream->dest.data + stream->used, bytes, keep);
-      stream->used += keep;
-    }
-  }
-  return (Result){0};
-}
+  pid_t pid;
+  int status;
+#ifdef __linux__
+  int report;
 #endif
+} Child;
 
-static int cancel_child(pid_t pid) {
-  return kill(pid, SIGKILL) && errno != ESRCH ? errno : 0;
-}
-static Result wait_child(pid_t pid, ChildCapture *capture) {
-  int status, error = 0;
-  _Bool cancelled = 0;
-  Result failure = {0};
-#ifdef ALU_TOOL
-  if (capture) {
-    for (int i = 0; i < 2; i++)
-      close_child_fd(&capture->writers[i]);
-    failure = drain_child(capture, 0);
-  }
-#endif
-  for (;;) {
-    pid_t done = waitpid(pid, &status, cancelled ? 0 : WNOHANG);
-    if (done == pid) {
-      if (!WIFEXITED(status) && !WIFSIGNALED(status))
-        continue;
-      if (error)
-        return ChildError_Signal(error);
-      if (failure.error)
-        return failure;
-      if (cancelled && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL)
-        return ChildError_Cancelled;
-      if (WIFSIGNALED(status))
-        return ChildError_Signalled(WTERMSIG(status));
-      return (Result){.value = WEXITSTATUS(status)};
-    }
-    if (done < 0 && errno != EINTR)
-      return ChildError_Wait(errno);
-    if (!cancelled && (atomic_load(&stopping) || failure.error)) {
-      cancelled = 1;
-      error = cancel_child(pid);
-#ifdef ALU_TOOL
-      if (error && capture)
-        for (int i = 0; i < 2; i++)
-          close_child_fd(&capture->readers[i].fd);
-#endif
-    } else if (!done) {
-      // Bound the lost wakeup if shutdown arrived just before the poll.
-      poll(NULL, 0, 10);
-    }
-  }
-}
-static Result run_child(char **argv, char **env, ChildCapture *capture) {
-  int *writers = capture ? capture->writers : NULL;
+static Result launch_child(Child *child, char **argv, char **env, int *writers) {
   if (atomic_load(&stopping))
     return ChildError_Cancelled;
 #ifdef __linux__
@@ -276,33 +178,183 @@ static Result run_child(char **argv, char **env, ChildCapture *capture) {
     close(report[0]);
     return ChildError_Start(error);
   }
-  // One int fits atomically. Waiting first allows shutdown during exec.
-  Result result = wait_child(pid, capture);
-  ssize_t n;
-  do {
-    n = read(report[0], &error, sizeof error);
-  } while (n < 0 && errno == EINTR);
-  int cause = errno;
-  close(report[0]);
-  if (!n)
-    return result;
-  if (n != sizeof error)
-    return ChildError_Wait(n < 0 ? cause : EIO);
-  return ChildError_Start(error);
+  child->report = report[0];
 #else
   pid_t pid;
   int error = start_child(&pid, argv, env, writers);
   if (error)
     return ChildError_Start(error);
-  return wait_child(pid, capture);
 #endif
+  child->pid = pid;
+  return (Result){0};
+}
+
+static int cancel_child(pid_t pid) {
+  return kill(pid, SIGKILL) && errno != ESRCH ? errno : 0;
+}
+
+// A positive PID belongs to this supervisor until the terminal wait.
+// Never wait for or signal a process group or a descendant.
+static Result wait_child(Child *child, _Bool cancelled) {
+  int status;
+  for (;;) {
+    pid_t done = waitpid(child->pid, &status, cancelled ? 0 : WNOHANG);
+    if (!done)
+      return (Result){0};
+    if (done < 0) {
+      if (errno == EINTR)
+        continue;
+      int error = errno;
+      child->pid = 0;
+#ifdef __linux__
+      close(child->report);
+#endif
+      return ChildError_Wait(error);
+    }
+    if (WIFEXITED(status) || WIFSIGNALED(status))
+      break;
+  }
+  child->pid = 0;
+#ifdef __linux__
+  // Only the child held the writer. Its exit makes this read bounded.
+  int error;
+  ssize_t n;
+  do {
+    n = read(child->report, &error, sizeof error);
+  } while (n < 0 && errno == EINTR);
+  int cause = errno;
+  close(child->report);
+  if (n == sizeof error)
+    return ChildError_Start(error);
+  if (n)
+    return ChildError_Wait(n < 0 ? cause : EIO);
+#endif
+  if (WIFSIGNALED(status)) {
+    if (cancelled && WTERMSIG(status) == SIGKILL)
+      return ChildError_Cancelled;
+    return ChildError_Signalled(WTERMSIG(status));
+  }
+  child->status = WEXITSTATUS(status);
+  return (Result){0};
+}
+
+typedef struct {
+  Array dest;
+  size_t used;
+  _Bool truncated;
+} ChildStream;
+
+typedef struct {
+  struct pollfd readers[4];
+  ChildStream streams[4];
+  int pipes;
+} ChildCapture;
+
+#ifdef ALU_TOOL
+static void close_child_fd(int *fd) {
+  if (*fd >= 0)
+    close(*fd);
+  *fd = -1;
+}
+
+static Result drain_ready(ChildCapture *capture, _Bool shutdown) {
+  struct pollfd *fds = capture->readers;
+  if (poll(fds, capture->pipes, 10) < 0)
+    return errno == EINTR ? (Result){0} : ToolError_Capture(errno);
+  // One read per ready pipe bounds the work before checking every PID.
+  for (int i = 0; i < capture->pipes; i++) {
+    if (fds[i].fd < 0)
+      continue;
+    // If exit won the shutdown race, keep buffered bytes but never wait
+    // for a descendant that inherited the write end.
+    if (shutdown && !(fds[i].revents & POLLHUP))
+      return ChildError_Cancelled;
+    if (!fds[i].revents)
+      continue;
+    uint8_t bytes[8192];
+    ssize_t n = read(fds[i].fd, bytes, sizeof bytes);
+    if (n < 0) {
+      if (errno == EINTR || errno == EAGAIN)
+        continue;
+      return ToolError_Capture(errno);
+    }
+    if (!n) {
+      close_child_fd(&fds[i].fd);
+      continue;
+    }
+    ChildStream *stream = &capture->streams[i];
+    size_t room = stream->dest.len - stream->used;
+    size_t keep = (size_t)n;
+    if (keep > room) {
+      stream->truncated = 1;
+      keep = room;
+    }
+    if (keep)
+      memcpy(stream->dest.data + stream->used, bytes, keep);
+    stream->used += keep;
+  }
+  return (Result){0};
+}
+#endif
+
+static Result supervise(Child *children, int count, ChildCapture *capture, Result failure) {
+  _Bool cancelled = 0;
+  for (;;) {
+    _Bool live = 0;
+    for (int i = 0; i < count; i++) {
+      if (!children[i].pid)
+        continue;
+      Result r = wait_child(&children[i], cancelled);
+      if (!failure.error && r.error)
+        failure = r;
+      live |= children[i].pid != 0;
+    }
+    _Bool shutdown = atomic_load(&stopping);
+    if (live && (shutdown || failure.error)) {
+      // Signal all pending children before blocking on either wait.
+      for (int i = 0; i < count; i++) {
+        if (!children[i].pid)
+          continue;
+        int error = cancel_child(children[i].pid);
+        if (error && !failure.error)
+          failure = ChildError_Signal(error);
+      }
+#ifdef ALU_TOOL
+      if (failure.error && capture)
+        for (int i = 0; i < capture->pipes; i++)
+          close_child_fd(&capture->readers[i].fd);
+#endif
+      cancelled = 1;
+      continue;
+    }
+    if (failure.error)
+      return failure;
+#ifdef ALU_TOOL
+    if (capture) {
+      while (capture->pipes && capture->readers[capture->pipes - 1].fd < 0)
+        capture->pipes--;
+      if (capture->pipes) {
+        failure = drain_ready(capture, shutdown);
+        continue;
+      }
+    }
+#endif
+    if (!live)
+      return (Result){0};
+    poll(NULL, 0, 10);
+  }
 }
 
 #ifdef ALU_RUN_CHILD
 static Result Spawn_run(void *ctx) {
   char *argv[] = {child_path, NULL};
   char *env[] = {NULL};
-  return run_child(argv, env, NULL);
+  Child child = {0};
+  Result r = launch_child(&child, argv, env, NULL);
+  if (r.error)
+    return r;
+  r = supervise(&child, 1, NULL, r);
+  return r.error ? r : (Result){.value = child.status};
 }
 #endif
 
@@ -374,57 +426,99 @@ static ToolResult tool_failed(Result e) {
   return (ToolResult){.error = e.error, .variant = e.variant, .value = e.value};
 }
 
-static ToolResult Spawn_capture(void *ctx, Bytes tool, Bytes args, Bytes env,
-                                Array out, Array err) {
+typedef struct {
+  char storage[TOOL_BYTES], *argv[TOOL_ENTRIES + 2], *envp[TOOL_ENTRIES + 1];
+} ToolCommand;
+
+static Result prepare_tool(ToolCommand *cmd, Bytes tool, Bytes args, Bytes env) {
   if (atomic_load(&stopping))
-    return tool_failed(ChildError_Cancelled);
+    return ChildError_Cancelled;
   if (!tool.len || tool.len > TOOL_ID || args.len > TOOL_BYTES ||
       env.len > TOOL_BYTES - args.len)
-    return tool_failed(ToolError_Invalid);
+    return ToolError_Invalid;
   for (size_t i = 0; i < tool.len; i++) {
     uint8_t c = tool.data[i];
     if (!tool_name_start(c) && !tool_digit(c) && c != '-')
-      return tool_failed(ToolError_Invalid);
+      return ToolError_Invalid;
   }
-  char storage[TOOL_BYTES], *argv[TOOL_ENTRIES + 2], *envp[TOOL_ENTRIES + 1];
-  if (!tool_entries(args, argv + 1, storage, 0) ||
-      !tool_entries(env, envp, storage + args.len, 1))
-    return tool_failed(ToolError_Invalid);
-  argv[0] = tool_grant("ALUNAN_TOOL_", tool);
-  if (!argv[0] || argv[0][0] != '/' ||
+  if (!tool_entries(args, cmd->argv + 1, cmd->storage, 0) ||
+      !tool_entries(env, cmd->envp, cmd->storage + args.len, 1))
+    return ToolError_Invalid;
+  cmd->argv[0] = tool_grant("ALUNAN_TOOL_", tool);
+  if (!cmd->argv[0] || cmd->argv[0][0] != '/' ||
       (args.len && !tool_all("ALUNAN_ARGV_", tool)) ||
       (env.len && !tool_all("ALUNAN_ENV_", tool)))
-    return tool_failed(ToolError_Denied);
+    return ToolError_Denied;
 
-  ChildCapture capture = {.writers = {-1, -1},
-                          .readers = {{.fd = -1}, {.fd = -1}},
-                          .streams = {{.dest = out}, {.dest = err}}};
-  Result result;
-  for (int i = 0; i < 2; i++) {
-    int pair[2];
-    int error = child_pipe(pair);
-    if (error) {
-      result = ToolError_Capture(error);
-      goto cleanup;
+  return (Result){0};
+}
+
+static Result capture_tools(ToolCommand *commands, Child *children, int count,
+                            ChildCapture *capture) {
+  Result result = {0};
+  for (int i = 0; i < count; i++) {
+    int writers[2] = {-1, -1};
+    for (int j = 0; j < 2; j++) {
+      int pair[2];
+      int error = child_pipe(pair);
+      if (error) {
+        result = ToolError_Capture(error);
+        break;
+      }
+      capture->readers[capture->pipes++] =
+          (struct pollfd){.fd = pair[0], .events = POLLIN};
+      writers[j] = pair[1];
     }
-    capture.readers[i] = (struct pollfd){.fd = pair[0], .events = POLLIN};
-    capture.writers[i] = pair[1];
+    if (!result.error)
+      result = launch_child(&children[i], commands[i].argv, commands[i].envp, writers);
+    close_child_fd(&writers[0]);
+    close_child_fd(&writers[1]);
+    if (result.error)
+      break;
   }
-  result = run_child(argv, envp, &capture);
-  if (!result.error) {
-    Result tail = drain_child(&capture, 1);
-    if (tail.error)
-      result = tail;
-  }
-cleanup:
-  for (int i = 0; i < 2; i++) {
-    close_child_fd(&capture.writers[i]);
-    close_child_fd(&capture.readers[i].fd);
-  }
-  if (result.error)
-    return tool_failed(result);
-  ChildStream *streams = capture.streams;
-  return (ToolResult){.record = {result.value, streams[0].used, streams[1].used,
+  result = supervise(children, count, capture, result);
+  for (int i = 0; i < capture->pipes; i++)
+    close_child_fd(&capture->readers[i].fd);
+  return result;
+}
+
+static ToolResult tool_output(Child child, ChildStream *streams) {
+  return (ToolResult){.record = {child.status, streams[0].used, streams[1].used,
                                 streams[0].truncated, streams[1].truncated}};
 }
+
+static ToolResult Spawn_capture(void *ctx, Bytes tool, Bytes args, Bytes env,
+                                Array out, Array err) {
+  ToolCommand command;
+  Child child = {0};
+  ChildCapture capture = {.streams = {{.dest = out}, {.dest = err}}};
+  Result r = prepare_tool(&command, tool, args, env);
+  if (!r.error)
+    r = capture_tools(&command, &child, 1, &capture);
+  return r.error ? tool_failed(r) : tool_output(child, capture.streams);
+}
+
+#ifdef ALU_TOOL_PAIR
+static ToolPairResult Spawn_capturePair(void *ctx,
+    Bytes tool1, Bytes args1, Bytes env1, Array out1, Array err1,
+    Bytes tool2, Bytes args2, Bytes env2, Array out2, Array err2) {
+  ToolCommand commands[2];
+  Child children[2] = {0};
+  ChildCapture capture = {.streams = {{.dest = out1}, {.dest = err1},
+                                      {.dest = out2}, {.dest = err2}}};
+  Result r = prepare_tool(&commands[0], tool1, args1, env1);
+  if (!r.error)
+    r = prepare_tool(&commands[1], tool2, args2, env2);
+  if (!r.error)
+    r = capture_tools(commands, children, 2, &capture);
+  if (r.error) {
+    ToolResult e = tool_failed(r);
+    return (ToolPairResult){.error = e.error, .variant = e.variant, .cause = e.cause,
+                            .cause_variant = e.cause_variant, .value = e.value};
+  }
+  ToolResult first = tool_output(children[0], capture.streams);
+  ToolResult second = tool_output(children[1], capture.streams + 2);
+  return (ToolPairResult){.record = {first.record, second.record}};
+}
+#endif
 #endif

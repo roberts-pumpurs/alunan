@@ -198,6 +198,7 @@ subset leaves the rest of a proposal open.
 | 0402 | [Granted tools](adr/0402-granted-tools.md) take explicit argument and environment lists and drain stdout and stderr independently. The launch thread reaps the direct child. | The caller trusts the executable and working directory. Descendants can keep pipe writers open. There is no timeout. |
 | 0404 | [Task planning](adr/0404-task-planning.md) resolves the original manifest spans and validates every edge before emitting the first task. | The command previews a serial run assuming success. It accepts 16,384 input bytes and 256 tasks. |
 | 0405 | [Task keys](adr/0405-task-keys.md) frame each argument and input and include the observed tool digest and prerequisite keys. | The caller must supply stable observations, validate outputs and publish a record only after success. |
+| 0406 | [Tool pairs](adr/0406-tool-pair.md) validate both requests before launch and drain four pipes. Results follow argument order. | The scheduler chooses independent jobs. A failed launch can leave effects from the other job. |
 | 0407 | [Declared commands](adr/0407-task-command.md) preserve each argument and explicit environment entry. Preparation can reject a later invalid request before the first launch. | The launcher grants each executable and controls the working directory. Scheduling and output reuse belong to the caller. |
 
 ### What changed after writing the WebSocket pair

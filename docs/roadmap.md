@@ -96,7 +96,11 @@ The preview assumes each command succeeds.
 [Command preparation](adr/0407-task-command.md) preserves argument
 boundaries and rejects duplicate environment names. The four package
 commands run individually through [granted tools](adr/0402-granted-tools.md).
-Their status and both output streams match direct execution. [Task keys](adr/0405-task-keys.md) distinguish
+Their status and both output streams match direct execution.
+[Paired launches](adr/0406-tool-pair.md) require `ALUNAN_PARALLEL_TOOLS=1`
+and check both requests before starting either job. The supervisor drains
+four pipes and returns both results in request order.
+[Task keys](adr/0405-task-keys.md) distinguish
 a change to `check`, which also affects `test`, from an edit to a comment.
 The [implementation checklist](implementation.md#task-runner) tracks actual
 launches, filesystem observations and reuse of earlier results.

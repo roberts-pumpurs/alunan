@@ -91,6 +91,8 @@ fn shared_service(symbol: &str) -> bool {
 }
 pub const APPEND_TOOL_ENTRY: &str = "zzAluHostAppendToolEntry";
 pub const RUN_TOOL: &str = "zzAluHostRunTool";
+pub const RUN_TOOL_PAIR: &str = "zzAluHostRunToolPair";
+const CHILD_SCOPES: &[&str] = &[RUN_CHILD, RUN_TOOL, RUN_TOOL_PAIR];
 pub const RUN_CHILD: &str = "zzAluHostRunChild";
 const WORKER_SCOPES: &[&str] = &[PARALLEL, CONSUME, MUTATE, SPLIT, PARTITION, CUT];
 pub const CUT: &str = "zzAluHostCutOnWorkers";
@@ -169,18 +171,18 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
         select!("line.alu");
     }
     if items.iter().any(|s| {
-        matches!(
-            s.as_str(),
-            RUN_CHILD
-                | RUN_TOOL
-                | APPEND_TOOL_ENTRY
-                | "zzAluHostToolError"
-                | "zzAluHostToolOutput"
-                | "zzAluHostSpawn"
-                | "zzAluHostChildWait"
-                | "zzAluHostSignalSend"
-                | "zzAluHostChildError"
-        )
+        CHILD_SCOPES.contains(&s.as_str())
+            || matches!(
+                s.as_str(),
+                APPEND_TOOL_ENTRY
+                    | "zzAluHostToolError"
+                    | "zzAluHostToolOutput"
+                    | "zzAluHostToolPairOutput"
+                    | "zzAluHostSpawn"
+                    | "zzAluHostChildWait"
+                    | "zzAluHostSignalSend"
+                    | "zzAluHostChildError"
+            )
     }) {
         select!("child.alu");
     }
@@ -313,18 +315,15 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         "zzAluHostSharedError" => any(&[READ_SHARED, "zzAluHostSharedRead"]),
         s if shared_service(s) => items.contains(READ_SHARED),
         "zzAluHostEncodeToolEntry" => items.contains(APPEND_TOOL_ENTRY),
-        "zzAluHostChildError" => any(&[
-            RUN_CHILD,
-            RUN_TOOL,
-            APPEND_TOOL_ENTRY,
-            "zzAluHostSpawn",
-            "zzAluHostToolError",
-        ]),
-        "zzAluHostToolError" => any(&[RUN_CHILD, RUN_TOOL, APPEND_TOOL_ENTRY, "zzAluHostSpawn"]),
-        "zzAluHostToolOutput" => any(&[RUN_CHILD, RUN_TOOL, "zzAluHostSpawn"]),
-        "zzAluHostSpawn" | "zzAluHostChildWait" | "zzAluHostSignalSend" => {
-            any(&[RUN_CHILD, RUN_TOOL])
+        "zzAluHostChildError" => {
+            any(CHILD_SCOPES) || any(&[APPEND_TOOL_ENTRY, "zzAluHostSpawn", "zzAluHostToolError"])
         }
+        "zzAluHostToolError" => any(CHILD_SCOPES) || any(&[APPEND_TOOL_ENTRY, "zzAluHostSpawn"]),
+        "zzAluHostToolOutput" => {
+            any(CHILD_SCOPES) || any(&["zzAluHostSpawn", "zzAluHostToolPairOutput"])
+        }
+        "zzAluHostToolPairOutput" => any(CHILD_SCOPES) || items.contains("zzAluHostSpawn"),
+        "zzAluHostSpawn" | "zzAluHostChildWait" | "zzAluHostSignalSend" => any(CHILD_SCOPES),
         "zzAluHostThreads" => any(WORKER_SCOPES),
         WORKER_CUT => items.contains(CUT),
         _ => false,
@@ -519,12 +518,12 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 }
                 if matches!(name(&svc.name), "Spawn" | "ChildWait" | "SignalSend")
                     && visibility.toolchain(&svc.operations[0].span)
-                    && !(matches!(sig.name.as_str(), RUN_CHILD | RUN_TOOL)
+                    && !(CHILD_SCOPES.contains(&sig.name.as_str())
                         && visibility.toolchain(&sig.span))
                 {
                     return Err(crate::diagnostic::Error::new(
                         body.sites[inst.site].clone(),
-                        "child operations require runChild or runTool",
+                        "child operations require runChild or runTool or runToolPair",
                     ));
                 }
                 if matches!(name(&svc.name), "ProbeRead" | "ProbeWrite")
@@ -630,7 +629,7 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         "a connection callback cannot block its worker on directory enumeration",
                     ));
                 }
-                if matches!(callee.name.as_str(), RUN_CHILD | RUN_TOOL)
+                if CHILD_SCOPES.contains(&callee.name.as_str())
                     && visibility.toolchain(&callee.span)
                 {
                     return Err(fail("a worker cannot supervise a child process"));
@@ -875,10 +874,21 @@ pub fn emit(
     if bindings.values().any(|entry| *entry == "Spawn_run") {
         c.push_str("\n#define ALU_RUN_CHILD\n");
     }
-    if bindings.values().any(|entry| *entry == "Spawn_capture") {
+    let pair = bindings.values().any(|entry| *entry == "Spawn_capturePair");
+    if pair || bindings.values().any(|entry| *entry == "Spawn_capture") {
         let id = program.aliases.record("zzAluHostToolOutput").unwrap().id;
         c.push_str(&format!(
             "\n#define ALU_TOOL\ntypedef RecordResult{id} ToolResult;\n"
+        ));
+    }
+    if pair {
+        let id = program
+            .aliases
+            .record("zzAluHostToolPairOutput")
+            .unwrap()
+            .id;
+        c.push_str(&format!(
+            "\n#define ALU_TOOL_PAIR\ntypedef RecordResult{id} ToolPairResult;\n"
         ));
     }
     if bindings

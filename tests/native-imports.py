@@ -65,11 +65,9 @@ cp "$REPLACEMENT" "$2"
     )
     direct = stdout + ', Suspend { discard Stdout.write(b"hi"); }'
     reject(direct, direct.replace(".write(", ".writeWhenReady("), b"unexpected native import poll")
-    reject(
-        Path("tests/library/child.alu").read_text(),
-        Path("tests/library/tool.alu").read_text(),
-        b"unexpected native import",
-    )
+    child = Path("tests/library/child.alu").read_text()
+    for fixture in ["tool", "tool-pair"]:
+        reject(child, Path(f"tests/library/{fixture}.alu").read_text(), b"unexpected native import")
     tree = Path("tests/library/tree.alu").read_text()
     reject(tree.replace("walkTree", "walkDir"), tree, b"unexpected native import")
     reject(tree, Path("tests/library/tree-read.alu").read_text(), b"unexpected native import")
