@@ -1,0 +1,60 @@
+handler Zero(calls: &mut usize) implements Input {
+    fn read(into: &mut [u8]) -> Result<{ n: usize | n <= into.len() }, ReadError> {
+        if calls < 3 { calls += 1; }
+        if into.len() == 0 { return Err(ReadError.Failed); }
+        into[0] = 0u8;
+        Ok(1)
+    }
+}
+
+fn twice(src: &mut Reader, mode: usize) -> Result<Bool, ReadError> needs Input {
+    match src.next()? {
+        Some(byte) => {
+            if mode == 1 { return Err(ReadError.Failed); }
+            if mode == 2 {
+                if byte != 0u8 { return Err(ReadError.Failed); }
+            } else {
+                if byte != 255u8 { return Err(ReadError.Failed); }
+            }
+        },
+        None => {
+            if mode != 1 { return Err(ReadError.Failed); }
+        },
+    };
+    nextIsZero(&mut src)
+}
+
+struct Count { reads: usize }
+
+fn installed(src: &mut Reader, counter: &mut Count, mode: usize) -> Result<Bool, ReadError> {
+    let mut calls = 0;
+    let mut empty = mode;
+    let answer = if mode == 2 {
+        handle twice(&mut src, mode) with Zero(&mut calls)
+    } else {
+        handle twice(&mut src, mode) with Script(&mut calls, &mut empty)
+    };
+    counter.reads = calls;
+    move answer
+}
+
+fn check(mode: usize, calls: usize, ended: Bool) -> Bool {
+    let mut src = Reader { ended: false };
+    let mut counter = Count { reads: 0 };
+    let answer = installed(&mut src, &mut counter, mode);
+    if counter.reads != calls || src.ended != ended { return false; }
+    match move answer {
+        Ok(true) => mode == 2,
+        Ok(false) => mode == 1 || mode == 3,
+        Err(ReadError.Cancelled) => mode == 0,
+        Err(_) => false,
+    }
+}
+
+fn main() -> Int {
+    if !check(1, 1, true) { return 1; }
+    if !check(2, 2, false) { return 2; }
+    if !check(3, 2, false) { return 3; }
+    if !check(0, 2, false) { return 4; }
+    0
+}

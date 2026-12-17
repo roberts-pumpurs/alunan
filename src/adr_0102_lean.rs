@@ -55,12 +55,21 @@ fn fieldless(aliases: &crate::aliases::Aliases, errors: Errors) -> Option<String
     Some(format!("{:?} {names:?}", name.as_bytes()))
 }
 
-fn mutable_cell(t: Ty, aliases: &crate::aliases::Aliases) -> bool {
-    let Ty::SelfRef(record, Some(_)) = t else {
-        return false;
+fn mutable_cell(t: Ty, aliases: &crate::aliases::Aliases) -> Option<&'static str> {
+    let record = match t {
+        Ty::SelfRef(record, Some(_))
+        | Ty::Receiver(_, Some(record), crate::ownership::Access::Exclusive) => record,
+        _ => return None,
     };
     let decl = aliases.records.get(record);
-    matches!(decl.fields.as_slice(), [field] if field.ty == Ty::Usize && field.requirement.is_none())
+    let [field] = decl.fields.as_slice() else {
+        return None;
+    };
+    match (field.ty, &field.requirement) {
+        (Ty::Usize, None) => Some(".cell"),
+        (Ty::Bool, None) => Some(".boolCell"),
+        _ => None,
+    }
 }
 
 fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
@@ -185,7 +194,7 @@ impl Graph<'_, '_> {
         let ty = self.body.locals[id].0;
         self.types.push(match ty {
             Ty::ByteArray => ".array".into(),
-            t if mutable_cell(t, &self.program.aliases) => ".cell".into(),
+            t if let Some(cell) = mutable_cell(t, &self.program.aliases) => cell.into(),
             Ty::Error(Errors::WRITE) => ".writeError".into(),
             Ty::Buffer(storage) if storage.view == View::Bytes => ".buffer".into(),
             Ty::Allocator(_) => ".allocator".into(),
@@ -228,11 +237,13 @@ impl Graph<'_, '_> {
             Op::ScalarError(n, c) if c.index == 1 && write_failure(&program.aliases, c.member) => {
                 format!(".writeZero {}", slot(n)?)
             }
-            Op::Copy(x) if mutable_cell(dest, &program.aliases) => format!(".borrow {}", slot(x)?),
-            Op::Field(x, 0) if mutable_cell(locals[x].0, &program.aliases) => {
+            Op::Copy(x) if mutable_cell(dest, &program.aliases).is_some() => {
+                format!(".borrow {}", slot(x)?)
+            }
+            Op::Field(x, 0) if mutable_cell(locals[x].0, &program.aliases).is_some() => {
                 format!(".loadField {}", slot(x)?)
             }
-            Op::StoreField(x, 0, v) if mutable_cell(locals[x].0, &program.aliases) => {
+            Op::StoreField(x, 0, v) if mutable_cell(locals[x].0, &program.aliases).is_some() => {
                 format!(".storeField {} {}", slot(x)?, slot(v)?)
             }
             Op::Copy(x) if dest == Ty::Optional(OptionItem::U8) && locals[x].0 == Ty::U8 => {
@@ -481,7 +492,7 @@ impl Graph<'_, '_> {
             match local.0 {
                 Ty::Allocator(_) if !allocator => allocator = true,
                 Ty::ByteArray if !root => (),
-                t if mutable_cell(t, &self.program.aliases) => (),
+                t if mutable_cell(t, &self.program.aliases).is_some() => (),
                 t => {
                     self.checked_type(t, &sig.span)?;
                 }

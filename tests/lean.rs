@@ -169,6 +169,13 @@ fn an_assumed_reply_cannot_replace_mutations_by_a_helper_or_handler() {
             "[u8]",
         ),
         (
+            "nextIsZero<Reader>",
+            "ByteSource<Reader>.next",
+            "tests/programs/fallible-cursor.alu",
+            "fn next",
+            "Reader",
+        ),
+        (
             "scan",
             "Counter.next",
             "tests/programs/fallible-finite-cursor.alu",
@@ -302,4 +309,27 @@ fn cursor_export_preserves_the_error_declaration_and_rejects_larger_layouts() {
         .replace("left: 2 }", "left: 2, seen: false }");
     let error = scan(&pair).unwrap_err();
     assert!(error.contains("does not support type Counter"), "{error}");
+}
+
+#[test]
+fn a_shared_trait_receiver_cannot_supply_a_mutable_flag() {
+    let file = Path::new("tests/programs/trait-effect.alu");
+    let error = export(file, "visit<Silent>").unwrap_err();
+    assert!(
+        error.contains("does not support type &Silent") && error.contains("fn visit"),
+        "{error}"
+    );
+}
+
+#[test]
+fn reader_export_requires_a_concrete_receiver_and_installed_input() {
+    let file = Path::new("tests/programs/fallible-cursor.alu");
+    for (item, message) in [
+        ("nextIsZero", "does not support type &M"),
+        ("nextIsZero<Reader>", "unbound Lean operation Input.read"),
+        ("scan", "does not support type Int"),
+    ] {
+        let error = export(file, item).unwrap_err();
+        assert!(error.contains(message), "{error}");
+    }
 }
