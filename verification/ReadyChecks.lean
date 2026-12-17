@@ -92,15 +92,15 @@ private def resume (m : Machine) (wake : WriteWake) (remaining : Nat) :
   let (_, .returned value events) ← MachineView.extract program 64 (some {m with answers}) | none
   return (value, events)
 
-private def pair (wake : WriteWake) := do
+private def pair (wakeA wakeB : WriteWake) := do
   let a ← park 2
   let b ← park 3
-  return (← resume a wake 4, ← resume b wake 3)
+  return (← resume a wakeA 4, ← resume b wakeB 3)
 
-private def pairAgrees (wake : WriteWake) : Bool := Id.run do
+private def pairAgrees (wakeA wakeB : WriteWake) : Bool := Id.run do
   let [site] := MachineView.candidates program ("Output.write".toUTF8.data.toList.map UInt8.toNat)
     | return false
-  let expected := fun (n : Nat) (suffix : List Nat) =>
+  let expected := fun (wake : WriteWake) (n : Nat) (suffix : List Nat) =>
     let before : List Event := [
       .request site [.bytes input], .writePrefix input (.count n), .reply site (.ok (.scalar .usize n)),
       .request site [.bytes suffix], .parkWrite suffix, .wakeWrite wake]
@@ -109,13 +109,15 @@ private def pairAgrees (wake : WriteWake) : Bool := Id.run do
         .writePrefix suffix (.count suffix.length), .reply site (.ok (.scalar .usize suffix.length))])
     | .cancelled => (Value.error (.uncertain n .Cancelled),
         before ++ [.reply site (.error (.write .Cancelled))])
-  return decide (pair wake = some (expected 2 second, expected 3 third))
+  return decide (pair wakeA wakeB = some (expected wakeA 2 second, expected wakeB 3 third))
 
-theorem bothReady : pairAgrees .ready = true := by decide +kernel
-theorem bothCancelled : pairAgrees .cancelled = true := by decide +kernel
+theorem bothReady : pairAgrees .ready .ready = true := by decide +kernel
+theorem bothCancelled : pairAgrees .cancelled .cancelled = true := by decide +kernel
+theorem onlyAReady : pairAgrees .ready .cancelled = true := by decide +kernel
+theorem onlyBReady : pairAgrees .cancelled .ready = true := by decide +kernel
 
-def pairTrace (wake : WriteWake) : String := Id.run do
-  let some (a, b) := pair wake | return "incomplete pair"
+def pairTrace (wakeA wakeB : WriteWake) : String := Id.run do
+  let some (a, b) := pair wakeA wakeB | return "incomplete pair"
   return renderRun (some a) ++ "\n" ++ renderRun (some b)
 
 end ReadyChecks

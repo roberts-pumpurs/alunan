@@ -41,6 +41,14 @@ static void resumed(Task *s) {
             atomic_load(&stopping) ? "stop" : "ready");
 }
 
+static void released(Task *s) {
+    if (!s->done || s->incoming.fd != -1 || s->mapping) abort();
+    int i = writer_id(s);
+    fprintf(stderr, "%c released\n", 'a' + i);
+    const char *shutdown = i == 0 ? "a-ready-b-cancelled" : "b-ready-a-cancelled";
+    if (!strcmp(getenv("OUTCOME"), shutdown)) raise(SIGTERM);
+}
+
 // Both wait on stdout. Let poll report only one writable entry at a time.
 static int poll_output(Task *s) {
     if (!writers[1].task) return -1;

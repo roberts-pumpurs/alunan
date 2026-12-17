@@ -365,7 +365,14 @@ def ready_binary(work, code, paired=False):
   resumed(s);"""),
     ]
     if paired:
-        hooks.append(("{s->wait_fd, s->wait, 0}", "{poll_output(s), s->wait, 0}"))
+        hooks.extend([
+            ("{s->wait_fd, s->wait, 0}", "{poll_output(s), s->wait, 0}"),
+            ("reactor.visit = visit;", """reactor.visit = visit;
+  long capacity = atomic_load(&admission_slots);"""),
+            ("count--;", """count--;
+        if (atomic_load(&admission_slots) != capacity - (long)count) abort();
+        released(s);"""),
+        ])
     for anchor, replacement in hooks:
         assert code.count(anchor) == 1, anchor
         code = code.replace(anchor, replacement)
@@ -382,17 +389,19 @@ def ready_native(binary, outcome, writers=1):
         address = reserve.getsockname()
     env = dict(os.environ, ALUNAN_LISTEN=f"127.0.0.1:{address[1]}", OUTCOME=outcome)
     read, write = os.pipe()
-    with os.fdopen(read, "rb"), os.fdopen(write, "wb") as stdout:
+    with os.fdopen(read, "rb") as output, os.fdopen(write, "wb") as stdout:
         os.set_blocking(write, False)
         with subprocess.Popen([binary], env=env, stdout=stdout, stderr=subprocess.PIPE) as proc:
+            stdout.close()
             try:
                 with ExitStack() as stack:
                     peers = [stack.enter_context(connect(proc, address)) for _ in range(writers)]
                     results = [stack.enter_context(peer.makefile("rb")).read().decode() for peer in peers]
-                if outcome != "cancelled":
+                if not outcome.endswith("cancelled"):
                     proc.terminate()
                 _, events = proc.communicate(timeout=3)
                 assert proc.returncode == 0, events
+                assert output.read() == b"", "write bypassed the probe"
                 return events.decode(), results
             finally:
                 if proc.poll() is None:
@@ -405,27 +414,42 @@ def paired_native(binary, outcome):
     switches = []
     for line in events.splitlines():
         task, event = line.split(" ", 1)
-        traces[task].append(event)
-        if event in ("park", "ready", "stop"):
+        if event != "released":
+            traces[task].append(event)
+        if event in ("park", "ready", "stop", "released"):
             switches.append((task, event))
     assert switches[:2] == [("a", "park"), ("b", "park")], events
+    wakes, releases = switches[2::2], switches[3::2]
+    assert releases == [(task, "released") for task, _ in wakes], events
     if outcome == "cancelled":
-        assert sorted(switches[2:]) == [("a", "stop"), ("b", "stop")], events
+        assert sorted(wakes) == [("a", "stop"), ("b", "stop")], events
+    elif outcome.endswith("-cancelled"):
+        first = outcome[0]
+        other = "b" if first == "a" else "a"
+        assert wakes == [(first, "ready"), (other, "stop")], events
     else:
-        assert switches[2:] == [(task, "ready") for task in outcome], events
+        assert wakes == [(task, "ready") for task in outcome], events
     return [" ".join(traces[task] + [result]) for task, result in zip("ab", results, strict=True)]
 
 
 def paired_writes(work, code):
     probe = work / "PairTrace.lean"
-    probe.write_text("import ReadyChecks\n"
-                     "#eval IO.println (ReadyChecks.pairTrace .ready)\n"
-                     "#eval IO.println (ReadyChecks.pairTrace .cancelled)\n")
-    a, b, stop_a, stop_b = execute("lean", probe.name, cwd=work).splitlines()
+    cases = {
+        "ab": ".ready .ready",
+        "ba": ".ready .ready",
+        "cancelled": ".cancelled .cancelled",
+        "a-ready-b-cancelled": ".ready .cancelled",
+        "b-ready-a-cancelled": ".cancelled .ready",
+    }
+    probe.write_text("import ReadyChecks\n" + "".join(
+        f"#eval IO.println (ReadyChecks.pairTrace {wakes})\n" for wakes in cases.values()))
+    lines = execute("lean", probe.name, cwd=work).splitlines()
+    assert len(lines) == 2 * len(cases), lines
+    traces = {case: lines[2*i:2*i+2] for i, case in enumerate(cases)}
     native = ready_binary(work, code, paired=True)
-    for outcome, expected in [("ab", [a, b]), ("ba", [a, b]), ("cancelled", [stop_a, stop_b])]:
+    for outcome, expected in traces.items():
         observed = paired_native(native, outcome)
-        assert observed == expected, (observed, expected)
+        assert observed == expected, (outcome, observed, expected)
 
     # Move the retry back one byte without changing its length or either result.
     retry = """if (!socket_ready(fd, POLLOUT, 0))
@@ -433,9 +457,23 @@ def paired_writes(work, code):
     assert code.count(retry) == 1
     wrong = code.replace(retry, retry + "\n    src.data--;")
     observed = paired_native(ready_binary(work, wrong, paired=True), "ba")
+    a, b = traces["ba"]
     assert observed != [a, b] and observed == [
         a.replace("ready cdef 4 ok", "ready bcde 4 ok"),
         b.replace("ready def 3 ok", "ready cde 3 ok")], observed
+
+    # Retry the cancelled suffix but still report the original error to the peer.
+    extra = code.replace(retry, """if (!socket_ready(fd, POLLOUT, 0)) {
+      int error = errno;
+      scripted_write(fd, src.data, src.len);
+      return (Result){.error = WRITE_ERROR, .value = error};
+    }""")
+    native = ready_binary(work, extra, paired=True)
+    for outcome, suffix in [("a-ready-b-cancelled", "def 3"), ("b-ready-a-cancelled", "cdef 4")]:
+        observed = paired_native(native, outcome)
+        expected = traces[outcome]
+        assert observed != expected and observed == [
+            trace.replace("stop cancelled", f"stop {suffix} cancelled") for trace in expected], observed
 
 
 def ready_writes(work):
@@ -444,7 +482,8 @@ def ready_writes(work):
     compile_graph(graph, "MachineRoot", work)
     audit(work, "ReadyChecks", "ReadyChecks.success", "ReadyChecks.broken",
           "ReadyChecks.cancelled", "ReadyChecks.requiresWake", "ReadyChecks.bothReady",
-          "ReadyChecks.bothCancelled", "Subject.MachineView.agrees")
+          "ReadyChecks.bothCancelled", "ReadyChecks.onlyAReady", "ReadyChecks.onlyBReady",
+          "Subject.MachineView.agrees")
     outcomes = ["success", "broken", "cancelled"]
     probe = work / "ReadyTrace.lean"
     probe.write_text("import ReadyChecks\n" + "".join(
@@ -771,8 +810,8 @@ def main(work):
     results(work)
     report(work)
     print("Lean, interpreter and native code agree on 94 cases. "
-          "Lean and native tasks agree on three single-writer and three paired writeAllWhenReady "
-          "runs and detect busy retry and wrong suffixes. "
+          "Lean and native tasks agree on three single-writer and five paired writeAllWhenReady "
+          "runs and detect busy retry, wrong suffixes and writes after cancellation. "
           "The wasm32 width check passed. Lean rejected 21 mutations, stopped four invalid accesses "
           "and blocked two oversized read replies.")
 
