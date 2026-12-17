@@ -1,0 +1,153 @@
+use core::bytes::equal;
+
+pub enum Problem {
+    Syntax, Unsupported, ExpectedString, ExpectedArray, InvalidUtf8, MissingTask,
+    MissingTool, UnknownField, DuplicateField, DuplicateTask, InvalidEnv, InvalidTool, InvalidDependency
+}
+
+pub enum ConfigError { At(usize, Problem) }
+
+pub enum Kind { Table, Scalar, Array, End }
+
+pub struct Statement {
+    pub kind: Kind,
+    pub start: usize,
+    pub keyStart: usize,
+    pub keyEnd: usize,
+    pub valueStart: usize,
+    pub valueEnd: usize,
+    pub next: usize
+}
+
+pub struct Item { pub start: usize, pub end: usize, pub next: usize, pub done: Bool }
+
+fn spaces(data: Bytes, at: usize) -> usize {
+    let mut i = at;
+    while i < data.len() && (data[i] == b' ' || data[i] == b'\t') { i += 1; }
+    i
+}
+
+fn control(c: u8) -> Bool { c < 32u8 || c == 127u8 }
+
+enum Until { Token, Newline }
+
+fn trivia(data: Bytes, at: usize, until: Until) -> Result<usize, ConfigError> {
+    let mut i = at;
+    let mut comment = false;
+    while i < data.len() {
+        let c = data[i];
+        if c == b'\n' {
+            if until == Until.Newline { return Ok(i + 1); }
+            comment = false;
+        } else if c == b'\r' {
+            if i + 1 >= data.len() || data[i + 1] != b'\n' { return Err(ConfigError.At(i, Problem.Syntax)); }
+        } else if c == b'#' {
+            comment = true;
+        } else if c != b' ' && c != b'\t' {
+            if control(c) { return Err(ConfigError.At(i, Problem.Syntax)); }
+            if !comment {
+                if until == Until.Newline { return Err(ConfigError.At(i, Problem.Syntax)); }
+                return Ok(i);
+            }
+        }
+        i += 1;
+    }
+    Ok(i)
+}
+
+fn bare(c: u8) -> Bool {
+    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') ||
+        (c >= b'0' && c <= b'9') || c == b'_' || c == b'-'
+}
+
+fn bareEnd(data: Bytes, at: usize) -> Result<{ end: usize | at < end && end <= data.len() }, ConfigError> {
+    let mut i = at;
+    while i < data.len() && bare(data[i]) { i += 1; }
+    if i == at { return Err(ConfigError.At(i, Problem.Syntax)); }
+    Ok(i)
+}
+
+fn closingQuote(data: Bytes, start: usize) -> Result<{ end: usize | end < data.len() }, ConfigError> {
+    let mut i = start;
+    while i < data.len() {
+        let c = data[i];
+        if c == b'"' { return Ok(i); }
+        if c == b'\\' { return Err(ConfigError.At(i, Problem.Unsupported)); }
+        if control(c) { return Err(ConfigError.At(i, Problem.Syntax)); }
+        i += 1;
+    }
+    Err(ConfigError.At(i, Problem.Syntax))
+}
+
+// Start after '[' or a comma. The last string leaves next on ']' for the done result.
+pub fn item(data: Bytes, at: usize) -> Result<Item, ConfigError> {
+    let quote = trivia(data, at, Until.Token)?;
+    if quote >= data.len() { return Err(ConfigError.At(quote, Problem.Syntax)); }
+    if data[quote] == b']' {
+        return Ok(Item { start: quote, end: quote, next: quote, done: true });
+    }
+    if data[quote] != b'"' { return Err(ConfigError.At(quote, Problem.ExpectedString)); }
+    let start = quote + 1;
+    let end = closingQuote(data, start)?;
+    let delimiter = trivia(data, end + 1, Until.Token)?;
+    if delimiter >= data.len() { return Err(ConfigError.At(delimiter, Problem.Syntax)); }
+    if data[delimiter] == b']' { return Ok(Item { start, end, next: delimiter, done: false }); }
+    if data[delimiter] != b',' { return Err(ConfigError.At(delimiter, Problem.Syntax)); }
+    Ok(Item { start, end, next: delimiter + 1, done: false })
+}
+
+fn arrayEnd(data: Bytes, at: usize) -> Result<usize, ConfigError> {
+    let mut i = at;
+    while i < data.len() {
+        let entry = item(data, i)?;
+        if entry.done && entry.next < data.len() { return Ok(entry.next + 1); }
+        if entry.next <= i { return Err(ConfigError.At(i, Problem.Syntax)); }
+        i = entry.next;
+    }
+    Err(ConfigError.At(i, Problem.Syntax))
+}
+
+fn table(data: Bytes, start: { i: usize | i < data.len() }) -> Result<Statement, ConfigError> {
+    let root = spaces(data, start + 1);
+    let rootEnd = bareEnd(data, root)?;
+    if !equal(&data[root..rootEnd], b"tasks") {
+        return Err(ConfigError.At(root, Problem.Unsupported));
+    }
+    let dot = spaces(data, rootEnd);
+    if dot >= data.len() || data[dot] != b'.' { return Err(ConfigError.At(dot, Problem.Syntax)); }
+    let keyStart = spaces(data, dot + 1);
+    let keyEnd = bareEnd(data, keyStart)?;
+    let close = spaces(data, keyEnd);
+    if close >= data.len() || data[close] != b']' { return Err(ConfigError.At(close, Problem.Syntax)); }
+    let next = trivia(data, close + 1, Until.Newline)?;
+    Ok(Statement { kind: Kind.Table, start, keyStart, keyEnd, valueStart: close, valueEnd: close, next })
+}
+
+// Scalar ranges exclude quotes. Array ranges include both brackets.
+pub fn statement(data: Bytes, at: usize) -> Result<Statement, ConfigError> {
+    let start = trivia(data, at, Until.Token)?;
+    if start >= data.len() {
+        let n = data.len();
+        return Ok(Statement { kind: Kind.End, start: n, keyStart: n, keyEnd: n, valueStart: n, valueEnd: n, next: n });
+    }
+    if data[start] == b'[' { return table(data, start); }
+    let keyEnd = bareEnd(data, start)?;
+    let equals = spaces(data, keyEnd);
+    if equals >= data.len() || data[equals] != b'=' { return Err(ConfigError.At(equals, Problem.Syntax)); }
+    let value = spaces(data, equals + 1);
+    if value >= data.len() || data[value] == b'#' || control(data[value]) {
+        return Err(ConfigError.At(value, Problem.Syntax));
+    }
+    if data[value] == b'"' {
+        let valueStart = value + 1;
+        let valueEnd = closingQuote(data, valueStart)?;
+        let next = trivia(data, valueEnd + 1, Until.Newline)?;
+        return Ok(Statement { kind: Kind.Scalar, start, keyStart: start, keyEnd, valueStart, valueEnd, next });
+    }
+    if data[value] == b'[' {
+        let valueEnd = arrayEnd(data, value + 1)?;
+        let next = trivia(data, valueEnd, Until.Newline)?;
+        return Ok(Statement { kind: Kind.Array, start, keyStart: start, keyEnd, valueStart: value, valueEnd, next });
+    }
+    Err(ConfigError.At(value, Problem.Unsupported))
+}
