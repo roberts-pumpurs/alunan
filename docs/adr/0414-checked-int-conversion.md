@@ -54,6 +54,11 @@ The tests remove and restore the guard, reassign a guarded variable
 and switch targets with the same source. The value 2,147,483,648
 must pass on a 64-bit target and fail on wasm32.
 
+Run `cargo test --locked --test checked_int` to compare the
+[guarded calls](../../tests/programs/checked-int.alu) in the interpreter
+and native code on arm64 macOS. The test also checks that the generated
+C has one branch in `exitStatus` and that Lean export fails at the call.
+
 For the runner check, replace `exitStatus` in a temporary copy of
 [the package](../../examples/tasks) with the function above. Build
 with `alunan build --locked --bin run`. Use `task` and `invoke` in
