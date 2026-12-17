@@ -34,7 +34,8 @@ ALUNAN_WASI_CONNECT=127.0.0.1:8080 hosts/wasi-loopback/target/debug/alunan-wasi-
 
 Use a decimal port from 1 through 65535 without leading zeroes. The host
 passes only this environment entry. It leaves standard input closed,
-discards guest output and grants no directories. The command returns
+discards guest output and grants no directories. Components can still
+import Wasmtime’s default clocks and random sources. The command returns
 status 0 for success or 1 for failure. Invalid grants, host errors and
 traps return 2. A guest can handle a denied connect and return success.
 

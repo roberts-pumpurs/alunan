@@ -234,8 +234,8 @@ bind returns directly and connect differs by protocol.
 [0.2.12](../adr/0221-wasi-loopback.md) and [0.3.3](../adr/0238-wasi-loopback-streams.md).
 The adapter opens the connection, writes the request and reads a fixed-size
 reply. On 0.3.3 it half-closes the sending direction and checks both
-completion futures. It owns all handles. The remaining TCP operations
-are proposals.
+completion futures. It owns all handles. See [where the TCP grant applies](wasi.md#where-the-tcp-grant-applies)
+when choosing a launcher. The remaining TCP operations are proposals.
 
 | Declaration | Effect and authority | Progress and result |
 | --- | --- | --- |

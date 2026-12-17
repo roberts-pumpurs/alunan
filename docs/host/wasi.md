@@ -58,6 +58,20 @@ Reject an adapter that silently acquires an application allocator.
 A missing required import fails linking. Treat a host trap as a failed
 execution outside ordinary Result handling. No automatic replay.
 
+## Where the TCP grant applies
+
+`alunan run` uses the Wasmtime CLI. The generated adapter checks
+`ALUNAN_WASI_CONNECT` before connecting. The CLI gives the component
+broader TCP access.
+
+To enforce the destination in the runtime, launch the built component
+with the [optional host](../../hosts/wasi-loopback/README.md). It checks
+each connect against the granted `127.0.0.1:port` on both profiles.
+It allows the implicit local bind needed for connect and rejects
+[explicit bind imports](../adr/0282-wasi-loopback-host.md#decision).
+The grant identifies a port. A different process can claim it after
+the listener exits.
+
 ## Stream protocol
 
 Require byte-preserving streams. The [0.2 stream interface](https://github.com/WebAssembly/WASI/blob/v0.2.12/proposals/io/wit/streams.wit)

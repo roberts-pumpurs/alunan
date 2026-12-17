@@ -171,6 +171,7 @@ subset leaves the rest of a proposal open.
 | 0279 | [Balanced worker partitions](adr/0279-partition-worker-loan.md) divide one buffer without copying. For five bytes and three workers the lengths are 2, 2 and 1. A failed third start skips all callbacks. | The count must fit the CPU grant. Cancellation keeps completed writes. A failed join aborts before the parent can reclaim storage. |
 | 0280 | [The lending cursor caller](adr/0280-lending-cursor-caller.md) retains its argument list. Changing the slice changes the byte and exit status in all three engines. | The argument values and launcher are separate. The empty `pause` call exercises frame restoration. Native suspension has a separate full-pipe test. |
 | 0281 | [Both byte returns](adr/0281-cursor-byte-paths.md) preserve progress across reversed comparisons and a one-step difference in path length. Invalid reads fail on either path. | A loan still outstanding at the segment boundary can leave the proof open. Three byte paths require the finite fallback. |
+| 0282 | The [optional Wasmtime host](adr/0282-wasi-loopback-host.md) enforces one IPv4 loopback endpoint for both WASI profiles. Even a component without an environment import cannot connect to a different port. | Select the [host executable](../hosts/wasi-loopback/README.md) separately. It allows repeated connections to that port and imposes no deadline. |
 
 ### What changed after writing the WebSocket pair
 

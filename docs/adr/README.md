@@ -207,6 +207,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0209. Await the WASI 0.3 file read result](0209-wasi-file-stream.md)
 * [0221. Read a fixed-size reply from one WASI TCP peer](0221-wasi-loopback.md)
 * [0238. Exchange a fixed reply over WASI 0.3.3 TCP streams](0238-wasi-loopback-streams.md)
+* [0282. Enforce the loopback grant in the WASI host](0282-wasi-loopback-host.md)
 * [0072. Program entry points](0072-program-entry-points.md)
 
 ### Trusted operations
