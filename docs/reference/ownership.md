@@ -63,8 +63,8 @@ The [loan cases](../../tests/conformance/ownership/moves.py) check
 
 | Case | Accepted | Rejected edit and primary span |
 | --- | --- | --- |
-| `LABEL` | Borrow `&buf[0..1]`, write to `&mut buf[1..2]`, read `saved.text`, then write to `buf[0]`. Both engines print `a` then `cb`. | Widen the first write to `&mut buf[0..2]`. The error covers that argument. |
-| `copied` | Read both views before the second write. Both engines print `a`, `a`, then `cb`. | Read `label.text` after the second write. The error covers `&mut buf[0..1]`. |
+| `LABEL` | Borrow `&buf[0..1]`, write to `&mut buf[1..2]`, read `saved.text`, then write to `buf[0]`. Both engines check `a` then `cb` in memory. Changing the second write to `x` produces status 2. | Widen the first write to `&mut buf[0..2]`. The error covers that argument. |
+| `copied` | Read both views before the second write. Both engines check `a`, `a`, then `cb` in memory. | Read `label.text` after the second write. The error covers `&mut buf[0..1]`. |
 | [Growth caller](../../examples/store-index/tests/growth/src/main.alu) | Write `log[0]` after the second `exercise` call. | Move the write before `exercise(data, alloc)`. The error covers `log[0]` and points to the call and `&log[0..n]`. |
 
 ## Deferred cleanup

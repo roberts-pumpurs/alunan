@@ -410,6 +410,8 @@ driver and interrupt APIs to the rules they depend on.
 | [1104. Restore reviewed packages from a private directory](adr/1104-local-package-index.md) | Verified on macOS | Restore two Base64 versions and a session library, remove the index and run the relocated caller. |
 | [1200. Pair language rules with executable cases](adr/1200-language-reference.md) | Partial reference | Why can a conversion succeed when the runner rejects the same number as a status? |
 | [1201. Check ownership at the transfer, the last use and the exit](adr/1201-ownership-conformance.md) | Verified on macOS | Detect reversed releases even when output and exit status stay the same. |
+| [1202. Check effect declarations and directory grants separately](adr/1202-effect-conformance.md) | Executable reference | Check when a denied append consumes input and which root a replay reads. |
+| [1203. Check imports from a separate package](adr/1203-module-conformance.md) | Executable reference | Move a package, change Base64 padding and verify the bytes in both engines. |
 | [1300. Lower checked scalar branches and calls through MLIR](adr/1300-checked-scalar-mlir.md) | Verified for scalar control flow | Compare signed choices and unsigned exit status guards with the interpreter and optimized C. |
 | [1301. Lower the process argument count through MLIR](adr/1301-runtime-arguments.md) | Verified on arm64 macOS | Compare a live count with the full guard result to detect an error hidden by exit status 2. |
 | [1302. Check the four-byte mask against bytewise XOR](adr/1302-mask-correspondence.md) | Proved for the model | Check all four key phases and catch a changed shuffle lane in compiled output. |

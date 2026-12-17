@@ -1,0 +1,9 @@
+use roles::{Role, encode, label};
+use std::io::Stdout;
+
+fn main() -> Int needs Stdout {
+    let mut buffer = [0u8; 8];
+    let Ok(n) = encode(label(Role.ReadOnly), &mut buffer) else { return 1; };
+    discard Stdout.line(&buffer[0..n]);
+    0
+}

@@ -1,0 +1,9 @@
+use core::bytes::equal;
+use roles::{Role, encode, label};
+
+fn main(argv: &[Bytes]) -> Int {
+    if argv.len() != 2 { return 2; }
+    let mut buffer = [0u8; 8];
+    let Ok(n) = encode(label(Role.ReadOnly), &mut buffer) else { return 1; };
+    if equal(&buffer[0..n], argv[1]) { 0 } else { 1 }
+}

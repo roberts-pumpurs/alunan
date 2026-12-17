@@ -10,7 +10,8 @@ from moves import moves
 
 
 def invoke(*command, status=0):
-    result = subprocess.run(command, input=b"", capture_output=True, timeout=120, check=False)
+    env = {**os.environ, "PATH": ""} if command[1:2] == ("run",) else None
+    result = subprocess.run(command, input=b"", capture_output=True, timeout=120, check=False, env=env)
     if result.returncode != status or result.stderr:
         raise AssertionError(result)
     return result.stdout

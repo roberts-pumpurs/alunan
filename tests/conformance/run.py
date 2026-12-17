@@ -2,10 +2,10 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ALUNAN = os.environ.get("ALUNAN", "")
@@ -13,8 +13,8 @@ SUM = "cannot prove the sum fits usize"
 CONVERSION = "cannot prove the `toInt` argument fits Int"
 
 
-def invoke(*command, status=0):
-    result = subprocess.run(command, input=b"", capture_output=True, timeout=120)
+def invoke(*command, status=0, env=None):
+    result = subprocess.run(command, input=b"", capture_output=True, timeout=120, env=env, check=False)
     if result.returncode != status or result.stderr:
         raise AssertionError(result)
     return result.stdout
@@ -70,7 +70,19 @@ def diagnostics():
 
 
 def execute(name, expected, source=None):
-    interpreted = invoke(ALUNAN, "run", *([source] if source else []))
+    # Modular Stdout selects native execution. Exercise the same source
+    # with the current task helper in a standalone interpreter input.
+    standalone = source
+    if source is None:
+        tasks = (HERE.parents[1] / "examples/tasks/src/lib.alu").read_text()
+        start = tasks.index("pub fn exitStatus(") + len("pub ")
+        helper = tasks[start:tasks.index("\n}", start) + 2]
+        program = Path("src/main.alu").read_text()
+        standalone = Path("status.alu")
+        standalone.write_text(program.replace("use tasks::exitStatus;", helper))
+        if invoke(ALUNAN, "run") != expected:
+            raise AssertionError(f"{name} package run disagrees")
+    interpreted = invoke(ALUNAN, "run", standalone, env={**os.environ, "PATH": ""})
     invoke(ALUNAN, "build", source or "--locked", "-o", name)
     native = invoke(f"./{name}")
     if interpreted != expected or native != expected:

@@ -4,20 +4,18 @@ import shutil
 from pathlib import Path
 
 LABEL = """// café
-use core::bytes::copyBytes;
-use std::io::*;
+use core::bytes::{copyBytes, equal};
 
 struct Label { text: Bytes }
 
-fn main(argv: &[Bytes]) -> Int needs Stdout {
+fn main() -> Int {
     let mut buf = [b'a'; 2];
     let label = Label { text: &buf[0..1] };
     let saved = move label;
     copyBytes(b"b", &mut buf[1..2]);
-    discard Stdout.line(saved.text);
+    if !equal(saved.text, b"a") { return 1; }
     copyBytes(b"c", &mut buf[0..1]);
-    discard Stdout.line(&buf[0..2]);
-    0
+    if equal(&buf[0..2], b"cb") { 0 } else { 2 }
 }
 """
 
@@ -35,7 +33,7 @@ CONFLICT = ("exclusive access would invalidate borrowed bytes, "
 
 
 def moves(alunan, invoke):
-    def check(source, *labels, package=False, output=None):
+    def check(source, *labels, package=False, status=None):
         path = Path("src/main.alu").resolve() if package else Path("case.alu")
         target = "--locked" if package else path
         data = source.encode()
@@ -55,14 +53,15 @@ def moves(alunan, invoke):
         if report != {"version": 1, "diagnostics": expected}:
             raise AssertionError((source, expected, report))
 
-        if output is not None:
-            interpreted = invoke(alunan, "run", target)
+        if status is not None:
+            interpreted = invoke(alunan, "run", target, status=status)
             invoke(alunan, "build", target, "-o", "program")
-            native = invoke("./program")
-            if interpreted != output or native != output:
-                raise AssertionError((source, output, interpreted, native))
+            native = invoke("./program", status=status)
+            if interpreted or native:
+                raise AssertionError((source, status, interpreted, native))
 
-    check(LABEL, output=b"a\ncb\n")
+    check(LABEL, status=0)
+    check(LABEL.replace('copyBytes(b"c"', 'copyBytes(b"x"'), status=2)
     check(LABEL.replace("move label", "label"),
           ("label", "use move to transfer a struct or copy to duplicate a Copy value", "let saved"))
     check(LABEL.replace("move label", "copy label"),
@@ -77,8 +76,8 @@ def moves(alunan, invoke):
     copied = LABEL.replace("struct Label", "struct Label implements Copy")
     copied = copied.replace("move label", "copy label")
     write = 'copyBytes(b"c", &mut buf[0..1]);'
-    read = "discard Stdout.line(label.text);"
-    check(copied.replace(write, f"{read}\n    {write}"), output=b"a\na\ncb\n")
+    read = 'if !equal(label.text, b"a") { return 3; }'
+    check(copied.replace(write, f"{read}\n    {write}"), status=0)
     check(copied.replace(write, f"{write}\n    {read}"),
           ("&mut buf[0..1]", CONFLICT), ("label.text", "this use still needs the bytes"),
           ("&buf[0..1]", "borrow starts here"), ("buf", "owner declared here", "let mut "))
@@ -110,7 +109,7 @@ def moves(alunan, invoke):
     os.chdir(growth)
     try:
         caller = Path("src/main.alu").read_text()
-        check(caller, package=True, output=b"")
+        check(caller, package=True, status=0)
         check(caller.replace("move entries", "entries"),
               ("entries", "free requires an explicit move", "Sequence.free("), package=True)
         check(caller.replace("defer Sequence.free", "Sequence.free"),

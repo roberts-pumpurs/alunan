@@ -285,7 +285,11 @@ needs one observable result across the service, database and live clients.
       interpreter and native output, including a change that preserves status.
 - [x] [Check moves, loans and cleanup](adr/1201-ownership-conformance.md).
       Observe which allocation is released when the next acquisition fails.
-- [ ] Cover capabilities, concurrency and modules.
+- [x] [Check declared effects and actual grants](adr/1202-effect-conformance.md).
+      Observe stdin and both log files when the command exits 2.
+- [x] [Check imports and locked package names](adr/1203-module-conformance.md).
+      Relocate the client and change a dependency without changing its version.
+- [ ] Cover concurrency.
       Keep target limits and experimental features visible.
 
 ## Check and run grep

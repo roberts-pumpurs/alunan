@@ -348,6 +348,8 @@ a hardware-independent example before adopting it as a general rule.
 * [1002. Show the owner of a live loan](1002-loan-origins.md)
 * [1200. Pair language rules with executable cases](1200-language-reference.md)
 * [1201. Check ownership at the transfer, the last use and the exit](1201-ownership-conformance.md)
+* [1202. Check effect declarations and directory grants separately](1202-effect-conformance.md)
+* [1203. Check imports from a separate package](1203-module-conformance.md)
 * [1300. Lower checked scalar branches and calls through MLIR](1300-checked-scalar-mlir.md)
 * [1301. Lower the process argument count through MLIR](1301-runtime-arguments.md)
 * [1302. Check the four-byte mask against bytewise XOR](1302-mask-correspondence.md)

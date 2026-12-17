@@ -35,9 +35,11 @@ passing after the runner changed. The tradeoff is that a library edit
 can now break the case. Follow the import to `exitStatus` to distinguish
 a policy change from a conversion error.
 
-Both engines use the [same checked graph](0036-compiler-architecture.md).
-They can agree after a compiler change drops a call or evaluates it
-twice. Compare each run with expected output as well as process status.
+The status package uses native output under `alunan run`. The
+[runner](../../tests/conformance/run.py) also extracts the current
+helper into a standalone program and runs it with an empty tool path.
+The interpreter and native compiler share [lowering](0036-compiler-architecture.md).
+They can agree after a compiler change drops a call or evaluates it twice. Compare each run with expected output as well as process status.
 For a rejected program, locate the offending expression in the saved
 source and compare its [byte range](0700-check-diagnostics.md) with
 `alunan check --json`. A failure to load the package cannot establish

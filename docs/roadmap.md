@@ -366,6 +366,12 @@ The [ownership chapter](reference/ownership.md) follows moves and loans
 through store replay. The [native cleanup probe](adr/1201-ownership-conformance.md)
 detects reversed releases even when status and output remain identical.
 
+The [effect cases](adr/1202-effect-conformance.md) distinguish a missing
+append grant from a granted directory with no log by checking how much
+input the command reads. The [module cases](adr/1203-module-conformance.md)
+check which names a client can import. Changing the Base64 padding in a
+local dependency changes the bytes the client returns under the same lock.
+
 ## Implementation order
 
 Keep P0 green throughout. The following five priorities link each

@@ -9,6 +9,8 @@ or Zig on Linux. Set `ALUNAN` to an absolute path.
 export ALUNAN="$PWD/target/debug/alunan"
 python3 -B tests/conformance/run.py
 python3 -B tests/conformance/ownership/run.py
+python3 -B tests/conformance/effects/run.py
+python3 -B tests/conformance/modules/run.py
 ```
 
 [The runner](run.py) uses a temporary directory here for the package copy,
@@ -17,6 +19,11 @@ lock file, home, caches and binaries. Each command has a 120-second limit.
 The [ownership runner](ownership/run.py) checks moves, loans and deferred
 cleanup. Its native probe records the order of releases. See the
 [ownership chapter](../../docs/reference/ownership.md) for the corresponding rules.
+
+The [effects runner](effects/run.py) checks declarations and observes
+native storage grants. The [modules runner](modules/run.py) relocates
+an application, checks imports and compares the bytes produced by two
+versions of a local source file.
 
 ## Find a case
 
@@ -30,8 +37,11 @@ cleanup. Its native probe records the order of releases. See the
   to `checkedAdd` reach the largest `usize` and then report overflow.
 * In [run.py](run.py), `main` changes `exitStatus(255)` to `exitStatus(256)`
   in the copy. Both versions exit zero. The original prints `and` and
-  `kept` where the mutation prints `or`. See `execute` for the interpreter
-  and native checks against the expected bytes. Both require empty stderr.
+  `kept` where the mutation prints `or`. The package uses native output
+  even under `alunan run`. For the interpreter, `execute` replaces the
+  import with the current `exitStatus` definition in a standalone file.
+  It clears `PATH` to keep native build tools out of the replay. All three
+  commands must produce the expected bytes with empty stderr.
 * The `diagnostics` function in [run.py](run.py) checks signed addition,
   byte arithmetic, a missing operand, intermediate overflow, underflow,
   and unguarded `toInt`. Reversing the operands of `&&` or `||` puts a

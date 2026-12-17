@@ -263,6 +263,8 @@ subset leaves the rest of a proposal open.
 | 1104 | [A local package index](adr/1104-local-package-index.md) restores reviewed versions and transitive sources for a locked offline build. | The initial tree and receipt must be trusted. The index cannot authenticate a publisher. |
 | 1200 | The [language reference](adr/1200-language-reference.md) pairs integer and short-circuit rules with observable cases. | WASI checks types and widths. The execution comparison covers two native-host engines. |
 | 1201 | [Ownership cases](adr/1201-ownership-conformance.md) check moves, loan lifetimes and deferred cleanup. | The native probe observes releases. The interpreter exposes program output and status. |
+| 1202 | [Effect declarations and grants](adr/1202-effect-conformance.md) separate static requirements from runtime authority. | The store runs natively. Missing and unusable grants can both exit 2. |
+| 1203 | [Module conformance](adr/1203-module-conformance.md) covers visibility, aliases, re-exports and locked package names. | Editing a path dependency can change the output without changing its version or lock. |
 | 1300 | [Checked scalar graphs](adr/1300-checked-scalar-mlir.md) lower ordinary calls and branches to MLIR. | Only standalone arm64 Mac cases. Fixed inputs allow constant folding. |
 | 1301 | [Runtime argument counts](adr/1301-runtime-arguments.md) exercise the task status guard in the interpreter, C and MLIR. | Only length is available. The program cannot yet read an argument through MLIR. |
 | 1302 | [The masking proof](adr/1302-mask-correspondence.md) compares bytewise stores with the vector prefix and scalar tail. | The instruction mapping is trusted. The proof excludes machine arithmetic, memory and LLVM. |

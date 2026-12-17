@@ -1,0 +1,6 @@
+pub use issue_auth::Role;
+pub use base64_codec::base64 as encode;
+
+pub fn label(role: Role) -> Bytes {
+    match role { Role.Denied => b"denied", Role.ReadOnly => b"read", Role.Editor => b"edit", }
+}
