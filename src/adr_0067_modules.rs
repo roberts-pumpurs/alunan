@@ -1,6 +1,7 @@
 //! Collect modules before resolving paths. A binding names its original
 //! declaration, including through aliases and dependency diamonds.
 mod contracts;
+mod docs;
 pub mod editor;
 mod lookup;
 pub use contracts::check_exports;
@@ -193,6 +194,11 @@ pub struct Tree {
     rust_aliases: Map<usize, Map<String, usize>>,
     stack: Set<PathBuf>,
     facilities: Set<String>,
+}
+pub(crate) struct PublicItem {
+    pub path: String,
+    pub module: usize,
+    pub start: usize,
 }
 pub struct Crate {
     pub tree: Tree,
