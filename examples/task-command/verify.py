@@ -60,6 +60,9 @@ def package_tasks(binary, compiler, cwd, commands, *, failure=None):
             raise AssertionError(f"{name}: expected exit {status}, got {direct}")
         expected.append(record(status, direct.stdout, direct.stderr))
     compare(binary, cwd, grants, TASKS, commands, b"".join(expected))
+    del grants["ALUNAN_ARGV_alunan"]
+    for name in commands:
+        compare(binary, cwd, grants, TASKS, [name], b"", status=5)
 
 
 def probe_tasks(binary, probe, work):

@@ -46,8 +46,14 @@ fn testInvalidDeclarationAndOffset() -> Bool {
         rejects(b"[tasks.a]\ntool=\"t\"\nenv=[\"9BAD=\"]")
 }
 
-fn testDuplicateNameWithDifferentValues() -> Bool {
-    rejects(b"[tasks.a]\ntool=\"t\"\nenv=[\"X=a=b\", \"Y=\", \"X=c\"]")
+fn testPreflightRejectsDuplicateNameInLaterDeclaration() -> Bool {
+    let data = b"[tasks.a]\ntool=\"t\"\n[tasks.b]\ntool=\"t\"\nenv=[\"X=a=b\", \"Y=\", \"X=c\"]";
+    let Ok(count) = validate(data) else { return false; };
+    let Ok(first) = task(data, 0) else { return false; };
+    let mut args = [0u8; 0];
+    let mut env = [0u8; 32];
+    let Ok(request) = prepare(data, 0, &mut args, &mut env) else { return false; };
+    count == 2 && request.envBytes == 0 && invalid(prepare(data, first.next, &mut args, &mut env))
 }
 
 fn testToolLengthLimit() -> Bool {
