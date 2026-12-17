@@ -134,6 +134,38 @@ inductive Steps (code : Atomics) (limit : Nat) : List Event → Int → Prop whe
       (read : ∀ c, e.change = some c → (c.old : Int) = value) :
       Steps code limit (xs ++ [e]) (value + effect code e)
 
+-- Only completed tasks have an admission number. A failed setup never started.
+def returnEvents (paths : ReturnPaths) (slot : Slot) (id : Option Nat) (old : Nat) :=
+  let ops := if id.isSome then paths.completed else paths.failed
+  ops.map fun
+    | .rollback => Event.count ⟨.rollback, slot, old⟩
+    | .free => .free slot (id.getD 0)
+    | .retire => .count ⟨.retire (id.getD 0), slot, old⟩
+
+theorem Steps.afterReturn {code : Atomics} {limit old : Nat} {xs : List Event} {slot : Slot}
+    (compiled : code = requiredAtomics) (prior : Steps code limit xs old)
+    (id : Option Nat) (here : phaseAt xs slot = some (id.elim .reserved Phase.done)) :
+    let ys := xs ++ returnEvents code.paths slot id old
+    Steps code limit ys (↑old + 1) ∧ phaseAt ys slot = some .idle := by
+  subst code
+  cases id with
+  | none =>
+    have step := prior.step (e := .count ⟨.rollback, slot, old⟩) here
+      (q := .idle) rfl (by intro c h; cases h; rfl)
+    exact ⟨step, by simp [returnEvents, requiredAtomics, phaseAppend, Event.slot, here, advance]⟩
+  | some i =>
+    have free := prior.step (e := .free slot i) here (q := .freed i)
+      (by simp [advance]) (by simp [Event.change])
+    have freed : phaseAt (xs ++ [.free slot i]) slot = some (.freed i) := by
+      simp [phaseAppend, Event.slot, here, advance]
+    have step := free.step (e := .count ⟨.retire i, slot, old⟩) freed (q := .idle)
+      (by simp [advance]) (by intro c h; cases h; simp [effect, Event.change])
+    constructor
+    · simpa [returnEvents, requiredAtomics, effect, Event.change, Atomics.delta] using step
+    · have idle : phaseAt (xs ++ [.free slot i] ++ [.count ⟨.retire i, slot, old⟩]) slot =
+          some .idle := by rw [phaseAppend]; simp [Event.slot, freed, advance]
+      simpa [returnEvents, requiredAtomics] using idle
+
 def Matches (s : Budget) (slot : Slot) (p : Phase) : Prop :=
   (slot ∈ s.held ↔ p.charged = true) ∧ s.pending.lookup slot = p.pending
 

@@ -517,6 +517,12 @@ example : balanced {name}.limit {name}.final
     return "\n".join(examples)
 
 
+SKIP_ROLLBACK = (
+    "if (free_slot->incoming.fd < 0)",
+    "if (fd >= 0) if (free_slot->incoming.fd < 0)",
+)
+
+
 def compiled_mutations(source, compile_server):
     load = "atomic_load(&admission_slots)"
     relaxed = "atomic_load_explicit(&admission_slots, memory_order_relaxed)"
@@ -555,6 +561,50 @@ def compiled_mutations(source, compile_server):
         ]:
             yield atomics(compile_server(before + replacement + after))
         reject(before + "(void)0" + after)
+
+    # Keep both increment sites and their operands. Error-only changes can
+    # preserve every response in a successful run.
+    guard = "if (free_slot->incoming.fd < 0)"
+    done = "if (s->done)"
+    rollback = f"{guard}\n        {add};"
+    retire = f"s->mapping = NULL;\n        {add};"
+    for old, new in [
+        SKIP_ROLLBACK,
+        (guard, "if (tasks[0].incoming.fd < 0)"),
+        (
+            "if (s->mapping == MAP_FAILED)\n    return 0;",
+            "if (s->mapping == MAP_FAILED) return 1;",
+        ),
+        (
+            "munmap(s->mapping, s->length);\n    return 0;",
+            "munmap(s->mapping, s->length); return 1;",
+        ),
+        ("close_stream(&free_slot->incoming);", "close(fd);"),
+        (
+            "prepare_task(free_slot, (size_t)page)) {",
+            "prepare_task(free_slot, (size_t)page)) { free_slot->incoming.fd = -1;",
+        ),
+        (rollback, f"{guard} do {{ {add}; }} while (status);"),
+        (done, "if (tasks[0].done)"),
+        (done, "if (s->done && !status)"),
+        (retire, f"s->mapping = NULL; do {{ {add}; }} while (status);"),
+        (retire, f"s->mapping = NULL; if (!status) {add};"),
+        (retire, f"{add}; s->mapping = NULL;"),
+        ("s->mapping = NULL;", "tasks[0].mapping = NULL;"),
+        (
+            "if (munmap(s->mapping, s->length))",
+            "if (munmap(tasks[0].mapping, s->length))",
+        ),
+        (done, "if (!s->done)"),
+    ]:
+        ir = compile_server(once(source, old, new))
+        assert ir.count("@admission_slots") == 7, new
+        assert ir.count("atomicrmw add ptr @admission_slots, i64 1 seq_cst") == 2, new
+        try:
+            mutant = atomics(ir)
+        except ValueError:
+            continue
+        yield mutant
 
 
 def check(work):
@@ -600,6 +650,17 @@ def check(work):
         for actor, place, *rest in dual
     ]
     recycled_run = trace(work / "reuse", source, reuse=True, admission=reuse_log)
+    # Force the same failed accept. The wire replies hide the lost reservation.
+    missing_log = []
+    missing = trace(
+        work / "missing",
+        once(source, *SKIP_ROLLBACK),
+        reuse=True,
+        admission=missing_log,
+    )
+    assert [r[4] for r in missing] == [r[4] for r in recycled_run]
+    unbalanced = accounting(missing_log)
+    assert int(unbalanced[0]) == int(unbalanced[1]) + 1
     # Rename one descriptor consistently across all model samples. Only
     # the independent task history can distinguish this from a valid run.
     fd = max(row[1][3] for row in records) + 1
@@ -636,6 +697,13 @@ open Dispatch Admission Scheduler
 set_option maxHeartbeats 4000000
 def nativeCode : Atomics := {code}
 
+theorem nativeReturns {{limit old : Nat}} {{xs : List Event}} {{slot : Slot}}
+    (prior : Steps nativeCode limit xs old) (id : Option Nat)
+    (here : phaseAt xs slot = some (id.elim .reserved Phase.done)) :
+    let ys := xs ++ returnEvents nativeCode.paths slot id old
+    Steps nativeCode limit ys (↑old + 1) ∧ phaseAt ys slot = some .idle :=
+  prior.afterReturn (by decide +kernel) id here
+
 theorem nativeCapacity {{limit : Nat}} {{xs ys : List Event}} {{value : Int}}
     (fits : limit < 2 ^ 63) (steps : Steps nativeCode limit (xs ++ ys) value) :
     ∃ s, Admission.replay ⟨limit, [], []⟩ (xs.filterMap Event.change) = some s ∧
@@ -646,6 +714,8 @@ theorem nativeCapacity {{limit : Nat}} {{xs ys : List Event}} {{value : Int}}
 {history("singleRun", single)}
 {history("dualRun", parallel)}
 {history("reuseRun", reuse)}
+{history("missingRollback", unbalanced)}
+example : {recycled(missing, "recycle missingRollback")} = false := by decide +kernel
 
 theorem observed : {witness(records, "pair singleRun")} = true := by decide +kernel
 theorem execution : {witness(records, "Paired singleRun")} := pairRefines observed
@@ -662,6 +732,7 @@ theorem continued : {recycled(recycled_run, "Recycled reuseRun")} := recycleRefi
 #print axioms Scheduler.everySlot
 #print axioms Scheduler.frameLive
 #print axioms Scheduler.Steps.conserves
+#print axioms nativeReturns
 #print axioms Scheduler.Steps.capacity
 #print axioms Scheduler.Steps.restored
 #print axioms Scheduler.Steps.ofOrder
@@ -726,14 +797,14 @@ def main(work):
     check(work)
     result = observations(work, compile_models(work), "Observed.lean")
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 17
+    assert len(audits) == 18
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
         "Checked eight frames each on one and two workers, six across slot reuse. "
         "Proved capacity for finite worker interleavings under the native atomic and slot rules. "
         "Checked four-worker saturation and six counterexamples. "
-        "Rejected 20 trace and 13 compiled admission mutations."
+        "Rejected a live rollback leak, 20 trace and 28 compiled admission mutations."
     )
 
 
