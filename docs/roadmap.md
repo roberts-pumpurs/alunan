@@ -167,8 +167,11 @@ before the first HTTP write.
 
 A [standalone TLS experiment](adr/0521-native-tls-records.md) sent
 zero HTTP bytes on five certificate failures. It used a C client
-and a Go peer. The compiler still needs a reviewed native build and
-explicit authority for the provider's runtime dependencies.
+and a Go peer. The [static build](adr/0522-static-tls-provider.md)
+stopped before sending a request when initial seeding or reseeding
+failed. On arm64 macOS the link still includes `CCRandomGenerateBytes`
+and directory operations. The existing grant covers `getentropy`.
+The provider remains outside the client.
 
 ### Durable store progress
 

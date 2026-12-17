@@ -1,7 +1,7 @@
 package probe
 
 /*
-#cgo pkg-config: openssl
+#cgo !entropy pkg-config: openssl
 #include "client.h"
 */
 import "C"
@@ -26,7 +26,7 @@ func exchange(conn net.Conn, root []byte, now int64) result {
 	defer C.release(&c)
 	der := (*C.uchar)(unsafe.Pointer(unsafe.SliceData(root)))
 	if C.start(&c, der, C.long(len(root)), C.time_t(now)) != 1 {
-		return result{status: "setup"}
+		return result{status: "setup", offered: int(c.offered)}
 	}
 
 	// Read ahead one server flight so an alert can cross a synchronous pipe.

@@ -134,6 +134,7 @@ first caller. Each step below can fail independently.
       with the locked client and provider graphs separately.
 - [x] Check [a standalone TLS client](adr/0521-native-tls-records.md)
       against an independent peer. Count request bytes on each failure.
+- [x] [Check the static TLS build](adr/0522-static-tls-provider.md) on arm64 macOS. Verify the archive hashes, final imports and refusal of initial seeding and reseeding.
 - [ ] Admit an optional native TLS provider with explicit build inputs,
       entropy, clock and trust grants. Preserve the default host imports.
 - [ ] Check HTTPS identity with an explicit trust root. Reject a wrong
