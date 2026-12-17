@@ -1,6 +1,7 @@
 """Regenerate the reviewed checksum and check the Rust and bridge proofs."""
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -88,18 +89,28 @@ def snapshot(work):
     command = app / "src/bin/reviewed.alu"
     original = command.read_text()
 
-    def window_graph():
-        # Both exports define Subject. Change only the namespace wrapper
-        # so the proof can import both checked programs at once.
-        graph = run(app, *dump[:-1], "window", "--assume", "rust::checksums::digest")
+    def graph(item, namespace):
+        # Keep each export intact apart from the shared Subject namespace.
+        graph = run(app, *dump[:-1], item, "--assume", "rust::checksums::digest")
         assert graph.count("Subject") == 2
-        return graph.replace("namespace Subject\n", "namespace WindowGraph\n").replace(
-            "end Subject\n", "end WindowGraph\n"
+        return graph.replace("namespace Subject\n", f"namespace {namespace}\n").replace(
+            "end Subject\n", f"end {namespace}\n"
         )
 
-    (work / "WindowGraph.lean").write_text(window_graph())
+    (work / "WindowGraph.lean").write_text(graph("window", "WindowGraph"))
+    (work / "SwapGraph.lean").write_text(graph("swapSum", "SwapGraph"))
     command.write_text(original.replace("&data[first..past]", "&data[0..past]"))
-    (work / "WrongWindow.lean").write_text(window_graph())
+    (work / "WrongWindow.lean").write_text(graph("window", "WindowGraph"))
+    command.write_text(original.replace("    bytes[0] = b;\n    bytes[1] = a;\n", ""))
+    (work / "WrongSwap.lean").write_text(graph("swapSum", "SwapGraph"))
+    command.write_text(original.replace("checksum(&bytes[0..2])", "checksum(first)"))
+    try:
+        graph("swapSum", "SwapGraph")
+    except RuntimeError as err:
+        assert "borrow" in str(err), err
+    else:
+        raise AssertionError("accepted writes while the first slice is still borrowed")
+    print("Retaining the first slice across writes rejected by Alunan")
     command.write_text(original.replace("digest(data)", 'digest(b"")'))
     (work / "Wrong.lean").write_text(run(app, *export))
     command.write_text(original)
@@ -126,8 +137,10 @@ extern uint32_t {symbol}(const uint8_t *, size_t);
 int main(void) {{
     static uint8_t bytes[UINT32_MAX / 255 + 2];
     memset(bytes, 255, sizeof bytes);
-    const uint8_t window[] = {{11, 23, 45, 67, 89}};
+    uint8_t window[] = {{11, 23, 45, 67, 89}};
     if ({symbol}(window + 1, 3) != 135) return 4;
+    window[1] = 24;
+    if ({symbol}(window + 1, 3) != 136) return 5;
     if ({symbol}(NULL, 0) != 0) return 1;
     if ({symbol}(bytes + 1, sizeof bytes - 2) != UINT32_MAX) return 2;
     if ({symbol}(bytes + 1, sizeof bytes - 1) != 254) return 3;
@@ -192,7 +205,7 @@ def tools(work):
     return charon / "charon/target/release/charon", translator, env
 
 
-def extract(work, charon, translator, source, symbol, env):
+def extract(work, charon, translator, source, symbol, env, mutation):
     assert CHARON_REV in run(work, charon, "version")
     assert run(work, charon, "toolchain-version").strip() == NIGHTLY
     llbc = work / "alunan_bridge.llbc"
@@ -223,6 +236,20 @@ def extract(work, charon, translator, source, symbol, env):
         env=env,
     )
     print("LLBC", hashlib.sha256(llbc.read_bytes()).hexdigest())
+    nonconstants = []
+    for decl in json.loads(llbc.read_bytes())["translated"]["global_decls"]:
+        if "Err" in decl:
+            assert decl["Err"]["reason"] == "NotUsed", decl
+            continue
+        kind = decl["Ok"]["global_kind"]
+        if kind not in ("NamedConst", "AnonConst"):
+            nonconstants.append(kind)
+    if mutation == "retained":
+        (saved,) = nonconstants
+        assert saved["Static"]["is_mut"], saved
+        print("Rejected pointer retained in a static by the generated bridge")
+        return
+    assert not nonconstants, nonconstants
     run(
         work,
         translator,
@@ -260,12 +287,12 @@ def check(work, symbol, env, mutation):
         file = f"AlunanBridge/{name}"
         run(work, "lean", "-o", file + ".olean", file + ".lean", env=env)
     shutil.copy(proof.parent / "Alunan.lean", work)
-    shutil.copy(work.parent / "Subject.lean", work)
-    shutil.copy(work.parent / "WindowGraph.lean", work)
-    for name in ["Alunan", "Subject", "WindowGraph"]:
+    for graph in ["Subject", "WindowGraph", "SwapGraph"]:
+        shutil.copy(work.parent / f"{graph}.lean", work)
+    for name in ["Alunan", "Subject", "WindowGraph", "SwapGraph"]:
         run(work, "lean", "-o", name + ".olean", name + ".lean", env=env)
     shutil.copy(proof / "Checksum.lean", work)
-    for module in ["Bridge", "Loan", "Window"]:
+    for module in ["Bridge", "Loan", "Window", "Reuse"]:
         template = (proof / f"{module}.lean.in").read_text()
         (work / f"{module}.lean").write_text(template.replace("BRIDGE_SYMBOL", symbol))
     for module, theorems, bad in [
@@ -277,6 +304,7 @@ def check(work, symbol, env, mutation):
             None,
         ),
         ("Window", ["Window.call", "Window.from_heap"], None),
+        ("Reuse", ["Reuse.stale", "Reuse.swap"], None),
     ]:
         result = subprocess.run(
             ["lean", "-o", module + ".olean", module + ".lean"],
@@ -305,32 +333,29 @@ def check(work, symbol, env, mutation):
                 "Quot.sound",
             }
             print(theorem, axioms)
-    shutil.copy(work.parent / "WrongWindow.lean", work / "WindowGraph.lean")
-    run(work, "lean", "-o", "WindowGraph.olean", "WindowGraph.lean", env=env)
-    try:
-        run(work, "lean", "Window.lean", env=env)
-    except RuntimeError as err:
-        assert "unsolved goals" in str(err) and "Window.lean:" in str(err), err
-    else:
-        raise AssertionError("accepted a prefix in place of the requested window")
-    print("Different Alunan slice rejected by Window.call")
-    # The Rust proof is unchanged. The actual caller must supply its input.
-    shutil.copy(work.parent / "Wrong.lean", work / "Subject.lean")
-    run(work, "lean", "-o", "Subject.olean", "Subject.lean", env=env)
-    try:
-        run(work, "lean", "Bridge.lean", env=env)
-    except RuntimeError as err:
-        assert "rfl" in str(err) and "Bridge.lean:" in str(err), err
-    else:
-        raise AssertionError("accepted a different Alunan argument")
-    print("Different Alunan argument rejected by supplies_answer")
+    for graph, wrong, module, diagnostic in [
+        ("SwapGraph", "WrongSwap", "Reuse", "unsolved goals"),
+        ("WindowGraph", "WrongWindow", "Window", "unsolved goals"),
+        ("Subject", "Wrong", "Bridge", "rfl"),
+    ]:
+        shutil.copy(work.parent / f"{wrong}.lean", work / f"{graph}.lean")
+        run(work, "lean", "-o", f"{graph}.olean", f"{graph}.lean", env=env)
+        try:
+            run(work, "lean", f"{module}.lean", env=env)
+        except RuntimeError as err:
+            assert diagnostic in str(err) and f"{module}.lean:" in str(err), err
+        else:
+            raise AssertionError(f"{module} accepted {wrong}")
+        print(f"{wrong} rejected by {module}")
 
 
 def main(root):
     charon, translator, env = tools(root)
     source, symbol, implementation = snapshot(root)
     execute(source, symbol, env)
-    print("Interior slice, empty, maximum and wrapping sums passed")
+    print(
+        "Interior slice before and after overwrite, empty, maximum and wrapping sums passed"
+    )
     for name, file, before, after in [
         ("original", None, "", ""),
         (
@@ -338,6 +363,14 @@ def main(root):
             source / "lib.rs",
             "from_raw_parts(data, len)",
             "from_raw_parts(data, len.wrapping_sub(1))",
+        ),
+        (
+            "retained",
+            source / "lib.rs",
+            "assert!(len <= isize::MAX as usize);",
+            """static mut SAVED: *const u8 = core::ptr::null();
+    unsafe { SAVED = data; }
+    assert!(len <= isize::MAX as usize);""",
         ),
         ("arithmetic", implementation, "sum.wrapping_add", "sum.wrapping_sub"),
         (
@@ -355,8 +388,9 @@ def main(root):
             original = file.read_text()
             assert original.count(before) == 1
             file.write_text(original.replace(before, after))
-        extract(work, charon, translator, source, symbol, env)
-        check(work, symbol, env, name)
+        extract(work, charon, translator, source, symbol, env, name)
+        if name != "retained":
+            check(work, symbol, env, name)
         if file:
             file.write_text(original)
 

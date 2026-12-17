@@ -114,6 +114,13 @@ follows both guards and the selected subrange. The checker changes
 the slice start to zero and requires the event proof to fail. It also
 rebuilds each Rust mutation.
 
+The [reuse proof](../../docs/adr/0204-checksum-reuse.md) checks two
+calls on the same local array. Swapping the bytes preserves the sum.
+The second event must still show the new order. The proof gives the
+second loan a fresh identity. The checker rejects a bridge that saves
+the pointer in a static. Neither check detects a dangling native pointer
+at runtime.
+
 Use Python 3.11 or later, rustup, Lean 4.36.0, Nix with flakes and
 the system C compiler. From the repository root, prepare the pinned
 tools outside the checkout. The Nix override skips the extra Charon

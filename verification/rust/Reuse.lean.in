@@ -1,0 +1,71 @@
+import Loan
+import SwapGraph
+open Aeneas Aeneas.Std Result alunan_bridge Alunan.V3
+
+namespace Reuse
+
+def slot (current : Nat) (block : Slice U8) : Loan.Heap :=
+  fun generation => if generation = current then some block else none
+
+theorem stale (g : Loan.Grant) (current : Nat) (block : Slice U8)
+    (expired : g.allocation < current) (nonempty : g.count ≠ 0#usize)
+    (bound : g.count ≤ IScalar.hcast .Usize core.num.Isize.MAX) :
+    @BRIDGE_SYMBOL (Loan.memory (slot current block) g) g.token g.count = fail .undef := by
+  have dead := Loan.released (slot current block) g (by simp [slot, Nat.ne_of_lt expired])
+  change @RawParts.read (Loan.memory (slot current block) g) g.token g.count = fail .undef at dead
+  unfold BRIDGE_SYMBOL
+  simp at bound
+  simp [lift, massert, bound, nonempty, core.slice.raw.from_raw_parts, dead]
+
+def pair (a b : U8) : Slice U8 := Slice.from [a, b] (by simp; scalar_tac)
+
+def grant (generation : Nat) (token : ConstRawPtr U8) : Loan.Grant :=
+  ⟨generation, 0, 2#usize, token⟩
+
+private theorem two : 2#usize ≤ IScalar.hcast .Usize core.num.Isize.MAX := by
+  simp [IScalar.hcast_val_eq, core.num.Isize.MAX]
+  rcases System.Platform.numBits_eq with h|h <;> simp [Isize.max, Isize.numBits, h]
+
+private theorem fresh (n : Nat) (token : ConstRawPtr U8) (a b : U8) :
+    @BRIDGE_SYMBOL (Loan.memory (slot n (pair a b)) (grant n token)) token 2#usize
+      ⦃ r => r.val = checksum [a, b] ⦄ := by
+  apply WP.spec_mono (Loan.from_heap (slot n (pair a b)) (grant n token) (pair a b)
+    (by simp [slot, grant]) (by simp [grant, pair]) two)
+  intro x h
+  simpa [grant, pair] using h.1
+
+theorem swap (n : Nat) (token : ConstRawPtr U8) (a b : U8) :
+    let first := Loan.memory (slot n (pair a b)) (grant n token)
+    let next := slot (n + 1) (pair b a)
+    let entry := Boundary.function ("BRIDGE_SYMBOL".toList.map Char.toNat)
+    @BRIDGE_SYMBOL first token 2#usize ⦃ x =>
+      @BRIDGE_SYMBOL (Loan.memory next (grant n token)) token 2#usize = fail .undef ∧
+      @BRIDGE_SYMBOL (Loan.memory next (grant (n + 1) token)) token 2#usize ⦃ y =>
+        x.val = checksum [a, b] ∧ y.val = checksum [b, a] ∧ x.val = y.val ∧
+        SwapGraph.program.run 24 [.scalar .u8 a.val, .scalar .u8 b.val] [.scalar .u32 x.val] =
+          some (.returned (.scalar .bool 1)
+            [.assumed entry [.bytes [a.val, b.val]] (.scalar .u32 x.val),
+             .assumed entry [.bytes [b.val, a.val]] (.scalar .u32 y.val)]) ⦄ ⦄ := by
+  dsimp only
+  apply WP.spec_mono (fresh n token a b)
+  intro x hx
+  refine ⟨stale (grant n token) (n + 1) (pair b a) (Nat.lt_succ_self n) (by simp [grant]) two, ?_⟩
+  apply WP.spec_mono (fresh (n + 1) token b a)
+  intro y hy
+  have same : x.val = y.val := by simp [hx, hy, checksum, Nat.add_comm]
+  refine ⟨hx, hy, same, ?_⟩
+  rw [← same]
+  have byte (v : U8) : (Value.scalar .u8 v.val).valid 64 .u8 := by
+    simp [Value.valid, Ty.limit]; exact ⟨rfl, decide_eq_true v.hmax⟩
+  have fits : (Value.scalar .u32 x.val).valid 64 .u32 := by
+    simp [Value.valid, Ty.limit]; exact ⟨rfl, decide_eq_true x.hmax⟩
+  unfold Program.run
+  rw [SwapGraph.checked]
+  simp only [Program.entry, SwapGraph.program, List.length_cons, List.length_nil, List.zip_cons_cons,
+    List.zip_nil_left, List.all_cons, List.all_nil, byte, fits]
+  cbv
+
+end Reuse
+
+#print axioms Reuse.stale
+#print axioms Reuse.swap
