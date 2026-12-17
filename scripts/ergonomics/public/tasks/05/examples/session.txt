@@ -1,0 +1,9 @@
+argument       127.0.0.1:8100
+socket 1 send  "a\n"
+socket 2 send  "b\n"
+socket 2 recv  "ok\n"
+socket 1 recv  "ok\n"
+socket 3 send  "c\n"
+socket 3 recv  "ok\n"
+stdout         "ok\n"
+exit           0
