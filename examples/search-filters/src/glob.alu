@@ -1,3 +1,4 @@
+use byte_fields::fieldEnd;
 use core::bytes::{equal, find};
 
 pub enum Glob { Match, Miss, Unsupported }
@@ -48,13 +49,6 @@ fn basenameStart(path: Bytes) -> usize {
     i
 }
 
-fn componentEnd(data: Bytes, start: { n: usize | n < data.len() })
-    -> { n: usize | start <= n && n <= data.len() } {
-    let mut i = start;
-    while i < data.len() && data[i] != b'/' { i += 1; }
-    i
-}
-
 pub fn glob(path: Bytes, pattern: Bytes) -> Glob {
     if !supportedGlob(pattern) { return Glob.Unsupported; }
     let slash = find(pattern, b'/');
@@ -65,14 +59,14 @@ pub fn glob(path: Bytes, pattern: Bytes) -> Glob {
         let mut nameStart = retry;
         let mut partStart = resume;
         while nameStart < path.len() && partStart < pattern.len() {
-            let partEnd = componentEnd(pattern, partStart);
+            let partEnd = fieldEnd(pattern, partStart, b'/');
             let part = &pattern[partStart..partEnd];
             if equal(part, b"**") {
                 if partEnd == pattern.len() { return Glob.Match; }
                 retry = nameStart;
                 resume = partEnd + 1;
             } else {
-                let nameEnd = componentEnd(path, nameStart);
+                let nameEnd = fieldEnd(path, nameStart, b'/');
                 if !matchesName(&path[nameStart..nameEnd], part) { break; }
                 if partEnd == pattern.len() && nameEnd == path.len() { return Glob.Match; }
                 if partEnd == pattern.len() || nameEnd == path.len() { break; }
@@ -81,7 +75,7 @@ pub fn glob(path: Bytes, pattern: Bytes) -> Glob {
             partStart = partEnd + 1;
         }
         if resume == first { return Glob.Miss; }
-        let skip = componentEnd(path, retry);
+        let skip = fieldEnd(path, retry, b'/');
         if skip == path.len() { return Glob.Miss; }
         retry = skip + 1;
     }

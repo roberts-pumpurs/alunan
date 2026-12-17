@@ -6,11 +6,19 @@ version = "0.1.0"
 source = "."
 
 [package.dependencies]
+byte_fields = "../../../byte-fields"
 task_graph = "../.."
 
 [[package]]
 name = "task_graph"
 version = "0.1.0"
 source = "../.."
+
+[package.dependencies]
+
+[[package]]
+name = "byte_fields"
+version = "0.1.0"
+source = "../../../byte-fields"
 
 [package.dependencies]
