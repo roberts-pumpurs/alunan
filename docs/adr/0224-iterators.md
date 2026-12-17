@@ -439,6 +439,11 @@ each line printed after the `attempt`. Both produce the same
 | Zero count, then another byte available | 1 | Report exhaustion, free `outer` |
 | Byte 255, then `BoundsError` in the body | 1 | Free `work`, report the body error, free `outer` |
 
+To check the body failure, remove the release on the `getByte` error
+edge in a temporary copy of the generated C. The program still returns
+2 and prints `body`. The native trace loses the `-ii` line and records
+only one release for two allocations.
+
 After exhaustion, `nextIsZero` makes another call through the trait.
 `Reader.ended` prevents another request. A generic caller can pull once.
 Only a concrete method supplies a progress proof for a repeating loop.
@@ -458,8 +463,11 @@ returned byte, including 0 and 255.
 The [edit tests](../../tests/incremental.rs) remove `Input`, `Stall`,
 `needs F` and `?` separately. They also check missing suspension authority,
 a caught read error that yields a byte, reuse after a move and a counter
-reset through a mutable trait receiver. The same edits fail on a clean
-check, a cached check, build, run and both compiler dumps.
+reset through a mutable trait receiver. A direct `src.reset()` and a
+generic `rewind(&mut src)` both invalidate the field proof. Either call
+can precede a `break` because that path never repeats. The same invalid
+edits fail on a clean check, a cached check, build, run and both
+compiler dumps.
 
 ### Stage 4. Lending remains open
 
