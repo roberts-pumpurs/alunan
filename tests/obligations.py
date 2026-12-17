@@ -309,10 +309,22 @@ with tempfile.TemporaryDirectory() as directory:
         ], *options)
 
         # A break takes a third path to the full-match test.
-        unsupported = early.replace("== 1 { return true;", "== 1 { break;")
+        breaking = early.replace("== 1 { return true;", "== 1 { break;")
+        scan.write_text(breaking)
+        check_mutations("scan", scan, [
+            ("[], .jump 10", "[], .jump 8", "could not unify"),
+            (".index 0 23", ".index 0 20", "omega could not prove"),
+            ("38, .constant 1", "38, .constant 0", "i1.add 0"),
+            ("37, .constant 1", "37, .constant 0", "i0.add 0"),
+        ], *options)
+
+        # Both arms reach a second decision, which the generator won't duplicate.
+        unsupported = breaking.replace(
+            "{ break; }", "{ i += 1; } if i == pattern.len() { break; }"
+        )
         scan.write_text(unsupported)
         loop = prove("scan", *options, source=scan, status=2)
-        for block, guard in [(8, "pattern.len() > i"), (11, "pattern.len() == 1")]:
+        for block, guard in [(8, "pattern.len() > i"), (11, "pattern.len() == 1"), (15, "i == pattern.len()")]:
             start = unsupported.index(guard)
             span = f"-- exit 0 {block} {start} {start + len(guard)}"
             assert span in loop.stderr, loop.stderr
@@ -328,7 +340,7 @@ with tempfile.TemporaryDirectory() as directory:
         ]:
             assert expected in loop.stderr, loop.stderr
         assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
-    print("Proved early returns and steps of one or two bytes at both widths")
+    print("Proved breaks, early returns and steps of one or two bytes at both widths")
 
     # The resettable counter occupies the earlier slot.
     clock = work / "clock.alu"

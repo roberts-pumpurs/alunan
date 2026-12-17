@@ -311,12 +311,18 @@ fn window_update(
     body: &Body,
     mut id: BlockId,
     inner: BlockId,
+    check: BlockId,
     exit: &ExitProof,
     decisions: &mut BTreeSet<BlockId>,
 ) -> Option<String> {
     let mut proof = String::new();
     let mut path = BTreeSet::new();
     while id != inner {
+        // Leave this goal for the full-match test alongside the two
+        // guard failures. Each case' keeps the path's hypotheses.
+        if id == check {
+            return Some(proof);
+        }
         if !path.insert(id) {
             return None;
         }
@@ -340,8 +346,10 @@ fn window_update(
                 proof.push_str(&window_block(block));
                 proof.push_str(&decision);
                 for (outcome, target) in [("true", yes), ("false", no)] {
-                    let arm = window_update(body, target, inner, exit, decisions)?;
-                    writeln!(proof, "case {outcome} =>\n{}", indent(&arm)).unwrap();
+                    let arm = window_update(body, target, inner, check, exit, decisions)?;
+                    if !arm.is_empty() {
+                        writeln!(proof, "case' {outcome} =>\n{}", indent(&arm)).unwrap();
+                    }
                 }
                 return Some(proof);
             }
@@ -462,9 +470,7 @@ fn window_induction(
             head = steps(header),
         )
     };
-    // A break reaches the full-match test, outside the update.
-    let mut decisions = BTreeSet::from([check]);
-    let update = window_update(body, next_byte, inner, exit, &mut decisions)?;
+    let update = window_update(body, next_byte, inner, check, exit, &mut BTreeSet::new())?;
     let advance =
         window_block(&blocks[next_window]) + &format!(include_str!("progress.lean"), depth = 0);
     let scan = format!(
