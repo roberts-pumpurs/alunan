@@ -1,9 +1,21 @@
-use crate::stream::Failure;
+use crate::{compiler::RecordValue, stream::Failure};
 
 /// The host returns an empty block with at least the requested capacity.
 pub trait Allocator {
     fn allocate(&mut self, capacity: usize) -> Result<Vec<u8>, Failure>;
     fn free(&mut self, block: Vec<u8>);
+
+    fn allocate_records<'a>(
+        &mut self,
+        _count: usize,
+        _bytes: usize,
+    ) -> Result<Vec<RecordValue<'a>>, Failure> {
+        Err(Failure::OutOfMemory)
+    }
+
+    fn free_records(&mut self, block: Vec<RecordValue<'_>>) {
+        drop(block);
+    }
 }
 
 // The interpreter keeps guest bytes in host Vecs. Charge their exact
@@ -33,45 +45,77 @@ impl Fixed {
         );
         self.remaining.set(self.capacity);
     }
-}
 
-impl Allocator for &Fixed {
-    fn allocate(&mut self, capacity: usize) -> Result<Vec<u8>, Failure> {
+    fn allocate_block<T>(&self, count: usize, bytes: usize) -> Result<Vec<T>, Failure> {
         let left = self
             .remaining
             .get()
-            .checked_sub(capacity)
+            .checked_sub(bytes)
             .ok_or(Failure::OutOfMemory)?;
-        let block = System.allocate(capacity)?;
+        let block = reserve::<T>(count)?;
         #[cfg(test)]
-        assert!(self.live.borrow_mut().insert(block.as_ptr()));
+        assert!(self.live.borrow_mut().insert(block.as_ptr().cast()));
         self.remaining.set(left);
         Ok(block)
     }
 
-    fn free(&mut self, block: Vec<u8>) {
+    fn release_block<T>(&self, block: Vec<T>) {
         #[cfg(test)]
         assert!(
-            self.live.borrow_mut().remove(&block.as_ptr()),
+            self.live.borrow_mut().remove(&block.as_ptr().cast()),
             "block belongs to another arena or was already released"
         );
         drop(block);
     }
 }
 
+impl Allocator for &Fixed {
+    fn allocate(&mut self, capacity: usize) -> Result<Vec<u8>, Failure> {
+        self.allocate_block(capacity, capacity)
+    }
+
+    fn free(&mut self, block: Vec<u8>) {
+        self.release_block(block);
+    }
+
+    fn allocate_records<'a>(
+        &mut self,
+        count: usize,
+        bytes: usize,
+    ) -> Result<Vec<RecordValue<'a>>, Failure> {
+        self.allocate_block(count, bytes)
+    }
+
+    fn free_records(&mut self, block: Vec<RecordValue<'_>>) {
+        self.release_block(block);
+    }
+}
+
+fn reserve<T>(count: usize) -> Result<Vec<T>, Failure> {
+    let mut block = Vec::new();
+    block
+        .try_reserve_exact(count)
+        .map_err(|_| Failure::OutOfMemory)?;
+    Ok(block)
+}
+
 pub struct System;
 
 impl Allocator for System {
     fn allocate(&mut self, capacity: usize) -> Result<Vec<u8>, Failure> {
-        let mut block = Vec::new();
-        block
-            .try_reserve_exact(capacity)
-            .map_err(|_| Failure::OutOfMemory)?;
-        Ok(block)
+        reserve(capacity)
     }
 
     fn free(&mut self, block: Vec<u8>) {
         drop(block);
+    }
+
+    fn allocate_records<'a>(
+        &mut self,
+        count: usize,
+        _bytes: usize,
+    ) -> Result<Vec<RecordValue<'a>>, Failure> {
+        reserve(count)
     }
 }
 
@@ -138,28 +182,30 @@ impl Buffer {
 
 // Guest allocations use the target record layout. Interpreter values have
 // their own host representation, just as they do in a local variable.
-pub struct Sequence<T> {
-    items: Vec<T>,
-    block: Vec<u8>,
+pub struct Sequence<'a> {
+    items: Vec<RecordValue<'a>>,
     capacity: usize,
     stride: usize,
 }
 
-impl<T> Sequence<T> {
+impl<'a> Sequence<'a> {
     pub fn new(stride: usize) -> Self {
         Self {
             items: Vec::new(),
-            block: Vec::new(),
             capacity: 0,
             stride,
         }
     }
 
-    pub fn items(&self) -> &[T] {
+    pub fn items(&self) -> &[RecordValue<'a>] {
         &self.items
     }
 
-    pub fn append(&mut self, item: T, allocator: &mut dyn Allocator) -> Result<(), Failure> {
+    pub fn append(
+        &mut self,
+        item: RecordValue<'a>,
+        allocator: &mut dyn Allocator,
+    ) -> Result<(), Failure> {
         if self.items.len() == self.capacity {
             let capacity = self
                 .capacity
@@ -170,13 +216,12 @@ impl<T> Sequence<T> {
                 .checked_mul(self.stride)
                 .filter(|&n| n <= crate::adr_0069_compilation_targets::maximum())
                 .ok_or(Failure::OutOfMemory)?;
-            self.items
-                .try_reserve_exact(capacity - self.items.len())
-                .map_err(|_| Failure::OutOfMemory)?;
-            let next = allocator.allocate(bytes)?;
-            let old = std::mem::replace(&mut self.block, next);
+            let mut next = allocator.allocate_records(capacity, bytes)?;
+            assert!(next.is_empty() && next.capacity() >= capacity);
+            next.append(&mut self.items);
+            let old = std::mem::replace(&mut self.items, next);
             if self.capacity != 0 {
-                allocator.free(old);
+                allocator.free_records(old);
             }
             self.capacity = capacity;
         }
@@ -186,7 +231,7 @@ impl<T> Sequence<T> {
 
     pub fn free(self, allocator: &mut dyn Allocator) {
         if self.capacity != 0 {
-            allocator.free(self.block);
+            allocator.free_records(self.items);
         }
     }
 }

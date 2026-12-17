@@ -1490,7 +1490,7 @@ static {result} alu_rust_{index}({view}) {{
         capability |= matches!(layout, Ty::Capability(..));
         directory |= matches!(layout, Ty::AppendDir(_)) || layout.owns_file();
         arena |= layout == Ty::Arena;
-        sequence |= matches!(layout, Ty::Buffer(s) if matches!(s.view.ty(), Ty::RecordSlice(_)));
+        sequence |= matches!(layout, Ty::Buffer(s) if matches!(s.view, View::Records(_)));
         union |= matches!(layout, Ty::Union(_));
         float |= layout == Ty::Float;
         if let Ty::RecordSlice(record) = layout {

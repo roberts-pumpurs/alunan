@@ -4800,3 +4800,34 @@ fn deferred_parcel_releases_each_request_before_reset() {
         }
     }
 }
+
+#[test]
+fn typed_sequence_releases_each_block_on_success_and_failed_growth() {
+    let source = "tests/programs/typed-sequence.alu";
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("typed-sequence");
+    sanitized_command(source, &exe);
+    let interpreted = Command::new(ALUNAN).args(["run", source]).output().unwrap();
+    assert!(interpreted.status.success(), "{interpreted:?}");
+
+    for (failure, requests, releases) in [
+        ("0", "5", "12453"),
+        ("1", "1", ""),
+        ("2", "2", "1"),
+        ("3", "3", "12"),
+        ("4", "4", "123"),
+        ("5", "5", "1243"),
+    ] {
+        let native = Command::new(&exe)
+            .env("ALUNAN_TEST_RELEASE_ORDER", releases)
+            .args(["8", failure, "0", "0", requests, "0"])
+            .output()
+            .unwrap();
+        if failure == "0" {
+            assert_eq!(native, interpreted);
+        } else {
+            assert_eq!(native.status.code(), Some(2), "{failure}: {native:?}");
+            assert!(native.stderr.is_empty(), "{native:?}");
+        }
+    }
+}

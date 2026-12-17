@@ -90,9 +90,11 @@ impl Payload {
 
 type SavedResult = Result<Payload, Fault>;
 
+pub(crate) struct RecordValue<'a>(Box<[Value<'a>]>);
+
 enum Block<'a> {
     Bytes(Buffer),
-    Records(Sequence<Value<'a>>),
+    Records(Sequence<'a>),
 }
 
 impl Default for Block<'_> {
@@ -1049,8 +1051,8 @@ impl Program {
                     }
                     Op::EmptyBuffer => {
                         let storage = body.locals[instr.dest].0.storage().unwrap();
-                        Value::Buffer(match storage.view.ty() {
-                            Ty::RecordSlice(record) => {
+                        Value::Buffer(match storage.view {
+                            View::Records(record) => {
                                 let layout = crate::adr_0039_native_backend::record_layout(
                                     &self.aliases,
                                     record,
@@ -1058,7 +1060,7 @@ impl Program {
                                 .ok_or(Aborted)?;
                                 Block::Records(Sequence::new(layout.size()))
                             }
-                            _ => Block::default(),
+                            View::Bytes | View::Text => Block::default(),
                         })
                     }
                     Op::MoveBuffer(id) => {
@@ -1100,23 +1102,27 @@ impl Program {
                     } => {
                         let slot = scope.slot(buffer.local);
                         let mut dest = std::mem::take(storage_at(stack, slot, buffer.field));
-                        let source = &stack[scope.slot(*bytes)];
-                        let result = match allocator {
-                            Some(id) => {
-                                stack[scope.slot(*id)].with_allocator(stack, allocators, |a| {
-                                    match &mut dest {
-                                        Block::Bytes(buf) => {
-                                            buf.append(source.bytes(stack), Some(a))
-                                        }
-                                        Block::Records(seq) => seq.append(source.copy(), a),
-                                    }
+                        let result = match &mut dest {
+                            Block::Records(seq) => {
+                                let Value::Record(fields) = stack[scope.slot(*bytes)].take_owned()
+                                else {
+                                    unreachable!("checked record append")
+                                };
+                                let id = allocator.expect("record growth requires an allocator");
+                                stack[scope.slot(id)].with_allocator(stack, allocators, |a| {
+                                    seq.append(RecordValue(fields), a)
                                 })
                             }
-                            None => {
-                                let Block::Bytes(buf) = &mut dest else {
-                                    unreachable!("checked within-capacity append")
-                                };
-                                buf.append(source.bytes(stack), None)
+                            Block::Bytes(buf) => {
+                                let source = stack[scope.slot(*bytes)].bytes(stack);
+                                match allocator {
+                                    Some(id) => stack[scope.slot(*id)].with_allocator(
+                                        stack,
+                                        allocators,
+                                        |a| buf.append(source, Some(a)),
+                                    ),
+                                    None => buf.append(source, None),
+                                }
                             }
                         };
                         *storage_at(stack, slot, buffer.field) = dest;
@@ -1278,7 +1284,8 @@ impl Program {
                             let Block::Records(seq) = owner.block() else {
                                 unreachable!("checked record view")
                             };
-                            seq.items()[range][get(*i).scalar()].copy()
+                            let fields = &seq.items()[range][get(*i).scalar()].0;
+                            Value::Record(fields.iter().map(Value::copy).collect())
                         }
                         Value::Arguments(argv) => Value::Bytes(argv[get(*i).scalar()]),
                         other => Value::Scalar(other.bytes(stack)[get(*i).scalar()] as usize),

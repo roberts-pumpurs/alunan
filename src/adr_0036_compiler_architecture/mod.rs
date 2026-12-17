@@ -1,6 +1,6 @@
 mod dump;
 mod interpret;
-pub(crate) use interpret::replay;
+pub(crate) use interpret::{RecordValue, replay};
 mod lower;
 mod resolve;
 
