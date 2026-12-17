@@ -27,6 +27,13 @@ fn reach(start: usize, limit: usize) -> usize {
     i
 }
 
+fn guardedCount(start: usize, limit: usize) -> usize {
+    if start > limit { return start - limit; }
+    let mut i = start;
+    while i < limit { i += 1; }
+    i
+}
+
 fn parity(limit: usize) -> Bool {
     let mut i = 0;
     let mut odd = false;

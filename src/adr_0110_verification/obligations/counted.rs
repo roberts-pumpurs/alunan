@@ -8,7 +8,7 @@ use super::{
 use crate::{
     adr_0042_reusable_indices::reverse,
     compiler::Program,
-    data::{Binary, BlockId, Body, Exit, LocalId, Op, Target, Ty},
+    data::{Binary, Block, BlockId, Body, Exit, LocalId, Op, Target, Ty},
 };
 use std::{collections::BTreeSet, fmt::Write};
 
@@ -38,10 +38,9 @@ fn indent(text: &str) -> String {
         .join("\n")
 }
 
-fn levels(body: &Body, exit: &ExitProof) -> Option<Vec<Level>> {
+fn levels(body: &Body, mut start: BlockId, exit: &ExitProof) -> Option<Vec<Level>> {
     let blocks = &body.blocks;
     let steps = |id: BlockId| blocks[id].instructions.len() + 1;
-    let mut start = body.entry;
     let mut levels = Vec::new();
     let mut parent = None;
     let mut group = 0;
@@ -187,7 +186,7 @@ pub(super) fn prove(
     };
     let finish = ExitProof {
         steps: 0,
-        proof: "apply finish\ncbv <;> (rw [Nat.ble_eq] <;> first | omega | split <;> omega)".into(),
+        proof: include_str!("finish.lean").trim_end().into(),
     };
     let proof = root.prove(program, export, bits, &finish)?;
     Some(format!(
@@ -201,10 +200,11 @@ fn sum_induction(
     call: &Invocation,
     body: &Body,
     layout: &Layout,
+    start: BlockId,
     bits: u32,
     exit: &ExitProof,
 ) -> Option<String> {
-    let entry = &body.blocks[body.entry];
+    let entry = &body.blocks[start];
     let Exit::Jump(header) = entry.exit else {
         return None;
     };
@@ -296,6 +296,7 @@ fn window_induction(
     call: &Invocation,
     body: &Body,
     layout: &Layout,
+    start: BlockId,
     bits: u32,
     exit: &ExitProof,
 ) -> Option<String> {
@@ -322,7 +323,6 @@ fn window_induction(
             None
         }
     };
-    let (reject, start, _) = branch(body.entry, Binary::Gt)?;
     let Exit::Jump(outer) = blocks[start].exit else {
         return None;
     };
@@ -334,7 +334,7 @@ fn window_induction(
     let (next_byte, mismatch, _) = branch(compare, Binary::Eq)?;
     let (hit, next_window, _) = branch(check, Binary::Eq)?;
     if check != mismatch
-        || ![reject, exhausted, hit]
+        || ![exhausted, hit]
             .iter()
             .all(|&id| matches!(blocks[id].exit, Exit::Return(_)))
     {
@@ -427,12 +427,56 @@ fn window_induction(
         exhausted = indent(&exit.after(steps(exhausted))),
         inner = indent(&level(reset, inner, &[offset, index], scan)),
     );
-    Some(format!(
-        include_str!("window.lean"),
-        entry = steps(body.entry),
-        reject = indent(&exit.after(steps(reject))),
-        outer = indent(&level(start, outer, &[offset], guard)),
-    ))
+    Some(level(start, outer, &[offset], guard))
+}
+
+// Remove the machine's test of the encoded Boolean before splitting
+// on the operands. For !=, equality selects the false successor.
+fn comparison(block: &Block) -> Option<(String, BlockId, BlockId)> {
+    let Exit::Branch { test, yes, no } = block.exit else {
+        return None;
+    };
+    let check = block.instructions.last()?;
+    if check.dest != test {
+        return None;
+    }
+    let (cmp, yes, no) = match check.op {
+        Op::Binary(Binary::Eq, ..) => ("Nat.beq", yes, no),
+        Op::Binary(Binary::Ne, ..) => ("Nat.beq", no, yes),
+        Op::Binary(Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge, ..) => ("Nat.ble", yes, no),
+        _ => return None,
+    };
+    Some((format!(include_str!("decision.lean"), cmp = cmp), yes, no))
+}
+
+fn entry_guards(body: &Body, exit: &ExitProof) -> Option<(BlockId, String)> {
+    let blocks = &body.blocks;
+    let mut start = body.entry;
+    let mut proof = String::new();
+    let mut seen = BTreeSet::new();
+    while !matches!(blocks[start].exit, Exit::Jump(_)) {
+        if !seen.insert(start) {
+            return None;
+        }
+        let (decision, yes, no) = comparison(&blocks[start])?;
+        let (outcome, early, next) = match (&blocks[yes].exit, &blocks[no].exit) {
+            (Exit::Return(_), _) => ("true", yes, no),
+            (_, Exit::Return(_)) => ("false", no, yes),
+            _ => return None,
+        };
+        write!(
+            proof,
+            include_str!("entry.lean"),
+            steps = blocks[start].instructions.len() + 1,
+            decision = decision.trim_end(),
+            outcome = outcome,
+            early = blocks[early].instructions.len() + 1 + exit.steps,
+            on_exit = indent(&exit.proof),
+        )
+        .unwrap();
+        start = next;
+    }
+    Some((start, proof))
 }
 
 impl Invocation {
@@ -445,12 +489,14 @@ impl Invocation {
     ) -> Option<String> {
         let layout = export.layouts.get(self.function)?;
         let body = &program.bodies[layout.function];
-        if matches!(body.blocks[body.entry].exit, Exit::Jump(_)) {
-            return induction(self, body, layout, bits, exit)
-                .or_else(|| sum_induction(self, body, layout, bits, exit));
+        if let Some(proof) = self.calls(program, export, bits, body.entry, exit) {
+            return Some(proof);
         }
-        self.calls(program, export, bits, body.entry, exit)
-            .or_else(|| window_induction(self, body, layout, bits, exit))
+        let (start, prefix) = entry_guards(body, exit)?;
+        let loops = induction(self, body, layout, start, bits, exit)
+            .or_else(|| window_induction(self, body, layout, start, bits, exit))
+            .or_else(|| sum_induction(self, body, layout, start, bits, exit))?;
+        Some(prefix + &loops)
     }
 
     // Execute the instructions after the calls, then resume the caller
@@ -475,20 +521,8 @@ impl Invocation {
                 steps: exit.steps + tail,
                 proof: exit.proof.clone(),
             },
-            Exit::Branch { test, yes, no } if id == body.entry => {
-                let check = code.last()?;
-                if check.dest != test {
-                    return None;
-                }
-                let (cmp, yes, no) = match check.op {
-                    Op::Binary(Binary::Eq, ..) => ("Nat.beq", yes, no),
-                    Op::Binary(Binary::Ne, ..) => ("Nat.beq", no, yes),
-                    Op::Binary(Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge, ..) => {
-                        ("Nat.ble", yes, no)
-                    }
-                    _ => return None,
-                };
-                let mut proof = format!("cases decision : {cmp} _ _ <;> cbv");
+            Exit::Branch { .. } if id == body.entry => {
+                let (mut proof, yes, no) = comparison(entry)?;
                 for (outcome, target) in [("true", yes), ("false", no)] {
                     let arm = &body.blocks[target];
                     if !matches!(arm.exit, Exit::Return(_)) {
@@ -656,10 +690,11 @@ fn induction(
     call: &Invocation,
     body: &Body,
     layout: &Layout,
+    start: BlockId,
     bits: u32,
     exit: &ExitProof,
 ) -> Option<String> {
-    let levels = levels(body, exit)?;
+    let levels = levels(body, start, exit)?;
     let blocks = &body.blocks;
     let steps = |id: BlockId| blocks[id].instructions.len() + 1;
     let advance = |depth: usize| {
