@@ -38,7 +38,7 @@ fn outputOption(arg: Bytes) -> Output {
 
 fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>) -> Int
     needs Stdin, Stdout, Stderr, Alloc<A>, Free<A>, Stall,
-          FsOpenRead<SearchRoot>, FsRead<SearchRoot>, FsClose<SearchRoot> {
+    FsOpenRead<SearchRoot>, FsRead<SearchRoot>, FsClose<SearchRoot> {
     let mut output = Output.Plain;
     let mut i = 1;
     while i < argv.len() {

@@ -36,6 +36,12 @@ drivers, components and virtual firmware.
 - [x] Exercise [a caller-supplied byte pattern](adr/0360-rust-byte-patterns.md)
       with `cargo test --locked --test packages rust_pattern`. The Rust
       package has a separate lock and authority from literal search.
+- [x] Run [output checks](../examples/search/README.md#check-the-output-modes)
+      on stdin and explicit files. Test filenames containing invalid UTF-8 on Linux.
+- [x] Run `alunan test --locked` in [search-filters](../examples/search-filters/README.md).
+      Compare the [caller](../examples/search-filters/verify.py) with ripgrep.
+- [ ] Apply those filters in recursive search. Check that the selected paths
+      and statuses agree, including nested overrides and denied reads.
 
 ## Check and run grep
 

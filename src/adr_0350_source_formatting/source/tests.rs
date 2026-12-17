@@ -22,6 +22,10 @@ fn tight_input_distinguishes_generic_arguments_borrows_and_comparisons() {
 #[test]
 fn callback_lifetimes_and_multiline_signatures() {
     formatted(
+        "fn scan<A>() -> Unit\nneeds Stdout,Alloc<A>,\nFree<A>,Stall {\nrun(\n1,\n2,\n);\n}",
+        "fn scan<A>() -> Unit\n    needs Stdout, Alloc<A>,\n    Free<A>, Stall {\n    run(\n        1,\n        2,\n    );\n}",
+    );
+    formatted(
         "fn apply(\nf:fn < 'a > ( & 'a [u8] )->& 'a [u8],\ntext:Bytes,\n)\n->Bytes from text{f(text)}",
         "fn apply(\n    f: fn<'a>(&'a [u8]) -> &'a [u8],\n    text: Bytes,\n)\n    -> Bytes from text { f(text) }",
     );
@@ -70,7 +74,7 @@ fn syntax_does_not_depend_on_the_package_or_type_checker() {
     );
     formatted(
         "import \"elsewhere.alu\";fn f()->Unit forbids Wait ,// keep\nSuspend{unknown();}",
-        "import \"elsewhere.alu\"; fn f() -> Unit forbids Wait, // keep\nSuspend { unknown(); }",
+        "import \"elsewhere.alu\"; fn f() -> Unit forbids Wait, // keep\n    Suspend { unknown(); }",
     );
 }
 

@@ -2,70 +2,70 @@ use search_filters::{Glob, glob};
 
 fn testBasenameAndRoot() -> Bool {
     glob(b"src/lib.alu", b"*.alu") == Glob.Match &&
-    glob(b"src/lib.alu", b"/lib.alu") == Glob.Miss &&
-    glob(b"lib.alu", b"/lib.alu") == Glob.Match &&
-    glob(b"src/lib.alu", b"src/*.alu") == Glob.Match &&
-    glob(b"pkg/src/lib.alu", b"src/*.alu") == Glob.Miss
+        glob(b"src/lib.alu", b"/lib.alu") == Glob.Miss &&
+        glob(b"lib.alu", b"/lib.alu") == Glob.Match &&
+        glob(b"src/lib.alu", b"src/*.alu") == Glob.Match &&
+        glob(b"pkg/src/lib.alu", b"src/*.alu") == Glob.Miss
 }
 
 fn testComponentWildcards() -> Bool {
     glob(b"src/a.alu", b"src/a*.alu") == Glob.Match &&
-    glob(b"src/abc.alu", b"src/a*.alu") == Glob.Match &&
-    glob(b"src/ba.alu", b"src/a*.alu") == Glob.Miss &&
-    glob(b"src/x/a.alu", b"src/*.alu") == Glob.Miss &&
-    glob(b"a/b", b"/a?b") == Glob.Miss &&
-    glob(b"abacbbcd", b"*a*b?d") == Glob.Match &&
-    glob(b"abacbbcd", b"*a*b?e") == Glob.Miss
+        glob(b"src/abc.alu", b"src/a*.alu") == Glob.Match &&
+        glob(b"src/ba.alu", b"src/a*.alu") == Glob.Miss &&
+        glob(b"src/x/a.alu", b"src/*.alu") == Glob.Miss &&
+        glob(b"a/b", b"/a?b") == Glob.Miss &&
+        glob(b"abacbbcd", b"*a*b?d") == Glob.Match &&
+        glob(b"abacbbcd", b"*a*b?e") == Glob.Miss
 }
 
 fn testByteNames() -> Bool {
     glob(b"dir/\xff.alu", b"?.alu") == Glob.Match &&
-    glob(b"dir/\xff.alu", b"\xff.*") == Glob.Match &&
-    glob(b"\xc3\xa9", b"?") == Glob.Miss &&
-    glob(b"\xc3\xa9", b"??") == Glob.Match &&
-    glob(b"!draft", b"!draft") == Glob.Match &&
-    glob(b"#notes", b"#notes") == Glob.Match
+        glob(b"dir/\xff.alu", b"\xff.*") == Glob.Match &&
+        glob(b"\xc3\xa9", b"?") == Glob.Miss &&
+        glob(b"\xc3\xa9", b"??") == Glob.Match &&
+        glob(b"!draft", b"!draft") == Glob.Match &&
+        glob(b"#notes", b"#notes") == Glob.Match
 }
 
 fn testGlobstarDepth() -> Bool {
     glob(b"test1.alu", b"**/test?.alu") == Glob.Match &&
-    glob(b"a/b/test2.alu", b"**/test?.alu") == Glob.Match &&
-    glob(b"a/b/test12.alu", b"**/test?.alu") == Glob.Miss &&
-    glob(b"a/b", b"a/**/b") == Glob.Match &&
-    glob(b"a/x/y/b", b"a/**/b") == Glob.Match
+        glob(b"a/b/test2.alu", b"**/test?.alu") == Glob.Match &&
+        glob(b"a/b/test12.alu", b"**/test?.alu") == Glob.Miss &&
+        glob(b"a/b", b"a/**/b") == Glob.Match &&
+        glob(b"a/x/y/b", b"a/**/b") == Glob.Match
 }
 
 fn testTrailingGlobstar() -> Bool {
     glob(b"src", b"src/**") == Glob.Miss &&
-    glob(b"src/main", b"src/**") == Glob.Match &&
-    glob(b"src/sub/main", b"src/**") == Glob.Match &&
-    glob(b"other/src/main", b"src/**") == Glob.Miss &&
-    glob(b"src/main", b"**") == Glob.Match
+        glob(b"src/main", b"src/**") == Glob.Match &&
+        glob(b"src/sub/main", b"src/**") == Glob.Match &&
+        glob(b"other/src/main", b"src/**") == Glob.Miss &&
+        glob(b"src/main", b"**") == Glob.Match
 }
 
 fn testGlobstarRetries() -> Bool {
     glob(b"a/b", b"a/**/**/b") == Glob.Match &&
-    glob(b"a/x/y/b", b"a/**/**/b") == Glob.Match &&
-    glob(b"a/b/c", b"a/**/b/**/c") == Glob.Match &&
-    glob(b"a/b/x/b/c/d/c/d", b"a/**/b/c/**/c/d") == Glob.Match &&
-    glob(b"a/b/b", b"a/**/b") == Glob.Match &&
-    glob(b"a/b/c", b"a/**/b/**/d") == Glob.Miss
+        glob(b"a/x/y/b", b"a/**/**/b") == Glob.Match &&
+        glob(b"a/b/c", b"a/**/b/**/c") == Glob.Match &&
+        glob(b"a/b/x/b/c/d/c/d", b"a/**/b/c/**/c/d") == Glob.Match &&
+        glob(b"a/b/b", b"a/**/b") == Glob.Match &&
+        glob(b"a/b/c", b"a/**/b/**/d") == Glob.Miss
 }
 
 fn testUnsupportedComponents() -> Bool {
     glob(b"a", b"") == Glob.Unsupported &&
-    glob(b"a", b"a/") == Glob.Unsupported &&
-    glob(b"a", b"//a") == Glob.Unsupported &&
-    glob(b"a", b"b//a") == Glob.Unsupported &&
-    glob(b"a", b"b/x**") == Glob.Unsupported &&
-    glob(b"a", b"**x") == Glob.Unsupported &&
-    glob(b"a", b"a/***/b") == Glob.Unsupported
+        glob(b"a", b"a/") == Glob.Unsupported &&
+        glob(b"a", b"//a") == Glob.Unsupported &&
+        glob(b"a", b"b//a") == Glob.Unsupported &&
+        glob(b"a", b"b/x**") == Glob.Unsupported &&
+        glob(b"a", b"**x") == Glob.Unsupported &&
+        glob(b"a", b"a/***/b") == Glob.Unsupported
 }
 
 fn testUnsupportedSyntax() -> Bool {
     glob(b"a", b"\\a") == Glob.Unsupported &&
-    glob(b"a", b"[ab]") == Glob.Unsupported &&
-    glob(b"a", b"a]") == Glob.Unsupported &&
-    glob(b"a", b"{a,b}") == Glob.Unsupported &&
-    glob(b"a", b"a}") == Glob.Unsupported
+        glob(b"a", b"[ab]") == Glob.Unsupported &&
+        glob(b"a", b"a]") == Glob.Unsupported &&
+        glob(b"a", b"{a,b}") == Glob.Unsupported &&
+        glob(b"a", b"a}") == Glob.Unsupported
 }

@@ -185,6 +185,8 @@ subset leaves the rest of a proposal open.
 | 0340 | [Package tests](adr/0340-package-tests.md) discover Boolean functions in direct `tests/*.alu` files. Required proofs run before any test, even when filtered. | Assertions run in the bounded interpreter without host effects or reachable Rust calls. |
 | 0350 | [Source formatting](adr/0350-source-formatting.md) preserves token spelling and comments. `fmt --check` reports changed paths without writing files. | A parse error stops the entire selection. An I/O error during publication can leave earlier files formatted. |
 | 0360 | [Byte regex](adr/0360-rust-byte-patterns.md) accepts a pattern from the caller. A scoped Rust owner supports repeated searches and distinguishes a miss from offset zero. | Native foreign execution with explicit Rust std, allocation and entropy grants. The offset must fit `u32`. |
+| 0370 | [Search output](adr/0370-search-output.md) streams plain, JSON Lines or colored records. JSON encodes filenames and matched lines as hex. | Output modes apply to explicit files and stdin. The native filename test needs a filesystem that accepts invalid UTF-8. |
+| 0371 | [Search filters](adr/0371-search-filters.md) match byte paths and combine scoped ignore decisions in ancestor order. | The caller reads ignore files and prunes directories. Unsupported rules are explicit. |
 
 ### What changed after writing the WebSocket pair
 

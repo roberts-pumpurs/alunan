@@ -19,6 +19,7 @@ pub(super) fn format(path: &Path, source: &str) -> Result<String, String> {
     let names = parse::check(source, &tokens).map_err(report)?;
     let mut output = String::with_capacity(source.len());
     let mut stack = Vec::new();
+    let mut effects_at = None;
     let mut previous = Piece::default();
     let mut offset = 0;
     let mut i = 0;
@@ -41,6 +42,13 @@ pub(super) fn format(path: &Path, source: &str) -> Result<String, String> {
             if matches!(word, "}" | "]" | ")") || role == Role::GenericClose {
                 stack.pop();
             }
+            if matches!(word, "needs" | "forbids") {
+                effects_at = Some(stack.len());
+            } else if effects_at.is_some_and(|depth| {
+                stack.len() < depth || (stack.len() == depth && matches!(word, "{" | ";"))
+            }) {
+                effects_at = None;
+            }
             if first {
                 let continuation = matches!(
                     word,
@@ -48,8 +56,8 @@ pub(super) fn format(path: &Path, source: &str) -> Result<String, String> {
                 ) || matches!(
                     previous.word,
                     "&&" | "||" | "=" | "=>" | "+" | "-" | "/" | "%"
-                ) || word == "with"
-                    && !matches!(next, Some(Token::Fixed("allocator" | "grant")));
+                ) || previous.word == "," && effects_at == Some(stack.len())
+                    || word == "with" && !matches!(next, Some(Token::Fixed("allocator" | "grant")));
                 indent(&mut output, stack.len() + usize::from(continuation));
                 first = false;
             } else if space(previous, current) {

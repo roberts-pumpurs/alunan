@@ -176,6 +176,8 @@ a hardware-independent example before adopting it as a general rule.
 * [0189. Walk two directory levels under explicit grants](0189-directory-walk.md)
 * [0320. Visit one path at a time under a directory grant](0320-recursive-directory-walk.md)
 * [0330. Search explicit files and stdin for literal bytes](0330-literal-search.md)
+* [0370. Stream search results as JSON Lines or colored text](0370-search-output.md)
+* [0371. Filter one search entry at a time](0371-search-filters.md)
 * [0205. Transfer one read-only file over a private socket pair](0205-read-only-descriptor-transfer.md)
 * [0213. Lend a buffer to one worker until join](0213-mutable-worker-loan.md)
 * [0237. Split one buffer loan between two joined workers](0237-split-worker-loan.md)
