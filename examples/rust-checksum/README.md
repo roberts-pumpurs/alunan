@@ -127,8 +127,16 @@ from 0 to 1 increases the result by one. The reviewed command checks
 that the sum increases when the first byte is 255. The proof ties the
 two results, 255 and 256 in this case, to the same translated Rust entry.
 
+The [native caller check](../../docs/adr/0220-native-checksum-caller.md)
+follows the two-byte stack allocation in the optimized command for
+`incrementSum(255u8)`. It checks that both calls use the same live
+array and that the comparison uses both Rust answers. A different
+allocation with identical bytes still passes the command but fails
+the proof.
+
 Use Python 3.11 or later, rustup, Lean 4.36.0, Nix with flakes and
-the system C compiler. From the repository root, prepare the pinned
+Apple Clang 21.0.0, build `clang-2100.4.1.1`. Check the selected build
+with `xcrun clang --version`. From the repository root, prepare the pinned
 tools outside the checkout. The Nix override skips the extra Charon
 symlink. Cargo builds that tool against Alunan's Rust nightly below.
 

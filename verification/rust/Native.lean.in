@@ -1,0 +1,67 @@
+import Increment
+open Aeneas Aeneas.Std Result alunan_bridge Alunan.V3 Reuse
+
+namespace Native
+
+-- The straight-line fragment produced for incrementSum(255) on arm64 macOS.
+inductive Op where
+  | alloc (out : String) (size : Nat)
+  | start (size : Nat) (base : String)
+  | init (word : Nat) (ptr : String)
+  | call (out symbol ptr : String) (len : Nat)
+  | offset (out ptr : String) (index : Nat)
+  | store (byte : Nat) (ptr : String)
+  | ult (out lhs rhs : String)
+  | stop (size : Nat) (base : String)
+  | ret (value : String)
+
+NATIVE_CODE
+
+-- Accept one complete lifetime. Each synchronous call borrows the whole
+-- object. Only the byte at offset one can change between the two loans.
+def loans : List Op → Option (Slice U8 × Slice U8)
+  | [.alloc base 2, .start 2 live, .init word dst, .call x f p 2,
+     .offset tail src 1, .store byte target, .call y g q 2,
+     .ult cmp lhs rhs, .stop 2 dead, .ret result] => do
+    guard ([live, dst, p, src, q, dead].all (· == base) && tail == target)
+    guard (f == "BRIDGE_SYMBOL" && g == f)
+    guard (lhs == x && rhs == y && result == cmp)
+    if h : word / 256 < 256 ∧ byte < 256 then
+      let a := U8.ofNatCore (word % 256) (Nat.mod_lt _ (by decide))
+      return (pair a (U8.ofNatCore (word / 256) h.1), pair a (U8.ofNatCore byte h.2))
+    else none
+  | _ => none
+
+theorem ordered (n : Nat) (token : ConstRawPtr U8) :
+    let first := pair 255#u8 0#u8
+    let next := pair 255#u8 1#u8
+    loans generated = some (first, next) ∧
+      let input := Value.bytes (first.val.map (·.val))
+      let updated := Value.bytes (next.val.map (·.val))
+      let entry := Boundary.function ("BRIDGE_SYMBOL".toList.map Char.toNat)
+      @BRIDGE_SYMBOL (Loan.memory (slot n first) (grant n token)) token 2#usize ⦃ x =>
+        @BRIDGE_SYMBOL (Loan.memory (slot (n + 1) next) (grant (n + 1) token)) token 2#usize ⦃ y =>
+          x.val = 255 ∧ y.val = 256 ∧ x.val < y.val ∧
+          (IncrementGraph.replayMachine 21 [.scalar .u8 255]
+            [⟨entry, [input], .scalar .u32 x.val⟩,
+             ⟨entry, [updated], .scalar .u32 y.val⟩]).map Prod.snd =
+            some (.returned (.scalar .bool 1)
+              [.assumed entry [input] (.scalar .u32 x.val),
+               .assumed entry [updated] (.scalar .u32 y.val)]) ⦄ ⦄ := by
+  refine ⟨rfl, ?_⟩
+  apply WP.spec_mono (Increment.increases n token 255#u8)
+  intro x hx
+  apply WP.spec_mono hx
+  intro y hy
+  exact ⟨hy.1, by rw [hy.2.1, hy.1]; rfl, by rw [hy.2.1]; omega, hy.2.2⟩
+
+theorem rejected :
+    loans otherAllocation = none ∧ loans shortLoan = none ∧
+    loans wrongAnswer = none ∧ loans expired = none ∧
+    loans wrongByte ≠ loans generated ∧ loans stale ≠ loans generated := by
+  decide +kernel
+
+end Native
+
+#print axioms Native.ordered
+#print axioms Native.rejected
