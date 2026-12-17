@@ -261,6 +261,14 @@ compiled and linked C. The native driver used 88% to 95% of the elapsed
 time. These are measurements on a busy arm64 Mac. [Wave 7](post-wave-6.md#wave-7-make-edits-fast-and-start-the-mlir-comparison)
 starts by testing whether unchanged builds can skip both steps.
 
+### Language comparison
+
+The [benchmark kit](../scripts/ergonomics/README.md) fixes
+[ten tasks](adr/1000-agent-tasks.md) for Alunan, Rust and Go. Each
+attempt gets its own project. A private runner rebuilds the submission
+and checks its behavior. The controls test the runner. Only fresh
+agent attempts count toward the comparison.
+
 ### Library boundaries
 
 The [library inventory](research/library-inventory.md) records 250 public

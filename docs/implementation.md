@@ -214,6 +214,14 @@ needs one observable result across the service, database and live clients.
       against optimized C. Report application performance and build cost
       alongside MLIR as each [target migrates](post-wave-6.md#wave-11-switch-supported-targets-to-mlir).
 
+## Language comparison
+
+- [x] [Freeze ten prompts and check the evaluator](adr/1000-agent-tasks.md).
+      Export the 30 projects and verify that the runner detects a leaking
+      starter in each language.
+- [ ] Run the 30 fresh attempts. Report failures and timeouts alongside
+      passing submissions. Preserve the first diagnostic and repair.
+
 ## Library boundaries
 
 - [x] [Inventory reserved roots, implicit names and public paths](adr/1100-library-inventory.md).

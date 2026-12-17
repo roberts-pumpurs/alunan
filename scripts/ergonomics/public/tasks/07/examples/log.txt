@@ -1,0 +1,7 @@
+put pear green
+put apple red
+commit
+put pear gold
+commit
+del apple
+comm

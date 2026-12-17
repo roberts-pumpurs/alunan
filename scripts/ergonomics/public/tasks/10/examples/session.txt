@@ -1,0 +1,6 @@
+stdout  "A"
+stdin   "+"
+stdout  "B"
+stdin   "+"
+stdout  "!ba"
+exit    0

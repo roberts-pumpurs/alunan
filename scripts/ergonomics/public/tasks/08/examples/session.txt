@@ -1,0 +1,12 @@
+argument          127.0.0.1:8120
+client 1 connects
+client 1 reads    "+"
+client 2 connects
+client 2 reads    "+"
+stdin             "ready\n"
+stdin             EOF
+client 2 reads    "ready\n"
+client 1 reads    "ready\n"
+client 1 reads    EOF
+client 2 reads    EOF
+exit              0

@@ -1,0 +1,4 @@
+video 65535
+audio 20
+video 8
+images 0

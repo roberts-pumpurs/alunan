@@ -1,0 +1,3 @@
+clear
+light rain
+train

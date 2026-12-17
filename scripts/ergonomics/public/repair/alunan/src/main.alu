@@ -1,0 +1,14 @@
+use std::io::{Stdin, Stdout, writeAll};
+
+fn acquire(lease: Bytes) -> Bool needs Stdin, Stdout, Stall {
+    let Ok(_sent) = writeAll(lease) else { return false; };
+    let mut reply = [0u8; 1];
+    let Ok(n) = Stdin.read(&mut reply) else { return false; };
+    n == 1 && reply[0] == b"+"[0]
+}
+
+fn main() -> Int needs Stdin, Stdout, Stall {
+    if !acquire(b"A") { return 2; }
+    if !acquire(b"B") { return 2; }
+    match writeAll(b"!ba") { Ok(_) => 0, Err(_) => 2, }
+}
