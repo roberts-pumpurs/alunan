@@ -467,7 +467,9 @@ impl Builder<'_> {
     ) -> Result<()> {
         let (expected, actual) = (self.ty(dest), self.ty(value));
         if expected != actual {
-            return Err(Error::new(site.clone(), message));
+            let mut error = self.mismatch(site, expected, actual);
+            error.message = format!("{message}, {}", error.message);
+            return Err(error);
         }
         if let Ty::SelectedStorage(view, access) = expected
             && self.selections.get(dest).is_some()
@@ -524,7 +526,7 @@ impl Builder<'_> {
             self.check_branch_type(
                 result,
                 value,
-                span,
+                site,
                 "if branches must produce the same type",
             )?;
             self.bind_result(result, value, site);
@@ -904,6 +906,14 @@ impl Builder<'_> {
                     let value = self.conditional(cond, yes, no, expected, &s.span)?;
                     returned = self.ty(value) == Ty::Never;
                     tail = (!returned).then_some(value);
+                }
+                Statement::If(_, _, None)
+                    if position + 1 == stmts.len() && matches!(kind, BlockKind::ReturnArm) =>
+                {
+                    return Err(Error::new(
+                        s.span.end..s.span.end,
+                        "expected `else` after the value branch",
+                    ));
                 }
                 Statement::If(cond, body, _) | Statement::While(cond, body) => {
                     let is_loop = matches!(s.kind, Statement::While(..));

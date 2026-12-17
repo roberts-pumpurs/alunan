@@ -36,7 +36,7 @@ test. A search for `match &work` misses this inspection. Search for
 variant also takes that path. Keep an exhaustive [`match`](0020-pattern-matching.md)
 when adding a case should force a review.
 
-## What works today
+## Before the prototype
 
 At `2af85bf`, the [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop)
 accepts `if` in `Control` and `InitialValue`. Search for `Statement::If`,
@@ -210,6 +210,30 @@ Brent Royal-Gordon read the proposed semicolon as a statement ending
 and suggested `&&`. Alunan already ends statements with semicolons and
 short-circuits `&&`. Reuse `&&` for the bound check in `byte` instead
 of introducing another separator or a guard keyword.
+
+## Stage one prototype
+
+The prototype accepts `else if` in statements, initializers and function
+tails. It still rejects `if let`. Search for `ElseBody` in the
+[grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop).
+After `else`, the parser puts the next `if` in a one-statement block.
+Its span starts at that `if`. `RequiredElse` keeps an initializer from
+ending without a fallback. For a function tail,
+[lowering](../../src/adr_0036_compiler_architecture/lower.rs) checks
+the final branch in `BlockKind::ReturnArm`.
+
+Run `cargo test else_if` on macOS with Apple silicon to compare both
+engines. In the [branch test](../../tests/programs/else-if.alu), each
+predicate prints its label on a separate line. With one argument, both
+engines print `A` and `B` once each and skip `C`. The
+[cleanup test](../../tests/programs/else-if-attempt.alu) checks that a
+failed `getByte` in the second condition skips the fallback and releases
+the inner buffer before the outer one.
+
+The [bounds test](../../src/adr_0062_parser_architecture/tests.rs)
+reads `data[i]` in an `else if` after `i >= data.len()` failed.
+Adding `&& skip` to the first test loses that proof. When `skip` is
+false, an out-of-range index can reach the read.
 
 ## Staged acceptance
 

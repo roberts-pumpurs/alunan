@@ -263,8 +263,17 @@ Item: Option<Stmt> = {
     <l:@L> <kind:Control> <r:@R> => Some(Stmt { kind, span: l..r }),
     <issue:!> ";" => { issues.push(issue.error); None },
 };
+ElseBody<Rest>: Vec<Stmt> = {
+    Block,
+    <l:@L> "if" <test:Expr> <yes:Block> <no:Rest> <r:@R> =>
+        vec![Stmt { kind: Statement::If(test, yes, no.into()), span: l..r }],
+};
+RequiredElse: Vec<Stmt> = "else" <ElseBody<RequiredElse>>;
+#[inline]
+OptionalElse: Option<Vec<Stmt>> = ("else" <ElseBody<OptionalElse>>)?;
+
 InitialValue: Expr = {
-    <l:@L> "if" <test:Expr> <yes:Block> "else" <no:Block> <r:@R> =>
+    <l:@L> "if" <test:Expr> <yes:Block> <no:RequiredElse> <r:@R> =>
         Expr { kind: Kind::If(Box::new(test), yes, no), span: l..r },
     Expr,
 };
@@ -289,7 +298,7 @@ Simple: Statement = {
     <discard:"discard"?> <e:Expr> => Statement::Eval(e, discard.is_some()),
 };
 Control: Statement = {
-    "if" <test:Expr> <yes:Block> <no:("else" <Block>)?> => Statement::If(test, yes, no),
+    "if" <test:Expr> <yes:Block> <no:OptionalElse> => Statement::If(test, yes, no),
     "loop" <body:Block> => Statement::Loop(body),
     "while" <Expr> <Block> => Statement::While(<>),
 };

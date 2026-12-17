@@ -1,0 +1,26 @@
+use alloc::*;
+use std::io::*;
+
+fn main<A>(args: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Stdout {
+    let mut outer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move outer, alloc);
+    match appendGrowing(&mut outer, b"outer", alloc) {
+        Ok(_) => (),
+        Err(_) => { return 2; },
+    };
+    let result = attempt -> Result<Int, BoundsError | OutOfMemory> {
+        let mut inner: Buffer<A> = Buffer.empty();
+        defer Buffer.free(move inner, alloc);
+        appendGrowing(&mut inner, b"inner", alloc)?;
+        if args.len() == 2 { Ok(0) }
+        else if getByte(b"abc", args.len())? == b'b' { Ok(1) }
+        else { Ok(4) }
+    };
+    let status: Int = match move result {
+        Ok(n) => n,
+        Err(_: BoundsError) => { return 3; },
+        Err(_: OutOfMemory) => 1,
+    };
+    discard Stdout.line(outer.bytes());
+    status
+}

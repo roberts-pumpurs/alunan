@@ -1,0 +1,29 @@
+use std::io::*;
+
+fn test(label: Bytes, pass: Bool) -> Bool needs Stdout {
+    discard Stdout.line(label);
+    pass
+}
+
+fn describe(n: Int) -> Bytes {
+    if n == 1 { b"one" }
+    else if n == 2 { b"two" }
+    else if n == 3 { b"three" }
+    else { b"other" }
+}
+
+fn main(args: &[Bytes]) -> Int needs Stdout {
+    let n: Int = if test(b"A", args.len() == 1) { 1 }
+        else if test(b"B", args.len() == 2) { 2 }
+        else if test(b"C", args.len() == 3) { 3 }
+        else { 4 };
+    let label = if args.len() == 1 { b"first" }
+        else if args.len() == 2 { b"second" }
+        else if args.len() == 3 { b"third" }
+        else { b"last" };
+    discard Stdout.line(label);
+    if args.len() <= 1 { discard Stdout.line(b"empty"); }
+    else if args[1].len() > 0 { discard Stdout.line(args[1]); }
+    discard Stdout.line(describe(n));
+    0
+}
