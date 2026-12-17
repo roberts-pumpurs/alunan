@@ -1,5 +1,6 @@
 use core::bytes::equal;
-use issue_service::{Access, Response, ServiceError, handleRequest};
+use issue_api::decode;
+use issue_service::{Access, Response, ServiceError, handleDecoded, handleRequest};
 use std::io::{Stdin, Stdout, readToEnd, writeAll};
 use std::process::{Spawn, ChildWait, SignalSend};
 
@@ -23,8 +24,15 @@ fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout, Spawn, ChildWait, SignalSend
     let mut title = [0u8; 1025];
     let Ok(size) = readToEnd(&mut title) else { return 2; };
     let mut dest = [0u8; 6254];
-    let capacity = if argv.len() == 7 { dest.len() - 1 } else { dest.len() };
-    let result = handleRequest(access, argv[2], argv[3], argv[4], argv[5], &title[0..size], &mut dest[0..capacity]);
+    let input = &title[0..size];
+    let mode = if argv.len() == 7 { argv[6] } else { b"" };
+    let capacity = if equal(mode, b"short") { dest.len() - 1 } else { dest.len() };
+    let result = if equal(mode, b"decoded") {
+        let decoded = decode(argv[2], argv[3], argv[4], argv[5], input);
+        handleDecoded(access, move decoded, input, &mut dest)
+    } else {
+        handleRequest(access, argv[2], argv[3], argv[4], argv[5], input, &mut dest[0..capacity])
+    };
     let body = &dest[0..capacity];
     let error = match move result {
         Ok(response) => {

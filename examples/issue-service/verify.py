@@ -57,12 +57,14 @@ def verify(binary, adapter, directory):
     probe.write_text("#!/bin/sh\n: > invoked\nexit 5\n")
     probe.chmod(0o700)
     watched = dict(grants, ALUNAN_TOOL_issue_store=str(probe))
-    for route in (get, post, put, invalid):
+    for route in (get, post, put, invalid, (*put, "decoded")):
         expect(request("denied", route, env=watched), b"Denied")
-    for route in (post, put):
+    for route in (post, put, (*put, "decoded")):
         expect(request("reader", route, env=watched), b"Forbidden")
     for access in ("reader", "editor"):
         expect(request(access, invalid, env=watched), b"BadRequest")
+    missing_version = ("PUT", "/issues/1", "", "false", "decoded")
+    expect(request("editor", missing_version, env=watched), b"BadRequest")
     expect(request("editor", ("GET", "/issues/01", "", ""), env=watched), b"BadRequest")
     expect(request("editor", post, "x" * 1025, env=watched), b"BadRequest")
     for route in (post, get, put):
@@ -106,7 +108,7 @@ def verify(binary, adapter, directory):
     expect(request("reader", get), b"Fetched\n" + wire(*issue))
 
     title = "\0" * 1024
-    reply = request("editor", ("PUT", "/issues/1", '"2"', "true"), title)
+    reply = request("editor", ("PUT", "/issues/1", '"2"', "true", "decoded"), title)
     reopened = (1, 3, title, 1)
     issue, events = committed(reopened, [*events, (*reopened, 2)])
     expect(reply, b"Edited\n" + wire(*events[1]))

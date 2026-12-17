@@ -6,6 +6,7 @@ version = "0.1.0"
 source = "."
 
 [package.dependencies]
+issue_api = "../../../issue-api"
 issue_service = "../.."
 
 [[package]]
