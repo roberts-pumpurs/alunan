@@ -2,10 +2,21 @@
 
 from collections import Counter, deque
 
+HTTP_EVENTS = {
+    b"200": "http_200",
+    b"201": "http_201",
+    b"400": "http_400",
+    b"401": "http_401",
+    b"403": "http_403",
+    b"404": "http_404",
+    b"412": "http_412",
+    b"500": "http_500",
+    b"503": "http_503",
+}
+
 _EVENTS = frozenset({
     "started", "stopped", "failed", "http_busy", "http_abandoned",
-    "http_200", "http_201", "http_400", "http_401", "http_403",
-    "http_404", "http_412", "http_500", "http_503", "edited",
+    *HTTP_EVENTS.values(), "edited",
     "subscribed", "denied", "sent", "slow",
 })
 

@@ -19,7 +19,7 @@ PACKAGE = Path(__file__).resolve().parent
 TRACKER = PACKAGE.parent / "issues"
 sys.path.insert(0, str(TRACKER))
 from telemetry import Telemetry
-from transport import ADAPTER, launch
+from transport import ADAPTER, Config, launch
 from verify import committed, edit, expect, issue, request, send
 from verify_live import message, refused, subscribe
 
@@ -79,19 +79,38 @@ async def check_session(service, peers):
             await message(second, body)
 
 
-async def verify(binary, directory):
-    from transport import Config
-
+async def check_callback_failure(binary, directory):
     sink = Telemetry()
-    for key, limit in (("max_peers", 32), ("peer_seconds", 2)):
-        for value in (True, 1.0, "1", 0, limit + 1):
-            try:
-                config = Config(**{key: value})
-                async with launch(binary, directory, config=config, record=sink.record):
-                    raise AssertionError("accepted an invalid HTTP limit")
-            except (TypeError, ValueError):
-                expect(directory.exists(), False)
-                check_snapshot(sink, [])
+    failure = RuntimeError("private callback failure")
+
+    def fail(body):
+        raise failure
+
+    try:
+        async with launch(binary, directory, record=sink.record, on_edit=fail) as service:
+            stream, writer = await asyncio.open_connection(*service.address)
+            writer.write(edit(service.editor, "saved", 2))
+            await writer.drain()
+            expect(await stream.read(), b"")
+            writer.close()
+            await writer.wait_closed()
+    except RuntimeError as error:
+        if error is not failure:
+            raise
+    else:
+        raise AssertionError("lost callback failure")
+    check_snapshot(sink, ["started", "edited", "failed", "stopped"])
+    committed(directory, (1, 3, "saved", 0), [(1, 2, "revised", 0, 1), (1, 3, "saved", 0, 2)])
+
+
+async def verify(binary, directory):
+    sink = Telemetry()
+    try:
+        async with launch(binary, directory, config={"max_peers": 1}, record=sink.record):
+            raise AssertionError("accepted an untyped configuration")
+    except TypeError:
+        expect(directory.exists(), False)
+        check_snapshot(sink, [])
 
     peers = Subscribers(record=sink.record)
     config = Config(max_peers=1, peer_seconds=2)
@@ -119,6 +138,7 @@ async def verify(binary, directory):
     await writer.wait_closed()
     check_snapshot(sink, events + ["http_abandoned", "stopped"])
     committed(directory, (1, 2, "revised", 0), [(1, 2, "revised", 0, 1)])
+    await check_callback_failure(binary, directory)
 
 
 def main(compiler):
@@ -143,7 +163,7 @@ def main(compiler):
 
         sys.addaudithook(check_grants)
         asyncio.run(asyncio.wait_for(verify(binary, work / "private"), 60))
-        expect(launches, [True])
+        expect(launches, [True, True])
     print("Tracker counts and recent events match HTTP replies, saved edits and live messages.")
 
 

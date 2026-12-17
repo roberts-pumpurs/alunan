@@ -9,21 +9,12 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from telemetry import HTTP_EVENTS
+
 ADAPTER = Path(__file__).resolve().parents[1] / "issue-storage/adapter.py"
 MAX_REQUEST = 5120
 MAX_PEERS = 32
 PEER_SECONDS = 2
-HTTP_EVENTS = {
-    b"200": "http_200",
-    b"201": "http_201",
-    b"400": "http_400",
-    b"401": "http_401",
-    b"403": "http_403",
-    b"404": "http_404",
-    b"412": "http_412",
-    b"500": "http_500",
-    b"503": "http_503",
-}
 
 
 @dataclass(frozen=True)
@@ -167,7 +158,6 @@ async def launch(binary, directory, *, on_edit=None, adapter=ADAPTER,
     def accept(reader, writer):
         if not server.is_serving():
             writer.close()
-            record("http_abandoned")
             return
         if len(peers) >= config.max_peers:
             writer.close()

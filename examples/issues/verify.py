@@ -260,8 +260,11 @@ async def verify(binary, work):
         f'{shlex.quote(str(ADAPTER))} "$@" >/dev/null || exit $?\nexit 5\n'
     )
     wrapper.chmod(0o700)
-    async with launch(binary, directory, adapter=wrapper, on_edit=events.append) as service:
+    records = []
+    async with launch(binary, directory, adapter=wrapper, on_edit=events.append,
+                      record=records.append) as service:
         expect(await send(service, edit(service.editor, "lost", 2)), (500, b""))
+    expect(records, ["started", "http_500", "stopped"])
     expect((directory / "attempts").read_bytes(), b"x")
     expect(events, [edited])
     lost = (1, 3, "lost", 0)
