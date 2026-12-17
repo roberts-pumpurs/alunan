@@ -396,6 +396,8 @@ driver and interrupt APIs to the rules they depend on.
 | [1000. Freeze ten tasks before comparing agent repairs](adr/1000-agent-tasks.md) | Implemented for the evaluation kit | How does the runner detect a leaked lease after a second request fails? |
 | [1100. Keep only language primitives in the base](adr/1100-library-inventory.md) | Proposed | Which names require a compiler rule, and which can callers import from a package? |
 | [1101. Ship Base64 as a core-only package](adr/1101-base64-package.md) | Implemented | Which bytes remain after the caller runs out of space? |
+| [1102. Separate ordered byte ranges from store replay](adr/1102-ordered-bytes.md) | Verified with store replay | Move sorted lookup, insertion and deletion into a package. Only insertion requires an allocator. |
+| [1103. Read a whole file through a locked package](adr/1103-file-reader-package.md) | Verified in both engines | Test short reads, growth refusal and cleanup with an independently installed caller. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

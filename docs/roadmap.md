@@ -294,6 +294,12 @@ paths under the same three roots, with 59 implicit names.
 The [Cargo test](research/library-inventory.md#review-changes-to-compiler-exports)
 checks registered exports against the reviewed bindings.
 
+The [ordered byte collection](adr/1102-ordered-bytes.md) handles insertion,
+deletion and lookup. Store replay decides which transactions to apply.
+Search and store replay now import [whole-file reads](adr/1103-file-reader-package.md)
+through their own package locks. The caller still supplies a read grant and
+allocator.
+
 ## Implementation order
 
 Keep P0 green throughout. The following five priorities link each

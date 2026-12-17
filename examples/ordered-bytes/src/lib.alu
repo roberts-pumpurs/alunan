@@ -1,5 +1,4 @@
-use alloc::*;
-use store_log::{Kind, Operation};
+use alloc::{Allocator, OutOfMemory, Sequence, appendGrowing};
 
 pub struct Entry implements Copy {
     pub keyStart: usize,
@@ -51,29 +50,22 @@ pub fn find(data: Bytes, items: &[Entry], live: usize, key: Bytes) -> Result<Ent
     }
 }
 
-pub fn apply<A>(data: Bytes, entries: &mut Sequence<Entry, A>, live: usize, op: Operation, alloc: &mut Allocator<A>)
+pub fn entryAt(items: &[Entry], live: usize, at: usize) -> Result<Entry, Missing> {
+    if at >= live || at >= items.len() { return Err(Missing.Absent); }
+    Ok(items[at])
+}
+
+pub fn put<A>(data: Bytes, entries: &mut Sequence<Entry, A>, live: usize, entry: Entry, alloc: &mut Allocator<A>)
     -> Result<usize, OutOfMemory> needs Alloc<A>, Free<A> {
-    let { kind, keyStart, keyEnd, valueStart, valueEnd } = move op;
-    if live > entries.len() || keyStart > keyEnd || keyEnd > data.len() { return Ok(live); }
-    let entry = Entry { keyStart, keyEnd, valueStart, valueEnd };
-    let at = match search(data, entries.items(), live, &data[keyStart..keyEnd]) {
+    if live > entries.len() || entry.keyStart > entry.keyEnd || entry.keyEnd > data.len() ||
+        entry.valueStart > entry.valueEnd || entry.valueEnd > data.len() { return Ok(live); }
+    let at = match search(data, entries.items(), live, &data[entry.keyStart..entry.keyEnd]) {
         Ok(slot) => {
-            if kind == Kind.Put {
-                entries[slot] = copy entry;
-                return Ok(live);
-            }
-            let mut i = slot + 1;
-            while i < live {
-                let items = entries.items();
-                let next = items[i];
-                entries[i - 1] = copy next;
-                i += 1;
-            }
-            return Ok(live - 1);
+            entries[slot] = copy entry;
+            return Ok(live);
         },
         Err(Vacant.At(slot)) => slot,
     };
-    if kind == Kind.Delete { return Ok(live); }
     if live == entries.len() {
         appendGrowing(entries, copy entry, alloc)?;
         if at == live { return Ok(entries.len()); }
@@ -90,4 +82,17 @@ pub fn apply<A>(data: Bytes, entries: &mut Sequence<Entry, A>, live: usize, op: 
         return Ok(live + 1);
     }
     Ok(live)
+}
+
+pub fn delete<A>(data: Bytes, entries: &mut Sequence<Entry, A>, live: usize, key: Bytes) -> usize {
+    if live > entries.len() { return live; }
+    let Ok(slot) = search(data, entries.items(), live, key) else { return live; };
+    let mut i = slot + 1;
+    while i < live {
+        let items = entries.items();
+        let next = items[i];
+        entries[i - 1] = copy next;
+        i += 1;
+    }
+    live - 1
 }

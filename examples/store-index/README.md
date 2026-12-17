@@ -4,6 +4,8 @@ Add `store_index = { path = "../store-index" }` under `[dependencies]`
 in a sibling package. Import `Sequence` from `alloc` and `emptyIndex`,
 `rebuild`, `entryAt` and `lookup` from `store_index`. See the
 [external caller](tests/caller/src/main.alu) for a complete example.
+Run `alunan check` once to record the [ordered byte collection](../ordered-bytes/README.md)
+and the log decoder in the caller's lock.
 
 ## Read the accepted prefix
 

@@ -6,7 +6,15 @@ version = "0.1.0"
 source = "."
 
 [package.dependencies]
+ordered_bytes = "../ordered-bytes"
 store_log = "../store-log"
+
+[[package]]
+name = "ordered_bytes"
+version = "0.1.0"
+source = "../ordered-bytes"
+
+[package.dependencies]
 
 [[package]]
 name = "store_log"

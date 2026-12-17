@@ -9,7 +9,7 @@ frame is valid. Which value does a lookup return?
 
 ```sh
 rg -n 'HISTORY|bad_op|delete with value|def replay' examples/store-index/verify.py
-rg -n 'fn (rebuild|lookup|entryAt)|readTransaction|nextOperation|apply\(' examples/store-index/src
+rg -n 'fn (rebuild|lookup|entryAt)|readTransaction|nextOperation|Kind.Delete|put\(' examples/store-index/src
 rg -n 'fn (readTransaction|nextOperation)|crc32|operation\(' examples/store-log/src/decode.alu
 ```
 
@@ -37,12 +37,12 @@ A reader can request `valueEnd - valueStart` bytes at `valueStart`.
 A compactor can walk the live entries in key order and copy both ranges.
 
 ```sh
-rg -n 'fn (compare|search|apply|find)|appendGrowing|entries\[|live' examples/store-index/src
+rg -n 'fn (compare|search|put|delete|find)|appendGrowing|entries\[|live' examples/ordered-bytes/src
 rg -n 'fn put|appendGrowing|entries\[' tests/programs/ordered-slots.alu
 ```
 
 Key lookups and updates use the same binary search in
-[ordered.alu](../../examples/store-index/src/ordered.alu). A hit gives
+[ordered_bytes](../../examples/ordered-bytes/src/lib.alu). A hit gives
 a slot below the live count. A miss gives the insertion position.
 Insertion uses [checked assignments](0381-sequence-assignment.md) to
 shift larger keys right, starting at the last live entry. Deletion

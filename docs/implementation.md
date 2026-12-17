@@ -239,7 +239,11 @@ needs one observable result across the service, database and live clients.
       Check missing dependencies, short writes and both engines.
 - [x] Migrate WebSocket handshakes, session issuance and codec tests.
       Compare host grants, refresh the five affected locks and retire
-      the compiler export. The inventory now reports 249 paths.
+      the compiler export. The inventory then reported 249 paths.
+- [x] [Separate the ordered collection from log replay](adr/1102-ordered-bytes.md).
+      Check allocation refusal, deletion, slot reuse and byte ordering.
+- [x] [Import file reads from a locked package](adr/1103-file-reader-package.md).
+      Compare the store and search grants. Exercise read and close failures.
 
 ## Check and run grep
 

@@ -9,11 +9,11 @@ must a reader see after compaction and the next commit?
 ```sh
 rg -n 'reopen|compact\(|publish\(' examples/store-compact/src/bin
 rg -n 'rebuild|entryAt|append\(|keyStart|valueStart' examples/store-compact/src/lib.alu
-rg -n 'fn (entryAt|apply|compare)|Kind.Delete|live' examples/store-index/src
+rg -n 'fn (entryAt|put|delete|compare)|Kind.Delete|live' examples/{store-index,ordered-bytes}/src
 rg -n 'fn (commit|reopen)|recordSynced' examples/store/src/lib.alu
 ```
 
-Follow the [index update](../../examples/store-index/src/ordered.alu).
+Follow the [index update](../../examples/ordered-bytes/src/lib.alu).
 A delete removes the entry. A put keeps both byte ranges even when
 both are empty. The [compactor](../../examples/store-compact/src/lib.alu)
 walks the live prefix with `entryAt`. The backing sequence can still
