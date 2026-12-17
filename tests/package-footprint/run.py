@@ -143,10 +143,12 @@ def verify(work, install):
         for value in RELEASES.values():
             run(home, app, compiler, "run", "--locked", "--bin", "compare", "--", value,
                 status=0 if value == expected else 1)
-        plan = run(home, app, compiler, "explain", "--host", "--locked", "--bin", "client")
-        for line in plan.decode().splitlines():
-            if line.startswith(("request ", "binding ")):
-                print(line)
+        plan = run(home, app, compiler, "explain", "--host", "--locked", "--bin", "client").splitlines()
+        requests = [line.partition(b" at ")[0].split()[-1] for line in plan if line.startswith(b"request ")]
+        bindings = [line.split()[1:4] for line in plan if line.startswith(b"binding ")]
+        if requests != [b"Stdout.line"] or bindings != [[b"Stdout.line", b"inherited", b"stdout"]]:
+            raise AssertionError((version, plan))
+        print(f"roles {version}: only Stdout.line through inherited stdout")
         native = work / f"client-{version}"
         run(home, app, compiler, "build", "--locked", "--bin", "client", "-o", native, tools=True)
         if lock.read_bytes() != original:
