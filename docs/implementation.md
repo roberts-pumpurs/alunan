@@ -194,7 +194,8 @@ needs one observable result across the service, database and live clients.
       live session. Restart with saved data and shut down with a slow peer.
 - [x] [Report original source ranges](adr/0700-check-diagnostics.md) for a
       saved file. Check edits, related locations and repairs across modules.
-- [ ] Display the diagnostics in an editor. Clear stale results on change.
+- [x] [Display diagnostics in Vim](adr/0701-saved-diagnostics.md).
+      Clear stale marks on change and discard a delayed reply.
 - [ ] Exercise navigation, completion, file watching, API documentation
       and lint extensions on the same workspace.
 

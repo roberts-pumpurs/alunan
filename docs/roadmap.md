@@ -245,7 +245,9 @@ the HTTP connection to storage and live delivery remain open.
 [`alunan check --json`](adr/0700-check-diagnostics.md) reports byte ranges
 in saved files. In the search package, replacing `args.index` with
 `badToken` marks exactly those eight bytes. Repairing the file clears
-the report. The [tracker checklist](implementation.md#issue-tracker-and-developer-tools)
+the report. [Vim](adr/0701-saved-diagnostics.md) shows the error on the
+saved file, even after multibyte text, and clears marks on edits.
+The [tracker checklist](implementation.md#issue-tracker-and-developer-tools)
 covers the service, database, notifications and editor integration.
 
 ### Compiler measurements
