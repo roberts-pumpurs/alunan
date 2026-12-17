@@ -1,0 +1,50 @@
+use core::bytes::equal;
+use search::{Output, validPattern};
+
+pub struct Flags { pub output: Output, pub ignore: Bool, pub glob: Bytes, pub pattern: Bytes }
+
+pub enum FlagError { Usage, OutputConflict, Pattern, Glob }
+
+pub fn flags(argv: &[Bytes]) -> Result<Flags, FlagError> from argv {
+    let mut output = Output.Plain;
+    let mut ignore = false;
+    let mut globIndex = 0;
+    let mut i = 1;
+    while i < argv.len() {
+        let arg = argv[i];
+        if equal(arg, b"--") {
+            i += 1;
+            break;
+        }
+        if equal(arg, b"--ignore") {
+            ignore = true;
+        } else if equal(arg, b"-g") {
+            if globIndex != 0 { return Err(FlagError.Usage); }
+            i += 1;
+            if i >= argv.len() { return Err(FlagError.Usage); }
+            globIndex = i;
+        } else {
+            let mode = if equal(arg, b"--json") { Output.Json }
+            else if equal(arg, b"--color") { Output.Color }
+            else { break; };
+            if output != Output.Plain { return Err(FlagError.OutputConflict); }
+            output = mode;
+        }
+        i += 1;
+    }
+    if i >= argv.len() || i + 1 != argv.len() {
+        return Err(FlagError.Usage);
+    }
+    let pattern = argv[i];
+    if !validPattern(pattern) {
+        return Err(FlagError.Pattern);
+    }
+    let glob = if globIndex == 0 {
+        b""
+    } else {
+        let value = argv[globIndex];
+        if value.len() == 0 || value[0] == b'!' { return Err(FlagError.Glob); }
+        value
+    };
+    Ok(Flags { output, ignore, glob, pattern })
+}

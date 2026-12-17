@@ -1,8 +1,10 @@
+mod flags;
 mod paths;
 use alloc::*;
 use core::bytes::fieldEnd;
+use crate::flags::{FlagError, flags};
 use crate::paths::orderedPaths;
-use search::{Cancellation, fail, options, searchFile, validPattern};
+use search::{Cancellation, fail, searchFile};
 use std::fs::walk::{FsList, FsInspect, FsOpenRead as Descend};
 use std::fs::*;
 use std::io::*;
@@ -17,18 +19,18 @@ handler StopOnSignal implements Cancellation {
 fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>) -> Int
     needs Threads, FsList, FsInspect, Descend, Stdout, Stderr, Alloc<A>, Free<A>, Stall,
     FsOpenRead<SearchRoot>, FsRead<SearchRoot>, FsClose<SearchRoot> {
-    let args = match options(argv) {
+    let args = match flags(argv) {
         Ok(value) => move value,
-        Err(_) => { return fail(b"search: specify only one output option"); },
+        Err(FlagError.Usage) => {
+            return fail(b"usage: recursive [--json | --color] [--ignore] [-g GLOB] [--] PATTERN");
+        },
+        Err(FlagError.OutputConflict) => { return fail(b"search: specify only one output option"); },
+        Err(FlagError.Pattern) => {
+            return fail(b"recursive: expected a nonempty pattern without a newline");
+        },
+        Err(FlagError.Glob) => { return fail(b"recursive: expected a nonempty positive glob"); },
     };
-    let i = args.index;
-    if i >= argv.len() || i + 1 != argv.len() {
-        return fail(b"usage: recursive [--json | --color] [--] PATTERN");
-    }
-    let pattern = argv[i];
-    if !validPattern(pattern) {
-        return fail(b"recursive: expected a nonempty pattern without a newline");
-    }
+    let pattern = args.pattern;
 
     let mut paths: Buffer<A> = Buffer.empty();
     defer Buffer.free(move paths, alloc);
