@@ -21,6 +21,28 @@ impl Records {
         self.0.borrow()[id].name.clone()
     }
 
+    pub fn declaration_mismatch(&self, expected: Ty, actual: Ty, site: &Span) -> Option<Error> {
+        let (Ty::Record(want), Ty::Record(got)) = (expected, actual) else {
+            return None;
+        };
+        let want = self.get(want);
+        let got = self.get(got);
+        if want.span == got.span
+            || crate::adr_0067_modules::readable(&want.name)
+                != crate::adr_0067_modules::readable(&got.name)
+        {
+            return None;
+        }
+        Some(
+            Error::new(
+                site.clone(),
+                format!("{} refers to a different struct declaration", got.name),
+            )
+            .related(want.span.clone(), "expected struct declared here")
+            .related(got.span.clone(), "actual struct declared here"),
+        )
+    }
+
     pub fn by_id(&self, id: usize) -> Record {
         self.0.borrow()[id].record(id, [Some(0), Some(1)])
     }

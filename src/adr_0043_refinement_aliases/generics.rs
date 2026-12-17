@@ -132,6 +132,9 @@ impl Pattern {
     ) -> Result<()> {
         if let Some(expected) = self.substitute(aliases, args)? {
             if expected != actual {
+                if let Some(error) = aliases.records.declaration_mismatch(expected, actual, span) {
+                    return Err(error);
+                }
                 return Err(Error::new(
                     span.clone(),
                     format!(
@@ -146,11 +149,13 @@ impl Pattern {
         match self {
             Self::Parameter(i) => args[*i] = Some(value(actual, span)?),
             Self::Applied(name, patterns) => {
-                let Some(types) = aliases.generic_records[name].arguments(actual) else {
+                let template = &aliases.generic_records[name];
+                let Some(types) = template.arguments(actual) else {
                     return Err(Error::new(
                         span.clone(),
                         format!("expected {name}, found {}", actual.name(aliases)),
-                    ));
+                    )
+                    .related(template.span.clone(), "expected struct declared here"));
                 };
                 for (pattern, ty) in patterns.iter().zip(types) {
                     pattern.infer(aliases, args, ty, span)?;

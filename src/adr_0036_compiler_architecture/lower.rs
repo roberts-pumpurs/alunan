@@ -414,6 +414,14 @@ impl Builder<'_> {
         Ok(id)
     }
     fn mismatch(&self, site: &Span, expected: Ty, actual: Ty) -> Error {
+        if let Some(error) = self
+            .defs
+            .aliases
+            .records
+            .declaration_mismatch(expected, actual, site)
+        {
+            return error;
+        }
         let message =
             crate::identity::mismatch(expected, actual, &self.brands).unwrap_or_else(|| {
                 format!(

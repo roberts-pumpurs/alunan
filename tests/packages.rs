@@ -314,7 +314,17 @@ fn main() -> Int {
     ok(dir, &["run", "-p", "app"]);
     let local = caller.replace("Imported<Bool> = Imported", "Boxed<Bool> = Boxed");
     write(dir, "app/src/main.alu", &local);
-    err(dir, &["check", "-p", "app", "--locked"], "value(move input)");
+    let invalid = command(dir, &["check", "-p", "app", "--locked"]);
+    let error = String::from_utf8_lossy(&invalid.stderr);
+    assert_eq!(invalid.status.code(), Some(2), "{error}");
+    for message in [
+        "value(move input)",
+        "different struct declaration",
+        "shared/src/inner.alu",
+        "struct Boxed<Item>",
+    ] {
+        assert!(error.contains(message), "{error}");
+    }
 }
 #[test]
 fn package_resolution_checks_cycles_duplicate_roots_and_unreachable_modules() {
