@@ -17,7 +17,6 @@ use std::{
 
 const USAGE: &str = "usage: alunan targets | check | lint | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] [--machine] | prove-lean --item NAME | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
        alunan fmt [--check] [FILE | --workspace | -p PACKAGE | --package PACKAGE]
-       alunan check --json [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME]
        alunan check --suspension-sites FILE
        alunan lint inspect
        alunan test [--workspace | -p PACKAGE] [--locked] [--filter TEXT]
