@@ -1,0 +1,46 @@
+use core::bytes::{copyBytes, equal};
+use core::encoding::base64;
+use std::random::Entropy;
+use std::time::MonoNow;
+
+pub enum Role { Denied, ReadOnly, Editor }
+pub enum IssueError { BufferSize, Random, Collision, Encoding, Clock }
+
+pub struct Sessions {
+    issuedAt: u64,
+    reader: Bytes,
+    editor: Bytes,
+}
+
+fn encode(key: Bytes, dest: &mut [u8]) -> Bool {
+    match base64(key, &mut dest) { Ok(n) => n == dest.len(), Err(_) => false, }
+}
+
+pub fn issue(reader: &mut [u8], editor: &mut [u8])
+    -> Result<Sessions, IssueError> from { reader, editor } needs Entropy, MonoNow {
+    if reader.len() != 31 || editor.len() != 31 { return Err(IssueError.BufferSize); }
+    let mut keys = [0u8; 32];
+    match Entropy.fill(&mut keys) { Ok(_) => {}, Err(_) => { return Err(IssueError.Random); }, };
+    if equal(&keys[0..16], &keys[16..32]) { return Err(IssueError.Collision); }
+    let mut encoded = [0u8; 48];
+    if !encode(&keys[0..16], &mut encoded[0..24]) || !encode(&keys[16..32], &mut encoded[24..48]) {
+        return Err(IssueError.Encoding);
+    }
+    let Ok(start) = MonoNow.now() else { return Err(IssueError.Clock); };
+    copyBytes(b"Bearer ", &mut reader[0..7]);
+    copyBytes(&encoded[0..24], &mut reader[7..31]);
+    copyBytes(b"Bearer ", &mut editor[0..7]);
+    copyBytes(&encoded[24..48], &mut editor[7..31]);
+    Ok(Sessions { issuedAt: start.ticks(), reader: &reader[0..31], editor: &editor[0..31] })
+}
+
+pub fn authorize(sessions: &Sessions, field: Bytes) -> Role needs MonoNow {
+    // elapsedSince needs &Mark, which Alunan cannot borrow from a nested field.
+    let Ok(end) = MonoNow.now() else { return Role.Denied; };
+    let start = sessions.issuedAt;
+    let now = end.ticks();
+    if now < start || now - start >= 300000000000u64 { return Role.Denied; }
+    if equal(field, sessions.reader) { return Role.ReadOnly; }
+    if equal(field, sessions.editor) { return Role.Editor; }
+    Role.Denied
+}

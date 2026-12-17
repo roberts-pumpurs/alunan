@@ -385,6 +385,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0720. Require a version before dispatching an issue edit](adr/0720-issue-routes.md) | Implemented for request fields | Decode a quoted version and format an edit for both the writer and live readers. |
 | [0730. Read one issue request per connection](adr/0730-issue-http.md) | Implemented for loopback tests | Split the request, stall another peer and cancel a pending read. |
 | [0731. Use one committed edit for the reply and the event](adr/0731-issue-service.md) | Implemented for native callers | Verify that a forbidden edit never starts the adapter and two racing edits commit one event. |
+| [0732. Issue two temporary roles for a local tracker](adr/0732-issue-sessions.md) | Implemented for local sessions | How does the tracker reject an expired editor role? |
 | [0800. Measure application builds by phase](adr/0800-application-build-phases.md) | Measured on arm64 macOS | Compare clean builds, unchanged sources and one edit. Check the program and replay failures after cache removal. |
 | [0801. Compare WebSocket masking on the same byte ranges](adr/0801-websocket-mask.md) | Measured on arm64 macOS | Compare checked C, scalar C and a four-byte specialization with the same keys, payloads and tail bytes. |
 | [1100. Keep only language primitives in the base](adr/1100-library-inventory.md) | Proposed | Which names require a compiler rule, and which can callers import from a package? |

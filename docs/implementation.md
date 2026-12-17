@@ -188,6 +188,8 @@ needs one observable result across the service, database and live clients.
       after interruption and verify that both changes survived or neither did.
 - [x] [Check the caller's role](adr/0731-issue-service.md) before launching
       storage. Compare the reply with the committed event after racing edits.
+- [x] [Issue reader and editor roles](adr/0732-issue-sessions.md).
+      Deny both at expiry and discard them on restart.
 - [ ] Authenticate callers and enforce permissions on reads, writes and live
       subscriptions. A denied edit must leave both the issue and event log unchanged.
 - [ ] Have a second client observe a committed edit exactly once during a

@@ -249,6 +249,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0720. Require a version before dispatching an issue edit](0720-issue-routes.md)
 * [0730. Read one issue request per connection](0730-issue-http.md)
 * [0731. Use one committed edit for the reply and the event](0731-issue-service.md)
+* [0732. Issue two temporary roles for a local tracker](0732-issue-sessions.md)
 
 ### Hardware libraries
 
