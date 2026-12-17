@@ -73,7 +73,7 @@ theorem from_heap (heap : Heap) (g : Grant) (block : Slice U8)
         simp [U64.max, U64.numBits] at h
         omega
     simp [Value.valid, List.all_eq_true]
-    exact ⟨rfl, size, fun x _ => x.hmax⟩
+    exact ⟨Or.inl rfl, size, fun x _ => x.hmax⟩
   have loan : g.count ≠ 0#usize → ∃ s, read heap g g.token g.count = ok s ∧
       s.val = (region block g).val := by
     intro _
