@@ -39,10 +39,10 @@ def lean(*args, status=0):
     return result.stdout
 
 
-def check_search_mutations(item, source, changes):
-    (work / "Obligations.lean").write_text(prove(item, source=source).stdout)
+def check_mutations(item, source, changes, *options):
+    (work / "Obligations.lean").write_text(prove(item, *options, source=source).stdout)
     graph = subprocess.check_output(
-        [ALUNAN, "dump-lean", "--item", item, source], text=True,
+        [ALUNAN, "dump-lean", "--item", item, *options, source], text=True,
     )
     for before, after, diagnostic in changes:
         assert graph.count(before) == 1, before
@@ -226,7 +226,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert "omega could not prove" in failure, failure
     print("Lean rejected a stalled column, row underflow and both cycles")
 
-    check_search_mutations("matches", COMPTIME, [
+    check_mutations("matches", COMPTIME, [
         (".binary .gt 2 3", ".binary .lt 2 3", "omega could not prove"),
         (".binary .lt 16 17", ".binary .le 16 17", "omega could not prove"),
         (".index 0 21", ".index 1 21", "omega could not prove"),
@@ -264,7 +264,7 @@ with tempfile.TemporaryDirectory() as directory:
     )
     scan.write_text(reversed_all)
     prove("scan", "--target", "wasm32-wasip2", source=scan)
-    check_search_mutations("scan", scan, [
+    check_mutations("scan", scan, [
         (".binary .gt 16 17", ".binary .ge 16 17", "omega could not prove"),
         (".binary .ge 10 11", ".binary .le 10 11", "omega could not prove"),
         (".index 0 19", ".index 0 16", "omega could not prove"),
@@ -273,9 +273,26 @@ with tempfile.TemporaryDirectory() as directory:
     ])
     print("Proved reversed comparisons at both widths and rejected unsafe changes")
 
-    # An extra return changes the control flow beyond the two-loop proof.
-    unsupported = reversed_all.replace(
+    guarded = reversed_all.replace(
         "    if line.len()", "    if pattern.len() == 0 { return true; }\n    if line.len()"
+    )
+    scan.write_text(guarded)
+    for options in [(), ("--target", "wasm32-wasip2")]:
+        check_mutations("scan", scan, [
+            (".ret 5", ".ret 9", "State.stuck"),
+            (".binary .lt 6 7", ".binary .gt 6 7", "omega could not prove"),
+            (".index 0 23", ".index 0 20", "omega could not prove"),
+            ("35, .constant 1", "35, .constant 0", "i0.add 0"),
+        ], *options)
+        check_mutations("guardedCount", SOURCE, [
+            (".binary .gt 0 1", ".binary .lt 0 1", "omega could not prove"),
+            (".constant 1", ".constant 0", "i0.add 0"),
+        ], *options)
+    print("Proved both guarded loops and rejected broken returns, reads and steps at both widths")
+
+    # A branch inside the inner update still needs its own proof.
+    unsupported = guarded.replace(
+        "i += 1;", "if pattern.len() == 1 { return true; } i += 1;"
     )
     scan.write_text(unsupported)
     loop = prove("scan", source=scan, status=2)
@@ -297,7 +314,8 @@ with tempfile.TemporaryDirectory() as directory:
 
     # The resettable counter occupies the earlier slot.
     clock = work / "clock.alu"
-    clock.write_text("""fn tick(minutes: usize) -> usize {
+    clock.write_text("""fn tick(minutes: usize, delay: usize) -> usize {
+    if delay != 0 { return delay - 1; }
     let mut seconds = 0;
     let mut left = minutes;
     while left > 0 || seconds > 0 {
