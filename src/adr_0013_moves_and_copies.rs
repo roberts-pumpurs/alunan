@@ -1,5 +1,5 @@
 use crate::{
-    data::{BlockId, Body, LocalId, Op, Place, Span, Ty},
+    data::{BlockId, Body, LocalId, Op, ParameterType, Place, Span, Ty},
     diagnostic::{Error, Result},
     syntax::{Expr, Kind},
 };
@@ -45,7 +45,9 @@ pub fn check_copy(body: &Body, id: LocalId, name: &str, span: &Span) -> Result<(
         Ty::Receiver(..) | Ty::SelfRef(..) | Ty::Fields(..) => {
             "use the receiver through its declared methods"
         }
-        Ty::Record(_) => "use move to transfer a struct or copy to duplicate a Copy value",
+        Ty::Record(_) | Ty::Parameter(ParameterType::Copy(_)) => {
+            "use move to transfer a struct or copy to duplicate a Copy value"
+        }
         Ty::Error(_) => {
             let kind = if body.success_enums.contains(&id) {
                 "enum"
@@ -139,7 +141,10 @@ pub(crate) fn steps(body: &Body, block: BlockId) -> impl Iterator<Item = Step> +
             Op::Copy(src)
                 if matches!(
                     body.locals[src].0,
-                    Ty::Record(_) | Ty::Union(_) | Ty::Error(_)
+                    Ty::Record(_)
+                        | Ty::Parameter(ParameterType::Copy(_))
+                        | Ty::Union(_)
+                        | Ty::Error(_)
                 ) =>
             {
                 Some(src)
@@ -175,7 +180,7 @@ impl Conflict {
         };
         let reason = match body.locals[self.local].0 {
             Ty::OwnedFile(_) => "use of a closed or moved file",
-            Ty::Record(_) => "use of a moved struct",
+            Ty::Record(_) | Ty::Parameter(ParameterType::Copy(_)) => "use of a moved struct",
             Ty::Union(_) => "use of a moved union",
             Ty::Error(_) if body.success_enums.contains(&self.local) => "use of a moved enum",
             Ty::Error(_) => "use of a moved error",

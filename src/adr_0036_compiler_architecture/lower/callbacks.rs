@@ -115,7 +115,14 @@ impl<'a> Builder<'a> {
         caught: bool,
     ) -> Result<Provider> {
         let (name, bound) = super::super::resolve::callback_input(arg)?;
-        let expected = &self.defs.services[formal.service].operations[0];
+        let expected = &self
+            .defs
+            .services
+            .iter()
+            .chain(&self.pending_services)
+            .nth(formal.service)
+            .unwrap()
+            .operations[0];
         let caller_policy = |i: usize| {
             let (input, scope) = formal.file_inputs[i];
             scopes::file(self.ty(values[input]), scope)

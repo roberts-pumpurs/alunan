@@ -180,21 +180,7 @@ fn interface(defs: &mut Definitions, base: usize, needs: Vec<Effect>) -> usize {
     }
     let mut op = defs.services[base].operations[0].clone();
     op.needs = needs;
-    if let Some(id) = defs.services.iter().position(|s| {
-        s.callback
-            && op.forbids == s.operations[0].forbids
-            && s.operations[0].needs == op.needs
-            && op.matches_operation(&s.operations[0])
-    }) {
-        return id;
-    }
-    let id = defs.services.len();
-    defs.services.push(Service {
-        name: format!("callback {id}"),
-        callback: true,
-        operations: vec![op],
-    });
-    id
+    callbacks::service(&[], &mut defs.services, op)
 }
 
 // Capabilities and directories are passed by name. A directory grant
@@ -656,7 +642,7 @@ impl Directories {
 // Lowering fixes the receiver type even through a forwarding helper.
 // Queue each concrete (helper, record) once, before checking recursion.
 pub fn lower_all(
-    defs: &Definitions,
+    defs: &mut Definitions,
     signatures: &mut Vec<Signature>,
     trees: &mut Vec<Vec<Stmt>>,
     mut instances: Vec<Instance>,
@@ -664,8 +650,9 @@ pub fn lower_all(
 ) -> Result<Vec<super::super::lower::Lowered>> {
     use crate::data::{Op, Target};
     let mut variants = HashMap::new();
+    let mut services = Vec::new();
     for template in defs.generic_functions.values() {
-        let (generic, signature) = Specialization::abstract_body(defs, template)?;
+        let (generic, signature) = Specialization::abstract_body(defs, template, &mut services)?;
         instances.push(Instance {
             generic: Some(generic),
             source: signatures.len(),
@@ -673,6 +660,7 @@ pub fn lower_all(
         });
         signatures.push(signature);
     }
+    defs.services.extend(services);
     let mut directories = Directories::default();
     let mut results = Vec::with_capacity(instances.len());
     while results.len() < instances.len() {
@@ -712,6 +700,7 @@ pub fn lower_all(
             }
         }
         if let Ok(lowered) = &mut result {
+            defs.services.append(&mut lowered.pending_services);
             for (signature, body) in lowered.pending.drain(..) {
                 let mut instance = Instance::default();
                 match body {

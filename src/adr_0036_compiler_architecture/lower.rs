@@ -21,7 +21,7 @@ use crate::{
     data::*,
     diagnostic::{Error, Result},
     discard,
-    effects::{Call, Definitions, Effect, Installation, Provider},
+    effects::{Call, Definitions, Effect, Installation, Provider, Service},
     explicit,
     ownership::{Access, Loan},
     recover, stateful,
@@ -86,6 +86,7 @@ struct Builder<'a> {
     required: Vec<(Effect, Span)>,
     directory_callbacks: Vec<(usize, Vec<Ty>)>,
     pending: Vec<(Signature, PendingBody)>,
+    pending_services: Vec<Service>,
     instance: &'a super::resolve::instances::Instance,
     defs: &'a Definitions,
     active: Vec<(Effect, usize)>,
@@ -112,6 +113,7 @@ pub struct Lowered {
     pub required: Vec<(Effect, Span)>,
     pub directory_callbacks: Vec<(usize, Vec<Ty>)>,
     pub(super) pending: Vec<(Signature, PendingBody)>,
+    pub(super) pending_services: Vec<Service>,
     pub body: Body,
     pub cursor_loops: Vec<(usize, crate::termination::CursorLoop)>,
     pub stream_loops: Vec<(BlockId, Span)>,
@@ -143,6 +145,7 @@ pub fn lower(
         required: vec![],
         directory_callbacks: vec![],
         pending: vec![],
+        pending_services: vec![],
         instance,
         defs,
         active: Vec::new(),
@@ -243,6 +246,7 @@ pub fn lower(
         required: b.required,
         directory_callbacks: b.directory_callbacks,
         pending: b.pending,
+        pending_services: b.pending_services,
         body: b.body,
         cursor_loops: b.cursor_loops,
         stream_loops: b.stream_loops,
@@ -401,18 +405,14 @@ impl Builder<'_> {
     fn sequence(&mut self, expr: &Expr) -> Result<LocalId> {
         if let Kind::Name(name) = &expr.kind {
             let (id, _) = self.lookup(name, &expr.span)?;
-            if matches!(
-                self.ty(id),
-                Ty::ByteArray | Ty::Arguments | Ty::TextParts | Ty::RecordSlice(_)
-            ) {
+            let ty = self.ty(id);
+            if matches!(ty, Ty::ByteArray | Ty::Arguments) || ty.literal_element().is_some() {
                 return Ok(id);
             }
         }
         let id = self.expr(expr)?;
-        if !matches!(
-            self.ty(id),
-            Ty::Bytes | Ty::Text | Ty::TextParts | Ty::RecordSlice(_)
-        ) {
+        let ty = self.ty(id);
+        if !matches!(ty, Ty::Bytes | Ty::Text) && ty.literal_element().is_none() {
             return Err(Error::new(
                 expr.span.clone(),
                 format!(
@@ -1411,7 +1411,7 @@ impl Builder<'_> {
                 let (source, _) = self.lookup(name, span)?;
                 let ty = self.ty(source);
                 let op = match ty {
-                    Ty::Union(_) => Op::Copy(source),
+                    Ty::Union(_) | Ty::Parameter(ParameterType::Copy(_)) => Op::Copy(source),
                     Ty::Record(record) => {
                         let decl = self.defs.aliases.records.get(record);
                         if !decl.copy {
@@ -1461,12 +1461,14 @@ impl Builder<'_> {
                 }
                 // Generic code transfers T explicitly even when the
                 // instantiation has no ownership obligation.
-                if matches!(self.ty(id), Ty::Parameter(_))
-                    || (self.instance.library || self.instance.generic.is_some())
-                        && matches!(
-                            ResultShape::from_value(self.ty(id)),
-                            Some(ResultShape::Scalar(_) | ResultShape::Enum(_))
-                        )
+                if matches!(
+                    self.ty(id),
+                    Ty::Parameter(ParameterType::Value(_) | ParameterType::Copy(_))
+                ) || (self.instance.library || self.instance.generic.is_some())
+                    && matches!(
+                        ResultShape::from_value(self.ty(id)),
+                        Some(ResultShape::Scalar(_) | ResultShape::Enum(_))
+                    )
                 {
                     return Ok(self.emit(self.ty(id), Op::Take(id), span));
                 }
@@ -1919,9 +1921,7 @@ impl Builder<'_> {
                 }
                 let item = match self.ty(seq) {
                     Ty::Arguments => Ty::Bytes,
-                    Ty::TextParts => Ty::Text,
-                    Ty::RecordSlice(r) => Ty::Record(r),
-                    _ => Ty::U8,
+                    ty => ty.literal_element().unwrap_or(Ty::U8),
                 };
                 (item, Op::Index(seq, self.expect(index, Ty::Usize)?))
             }

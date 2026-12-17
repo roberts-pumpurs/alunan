@@ -45,6 +45,13 @@ impl std::ops::Index<SiteId> for Sites {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ParameterType {
+    Value(usize),
+    Copy(usize),
+    Slice(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Ty {
     RustOwner(crate::adr_0092_binding_generation::OwnerId),
     Enum(crate::aliases::EnumId),
@@ -57,7 +64,7 @@ pub enum Ty {
     SelfRef(crate::adr_0035_library_policies::Record, Option<usize>),
     Fields(crate::adr_0035_library_policies::Record, Option<usize>),
     Record(crate::adr_0035_library_policies::Record),
-    Parameter(usize),
+    Parameter(ParameterType),
     Variable,
     Never,
     Bool,
@@ -261,6 +268,9 @@ impl Ty {
         match self {
             Self::TextParts => Some(Self::Text),
             Self::RecordSlice(r) => Some(Self::Record(r)),
+            Self::Parameter(ParameterType::Slice(i)) => {
+                Some(Self::Parameter(ParameterType::Copy(i)))
+            }
             _ => None,
         }
     }
@@ -275,6 +285,7 @@ impl Ty {
                 | Self::Arguments
                 | Self::TextParts
                 | Self::RecordSlice(_)
+                | Self::Parameter(ParameterType::Slice(_))
                 | Self::ByteArray
                 | Self::SelectedStorage(_, crate::ownership::Access::Shared)
         )
@@ -322,6 +333,7 @@ impl Ty {
                 | Self::Arguments
                 | Self::TextParts
                 | Self::RecordSlice(_)
+                | Self::Parameter(ParameterType::Slice(_))
                 | Self::Optional(OptionItem::View(_))
         ) || self.text_result()
             || matches!(self, Self::Record(record) | Self::Result(ResultShape::Record(record), _) if record.borrowed)
@@ -454,7 +466,12 @@ impl Ty {
             }
             Self::FieldRef => "field reference",
             Self::ResultRef => "borrowed result",
-            Self::Parameter(i) => return format!("type parameter {}", i + 1),
+            Self::Parameter(ParameterType::Value(i) | ParameterType::Copy(i)) => {
+                return format!("type parameter {}", i + 1);
+            }
+            Self::Parameter(ParameterType::Slice(i)) => {
+                return format!("&[type parameter {}]", i + 1);
+            }
             Self::Variable => "type parameter",
             Self::Never => "Never",
             Self::Bool => "Bool",
