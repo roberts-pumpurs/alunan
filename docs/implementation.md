@@ -524,13 +524,16 @@ for the packaged compiler.
 - [x] Compare both engines across the checked-in program corpus.
   Run `cargo build --locked --release` then
   `python3 docs/research/pilot/corpus.py` on arm64 macOS.
-  At the first run, all 144 executables matched on four inputs each.
-  All 98 negative cases gave the same diagnostic in check, run, dump-c
+  At `4ab88b7`, all 323 executables matched on four inputs each.
+  The cases cover empty input, binary data with a final partial
+  line, extra arguments and an invalid UTF-8 argument.
+  All 239 negative cases gave the same diagnostic in check, run, dump-c
   and build. [The manifest](../tests/programs/rejections.txt) records
   the required first error. Every unlisted source must build and run.
-  The four cases cover empty input, binary data with a final partial
-  line, extra arguments and an invalid UTF-8 argument. Use the focused
-  tests for failure injection and for the expected program output.
+  For a proof fixture, include a portable entry point like the one in
+  [obligations.alu](../tests/programs/obligations.alu). Its `main`
+  checks both paths through `guardedCount` and both search outcomes.
+  Use the focused tests for failure injection and expected output.
 - [x] Give [fixed arenas](../tests/programs/arena.alu) local allocator
   identities. Run `cargo test --locked arena_` for release before reset,
   failed growth and propagation across allocator blocks.

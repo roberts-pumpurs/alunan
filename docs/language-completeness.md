@@ -258,9 +258,12 @@ the built-in providers. They establish no Lean or Veil proof.
 Install stable Rust and `nightly-2026-11-25` through rustup for the
 [Rust integration tests](../tests/packages/rust.rs).
 Run `cargo test --locked` and `cargo test --release --locked`.
-Build the release compiler before running
-`python3 docs/research/pilot/corpus.py`. The corpus compares
-standalone fixtures. The two workspaces have their own live checks.
+Run `cargo build --locked --release` before
+`python3 docs/research/pilot/corpus.py`. The [corpus](research/pilot/corpus.py)
+compares output, diagnostics and exit status across both engines.
+Each standalone fixture in `examples/` and `tests/programs/` needs a
+`main` or an [expected rejection](../tests/programs/rejections.txt).
+The two workspaces have their own live checks.
 Run `sh examples/websocket/verify-all.sh` on arm64 macOS for the
 [six WebSocket configurations](../examples/websocket/README.md#repeat-the-checks).
 Run `python3 tests/native-imports.py` with Zig on PATH for both Linux
