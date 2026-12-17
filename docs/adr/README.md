@@ -216,6 +216,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0407. Prepare a declared command before launch](0407-task-command.md)
 * [0409. Observe declared files under separate project and tool grants](0409-task-inputs.md)
 * [0410. Invalidate the previous success before running a task](0410-task-cache.md)
+* [0411. Run the package build from the validated task graph](0411-task-execution.md)
 
 ### Hardware libraries
 

@@ -76,7 +76,7 @@ first caller. Each step below can fail independently.
 - [x] Run a [granted executable](adr/0402-granted-tools.md) with arguments and a bounded output
       capture. Fill both pipes beyond capacity, cancel the job and
       check that the child was reaped and the descriptors closed.
-- [ ] Check every request before launching the first job. Run the
+- [x] [Check every request](adr/0411-task-execution.md) before launching the first job. Run the
       [package commands](../examples/task-config/tasks.toml) in dependency order.
       Propagate the exit status and skip dependents after a failure.
 - [x] [Supervise two granted commands](adr/0406-tool-pair.md). Deny the

@@ -202,6 +202,7 @@ subset leaves the rest of a proposal open.
 | 0407 | [Declared commands](adr/0407-task-command.md) preserve each argument and explicit environment entry. Preparation can reject a later invalid request before the first launch. | The launcher grants each executable and controls the working directory. Scheduling and output reuse belong to the caller. |
 | 0409 | [Project observations](adr/0409-task-inputs.md) hash declared files in component order and track output contents separately. | The launcher must keep the tree stable and point the tool grant at the executable that was hashed. |
 | 0410 | [Success records](adr/0410-task-cache.md) match the task name, key and output digest. Invalidation replaces the old result before launch. | Requires one writer and a private cache directory with matching read and publication grants. |
+| 0411 | [Serial execution](adr/0411-task-execution.md) prepares every request before starting jobs. Failed prerequisites block dependents. Independent jobs continue. | Returns the first nonzero child status on ordinary completion. Captures retain the first 16,384 bytes of each stream per task. |
 
 ### What changed after writing the WebSocket pair
 

@@ -6,8 +6,17 @@ version = "0.1.0"
 source = "."
 
 [package.dependencies]
+task_command = "../task-command"
 task_config = "../task-config"
 task_graph = "../task-graph"
+
+[[package]]
+name = "task_command"
+version = "0.1.0"
+source = "../task-command"
+
+[package.dependencies]
+task_config = "../task-config"
 
 [[package]]
 name = "task_config"

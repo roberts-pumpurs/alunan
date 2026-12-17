@@ -1,6 +1,53 @@
-# Plan build tasks
+# Run build tasks
 
-Run the planner in `examples/tasks` with Alunan on your path.
+Run these commands in `examples/tasks` with Alunan on your path.
+Check that `command -v alunan` prints an absolute path.
+Only grant arguments for a manifest you trust.
+The [tool grants](../../docs/adr/0402-granted-tools.md#authority) let
+the manifest pass arbitrary options to that compiler.
+
+```sh
+A=$(command -v alunan)
+mkdir -p target
+"$A" build --locked --bin run -o target/run
+(
+    cd ../task-config || exit 2
+    ALUNAN_TOOLS=1 ALUNAN_TOOL_alunan="$A" ALUNAN_ARGV_alunan=all \
+        ../tasks/target/run < tasks.toml
+)
+```
+
+The runner reads the [manifest](../task-config/tasks.toml) on stdin.
+The runner and the preview accept up to 16,384 bytes and 256 tasks.
+Each child runs in the directory you chose when you started the runner.
+Here, `check --locked`, `fmt --check`, `lint --locked` and `test --locked`
+run against `task-config`. Expect the package test report and exit 0.
+The children receive an empty environment. To pass entries, list them
+in `env` and grant `ALUNAN_ENV_alunan=all`.
+
+The runner checks the graph and every command before the first launch.
+A failed prerequisite blocks its dependents. Independent tasks still
+run. The runner returns the first nonzero child status unless a runner
+error or cancellation stops the run.
+
+| Condition | Result |
+| --- | --- |
+| Invalid manifest, dependency graph or command request | Exit 1 before any launch. |
+| Missing `ALUNAN_TOOLS=1` | The host exits 2 before `main` without a diagnostic. |
+| Missing tool, argument or environment grant | Exit 2 with `tool grant denied` at launch. |
+| Granted executable fails to start | Exit 2 with `cannot start tool`. |
+| Manifest exceeds either limit or an I/O operation fails | Exit 2. |
+| Runner observes cancellation | Exit 130. No queued task starts. |
+
+After each child exits, the runner forwards up to 16,384 bytes each
+to stdout and stderr. It reports `stdout truncated` or `stderr truncated`
+on stderr for each stream that lost bytes. Truncation leaves the exit
+status unchanged. See [ADR 0411](../../docs/adr/0411-task-execution.md)
+for scheduling and cancellation.
+
+## Preview the order
+
+Preview the order without granting access to any tools.
 
 ```sh
 alunan run --locked --bin tasks < ../task-config/tasks.toml
@@ -20,9 +67,8 @@ on stdin. It checks the entire manifest and dependency graph before
 printing the first name. It assumes each task succeeds before it picks
 the next one. It never invokes a tool.
 
-The command accepts up to 16,384 bytes and 256 tasks. Exit status 0
-means the plan is complete. For invalid input, the command exits 1,
-leaves stdout empty and reports a zero-based byte offset on stderr.
+Exit status 0 means the plan is complete. For invalid input, the command
+exits 1, leaves stdout empty and reports a zero-based byte offset on stderr.
 An I/O error, a capacity limit or an unexpected scheduler result
 gives status 2. A write failure can leave a partial plan.
 
@@ -47,7 +93,7 @@ To control task completion yourself, use the lower-level functions.
 [ADR 0404](../../docs/adr/0404-task-planning.md) explains how the
 planner resolves forward references and reports byte offsets.
 
-## Verify the plan
+## Verify both commands
 
 Use Python 3.11 or later for the comparison.
 
@@ -58,9 +104,14 @@ alunan test --locked
 alunan fmt --check
 alunan build --locked
 python3 -B verify.py "$(command -v alunan)"
+python3 -B verify_run.py "$(command -v alunan)"
 ```
 
 The [verifier](verify.py) uses Python's `tomllib` and `TopologicalSorter`
 to compute the expected order. The [interpreter caller](src/bin/compare.alu)
 compares each name with an argument. The verifier checks the native
 command's stdout, stderr and exit status.
+
+The [runner comparison](verify_run.py) checks the package build against
+direct execution. It also checks launch order, failed prerequisites,
+invalid requests, grants, capture limits and cleanup after interruption.

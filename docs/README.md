@@ -349,6 +349,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0407. Prepare a declared command before launch](adr/0407-task-command.md) | Implemented for native task requests | Follow a task from its byte offset through argument encoding to the captured child output. |
 | [0409. Observe declared files under separate project and tool grants](adr/0409-task-inputs.md) | Implemented for stable trees | Find the files and executable used to compute a task key. |
 | [0410. Invalidate the previous success before running a task](adr/0410-task-cache.md) | Implemented for a local cache | Check why reverting an input after a failed command still requires a rerun. |
+| [0411. Run the package build from the validated task graph](adr/0411-task-execution.md) | Implemented for native serial builds | Trace an exit code from a package command through the graph to the caller. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

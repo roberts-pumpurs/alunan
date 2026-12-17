@@ -92,11 +92,10 @@ The [planner](adr/0404-task-planning.md) connects the
 [dependency graph](adr/0401-task-graph.md). For the
 [package manifest](../examples/task-config/tasks.toml) it prints `check`,
 `format`, `lint` and `test` in that order. A cycle leaves stdout empty.
-The preview assumes each command succeeds.
-[Command preparation](adr/0407-task-command.md) preserves argument
-boundaries and rejects duplicate environment names. The four package
-commands run individually through [granted tools](adr/0402-granted-tools.md).
-Their status and both output streams match direct execution.
+The preview assumes each command succeeds. The [serial runner](adr/0411-task-execution.md)
+[prepares every request](adr/0407-task-command.md) before launching
+[granted tools](adr/0402-granted-tools.md). When the format check fails,
+lint still runs and the runner skips the dependent tests.
 [Paired launches](adr/0406-tool-pair.md) require `ALUNAN_PARALLEL_TOOLS=1`
 and check both requests before starting either job. The supervisor drains
 four pipes and returns both results in request order.
