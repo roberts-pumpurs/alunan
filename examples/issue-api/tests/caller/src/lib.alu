@@ -1,0 +1,37 @@
+use issue_api::{JsonError, RequestError, Route, decode, editJson, issueJson};
+use std::io::{Stdin, readToEnd};
+
+pub enum Failure { Status(Int) }
+
+pub fn reply(argv: &[Bytes], dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, Failure> needs Stdin, Stall {
+    if argv.len() < 5 { return Err(Failure.Status(2)); }
+    let mut body = [0u8; 1025];
+    let Ok(size) = readToEnd(&mut body) else { return Err(Failure.Status(2)); };
+    let title = &body[0..size];
+    let route = match decode(argv[1], argv[2], argv[3], argv[4], title) {
+        Ok(route) => move route,
+        Err(RequestError.UnsupportedMethod) => { return Err(Failure.Status(10)); },
+        Err(RequestError.InvalidPath) => { return Err(Failure.Status(11)); },
+        Err(RequestError.InvalidId) => { return Err(Failure.Status(12)); },
+        Err(RequestError.MissingVersion) => { return Err(Failure.Status(13)); },
+        Err(RequestError.InvalidVersion) => { return Err(Failure.Status(14)); },
+        Err(RequestError.MissingOpen) => { return Err(Failure.Status(20)); },
+        Err(RequestError.InvalidOpen) => { return Err(Failure.Status(15)); },
+        Err(RequestError.UnexpectedField) => { return Err(Failure.Status(16)); },
+        Err(RequestError.TitleTooLong) => { return Err(Failure.Status(17)); },
+        Err(RequestError.InvalidUtf8) => { return Err(Failure.Status(18)); },
+    };
+    let result = match move route {
+        Route.Create(open) => issueJson(41, 1, title, open, &mut dest),
+        Route.Fetch(id) => issueJson(id, 17, b"saved", false, &mut dest),
+        Route.Edit(edit) => {
+            if edit.expected != 9223372036854775806 { return Err(Failure.Status(3)); }
+            editJson(edit.id, 9223372036854775807, title, edit.open, 7000000000000000051, &mut dest)
+        },
+    };
+    match move result {
+        Ok(n) => Ok(n),
+        Err(JsonError.Full) => Err(Failure.Status(19)),
+        Err(_) => Err(Failure.Status(2)),
+    }
+}

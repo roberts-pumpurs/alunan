@@ -1,0 +1,13 @@
+use caller::{Failure, reply};
+use std::io::{Stdin, Stdout, writeAll};
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stdout, Stall {
+    if argv.len() != 5 && argv.len() != 6 { return 2; }
+    let mut dest = [0u8; 6254];
+    let capacity = if argv.len() == 6 { argv[5].len() } else { dest.len() };
+    if capacity > dest.len() { return 2; }
+    match reply(argv, &mut dest[0..capacity]) {
+        Ok(n) => match writeAll(&dest[0..n]) { Ok(_) => 0, Err(_) => 2, },
+        Err(Failure.Status(status)) => status,
+    }
+}
