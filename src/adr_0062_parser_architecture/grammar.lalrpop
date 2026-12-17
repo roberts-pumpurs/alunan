@@ -289,15 +289,48 @@ Initializer: Expr = {
     <l:@L> "[" <byte:"byte"> ";" <size:"number"> "]" <r:@R> =>
         Expr { kind: Kind::Array(byte, size), span: l..r },
 };
-Simple: Statement = {
+PlainLet: Statement = {
     "let" "{" <fields:(<BoundName> ",")*> ".." <rest:BoundName> ","? "}" "=" <e:Expr> => Statement::Split(fields, Some(rest), e),
     "let" "{" <fields:(<BoundName> ",")*> <last:BoundName?> "}" "=" <e:Expr> => Statement::Split(fields.into_iter().chain(last).collect(), None, e),
     "let" "(" <a:Name> "," <b:Name> ")" "=" <e:Expr> => Statement::Unpack([a,b], e),
-    "break" => Statement::Break,
     "let" <m:"mut"?> <name:Name> ":" <ty:Type> "=" <rhs:InitialValue> => Statement::Let(name, m.is_some(), Some(ty), rhs),
+    "let" <m:"mut"?> <name:Name> "=" <value:Initializer> => Statement::Let(name, m.is_some(), None, value),
+};
+LetPayload: Pattern = {
+    Pattern,
+    <l:@L> "mut" <_name:Name> <r:@R> =>?
+        Err(Issue::User { error: (l..r, "let-else requires one immutable name") }),
+    <l:@L> <_variant:Name> "(" <_inner:Pattern> ")" <r:@R> =>?
+        Err(Issue::User { error: (l..r, "use match for nested patterns") }),
+};
+Simple: Statement = {
+    PlainLet,
+    <_binding:PlainLet> <l:@L> "else" <r:@R> <_body:Block> =>?
+        Err(Issue::User { error: (l..r, "an irrefutable binding needs only a plain let, remove the else block") }),
+    "break" => Statement::Break,
+    "let" <m:"mut"?> <l:@L> <variant:Name> "(" <pattern:LetPayload> ")" <r:@R>
+        <alternatives:("|" <Name> ("(" <Pattern> ")")?)*>
+        <ty:(":" <Type>)?> "=" <input:InitialValue> <e:@L> "else" <body:Block> <end:@R> =>? {
+        if !alternatives.is_empty() {
+            return Err(Issue::User { error: (l..r, "use match for alternative patterns") });
+        }
+        let (other, omitted) = match variant.as_str() {
+            "Ok" => ("Err", Pattern::Binding("_".into(), None)),
+            "Some" => ("None", Pattern::Empty),
+            _ => return Err(Issue::User { error: (l..r, "let-else requires Ok(name) or Some(name), use match for other patterns") }),
+        };
+        if m.is_some() || !matches!(&pattern, Pattern::Binding(name, None) if name != "_") {
+            return Err(Issue::User { error: (l..r, "let-else requires one immutable name, use match for other patterns") });
+        }
+        Ok(Statement::LetElse(Box::new(super::LetElse {
+            ty, input, arms: [
+                Arm { variant: Some(variant), pattern, body: vec![], span: l..r },
+                Arm { variant: Some(other.into()), pattern: omitted, body, span: e..end },
+            ],
+        })))
+    },
     "defer" <e:Expr> => Statement::Defer(crate::defer::Timing::Always,e),
     "errdefer" <e:Expr> => Statement::Defer(crate::defer::Timing::OnError,e),
-    "let" <m:"mut"?> <name:Name> "=" <value:Initializer> => Statement::Let(name, m.is_some(), None, value),
     <place:Postfix> "=" <rhs:Expr> => Statement::Store(place, None, rhs),
     <place:Postfix> "+=" <step:Expr> => Statement::Store(place, Some(Binary::Add), step),
     <place:Postfix> "-=" <step:Expr> => Statement::Store(place, Some(Binary::Sub), step),
@@ -469,7 +502,7 @@ Arguments: Vec<Expr> = ParenList<Expr>;
 
 extern {
     type Location = usize;
-    type Error = &'static str;
+    type Error = (crate::data::Span, &'static str);
     enum Token<'input> {
         "call-open" => Token::CallOpen,
         "type-open" => Token::TypeOpen,

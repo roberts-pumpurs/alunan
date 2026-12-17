@@ -58,9 +58,9 @@ a new case should force review.
 
 ### What the declaration accepts
 
-Today [`Simple`](../../src/adr_0062_parser_architecture/grammar.lalrpop)
-has separate rules for typed names, inferred names, pairs and records.
-None accepts a constructor. Add one statement form.
+[`PlainLet`](../../src/adr_0062_parser_architecture/grammar.lalrpop)
+covers typed names, inferred names, pairs and records. Only the new
+statement form accepts a constructor.
 
 ```text
 LetElse = "let" Constructor "(" Name ")" [ ":" Type ] "=" Input "else" Block ";"
@@ -219,6 +219,30 @@ tests to `if`. ADR 0226 separately proposes `if let Ok(x) = &result`.
 It borrows a named result. Only later tests and the matching branch see
 `x`, and both paths can rejoin. Here `move result` consumes the result
 and only the matching path continues. Neither proposal depends on the other.
+
+## Prototype checks
+
+Search for `LetPayload` in the [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop)
+to find the two arms the parser builds. Follow `MatchUse::LetElse` in
+[lowering](../../src/adr_0036_compiler_architecture/lower/matching.rs).
+The compiler checks both arms with match coverage. The success block
+projects the payload once and continues with that local. The failure
+block must leave before the next statement can use the name.
+
+Run `cargo test --locked let_else`. The [reader test](../../tests/incremental.rs)
+compares temporary versions of [trait-count](../../tests/programs/trait-count.alu).
+Both print `query` twice on success and once if the first read fails.
+Both prove the two slice bounds. The [cleanup tests](../../tests/support/let_else.rs)
+inject allocation and write failures in the [interpreter](../../src/adr_0004_allocation/tests.rs)
+and [native code](../../tests/native_grep.rs) on Apple silicon.
+They check one release per successful allocation and the order of
+releases when an exit leaves an attempt.
+
+In a temporary WebSocket package, both binaries passed `check` after
+the rewrites in `readLength` and `MessageState.append`. A separate
+program ran the prefix check with each spelling in both engines.
+Starting at zero, `ED A0` returned `InvalidText` and `F0 9F` left
+`validated` at zero. Appending `8C 8D` advanced it to four.
 
 ## Staged acceptance tests
 

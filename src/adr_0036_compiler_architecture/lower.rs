@@ -591,6 +591,12 @@ impl Builder<'_> {
                     self.emit(Ty::Unit, Op::ReserveRelease(release.owner), &s.span);
                     self.releases.push(release);
                 }
+                Statement::LetElse(binding) => {
+                    let name = binding.name();
+                    let value = self.let_else(binding)?;
+                    self.names.insert(name.clone(), (value, false));
+                    bindings.push(name);
+                }
                 Statement::Let(name, mutable, Some(ty), init) => {
                     self.binding(name, &s.span)?;
                     if self.names.contains_key(name) || self.callback(name).is_some() {

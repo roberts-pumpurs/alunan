@@ -48,6 +48,7 @@ impl Names {
         for stmt in body {
             let mut bind = |name: &str| self.bind(name, Space::Value, stmt.span.end..range.end);
             match &stmt.kind {
+                Statement::LetElse(binding) => bind(binding.name()),
                 Statement::Let(name, ..) => bind(name),
                 Statement::Unpack(names, _) => names.iter().for_each(|n| bind(n)),
                 Statement::Split(fields, rest, _) => {

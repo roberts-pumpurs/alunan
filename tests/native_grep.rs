@@ -3485,10 +3485,28 @@ fn nested_cause_keeps_the_last_encodable_payload_variant() {
     }
 }
 
+#[path = "support/let_else.rs"]
+mod let_else;
+
+#[test]
+fn let_else_releases_only_exited_native_scopes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.alu");
+    fs::write(&file, let_else::attempt()).unwrap();
+    check_attempts(file.to_str().unwrap(), "let-else-attempt", 3);
+    fs::write(&file, let_else::send()).unwrap();
+    check_send_exits(file.to_str().unwrap(), "let-else-send");
+}
+
 #[test]
 fn match_block_preserves_releases_after_an_early_exit() {
+    check_send_exits("tests/programs/match-block.alu", "match-block");
+}
+
+fn check_send_exits(source: &str, name: &str) {
     check_send_releases(
-        "match-block",
+        source,
+        name,
         &[
             ("8 0 0 0 2 2 no-pattern", 0, 2),
             ("8 0 0 0 1 1", 0, 1),
@@ -3538,6 +3556,7 @@ fn file_record_closes_once_through_nested_records_and_a_grant_callback() {
 #[test]
 fn typed_initializer_skips_untaken_operations_and_frees_the_selected_owner() {
     check_send_releases(
+        "tests/programs/typed-initializer.alu",
         "typed-initializer",
         &[
             ("8 1 0 1 0 0 no-pattern", 0, 0),
@@ -3548,9 +3567,9 @@ fn typed_initializer_skips_untaken_operations_and_frees_the_selected_owner() {
     );
 }
 
-fn check_send_releases(program: &str, cases: &[(&str, i32, usize)]) {
+fn check_send_releases(source: &str, program: &str, cases: &[(&str, i32, usize)]) {
     let exe = executable(program);
-    sanitized_command(&format!("tests/programs/{program}.alu"), &exe);
+    sanitized_command(source, &exe);
     for &(args, status, lines) in cases {
         let out = Command::new(&exe)
             .args(args.split_whitespace())
