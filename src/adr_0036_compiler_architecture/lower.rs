@@ -65,6 +65,7 @@ enum FieldAllocator {
 struct Builder<'a> {
     lints: Option<&'a mut Vec<Fact>>,
     lint_statement: usize,
+    lint_line: Option<(Span, LineOutput)>,
     match_gaps: Vec<(Span, i128)>,
     required: Vec<(Effect, Span)>,
     directory_callbacks: Vec<(usize, Vec<Ty>)>,
@@ -117,6 +118,7 @@ pub fn lower(
     let mut b = Builder {
         lints,
         lint_statement: function.span.start,
+        lint_line: None,
         match_gaps: vec![],
         required: vec![],
         directory_callbacks: vec![],
@@ -998,9 +1000,21 @@ impl Builder<'_> {
                             s.span.clone(),
                         )?;
                         if *discarded && let Some(lints) = &mut self.lints {
+                            let (operand, propagated) = match &expr.kind {
+                                Kind::Try(inner, _) => (inner.as_ref(), true),
+                                _ => (expr, false),
+                            };
+                            let line = self
+                                .lint_line
+                                .take()
+                                .filter(|(site, _)| site == &operand.span)
+                                .map(|(_, channel)| channel);
                             lints.push(Fact::Discard {
+                                function: self.function.span.start,
+                                statement: s.span.clone(),
                                 ty,
-                                keyword: s.span.start..s.span.start + "discard".len(),
+                                line,
+                                propagated,
                                 call: matches!(expr.kind, Kind::Call(..))
                                     .then(|| expr.span.clone()),
                             });
@@ -1969,6 +1983,11 @@ impl Builder<'_> {
         }
         if ty == Ty::Never && self.function.result != Ty::Never && !matches!(op, Op::Abort) {
             self.require(&[Effect::Stall], span, "call returning Never")?;
+        }
+        if self.lints.is_some()
+            && let Some(channel) = crate::lint::line_output(self.defs, &op)
+        {
+            self.lint_line = Some((span.clone(), channel));
         }
         let id = self.emit(ty, op, span);
         if ty == Ty::Never {

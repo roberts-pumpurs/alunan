@@ -1,7 +1,7 @@
 use crate::{
     adr_0058_tooling_defaults::Checked,
     adr_0068_packages::Graph,
-    data::{Binary, LocalId, Span, Ty},
+    data::{Binary, LineOutput, LocalId, Op, Span, Target, Ty},
     syntax::{Expr, Kind},
 };
 use codespan_reporting::{
@@ -15,6 +15,31 @@ use policy::{
 use std::collections::{BTreeMap, HashMap};
 
 mod policy;
+mod wasm;
+
+pub fn inspect(graph: &Graph) -> Result<u8, String> {
+    policy::Registry::read(Some(graph))?.inspect()?;
+    Ok(0)
+}
+
+pub fn line_output(defs: &crate::effects::Definitions, op: &Op) -> Option<LineOutput> {
+    match op {
+        Op::Write(channel, _) => Some(*channel),
+        Op::Call(Target::Operation { service, slot, .. }, ..) => {
+            let service = &defs.services[*service];
+            let operation = &service.operations[*slot];
+            if operation.name != "line" || !defs.aliases.visibility.toolchain(&operation.span) {
+                return None;
+            }
+            match crate::host::name(&service.name) {
+                "Stderr" => Some(LineOutput::Stderr),
+                "Stdout" => Some(LineOutput::Stdout),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
 
 pub struct Operand {
     pub id: LocalId,
@@ -59,14 +84,17 @@ pub enum Fact {
     },
     Stores(ByteStore, ByteStore),
     Discard {
+        function: usize,
+        statement: Span,
         ty: Ty,
-        keyword: Span,
+        line: Option<LineOutput>,
+        propagated: bool,
         call: Option<Span>,
     },
 }
 
-struct Finding {
-    id: &'static str,
+struct Finding<'a> {
+    id: &'a str,
     statement: usize,
     primary: Span,
     related: Option<(Span, &'static str)>,
@@ -79,7 +107,7 @@ fn scalar(ty: Ty) -> bool {
 }
 
 impl Fact {
-    fn finding(&self, text: &str) -> Option<Finding> {
+    fn finding(&self, text: &str) -> Option<Finding<'static>> {
         Some(match self {
             Self::Binary {
                 statement,
@@ -135,12 +163,13 @@ impl Fact {
             }
             Self::Discard {
                 ty: Ty::Unit,
-                keyword,
+                statement,
                 call,
+                ..
             } => Finding {
                 id: REDUNDANT_DISCARD,
-                statement: keyword.start,
-                primary: keyword.clone(),
+                statement: statement.start,
+                primary: statement.start..statement.start + "discard".len(),
                 related: None,
                 message: "this expression returns Unit. Keep the expression and remove `discard`"
                     .into(),
@@ -148,12 +177,12 @@ impl Fact {
             },
             Self::Discard {
                 ty: Ty::Result(..),
-                keyword,
+                statement,
                 ..
             } => Finding {
                 id: DISCARDED_RESULT,
-                statement: keyword.start,
-                primary: keyword.clone(),
+                statement: statement.start,
+                primary: statement.start..statement.start + "discard".len(),
                 related: None,
                 message: "this discard ignores a Result. Handle the error or explain why it can be ignored"
                     .into(),
@@ -164,15 +193,16 @@ impl Fact {
     }
 }
 
-impl Finding {
+impl Finding<'_> {
     fn diagnostic(
         &self,
+        code: &str,
         text: &str,
         span: &Span,
         original: impl Fn(Span) -> Span,
     ) -> Diagnostic<()> {
         let mut diag = Diagnostic::warning()
-            .with_code(self.id)
+            .with_code(code)
             .with_message(&self.message)
             .with_label(Label::primary((), span.clone()));
         if let Some((other, label)) = &self.related {
@@ -194,7 +224,9 @@ impl Finding {
 }
 
 pub fn report(graph: Option<&Graph>, units: &[Checked]) -> Result<u8, String> {
-    let levels = policy::levels(graph)?;
+    let registry = policy::Registry::read(graph)?;
+    let levels = &registry.levels;
+    let rules = registry.approved_rules()?;
     let mut reports = BTreeMap::new();
     let mut originals = BTreeMap::new();
     for unit in units {
@@ -215,10 +247,12 @@ pub fn report(graph: Option<&Graph>, units: &[Checked]) -> Result<u8, String> {
             }
         }
         let mut rendered_files = BTreeMap::new();
+        let project = wasm::findings(&rules, &unit.lints)?;
         for finding in unit
             .lints
             .iter()
             .filter_map(|fact| fact.finding(&unit.sources.text))
+            .chain(project)
         {
             let level = levels[finding.id];
             if level == Level::Off {
@@ -228,7 +262,11 @@ pub fn report(graph: Option<&Graph>, units: &[Checked]) -> Result<u8, String> {
             let (path, text, base) = files[i];
             let original = |s: Span| unit.sources.original_span(i, s.start - base..s.end - base);
             let span = original(finding.primary.clone());
-            let diag = finding.diagnostic(text, &span, original);
+            let code = match rules.get(finding.id) {
+                Some(rule) => format!("{}@{}", finding.id, rule.version),
+                None => finding.id.to_owned(),
+            };
+            let diag = finding.diagnostic(&code, text, &span, original);
             let file = rendered_files
                 .entry(i)
                 .or_insert_with(|| SimpleFile::new(path.to_string_lossy(), text));
@@ -258,7 +296,7 @@ pub fn report(graph: Option<&Graph>, units: &[Checked]) -> Result<u8, String> {
     let mut expected = BTreeMap::new();
     for (path, text) in originals {
         for (index, line) in text.lines().enumerate() {
-            if let Some(id) = policy::expectation(line, &levels, graph.is_none())
+            if let Some(id) = policy::expectation(line, levels, graph.is_none())
                 .map_err(|e| format!("{}:{}: {e}", path.display(), index + 1))?
             {
                 expected.insert((path, index + 1, id), 0);

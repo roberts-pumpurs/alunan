@@ -1,5 +1,8 @@
+use super::wasm::Rule;
 use crate::adr_0068_packages::Graph;
+use semver::Version;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -26,19 +29,53 @@ struct Policy {
     version: u32,
     #[serde(default)]
     levels: BTreeMap<String, String>,
-    rules: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    rules: BTreeMap<String, Definition>,
 }
 
-fn read(root: &Path) -> io::Result<String> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Definition {
+    version: String,
+    abi: u32,
+    sha256: String,
+    message: String,
+}
+
+struct Snapshot {
+    definition: Definition,
+    source: String,
+    digest: String,
+}
+
+pub(super) struct Registry {
+    pub levels: BTreeMap<String, Level>,
+    modules: BTreeMap<String, Snapshot>,
+    trust: Option<String>,
+}
+
+fn digest(prefix: &[u8], text: &str) -> String {
+    Sha256::new()
+        .chain_update(prefix)
+        .chain_update(text.as_bytes())
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn read(root: &Path, id: Option<&str>) -> io::Result<String> {
     use rustix::fs::{Mode, OFlags, open, openat};
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let dir = open(root.join("lints"), flags | OFlags::DIRECTORY, Mode::empty())?;
-    let file = fs::File::from(openat(
-        dir,
-        "policy.toml",
-        flags | OFlags::NONBLOCK,
-        Mode::empty(),
-    )?);
+    let mut dir = open(root.join("lints"), flags | OFlags::DIRECTORY, Mode::empty())?;
+    let file = if let Some(id) = id {
+        let (namespace, name) = id.split_once('/').unwrap();
+        dir = openat(dir, namespace, flags | OFlags::DIRECTORY, Mode::empty())?;
+        format!("{name}.wat")
+    } else {
+        "policy.toml".into()
+    };
+    let file = fs::File::from(openat(dir, file, flags | OFlags::NONBLOCK, Mode::empty())?);
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("expected a regular file"));
     }
@@ -46,63 +83,169 @@ fn read(root: &Path) -> io::Result<String> {
     let mut text = String::new();
     file.take(LIMIT + 1).read_to_string(&mut text)?;
     if text.len() as u64 > LIMIT {
-        return Err(io::Error::other("lint policy exceeds 256 KiB"));
+        return Err(io::Error::other("lint input exceeds 256 KiB"));
     }
     Ok(text)
 }
 
-pub(super) fn levels(graph: Option<&Graph>) -> Result<BTreeMap<&'static str, Level>, String> {
-    if env::var_os("ALUNAN_LINT_TRUST").is_some() {
-        return Err("lint does not support ALUNAN_LINT_TRUST yet".into());
-    }
-    let mut levels = BTreeMap::from([
-        (SELF_COMPARISON, Level::Warn),
-        (SELF_ASSIGNMENT, Level::Warn),
-        (OVERWRITTEN_BYTE, Level::Warn),
-        (REDUNDANT_DISCARD, Level::Warn),
-        (DISCARDED_RESULT, Level::Off),
-    ]);
-    let Some(graph) = graph else {
-        return Ok(levels);
-    };
-    let text = match read(&graph.root) {
-        Ok(text) => text,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(levels),
-        Err(e) => return Err(format!("lints/policy.toml: {e}")),
-    };
-    let policy: Policy = toml::from_str(&text).map_err(|e| format!("lints/policy.toml: {e}"))?;
-    if policy.version != 1 {
-        return Err(format!(
-            "lints/policy.toml: expected version 1, found {}",
-            policy.version
-        ));
-    }
-    if policy.rules.is_some() {
-        return Err("lints/policy.toml: project rules are not supported yet".into());
-    }
-    for (id, level) in policy.levels {
-        let slot = levels
-            .get_mut(id.as_str())
-            .ok_or_else(|| format!("lints/policy.toml: unknown built-in lint `{id}`"))?;
-        *slot = match level.as_str() {
-            "warn" => Level::Warn,
-            "off" => Level::Off,
-            "deny" => Level::Deny,
-            _ => {
+impl Registry {
+    pub fn read(graph: Option<&Graph>) -> Result<Self, String> {
+        let mut registry = Self {
+            levels: BTreeMap::from([
+                (SELF_COMPARISON.into(), Level::Warn),
+                (SELF_ASSIGNMENT.into(), Level::Warn),
+                (OVERWRITTEN_BYTE.into(), Level::Warn),
+                (REDUNDANT_DISCARD.into(), Level::Warn),
+                (DISCARDED_RESULT.into(), Level::Off),
+            ]),
+            modules: BTreeMap::new(),
+            trust: None,
+        };
+        let Some(graph) = graph else {
+            return Ok(registry);
+        };
+        let text = match read(&graph.root, None) {
+            Ok(text) => text,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(registry),
+            Err(e) => return Err(format!("lints/policy.toml: {e}")),
+        };
+        let policy: Policy =
+            toml::from_str(&text).map_err(|e| format!("lints/policy.toml: {e}"))?;
+        if policy.version != 1 {
+            return Err(format!(
+                "lints/policy.toml: expected version 1, found {}",
+                policy.version
+            ));
+        }
+        if policy.rules.len() > 32 {
+            return Err("lints/policy.toml: at most 32 project rules".into());
+        }
+        for (id, definition) in policy.rules {
+            if !project_id(&id) {
                 return Err(format!(
-                    "lints/policy.toml: expected off, warn or deny for `{id}`, found {level:?}"
+                    "lints/policy.toml: invalid or reserved rule ID {id:?}"
                 ));
             }
-        };
+            if definition.abi != 1 {
+                return Err(format!(
+                    "lints/policy.toml: {id} expected ABI 1, found {}",
+                    definition.abi
+                ));
+            }
+            Version::parse(&definition.version)
+                .map_err(|e| format!("lints/policy.toml: {id} version: {e}"))?;
+            if definition.message.trim().is_empty()
+                || definition.message.contains(char::is_control)
+                || definition.message.contains(['\u{2028}', '\u{2029}'])
+            {
+                return Err(format!(
+                    "lints/policy.toml: {id} requires a single-line message without control characters"
+                ));
+            }
+            let source = read(&graph.root, Some(&id))
+                .map_err(|e| format!("{id} read lints/{id}.wat: {e}"))?;
+            let digest = digest(b"", &source);
+            registry.levels.insert(id.clone(), Level::Off);
+            registry.modules.insert(
+                id,
+                Snapshot {
+                    definition,
+                    source,
+                    digest,
+                },
+            );
+        }
+        for (id, level) in policy.levels {
+            let slot = registry
+                .levels
+                .get_mut(&id)
+                .ok_or_else(|| format!("lints/policy.toml: unknown lint {id:?}"))?;
+            *slot = match level.as_str() {
+                "warn" => Level::Warn,
+                "off" => Level::Off,
+                "deny" => Level::Deny,
+                _ => {
+                    return Err(format!(
+                        "lints/policy.toml: expected off, warn or deny for {id:?}, found {level:?}"
+                    ));
+                }
+            };
+        }
+        registry.trust = Some(digest(b"alunan-lint-v1", &text));
+        Ok(registry)
     }
-    Ok(levels)
+
+    fn check_pins(&self, required_by: Option<&str>) -> Result<(), String> {
+        for (id, module) in &self.modules {
+            if module.digest != module.definition.sha256 {
+                return Err(format!(
+                    "{id} pin lints/{id}.wat: expected sha256 {:?}, found {}",
+                    module.definition.sha256, module.digest
+                ));
+            }
+        }
+        if let Some(actual) = env::var_os("ALUNAN_LINT_TRUST") {
+            let expected = self
+                .trust
+                .as_ref()
+                .ok_or("ALUNAN_LINT_TRUST supplied without lints/policy.toml")?;
+            if actual != expected.as_str() {
+                return Err(format!(
+                    "lints/policy.toml: ALUNAN_LINT_TRUST mismatch, expected {expected}, found {actual:?}"
+                ));
+            }
+        } else if let Some(id) = required_by {
+            return Err(format!(
+                "{id} trust lints/{id}.wat: missing ALUNAN_LINT_TRUST. Review lints/policy.toml and run alunan lint inspect"
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn inspect(&self) -> Result<(), String> {
+        for (id, level) in &self.levels {
+            let level = match level {
+                Level::Warn => "warn",
+                Level::Deny => "deny",
+                Level::Off => "off",
+            };
+            match self.modules.get(id) {
+                Some(module) => println!(
+                    "{id} {level} version={} abi=1 lints/{id}.wat sha256={}",
+                    module.definition.version, module.digest
+                ),
+                None => println!("{id} {level} built-in"),
+            }
+        }
+        self.check_pins(None)?;
+        if let Some(trust) = &self.trust {
+            println!("trust ID: {trust}");
+        }
+        Ok(())
+    }
+
+    pub fn approved_rules(&self) -> Result<BTreeMap<&str, Rule<'_>>, String> {
+        let enabled = self
+            .modules
+            .iter()
+            .filter(|(id, _)| self.levels[*id] != Level::Off);
+        self.check_pins(enabled.clone().next().map(|(id, _)| id.as_str()))?;
+        enabled
+            .map(|(id, module)| {
+                let definition = &module.definition;
+                let rule = Rule::compile(&module.source, &definition.version, &definition.message)
+                    .map_err(|e| format!("{id} validate lints/{id}.wat: {e}"))?;
+                Ok((id.as_str(), rule))
+            })
+            .collect()
+    }
 }
 
-pub(super) fn expectation(
+pub(super) fn expectation<'a>(
     line: &str,
-    levels: &BTreeMap<&'static str, Level>,
+    levels: &'a BTreeMap<String, Level>,
     standalone: bool,
-) -> Result<Option<&'static str>, String> {
+) -> Result<Option<&'a str>, String> {
     let Some(comment) = line.trim_start().strip_prefix("//") else {
         return Ok(None);
     };
@@ -116,7 +259,7 @@ pub(super) fn expectation(
     }
     match levels.get_key_value(id) {
         Some((_, Level::Off)) => Ok(None),
-        Some((&id, _)) => Ok(Some(id)),
+        Some((id, _)) => Ok(Some(id)),
         None if standalone && project_id(id) => Ok(None),
         None => Err(format!("unknown lint-expect ID `{id}`")),
     }
