@@ -15,9 +15,14 @@ from pathlib import Path
 HERE = Path("scripts/mlir/scalar")
 TASKS = Path("examples/tasks/src/lib.alu")
 CHOOSE = HERE / "fixtures/choose.alu"
+ARGUMENT_BYTES = HERE / "fixtures/argument-bytes.alu"
 ALUNAN = Path(os.environ["ALUNAN"]).resolve()
 TARGET = ("--target", "aarch64-apple-darwin")
 CLANG = ("clang", "-target", "arm64-apple-macosx11.0.0", "-O2")
+
+
+def count_inputs(statuses):
+    return {(b"x",) * count: status for count, status in statuses.items()}
 
 
 def cases():
@@ -29,20 +34,36 @@ def cases():
         expr = f"exitStatus({n})"
         if n > 255:
             expr = f"if {expr} == 2 {{ 2 }} else {{ 41 }}"
-        yield f"exit-{n}", f"{status}\n\nfn main() -> Int {{ {expr} }}\n", {0: expected}
-    yield "choose-7", choose, {0: 6}
-    yield "choose-negative", choose.replace("choose(7)", "choose(-1)"), {0: 3}
-    yield "choose-edited", choose.replace("{ 6 }", "{ 9 }"), {0: 9}
+        yield f"exit-{n}", f"{status}\n\nfn main() -> Int {{ {expr} }}\n", {(): expected}
+    yield "choose-7", choose, {(): 6}
+    yield "choose-negative", choose.replace("choose(7)", "choose(-1)"), {(): 3}
+    yield "choose-edited", choose.replace("{ 6 }", "{ 9 }"), {(): 9}
 
-    # Keys count user arguments. argv[0] adds one to the helper's input.
+    # argv[0] adds one to the helper's input.
     main = f"{status}\n\nfn main(argv: &[Bytes]) -> Int"
     call = "exitStatus(argv.len())"
-    yield "argv", f"{main} {{ {call} }}\n", {
+    yield "argv", f"{main} {{ {call} }}\n", count_inputs({
         0: 1, 1: 2, 253: 254, 254: 255, 255: 2, 256: 2,
-    }
+    })
     # Observe the helper result before process exit maps out-of-range values to 2.
-    yield "argv-compare", f"{main} {{ if {call} == 2 {{ 2 }} else {{ 41 }} }}\n", {
+    yield "argv-compare", f"{main} {{ if {call} == 2 {{ 2 }} else {{ 41 }} }}\n", count_inputs({
         0: 41, 1: 2, 253: 41, 254: 41, 255: 2, 256: 2,
+    })
+
+    # examples/search/src/flags.alu rejects empty globs and a leading '!'.
+    yield "argument-bytes", ARGUMENT_BYTES.read_text(), {
+        (): 11,
+        (b"",): 12,
+        (b"!",): 13,
+        (b"a",): 14,
+        (b"!a",): 13,
+        (b"a!",): 14,
+        (b"!", b"a"): 13,
+        (b"a", b"!"): 14,
+        (b"~",): 14,
+        (b"\x7f",): 15,
+        (b"\x80",): 15,
+        (b"\xff",): 15,
     }
 
 
@@ -84,8 +105,11 @@ def link_mlir(out):
     mlir = out / "scalar.mlir"
     obj = stage("object.py", "python3", "-B", HERE.parent / "object.py", mlir, out, stdout=log)
     obj["steps"] = [json.loads(line) for line in log.read_text().splitlines()]
+    dwarf = stage(
+        "verify-dwarf", "llvm-dwarfdump", "--verify", out / "mask.o", stdout=out / "dwarf.txt"
+    )
     link = stage("link-mlir", *CLANG, out / "mask.o", "-o", out / "mlir")
-    return [obj, link]
+    return [obj, dwarf, link]
 
 
 def cpu_seconds():
@@ -93,32 +117,31 @@ def cpu_seconds():
     return usage.ru_utime + usage.ru_stime
 
 
-def check(proc, status, count):
+def check(proc, status, argv):
     expected = (status, b"", b"")
     actual = (proc.returncode, proc.stdout, proc.stderr)
     if actual != expected:
-        raise SystemExit(
-            f"{proc.args[0]} with {count} user args returned {actual!r}, expected {expected!r}"
-        )
+        inputs = f"{len(argv)} user args" if all(arg == b"x" for arg in argv) else repr(argv)
+        raise SystemExit(f"{proc.args[0]} with {inputs} returned {actual!r}, expected {expected!r}")
     return proc.returncode
 
 
 def verify(command, expected, *, env=None):
     results = {}
-    for count, status in expected.items():
-        proc = sp.run(command + ["x"] * count, capture_output=True, env=env, check=False)
-        results[count] = check(proc, status, count)
+    for argv, status in expected.items():
+        proc = sp.run([*command, *argv], capture_output=True, env=env, check=False)
+        results[argv] = check(proc, status, argv)
     return results
 
 
-def sample(case, backend, run):
-    args = case["commands"][backend] + ["x"] * run["user_args"]
+def sample(case, backend, argv, status):
+    args = [*case["commands"][backend], *argv]
     cpu = cpu_seconds()
     start = time.perf_counter_ns()
     proc = sp.run(args, capture_output=True, check=False)
     wall_ns = time.perf_counter_ns() - start
     cpu_ns = round((cpu_seconds() - cpu) * 1e9)
-    check(proc, run["expected"], run["user_args"])
+    check(proc, status, argv)
     return {"backend": backend, "wall_ns": wall_ns, "cpu_ns": cpu_ns}
 
 
@@ -135,8 +158,11 @@ def references(out, program, expected):
 
 
 def main_instructions(obj):
-    listing = output("llvm-objdump", "--no-show-raw-insn", "--disassemble-symbols=_main", obj)
+    listing = output(
+        "llvm-objdump", "--no-show-raw-insn", "--line-numbers", "--disassemble-symbols=_main", obj
+    )
     _, body = listing.split("<_main>:\n")
+    body = body.replace(str(obj.parent.absolute() / "source.alu"), "source.alu")
     return [" ".join(line.split()) for line in body.splitlines()]
 
 
@@ -148,19 +174,28 @@ def prepare(out, program, expected):
     return {
         "source_sha256": sha256(out / "source.alu"),
         "commands": commands,
-        "inputs": [
-            {
-                "user_args": count,
+        "inputs": {
+            argv: {
                 "expected": status,
-                "verified": {name: codes[count] for name, codes in statuses.items()},
+                "verified": {name: codes[argv] for name, codes in statuses.items()},
                 "pairs": [],
             }
-            for count, status in expected.items()
-        ],
+            for argv, status in expected.items()
+        },
         "build": {"c": c, "mlir": mlir},
         "bytes": {name: (out / name).stat().st_size for name in ("c.o", "c", "mask.o", "mlir")},
         "main": {name: main_instructions(out / name) for name in ("c.o", "mask.o")},
     }
+
+
+def report_inputs(inputs):
+    rows = []
+    for argv, run in inputs.items():
+        row = {"user_args": len(argv)}
+        if any(arg != b"x" for arg in argv):
+            row["argv_hex"] = [arg.hex() for arg in argv]
+        rows.append({**row, **run})
+    return rows
 
 
 def sha256(path):
@@ -180,13 +215,13 @@ def main():
         parser.error("--pairs must be positive")
     out = Path(os.path.relpath(args.out))
     out.mkdir(parents=True)
-    tools = ("clang", "mlir-opt", "mlir-translate", "opt", "llc", "llvm-objdump")
+    tools = ("clang", "mlir-opt", "mlir-translate", "opt", "llc", "llvm-objdump", "llvm-dwarfdump")
     inputs = (
-        TASKS, CHOOSE, HERE / "bench.py", HERE / "lower.py",
+        TASKS, CHOOSE, ARGUMENT_BYTES, HERE / "bench.py", HERE / "lower.py",
         HERE.parent / "checked_ir.py", HERE.parent / "object.py",
     )
     report = {
-        "version": 2,
+        "version": 3,
         "command": ["python3", "-B", HERE / "bench.py", out, "--pairs", str(args.pairs)],
         "revision": output("git", "rev-parse", "HEAD"),
         "alunan_sha256": sha256(ALUNAN),
@@ -197,7 +232,8 @@ def main():
         "versions": {tool: output(tool, "--version").splitlines()[:2] for tool in tools},
         "sha256": {str(p): sha256(p) for p in inputs},
         "method": "Run the interpreter with empty PATH, then build C and MLIR once per source "
-                  "with default proof settings. Append 'x' user_args times to each command. "
+                  "with default proof settings. Append each argv_hex entry as raw bytes, "
+                  "or 'x' user_args times when argv_hex is absent. "
                   "argv.len() includes the program name. Check every engine against expected "
                   "status and empty stdout and stderr before sampling. Recheck each sample. "
                   "object.py includes inspection and all nested steps. "
@@ -212,8 +248,11 @@ def main():
     for i in range(args.pairs):
         order = ("mlir", "c") if i % 2 else ("c", "mlir")
         for case in report["cases"].values():
-            for run in case["inputs"]:
-                run["pairs"].append([sample(case, backend, run) for backend in order])
+            for argv, run in case["inputs"].items():
+                pair = [sample(case, backend, argv, run["expected"]) for backend in order]
+                run["pairs"].append(pair)
+    for case in report["cases"].values():
+        case["inputs"] = report_inputs(case["inputs"])
     data = json.dumps(report, indent=1, default=lambda p: "$ALUNAN" if p == ALUNAN else str(p))
     (out / "report.json").write_text(data + "\n")
 

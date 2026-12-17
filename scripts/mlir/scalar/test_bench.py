@@ -1,5 +1,6 @@
 """Reject incorrect linked results and unexpected output."""
 
+import re
 import subprocess as sp
 import tempfile
 import unittest
@@ -32,7 +33,8 @@ class References(unittest.TestCase):
                 _, _, results[name] = bench.references(Path(tmp) / name, program, expected)
             for name in ("argv", "argv-compare"):
                 for engine in ("interpreter", "c"):
-                    self.assertEqual(set(results[name][engine]), {0, 1, 253, 254, 255, 256})
+                    counts = {len(argv) for argv in results[name][engine]}
+                    self.assertEqual(counts, {0, 1, 253, 254, 255, 256})
             with self.assertRaises(SystemExit):
                 bench.verify([Path(tmp) / "choose-7/c"], results["choose-edited"]["interpreter"])
 
@@ -51,16 +53,46 @@ class References(unittest.TestCase):
                 bench.link_mlir(out)
                 command = [out / "mlir"]
                 if name == "argv":
-                    self.assertEqual(bench.verify(command, expected)[255], 2)
+                    self.assertEqual(bench.verify(command, expected)[(b"x",) * 255], 2)
                 else:
                     with self.assertRaisesRegex(SystemExit, r"255 user args returned \(41,"):
                         bench.verify(command, expected)
+
+    def test_argument_bytes_comparison(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "argument-bytes"
+            program, expected = next(
+                (source, inputs) for name, source, inputs in bench.cases()
+                if name == "argument-bytes"
+            )
+            bench.prepare(out, program, expected)
+            path = out / "scalar.mlir"
+            # Invert the leading '!' comparison without changing the empty check.
+            comparison = r"cmpi eq,(?=.* : i8 .*:5:8\))"
+            path.write_text(re.sub(comparison, "cmpi ne,", path.read_text()))
+            bench.link_mlir(out)
+            with self.assertRaisesRegex(SystemExit, r"\(b'!',\) returned \(14,"):
+                bench.verify([out / "mlir"], expected)
+
+    def test_report_preserves_raw_arguments(self):
+        rows = bench.report_inputs({
+            (): {"expected": 11},
+            (b"",): {"expected": 12},
+            (b"\xff", b"!"): {"expected": 15},
+            (b"x",) * 256: {"expected": 2},
+        })
+        self.assertEqual(rows, [
+            {"user_args": 0, "expected": 11},
+            {"user_args": 1, "argv_hex": [""], "expected": 12},
+            {"user_args": 2, "argv_hex": ["ff", "21"], "expected": 15},
+            {"user_args": 256, "expected": 2},
+        ])
 
     def test_unexpected_output(self):
         for stream in ("stdout", "stderr"):
             command = ["python3", "-B", "-c", f"import sys; print(1, file=sys.{stream})"]
             with self.subTest(stream=stream), self.assertRaises(SystemExit):
-                bench.verify(command, {0: 0})
+                bench.verify(command, {(): 0})
 
 
 if __name__ == "__main__":
