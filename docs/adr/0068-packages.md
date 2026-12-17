@@ -135,6 +135,11 @@ workspace manifest. Include its root package when present. Reject
 duplicate member names and membership in two workspaces. Sharing a
 directory ancestor creates no dependency edge.
 
+[Workspace discovery](0162-workspace-membership.md) checks all members
+before it selects a package. Each member must resolve inside its workspace
+so a command in that directory can find the same lockfile. Declare
+dependencies on the package that imports them.
+
 | Command | Selection |
 | --- | --- |
 | `alunan check examples/stream.alu` | Standalone crate rooted at that file. No implicit package dependencies. |

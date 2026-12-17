@@ -175,6 +175,86 @@ pub fn package_hint(file: &Path) -> Option<String> {
     ))
 }
 
+// A command from a workspace root must see the same owner as a command
+// from each member. Read each ancestor's membership list once per graph.
+#[derive(Default)]
+struct WorkspaceIndex {
+    members: Map<PathBuf, Set<PathBuf>>,
+    seen: Set<PathBuf>,
+}
+
+impl WorkspaceIndex {
+    fn owner<'a>(&mut self, package: &'a Path) -> Result<Option<&'a Path>, String> {
+        let mut owner: Option<&Path> = None;
+        for dir in package.ancestors() {
+            if self.seen.insert(dir.to_owned())
+                && dir.join("alunan.toml").is_file()
+                && let Some(paths) = workspace_members(dir)?
+            {
+                self.members.insert(dir.to_owned(), paths);
+            }
+            let Some(paths) = self.members.get(dir) else {
+                continue;
+            };
+            if dir != package && !paths.contains(package) {
+                continue;
+            }
+            if let Some(other) = owner {
+                return Err(format!(
+                    "{} belongs to two workspaces: {} and {}",
+                    package.join("alunan.toml").display(),
+                    other.join("alunan.toml").display(),
+                    dir.join("alunan.toml").display()
+                ));
+            }
+            owner = Some(dir);
+        }
+        Ok(owner)
+    }
+}
+
+fn workspace_members(dir: &Path) -> Result<Option<Set<PathBuf>>, String> {
+    let manifest = read(dir)?;
+    if manifest.package.is_none() {
+        let missing = |key: &str| {
+            format!(
+                "{}: {key} requires [package]",
+                dir.join("alunan.toml").display()
+            )
+        };
+        if let Some((alias, _)) = manifest.dependencies.first_key_value() {
+            return Err(missing(&format!("dependencies.{alias}")));
+        }
+        if !manifest.verify.is_empty() {
+            return Err(missing("verify"));
+        }
+        if manifest.rust.allocator.is_some() {
+            return Err(missing("rust.allocator"));
+        }
+        if !manifest.rust.dependencies.is_empty() {
+            return Err(missing("rust.dependencies"));
+        }
+    }
+    let Some(ws) = manifest.workspace else {
+        return Ok(None);
+    };
+    let mut members = Set::new();
+    if manifest.package.is_some() {
+        members.insert(dir.to_owned());
+    }
+    for p in ws.members {
+        let member = directory(&dir.join(&p))?;
+        if !members.insert(member) {
+            return Err(format!(
+                "{}: duplicate workspace member {}",
+                dir.join("alunan.toml").display(),
+                p.display()
+            ));
+        }
+    }
+    Ok(Some(members))
+}
+
 impl Graph {
     pub fn discover() -> Result<Self, String> {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
@@ -186,47 +266,26 @@ impl Graph {
             .ancestors()
             .find(|p| p.join("alunan.toml").is_file())
             .ok_or("no alunan.toml in this directory or its parents")?;
-        let mut workspace = None;
-        for dir in current
-            .ancestors()
-            .filter(|p| p.join("alunan.toml").is_file())
-        {
-            let manifest = read(dir)?;
-            if manifest.package.is_none() && !manifest.verify.is_empty() {
+        let current = directory(current)?;
+        let mut index = WorkspaceIndex::default();
+        let root = index.owner(&current)?.unwrap_or(&current);
+        let members = index
+            .members
+            .get(root)
+            .cloned()
+            .unwrap_or_else(|| Set::from([current.clone()]));
+        for path in &members {
+            if !path.starts_with(root) {
                 return Err(format!(
-                    "{}: verify requires [package]",
-                    dir.join("alunan.toml").display()
+                    "{}: workspace member {} is outside the workspace root. Use a path dependency for an external library",
+                    root.join("alunan.toml").display(),
+                    path.display()
                 ));
             }
-            if manifest.package.is_none() && manifest.rust.allocator.is_some() {
-                return Err(format!(
-                    "{}: rust.allocator requires [package]",
-                    dir.join("alunan.toml").display()
-                ));
-            }
-            if manifest.package.is_none() && !manifest.rust.dependencies.is_empty() {
-                return Err(format!(
-                    "{}: rust.dependencies requires [package]",
-                    dir.join("alunan.toml").display()
-                ));
-            }
-            if let Some(ws) = manifest.workspace {
-                let mut members = vec![];
-                if manifest.package.is_some() {
-                    members.push(dir.to_owned());
-                }
-                for p in ws.members {
-                    members.push(directory(&dir.join(p))?);
-                }
-                if dir == current || members.iter().any(|p| p == current) {
-                    if workspace.is_some() {
-                        return Err("package belongs to two workspaces".into());
-                    }
-                    workspace = Some((dir, members));
-                }
+            if path != &current {
+                index.owner(path)?;
             }
         }
-        let (root, members) = workspace.unwrap_or((current, vec![current.to_owned()]));
         if members.is_empty() {
             return Err("empty workspace".into());
         }
@@ -234,7 +293,7 @@ impl Graph {
             root: root.into(),
             nodes: Map::new(),
             members: Map::new(),
-            current: current.into(),
+            current,
         };
         let mut names = Map::new();
         for path in members {

@@ -66,6 +66,97 @@ fn setup() -> tempfile::TempDir {
     tmp
 }
 #[test]
+fn workspace_membership_agrees_from_both_roots_and_every_member() {
+    let tmp = setup();
+    let outer = tmp.path();
+    let inner = outer.join("nested");
+    let device = inner.join("device");
+    write(&inner, "alunan.toml", "[workspace]\nmembers=['device']");
+    write(&device, "alunan.toml", &manifest("device"));
+    write(&device, "src/main.alu", "fn main() -> Unit {}");
+    ok(outer, &["check"]);
+    ok(&inner, &["check"]);
+    ok(&device, &["run", "--locked"]);
+    let locks = [outer, &inner].map(|dir| dir.join("alunan.lock"));
+    let original = locks.each_ref().map(|path| fs::read(path).unwrap());
+
+    std::os::unix::fs::symlink("nested/device", outer.join("alias")).unwrap();
+    write(
+        outer,
+        "alunan.toml",
+        "[workspace]\nmembers=['app','shared','alias']",
+    );
+    for cwd in [outer, &inner, &device, &outer.join("app/src")] {
+        for action in ["check", "build", "run"] {
+            let result = command(cwd, &[action]);
+            assert_eq!(result.status.code(), Some(2), "{cwd:?} {action}");
+            let error = String::from_utf8(result.stderr).unwrap();
+            for path in [outer, &inner, &device] {
+                let manifest = path.join("alunan.toml").canonicalize().unwrap();
+                assert!(error.contains(manifest.to_str().unwrap()), "{error}");
+            }
+            assert!(error.contains("belongs to two workspaces"), "{error}");
+        }
+    }
+    assert_eq!(
+        locks.each_ref().map(|path| fs::read(path).unwrap()),
+        original
+    );
+    assert!(!device.join("alunan.lock").exists());
+    assert!(!outer.join("target").exists());
+    assert!(!inner.join("target").exists());
+}
+
+#[test]
+fn workspace_only_manifest_cannot_silently_drop_a_dependency() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(
+        dir,
+        "alunan.toml",
+        "[workspace]\nmembers=['app','shared']\n[dependencies]\nshared={path='shared'}",
+    );
+    err(
+        &dir.join("app"),
+        &["check"],
+        "dependencies.shared requires [package]",
+    );
+    assert!(!dir.join("alunan.lock").exists());
+}
+
+#[test]
+fn workspace_members_must_find_the_same_lock_but_dependencies_can_live_elsewhere() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let root = dir.join("workspace");
+    let lib = dir.join("library");
+    let package = manifest("app") + "[dependencies]\nlibrary={path='../library'}\n[workspace]\n";
+    write(&lib, "alunan.toml", &manifest("library"));
+    write(&lib, "src/lib.alu", "pub fn status() -> Int { 0 }");
+    write(
+        &root,
+        "src/main.alu",
+        "use library::status; fn main() -> Int { status() }",
+    );
+    std::os::unix::fs::symlink("../library", root.join("alias")).unwrap();
+    for member in ["../library", "alias"] {
+        write(
+            &root,
+            "alunan.toml",
+            &format!("{package}members=['{member}']"),
+        );
+        err(&root, &["check"], "outside the workspace root");
+        assert!(!root.join("alunan.lock").exists());
+    }
+    write(&root, "alunan.toml", &format!("{package}members=['.']"));
+    err(&root, &["check"], "duplicate workspace member");
+    write(&root, "alunan.toml", &format!("{package}members=[]"));
+    ok(&root, &["check"]);
+    ok(&root.join("src"), &["run", "--locked"]);
+    assert!(!lib.join("alunan.lock").exists());
+}
+
+#[test]
 fn workspace_build_rejects_two_binaries_sharing_a_destination() {
     let tmp = setup();
     let dir = tmp.path();

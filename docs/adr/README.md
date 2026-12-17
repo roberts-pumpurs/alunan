@@ -211,6 +211,7 @@ a hardware-independent example before adopting it as a general rule.
 
 * [0040. Compiler distribution](0040-compiler-distribution.md)
 * [0068. Packages](0068-packages.md)
+* [0162. Find the same workspace lock from every member](0162-workspace-membership.md)
 * [0154. Verify every selected binary before installation](0154-package-build-outputs.md)
 * [0091. Rust crate dependencies and Cargo](0090_rust_support/0091-cargo-integration.md)
 
