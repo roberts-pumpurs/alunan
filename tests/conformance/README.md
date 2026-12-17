@@ -1,0 +1,33 @@
+# Integer and control flow conformance
+
+Run the corpus from the repository root with Python 3 and a 64-bit host
+compiler. Native builds need Apple's Command Line Tools on arm64 macOS
+or Zig on Linux. Set `ALUNAN` to an absolute path.
+
+```sh
+ALUNAN="$PWD/target/debug/alunan" python3 -B tests/conformance/run.py
+```
+
+[The runner](run.py) uses a temporary directory here for the package copy,
+lock file, home, caches and binaries. Each command has a 120-second limit.
+
+## Find a case
+
+* [The status package](status/src/main.alu) calls
+  [the task runner's `exitStatus`](../../examples/tasks/src/lib.alu)
+  through a [path dependency](status/alunan.toml). The arguments print
+  `last` then `next`. The package checks that 255 survives conversion and
+  256 becomes 2. Two calls to `checkedAdd` reach the largest `usize` and
+  then report overflow.
+* In [run.py](run.py), `main` changes `exitStatus(255)` to `exitStatus(256)`
+  in the copy. Both versions exit zero. The original prints `and` and
+  `kept` where the mutation prints `or`. See `execute` for the interpreter
+  and native checks against the expected bytes. Both require empty stderr.
+* Search for `diagnostics` in [run.py](run.py) for signed addition,
+  a missing operand, intermediate overflow, underflow, unguarded `toInt`
+  and a byte read before its guard. The `check` function finds the expected
+  expression in the UTF-8 bytes after a multibyte comment. It checks the
+  path, byte range and message in the [JSON report](../../docs/adr/0700-check-diagnostics.md).
+* The loop over `bits` checks the largest accepted `Int` conversion and
+  `usize` sum and rejects the next value. The host uses 64 bits.
+  `wasm32-wasip2` and `wasm32-wasip3` use 32 bits and run only `alunan check`.
