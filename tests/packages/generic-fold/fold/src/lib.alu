@@ -1,0 +1,9 @@
+pub fn fold<T: Copy>(items: &[T], initial: usize, step: fn(usize, T) -> usize) -> usize {
+    let mut acc = initial;
+    let mut i = 0;
+    while i < items.len() {
+        acc = step(acc, items[i]);
+        i += 1;
+    }
+    acc
+}
