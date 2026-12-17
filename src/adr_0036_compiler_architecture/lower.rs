@@ -1857,7 +1857,7 @@ impl Builder<'_> {
                     "bind or pass the reference, or use `.ptr.*` to read its byte",
                 ));
             }
-            Kind::Construct(name, fields) => self.construct(name, fields, span)?,
+            Kind::Construct(name, fields) => self.construct(name, fields, span, expected)?,
             Kind::Member(base, field) => return self.project(base, field, span),
             Kind::Index(bytes, index) => {
                 let seq = self.sequence(bytes)?;

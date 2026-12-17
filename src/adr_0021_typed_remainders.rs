@@ -47,8 +47,8 @@ impl Records {
             .flat_map(|(_, decl)| decl.fields.clone())
     }
 
-    pub fn declare(&mut self, mut declaration: Declaration) -> Record {
-        let records = self.0.get_mut();
+    pub fn declare(&self, mut declaration: Declaration) -> Record {
+        let mut records = self.0.borrow_mut();
         declaration.root = records.len();
         let record = declaration.record(declaration.root, [Some(0), Some(1)]);
         records.push(Rc::new(declaration));

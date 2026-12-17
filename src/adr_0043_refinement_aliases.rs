@@ -1,3 +1,4 @@
+pub mod generics;
 pub mod limits;
 pub mod policies;
 use crate::adr_0035_library_policies::Requirement;
@@ -99,6 +100,7 @@ pub struct Aliases {
     pub writes: crate::adr_0023_mixed_field_borrows::WriteSets,
     pub finish: crate::adr_0018_finish::Instances,
     wrappers: std::collections::HashSet<Errors>,
+    pub generic_records: BTreeMap<String, generics::Template>,
     pub records: crate::adr_0021_typed_remainders::Records,
     functions: BTreeMap<String, usize>,
     names: BTreeMap<String, Alias>,
@@ -558,6 +560,10 @@ impl Aliases {
     }
 
     pub fn ty(&self, t: &TypeName) -> Result<Ty> {
+        if self.generic_records.contains_key(&t.name) {
+            let pattern = generics::Pattern::resolve(self, &[], t)?;
+            return Ok(pattern.substitute(self, &[])?.unwrap());
+        }
         if self.permission(t).is_some() {
             return Err(Error::new(
                 t.span.clone(),
@@ -699,7 +705,9 @@ impl Pending {
                 fields, parameters, ..
             } => {
                 for StructField { ty, .. } in fields {
-                    if matches!(ty.name.as_str(), "String" | "Buffer" | "AppendFile") {
+                    if parameters.contains(&ty.name)
+                        || matches!(ty.name.as_str(), "String" | "Buffer" | "AppendFile")
+                    {
                         continue;
                     }
                     refs.push(ty);
@@ -860,6 +868,34 @@ fn resolve_field(
     })
 }
 
+fn check_copy(
+    aliases: &Aliases,
+    copy: bool,
+    f: &crate::adr_0035_library_policies::Field,
+    site: &crate::data::Span,
+) -> Result<()> {
+    if copy && f.ty.owns_resource() {
+        return Err(Error::new(
+            site.clone(),
+            format!("cannot implement Copy because `{}` owns storage", f.name),
+        ));
+    }
+    if copy && let Ty::Record(inner) = f.ty {
+        let nested = aliases.records.get(inner);
+        if !nested.copy {
+            return Err(Error::new(
+                site.clone(),
+                format!(
+                    "cannot implement Copy because field `{}` has move-only type {}",
+                    f.name, nested.name
+                ),
+            )
+            .related(nested.span.clone(), "move-only struct declared here"));
+        }
+    }
+    Ok(())
+}
+
 pub fn resolve(
     aliases: &mut Aliases,
     declarations: Vec<(String, Pending)>,
@@ -902,6 +938,37 @@ pub fn resolve(
                     copy,
                     span,
                 } => {
+                    let mut seen = BTreeSet::new();
+                    Error::collect(fields.iter().map(|field| {
+                        if field.name == "ptr" {
+                            return Err(Error::new(
+                                field.ty.span.clone(),
+                                "ptr is reserved for byte references",
+                            ));
+                        }
+                        if !seen.insert(field.name.clone()) {
+                            return Err(Error::new(
+                                field.ty.span.clone(),
+                                format!("duplicate field `{}` in {name}", field.name),
+                            ));
+                        }
+                        Ok(())
+                    }))?;
+                    if fields.iter().any(|field| {
+                        parameters.contains(&field.ty.name)
+                            || aliases.generic_records.contains_key(&field.ty.name)
+                                && field
+                                    .ty
+                                    .args
+                                    .iter()
+                                    .any(|arg| parameters.contains(&arg.name))
+                    }) {
+                        let template = generics::Template::declare(
+                            aliases, name, parameters, fields, copy, span,
+                        )?;
+                        aliases.generic_records.insert(name.to_owned(), template);
+                        return Ok(());
+                    }
                     if !matches!(parameters.len(), 0..=2 | 4)
                         || parameters.iter().collect::<BTreeSet<_>>().len() != parameters.len()
                     {
@@ -929,34 +996,10 @@ pub fn resolve(
                         copy,
                         span: span.clone(),
                     };
-                    let mut seen = BTreeSet::new();
                     declaration.fields = Error::collect(fields.into_iter().map(|field| {
-                        if field.name == "ptr" {
-                            return Err(Error::new(field.ty.span, "ptr is reserved for byte references"));
-                        }
-                        if !seen.insert(field.name.clone()) {
-                            return Err(Error::new(
-                                field.ty.span,
-                                format!("duplicate field `{}` in {name}", field.name),
-                            ));
-                        }
                         let site = field.ty.span.clone();
                         let f = resolve_field(aliases, field, &parameters)?;
-                        if copy && f.ty.owns_resource() {
-                            return Err(Error::new(
-                                site,
-                                format!("cannot implement Copy because `{}` owns storage", f.name),
-                            ));
-                        }
-                        if copy && let Ty::Record(inner) = f.ty {
-                            let nested = aliases.records.get(inner);
-                            if !nested.copy {
-                                return Err(Error::new(
-                                    site,
-                                    format!("cannot implement Copy because field `{}` has move-only type {}", f.name, nested.name),
-                                ).related(nested.span.clone(), "move-only struct declared here"));
-                            }
-                        }
+                        check_copy(aliases, copy, &f, &site)?;
                         Ok(std::rc::Rc::new(f))
                     }))?;
                     let record = aliases.records.declare(declaration);
