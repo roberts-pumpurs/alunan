@@ -29,9 +29,13 @@ fn package() -> tempfile::TempDir {
 }
 
 fn invoke(dir: &Path, args: &[&str]) -> Output {
+    invoke_with_home(dir, dir, args)
+}
+
+fn invoke_with_home(dir: &Path, home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_alunan"))
         .current_dir(dir)
-        .env("HOME", dir)
+        .env("HOME", home)
         .args(args)
         .output()
         .unwrap()
@@ -54,7 +58,10 @@ fn one_fold_visits_edges_and_ranges_in_order() {
 
 fn reject(file: &str, source: &str, reason: &str) {
     let package = package();
-    let dir = package.path();
+    rejected_edit(package.path(), file, source, reason);
+}
+
+fn rejected_edit(dir: &Path, file: &str, source: &str, reason: &str) -> Output {
     fs::write(dir.join(file), source).unwrap();
     let check = invoke(dir, &["check"]);
     let error = String::from_utf8_lossy(&check.stderr);
@@ -62,16 +69,68 @@ fn reject(file: &str, source: &str, reason: &str) {
     assert!(error.contains(file) && error.contains(reason), "{error}");
     assert_eq!(invoke(dir, &["run"]), check);
     assert_eq!(invoke(dir, &["build", "-o", "native"]), check);
+    check
 }
 
 #[test]
-fn indexing_requires_a_copy_bound_and_a_proven_index() {
-    reject("fold/src/lib.alu", &FOLD.replace("T: Copy", "T"), "Copy");
-    reject(
-        "fold/src/lib.alu",
-        &FOLD.replace("items[i]", "items[items.len()]"),
-        "cannot prove the record index",
+fn cached_fold_rechecks_the_helper_and_uses_the_current_callback() {
+    let package = package();
+    let dir = package.path();
+    let original = invoke(dir, &["run"]);
+    assert!(original.status.success(), "{original:?}");
+    let fresh = |args: &[&str]| invoke_with_home(dir, tempfile::tempdir().unwrap().path(), args);
+    let helper = "fold/src/lib.alu";
+    for (edit, reason) in [
+        (FOLD.replace("T: Copy", "T"), "Copy"),
+        (
+            FOLD.replace("items[i]", "items[items.len()]"),
+            "cannot prove the record index",
+        ),
+    ] {
+        let error = rejected_edit(dir, helper, &edit, reason);
+        assert_eq!(error, fresh(&["check"]));
+    }
+    fs::write(dir.join(helper), FOLD).unwrap();
+    let error = rejected_edit(
+        dir,
+        "src/main.alu",
+        &MAIN.replace("items, 1, target", "items, 1, limit"),
+        "callback `limit` does not match",
     );
+    assert_eq!(error, fresh(&["check"]));
+    let main = dir.join("src/main.alu");
+    fs::write(&main, MAIN.replace("edge.target", "edge.at")).unwrap();
+    let changed = invoke(dir, &["run"]);
+    assert_eq!(changed, fresh(&["run"]));
+    assert_eq!(changed.status.code(), Some(3), "{changed:?}");
+    let build = invoke(dir, &["build", "-o", "native"]);
+    assert!(build.status.success(), "{build:?}");
+    assert_eq!(Command::new(dir.join("native")).output().unwrap(), changed);
+    fs::write(main, MAIN).unwrap();
+    assert_eq!(invoke(dir, &["run"]), original);
+}
+
+#[test]
+fn an_unused_helper_cannot_transfer_a_named_element_implicitly() {
+    let package = package();
+    let root = package.path().join("fold");
+    let source = FOLD.replace(
+        "acc = step(acc, items[i]);",
+        "let item = items[i]; acc = step(acc, item);",
+    );
+    let file = root.join("src/lib.alu");
+    fs::write(&file, &source).unwrap();
+    let error = invoke(&root, &["check"]);
+    assert_eq!(error.status.code(), Some(2), "{error:?}");
+    assert!(
+        String::from_utf8_lossy(&error.stderr).contains("use move"),
+        "{error:?}"
+    );
+    for arg in ["copy item", "move item"] {
+        fs::write(&file, source.replace("item);", &format!("{arg});"))).unwrap();
+        let check = invoke(&root, &["check"]);
+        assert!(check.status.success(), "{check:?}");
+    }
 }
 
 #[test]
@@ -125,16 +184,18 @@ fn fold_requires_a_matching_seed_and_callback() {
     );
     reject(
         "src/main.alu",
-        &MAIN.replace("items, 1, target", "items, 1, limit"),
-        "callback `limit` does not match",
-    );
-    reject(
-        "src/main.alu",
         &MAIN.replace(
             "-> usize { digit(acc, edge.at) }",
             "-> Result<usize, Overflow> { Ok(digit(acc, edge.at)) }",
         ),
         "callback `offset` does not match",
+    );
+    reject(
+        "src/main.alu",
+        &MAIN
+            .replace("fn offset(", "fn offset(prefix: usize, ")
+            .replace("items, 1, offset", "items, 1, bind(offset, 1)"),
+        "expected a named callback",
     );
 }
 
