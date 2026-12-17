@@ -1,0 +1,118 @@
+use alloc::*;
+use core::rust::RustError;
+use foreign rust::matcher::{compile, find};
+use search::{assemble, fail, options, pieces, writeMatch};
+use std::fs::*;
+use std::io::*;
+
+struct SearchRoot implements PathPolicy { const pattern: Bytes = b"*" }
+enum NoFile { Stdin }
+enum CompileError { InvalidUtf8, InvalidPattern }
+enum MatchError { OffsetOverflow }
+type ScanError = MatchError | ReadError | OutOfMemory | Overflow | WriteFailure | Full;
+
+fn matched(result: Result<u32, RustError>) -> Result<Bool, MatchError> {
+    match move result {
+        Ok(_) => Ok(true),
+        Err(RustError.Code(code)) => {
+            if code == 3u32 { return Ok(false); }
+            Err(MatchError.OffsetOverflow)
+        },
+    }
+}
+
+fn compileError(code: u32) -> CompileError {
+    if code == 1u32 { return CompileError.InvalidUtf8; }
+    CompileError.InvalidPattern
+}
+
+fn failAt(path: Bytes, message: Bytes) -> Int needs Stderr {
+    discard Stderr.write(b"search-regex: ");
+    discard Stderr.write(path);
+    discard Stderr.write(b": ");
+    fail(message)
+}
+
+fn main<A>(argv: &[Bytes], root: &ReadDir<SearchRoot>, alloc: &mut Allocator<A>) -> Int
+    needs Stdin, Stdout, Stderr, Alloc<A>, Free<A>, Stall,
+    Foreign<rust::matcher>, Alloc<rust::system>, Free<rust::system>, Abort,
+    FsOpenRead<SearchRoot>, FsRead<SearchRoot>, FsClose<SearchRoot> {
+    let args = match options(argv) {
+        Ok(value) => move value,
+        Err(_) => { return fail(b"search-regex: specify only one output option"); },
+    };
+    let i = args.index;
+    if i >= argv.len() {
+        return fail(b"usage: search-regex [--json | --color] [--] PATTERN [FILE ...]");
+    }
+
+    let compiled = match compile(argv[i]) {
+        Ok(value) => move value,
+        Err(RustError.Code(code)) => {
+            return match compileError(code) {
+                CompileError.InvalidUtf8 => fail(b"search-regex: pattern is not valid UTF-8"),
+                CompileError.InvalidPattern => fail(b"search-regex: invalid pattern"),
+            };
+        },
+    };
+    defer compiled.release();
+
+    let mut found = false;
+    let stdin = i + 1 == argv.len();
+    let mut index = if stdin { i } else { i + 1 };
+    while index < argv.len() {
+        let path = if stdin { b"<stdin>" } else { argv[index] };
+        let mut file: Result<ReadFile<SearchRoot>, NoFile> = if !stdin {
+            match root.openRead(path) {
+                Ok(f) => Ok(move f),
+                Err(_) => { return failAt(path, b"cannot open file"); },
+            }
+        } else { Err(NoFile.Stdin) };
+        let result = attempt -> Result<Unit, ScanError> {
+            let mut chunk = [0u8; 8192];
+            let mut pending: Buffer<A> = Buffer.empty();
+            defer Buffer.free(move pending, alloc);
+            let mut number = 0;
+            loop {
+                let n = match &mut file {
+                    Ok(f) => readInto(f, &mut chunk)?,
+                    Err(_) => Stdin.read(&mut chunk)?,
+                };
+                let mut parts = pieces(&chunk[0..n]);
+                for part from parts.next() {
+                    let line = assemble(part, &mut pending, alloc)?;
+                    if line.ready {
+                        number = checkedAdd(number, 1)?;
+                        if matched(find(&compiled, line.text))? {
+                            writeMatch(args.output, b"", path, number, line.text)?;
+                            found = true;
+                        }
+                        pending.clear();
+                    }
+                }
+                if n == 0 { break; }
+            }
+            Ok(())
+        };
+        match move file {
+            Ok(f) => {
+                match ReadFile.close(move f) {
+                    Ok(_) => {},
+                    Err(_) => { return failAt(path, b"close failed"); },
+                };
+            },
+            Err(_) => {},
+        };
+        match move result {
+            Ok(_) => {},
+            Err(MatchError.OffsetOverflow) => { return fail(b"search-regex: match offset overflow"); },
+            Err(_: ReadError) => { return failAt(path, b"read failed"); },
+            Err(_: WriteFailure) => { return fail(b"search-regex: write failed"); },
+            Err(_: OutOfMemory) => { return fail(b"search-regex: out of memory"); },
+            Err(_: Full) => { return failAt(path, b"line number too long"); },
+            Err(_: Overflow) => { return failAt(path, b"too many lines"); },
+        };
+        index += 1;
+    }
+    if found { 0 } else { 1 }
+}

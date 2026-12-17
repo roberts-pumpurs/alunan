@@ -1,0 +1,14 @@
+[package]
+name = "search-regex"
+version = "0.1.0"
+
+[dependencies]
+search = { path = "../search" }
+
+[rust]
+allocator = "system"
+native-std = true
+native-entropy = { graph = "matcher", blake3 = "35481ea1c03bfe9e0b9cb19f42342e838f328c5e3e3ace06f026a8d4cb2e67d9", sources = "66493acd280243747fe938bf7f189af048a6ee351b9f6327caabe812512235c4" }
+
+[rust.dependencies]
+matcher = { path = "../rust-pattern/matcher", runtime = "std" }
