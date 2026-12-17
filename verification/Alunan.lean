@@ -2,8 +2,11 @@
 namespace Alunan.V3
 
 inductive Family where
-  | read | write | overflow | bounds
+  | read | write | overflow | bounds | memory | stream
   deriving BEq, DecidableEq
+
+def Family.includes (target source : Family) : Bool :=
+  source == target || (target == .stream && (source == .read || source == .write || source == .memory))
 
 inductive ReadError where
   | Failed | LineTooLong | WouldBlock | Denied | Encoding | BindingError
@@ -18,7 +21,7 @@ inductive WriteError where
 inductive Fault where
   | read (cause : ReadError)
   | write (cause : WriteError)
-  | overflow | bounds
+  | overflow | bounds | memory
   deriving DecidableEq
 
 def Fault.family : Fault → Family
@@ -26,9 +29,10 @@ def Fault.family : Fault → Family
   | .write _ => .write
   | .overflow => .overflow
   | .bounds => .bounds
+  | .memory => .memory
 
 inductive Ty where
-  | bool | u8 | u32 | u64 | usize | bytes | array | unit
+  | bool | u8 | u32 | u64 | usize | bytes | array | unit | allocator | buffer
   | result (ok : Ty) (err : Family)
   | capture (localType : Ty)
   deriving BEq, DecidableEq
@@ -40,13 +44,24 @@ def Ty.limit (bits : Nat) : Ty → Nat
   | .u32 => 2^32
   | .u64 => 2^64
   | .usize => 2^bits
-  | .bytes | .array | .result .. | .capture .. => 0
+  | .bytes | .array | .allocator | .buffer | .result .. | .capture .. => 0
 
 def Ty.unsigned : Ty → Bool
   | .u8 | .u32 | .u64 | .usize => true
   | _ => false
 
+-- Request numbers distinguish successive blocks of the same size.
+structure Buffer where
+  request : Nat
+  capacity : Nat
+  bytes : List Nat
+  deriving DecidableEq
+
+def Buffer.live (b : Buffer) := if b.capacity == 0 then none else some b
+
 inductive Value where
+  | allocator
+  | buffer (data : Buffer)
   | scalar (ty : Ty) (n : Nat)
   | bytes (data : List Nat)
   | view (owner first past : Nat)
@@ -55,14 +70,15 @@ inductive Value where
   deriving DecidableEq
 
 def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
-  | .view .. => false
+  | .allocator => expected == .allocator
+  | .buffer .. | .view .. => false
   | .scalar t n => expected == t && n < t.limit bits
   | .bytes xs => (expected == .bytes || expected == .array) && xs.length < 2^bits && xs.all (· < 256)
   | .ok v => match expected with
     | .result t _ => v.valid bits t
     | _ => false
   | .error e => match expected with
-    | .result _ family => e.family == family
+    | .result _ family => family.includes e.family
     | _ => false
 
 inductive Binary where
@@ -110,6 +126,13 @@ inductive Op where
   | take (src : Nat)
   | neg (src : Nat)
   | len (src : Nat)
+  | stdin (into : Nat)
+  | stdout (bytes : Nat)
+  | emptyBuffer
+  | bufferView (src : Nat)
+  | clear (dst : Nat)
+  | grow (dst bytes allocator : Nat)
+  | free (src allocator : Nat)
   | fill (byte size : Nat)
   | copyArray (src size : Nat)
   | storeByte (dst i byte : Nat)
@@ -196,13 +219,20 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
   return match i.op with
     | .constant n => n < t.limit p.bits
     | .bytes xs => t == .bytes && (Value.bytes xs).valid p.bits t
+    | .stdin x => t == .result .usize .read && has x .array
+    | .stdout x => t == .result .unit .write && has x .bytes
+    | .emptyBuffer => t == .buffer
+    | .bufferView x => t == .bytes && has x .buffer
+    | .clear x => t == .unit && has x .buffer
+    | .grow x y a => t == .result .unit .memory && has x .buffer && has y .bytes && has a .allocator
+    | .free x a => t == .unit && has x .buffer && has a .allocator
     | .fill b n => t == .array && i.dest ≥ d.params.length && b < 256 && n < 2^p.bits
     | .copyArray x n => t == .array && i.dest ≥ d.params.length && has x .array && n < 2^p.bits
     | .storeByte x k b => t == .unit && has x .array && has k .usize && has b .u8
     | .slice x a b =>
       ((t == .bytes && readable x) || (t == .array && has x .array && i.dest ≥ d.params.length)) &&
         has a .usize && has b .usize
-    | .copy x | .take x => t != .array && has x t
+    | .copy x | .take x => t != .array && t != .buffer && t != .allocator && has x t
     | .neg x => t == .bool && has x .bool
     | .len x => t == .usize && readable x
     | .index x k => t == .u8 && readable x && has k .usize
@@ -235,7 +265,7 @@ def Exit.valid (d : Definition) : Exit → Bool
   | .ret x => d.locals[x]? == some d.result
   | .retUnit => d.result == .unit
   | .retError x => match d.locals[x]?, d.result with
-    | some (.result _ a), .result _ b => a == b
+    | some (.result _ a), .result _ b => b.includes a
     | _, _ => false
   | .jump b => b < d.blocks.length
   | .branch x y n =>
@@ -247,17 +277,20 @@ def Exit.valid (d : Definition) : Exit → Bool
 
 -- Mutable loans are internal to a program. No array crosses a boundary.
 private def Ty.passable : Ty → Bool
-  | .array | .capture _ => false
+  | .array | .buffer | .allocator | .capture _ => false
   | .result t _ => t.passable
   | _ => true
 
+private def Ty.argument (t : Ty) := t == .allocator || t.passable
+
 private def validParams (params : List Ty) : Bool :=
   (params.takeWhile Ty.isCapture).all (fun t => t == .capture .usize || t == .capture .array) &&
-    (params.dropWhile Ty.isCapture).all (fun t => t == .array || t.passable)
+    params.count .allocator ≤ 1 &&
+    (params.dropWhile Ty.isCapture).all (fun t => t == .array || t.argument)
 
 def Program.wellFormed (p : Program) : Bool :=
   (p.bits == 32 || p.bits == 64) &&
-    p.root.params.all Ty.passable &&
+    p.root.params.all Ty.argument &&
     (p.assumptions.all fun a => a.params.all Ty.passable && a.result.passable) &&
     (p.root :: p.helpers).all fun d =>
     validParams d.params && d.result.passable &&
@@ -284,7 +317,22 @@ structure Site where
   handler : Nat
   deriving DecidableEq
 
+inductive InputReply where
+  | bytes (data : List Nat)
+  | error (cause : ReadError)
+  deriving DecidableEq
+
+inductive HostReply where
+  | read (reply : InputReply)
+  | write (failure : Option WriteError)
+  | allocate (success : Bool)
+  deriving DecidableEq
+
 inductive Event where
+  | input (limit : Nat) (reply : InputReply)
+  | output (bytes : List Nat) (failure : Option WriteError)
+  | growth (capacity : Nat) (success : Bool) (released : Option Buffer)
+  | cleanup (released : Option Buffer)
   | assumed (boundary : Boundary) (args : List Value) (answer : Value)
   | request (site : Site) (args : List Value)
   | reply (site : Site) (answer : Value)
@@ -305,6 +353,7 @@ structure Call where
 inductive Answer where
   | fixed (value : Value)
   | once (call : Call)
+  | host (reply : HostReply)
   deriving DecidableEq
 
 structure Machine where
@@ -324,6 +373,10 @@ def Program.replayEntry (p : Program) (args : List Value) (calls : List Call) : 
   guard (args.length == p.root.params.length)
   guard ((p.root.params.zip args).all fun (ty, v) => v.valid p.bits ty)
   return ⟨p.root.start 0 args, [], calls.map Answer.once, []⟩
+
+def Program.hostEntry (p : Program) (args : List Value) (replies : List HostReply) : Option Machine := do
+  let m ← p.entry args []
+  return {m with answers := replies.map Answer.host}
 
 private def Machine.answer (m : Machine) (bits k : Nat) (a : Assumption)
     (args : List Value) : Option Value := do
@@ -383,6 +436,10 @@ private def Region.disjoint (a b : Region) : Bool :=
     a.past ≤ b.first || b.past ≤ a.first
 
 private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
+  | .emptyBuffer => some (.buffer ⟨0, 0, []⟩)
+  | .bufferView x => do
+    let .buffer b ← f.read x | none
+    return .bytes b.bytes
   | .constant n => some (.scalar ty n)
   | .bytes xs => some (.bytes xs)
   | .fill b n => some (.bytes (List.replicate n b))
@@ -434,6 +491,7 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .ok v ← f.read x | none
     return v
   | .error e => some (.error e)
+  | .stdin .. | .stdout .. | .free .. | .clear .. | .grow ..
   | .call .. | .storeByte .. => none  -- These also update the frame in advance.
 
 inductive State where
@@ -452,6 +510,7 @@ inductive Transition where
 
 private def consume : List Answer → Event → List Answer
   | .once _ :: rest, .assumed .. => rest
+  | .host _ :: rest, .input .. | .host _ :: rest, .output .. | .host _ :: rest, .growth .. => rest
   | answers, _ => answers
 
 def Transition.apply (answers : List Answer) (trace : List Event) : Transition → State
@@ -504,7 +563,9 @@ def readReplyFits (bytes : List Nat) : Value → Bool
 -- parameter mapping from that instruction on every return path.
 private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
     Option Transition := do
-  if let .once _ :: _ := m.answers then guard (!m.callers.isEmpty)
+  match m.answers with
+  | .once _ :: _ | .host _ :: _ => guard (!m.callers.isEmpty)
+  | _ => pure ()
   if !d.params.any Ty.loan then return leave m.callers v
   let c :: rest := m.callers | none
   let parent ← p.lookup c.frame.function
@@ -527,12 +588,59 @@ private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
     frame ← frame.restore slot xs
   return leave ({c with frame} :: rest) v
 
+private def growBuffer (bits : Nat) (m : Machine) (next : Frame) (dest x y a : Nat) :
+    Option Transition := do
+  let .allocator ← next.read a | none
+  let .buffer b ← next.read x | none
+  let .bytes xs ← next.read y | none
+  let required := b.bytes.length + xs.length
+  let failed := next.store dest (.error .memory)
+  if required ≥ 2^bits then return .resume failed m.callers
+  let appended := fun block : Buffer =>
+    (next.store x (.buffer {block with bytes := b.bytes ++ xs})).store dest (.ok (.scalar .unit 0))
+  if required ≤ b.capacity then return .resume (appended b) m.callers
+  let .host (.allocate success) :: _ := m.answers | none
+  let capacity := max required (min (2^bits - 1) (2 * b.capacity))
+  if !success then return .resume failed m.callers (some (.growth capacity false none))
+  let request := 1 + m.trace.countP (fun e => match e with | .growth .. => true | _ => false)
+  return .resume (appended ⟨request, capacity, []⟩) m.callers (some (.growth capacity true b.live))
+
 private def advance (p : Program) (m : Machine) : Option Transition := do
   let f := m.active
   let d ← p.lookup f.function
   let block ← d.blocks[f.block]?
   if let some i := block.code[f.offset]? then
     let next := {f with offset := f.offset + 1}
+    if let .grow x y a := i.op then return ← growBuffer p.bits m next i.dest x y a
+    if let .clear x := i.op then
+      let .buffer b ← f.read x | none
+      let updated := next.store x (.buffer {b with bytes := []})
+      return .resume (updated.store i.dest (.scalar .unit 0)) m.callers
+    if let .free x a := i.op then
+      let .allocator ← f.read a | none
+      let .buffer b ← f.read x | none
+      let out := {next with slots := f.slots.set x none}
+      return .resume (out.store i.dest (.scalar .unit 0)) m.callers (some (.cleanup b.live))
+    if let .stdin x := i.op then
+      let region ← f.region x
+      let .bytes xs ← f.read region.owner | none
+      let .host (.read reply) :: _ := m.answers | none
+      let limit := region.past - region.first
+      let event := some (Event.input limit reply)
+      match reply with
+      | .error e => return .resume (next.store i.dest (.error (.read e))) m.callers event
+      | .bytes data =>
+        guard (data.length ≤ limit && data.all (· < 256))
+        let bytes := restoreRange xs data region.first (region.first + data.length)
+        let updated := next.store region.owner (.bytes bytes)
+        return .resume (updated.store i.dest (.ok (.scalar .usize data.length))) m.callers event
+    if let .stdout x := i.op then
+      let .bytes xs ← f.read x | none
+      let .host (.write failure) :: _ := m.answers | none
+      let result : Value := match failure with
+        | none => .ok (.scalar .unit 0)
+        | some e => .error (.write e)
+      return .resume (next.store i.dest result) m.callers (some (.output xs failure))
     if let .storeByte x k b := i.op then
       let region ← f.region x
       let .bytes xs ← f.read region.owner | none
