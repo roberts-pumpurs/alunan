@@ -104,7 +104,9 @@ a one-byte destination. It rejects every other shape before bus access.
 
 ProbeWrite issues the complete transaction. ProbeRead reads the latch.
 After arbitration loss the provider stops issuing commands immediately.
-Further calls on that port return BusError.Unavailable. The [emulator](../../examples/weather/verify.py)
+The port returns [BusError.ArbitrationLost](0160-enum-causes.md) with
+the write address, command or read address phase. Later valid calls
+return `BusError.Unavailable`. The [emulator](../../examples/weather/verify.py)
 injects loss at each of the three arbitration checks. It requires no
 STOP, sample read or lamp write on these paths. The virtual controller
 completes each command synchronously. These checks cover one endpoint

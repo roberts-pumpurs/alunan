@@ -319,6 +319,9 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             None => format!("UINT64_C({n})"),
         },
         Op::Bytes(bytes) => literal(bytes),
+        Op::EnumError(x, member) => {
+            format!("(Result){{.error={}, .value={}}}", tag(*member), local(*x))
+        }
         Op::ScalarError(x, c) => format!(
             "({}){{.error={}, .variant={}, {}}}",
             ty(body.locals[inst.dest].0),

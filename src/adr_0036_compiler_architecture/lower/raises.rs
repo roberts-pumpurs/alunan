@@ -118,7 +118,7 @@ impl Builder<'_> {
             &arg.kind
             && self.names.contains_key(name)
         {
-            let id = self.expr(arg)?;
+            let id = self.error_local(arg)?;
             let Ty::Error(member) = self.ty(id) else {
                 return Err(Error::new(arg.span.clone(), "expected an error value"));
             };

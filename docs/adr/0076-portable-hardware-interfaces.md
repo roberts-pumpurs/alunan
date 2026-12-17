@@ -199,6 +199,20 @@ Apply the same rules in `alunan check`, build and run.
 6. Inspect a fixed, exclusively owned instantiation for effect tags,
    runtime trait lookup, allocation and implicit locks. Require none.
 
+## I²C evidence
+
+Which part of the transfer can the caller trust after arbitration loss?
+Search for `ArbitrationLost` in [the endpoint](../../src/library/sensor.alu)
+and follow the [three controller checks](0086-virtual-board.md#sensor-endpoint).
+The [error](0160-enum-causes.md) identifies the interrupted phase.
+Each checked phase sends one byte. Loss confirms zero bytes in that
+phase and leaves the reply buffer untouched. A loss at the read
+address means the command already went out. The driver never resends it.
+
+The [retry example](../../examples/weather/retry.alu) checks the
+unavailable state through another handler. This endpoint has no
+multi-byte phase, partial reply or recovery command.
+
 ## GPIO evidence
 
 Does switching the lamp on prove that the line is high?

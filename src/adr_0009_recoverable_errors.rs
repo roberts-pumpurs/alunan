@@ -355,6 +355,33 @@ mod tests {
     use std::io;
 
     #[test]
+    fn error_positions_require_the_declared_enum_even_with_identical_variants() {
+        let source = include_str!("../tests/programs/enum-cause.alu");
+        for (original, replacement, diagnostic) in [
+            ("Operation | Phase", "Operation", "cannot return Phase"),
+            (
+                "Lost(Stage)",
+                "Lost(Operation)",
+                "expected Operation, found Phase",
+            ),
+            (
+                "Stopped(usize, Stage)",
+                "Stopped(usize, Operation)",
+                "expected Operation, found Phase",
+            ),
+            (
+                "needs Raise<Phase>",
+                "needs Raise<Operation>",
+                "requires Raise<Phase>",
+            ),
+        ] {
+            let bad = source.replace(original, replacement);
+            let error = compile(&bad).err().expect("accepted the wrong enum");
+            assert!(error.message.contains(diagnostic), "{error:?}");
+        }
+    }
+
+    #[test]
     fn result_pairs_preserve_each_error_through_a_move_and_propagation() {
         let source = r#"
             fn both() -> (Result<Unit, WriteError>, Result<Unit, WriteError>) {

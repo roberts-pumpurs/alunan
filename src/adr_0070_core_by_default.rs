@@ -39,14 +39,14 @@ pub const SOURCES: &[Source] = &[
     library!("std::time", "elapsedSince", "elapsedSince"),
     Source {
         provider: true,
-        ..library!("std::board::chipA", "sensor", ; "SensorPort", "ProbeRead", "ProbeWrite")
+        ..library!("std::board::chipA", "sensor", ; "SensorPort", "ProbeRead", "ProbeWrite", "ProbeStatus")
     },
     Source {
         provider: true,
         ..library!("std::board::chipA", "lamp", ; "Lamp", "LampWrite")
     },
     library!("std::hal::gpio", "gpio", ; "InputPin", "OutputPin", "OutputState", "PinError"),
-    library!("std::hal::i2c", "i2c", ; "BusError", "I2cWriteRead"),
+    library!("std::hal::i2c", "i2c", ; "BusError", "BusPhase", "I2cWriteRead"),
     library!("std::hal::serial", "serial", ; "Receive", "Transmit", "Drain", "Progress", "SerialFault", "SerialError"),
     library!("core::rust", "rust", ; "RustError"),
     library!("core::bytes", "find", "find"),

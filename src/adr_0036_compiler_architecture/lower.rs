@@ -1774,8 +1774,11 @@ impl Builder<'_> {
                     && let Some(&(id, _)) = self.names.get(name)
                 {
                     match self.ty(id) {
-                        Ty::Error(member) => {
-                            let id = self.expr(arg)?;
+                        Ty::Error(_) | Ty::Enum(_) => {
+                            let id = self.error_local(arg)?;
+                            let Ty::Error(member) = self.ty(id) else {
+                                unreachable!()
+                            };
                             if !errors.contains(member) {
                                 return Err(Error::new(
                                     arg.span.clone(),

@@ -3343,6 +3343,11 @@ fn slice_results_return_named_views_across_two_frames() {
 }
 
 #[test]
+fn fieldless_values_preserve_their_family_when_used_as_causes() {
+    compare_sanitized_program("enum-cause", "");
+}
+
+#[test]
 fn wrapped_transfer_preserves_both_words_and_their_tags() {
     compare_sanitized_program("wrapped-transfer", "");
 }

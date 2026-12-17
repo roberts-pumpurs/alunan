@@ -327,6 +327,10 @@ impl Aliases {
         (&decl.name, &decl.variants)
     }
 
+    pub fn enum_member(&self, id: EnumId) -> Errors {
+        self.enums[id.index].member
+    }
+
     pub fn enum_span(&self, id: EnumId) -> &crate::data::Span {
         &self.enums[id.index].span
     }

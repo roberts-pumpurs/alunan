@@ -40,7 +40,8 @@ enum on both sides. A match names every variant exactly once.
 There is no integer conversion, ordering or arithmetic on variants.
 
 Keep the existing [error rules](0009-recoverable-errors.md) for
-`Err` and error bindings. Matching a result can still transfer an
+`Err` and error bindings. A [named value](0160-enum-causes.md) can
+supply an error cause. Matching a result can still transfer an
 owned failure. A declaration with even one payload variant stays
 outside this value subset. Methods on records can use enum fields.
 An [enum method](0129-enum-methods.md) takes its receiver by value.

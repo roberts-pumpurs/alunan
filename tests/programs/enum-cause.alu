@@ -1,0 +1,48 @@
+enum Phase { Write, Read }
+enum Operation { Write, Read }
+type Stage = Phase;
+enum Failure { Lost(Stage), Stopped(usize, Stage) }
+
+fn fail(phase: Stage) -> Result<Unit, Operation | Phase> {
+    Err(phase)
+}
+
+fn report(phase: Phase, count: usize) -> Result<Unit, Failure> {
+    if count == 0 { return Err(Failure.Lost(phase)); }
+    Err(Failure.Stopped(count, phase))
+}
+
+fn interrupt(phase: Phase) -> Unit needs Raise<Phase> {
+    Raise.raise(phase)
+}
+
+fn main() -> Int {
+    let phase = Phase.Read;
+    match fail(phase) {
+        Err(Phase.Read) => {},
+        Err(_) => { return 1; },
+        Ok(_) => { return 2; },
+    };
+    match report(phase, 0) {
+        Err(Failure.Lost(reason)) => match move reason {
+            Phase.Read => {},
+            Phase.Write => { return 3; },
+        },
+        Err(_) => { return 4; },
+        Ok(_) => { return 5; },
+    };
+    match report(Phase.Write, 7) {
+        Err(Failure.Stopped(n, reason)) => match move reason {
+            Phase.Write => { if n != 7 { return 6; } },
+            Phase.Read => { return 7; },
+        },
+        Err(_) => { return 8; },
+        Ok(_) => { return 9; },
+    };
+    let result = handle interrupt(phase) with Catch<Phase>;
+    match move result {
+        Err(Phase.Read) => 0,
+        Err(_) => 10,
+        Ok(_) => 11,
+    }
+}

@@ -239,6 +239,17 @@ impl Builder<'_> {
         Ok((crate::identity::substitute(result, |_| brand), op))
     }
 
+    // A fieldless value is a copyable ordinal. An error also carries its
+    // declaration tag, including when a wrapper accepts several families.
+    pub(super) fn error_local(&mut self, value: &Expr) -> Result<LocalId> {
+        let id = self.expr(value)?;
+        let Ty::Enum(family) = self.ty(id) else {
+            return Ok(id);
+        };
+        let member = self.defs.aliases.enum_member(family);
+        Ok(self.emit(Ty::Error(member), Op::EnumError(id, member), &value.span))
+    }
+
     pub(super) fn error_field(&mut self, value: &Expr, ty: Ty) -> Result<LocalId> {
         if let Ty::RecoveryPair(record, errors) = ty
             && let Kind::Pair(owner, reason) = &value.kind
@@ -251,7 +262,7 @@ impl Builder<'_> {
             if let Kind::Name(name) | Kind::Move(name) | Kind::Copy(name) = &value.kind
                 && self.names.contains_key(name)
             {
-                let id = self.expr(value)?;
+                let id = self.error_local(value)?;
                 if matches!(self.ty(id), Ty::Error(actual) if error.contains(actual)) {
                     return Ok(id);
                 }
@@ -266,7 +277,8 @@ impl Builder<'_> {
             let failure = recover::failure(&self.defs.aliases, value, error)?;
             return Ok(self.emit(ty, Op::Failure(failure), &value.span));
         }
-        if let Kind::Member(receiver, _) = &value.kind
+        if !matches!(ty, Ty::Enum(_))
+            && let Kind::Member(receiver, _) = &value.kind
             && let Kind::Name(family) = &receiver.kind
             && !self.names.contains_key(family)
             && let Some(actual) = self.defs.aliases.errors(family)

@@ -265,6 +265,7 @@ impl Graph<'_, '_> {
             | Op::PanicCode(..)
             | Op::SetInfoExit(..)
             | Op::IsInfoExit(..)
+            | Op::EnumError(..)
             | Op::ScalarError(..)
             | Op::WrapError(..)
             | Op::Recovery(..)

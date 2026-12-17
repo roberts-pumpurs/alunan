@@ -419,6 +419,12 @@ pub fn emit(
         return None;
     }
     if backend == Backend::Thumb {
+        if let Some(status) = program.aliases.value_enum("zzAluHostProbeStatus") {
+            let (_, variants) = program.aliases.enum_decl(status);
+            for (index, variant) in variants.iter().enumerate() {
+                c.push_str(&format!("#define ProbeStatus_{variant} {index}\n"));
+            }
+        }
         if used
             .iter()
             .any(|&i| line(&program.signatures[i], &program.aliases.visibility))

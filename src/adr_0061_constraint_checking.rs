@@ -307,7 +307,11 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
             }
         }
         // Independent unknowns overapproximate bytes and call results.
-        Op::NoView | Op::ScalarError(..) | Op::PairError(..) | Op::Recovery(_) => Int::from_i64(-1),
+        Op::NoView
+        | Op::EnumError(..)
+        | Op::ScalarError(..)
+        | Op::PairError(..)
+        | Op::Recovery(_) => Int::from_i64(-1),
         // Floating-point comparisons cannot supply integer order facts.
         Op::Bits(..)
         | Op::Convert(Conversion::LowByte, _)

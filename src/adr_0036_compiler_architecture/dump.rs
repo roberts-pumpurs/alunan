@@ -182,6 +182,9 @@ impl Program {
                     matches!(body.locals[*x].0, Ty::Error(_) | Ty::BorrowedError(_))
                 )
             ),
+            Op::EnumError(x, member) => {
+                format!("Err({} {})", member.name(&self.aliases), local(*x))
+            }
             Op::ScalarError(x, c) => format!("{}({})", c.name(&self.aliases), local(*x)),
             Op::WrapError(x, c) => format!("{}.mapErr({})", local(*x), c.name(&self.aliases)),
             Op::Recovery([a, b]) => format!("Err(({}, {}))", local(*a), local(*b)),

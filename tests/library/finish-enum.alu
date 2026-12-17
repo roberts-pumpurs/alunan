@@ -9,6 +9,14 @@ fn settle() -> Result<Phase, FinishError<Phase, Open, Close>> {
     finish(move result, move closed)
 }
 fn main() -> Int {
+    let cause = Close.Interrupted;
+    let failed: Result<Phase, FinishError<Phase, Open, Close>> =
+        Err(FinishError.Cleanup(Phase.Sent, cause));
+    match move failed {
+        Err(FinishError.Cleanup(phase, _)) => { if phase != Phase.Sent { return 4; } },
+        Err(_) => { return 5; },
+        Ok(_) => { return 6; },
+    };
     match settle() {
         Err(FinishError.Cleanup(phase, close)) => {
             if phase != Phase.Replied { return 1; }

@@ -1279,6 +1279,9 @@ impl Program {
                             work,
                         )?
                     }
+                    Op::EnumError(src, member) => {
+                        Value::plain(Err(Failure::Variant(*member, get(*src).scalar())))
+                    }
                     Op::ScalarError(src, c) => Value::Result(Err(Fault::Fields(
                         c.member,
                         c.index,

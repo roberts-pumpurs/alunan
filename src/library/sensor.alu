@@ -1,7 +1,9 @@
-use std::hal::i2c::{I2cWriteRead, BusError};
+use std::hal::i2c::{I2cWriteRead, BusError, BusPhase};
+
+pub enum ProbeStatus { Complete, LostWriteAddress, LostCommand, LostReadAddress }
 
 pub effect ProbeWrite {
-    fn request(port: &mut SensorPort) -> Bool;
+    fn request(port: &mut SensorPort) -> ProbeStatus;
 }
 pub effect ProbeRead {
     fn sample(port: &mut SensorPort) -> u8;
@@ -14,11 +16,17 @@ impl I2cWriteRead<{ProbeRead, ProbeWrite}> for SensorPort {
         needs ProbeRead, ProbeWrite {
         if command.len() != 1 || command[0] != 1u8 || into.len() != 1 { return Err(BusError.Invalid); }
         if self.lost { return Err(BusError.Unavailable); }
-        if !ProbeWrite.request(&mut self) {
-            self.lost = true;
-            return Err(BusError.ArbitrationLost);
-        }
-        into[0] = ProbeRead.sample(&mut self);
-        Ok(())
+        let status = ProbeWrite.request(&mut self);
+        let phase = match status {
+            ProbeStatus.Complete => {
+                into[0] = ProbeRead.sample(&mut self);
+                return Ok(());
+            },
+            ProbeStatus.LostWriteAddress => BusPhase.WriteAddress,
+            ProbeStatus.LostCommand => BusPhase.Command,
+            ProbeStatus.LostReadAddress => BusPhase.ReadAddress,
+        };
+        self.lost = true;
+        Err(BusError.ArbitrationLost(phase))
     }
 }

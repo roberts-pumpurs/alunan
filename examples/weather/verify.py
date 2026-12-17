@@ -198,7 +198,7 @@ def execute(image, code, events, injection, loss=0, lamp_fault=False, retry=Fals
             expected.append(("write", register, byte))
             expected.append(("read", 36, int(index == loss)))
             if index == loss:
-                status = 0 if retry else 1
+                status = index if retry else 1
                 break
         else:
             expected.append(("write", 44, 1))  # receive, NACK and STOP

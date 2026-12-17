@@ -224,6 +224,7 @@ fn direct_inputs(op: &Op) -> impl Iterator<Item = LocalId> + '_ {
         | Op::SliceText(x, ..)
         | Op::Utf8(x)
         | Op::Ok(x)
+        | Op::EnumError(x, _)
         | Op::ScalarError(x, _)
         | Op::WrapError(x, _)
         | Op::ReadSuccess(x)

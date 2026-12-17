@@ -57,8 +57,12 @@ mask and the handler's stack pointer before resuming the foreground.
 Three more runs inject arbitration loss. Each checks that the controller
 stops issuing commands and leaves the lamp alone. Three runs of
 [retry.alu](retry.alu) lend the same port to a second handler after
-arbitration loss. The second call must report Unavailable without
-touching the controller.
+arbitration loss. The second call must report `Unavailable` without
+touching the controller. Only then does the program report the
+[first loss](../../docs/adr/0160-enum-causes.md) in the status register.
+Values 1, 2 and 3 indicate the write address, command and read address
+respectively. The firmware still reports status 1 for any read failure.
+
 Three cases inject a lamp fault. Readings 29 and 30 each produce one
 write, one status read and exit status 3. Reading 255 produces status
 1 without touching either lamp register.
