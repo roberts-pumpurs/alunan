@@ -44,10 +44,8 @@ function! s:Display(diagnostics) abort
     let message = d.message
     for info in get(d, 'relatedInformation', [])
       let start = info.location.range.start
-      let [lnum, column] = info.location.uri ==# c.uri ? s:Position(start)
-            \ : [start.line + 1, start.character + 1]
-      let message .= printf(' | %s:%d:%d %s', uri_decode(info.location.uri),
-            \ lnum, column, info.message)
+      let message .= printf(' | %s:%d:%d (UTF-16) %s', uri_decode(info.location.uri),
+            \ start.line + 1, start.character + 1, info.message)
     endfor
     call add(items, {'bufnr': c.buf, 'lnum': line, 'col': col, 'type': 'E', 'text': message})
   endfor

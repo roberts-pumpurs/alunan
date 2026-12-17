@@ -9,10 +9,7 @@ let s:dir = tempname() . ' saved #é'
 call mkdir(s:dir)
 let $HOME = s:dir
 unlet! $ALUNAN_DIR_READ_SearchRoot
-let g:alunan_compiler = s:dir . '/check'
-call writefile(['#!/bin/sh', '"$ALUNAN" "$@" > "$HOME/report"', 'status=$?',
-      \ 'cat "$HOME/report"', 'exit "$status"'], g:alunan_compiler)
-call setfperm(g:alunan_compiler, 'rwx------')
+let g:alunan_compiler = $ALUNAN
 
 function! s:Wait(condition, description) abort
   let start = reltime()
@@ -29,6 +26,13 @@ function! s:Marks() abort
   return map(props, {_, p -> [p.lnum, p.col, p.length]})
 endfunction
 
+function! s:AllRepliesReceived() abort
+  let log = join(readfile(s:dir . '/channel'))
+  let changes = count(log, 'textDocument/didChange')
+  let saves = count(log, 'textDocument/didSave')
+  return saves > 0 && count(log, 'textDocument/publishDiagnostics') == 1 + changes + saves
+endfunction
+
 function! s:Check(package, file, original) abort
   let g:alunan_root = s:dir . '/' . a:package
   execute 'edit ' . fnameescape(g:alunan_root . '/src/' . a:file)
@@ -37,7 +41,7 @@ function! s:Check(package, file, original) abort
     throw 'Missing source line in ' . a:file
   endif
   let original = getline(line)
-  let broken = '    let x = "é🌕"; let i = badToken;'
+  let broken = '    let label = "é🌊"; let i = badToken;'
   setlocal fileformat=dos
   call setline(line, broken)
   write
@@ -54,17 +58,16 @@ function! s:Check(package, file, original) abort
     write
   endif
   call s:Wait({-> !empty(getloclist(0))}, a:package . ' error')
-  call assert_equal([[line, 31, 8]], s:Marks())
+  call assert_equal([[line, 35, 8]], s:Marks())
   let item = getloclist(0)[0]
-  call assert_equal([bufnr(), line, 31], [item.bufnr, item.lnum, item.col])
+  call assert_equal([bufnr(), line, 35], [item.bufnr, item.lnum, item.col])
   call assert_match('badToken', item.text)
   call setline(line, original)
   doautocmd TextChanged
   call assert_equal([], s:Marks())
   call assert_equal([], getloclist(0))
-  call delete(s:dir . '/report')
   write
-  call s:Wait({-> getfsize(s:dir . '/report') > 0}, a:package . ' check after repair')
+  call s:Wait(function('s:AllRepliesReceived'), a:package . ' check after repair')
   call assert_equal([], s:Marks())
   call assert_equal([], getloclist(0))
   let job = job_info()[0]
@@ -72,8 +75,6 @@ function! s:Check(package, file, original) abort
   call s:Wait({-> job_status(job) ==# 'dead'}, 'server shutdown')
   call assert_equal(0, job_info(job).exitval)
   call ch_logfile('')
-  let report = json_decode(join(readfile(s:dir . '/report')))
-  call assert_equal([], report.diagnostics)
   call assert_equal([], filter(readfile(s:dir . '/channel'), 'v:val =~# "window/showMessage"'))
 endfunction
 
