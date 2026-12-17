@@ -107,6 +107,19 @@ def check_reads(binary, root, contents):
     check(binary, env, ["-g", "keep.alu", "hit"], expected)
 
 
+def check_rule_scope(binary, root):
+    # These siblings sort before .ignore. The first rule crosses a read boundary.
+    (root / "!src").mkdir(parents=True)
+    (root / "!src-").mkdir()
+    (root / ".ignore").write_bytes(b"#" + b"x" * 8187 + b"\n*.alu\r\n")
+    (root / "!src/.ignore").write_bytes(b"!keep.alu")
+    (root / "!src-/.ignore").symlink_to("../!src/.ignore")
+    for path in ("!first.alu", "!src/keep.alu", "!src-/keep.alu"):
+        (root / path).write_bytes(b"hit\0\xff")
+    check(binary, tree_grants(root), ["--ignore", "-g", "*.alu", "hit"],
+          (0, b"./!src/keep.alu:1:hit\0\xff\n"))
+
+
 def snapshot_output(root):
     extract_snapshot(root)
     result = subprocess.run(
@@ -133,6 +146,7 @@ if __name__ == "__main__":
         check_flags(binary, base / "flags")
         check_selection(binary, base / "tree")
         check_reads(binary, base / "reads", base / "contents")
+        check_rule_scope(binary, base / "scope")
         snapshot = base / "snapshot"
         output = snapshot_output(snapshot)
         check(binary, tree_grants(snapshot), ["-g", "*.alu", "openChecked"], (0, output))
