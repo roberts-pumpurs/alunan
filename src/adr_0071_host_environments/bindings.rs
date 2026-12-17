@@ -52,6 +52,14 @@ const NATIVE: &[Binding] = bindings! {
     NetSend.deadline => NetSend_deadline in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetSend.writeBefore => NetSend_writeBefore in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetSend.write => NetSend_write in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
+    HandleExport.transfer => HandleExport_transfer in "adr_0071_host_environments/transfer.c", "ALUNAN_HANDLE_EXPORT=fd:N";
+    HandleImport.acceptRead => accept_read in "adr_0071_host_environments/transfer.c", "ALUNAN_HANDLE_IMPORT=fd:N";
+    SocketPair.local => transfer_pair in "adr_0071_host_environments/transfer.c", "private Unix datagram pair";
+    NetSend.sendHandle => send_handle in "adr_0071_host_environments/transfer.c", "private sender";
+    NetReceive.receiveHandle => receive_handle in "adr_0071_host_environments/transfer.c", "private receiver";
+    HandleClose.releasePair => release_pair in "adr_0071_host_environments/transfer.c", "both socket owners";
+    FsRead.readReceived => read_received in "adr_0071_host_environments/transfer.c", "ALUNAN_HANDLE_READ=fd:N";
+    FsClose.closeReceived => close_received in "adr_0071_host_environments/transfer.c", "received files";
     FsOpenWrite.replace => FsOpenWrite_replace in "adr_0071_host_environments/publish.c", "new sibling under ALUNAN_DIR_CREATE";
     FsCreate.reserve => reserve_sibling in "adr_0071_host_environments/publish.c", "ALUNAN_DIR_CREATE=managed:/absolute/directory";
     FsWrite.populate => populate_sibling in "adr_0071_host_environments/publish.c", "exclusive sibling";
@@ -163,6 +171,9 @@ impl Binding {
             ("LampWrite", _) => "src/library/lamp.alu",
             ("EventsQuery" | "LineConfigure" | "OverrunAck", _) => {
                 "src/adr_0071_host_environments/chip_a.alu"
+            }
+            _ if self.source == "src/adr_0071_host_environments/transfer.c" => {
+                "src/adr_0071_host_environments/transfer.alu"
             }
             _ if self.source == "src/adr_0071_host_environments/publish.c" => {
                 "src/adr_0071_host_environments/publish.alu"

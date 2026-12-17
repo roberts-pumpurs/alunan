@@ -29,6 +29,7 @@ The table includes proposed helpers. Declare effects on
 | [fs.walk.walkEntries](../adr/0189-directory-walk.md) | bytes used for tagged relative names at two levels | FsList, FsInspect, FsOpenRead, Stall |
 | [fs.walk.walkDir](../../src/library/walkDir.alu) | whether every visitor call returned true | FsList, FsInspect, FsOpenRead, Stall and callback effects |
 | [process.runChild](../adr/0173-supervised-child.md) | exit status | Spawn, ChildWait, SignalSend, Stall |
+| [fs.transfer.readTransferred](../adr/0205-read-only-descriptor-transfer.md) | bytes read into the destination through one received file | HandleExport, HandleImport, SocketPair, NetSend, NetReceive, HandleClose, FsRead, FsClose, Stall |
 | [fs.publish.replaceFile](../adr/0175-file-publication.md) | Unit after file and directory sync | FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename, Stall |
 | [wasi.readPreopened](../adr/0176-wasi-input.md) on 0.2.12 | complete file length bounded by destination | WasiPreopens, WasiOpen, WasiFileRead, Stall |
 | fs.append on an AppendFile<S> | Unit | FsAppend<S> |

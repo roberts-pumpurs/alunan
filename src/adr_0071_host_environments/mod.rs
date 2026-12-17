@@ -24,6 +24,26 @@ pub const EVENTS: &str = "zzAluHostEvents";
 pub const IRQ0: &str = "zzAluHostIrq0";
 pub const LINE: &str = "zzAluHostWithLine";
 pub const READ_PREOPENED: &str = "zzAluHostReadPreopened";
+pub const READ_TRANSFERRED: &str = "zzAluHostReadTransferred";
+const TRANSFER: &[(&str, &str)] = &[
+    ("HandleImport", "acceptRead"),
+    ("SocketPair", "local"),
+    ("NetSend", "sendHandle"),
+    ("NetReceive", "receiveHandle"),
+    ("HandleClose", "releasePair"),
+    ("FsRead", "readReceived"),
+    ("FsClose", "closeReceived"),
+];
+fn transfer_service(symbol: &str) -> bool {
+    matches!(
+        symbol,
+        "zzAluHostHandleExport"
+            | "zzAluHostHandleImport"
+            | "zzAluHostSocketPair"
+            | "zzAluHostHandleClose"
+            | "zzAluHostFsRead"
+    )
+}
 pub const REPLACE_FILE: &str = "zzAluHostReplaceFile";
 const PUBLICATION: &[(&str, &str)] = &[
     ("FsCreate", "reserve"),
@@ -53,6 +73,7 @@ pub fn chip_service(service: &str) -> bool {
 // declarations, so comments or braces inside a method cannot change it.
 pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     let mut files = Vec::new();
+    let transfer = items.contains(READ_TRANSFERRED);
     macro_rules! select {
         ($file:literal) => {
             files.push((
@@ -76,9 +97,16 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
         select!("files.alu");
     }
     if items.iter().any(|s| {
-        s.starts_with("zzAluHostNet")
-            || matches!(s.as_str(), STREAM | SERVE | CONNECT | RESOLVED_CONNECT)
+        transfer_service(s) || matches!(s.as_str(), READ_TRANSFERRED | "zzAluHostTransferError")
     }) {
+        select!("transfer.alu");
+    }
+    if transfer
+        || items.iter().any(|s| {
+            s.starts_with("zzAluHostNet")
+                || matches!(s.as_str(), STREAM | SERVE | CONNECT | RESOLVED_CONNECT)
+        })
+    {
         select!("stream.alu");
     }
     if items.iter().any(|s| s.starts_with(PREFIX)) {
@@ -124,13 +152,15 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     }) {
         select!("list.alu");
     }
-    if items.iter().any(|s| {
-        publication_service(s)
-            || matches!(
-                s.as_str(),
-                REPLACE_FILE | "zzAluHostPublishCleanup" | "zzAluHostPublishError"
-            )
-    }) {
+    if transfer
+        || items.iter().any(|s| {
+            publication_service(s)
+                || matches!(
+                    s.as_str(),
+                    REPLACE_FILE | "zzAluHostPublishCleanup" | "zzAluHostPublishError"
+                )
+        })
+    {
         select!("publish.alu");
     }
     if items
@@ -161,6 +191,20 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         return true;
     }
     let any = |names: &[&str]| names.iter().any(|s| items.contains(*s));
+    if items.contains(READ_TRANSFERRED)
+        && (transfer_service(name)
+            || matches!(
+                name,
+                STREAM
+                    | "zzAluHostNetSend"
+                    | "zzAluHostNetReceive"
+                    | "zzAluHostWriteDeadline"
+                    | "zzAluHostReadDeadline"
+                    | "zzAluHostFsClose"
+            ))
+    {
+        return true;
+    }
     match name {
         "OpenError" | "CloseError" => any(&["ReadDir", "AppendDir", "OpenError", "CloseError"]),
         "SyncError" => items.contains("FsSync"),
@@ -184,6 +228,7 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         }
         "zzAluHostNetClose" => any(&[CONNECT, RESOLVED_CONNECT, SERVE]),
         "zzAluHostLineConfigure" => items.contains(LINE),
+        "zzAluHostTransferError" => any(&[READ_TRANSFERRED, "zzAluHostHandleExport"]),
         "zzAluHostPublishCleanup" => any(&[
             REPLACE_FILE,
             "zzAluHostFsOpenWrite",
@@ -341,6 +386,15 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         "preopened file operations require readPreopened",
                     ));
                 }
+                if transfer_service(&svc.name)
+                    && visibility.toolchain(&svc.operations[0].span)
+                    && !(sig.name == READ_TRANSFERRED && visibility.toolchain(&sig.span))
+                {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "descriptor transfer requires readTransferred",
+                    ));
+                }
                 if publication_service(&svc.name)
                     && visibility.toolchain(&svc.operations[0].span)
                     && !(sig.name == REPLACE_FILE && visibility.toolchain(&sig.span))
@@ -468,6 +522,9 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         "a connection callback cannot block its worker on name resolution",
                     ));
                 }
+                if callee.name == READ_TRANSFERRED && visibility.toolchain(&callee.span) {
+                    return Err(fail("a worker cannot share the inherited file offset"));
+                }
                 if callee.name == REPLACE_FILE && visibility.toolchain(&callee.span) {
                     return Err(fail("a worker cannot publish a file"));
                 }
@@ -541,10 +598,12 @@ pub fn emit(
     let mut names = BTreeSet::new();
     let mut bindings = BTreeMap::new();
     let mut actions = BTreeMap::new();
+    let mut network = false;
     for &i in used {
         for request in requests(program, i).into_iter().filter(|r| r.host) {
             let row = request.binding(backend).expect("checked host operation");
             names.insert(row.service);
+            network |= row.source == "src/adr_0071_host_environments/network.c";
             if let Some(slot) = request.slot {
                 bindings.insert(slot, row.entry);
             } else {
@@ -601,6 +660,7 @@ pub fn emit(
         if !matches!(
             family,
             "zzAluHostRandomError"
+                | "zzAluHostTransferError"
                 | "zzAluHostWasiFileError"
                 | "zzAluHostListError"
                 | "zzAluHostChildError"
@@ -656,13 +716,12 @@ pub fn emit(
         }
         return Some(bindings);
     }
-    let network = names.iter().any(|s| s.starts_with("Net"));
     if network {
         // The shared stdio loops precede the target provider.
         c.insert_str(0, "#define ALU_NETWORK\n");
     }
     let managed = names.contains("FsList") || names.contains("FsOpenWrite");
-    if directory || network || managed {
+    if directory || network || managed || names.contains("HandleExport") {
         c.push_str("\n#define ALU_BIND_STDIO\n");
         for service in ["Stdin", "Stdout", "Stderr"] {
             let used = u8::from(names.contains(service));
@@ -691,6 +750,7 @@ pub fn emit(
         ("Spawn", "CHILD"),
         ("FsList", "LIST_DIR"),
         ("FsInspect", "WALK_DIR"),
+        ("HandleExport", "TRANSFER"),
         ("FsOpenWrite", "PUBLISH"),
     ] {
         if names.contains(service) {
@@ -698,7 +758,7 @@ pub fn emit(
         }
     }
     for (service, record) in [("NetReceive", "ReadDeadline"), ("NetSend", "WriteDeadline")] {
-        if names.contains(service) {
+        if network && names.contains(service) {
             let id = program
                 .aliases
                 .record(&format!("{PREFIX}{record}"))
@@ -719,6 +779,9 @@ pub fn emit(
         c.push_str("\n#define ALU_CONSUME\n");
     }
     c.push_str(include_str!("native.c"));
+    if names.contains("HandleExport") {
+        c.push_str(include_str!("transfer.c"));
+    }
     if managed {
         c.push_str(include_str!("managed.c"));
     }
@@ -974,6 +1037,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                 if host {
                     let scoped = match service {
                         "Spawn" => &[("ChildWait", "wait"), ("SignalSend", "cancel")][..],
+                        "HandleExport" => TRANSFER,
                         "FsOpenWrite" => PUBLICATION,
                         "FsInspect" => &[("FsList", "scan"), ("FsOpenRead", "descend")],
                         "WasiFileRead" => {

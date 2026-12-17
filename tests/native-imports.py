@@ -101,6 +101,10 @@ fn main() -> Int needs NetConnect, NetClose, Stall, Suspend {
     )
     reject(write_deadline, write, b"unexpected native import send")
 
+    transfer = Path("tests/library/descriptor.alu").read_text()
+    reject(write, transfer, b"unexpected native import")
+    reject(transfer, write, b"unexpected native import")
+
     # The substitute can send. Only the first binary accepts that import.
     package = tools / "peers"
     bins = package / "src/bin"

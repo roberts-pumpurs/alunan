@@ -1,0 +1,20 @@
+enum zzAluHostTransferError {
+    Pair(usize), Send(usize), Receive(usize), Truncated, InvalidGrant, Read(usize),
+    Close(usize), SendClose(usize), ReceiveClose(usize), TruncatedClose,
+    InvalidGrantClose, ReadClose(usize)
+}
+effect zzAluHostHandleExport {
+    fn transfer(dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, zzAluHostTransferError>;
+}
+effect zzAluHostHandleImport { fn acceptRead() -> Unit; }
+effect zzAluHostSocketPair { fn local() -> Unit; }
+effect zzAluHostHandleClose { fn releasePair() -> Unit; }
+effect zzAluHostFsRead { fn readReceived() -> Unit; }
+
+fn zzAluHostReadTransferred(dest: &mut [u8])
+    -> Result<{ n: usize | n <= dest.len() }, zzAluHostTransferError>
+    needs zzAluHostHandleExport, zzAluHostHandleImport, zzAluHostSocketPair,
+          zzAluHostNetSend, zzAluHostNetReceive, zzAluHostHandleClose,
+          zzAluHostFsRead, zzAluHostFsClose, Stall {
+    zzAluHostHandleExport.transfer(&mut dest)
+}
