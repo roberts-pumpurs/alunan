@@ -115,14 +115,9 @@ pub(crate) fn compile_observed(
         functions,
     } = lower_declarations(declarations, visibility, diagnostics)?;
     let mut cursors: Vec<Vec<_>> = (0..functions.len()).map(|_| Vec::new()).collect();
-    let (mut bodies, stream_loops): (Vec<_>, Vec<_>) = functions
+    let (mut bodies, loops): (Vec<_>, Vec<_>) = functions
         .into_iter()
-        .map(|l| {
-            for (method, proof) in l.cursor_loops {
-                cursors[method].push(proof);
-            }
-            (l.body, l.stream_loops)
-        })
+        .map(|l| (l.body, (l.stream_loops, l.cursor_loops)))
         .unzip();
     if crate::adr_0069_compilation_targets::current().bits == 32 {
         for body in &bodies {
@@ -177,11 +172,32 @@ pub(crate) fn compile_observed(
         &defs.aliases.visibility,
     )?;
     crate::adr_0005_suspension::check(&signatures, &bodies)?;
-    if stream_loops.iter().any(|loops| !loops.is_empty()) {
+    if loops
+        .iter()
+        .any(|(streams, steps)| !streams.is_empty() || !steps.is_empty())
+    {
         let reads = crate::termination::StreamReads::new(&bodies, &defs.services, &call_order);
-        for (body, loops) in bodies.iter().zip(stream_loops) {
-            for (head, span) in loops {
-                reads.stream_loop(body, head, &span)?;
+        for (caller, (streams, steps)) in loops.into_iter().enumerate() {
+            for (head, span) in streams {
+                reads.stream_loop(&bodies[caller], head, &span)?;
+            }
+            for (method, proof) in steps {
+                if signatures[caller].needs.contains(&Effect::Stall)
+                    && matches!(
+                        signatures[method].result,
+                        Ty::Result(ResultShape::OptionalByte, _)
+                    )
+                    && reads.on_item(method)
+                {
+                    continue;
+                }
+                if proof.counters.is_empty() {
+                    return Err(Error::new(
+                        proof.header,
+                        "cannot prove cursor progress without a successful read on every Some return",
+                    ));
+                }
+                cursors[method].push(proof);
             }
         }
     }

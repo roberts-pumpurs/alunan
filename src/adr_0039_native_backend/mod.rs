@@ -544,9 +544,11 @@ fn statement(
         Op::Payload(x) if body.locals[*x].0.record_result() => format!("{}.record", local(*x)),
         Op::Payload(x) if body.locals[*x].0.buffer_result() => format!("&{}.buffer", local(*x)),
         Op::Payload(x) if body.locals[*x].0.text_result() => format!("{}.text", local(*x)),
-        Op::NoView if body.locals[inst.dest].0 == Ty::Optional(OptionItem::U8) => "256".into(),
+        Op::NoView if body.locals[inst.dest].0 == Ty::Optional(OptionItem::U8) => {
+            OptionItem::NO_BYTE.to_string()
+        }
         Op::IsSome(x) if body.locals[*x].0 == Ty::Optional(OptionItem::U8) => {
-            format!("{} != 256", local(*x))
+            format!("{} != {}", local(*x), OptionItem::NO_BYTE)
         }
         Op::NoView => "(Bytes){NULL, 0}".into(),
         Op::IsSome(x) => format!("{}.data != NULL", local(*x)),

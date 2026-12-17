@@ -24,9 +24,9 @@ read can overwrite `chunk`.
 ## Decision
 
 An iterator is an ordinary value that stores a position. Call this
-value a cursor. The loop needs one method, `next(&mut self) -> Option<T>`.
-The compiler supports `u8` items and a concrete adapter that owns its
-input cursor. Fallible steps and lending remain proposals.
+value a cursor. Its `next(&mut self)` method returns `Option<u8>` or
+`Result<Option<u8>, E>`. A concrete adapter can own its input cursor.
+Lending remains a proposal.
 
 ```alunan
 struct ByteCursor { data: Bytes, at: usize }
@@ -202,8 +202,8 @@ the enclosing loop separately.
   repeat. For `ByteCursor`, `i < data.len()` proves both the read and
   the increment safe. For `Prefix`, `left` decreases even if the inner
   cursor has no bound. Neither cursor needs `Stall` for repetition.
-* For a stream, extend [the read analysis](0152-stream-helpers.md)
-  to follow paths that produce an item. Every path back to the header
+* For a stream, use [the read analysis](0152-stream-helpers.md)
+  on paths that produce an item. Every path back to the header
   must cross a successful checked read. In `Reader`, the early
   `Ok(None)` needs no read because it cannot repeat. Require `Stall`
   because the input can keep arriving.
@@ -215,8 +215,8 @@ the enclosing loop separately.
   inner loops as in the stream reader.
 
 The [checker](../../src/adr_0045_termination.rs) uses the field rule
-for byte cursors and equivalent manual pull loops. The read rule
-remains a proposal. The short form hides the counter test. A diagnostic
+for byte cursors and equivalent manual pull loops. A fallible step can
+also use the read rule. The short form hides the counter test. A diagnostic
 should name the field and the return or write that prevented the proof.
 
 ### Loans and cleanup
@@ -355,9 +355,8 @@ The [diagnostic tests](../../tests/incremental.rs) change the method
 and the loop body after a successful check. They cover a stalled
 step, a change of direction, direct and aliased resets, use after
 move and a missing effect. A single pull needs no progress proof.
-The header requires a named receiver and an inherent
-`next(&mut self) -> Option<u8>`. It rejects temporary receivers,
-borrowed items and `?`.
+The header requires a named receiver. It rejects temporary receivers,
+borrowed items and `?` on a step that returns `Option<u8>` directly.
 
 ### Stage 2. Composition
 
@@ -418,26 +417,58 @@ limit and the input length before the loop. It still decrements
 to produce the Boolean. The indexed loop advances the pointer and
 counts down. These observations apply to this build.
 
-### Remaining stages
+### Stage 3. Fallible steps
 
-[Trait resolution](../../src/adr_0036_compiler_architecture/resolve/traits.rs)
-still excludes optional results, borrowed views and owners. Apply
-the same [required checks](0058-tooling-defaults.md) on check, build
-and run. Compare interpreter and native behavior.
+Can the reader request another byte after the body fails? Follow
+`src.next()?` to [the implementation](../../tests/programs/fallible-cursor.alu),
+then follow `Input.read` to the handler installed in `main`.
 
-3. **Fallible steps.** Admit `Result<Option<u8>, E>` and the byte
-   trait signatures above. Script a byte then an error, a zero count
-   then more input, and a body failure before the next read. Expect
-   two reads, one read and one read respectively. Catch the body error
-   in an outer `attempt`. Require the body release before the catch
-   and the enclosing owner's release once at scope exit. Remove
-   `Input`, `Stall`, `needs F` or `?` separately and require rejection.
-   Reject a path that catches a failed read and yields without progress.
-4. **Lending.** Check `Pairs` on zero, one and three bytes. Reject
-   reuse before the last read through a derived slice, including across
-   suspension. Accept reuse after that read and on the `None` arm.
-   Check the branch that returns a view against a sibling branch that
-   mutates the source and returns no view.
+```sh
+rg -n 'ByteSource|src.next|Input.read|Script|calls|defer' tests/programs/fallible-cursor.alu
+cargo test cursor
+```
+
+The handler counts requests. The [interpreter test](../../src/adr_0004_allocation/tests.rs)
+and [native test](../../tests/native_grep.rs) record each release and
+each line printed after the `attempt`. Both produce the same
+[traces](../../tests/support/exit_scopes.rs).
+
+| Script | Requests | Events in order |
+| --- | ---: | --- |
+| Byte 255, then `ReadError.Cancelled` | 2 | Free `work`, report cancellation, free `outer` |
+| Zero count, then another byte available | 1 | Report exhaustion, free `outer` |
+| Byte 255, then `BoundsError` in the body | 1 | Free `work`, report the body error, free `outer` |
+
+After exhaustion, `nextIsZero` makes another call through the trait.
+`Reader.ended` prevents another request. A generic caller can pull once.
+Only a concrete method supplies a progress proof for a repeating loop.
+The [read analysis](../../src/adr_0045_termination.rs) recognizes a direct
+`Ok(None)` on a path without a read. That path still rules out using
+the method as a read helper in a loop that repeats on every `Ok`.
+The analysis does not track exhaustion through arbitrary stored options.
+
+The [finite cursor](../../tests/programs/fallible-finite-cursor.alu)
+uses a decreasing field and needs no imports or `Stall`. A guard reads
+`&opt` before let-else consumes the option with `move opt`.
+Both engines reserve 256 for `None` in the success payload. The error
+tag stays separate. The
+[field proof](../../src/adr_0061_constraint_checking.rs) checks every
+returned byte, including 0 and 255.
+
+The [edit tests](../../tests/incremental.rs) remove `Input`, `Stall`,
+`needs F` and `?` separately. They also check missing suspension authority,
+a caught read error that yields a byte, reuse after a move and a counter
+reset through a mutable trait receiver. The same edits fail on a clean
+check, a cached check, build, run and both compiler dumps.
+
+### Stage 4. Lending remains open
+
+Check `Pairs` on zero, one and three bytes. Reject reuse before the last
+read through a derived slice, including across suspension. Accept reuse
+after that read and on the `None` arm. Check the branch that returns a
+view against a sibling branch that mutates the source and returns no view.
+Keep [trait results](../../src/adr_0036_compiler_architecture/resolve/traits.rs)
+free of borrowed views and owners.
 
 Keep the byte scan in [core](0070-core-by-default.md) without a host,
 allocator or runtime iterator interface. Defer a universal item type

@@ -106,6 +106,8 @@ pub enum OptionItem {
 }
 
 impl OptionItem {
+    pub const NO_BYTE: usize = u8::MAX as usize + 1;
+
     pub fn from_ty(ty: Ty) -> Option<Self> {
         match ty {
             Ty::U8 => Some(Self::U8),
@@ -157,6 +159,7 @@ pub enum ResultShape {
     Scalar(Scalar),
     Union(crate::unions::Scalars),
     Nested(crate::unions::Scalars, Errors),
+    OptionalByte,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -183,6 +186,7 @@ impl ResultShape {
     // narrower conversion for cleanup owners and implicit control exits.
     pub fn success(value: Ty) -> Option<Self> {
         match value {
+            Ty::Optional(OptionItem::U8) => Some(Self::OptionalByte),
             Ty::Record(r) if !value.owns_resource() => Some(Self::Record(r)),
             _ => Self::from_value(value),
         }
@@ -222,6 +226,7 @@ impl ResultShape {
             Self::Text => Ty::Text,
             Self::Buffer(brand) => Ty::Buffer(brand),
             Self::Record(r) => Ty::Record(r),
+            Self::OptionalByte => Ty::Optional(OptionItem::U8),
             Self::Nested(s, e) => Ty::Result(s.shape(), e),
             Self::Enum(id) => Ty::Enum(id),
             Self::Union(set) => Ty::Union(set),

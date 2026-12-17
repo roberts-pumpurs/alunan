@@ -36,10 +36,19 @@ enum BlockKind {
     Attempt(Ty),
 }
 
+#[derive(Clone, Copy)]
+enum CursorStep {
+    Concrete(usize, LocalId),
+    Generic,
+}
+
 impl Signature {
     fn is_byte_step(&self) -> bool {
         matches!(self.params.as_slice(), [(_, Ty::SelfRef(_, Some(_)))])
-            && self.result == Ty::Optional(OptionItem::U8)
+            && matches!(
+                self.result,
+                Ty::Optional(OptionItem::U8) | Ty::Result(ResultShape::OptionalByte, _)
+            )
     }
 
     // Only ordinary arguments occupy value slots. Keep source positions
@@ -559,24 +568,66 @@ impl Builder<'_> {
         }))
     }
 
-    fn cursor_step(&self, body: &[Stmt]) -> Result<Option<(usize, LocalId)>> {
+    fn cursor_step(&self, body: &[Stmt]) -> Result<Option<CursorStep>> {
         let Some(Statement::Eval(expr, _) | Statement::Tail(expr)) = body.first().map(|s| &s.kind)
         else {
             return Ok(None);
         };
-        if let Kind::Match(input, _) = &expr.kind
-            && let Kind::Method(base, method, args) = &input.kind
-            && method == "next"
-            && args.is_empty()
-            && let Kind::Name(name) = &base.kind
-            && let Some(&(receiver, _)) = self.names.get(name)
-            && matches!(self.ty(receiver), Ty::Record(_) | Ty::SelfRef(_, Some(_)))
-            && let Some((function, Some(_))) = self.inherent_method(base, method)?
-            && self.signatures[function].is_byte_step()
+        let Kind::Match(input, _) = &expr.kind else {
+            return Ok(None);
+        };
+        let (call, propagate) = match &input.kind {
+            Kind::Try(inner, _) => (inner.as_ref(), true),
+            _ => (input.as_ref(), false),
+        };
+        let Kind::Method(base, method, args) = &call.kind else {
+            return Ok(None);
+        };
+        let Kind::Name(name) = &base.kind else {
+            return Ok(None);
+        };
+        let Some(&(receiver, _)) = self.names.get(name) else {
+            return Ok(None);
+        };
+        if method != "next"
+            || !args.is_empty()
+            || !matches!(
+                self.ty(receiver),
+                Ty::Record(_) | Ty::SelfRef(_, Some(_)) | Ty::Receiver(_, _, Access::Exclusive)
+            )
         {
-            return Ok(Some((function, receiver)));
+            return Ok(None);
         }
-        Ok(None)
+        let (step, result) =
+            if let Some((function, Some(_))) = self.inherent_method(base, method)? {
+                let sig = &self.signatures[function];
+                if !sig.is_byte_step() {
+                    return Ok(None);
+                }
+                (CursorStep::Concrete(function, receiver), sig.result)
+            } else if let Some((bound, slot)) = self.trait_slot(receiver, method, &call.span)? {
+                let contract = &self.defs.traits[bound];
+                let sig = &contract.methods[slot];
+                if sig.receiver_access != Access::Exclusive || !sig.params.is_empty() {
+                    return Ok(None);
+                }
+                let step = match self.ty(receiver) {
+                    Ty::Receiver(..) => CursorStep::Generic,
+                    ty => CursorStep::Concrete(
+                        contract.selected(ty.record().unwrap()).methods[slot],
+                        receiver,
+                    ),
+                };
+                (step, sig.result)
+            } else {
+                return Ok(None);
+            };
+        Ok(matches!(
+            (propagate, result),
+            (false, Ty::Optional(OptionItem::U8))
+                | (true, Ty::Result(ResultShape::OptionalByte, _))
+        )
+        .then_some(step))
     }
 
     fn statements(&mut self, stmts: &[Stmt], kind: BlockKind) -> Result<(bool, Option<LocalId>)> {
@@ -907,7 +958,7 @@ impl Builder<'_> {
                     if matches!(s.kind, Statement::For(_)) && cursor.is_none() {
                         return Err(Error::new(
                             body[0].span.clone(),
-                            "expected a named cursor with next(&mut self) -> Option<u8>",
+                            "expected a named cursor with next(&mut self) -> Option<u8> or next()? for Result<Option<u8>, E>",
                         ));
                     }
                     let after = self.new_block(&s.span);
@@ -917,7 +968,13 @@ impl Builder<'_> {
                     self.current = head;
                     let repeats = !self.statements(body, BlockKind::Statement)?.0;
                     if repeats {
-                        if let Some((function, receiver)) = cursor {
+                        if let Some(cursor) = cursor {
+                            let CursorStep::Concrete(function, receiver) = cursor else {
+                                return Err(Error::new(
+                                    body[0].span.clone(),
+                                    "a trait bound cannot prove cursor progress",
+                                ));
+                            };
                             let proof = crate::termination::cursor_loop(
                                 &self.body,
                                 head,
@@ -927,6 +984,12 @@ impl Builder<'_> {
                                 &self.defs.aliases,
                                 &body[0].span,
                             )?;
+                            if proof.counters.is_empty()
+                                && let Err(missing) =
+                                    self.require(&[Effect::Stall], &proof.header, "stream cursor")
+                            {
+                                return Err(proof.conflict.unwrap_or(missing));
+                            }
                             self.cursor_loops.push((function, proof));
                         } else if self.function.result == Ty::Never {
                             crate::adr_0046_never::event_loop(
@@ -2834,7 +2897,8 @@ impl Builder<'_> {
             })?;
             let default = match success {
                 ResultShape::Recovery(..) | ResultShape::UNIT | ResultShape::BOOL => Errors::WRITE,
-                ResultShape::Enum(_)
+                ResultShape::OptionalByte
+                | ResultShape::Enum(_)
                 | ResultShape::Union(_)
                 | ResultShape::INT
                 | ResultShape::USIZE

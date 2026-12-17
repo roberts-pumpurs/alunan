@@ -656,7 +656,7 @@ impl Aliases {
                 let success = ResultShape::success(self.ty(value)?).ok_or_else(|| {
                     Error::new(
                         value.span.clone(),
-                        "expected a scalar, scalar union, supported struct or supported nested Result",
+                        "expected a scalar, Option<u8>, scalar union, supported struct or supported nested Result",
                     )
                 })?;
                 Ok(Ty::Result(success, Errors::parse(err, self)?))

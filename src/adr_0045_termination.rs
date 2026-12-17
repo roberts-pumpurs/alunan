@@ -132,9 +132,10 @@ pub fn progress(
 pub struct CursorLoop {
     pub header: Span,
     pub counters: Vec<(usize, String)>,
+    pub conflict: Option<Error>,
 }
 
-// The head is a direct match on next(). Only the Some edge may repeat.
+// Only the Some edge of the match after next() or next()? may repeat.
 // Walk backwards from fallthrough to exclude writes followed by break or return.
 pub fn cursor_loop(
     body: &Body,
@@ -145,11 +146,15 @@ pub fn cursor_loop(
     aliases: &crate::aliases::Aliases,
     header: &Span,
 ) -> Result<CursorLoop> {
-    let Exit::Branch { no, .. } = body.blocks[head].exit else {
+    let step = match body.blocks[head].exit {
+        Exit::Propagate { success, .. } => success,
+        _ => head,
+    };
+    let Exit::Branch { no, .. } = body.blocks[step].exit else {
         unreachable!()
     };
     let mut incoming = HashMap::<_, Vec<_>>::new();
-    for (id, block) in body.blocks.iter().filter(|(id, _)| *id > head) {
+    for (id, block) in body.blocks.iter().filter(|(id, _)| *id > step) {
         for next in block.exit.successors() {
             incoming.entry(next).or_default().push(id);
         }
@@ -198,7 +203,7 @@ pub fn cursor_loop(
             counters.push((index, field.name.clone()));
         }
     }
-    if counters.is_empty() {
+    if counters.is_empty() && step == head {
         return Err(conflict.unwrap_or_else(|| {
             Error::new(
                 header.clone(),
@@ -209,31 +214,39 @@ pub fn cursor_loop(
     Ok(CursorLoop {
         header: header.clone(),
         counters,
+        conflict,
     })
 }
 
 // A successful call can witness stream progress even when its result is a
 // decoded frame. Compute the guarantee once, with callees before callers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reads {
+    Unproven,
+    OnItem,
+    OnSuccess,
+}
+
 pub struct StreamReads<'a> {
     services: &'a [Service],
-    helpers: Vec<bool>,
+    helpers: Vec<Reads>,
 }
 
 impl<'a> StreamReads<'a> {
     pub fn new(bodies: &[Body], services: &'a [Service], order: &[usize]) -> Self {
         let mut reads = Self {
             services,
-            helpers: vec![false; bodies.len()],
+            helpers: vec![Reads::Unproven; bodies.len()],
         };
         for &i in order {
-            reads.helpers[i] = reads.on_success(&bodies[i]);
+            reads.helpers[i] = reads.guarantee(&bodies[i]);
         }
         reads
     }
 
     fn request(&self, body: &Body, inst: &Instruction) -> bool {
         if let Op::Call(Target::Function(call), ..) = &inst.op {
-            return self.helpers[call.function];
+            return self.helpers[call.function] == Reads::OnSuccess;
         }
         body.locals[inst.dest].0 == Ty::READ
             && match inst.op {
@@ -267,10 +280,15 @@ impl<'a> StreamReads<'a> {
         self.request(body, source).then_some(failure)
     }
 
-    fn on_success(&self, body: &Body) -> bool {
+    pub fn on_item(&self, method: usize) -> bool {
+        self.helpers[method] != Reads::Unproven
+    }
+
+    fn guarantee(&self, body: &Body) -> Reads {
         let mut pending = vec![body.entry];
         let mut visited = std::collections::BTreeSet::new();
         let mut found = false;
+        let mut guarantee = Reads::OnSuccess;
         while let Some(id) = pending.pop() {
             if !visited.insert(id) {
                 continue;
@@ -283,8 +301,21 @@ impl<'a> StreamReads<'a> {
                     .rev()
                     .find(|i| Some(i.dest) == value)
                 else {
-                    return false;
+                    return Reads::Unproven;
                 };
+                // Ok(None) exits a cursor loop. It is still an unchecked
+                // success for a caller that repeats on every Ok.
+                if let Op::Ok(payload) = inst.op
+                    && block
+                        .instructions
+                        .iter()
+                        .rev()
+                        .find(|i| i.dest == payload)
+                        .is_some_and(|i| matches!(i.op, Op::NoView))
+                {
+                    guarantee = Reads::OnItem;
+                    continue;
+                }
                 if self.request(body, inst) {
                     found = true;
                 } else if !matches!(
@@ -292,7 +323,7 @@ impl<'a> StreamReads<'a> {
                     Op::Failure(_) | Op::ScalarError(..) | Op::WrapError(..) | Op::PairError(..)
                 ) && !matches!(inst.op, Op::Copy(v) if matches!(body.locals[v].0, Ty::Error(_)))
                 {
-                    return false;
+                    return Reads::Unproven;
                 }
                 continue;
             }
@@ -306,7 +337,7 @@ impl<'a> StreamReads<'a> {
                 pending.extend(block.exit.successors());
             }
         }
-        found
+        if found { guarantee } else { Reads::Unproven }
     }
 
     pub fn stream_loop(&self, body: &Body, head: BlockId, span: &Span) -> Result<()> {
