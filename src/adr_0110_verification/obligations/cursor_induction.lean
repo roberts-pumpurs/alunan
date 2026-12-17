@@ -11,6 +11,9 @@ theorem Scan.finite {{s}} (h : Scan s) :
     obtain ⟨v, path, valid⟩ := ih
     exact ⟨v, (explore_steps program steps _).trans path, valid⟩
 
+attribute [local cbv_opaque] Nat.ble Nat.beq
+theorem nonzero (n : Nat) : Nat.beq n.succ 0 = false := rfl
+
 theorem loop (n : Nat) (z : Nat) (hz : z < 2)
     ({other} : Option Value) :
     Scan (.running ⟨⟨0, {header}, 0, [{slots}]⟩, [], [], []⟩) := by
@@ -22,17 +25,14 @@ theorem loop (n : Nat) (z : Nat) (hz : z < 2)
       apply Scan.finish
       exact decide_eq_true hz
   | succ n ih =>
-    cases n <;> apply Scan.resume {cycle}
-    all_goals cbv
-    all_goals first | apply ih <;> decide | simp [decreases]
+    apply Scan.resume {cycle}
+{split}
+    all_goals try solve | apply ih <;> decide | simp [decreases]
 
 theorem scan (x : Nat) : Scan (start x) := by
-  match x with
-  | 0 | 1 => exact Scan.resume {exit} rfl (.finish (v := .ok (.scalar .bool 0)) rfl)
-  | n+2 =>
+  cases x with
+  | zero => exact Scan.resume {exit} rfl (.finish (v := .ok (.scalar .bool 0)) rfl)
+  | succ n =>
     apply Scan.resume {prefix}
-    · cbv
-      simp [decreases]
-    · cbv
-      apply loop
-      decide
+{split}
+    all_goals try solve | apply loop <;> decide | apply Scan.finish <;> rfl | simp [decreases]
