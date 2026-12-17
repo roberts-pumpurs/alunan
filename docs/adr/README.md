@@ -239,6 +239,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0620. Check the log before appending one transaction](0620-store-commit.md)
 * [0630. Rebuild an ordered index over complete log transactions](0630-store-index.md)
 * [0640. Check recovery against the running log reader](0640-store-recovery.md)
+* [0650. Publish one checked store generation](0650-store-publication.md)
 
 ### Hardware libraries
 

@@ -1,0 +1,33 @@
+use std::fs::*;
+use std::io::{Stdin, Stdout, writeAll};
+
+struct Store implements PathPolicy { const pattern: Bytes = b"store.log" }
+
+fn held(file: &mut ReadFile<Store>) -> Int needs Stdin, Stdout, FsRead<Store>, Stall {
+    let mut chunk = [0u8; 4096];
+    let mut offset: usize = 0;
+    while offset < 65536 {
+        let Ok(n) = readAt(file, offset, &mut chunk) else { return 5; };
+        if n == 0 { return 0; }
+        if offset == 0 {
+            let Ok(_ready) = writeAll(b"R") else { return 3; };
+            let mut release = [0u8; 1];
+            let Ok(count) = Stdin.read(&mut release) else { return 4; };
+            if count == 0 { return 4; }
+        }
+        let Ok(_written) = writeAll(&chunk[0..n]) else { return 6; };
+        offset += n;
+    }
+    7
+}
+
+fn main(root: &ReadDir<Store>) -> Int
+    needs Stdin, Stdout, FsOpenRead<Store>, FsRead<Store>, FsClose<Store>, Stall {
+    let mut file = match root.openRead(Store.pattern) {
+        Ok(f) => move f,
+        Err(_) => -> ReadFile<Store> { return 2; },
+    };
+    let status = held(&mut file);
+    let Ok(_closed) = ReadFile.close(move file) else { return 8; };
+    status
+}

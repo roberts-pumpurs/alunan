@@ -1,0 +1,15 @@
+use std::fs::publish::{replaceFile, PublishError, FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename};
+use store_log::{Stop, recover};
+
+pub enum ReplacementError { Incomplete, Corrupt }
+
+pub fn publish(replacement: Bytes) -> Result<Unit, ReplacementError | PublishError>
+    needs FsOpenWrite, FsCreate, FsWrite, FsSync, FsClose, FsRemove, FsRename, Stall {
+    match recover(replacement).stop {
+        Stop.Incomplete => { return Err(ReplacementError.Incomplete); },
+        Stop.Corrupt => { return Err(ReplacementError.Corrupt); },
+        Stop.End => {},
+    };
+    replaceFile(b"store.log", replacement)?;
+    Ok(())
+}

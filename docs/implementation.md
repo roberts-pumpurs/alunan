@@ -156,8 +156,10 @@ independent of the log decoder.
 - [x] [Commit to a real file and reopen it](adr/0620-store-commit.md). Interrupt writes, syncs and
       acknowledgements. Document the guarantees required of the filesystem
       and the possible outcomes of an interrupted commit.
-- [ ] Compact the log with concurrent readers and one writer. Interrupt
-      replacement and check that readers see one complete generation.
+- [x] [Publish a replacement](adr/0650-store-publication.md) while two
+      readers hold the old file. Interrupt writes, syncs and rename.
+- [ ] Build a compact log from the live index under one writer. Check key
+      and value equivalence before publication and after the next commit.
 - [x] [Prove recovery for accepted traces](adr/0640-store-recovery.md).
       [Compare both engines](../tests/store_recovery.py) at every cut of
       a three-frame log. Reject a delete decoded as a put with an empty value.

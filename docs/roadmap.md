@@ -194,9 +194,12 @@ acknowledgement can leave a complete frame. Reopen the log before
 retrying. [Lean checks](adr/0640-store-recovery.md) that every accepted
 trace retains the acknowledged prefix. Both engines matched on 82 logs.
 A changed decoder turned deletes into empty puts and left every frame
-boundary unchanged. The operation check caught it. The
-[store checklist](implementation.md#durable-store) tracks compaction,
-concurrent readers and proof of the decoder itself.
+boundary unchanged. The operation check caught it.
+
+During [replacement](adr/0650-store-publication.md), two readers kept
+the original 5,187 bytes through the rename. A fresh reader saw the
+5,144-byte replacement. The [store checklist](implementation.md#durable-store)
+tracks construction of the compact log and proof of the decoder itself.
 
 ## Implementation order
 
