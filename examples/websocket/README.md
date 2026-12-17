@@ -107,6 +107,18 @@ bin=target/aarch64-apple-darwin/websocket
 ALUNAN_CONNECT=127.0.0.1:8080 "$bin/client" 127.0.0.1:8080 /echo 'hello'
 ```
 
+For IPv6 loopback, start the server with the first command and run the
+second in the client terminal. Quote the brackets in the shell.
+
+```sh
+ALUNAN_THREADS=all ALUNAN_LISTEN='[::1]:8080' "$bin/server"
+ALUNAN_CONNECT='[::1]:8080' "$bin/client" '[::1]:8080' /echo 'hello'
+```
+
+A [listener grant](../../docs/adr/0149-numeric-tcp-grants.md) accepts
+one address family. The client needs a numeric destination even when
+the HTTP Host field contains a name.
+
 The client sends one text message, prints the first response without
 adding a newline and closes. Add `--binary` after the message to send
 argument bytes as binary. Replace the message with `--binary-stdin`
@@ -163,7 +175,8 @@ executables to the test, for example
 
 Run `sh examples/websocket/verify-all.sh` from the repository root on
 an arm64 Mac. The [script](verify-all.sh) builds the compiler and
-both commands, then runs the full suite six times.
+both commands, then runs the full suite on IPv4 and IPv6 loopback
+in each of the six configurations below.
 
 | Environment | Runs |
 | --- | --- |

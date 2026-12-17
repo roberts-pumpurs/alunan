@@ -55,7 +55,16 @@ static _Thread_local Task *current_task;
 static void park(int fd, short events, int64_t until);
 #endif
 static int listener = -1;
-static struct sockaddr_in remote;
+typedef union {
+  struct sockaddr addr;
+  struct sockaddr_in v4;
+  struct sockaddr_in6 v6;
+} TcpEndpoint;
+static TcpEndpoint remote;
+
+static socklen_t endpoint_size(const TcpEndpoint *ep) {
+  return ep->addr.sa_family == AF_INET6 ? sizeof ep->v6 : sizeof ep->v4;
+}
 
 // The accepted stream has index zero. Each outbound scope borrows the
 // next slot from its own task mapping or from the calling thread.
@@ -112,14 +121,35 @@ static int can_retry(int64_t until) {
   errno = ETIMEDOUT;
   return 0;
 }
-static int endpoint(const char *text, struct sockaddr_in *address) {
+static int endpoint(const char *text, TcpEndpoint *address, _Bool listening) {
   if (!text)
     return 0;
-  const char *colon = strchr(text, ':');
-  if (!colon || colon == text || colon - text >= INET_ADDRSTRLEN || !colon[1])
+  _Bool v6 = *text == '[';
+  const char *start = v6 ? text + 1 : text;
+  const char *end = strchr(start, v6 ? ']' : ':');
+  if (!end || end == start || end - start >= INET6_ADDRSTRLEN)
     return 0;
-  char host[INET_ADDRSTRLEN] = {0};
-  memcpy(host, text, colon - text);
+  const char *colon = v6 ? end + 1 : end;
+  if (*colon != ':')
+    return 0;
+  char host[INET6_ADDRSTRLEN] = {0};
+  memcpy(host, start, end - start);
+  // Darwin can discard a zone suffix and accepts zero-padded IPv4 octets.
+  // Require the same numeric spelling on both hosts, including dotted tails.
+  if (strchr(host, '%'))
+    return 0;
+  if (strchr(host, '.')) {
+    const char *octet = host;
+    for (const char *p = host; *p; p++)
+      if (*p == ':')
+        octet = p + 1;
+    while (octet) {
+      if (octet[0] == '0' && octet[1] && octet[1] != '.')
+        return 0;
+      const char *dot = strchr(octet, '.');
+      octet = dot ? dot + 1 : NULL;
+    }
+  }
   unsigned port = 0;
   for (const char *p = colon + 1; *p; p++) {
     if (*p < '0' || *p > '9')
@@ -128,9 +158,18 @@ static int endpoint(const char *text, struct sockaddr_in *address) {
     if (port > 65535)
       return 0;
   }
-  *address =
-      (struct sockaddr_in){.sin_family = AF_INET, .sin_port = htons(port)};
-  return port && inet_pton(AF_INET, host, &address->sin_addr) == 1;
+  if (!port)
+    return 0;
+  if (v6) {
+    address->v6 = (struct sockaddr_in6){.sin6_family = AF_INET6,
+                                        .sin6_port = htons(port)};
+    struct in6_addr *ip = &address->v6.sin6_addr;
+    return inet_pton(AF_INET6, host, ip) == 1 && !IN6_IS_ADDR_V4MAPPED(ip) &&
+           (listening || !IN6_IS_ADDR_UNSPECIFIED(ip));
+  }
+  address->v4 = (struct sockaddr_in){.sin_family = AF_INET, .sin_port = htons(port)};
+  return inet_pton(AF_INET, host, &address->v4.sin_addr) == 1 &&
+         (listening || address->v4.sin_addr.s_addr != INADDR_ANY);
 }
 static int nonblocking(int fd) {
   int flags = fcntl(fd, F_GETFL);
@@ -139,15 +178,17 @@ static int nonblocking(int fd) {
 }
 #ifdef ALU_LISTEN
 static int listen_at(const char *text) {
-  struct sockaddr_in addr;
-  if (!endpoint(text, &addr))
+  TcpEndpoint addr;
+  if (!endpoint(text, &addr, 1))
     return 0;
-  int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP), one = 1;
+  int fd = socket(addr.addr.sa_family, SOCK_STREAM, IPPROTO_TCP), one = 1;
   if (fd < 0)
     return 0;
   if (!nonblocking(fd) ||
       setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) ||
-      bind(fd, (struct sockaddr *)&addr, sizeof addr) ||
+      (addr.addr.sa_family == AF_INET6 &&
+       setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &one, sizeof one)) ||
+      bind(fd, &addr.addr, endpoint_size(&addr)) ||
       listen(fd, SOMAXCONN)) {
     close(fd);
     return 0;
@@ -237,7 +278,7 @@ static Result socket_close_error(int error) {
 static int connect_remote(int fd) {
   if (!nonblocking(fd))
     return errno;
-  if (!connect(fd, (struct sockaddr *)&remote, sizeof remote))
+  if (!connect(fd, &remote.addr, endpoint_size(&remote)))
     return 0;
   if (errno != EINPROGRESS)
     return errno;
@@ -259,7 +300,7 @@ static ResultPair with_connection(void *ctx,
     outcome.p0 = ConnectError_Cancelled;
     return outcome;
   }
-  int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  int fd = socket(remote.addr.sa_family, SOCK_STREAM, IPPROTO_TCP);
   if (fd < 0) {
     outcome.p0 = connect_error(errno);
     return outcome;

@@ -21,7 +21,6 @@ from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 
 BIN = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "target/aarch64-apple-darwin/websocket"
-HOST = "127.0.0.1"
 BASE = {k: v for k, v in os.environ.items()
         if not k.startswith("ALUNAN_") and k not in ("FAIL_ADOPTION", "TRACE_WORKERS")}
 
@@ -32,16 +31,20 @@ def worker_count():
     return os.sysconf("SC_NPROCESSORS_ONLN")
 
 
+def endpoint(port):
+    return f"[{HOST}]:{port}" if FAMILY == socket.AF_INET6 else f"{HOST}:{port}"
+
+
 def unused_port():
-    with socket.socket() as sock:
+    with socket.socket(FAMILY) as sock:
         sock.bind((HOST, 0))
         return sock.getsockname()[1]
 
 
 async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b"", executable=BIN / "client",
-                 fail_send=False, stdout=asyncio.subprocess.PIPE):
-    address = f"{HOST}:{port}"
-    args = [executable, address, "/echo", message]
+                 fail_send=False, stdout=asyncio.subprocess.PIPE, host_header=None):
+    address = endpoint(port)
+    args = [executable, host_header or address, "/echo", message]
     if binary:
         args.append("--binary")
     env = dict(BASE, ALUNAN_CONNECT=address)
@@ -68,6 +71,7 @@ async def independent_server(failing_close):
     async def echo(peer):
         assert peer.request.path == "/echo"
         data = await peer.recv()
+        assert peer.request.headers["Host"] == ("virtual.example" if data == "virtual" else endpoint(port))
         seen.append(data)
         pong = await peer.ping(b"independent")
         await asyncio.wait_for(pong, 3)
@@ -77,6 +81,7 @@ async def independent_server(failing_close):
 
     async with serve(echo, HOST, 0, compression=None) as server:
         port = server.sockets[0].getsockname()[1]
+        assert await client(port, "virtual", host_header="virtual.example") == b"virtual"
         assert await client(port, "café") == "café".encode()
         assert await client(port, "abc", True) == b"abc"
         assert await client(port, b"\xff", True) == b"\xff"
@@ -90,7 +95,7 @@ async def independent_server(failing_close):
         if failing_close:
             assert await client(port, "done", executable=failing_close, status=2,
                                 diagnostic=b"TCP close failed\n") == b"done"
-    expected = ["café", b"abc", b"\xff", b"", payload]
+    expected = ["virtual", "café", b"abc", b"\xff", b"", payload]
     if failing_close:
         expected.append("done")
     assert seen == expected
@@ -213,7 +218,7 @@ async def blocked_diagnostic():
         accepted.set_result((reader, writer))
 
     async with await asyncio.start_server(connected, HOST, 0) as bad:
-        address = f"{HOST}:{bad.sockets[0].getsockname()[1]}"
+        address = endpoint(bad.sockets[0].getsockname()[1])
         r, w = os.pipe()
         with os.fdopen(r, "rb", buffering=0), os.fdopen(w, "wb", buffering=0) as sink:
             os.set_blocking(w, False)
@@ -255,7 +260,7 @@ async def client_shutdown():
         closed.set()
 
     async with serve(reply, HOST, 0, compression=None) as server:
-        address = f"{HOST}:{server.sockets[0].getsockname()[1]}"
+        address = endpoint(server.sockets[0].getsockname()[1])
         for reading in [True, False]:
             # Keep both ends open. Only the signal can end the blocked transfer.
             r, w = os.pipe()
@@ -561,7 +566,7 @@ def descriptors(pid):
 
 
 async def exercise(port, proc):
-    uri = f"ws://{HOST}:{port}/echo"
+    uri = f"ws://{endpoint(port)}/echo"
     for _ in range(100):
         if proc.returncode is not None:
             raise RuntimeError(f"server exited {proc.returncode}")
@@ -648,7 +653,7 @@ async def first_peer(port, upgraded):
 async def worker_storage(binary, mode):
     port = unused_port()
     workers = worker_count()
-    env = dict(BASE, ALUNAN_THREADS="all", ALUNAN_LISTEN=f"{HOST}:{port}", TRACE_WORKERS=mode)
+    env = dict(BASE, ALUNAN_THREADS="all", ALUNAN_LISTEN=endpoint(port), TRACE_WORKERS=mode)
     proc = await asyncio.create_subprocess_exec(binary, env=env, stdin=asyncio.subprocess.PIPE,
                                                 stdout=asyncio.subprocess.PIPE)
     peers = []
@@ -726,7 +731,7 @@ async def shutdown_faults(binary):
         (None, b"", 2),
     ]:
         port = unused_port()
-        env = dict(BASE, ALUNAN_THREADS="all", ALUNAN_LISTEN=f"{HOST}:{port}")
+        env = dict(BASE, ALUNAN_THREADS="all", ALUNAN_LISTEN=endpoint(port))
         if request is None:
             env["FAIL_ADOPTION"] = "1"
         proc = await asyncio.create_subprocess_exec(binary, env=env)
@@ -755,6 +760,29 @@ def build_test_binary(output, name, header):
                     "-x", "c", "-", "-o", output], input=source, check=True)
 
 
+async def check_grants():
+    # A valid grant reaches main and emits usage. No command arguments
+    # means even a parser regression cannot initiate a connection.
+    async def launch(grant):
+        proc = await asyncio.create_subprocess_exec(
+            BIN / "client", env=dict(BASE, ALUNAN_CONNECT=grant), stderr=asyncio.subprocess.PIPE)
+        _, err = await proc.communicate()
+        assert proc.returncode == 2, (grant, proc.returncode, err)
+        return err
+
+    for grant in [
+        "localhost:80", "127.0.0.01:80", "127.00.0.1:80", "0.0.0.0:80",
+        "::1:80", "[::1]", "[::1]80", "[::1]:", "[::1]:0", "[::1]:65536",
+        "[::1]:+80", "[::1]:80 ", "[::1]x:80", "[::]:80", "[::1%1]:80",
+        "[127.0.0.1]:80", "[::ffff:127.0.0.1]:80", "[::ffff:7f00:1]:80",
+        "[::0.0.0.01]:80",
+    ]:
+        assert await launch(grant) == b"", grant
+    for grant in ["127.0.0.1:1", "[::1]:65535", "[0:0:0:0:0:0:0:1]:8080", "[::0.0.0.1]:80"]:
+        assert (await launch(grant)).startswith(b"Usage:"), grant
+    print("numeric TCP destination grants checked before entry", flush=True)
+
+
 async def main():
     if len(sys.argv) == 1:
         with tempfile.TemporaryDirectory() as work:
@@ -774,7 +802,7 @@ async def main():
     await blocked_diagnostic()
     await client_shutdown()
     port = unused_port()
-    address = f"{HOST}:{port}"
+    address = endpoint(port)
     env = dict(BASE, ALUNAN_THREADS="all", ALUNAN_LISTEN=address)
     for denied in ["ALUNAN_THREADS", "ALUNAN_LISTEN"]:
         result = await asyncio.create_subprocess_exec(BIN / "server", env={k: v for k, v in env.items() if k != denied})
@@ -786,10 +814,13 @@ async def main():
         if server.returncode is None:
             server.kill()
             await server.wait()
-    with socket.socket() as probe:
+    with socket.socket(FAMILY) as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind((HOST, port))
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(check_grants())
+    for FAMILY, HOST in [(socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")]:
+        print(f"WebSocket loopback on {HOST}", flush=True)
+        asyncio.run(main())

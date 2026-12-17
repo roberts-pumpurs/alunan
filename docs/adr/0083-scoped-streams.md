@@ -21,8 +21,8 @@ while another helper still expected to use it.
 ## Decision
 
 Require explicit imports, declared operations and launch grants. The
-POSIX launcher accepts one numeric IPv4 endpoint for each requested
-role. `ALUNAN_LISTEN` authorizes binding a single listener.
+POSIX launcher accepts one [numeric IPv4 or IPv6 endpoint](0149-numeric-tcp-grants.md)
+for each requested role. `ALUNAN_LISTEN` authorizes binding a single listener.
 `ALUNAN_CONNECT` fixes the sole destination. Reject malformed or missing
 endpoints at startup. A command argument or HTTP Host field cannot
 redirect the socket. Bind and listen before calling main. An outbound

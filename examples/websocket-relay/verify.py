@@ -28,15 +28,17 @@ def sockets(pid):
     return sum(line.startswith("f") for line in listing.splitlines())
 
 
-def address():
-    with socket.socket() as sock:
-        sock.bind((HOST, 0))
-        return f"{HOST}:{sock.getsockname()[1]}"
+def free_port(family, host):
+    with socket.socket(family) as sock:
+        sock.bind((host, 0))
+        return sock.getsockname()[1]
 
 
 @asynccontextmanager
-async def listening(program, **grants):
-    endpoint = address()
+async def listening(program, host, **grants):
+    family = socket.AF_INET6 if host == "::1" else socket.AF_INET
+    port = free_port(family, host)
+    endpoint = f"[{host}]:{port}" if family == socket.AF_INET6 else f"{host}:{port}"
     env = dict(BASE, ALUNAN_LISTEN=endpoint, **grants)
     proc = await asyncio.create_subprocess_exec(program, env=env)
     try:
@@ -57,9 +59,9 @@ async def listening(program, **grants):
         if proc.returncode is None:
             proc.kill()
             await proc.wait()
-    with socket.socket() as probe:
+    with socket.socket(family) as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        probe.bind((HOST, int(endpoint.split(":")[1])))
+        probe.bind((host, port))
 
 
 async def exercise(program):
@@ -88,7 +90,9 @@ async def exercise(program):
     async with serve(upstream, HOST, 0, compression=None) as server:
         upstream_port = server.sockets[0].getsockname()[1]
         env = dict(
-            BASE, ALUNAN_LISTEN=address(), ALUNAN_CONNECT=f"{HOST}:{upstream_port}"
+            BASE,
+            ALUNAN_LISTEN=f"{HOST}:{free_port(socket.AF_INET, HOST)}",
+            ALUNAN_CONNECT=f"{HOST}:{upstream_port}",
         )
         for missing in ("ALUNAN_LISTEN", "ALUNAN_CONNECT"):
             denied = await asyncio.create_subprocess_exec(
@@ -96,7 +100,7 @@ async def exercise(program):
             )
             assert await asyncio.wait_for(denied.wait(), 2) == 2
 
-        async with listening(program, ALUNAN_CONNECT=env["ALUNAN_CONNECT"]) as (
+        async with listening(program, HOST, ALUNAN_CONNECT=env["ALUNAN_CONNECT"]) as (
             proc,
             endpoint,
         ):
@@ -160,10 +164,10 @@ async def exercise(program):
             )
 
 
-async def chain(program, binaries):
+async def chain(program, binaries, downstream, upstream):
     async with (
-        listening(binaries / "server", ALUNAN_THREADS="all") as (_, server),
-        listening(program, ALUNAN_CONNECT=server) as (_, relay),
+        listening(binaries / "server", upstream, ALUNAN_THREADS="all") as (_, server),
+        listening(program, downstream, ALUNAN_CONNECT=server) as (_, relay),
     ):
 
         async def exchange(tag):
@@ -194,7 +198,9 @@ async def chain(program, binaries):
         async with asyncio.TaskGroup() as group:
             for tag in range(12):
                 group.create_task(exchange(tag))
-        print("12 Alunan clients received distinct 1 MiB echoes through the relay")
+        print(
+            f"12 Alunan clients received distinct 1 MiB echoes via {downstream} to {upstream}"
+        )
 
 
 async def main():
@@ -203,7 +209,15 @@ async def main():
     )
     await asyncio.wait_for(exercise(program), 30)
     if len(sys.argv) > 2:
-        await asyncio.wait_for(chain(program, Path(sys.argv[2])), 30)
+        for downstream, upstream in [
+            (HOST, HOST),
+            (HOST, "::1"),
+            ("::1", HOST),
+            ("::1", "::1"),
+        ]:
+            await asyncio.wait_for(
+                chain(program, Path(sys.argv[2]), downstream, upstream), 30
+            )
 
 
 if __name__ == "__main__":

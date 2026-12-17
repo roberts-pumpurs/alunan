@@ -298,7 +298,7 @@ fn unused_service_is_not_a_launch_grant_and_missing_effect_is_rejected() {
     );
     let report = ok(dir, &["explain", "--host", "app.alu"]);
     let text = String::from_utf8(report.stdout).unwrap();
-    assert!(text.contains("binding NetAccept.next  ALUNAN_LISTEN"));
+    assert!(text.contains("binding NetAccept.next  ALUNAN_LISTEN=IPv4:port or [IPv6]:port"));
     assert!(text.contains("network.c::serve_connections"));
     assert!(text.contains("binding NetClose.close  scoped TcpStream owner"));
     assert!(text.contains("network.c::close_stream"));
@@ -884,6 +884,7 @@ fn nested_outbound_loans_are_separate_for_each_suspended_connection() {
         include_str!("library/relay-scopes.c"),
     );
     let report = String::from_utf8(ok(path, &["explain", "--host", "caller.alu"]).stdout).unwrap();
+    assert!(report.contains("binding NetConnect.open  ALUNAN_CONNECT=IPv4:port or [IPv6]:port"));
     assert!(
         report.contains("outbound TCP slots per thread 1"),
         "{report}"
@@ -1326,6 +1327,13 @@ fn native_launch_unwinds_only_acquired_inputs_in_reverse_order() {
     check(&mut launch, 2, b"321");
     launch.env("ALUNAN_LISTEN", "127.0.0.1:8080");
     check(&mut launch, 23, b"entered\nL321");
+    for rejected in ["::1:8080", "[::1%1]:8080", "[::ffff:7f00:1]:8080"] {
+        check(launch.env("ALUNAN_LISTEN", rejected), 2, b"321");
+    }
+    launch.env("ALUNAN_LISTEN", "[::]:8080");
+    check(&mut launch, 23, b"entered\nL321");
+    check(launch.env("FAIL_V6ONLY", "1"), 2, b"L321");
+    launch.env_remove("FAIL_V6ONLY");
     for failed in ["L", "3", "2", "1"] {
         check(launch.env("FAIL_RELEASE", failed), 2, b"entered\nL321");
     }

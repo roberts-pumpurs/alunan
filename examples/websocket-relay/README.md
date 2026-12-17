@@ -5,7 +5,8 @@ WebSocket connection to the configured upstream and returns one reply.
 The downstream client can send another request after that exchange.
 Each request gets a fresh upstream connection. Both sides use the
 [WebSocket library](../websocket/README.md) with its 1 MiB message limit,
-plain IPv4 TCP and no authentication.
+plain TCP and no authentication. The [two grants](../../docs/adr/0149-numeric-tcp-grants.md)
+can select IPv4 and IPv6 independently.
 
 Build the compiler from the repository root with `cargo build --locked`.
 Then run these commands from this directory on arm64 macOS.
@@ -18,7 +19,8 @@ uv run verify.py
 
 The [full suite](../websocket/verify-all.sh) also runs twelve Alunan
 clients through the relay to the parallel Alunan echo server. Each
-client checks its own 1 MiB binary reply. The suite runs this exchange
+client checks its own 1 MiB binary reply. The suite tests each of the
+four downstream and upstream address family combinations
 on macOS, with and without sanitizers, and on both Linux architectures.
 
 For a manual exchange, start the [echo server](../websocket/src/bin/server.alu)

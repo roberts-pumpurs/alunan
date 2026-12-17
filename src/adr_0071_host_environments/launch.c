@@ -5,7 +5,7 @@ static int prepare_host(void) {
     return 0;
 #endif
 #ifdef ALU_CONNECT
-  if (!endpoint(getenv("ALUNAN_CONNECT"), &remote))
+  if (!endpoint(getenv("ALUNAN_CONNECT"), &remote, 0))
     return 0;
 #endif
 #if defined(ALU_NETWORK) || defined(ALU_OUTPUT)

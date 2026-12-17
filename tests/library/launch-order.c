@@ -15,11 +15,34 @@ static int acquire(const char *path, int flags) {
   return fd;
 }
 
-// Ask the kernel for an unused loopback port. The command never accepts.
+static int option(int fd, int level, int name, const void *value, socklen_t len) {
+  if (level == IPPROTO_IPV6 && name == IPV6_V6ONLY && getenv("FAIL_V6ONLY")) {
+    listener_fd = fd;
+    errno = ENOPROTOOPT;
+    return -1;
+  }
+  return setsockopt(fd, level, name, value, len);
+}
+
+// Check isolation before binding. Always use an unused loopback port
+// even when testing a wildcard listener grant.
 static int listen_here(int fd, const struct sockaddr *addr, socklen_t len) {
+  listener_fd = fd;
+  if (addr->sa_family == AF_INET6) {
+    int only = 0;
+    socklen_t size = sizeof only;
+    if (len != sizeof(struct sockaddr_in6) ||
+        getsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &only, &size) || !only)
+      abort();
+    struct sockaddr_in6 local = *(const struct sockaddr_in6 *)addr;
+    local.sin6_addr = in6addr_loopback;
+    local.sin6_port = 0;
+    return bind(fd, (const struct sockaddr *)&local, len);
+  }
+  if (addr->sa_family != AF_INET || len != sizeof(struct sockaddr_in))
+    abort();
   struct sockaddr_in local = *(const struct sockaddr_in *)addr;
   local.sin_port = 0;
-  listener_fd = fd;
   return bind(fd, (const struct sockaddr *)&local, len);
 }
 
@@ -44,4 +67,5 @@ static int release_fd(int fd) {
 }
 #define open acquire
 #define bind listen_here
+#define setsockopt option
 #define close release_fd

@@ -48,6 +48,10 @@ for cpu in aarch64 x86_64; do
             export ALUNAN_LISTEN=127.0.0.1:8080
             ready=$(printf "entered\nL321")
             check_launch 23 "$ready"
+            ALUNAN_LISTEN="[::ffff:7f00:1]:8080" check_launch 2 321
+            export ALUNAN_LISTEN="[::]:8080"
+            check_launch 23 "$ready"
+            FAIL_V6ONLY=1 check_launch 2 L321
             for owner in L 3 2 1; do
                 FAIL_RELEASE=$owner check_launch 2 "$ready"
             done

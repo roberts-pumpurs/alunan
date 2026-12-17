@@ -34,8 +34,8 @@ const NATIVE: &[Binding] = bindings! {
     Threads.parallel => run_parallel in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
     Threads.count => Threads_count in "adr_0071_host_environments/native.c", "available CPUs";
     Threads.stopping => Threads_stopping in "adr_0071_host_environments/native.c", "shutdown flag";
-    NetAccept.next => serve_connections in "adr_0071_host_environments/network.c", "ALUNAN_LISTEN=IPv4:port";
-    NetConnect.open => with_connection in "adr_0071_host_environments/network.c", "ALUNAN_CONNECT=IPv4:port";
+    NetAccept.next => serve_connections in "adr_0071_host_environments/network.c", "ALUNAN_LISTEN=IPv4:port or [IPv6]:port";
+    NetConnect.open => with_connection in "adr_0071_host_environments/network.c", "ALUNAN_CONNECT=IPv4:port or [IPv6]:port";
     NetClose.close => close_stream in "adr_0071_host_environments/network.c", "scoped TcpStream owner";
     NetReceive.read => NetReceive_read in "adr_0071_host_environments/network.c", "scoped TcpStream loan";
     NetReceive.wait => NetReceive_wait in "adr_0071_host_environments/network.c", "scoped TcpStream loan";

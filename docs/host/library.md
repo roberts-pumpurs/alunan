@@ -100,6 +100,11 @@ any uncertain progress on the last write.
 
 ## TCP transfers
 
+The native launcher reads [numeric endpoints](../adr/0149-numeric-tcp-grants.md)
+from ALUNAN_LISTEN and ALUNAN_CONNECT. Use `127.0.0.1:8080` for IPv4
+loopback or `[::1]:8080` for IPv6 loopback. A listener accepts one
+family. The HTTP Host field cannot change the destination.
+
 [withConnection](../../src/adr_0071_host_environments/connect.alu)
 combines the callback status or setup error with the result of close.
 It requires NetConnect, NetClose, Stall, Suspend and the callback's
