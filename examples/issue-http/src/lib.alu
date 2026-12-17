@@ -1,0 +1,152 @@
+mod header;
+pub use crate::header::{Status, HeaderError, header};
+pub use issue_api::{Route, RequestError};
+use issue_api::decode;
+use core::bytes::{equal, equalAscii, fieldEnd, find, trimAsciiEnd, trimAsciiStart};
+
+pub struct Request {
+    pub body: usize,
+    pub authStart: usize,
+    pub authEnd: usize,
+    size: usize,
+    methodEnd: usize,
+    pathEnd: usize,
+    matchStart: usize,
+    matchEnd: usize,
+    openStart: usize,
+    openEnd: usize,
+}
+
+pub enum Step { More, Bad }
+
+pub fn route(data: Bytes, request: &Request) -> Result<Route, RequestError> {
+    if request.size != data.len() || request.body > data.len() ||
+        request.methodEnd >= request.pathEnd || request.pathEnd > data.len() ||
+        request.matchStart > request.matchEnd || request.matchEnd > data.len() ||
+        request.openStart > request.openEnd || request.openEnd > data.len() {
+        return Err(RequestError.InvalidPath);
+    }
+    decode(&data[0..request.methodEnd], &data[request.methodEnd + 1..request.pathEnd],
+        &data[request.matchStart..request.matchEnd], &data[request.openStart..request.openEnd],
+        &data[request.body..data.len()])
+}
+
+fn lineEnd(data: Bytes, start: { n: usize | n <= data.len() })
+    -> Result<{ end: usize | start <= end && end <= data.len() }, Step> {
+    let mut i = start;
+    while i < data.len() && i < 4096 {
+        let c = data[i];
+        if c == 13u8 {
+            if i >= 4095 { return Err(Step.Bad); }
+            if i + 1 == data.len() { return Err(Step.More); }
+            if data[i + 1] != 10u8 { return Err(Step.Bad); }
+            return Ok(i);
+        }
+        if c < 32u8 || c > 126u8 { return Err(Step.Bad); }
+        i += 1;
+    }
+    if i >= 4096 { return Err(Step.Bad); }
+    Err(Step.More)
+}
+
+fn decimal(data: Bytes, limit: { n: usize | n <= 65535 }) -> Result<usize, Step> {
+    if data.len() == 0 || (data.len() > 1 && data[0] == b'0') { return Err(Step.Bad); }
+    let mut value = 0;
+    let mut i = 0;
+    while i < data.len() {
+        let c = widenUsize(data[i]);
+        if c < 48 || c > 57 { return Err(Step.Bad); }
+        value = value * 10 + (c - 48);
+        if value > limit { return Err(Step.Bad); }
+        i += 1;
+    }
+    Ok(value)
+}
+
+fn localHost(value: Bytes) -> Bool {
+    let colon = find(value, b':');
+    let host = &value[0..colon];
+    if !equalAscii(host, b"localhost") && !equal(host, b"127.0.0.1") { return false; }
+    if colon == value.len() { return true; }
+    let Ok(port) = decimal(&value[colon + 1..value.len()], 65535) else { return false; };
+    port > 0
+}
+
+pub fn parse(data: Bytes) -> Result<Request, Step> {
+    let first = lineEnd(data, 0)?;
+    let line = &data[0..first];
+    let methodEnd = find(line, b' ');
+    if methodEnd == line.len() { return Err(Step.Bad); }
+    let method = &line[0..methodEnd];
+    let get = equal(method, b"GET");
+    if !get && !equal(method, b"POST") && !equal(method, b"PUT") { return Err(Step.Bad); }
+    let pathStart = methodEnd + 1;
+    let pathEnd = fieldEnd(line, pathStart, b' ');
+    if pathEnd == pathStart || !equal(&line[pathEnd..line.len()], b" HTTP/1.1") { return Err(Step.Bad); }
+
+    let mut request = Request {
+        body: 0, authStart: 0, authEnd: 0, size: data.len(), methodEnd, pathEnd,
+        matchStart: 0, matchEnd: 0, openStart: 0, openEnd: 0,
+    };
+    let mut host = false;
+    let mut close = false;
+    let mut plain = false;
+    let mut hasLength = false;
+    let mut length = 0;
+    let mut end = first;
+    while end <= data.len() && data.len() - end >= 2 {
+        let start = end + 2;
+        end = lineEnd(data, start)?;
+        if end == start {
+            if data.len() - end < 2 { return Err(Step.More); }
+            if !host { return Err(Step.Bad); }
+            if get {
+                if plain || length != 0 { return Err(Step.Bad); }
+            } else if !plain || !hasLength { return Err(Step.Bad); }
+            let body = end + 2;
+            if data.len() - body < length { return Err(Step.More); }
+            if data.len() - body > length { return Err(Step.Bad); }
+            request.body = body;
+            return Ok(move request);
+        }
+        let field = &data[start..end];
+        let colon = find(field, b':');
+        if colon == field.len() { return Err(Step.Bad); }
+        let name = &field[0..colon];
+        let raw = &field[colon + 1..field.len()];
+        let left = trimAsciiStart(raw);
+        let right = trimAsciiEnd(raw, left);
+        if left == right { return Err(Step.Bad); }
+        let value = &raw[left..right];
+        let offset = end - raw.len();
+        if equalAscii(name, b"Host") {
+            if host || !localHost(value) { return Err(Step.Bad); }
+            host = true;
+        } else if equalAscii(name, b"Connection") {
+            if close || !equalAscii(value, b"close") { return Err(Step.Bad); }
+            close = true;
+        } else if equalAscii(name, b"Content-Type") {
+            if plain || (!equalAscii(value, b"text/plain") && !equalAscii(value, b"text/plain; charset=utf-8")) {
+                return Err(Step.Bad);
+            }
+            plain = true;
+        } else if equalAscii(name, b"Content-Length") {
+            if hasLength { return Err(Step.Bad); }
+            length = decimal(value, 1024)?;
+            hasLength = true;
+        } else if equalAscii(name, b"Authorization") {
+            if request.authEnd != 0 { return Err(Step.Bad); }
+            request.authStart = offset + left;
+            request.authEnd = offset + right;
+        } else if equalAscii(name, b"If-Match") {
+            if request.matchEnd != 0 { return Err(Step.Bad); }
+            request.matchStart = offset + left;
+            request.matchEnd = offset + right;
+        } else if equalAscii(name, b"Issue-Open") {
+            if request.openEnd != 0 { return Err(Step.Bad); }
+            request.openStart = offset + left;
+            request.openEnd = offset + right;
+        } else { return Err(Step.Bad); }
+    }
+    Err(Step.More)
+}
