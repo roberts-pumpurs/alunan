@@ -1,0 +1,74 @@
+use core::bytes::{copyBytes, equal};
+use issue_auth::{Role, Sessions, authorize, issue};
+use std::random::Entropy;
+use std::time::MonoNow;
+
+fn denied(sessions: &Sessions, field: Bytes) -> Bool needs MonoNow {
+    match authorize(sessions, field) { Role.Denied => true, Role.Editor => false, Role.ReadOnly => false, }
+}
+
+fn malformed(sessions: &Sessions, field: { b: Bytes | b.len() == 31 }) -> Bool needs MonoNow {
+    let mut changed = [b' '; 32];
+    copyBytes(field, &mut changed[0..31]);
+    if !denied(sessions, &changed[0..32]) || !denied(sessions, &changed[0..30]) { return false; }
+    let mut i = 0;
+    while i < 31 {
+        let replacement = if field[i] == b'A' { b'B' } else { b'A' };
+        changed[i] = replacement;
+        if !denied(sessions, &changed[0..31]) { return false; }
+        changed[i] = field[i];
+        i += 1;
+    }
+    changed[0] = b'b';
+    denied(sessions, &changed[0..31])
+}
+
+fn main(argv: &[Bytes]) -> Int needs Entropy, MonoNow, Stall {
+    if argv.len() != 2 { return 2; }
+    let mode = argv[1];
+    let mut reader = [0u8; 32];
+    let mut editor = [0u8; 32];
+    let r = if equal(mode, b"reader-short") { 30 } else if equal(mode, b"reader-long") { 32 } else { 31 };
+    let e = if equal(mode, b"editor-short") { 30 } else if equal(mode, b"editor-long") { 32 } else { 31 };
+    let sessions = match issue(&mut reader[0..r], &mut editor[0..e]) {
+        Ok(pair) => move pair,
+        Err(_) => { return 10; },
+    };
+    let firstReader = b"Bearer 8PHy8/T19vf4+fr7/P3+/w==";
+    let firstEditor = b"Bearer AAECAwQFBgcICQoLDA0ODw==";
+    if equal(mode, b"sample") {
+        if !equal(&reader[0..31], firstReader) || !equal(&editor[0..31], firstEditor) { return 11; }
+        return 0;
+    }
+    if equal(mode, b"deny") {
+        if !denied(&sessions, &reader[0..31]) || !denied(&sessions, &editor[0..31]) { return 12; }
+        return 0;
+    }
+    match authorize(&sessions, &reader[0..31]) {
+        Role.ReadOnly => {},
+        Role.Denied => { return 13; },
+        Role.Editor => { return 13; },
+    };
+    match authorize(&sessions, &editor[0..31]) {
+        Role.Editor => {},
+        Role.Denied => { return 14; },
+        Role.ReadOnly => { return 14; },
+    };
+    if equal(mode, b"restart") {
+        if !denied(&sessions, firstReader) || !denied(&sessions, firstEditor) { return 15; }
+        return 0;
+    }
+    if equal(mode, b"active") { return 0; }
+    if !equal(mode, b"live") { return 2; }
+    if !denied(&sessions, b"") || !denied(&sessions, b"Bearer ") { return 16; }
+    if !malformed(&sessions, &reader[0..31]) || !malformed(&sessions, &editor[0..31]) { return 17; }
+    let mut nextReader = [0u8; 31];
+    let mut nextEditor = [0u8; 31];
+    let next = match issue(&mut nextReader, &mut nextEditor) {
+        Ok(pair) => move pair,
+        Err(_) => { return 18; },
+    };
+    if !denied(&next, &reader[0..31]) || !denied(&next, &editor[0..31]) { return 19; }
+    if !denied(&sessions, &nextReader[0..31]) || !denied(&sessions, &nextEditor[0..31]) { return 19; }
+    0
+}
