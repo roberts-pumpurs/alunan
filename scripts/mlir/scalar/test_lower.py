@@ -24,14 +24,7 @@ COUNT_BRANCH = """fn main(args: &[Bytes]) -> Int {
     if args.len() <= 255 { toInt(args.len()) } else { 41 }
 }
 """
-GLOB_GUARD = """fn main(argv: &[Bytes]) -> Int {
-    if argv.len() < 2 { return 11; }
-    let value = argv[1];
-    if value.len() == 0 { return 12; }
-    if value[0] == b'!' { return 13; }
-    if value[0] > b'~' { 15 } else { 14 }
-}
-"""
+GLOB_GUARD = MLIR / "scalar/fixtures/argument-bytes.alu"
 SECOND_BYTE = """fn main(args: &[Bytes]) -> Int {
     if args.len() < 3 { return 11; }
     let value = args[2];
@@ -64,7 +57,7 @@ fn main(inputs: &[Bytes]) -> Int {
 """
         cls.compare = checked(status + comparison)
         cls.choose = checked(CHOOSE)
-        cls.glob = checked(GLOB_GUARD)
+        cls.glob = checked(GLOB_GUARD.read_text())
 
     def test_programs(self):
         for dump, cases in [
