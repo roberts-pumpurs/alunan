@@ -70,7 +70,7 @@ impl Arguments {
             "Buffer" | "String" | "AppendFile" | "(,)"
         ) || aliases
             .record(&value.name)
-            .is_some_and(|r| r.has_storage() || r.files.is_some())
+            .is_some_and(|r| r.has_storage() || r.has_files())
         {
             let Some(owner) = owner else {
                 return Err(Error::new(
@@ -186,14 +186,14 @@ impl Arguments {
             Work::Value(_) if self.retry.is_some() => &["A"],
             Work::Value(_) => &[],
             Work::Owner(CleanupOwner::File { granted: true }) => &["S", "G"],
-            Work::Owner(CleanupOwner::Record(id))
-                if aliases
-                    .records
-                    .by_id(id)
-                    .files
-                    .is_some_and(|s| s.grant.is_some()) =>
-            {
-                &["S", "G"]
+            Work::Owner(CleanupOwner::Record(id)) => {
+                let record = aliases.records.by_id(id);
+                let root = aliases.records.get(record).root;
+                match aliases.records.by_id(root).files {
+                    [_, Some(_)] => &["S", "G", "T", "H"],
+                    [Some(scope), _] if scope.grant.is_some() => &["S", "G"],
+                    _ => &["A"],
+                }
             }
             Work::Owner(_) => &["A"],
         };

@@ -1,0 +1,59 @@
+use std::io::*;
+use std::fs::*;
+
+trait PathPolicy { const pattern: Bytes }
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+enum OpenError { Denied }
+enum CloseError { Failed }
+effects LogWriter = FsOpenAppend<Logs>, FsAppend<Logs>, FsClose<Logs>;
+type Combined = FinishError<Unit, WriteError, CloseError>;
+
+struct Pair<S, G, T, H> { first: AppendFile<S, G>, second: AppendFile<T, H> }
+
+fn pack<Y, P, X, Q>(a: AppendFile<P, X>, b: AppendFile<Q, Y>) -> Pair<P, X, Q, Y> {
+    Pair { second: move b, first: move a }
+}
+
+fn send<S, G>(mut file: AppendFile<S, G>, data: Bytes) -> Int
+    needs FsAppend<S, G>, FsClose<S, G> {
+    let written = file.append(data);
+    let closed = AppendFile.close(move file);
+    match finish(move written, move closed) {
+        Ok(_) => 0,
+        Err(Combined.Work(_)) => 2,
+        Err(Combined.Cleanup(_, _)) => 3,
+        Err(Combined.Both(_, _)) => 4,
+    }
+}
+
+fn deliver<H, S, G, T>(files: Pair<S, G, T, H>, data: Bytes) -> Int
+    needs FsAppend<S, G>, FsClose<S, G>, FsAppend<T, H>, FsClose<T, H> {
+    let { second, ..rest } = move files;
+    let last = send(move second, data);
+    let { first } = move rest;
+    let initial = send(move first, data);
+    if last != 0 { last } else { initial }
+}
+
+fn main(argv: &[Bytes], logs: &AppendDir<Logs>, audit: &AppendDir<Logs>) -> Int needs LogWriter {
+    if argv.len() < 2 { return 5; }
+    with grant(logs) as left<A> {
+        let hits = match left.openAppend(b"api/hits.log") {
+            Ok(file) => move file,
+            Err(_) => -> AppendFile<Logs, A> { return 1; },
+        };
+        with grant(audit) as right<B> {
+            let copyLog = match right.openAppend(b"api/hits.log") {
+                Ok(file) => move file,
+                Err(_) => -> AppendFile<Logs, B> {
+                    return match AppendFile.close(move hits) {
+                        Ok(_) => 1,
+                        Err(_) => 3,
+                    };
+                },
+            };
+            let files: Pair<Logs, A, Logs, B> = pack(move hits, move copyLog);
+            deliver(move files, argv[1])
+        }
+    }
+}

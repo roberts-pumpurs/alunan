@@ -327,7 +327,7 @@ impl Ty {
     pub fn owns_file(self) -> bool {
         matches!(self, Self::OwnedFile(_))
             || self.file_result()
-            || matches!(self, Self::Record(r) | Self::Result(ResultShape::Record(r), _) if r.files.is_some())
+            || matches!(self, Self::Record(r) | Self::Result(ResultShape::Record(r), _) if r.has_files())
     }
     pub fn rust_owner(self) -> Option<crate::adr_0092_binding_generation::OwnerId> {
         match self {
@@ -421,10 +421,15 @@ impl Ty {
             }
             Self::Record(record) => {
                 let name = aliases.records.name(record.id);
-                return match record.files {
-                    Some(scope) => format!("{name}<{}>", scope.name(aliases, file_parameters)),
-                    None => name,
-                };
+                if !record.has_files() {
+                    return name;
+                }
+                let args = self
+                    .file_scopes()
+                    .map(|s| s.name(aliases, file_parameters))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return format!("{name}<{args}>");
             }
             Self::SelectedField(scalar, access) => {
                 let mode = if access == crate::ownership::Access::Exclusive {
@@ -531,7 +536,7 @@ pub struct Callback {
     // Each callback-local identity comes from an ordinary parameter of
     // the enclosing helper. The service itself is shared across helpers.
     pub brand_inputs: Vec<usize>,
-    pub file_inputs: Vec<usize>,
+    pub file_inputs: Vec<(usize, usize)>,
     pub span: Span,
     pub position: usize,
     pub name: String,

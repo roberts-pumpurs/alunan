@@ -2110,6 +2110,57 @@ fn signed_int_uses_the_target_sign_bit_and_keeps_errors_distinct() {
 }
 
 #[test]
+fn record_grants_append_to_two_managed_directories() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    // Native launch keys use the policy name. Keep the two patterns identical.
+    let source = include_str!("programs/record-grants.alu");
+    let (_, body) = source.split_once("type Combined").unwrap();
+    let main = r#"use std::io::*;
+use std::fs::*;
+struct Logs implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+struct Audit implements PathPolicy { const pattern: Bytes = b"*/*.log" }
+effects LogWriter<S> = FsOpenAppend<S>, FsAppend<S>, FsClose<S>;
+type Combined"#
+        .to_owned()
+        + &body
+            .replace("audit: &AppendDir<Logs>", "audit: &AppendDir<Audit>")
+            .replace(
+                "needs LogWriter {",
+                "needs LogWriter<Logs>, LogWriter<Audit>, Stall {",
+            )
+            .replace("Logs, B>", "Audit, B>");
+    write(dir, "alunan.toml", &manifest("logs"));
+    write(dir, "src/main.alu", &main);
+    ok(dir, &["check"]);
+    ok(dir, &["build", "--locked", "-o", "logs"]);
+    let run = || {
+        Command::new(dir.join("logs"))
+            .env("ALUNAN_DIR_APPEND_Logs", managed(&dir.join("left")))
+            .env("ALUNAN_DIR_APPEND_Audit", managed(&dir.join("right")))
+            .arg("event")
+            .output()
+            .unwrap()
+            .status
+            .code()
+    };
+    write(dir, "left/api/hits.log", "left:");
+    fs::create_dir_all(dir.join("right/api")).unwrap();
+    assert_eq!(run(), Some(1));
+    assert_eq!(fs::read(dir.join("left/api/hits.log")).unwrap(), b"left:");
+    write(dir, "right/api/hits.log", "right:");
+    assert_eq!(run(), Some(0));
+    for name in ["left", "right"] {
+        assert_eq!(
+            fs::read_to_string(dir.join(format!("{name}/api/hits.log"))).unwrap(),
+            format!("{name}:event")
+        );
+    }
+    write(dir, "src/main.alu", &main.replace("use std::fs::*;", ""));
+    err(dir, &["check"], "std::fs");
+}
+
+#[test]
 fn directory_launch_tracks_mode_and_policy_through_renames() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

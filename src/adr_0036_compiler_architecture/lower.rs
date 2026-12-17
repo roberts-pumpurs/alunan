@@ -2344,8 +2344,10 @@ impl Builder<'_> {
             for (i, &id) in values.iter().enumerate() {
                 let formal = callee.params[i].1;
                 if !matches!(formal, Ty::AppendFile(_))
-                    && formal.file_policy().is_some_and(|s| s.grant.is_none())
-                    && self.ty(id).file_policy().is_some_and(|s| s.grant.is_some())
+                    && formal
+                        .file_scopes()
+                        .zip(self.ty(id).file_scopes())
+                        .any(|(want, got)| want.grant.is_none() && got.grant.is_some())
                 {
                     let message = format!(
                         "{name} could return a file without its grant, declare the grant on the input and result"
@@ -2622,13 +2624,12 @@ impl Builder<'_> {
             && !op.file_parameters.is_empty()
         {
             let lookup = |i: usize| {
-                crate::adr_0030_generic_scopes::file(
-                    self.function.params[callback.file_inputs[i]].1,
-                )
+                let (input, scope) = callback.file_inputs[i];
+                crate::adr_0030_generic_scopes::file(self.function.params[input].1, scope)
             };
             result = result.substitute_file(lookup);
             for ((arg, &value), (_, formal)) in args.iter().zip(&values).zip(&op.params) {
-                if formal.file_policy().is_some() {
+                if formal.file_scopes().next().is_some() {
                     let expected = formal.substitute_file(lookup);
                     if expected != self.ty(value) {
                         let display =
@@ -2909,7 +2910,7 @@ impl Builder<'_> {
                     unreachable!("only a Rust call constructs an opaque owner")
                 }
                 ResultShape::Buffer(_) => Errors::MEMORY,
-                ResultShape::Record(r) if r.files.is_none() => Errors::MEMORY,
+                ResultShape::Record(r) if !r.has_files() => Errors::MEMORY,
                 ResultShape::Nested(_, errors) => errors,
                 ResultShape::File(_) | ResultShape::Record(_) => match expected {
                     Some(Ty::Result(_, errors)) => errors,

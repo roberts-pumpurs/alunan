@@ -2,8 +2,14 @@ pub struct Case {
     pub source: &'static str,
     pub outcomes: Vec<(String, u8, String)>,
 }
-pub fn cases() -> [Case; 4] {
+pub const RECORD_GRANTS: &str = include_str!("../programs/record-grants.alu");
+
+pub fn cases() -> [Case; 5] {
     [
+        Case {
+            source: RECORD_GRANTS,
+            outcomes: transfers(),
+        },
         Case {
             source: include_str!("../programs/grant-transfer.alu"),
             outcomes: transfers(),

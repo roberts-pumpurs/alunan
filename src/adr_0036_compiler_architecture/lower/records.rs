@@ -1,4 +1,5 @@
 use super::*;
+use crate::adr_0031_grant_identity::FileScope;
 use crate::adr_0035_library_policies::{Field, Requirement};
 use crate::syntax::FieldInit;
 
@@ -36,7 +37,7 @@ impl Builder<'_> {
         // declaration order so every caller agrees on the layout.
         let mut values = vec![None; record.width];
         let mut brands = [None; 2];
-        let mut files = None;
+        let mut files = [None; 2];
         for FieldInit { name, span, value } in fields {
             let index = decl.index(name, span)?;
             if values[index].is_some() {
@@ -49,10 +50,21 @@ impl Builder<'_> {
             let input = if field.ty.owns_file() {
                 let id = self.expr(value)?;
                 let actual = self.ty(id);
-                let Some(scope) = actual.file_policy() else {
+                let Some(scope) = actual.file_scopes().next() else {
                     return Err(self.mismatch(&value.span, field.ty, actual));
                 };
-                let expected = field.ty.map_file(|_| *files.get_or_insert(scope));
+                let declared = field.ty.file_scopes().next().unwrap();
+                let bound = *files[declared.record_slot()].get_or_insert(scope);
+                let expected = field.ty.map_file(|declared| FileScope {
+                    read_only: declared.read_only,
+                    ..bound
+                });
+                if declared.grant.is_some() && scope.grant.is_none() {
+                    return Err(Error::new(
+                        value.span.clone(),
+                        "expected a file with a known grant",
+                    ));
+                }
                 if actual != expected {
                     return Err(self.mismatch(&value.span, expected, actual));
                 }
@@ -195,7 +207,8 @@ impl Builder<'_> {
         let ty = crate::identity::substitute(field.ty, |slot| {
             self.ty(id).record().unwrap().brands[slot].unwrap()
         });
-        let ty = ty.map_file(|_| self.ty(id).record().unwrap().files.unwrap());
+        let ty =
+            ty.map_file(|scope| self.ty(id).record().unwrap().files[scope.record_slot()].unwrap());
         let value = self.emit(ty, Op::Field(id, index), span);
         if let Some(Requirement::Bound(contract)) = &field.requirement {
             self.emit(

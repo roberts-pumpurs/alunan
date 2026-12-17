@@ -20,12 +20,16 @@ static int close_log(void *ctx) {
 
 static int lookup(void *ctx, Bytes path, OwnedFile *file) {
     Log *logs = ctx;
+#ifdef TWO_DIRECTORIES
+    const char *names[] = {"api/hits.log"};
+#else
     const char *names[] = {"api/hits.log", "api/errors.log", "api/today.log"};
-    for (size_t i = 0; i < 3; i++) {
+#endif
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
         if (path.len != strlen(names[i]) || memcmp(path.data, names[i], path.len)) continue;
         Log *log = &logs[i % 2];
         if (log->live) abort();
-        char id = '1' + i % 2;
+        char id = '1' + (log->write - 'A');
         putchar(id);
         if (strchr(log->fail, id)) return 1;
         log->live = 1;
@@ -39,7 +43,11 @@ int main(int argc, char **argv) {
     if (argc != 2) return 90;
     Log logs[] = {{'A', 'a', argv[1], 0}, {'B', 'b', argv[1], 0}};
     char *args[] = {argv[0], "event", NULL};
+#ifdef TWO_DIRECTORIES
+    int status = alunan_command(2, args, (Directory){logs, lookup}, (Directory){logs + 1, lookup});
+#else
     int status = alunan_command(2, args, (Directory){logs, lookup});
+#endif
     if (logs[0].live || logs[1].live) return 91;
     return status;
 }

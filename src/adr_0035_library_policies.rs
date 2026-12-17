@@ -12,10 +12,14 @@ pub struct Record {
     pub width: usize,
     pub borrowed: bool,
     pub brands: [Option<usize>; 2],
-    pub files: Option<crate::adr_0031_grant_identity::FileScope>,
+    pub files: [Option<crate::adr_0031_grant_identity::FileScope>; 2],
 }
 
 impl Record {
+    pub fn has_files(self) -> bool {
+        self.files != [None, None]
+    }
+
     pub fn has_storage(self) -> bool {
         self.brands != [None, None]
     }
@@ -37,11 +41,15 @@ impl Record {
 
     pub fn accepted_by(self, expected: Self) -> bool {
         self.id == expected.id
-            && match (expected.files, self.files) {
-                (Some(want), Some(got)) => want.accepts_policy(got),
-                (None, None) => true,
-                _ => false,
-            }
+            && expected
+                .files
+                .into_iter()
+                .zip(self.files)
+                .all(|pair| match pair {
+                    (Some(want), Some(got)) => want.accepts_policy(got),
+                    (None, None) => true,
+                    _ => false,
+                })
     }
 }
 
@@ -69,7 +77,11 @@ pub struct Declaration {
 impl Declaration {
     pub fn record(&self, id: usize, arguments: [Option<usize>; 2]) -> Record {
         let mut brands = [None; 2];
+        let mut files = [None; 2];
         for field in &self.fields {
+            for scope in field.ty.file_scopes() {
+                files[scope.record_slot()] = Some(scope);
+            }
             if let Some(slot) = crate::identity::parameter(field.ty) {
                 brands[slot] = arguments[slot];
             }
@@ -78,7 +90,7 @@ impl Declaration {
             id,
             width: self.fields.len(),
             brands,
-            files: self.fields.iter().find_map(|f| f.ty.file_policy()),
+            files,
             borrowed: self.fields.iter().any(|f| f.ty.borrowed_view()),
         }
     }
