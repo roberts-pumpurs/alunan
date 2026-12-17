@@ -90,9 +90,10 @@ and still records payment. Exhaustion also clears the obligation.
 ## Limits
 
 These checks concern the model. The real peer can withhold the final
-fragment. The native worker can lose a time slice. A finite
-[TCP replay](0142-stream-replay.md) covers a single exchange, so a
-progress claim needs a separate job. The [worker tests](0089-connection-scheduling.md)
+fragment. The native worker can lose a time slice. Each path in
+[TCP replay](0148-tcp-transition-coverage.md) ends after a finite
+exchange. A progress claim needs a separate job to check repeating
+cycles. The [worker tests](0089-connection-scheduling.md)
 interrupt poll while a task is runnable or a deadline has elapsed.
 They cover those dispatch decisions. Transferring a progress claim
 to the implementation still requires the [fairness argument](0100_formal_verification/0109-progress.md)

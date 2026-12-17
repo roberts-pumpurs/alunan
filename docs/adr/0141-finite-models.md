@@ -140,7 +140,8 @@ The duplicate trace charges at steps 4 and 11 and loses the reply at
 step 5. Moving an acknowledgement before its request fails at step 1.
 Replaying a violation still returns one. Invalid or stale input returns
 two. With [TCP replay](0142-stream-replay.md), the interpreter then
-runs the checked root against the model's simulated stream.
+runs the checked root against the model's simulated stream. An established
+safety claim also requires [paths covering every reachable transition](0148-tcp-transition-coverage.md).
 
 The [views](../../src/adr_0110_verification/finite/view.rs) render
 Mermaid or versioned JSON. Protocol includes every reachable edge.

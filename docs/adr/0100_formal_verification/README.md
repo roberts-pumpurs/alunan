@@ -38,7 +38,9 @@ the [request bound](../0146-evidence-graphs.md) through the installed handlers.
 For Veil, follow the [setup](../0141-finite-models.md#running-the-checks) and run
 `python3 tests/finite.py`. [TCP replay](../0142-stream-replay.md) checks one
 connection. [Interrupted transfers](../0143-stream-interruptions.md)
-compare the interpreter with a native loopback server. Run
+compare the interpreter with a native loopback server. [Transition
+coverage](../0148-tcp-transition-coverage.md) checks both starting
+types and repeated pings on six paths. Run
 `python3 tests/progress.py` for [fairness and cycle replay](../0144-progress.md).
 Open work includes other simulated providers, stateful handlers,
 progress across implementations and the stream loop.

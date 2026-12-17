@@ -68,7 +68,9 @@ repeat the exchange with cancellation, timeouts, EOF and zero writes.
 Run `python3 tests/finite.py` from the repository root after the
 [Veil setup](../../docs/adr/0141-finite-models.md#running-the-checks).
 The test builds a native server with a socket wrapper and compares
-all 42 exchanges through EOF on macOS.
+all 240 exchanges through EOF on macOS. [ADR 0148](../../docs/adr/0148-tcp-transition-coverage.md)
+adds five paths to the text witness. They exercise binary messages,
+repeated pings and continuations with no preceding ping.
 
 The [delivery check](progress.toml) asks whether every fragmented
 message eventually finishes. Without a fairness assumption on the

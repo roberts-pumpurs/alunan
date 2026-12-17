@@ -191,6 +191,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0145. Typed TCP results](adr/0145-typed-tcp-results.md) | Accepted for native outbound TCP | Preserve the visitor's enum, scalar or scalar union across socket cleanup. |
 | [0146. Evidence graphs](adr/0146-evidence-graphs.md) | Accepted for locked Lean and Veil jobs on macOS | Trace the theorem and specification separately or inspect the assumptions of a finite model. |
 | [0147. Outbound sockets in connection tasks](adr/0147-outbound-task-streams.md) | Accepted for the native TCP provider | Borrow the downstream socket in a handler while the upstream exchange suspends. |
+| [0148. TCP transition coverage](adr/0148-tcp-transition-coverage.md) | Accepted for finite TCP safety checks on macOS | Check text and binary replies across all reachable model transitions. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

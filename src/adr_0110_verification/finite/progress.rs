@@ -4,7 +4,6 @@
 use super::{Graph, Set, Trace};
 use petgraph::{algo::kosaraju_scc, graph::DiGraph};
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
 
 #[derive(Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -117,11 +116,11 @@ impl Graph {
             let Some(stops) = self.fair_stops(&group, fair) else {
                 continue;
             };
-            let mut labels = self.route(0, start, None)?;
+            let mut labels = self.route(0, |i| i == start, None)?;
             let cycle_start = labels.len();
             let mut current = start;
             for (state, edge) in stops {
-                labels.extend(self.route(current, state, Some(&group))?);
+                labels.extend(self.route(current, |i| i == state, Some(&group))?);
                 current = state;
                 if let Some(i) = edge {
                     let step = &self.nodes[state].edges[i];
@@ -138,7 +137,7 @@ impl Graph {
                 labels.push(&edge.label);
                 current = edge.destination;
             }
-            labels.extend(self.route(current, start, Some(&group))?);
+            labels.extend(self.route(current, |i| i == start, Some(&group))?);
             let mut trace = self.follow(labels, None)?;
             trace.cycle_start = Some(cycle_start);
             self.validate_cycle(&trace, fair)?;
@@ -172,43 +171,6 @@ impl Graph {
                 })
             })
             .collect()
-    }
-
-    fn route(
-        &self,
-        from: usize,
-        to: usize,
-        within: Option<&Set<usize>>,
-    ) -> Result<Vec<&String>, String> {
-        if from == to {
-            return Ok(vec![]);
-        }
-        let mut prev = vec![None; self.nodes.len()];
-        let mut queue = VecDeque::from([from]);
-        while let Some(src) = queue.pop_front() {
-            for edge in &self.nodes[src].edges {
-                let dest = edge.destination;
-                if dest == from
-                    || prev[dest].is_some()
-                    || within.is_some_and(|group| !group.contains(&dest))
-                {
-                    continue;
-                }
-                prev[dest] = Some((src, &edge.label));
-                if dest == to {
-                    let mut path = vec![];
-                    let mut current = to;
-                    while let Some((parent, label)) = prev[current] {
-                        path.push(label);
-                        current = parent;
-                    }
-                    path.reverse();
-                    return Ok(path);
-                }
-                queue.push_back(dest);
-            }
-        }
-        Err("cannot connect progress witnesses".into())
     }
 
     pub(super) fn validate_cycle(&self, trace: &Trace, fair: &[String]) -> Result<(), String> {

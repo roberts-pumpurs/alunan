@@ -12,6 +12,8 @@ const WORK: usize = 8 * 1024 * 1024;
 const REQUESTS: usize = 4096;
 const DEPTH: usize = 32;
 const MAX_RUNS: usize = 64;
+// Keep the event history bounded by the original single-trace maximum.
+const JOB_REQUESTS: usize = MAX_RUNS * REQUESTS;
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -113,12 +115,12 @@ impl StreamPlan {
         self.finish.validate()
     }
 
-    pub fn validate_path(&self, phases: &[&Exchange]) -> Result<(), String> {
+    pub fn validate_path(&self, phases: &[&Exchange]) -> Result<usize, String> {
         let cases = 1 + phases.iter().map(|p| p.interruptions.len()).sum::<usize>();
         if cases > MAX_RUNS / self.schedules.len() {
             return Err(format!("TCP replay exceeds {MAX_RUNS} runs per trace"));
         }
-        Ok(())
+        Ok(cases * self.schedules.len())
     }
 }
 
@@ -440,19 +442,30 @@ impl Program {
         sources: &Sources,
         phases: &[&Exchange],
         plan: &StreamPlan,
+        requests: &mut usize,
     ) -> Result<Vec<Run>, String> {
         let mut runs = vec![];
+        let mut record = |run: Run| -> Result<(), String> {
+            *requests += run.events.len();
+            if *requests > JOB_REQUESTS {
+                return Err(format!(
+                    "TCP replay exceeds {JOB_REQUESTS} requests across paths"
+                ));
+            }
+            runs.push(run);
+            Ok(())
+        };
         for &schedule in &plan.schedules {
-            runs.push(self.run_tcp(entry, sources, phases, schedule, None)?);
+            record(self.run_tcp(entry, sources, phases, schedule, None)?)?;
             for (index, phase) in phases.iter().enumerate() {
                 for interruption in &phase.interruptions {
-                    runs.push(self.run_tcp(
+                    record(self.run_tcp(
                         entry,
                         sources,
                         phases,
                         schedule,
                         Some((index, interruption)),
-                    )?);
+                    )?)?;
                 }
             }
         }

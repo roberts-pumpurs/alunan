@@ -1,5 +1,6 @@
 //! Replay deterministic actions against the generated Veil graph. Rebuild the
 //! graph on every invocation, including when a report supplies the input path.
+mod coverage;
 mod progress;
 mod view;
 use super::{Checked, Command, Pin, Set, key, targets};
@@ -138,6 +139,10 @@ pub struct Report {
     stream: Option<StreamPlan>,
     #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
     concrete: Vec<Run>,
+    #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    additional_paths: Vec<coverage::PathReplay>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    replay_diagnostic: Option<String>,
 }
 
 impl Graph {
@@ -177,6 +182,43 @@ impl Graph {
             return Err("unreachable states in model record".into());
         }
         Ok(sites)
+    }
+
+    fn route(
+        &self,
+        from: usize,
+        goal: impl Fn(usize) -> bool,
+        within: Option<&Set<usize>>,
+    ) -> Result<Vec<&String>, String> {
+        if goal(from) {
+            return Ok(vec![]);
+        }
+        let mut prev = vec![None; self.nodes.len()];
+        let mut queue = VecDeque::from([from]);
+        while let Some(src) = queue.pop_front() {
+            for edge in &self.nodes[src].edges {
+                let dest = edge.destination;
+                if dest == from
+                    || prev[dest].is_some()
+                    || within.is_some_and(|group| !group.contains(&dest))
+                {
+                    continue;
+                }
+                prev[dest] = Some((src, &edge.label));
+                if goal(dest) {
+                    let mut path = vec![];
+                    let mut current = dest;
+                    while let Some((parent, label)) = prev[current] {
+                        path.push(label);
+                        current = parent;
+                    }
+                    path.reverse();
+                    return Ok(path);
+                }
+                queue.push_back(dest);
+            }
+        }
+        Err("no path between model states".into())
     }
 
     fn follow<'a>(
@@ -284,6 +326,8 @@ impl Report {
             diagnostic: None,
             stream: None,
             concrete: vec![],
+            additional_paths: vec![],
+            replay_diagnostic: None,
         }
     }
 
@@ -422,27 +466,8 @@ impl Report {
             self.trace = Some(path);
         }
         if let Some(stream) = &self.stream {
-            stream.validate_path(&self.phases(stream)?)?;
+            stream.validate_path(&self.trace.as_ref().unwrap().phases(stream)?)?;
         }
-        Ok(())
-    }
-
-    fn phases<'a>(&'a self, stream: &'a StreamPlan) -> Result<Vec<&'a Exchange>, String> {
-        let path = self.trace.as_ref().ok_or("missing replay trace")?;
-        let mut phases = vec![&stream.setup];
-        for step in &path.steps {
-            phases.push(step.edge.wire.as_ref().ok_or("missing stream exchange")?);
-        }
-        phases.push(&stream.finish);
-        Ok(phases)
-    }
-
-    pub fn replay_tcp(&mut self, unit: &Checked, entry: usize) -> Result<(), String> {
-        let stream = self.stream.as_ref().ok_or("missing stream plan")?;
-        self.concrete =
-            unit.program
-                .replay_tcp(entry, &unit.sources, &self.phases(stream)?, stream)?;
-        self.evidence = Kind::Replay;
         Ok(())
     }
 
@@ -450,8 +475,10 @@ impl Report {
         self.completed
     }
     pub fn status(&self) -> u8 {
-        self.concrete
-            .iter()
+        if self.replay_diagnostic.is_some() {
+            return 2;
+        }
+        self.runs()
             .map(Run::status)
             .fold(self.outcome.status().0, u8::max)
     }
@@ -496,16 +523,7 @@ impl Report {
             if let Some(root) = &self.coverage_intent {
                 eprintln!("Coverage intent {root}. No implementation proof.");
             }
-            if !self.concrete.is_empty() {
-                let matched = self.concrete.iter().filter(|r| r.status() == 0).count();
-                eprintln!(
-                    "TCP replay matched {matched} of {} runs",
-                    self.concrete.len()
-                );
-                for run in self.concrete.iter().filter(|r| r.status() != 0) {
-                    run.emit();
-                }
-            }
+            self.emit_replays();
             if matches!(command, Command::Explain(_)) {
                 println!(
                     "model {}\nproperty {}\nbounds {}\nassumptions {}",

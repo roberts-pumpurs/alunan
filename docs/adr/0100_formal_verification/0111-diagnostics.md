@@ -8,7 +8,9 @@ the dependency-free Lean subset on macOS. Proof runs start clean.
 replay. [ADR 0142](../0142-stream-replay.md) replays one concrete
 WebSocket connection. [ADR 0143](../0143-stream-interruptions.md)
 adds interrupted transfers and checks declared replays before launch.
-General provider replay and evidence reuse remain open.
+[ADR 0148](../0148-tcp-transition-coverage.md) adds paths for every
+reachable TCP model transition. General provider replay and evidence
+reuse remain open.
 
 [ADR 0144](../0144-progress.md) checks pending obligations under weak
 fairness and replays repeating counterexamples in finite models.

@@ -2,6 +2,9 @@
 
 Status: Accepted for one connection on macOS
 
+[ADR 0148](0148-tcp-transition-coverage.md) extends the selected
+witness below with five more paths through the fragment model.
+
 ## Question
 
 If the server has sent a text frame header and the first byte of

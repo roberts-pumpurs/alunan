@@ -137,7 +137,6 @@ def check_interruptions(runs, phases, schedules):
         for i, phase in enumerate(phases)
         for fault in phase["interruptions"]
     ]
-    assert len(observed) == 39
 
 
 def fragments(work):
@@ -169,7 +168,24 @@ def fragments(work):
         *(step["edge"]["wire"] for step in steps),
         record["stream"]["finish"],
     ]
-    check_interruptions(replayed["concrete"], phases, record["stream"]["schedules"])
+    cases = [(phases, replayed["concrete"])]
+    for path in replayed["additional_paths"]:
+        cases.append(
+            (
+                [
+                    record["stream"]["setup"],
+                    *(step["edge"]["wire"] for step in path["trace"]["steps"]),
+                    record["stream"]["finish"],
+                ],
+                path["concrete"],
+            )
+        )
+    assert sum(len(results) for _, results in cases) == 240
+    for exchanges, results in cases:
+        assert [r["schedule"] for r in results if r["interruption"] is None] == record[
+            "stream"
+        ]["schedules"]
+        check_interruptions(results, exchanges, record["stream"]["schedules"])
     assert bytes(phases[2]["output"]) == b"\x8a\x01?"
     assert bytes(phases[4]["output"]) == b"\x81\x02ab"
     for run in runs:
@@ -191,7 +207,7 @@ def fragments(work):
     assert len(runs[0]["events"]) < len(runs[1]["events"]) < len(runs[2]["events"])
     print("Replayed upgrade, pong, fragmented echo and close with partial transfers")
     source = pkg.run("dump-c", "--locked", "--bin", "server").stdout
-    compare_native(work, source, phases, replayed["concrete"])
+    compare_native(work, source, cases)
     proof = pkg.graph("evidence")
     assert proof["evidence"] == record and "concrete" not in record
     assert any(
@@ -206,6 +222,23 @@ def fragments(work):
     assert any(
         e["from"] == e["to"] and e["event"]["action"] == "Continue"
         for e in protocol["edges"]
+    )
+    edges = {(e["from"], e["label"]): e for e in protocol["edges"]}
+    covered = set()
+    for path in [replayed, *replayed["additional_paths"]]:
+        state = 0
+        for step in path["trace"]["steps"]:
+            assert step["source"] == state
+            key = (state, step["edge"]["label"])
+            edge = edges[key]
+            assert edge["wire"] == step["edge"]["wire"]
+            assert edge["to"] == step["edge"]["destination"]
+            covered.add(key)
+            state = edge["to"]
+        assert protocol["nodes"][state]["terminal"]
+    assert covered == edges.keys()
+    print(
+        "All 14 reachable transitions exercised, including repeated pings in both message types"
     )
     trace = pkg.graph("trace")
     assert [e["event"]["action"] for e in trace["edges"]] == [
@@ -252,6 +285,35 @@ def fragments(work):
     binary = work / "client"
     pkg.run("build", "--bin", "client", "--locked", "-o", binary)
     old = binary.stat()
+    # The required witness only sends text. The other paths must still
+    # reject this server when building a client in the same package.
+    server.write_text(original.replace("message.opcode()", "Opcode.Text"))
+    result = json.loads(pkg.run("verify", "--locked", "--json", status=1).stdout)
+    assert result["outcome"] == "established"
+    assert all(r["outcome"] == "matched" for r in result["concrete"])
+    for path in result["additional_paths"]:
+        binary_start = (
+            path["trace"]["steps"][0]["edge"]["event"]["action"] == "StartBinary"
+        )
+        for run in path["concrete"]:
+            if run["interruption"] is None:
+                if binary_start:
+                    assert "expected 0x82, got 0x81" in run["diagnostic"]
+                else:
+                    assert run["outcome"] == "matched"
+    for cmd in [
+        ["check"],
+        ["run", "--bin", "client"],
+        ["build", "--bin", "client", "-o", binary],
+    ]:
+        failure = pkg.run(*cmd, "--locked", status=1)
+        assert "StartBinary -> Continue -> Finish" in failure.stderr
+        assert "expected 0x82, got 0x81" in failure.stderr
+        assert binary.stat() == old
+    server.write_text(original)
+    print(
+        "Binary replay blocked the always-text server despite a matching text witness"
+    )
     pkg.select("clobbered")
     assert "stale model trace" in pkg.replay(status=2).stderr
     bad = pkg.explore("violated", 1)
@@ -309,7 +371,7 @@ def shutdown(work):
     ]:
         failure = pkg.run(*cmd, "--locked", status=1)
         assert "established on finite model" in failure.stderr
-        assert "matched 33 of 42 runs" in failure.stderr
+        assert "matched 186 of 240 runs" in failure.stderr
         assert "write after terminal write failure" in failure.stderr
         assert binary.stat() == old
     print("A close after a partial echo blocked check, client launch and installation")
@@ -324,8 +386,13 @@ def shutdown(work):
     )
     result = json.loads(pkg.run("verify", "--locked", "--json", status=1).stdout)
     assert result["outcome"] == "established"
-    mismatches = [r for r in result["concrete"] if r["outcome"] == "mismatch"]
-    assert len(mismatches) == 9
+    mismatches = [
+        r
+        for path in [result, *result["additional_paths"]]
+        for r in path["concrete"]
+        if r["outcome"] == "mismatch"
+    ]
+    assert len(mismatches) == 54
     for run in mismatches:
         assert run["interruption"]["stop"] in ("cancelRead", "cancelWait")
         assert "expected 0xe9, got 0xe8" in run["diagnostic"]
@@ -374,12 +441,38 @@ def stream_limits(work):
     pkg.explore("established", 0)
     limited = pkg.replay_json(2)
     assert limited["outcome"] == "established"
+    assert "262144 requests across paths" in limited["replay_diagnostic"]
     for run in limited["concrete"]:
         assert run["outcome"] == "unknown"
         assert len(run["events"]) == run["request_limit"] == 4096
     print(
         "Rejected a launch root and kept the model result at the stream request limit"
     )
+    server.write_text(original)
+    model = work / "model/Fragments.lean"
+    cases = work / "model/FragmentCases.lean"
+    # Safety still holds. The text witness can finish, but the binary
+    # branch now permits only pings and nonfinal continuations.
+    model.write_text(
+        model.read_text().replace(
+            "action Finish {\n  require active ≠ Idle",
+            "action Finish {\n  require active = Text",
+        )
+    )
+    cases.write_text(
+        cases.read_text().replace(
+            "| .Finish =>\n    guard (s.active != .Idle)",
+            "| .Finish =>\n    guard (s.active == .Text)",
+        )
+    )
+    pkg.select("interleaved")
+    pkg.explore("established", 0)
+    incomplete = pkg.replay_json(2)
+    assert incomplete["outcome"] == "established"
+    assert "no path to a terminal state" in incomplete["replay_diagnostic"]
+    assert all(r["outcome"] == "matched" for r in incomplete["concrete"])
+    assert "Incomplete TCP replay" in pkg.run("check", "--locked", status=2).stderr
+    print("A nonterminating binary branch failed check despite a matching text witness")
 
 
 def check_receipts(pkg, record):

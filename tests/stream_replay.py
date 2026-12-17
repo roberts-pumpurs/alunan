@@ -76,7 +76,7 @@ def exchange(binary, phases, run):
                 server.kill()
 
 
-def compare_native(work, source, phases, runs):
+def compare_native(work, source, cases):
     header = Path(__file__).parent / "library/stream-replay.c"
     binary = work / "native-server"
     subprocess.run(
@@ -85,6 +85,9 @@ def compare_native(work, source, phases, runs):
         text=True,
         check=True,
     )
-    for run in runs:
-        exchange(binary, phases, run)
-    print(f"Native TCP provider matched {len(runs)} replay cases through EOF")
+    count = 0
+    for phases, runs in cases:
+        for run in runs:
+            exchange(binary, phases, run)
+            count += 1
+    print(f"Native TCP provider matched {count} replay cases through EOF")

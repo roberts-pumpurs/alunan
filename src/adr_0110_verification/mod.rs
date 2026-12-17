@@ -631,7 +631,7 @@ impl Plan<'_> {
                                 )
                             {
                                 let (unit, entry) = checked.ok_or("missing TCP replay root")?;
-                                report.replay_tcp(unit, entry)?;
+                                report.replay_tcp(&graph, unit, entry);
                             } else if report.completed()
                                 && let Command::Graph(_, level) = self.command
                             {
