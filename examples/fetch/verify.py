@@ -51,6 +51,11 @@ def check_rejections(binary):
             reject(command, f"other.test:{port}", "/")
             reject(command, f"LOCALHOST:{port}", "/")
             reject(command, f"localhost:{denied.getsockname()[1]}", "/")
+            reject("--follow", command, f"LOCALHOST:{port}", "/")
+        reject("--follow", "POST", host, "/")
+        reject("--follow", "GET", host, "//other")
+        reject("--follow", "GET", host)
+        reject("--follow", "GET", host, "/", "extra")
         reject("GET", host)
         reject("GET", "localhost", "/")
         reject("GET", host, "/", "extra")
@@ -72,36 +77,48 @@ def check_rejections(binary):
 
 
 @contextmanager
+def visit(server, command, host, path):
+    method = "GET" if command == "issues-csv" else command
+    expected = f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode()
+    with server.accept()[0] as peer:
+        peer.settimeout(3)
+        request = b""
+        while b"\r\n\r\n" not in request:
+            block = peer.recv(4096)
+            assert block and len(request) < len(expected), request
+            request += block
+        assert request == expected, request
+        yield peer
+        try:
+            assert peer.recv(1) == b"", "extra request bytes"
+        except ConnectionResetError:
+            pass  # Cancellation can leave unread response bytes.
+
+
+@contextmanager
+def fetch(binary, command, host, path, connect, *, follow=False, stdout=subprocess.PIPE):
+    env = dict(BASE, ALUNAN_RESOLVE=host, ALUNAN_CONNECT=connect)
+    options = ["--follow"] if follow else []
+    with subprocess.Popen([binary, *options, command, host, path], env=env,
+                          stdout=stdout, stderr=subprocess.PIPE) as client:
+        try:
+            yield client
+            assert client.returncode is not None
+        finally:
+            if client.poll() is None:
+                client.kill()
+
+
+@contextmanager
 def exchange(binary, command="GET", path="/", *, stdout=subprocess.PIPE):
     with socket.create_server(("127.0.0.1", 0)) as server:
         server.settimeout(3)
         port = server.getsockname()[1]
         host = f"localhost:{port}"
-        env = dict(BASE, ALUNAN_RESOLVE=host, ALUNAN_CONNECT=f"127.0.0.1:{port}")
-        method = "GET" if command == "issues-csv" else command
-        expected = f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode()
-        with subprocess.Popen([binary, command, host, path], env=env,
-                              stdout=stdout, stderr=subprocess.PIPE) as client:
-            try:
-                peer, _ = server.accept()
-                with peer:
-                    peer.settimeout(3)
-                    request = b""
-                    while b"\r\n\r\n" not in request:
-                        block = peer.recv(4096)
-                        assert block and len(request) < len(expected), request
-                        request += block
-                    assert request == expected, request
-                    yield peer, client
-                    assert client.returncode is not None
-                    try:
-                        assert peer.recv(1) == b"", "extra request bytes"
-                    except ConnectionResetError:
-                        pass  # Cancellation can leave unread response bytes.
-                    idle(server)
-            finally:
-                if client.poll() is None:
-                    client.kill()
+        with fetch(binary, command, host, path, f"127.0.0.1:{port}", stdout=stdout) as client:
+            with visit(server, command, host, path) as peer:
+                yield peer, client
+        idle(server)
 
 
 def finish(client, expected=b"", *, success=True, timeout=3):
@@ -156,6 +173,71 @@ def check_http(binary):
               b"\r\nContent-Length: 3\r\n\r\nerr", success=False)
         idle(denied)
     print("Exact requests, status handling, framing, partial chunk output and redirect denial passed")
+
+
+def redirect(location, status=302, fields=""):
+    head = f"HTTP/1.1 {status} Redirect\r\n{fields}LoCaTiOn:\t{location} \t\r\n"
+    return head.encode() + b"Content-Length: 100\r\n\r\nignore"
+
+
+def check_redirects(binary):
+    with socket.create_server(("127.0.0.1", 0)) as server, socket.create_server(("127.0.0.1", 0)) as other:
+        server.settimeout(3)
+        port = server.getsockname()[1]
+        second = other.getsockname()[1]
+        host = f"localhost:{port}"
+        connect = f"127.0.0.1:{port},127.0.0.1:{second}"
+
+        def run(visits, expected=b"", *, command="GET", follow=True, success=True, authority=host):
+            with fetch(binary, command, authority, visits[0][0], connect, follow=follow) as client:
+                for path, response in visits:
+                    with visit(server, command, authority, path) as peer:
+                        peer.sendall(response)
+                finish(client, expected, success=success)
+            idle(server)
+            idle(other)
+
+        interim = b"HTTP/1.1 103 Early Hints\r\nLocation: /wrong\r\n\r\n"
+        first = redirect("/dir/a?q=/old/", 301, "X: " + "x" * 4100 + "\r\n")
+        chain = [
+            ("/start", interim + first),
+            ("/dir/a?q=/old/", redirect("b?q=%20")),
+            ("/dir/b?q=%20", redirect(f"http://{host}/c", 303)),
+            ("/c", redirect("/c?new", 307)),
+            ("/c?new", redirect("end", 308)),
+        ]
+        run(chain + [("/end", fixed(b"final"))], b"final")
+        run(chain + [("/end", redirect("/six"))], success=False)
+        run(chain + [("/end", fixed(b""))], command="HEAD")
+        run(chain + [("/end", fixed(b"[]"))], b"id,title\r\n", command="issues-csv")
+        run([("/", EMPTY)], authority=f"LOCALHOST:{port}")
+        run([("/", redirect("/bad")), ("/bad", fixed(b"[]!"))], command="issues-csv", success=False)
+        run([("/", redirect("/a")), ("/a", redirect("b")), ("/b", redirect(f"http://{host}/a"))],
+            success=False)
+        directory = "x" * 9000 + "/"
+        run([("/" + directory * i + "a", redirect(directory + "a")) for i in range(4)], success=False)
+        for status in (301, 302, 303, 307, 308):
+            run([("/", redirect("/next", status))], follow=False, success=False)
+        for response in (b"HTTP/1.1 302 Found\r\n\r\n", redirect("/a\r\nLocation: /b"),
+                         redirect("/next", 300), redirect("/next", 304)):
+            run([("/", response)], success=False)
+        for location in ("", "/", "/x#fragment", "/bad%", "/a b", "/\\other", "../sibling",
+                         f"//{host}/x", f"https://{host}/x", f"http://user@{host}/x",
+                         f"http://localhost:{second}/x", f"http://127.0.0.1:{port}/x",
+                         f"http://LOCALHOST:{port}/x", f"http://localhost.:{port}/x", f"http://other.test:{port}/x"):
+            run([("/", redirect(location))], success=False)
+        run([("/", redirect("/next")), ("/next", redirect(f"http://localhost:{second}/x"))], success=False)
+        with fetch(binary, "GET", host, "/", connect, follow=True) as client:
+            with visit(server, "GET", host, "/") as peer:
+                peer.sendall(redirect("/slow"))
+            with visit(server, "GET", host, "/slow") as peer:
+                peer.sendall(CHUNKED + b"6\r\nabc")
+                read_prefix(client, b"abc")
+                client.terminate()
+                finish(client, success=False, timeout=2)
+        idle(server)
+        idle(other)
+    print("Five same-origin redirects preserved each method. Loops, malformed targets and origin changes stopped.")
 
 
 def check_csv(binary):
@@ -261,9 +343,10 @@ def check_slow_consumer(binary):
 def main(compiler):
     with TemporaryDirectory(dir=PACKAGE) as work:
         binary = Path(work) / "fetch"
-        subprocess.run([compiler, "build", "--locked", "-o", binary], cwd=PACKAGE, check=True)
+        subprocess.run([compiler, "build", "--locked", "--bin", "fetch", "-o", binary], cwd=PACKAGE, check=True)
         check_rejections(binary)
         check_http(binary)
+        check_redirects(binary)
         check_csv(binary)
         check_deadline(binary)
         check_nonblocking_output(binary)
