@@ -16,6 +16,12 @@ fn helper() -> Unit needs Stdin {
     discard Stdin.read(&mut buffer);
 }
 fn main() -> Unit needs Stdin, Stdout, Stderr {}""",
+    "unused-file": """use std::wasi::{WasiPreopens, WasiOpen, WasiFileRead, readPreopened};
+fn unusedFile() -> Unit needs WasiPreopens, WasiOpen, WasiFileRead, Stall {
+    let mut buffer = [0u8; 1];
+    discard readPreopened(b"data", &mut buffer);
+}
+fn main() -> Unit {}""",
     "bits": Path("tests/programs/unsigned-bits.alu").read_text(),
     "decimal": Path("tests/programs/decimal.alu").read_text(),
     "product": Path("tests/programs/unsigned-product.alu").read_text(),
@@ -99,14 +105,19 @@ fi
     assert out.read_bytes() == previous
 
 
-def check_file(tmp):
+def check_file(tmp, profile, version):
+    tmp.mkdir()
     source = Path("tests/library/wasi-file.alu")
     component = tmp / "file.wasm"
-    target = ["--target", "wasm32-wasip2"]
+    target = ["--target", f"wasm32-wasi{profile}"]
+    runner = ["wasmtime", "run"]
+    if profile == "p3":
+        runner.extend(["-S", "p3", "-W", "component-model-more-async-builtins"])
     run(alu, "build", *target, source, "-o", component)
     wit = run("wasm-tools", "component", "wit", component).decode()
     imports = set(re.findall(r"^\s*import ([^;]+);", wit, re.MULTILINE))
-    assert imports == {"wasi:filesystem/preopens@0.2.12", "wasi:filesystem/types@0.2.12"}, wit
+    assert imports == {f"wasi:filesystem/{item}@{version}" for item in ["preopens", "types"]}, wit
+    assert f"export wasi:cli/run@{version};" in wit
     effects = "WasiPreopens, WasiOpen, WasiFileRead, Stall"
     denied = tmp / "denied.alu"
     for effect in effects.split(", "):
@@ -128,28 +139,34 @@ def check_file(tmp):
             env["ALUNAN_WASI_INPUT"] = grant
         result = subprocess.run([alu, "run", *target, source], env=env, capture_output=True, timeout=30)
         assert result.returncode == expected, result
-    for guest, expected in [("/input", 0), ("/other", 1)]:
-        result = subprocess.run(["wasmtime", "run", "--dir", f"{root}::{guest}", component],
-                                capture_output=True, timeout=10)
-        assert result.returncode == expected, result
+    grant = ["--dir", f"{root}::/input"]
+    foreign = ["--dir", f"{root}::/other"]
+    for args, expected in [(grant, 0), ([], 1), (foreign, 1), (grant + foreign, 1)]:
+        result = subprocess.run([*runner, *args, component], capture_output=True, timeout=10)
+        assert result.returncode == expected and not result.stderr, result
     data.unlink()
     outside = tmp / "other"
     outside.write_bytes(b"abcde")
     data.symlink_to(outside)
-    result = subprocess.run(["wasmtime", "run", "--dir", f"{root}::/input", component],
-                            capture_output=True, timeout=10)
-    assert result.returncode == 1, result
+    result = subprocess.run([*runner, *grant, component], capture_output=True, timeout=10)
+    assert result.returncode == 1 and not result.stderr, result
+
+    if profile == "p3":
+        data.unlink()
+        data.write_bytes(b"abcde")
+        (root / "empty").touch()
+        (root / "directory").mkdir()
+        (root / "large").write_bytes(b"x" * 4096 + b"y")
+        run(alu, "build", *target, "tests/library/wasi-file-stream.alu", "-o", component)
+        run(*runner, *grant, component)
 
     modules = tmp / "wasi-files"
     modules.mkdir()
     run("wasm-tools", "component", "unbundle", "--threshold", "0",
         "--module-dir", modules, component, "-o", tmp / "file-unbundled")
-    run("node", "tests/wasi-file.mjs", "0.2.12", *modules.glob("*.wasm"))
-    for command in ["check", "build", "run"]:
-        result = subprocess.run([alu, command, "--target", "wasm32-wasip3", source],
-                                capture_output=True, timeout=30)
-        assert result.returncode == 2 and b"has no binding" in result.stderr, result
-    print("WASI 0.2 file grants, exact imports, short reads and descriptor drops passed")
+    script = "wasi-file.mjs" if profile == "p2" else "wasi-file-stream.mjs"
+    run("node", Path("tests") / script, version, *modules.glob("*.wasm"))
+    print(version, "file grants, exact imports, bounded reads and resource drops passed")
 
 
 def verify(tmp, profile, version):
@@ -159,6 +176,7 @@ def verify(tmp, profile, version):
     uses = {
         "core": set(),
         "unused": set(),
+        "unused-file": set(),
         "bits": set(),
         "decimal": set(),
         "product": set(),
@@ -198,11 +216,14 @@ def verify(tmp, profile, version):
         assert f"export wasi:cli/run@{version};" in wit
         imports = set(re.findall(r"^\s*import ([^;]+);", wit, re.MULTILINE))
         assert imports == {f"wasi:{item}@{version}" for item in uses[name]}, wit
-        if name in {"core", "unused"}:
+        if name in {"core", "unused", "unused-file"}:
             wat = run("wasm-tools", "print", component)
             assert b'export "cabi_realloc"' not in wat
             memory_pages[name] = re.findall(rb"\(memory \(;0;\) (\d+)\)", wat)
-            for args in [[], ["--target", target]]:
+            targets = [["--target", target]]
+            if name != "unused-file":
+                targets.append([])
+            for args in targets:
                 plan = run(alu, "explain", "--host", src, *args)
                 assert b"provider " not in plan and b"binding " not in plan, plan
         cmd = [alu, "run", "--target", target, src]
@@ -235,12 +256,13 @@ def verify(tmp, profile, version):
                 assert run(*cmd, data=data) == data
         else:
             assert run(*cmd) == b""
-    assert memory_pages["core"] and memory_pages["core"] == memory_pages["unused"], memory_pages
+    assert memory_pages["core"] and memory_pages["core"] == memory_pages["unused"] == memory_pages["unused-file"], memory_pages
     check_unexpected_import(tmp, target)
     print(target, "imports, link rejection, core codecs, early exit, binary streams, transfer failures, clocks and entropy passed")
 
 
 with tempfile.TemporaryDirectory() as work:
-    check_file(Path(work))
+    check_file(Path(work) / "files-p2", "p2", "0.2.12")
+    check_file(Path(work) / "files-p3", "p3", "0.3.3")
     verify(Path(work), "p2", "0.2.12")
     verify(Path(work), "p3", "0.3.3")

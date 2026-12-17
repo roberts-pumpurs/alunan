@@ -1,4 +1,4 @@
 schema = 2
 targets = ["wasm32-wasip2", "wasm32-wasip3"]
 revision = 1
-digest = "f62b8d3cf37cc2b419a01da47f37f15a3312f4e34a7e020dbe45ba99df2c648e"
+digest = "3691cf1235dd67b6e4c6b3fd0e5b91155e0299a6c79469a7a1e56d79dc7f8643"

@@ -81,13 +81,10 @@ const NATIVE: &[Binding] = bindings! {
     FsClose.close => close_regular in "adr_0071_host_environments/files.c", "file owner";
 };
 
-const WASI_FILES: &[Binding] = bindings! {
+const COMPONENT: &[Binding] = bindings! {
     WasiPreopens.directories => wasi_directories in "adr_0071_host_environments/wasi_file.c", "filesystem/preopens";
     WasiOpen.openAt => wasi_open_at in "adr_0071_host_environments/wasi_file.c", "filesystem/types";
     WasiFileRead.load => WasiFileRead_load in "adr_0071_host_environments/wasi_file.c", "filesystem/types";
-};
-
-const COMPONENT: &[Binding] = bindings! {
     Stdin.read => read_input in "adr_0071_host_environments/wasi.c", "cli/stdin";
     Stdout.line => Stdout_line in "adr_0071_host_environments/wasi.c", "cli/stdout";
     Stderr.line => Stderr_line in "adr_0071_host_environments/wasi.c", "cli/stderr";
@@ -126,17 +123,12 @@ pub const FLAT_DIAGNOSTIC: Binding = Binding {
 
 impl Backend {
     pub fn bindings(self) -> impl Iterator<Item = &'static Binding> {
-        let common = match self {
+        let rows = match self {
             Self::Darwin | Self::Linux(_) => NATIVE,
             Self::Wasi(_) => COMPONENT,
             Self::Thumb => BOARD,
         };
-        let files = if self == Self::Wasi("0.2.12") {
-            WASI_FILES
-        } else {
-            &[]
-        };
-        common.iter().chain(files)
+        rows.iter()
     }
 
     pub fn binding(self, service: &str, method: &str) -> Option<&'static Binding> {

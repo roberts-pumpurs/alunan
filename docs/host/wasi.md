@@ -46,7 +46,8 @@ Use a minimal world when the larger world would require unrelated grants.
 | MonoNow | clocks/monotonic-clock.now | clocks/monotonic-clock.now |
 | WallNow | clocks/wall-clock.now, checked unsigned seconds | clocks/system-clock.now, signed seconds |
 | Entropy | random/random.get-random-bytes, exact length | random/random.get-random-bytes, accumulate short reads |
-| Scoped files | Unsupported in the stock profile | Unsupported in the stock profile |
+| readPreopened | get-directories, open-at, read with EOF flag | get-directories, async open-at, read-via-stream and terminal future |
+| Native scoped files | Unsupported in the stock profile | Unsupported in the stock profile |
 
 Reserve bounded adapter storage when instantiating the component.
 Account for canonical ABI list storage and pending futures. Release each
@@ -85,8 +86,8 @@ requires the requested length. Skip empty requests on both targets.
 
 ## Filesystem access
 
-[ADR 0176](../adr/0176-wasi-input.md) adds a separate WASI 0.2.12
-operation for a bounded read under one launcher-selected directory.
+`readPreopened` reads one file under a launcher-selected directory on
+[0.2.12](../adr/0176-wasi-input.md) and [0.3.3](../adr/0209-wasi-file-stream.md).
 It requires WasiPreopens, WasiOpen, WasiFileRead and Stall.
 
 ### Why decline native file grants?
