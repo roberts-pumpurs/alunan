@@ -23,7 +23,7 @@ fn malformed(sessions: &Sessions, field: { b: Bytes | b.len() == 31 }) -> Bool n
     denied(sessions, &changed[0..31])
 }
 
-fn main(argv: &[Bytes]) -> Int needs Entropy, MonoNow, Stall {
+fn main(argv: &[Bytes]) -> Int needs Entropy, MonoNow {
     if argv.len() != 2 { return 2; }
     let mode = argv[1];
     let mut reader = [0u8; 32];
@@ -32,7 +32,14 @@ fn main(argv: &[Bytes]) -> Int needs Entropy, MonoNow, Stall {
     let e = if equal(mode, b"editor-short") { 30 } else if equal(mode, b"editor-long") { 32 } else { 31 };
     let sessions = match issue(&mut reader[0..r], &mut editor[0..e]) {
         Ok(pair) => move pair,
-        Err(_) => { return 10; },
+        Err(_) => {
+            let mut i = 0;
+            while i < 32 {
+                if reader[i] != 0u8 || editor[i] != 0u8 { return 20; }
+                i += 1;
+            }
+            return 10;
+        },
     };
     let firstReader = b"Bearer 8PHy8/T19vf4+fr7/P3+/w==";
     let firstEditor = b"Bearer AAECAwQFBgcICQoLDA0ODw==";

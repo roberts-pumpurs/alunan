@@ -24,10 +24,10 @@ def run(binary, mode, scenario="", expected=0):
 def missing_grants(compiler, caller, env):
     main = caller / "src/main.alu"
     source = main.read_text()
-    effects = ["Entropy", "MonoNow", "Stall"]
+    effects = ["Entropy", "MonoNow"]
     for effect in effects:
         remaining = ", ".join(item for item in effects if item != effect)
-        main.write_text(source.replace("needs Entropy, MonoNow, Stall", f"needs {remaining}"))
+        main.write_text(source.replace("needs Entropy, MonoNow", f"needs {remaining}"))
         refused(compiler, caller, env, f"issue requires {effect}")
     main.write_text(source.replace("-> Bool needs MonoNow", "-> Bool", 1))
     refused(compiler, caller, env, "authorize requires MonoNow")
