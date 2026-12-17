@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import select
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 SERVER = Path(__file__).with_name("diagnostics.py").resolve()
 
 
-class Diagnostics(unittest.TestCase):
+class Protocol(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(dir=SERVER.parent)
         self.addCleanup(tmp.cleanup)
@@ -29,26 +30,32 @@ class Diagnostics(unittest.TestCase):
             "message": "unknown",
             "related": [],
         }
-        compiler = Path(tmp.name) / "alunan"
-        compiler.write_text(f"""#!{sys.executable} -I
+        self.compiler = Path(tmp.name) / "alunan"
+        self.compiler.write_text(f"""#!{sys.executable} -I
 from pathlib import Path
-import sys, time
+import os, sys, time
 if sys.argv[1] == "editor":
     assert sys.argv[2] == "--locked"
     assert Path(sys.argv[4]) == Path.cwd() / "main file.alu"
     assert sys.argv[3::2] == Path("expected").read_text().splitlines()
 else:
     assert sys.argv[1:] == ["check", "--json", "--locked"]
-Path("started").touch()
+stdout = Path("stdout").read_text()
+stderr = Path("stderr").read_text()
+status = int(Path("exit").read_text())
+Path("pid").write_text(str(os.getpid()))
+Path("pid").replace("started")
 while Path("wait").exists():
     time.sleep(0.01)
-print(Path("stdout").read_text())
-print(Path("stderr").read_text(), file=sys.stderr)
-sys.exit(int(Path("exit").read_text()))
+print(stdout)
+print(stderr, file=sys.stderr)
+sys.exit(status)
 """)
-        compiler.chmod(0o700)
+        self.compiler.chmod(0o700)
+
+    def start_server(self, *watch):
         self.server = subprocess.Popen(
-            [sys.executable, "-I", SERVER, compiler, self.root],
+            [sys.executable, "-I", SERVER, self.compiler, self.root, *watch],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             bufsize=0,
@@ -56,10 +63,12 @@ sys.exit(int(Path("exit").read_text()))
         self.addCleanup(self.stop)
 
     def stop(self):
-        if self.server.poll() is None:
-            self.server.kill()
-        self.server.wait()
         self.server.stdin.close()
+        try:
+            self.server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.server.kill()
+            self.server.wait()
         self.server.stdout.close()
 
     def report(self, status, errors, stderr=""):
@@ -154,6 +163,27 @@ sys.exit(int(Path("exit").read_text()))
         self.assertEqual(msg["method"], "window/showMessage")
         return msg["params"]["message"]
 
+    def shutdown(self):
+        self.send("shutdown", request=2)
+        self.assertEqual(self.receive(), {"jsonrpc": "2.0", "id": 2, "result": None})
+        self.send("exit")
+        self.assertEqual(self.server.wait(timeout=5), 0)
+        self.assertEqual(self.server.stdout.read(), b"")
+
+    def wait_for_compiler(self):
+        started = self.root / "started"
+        deadline = time.monotonic() + 5
+        while not started.exists():
+            self.assertLess(time.monotonic(), deadline, "compiler did not start")
+            time.sleep(0.01)
+        return int(started.read_text())
+
+
+class Diagnostics(Protocol):
+    def setUp(self):
+        super().setUp()
+        self.start_server()
+
     def test_saved_ranges_use_original_bytes_and_each_files_utf16_positions(self):
         other = self.root / "lib.alu"
         other.write_bytes("😀\r\nπabc".encode())
@@ -196,10 +226,7 @@ sys.exit(int(Path("exit").read_text()))
         self.assertEqual(self.diagnostics(2), [])
         self.send("textDocument/didClose", {"textDocument": {"uri": self.uri}})
         self.assertEqual(self.diagnostics(2), [])
-        self.send("shutdown", request=2)
-        self.assertEqual(self.receive(), {"jsonrpc": "2.0", "id": 2, "result": None})
-        self.send("exit")
-        self.assertEqual(self.server.wait(timeout=5), 0)
+        self.shutdown()
 
     def test_errors_without_a_selected_span_clear_marks_and_explain_why(self):
         self.initialize()
@@ -224,12 +251,6 @@ sys.exit(int(Path("exit").read_text()))
         self.open()
         self.wait_for_compiler()
         return wait
-
-    def wait_for_compiler(self):
-        deadline = time.monotonic() + 5
-        while not (self.root / "started").exists():
-            self.assertLess(time.monotonic(), deadline)
-            time.sleep(0.01)
 
     def test_external_write_during_check_discards_old_byte_offsets(self):
         wait = self.open_during_slow_check()
@@ -344,6 +365,69 @@ sys.exit(int(Path("exit").read_text()))
         self.open()
         self.assertEqual(self.diagnostics(1), [])
         self.assertIn("root", self.message().lower())
+        self.assertFalse((self.root / "started").exists())
+
+
+class WatchedDiagnostics(Protocol):
+    def setUp(self):
+        super().setUp()
+        self.dependency = self.root.parent / "dep #é.alu"
+        self.dependency.write_text("original")
+        self.start_server(self.dependency)
+        self.initialize()
+
+    def replace_dependency(self, text):
+        replacement = self.dependency.with_suffix(".tmp")
+        replacement.write_text(text)
+        replacement.replace(self.dependency)
+
+    def assert_cancelled(self, pid):
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            self.assertLess(time.monotonic(), deadline, f"compiler {pid} still running")
+            time.sleep(0.01)
+
+    def test_dependency_change_supersedes_a_pending_check_at_the_same_version(self):
+        self.report(1, [self.error])
+        wait = self.root / "wait"
+        wait.touch()
+        self.open()
+        pending = self.wait_for_compiler()
+        (self.root / "started").unlink()
+        self.report(1, [dict(self.error, message="new signature")])
+        self.replace_dependency("modified")
+        self.assertNotEqual(pending, self.wait_for_compiler())
+        self.assert_cancelled(pending)
+        wait.unlink()
+        errors = self.diagnostics(1)
+        if not errors:
+            errors = self.diagnostics(1)
+        self.assertEqual([e["message"] for e in errors], ["new signature"])
+        self.shutdown()
+
+    def test_close_cancels_the_watched_recheck_without_a_late_message(self):
+        self.report(0, [])
+        self.open()
+        self.assertEqual(self.diagnostics(1), [])
+        (self.root / "started").unlink()
+        self.report(2, [], "stale failure")
+        (self.root / "wait").touch()
+        self.replace_dependency("modified")
+        pending = self.wait_for_compiler()
+        if select.select([self.server.stdout], [], [], 0)[0]:
+            self.assertEqual(self.diagnostics(1), [])
+        self.send("textDocument/didClose", {"textDocument": {"uri": self.uri}})
+        self.assertEqual(self.diagnostics(1), [])
+        self.assert_cancelled(pending)
+        (self.root / "wait").unlink()
+        (self.root / "started").unlink()
+        self.replace_dependency("closed")
+        self.assertFalse(select.select([self.server.stdout], [], [], 0.5)[0])
+        self.shutdown()
         self.assertFalse((self.root / "started").exists())
 
 
