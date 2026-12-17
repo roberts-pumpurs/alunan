@@ -47,13 +47,18 @@ fn installed_xcode(clang: &Path, sdk: &Path) -> bool {
                     | "CPLUS_INCLUDE_PATH"
                     | "COMPILER_PATH"
                     | "LIBRARY_PATH"
-                    | "MACOSX_DEPLOYMENT_TARGET"
                     | "TOOLCHAINS"
                     | "SOURCE_DATE_EPOCH"
                     | "GCC_EXEC_PREFIX"
-            ) || ["CCC_", "DYLD_", "LD_", "RC_", "XCRUN_"]
-                .iter()
-                .any(|p| name.starts_with(p))
+            ) || name.ends_with("_DEPLOYMENT_TARGET")
+                || (name.starts_with("CC_")
+                    && !matches!(
+                        name.as_ref(),
+                        "CC_PRINT_PROC_STAT" | "CC_PRINT_PROC_STAT_FILE"
+                    ))
+                || ["CCC_", "DYLD_", "LD_", "RC_", "XCRUN_"]
+                    .iter()
+                    .any(|p| name.starts_with(p))
         })
 }
 
@@ -205,7 +210,7 @@ impl Entry {
         let mut exe = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(0o755)
+            .mode(0o777)
             .open(output)
             .ok()?;
         exe.write_all(&data[end + 1..]).ok()?;
