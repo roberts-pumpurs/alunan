@@ -18,7 +18,7 @@ INDEX = (sys.executable, "-B", ROOT / "scripts/package-index/index.py")
 
 
 def run(cwd, *args, reject=False):
-    result = subprocess.run(args, cwd=cwd, text=True, capture_output=True)
+    result = subprocess.run(args, cwd=cwd, text=True, capture_output=True, check=False)
     if result.returncode < 0 or bool(result.returncode) != reject:
         raise AssertionError((args, result.returncode, result.stdout, result.stderr))
     return result.stderr if reject else result.stdout
@@ -38,7 +38,6 @@ def caller(compiler, app, example):
         deps += 'issue_auth = { path = "vendor/issue-auth", vendored = true }\n'
         copy_package(AUTH, app / "vendor/issue-auth")
         copy_package(BASE64, app / "vendor/base64")
-        # Only issue_auth depends on this second, fixture-only release.
         version = app / "vendor/base64/alunan.toml"
         version.write_text(version.read_text().replace("0.1.0", "0.2.0"))
     header = manifest.read_text().partition("[dependencies]")[0]
@@ -48,7 +47,7 @@ def caller(compiler, app, example):
     report = run(app, compiler, "explain", "--host", "--locked")
     return [
         line.replace(f"{app}/", "") for line in report.splitlines(True)
-        if line.startswith("request ")
+        if line.startswith(("request ", "binding "))
     ]
 
 
@@ -78,15 +77,19 @@ def review(index, app):
     receipt = run(app, *INDEX, "review", index, app)
     assert receipt == run(app, *INDEX, "review", index, app)
     assert files(app) == original
-    assert isinstance(json.loads(receipt), dict)
-    for package in tomllib.loads((app / "alunan.lock").read_text())["package"]:
+    lock = (app / "alunan.lock").read_bytes()
+    reviewed = json.loads(receipt)
+    assert reviewed["version"] == 1
+    assert reviewed["lock_sha256"] == hashlib.sha256(lock).hexdigest()
+    packages = []
+    for package in tomllib.loads(lock.decode())["package"]:
         if package["source"] == ".":
+            assert reviewed["root"] == package
             continue
         archive = index / package["name"] / (package["version"] + ".json")
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        for value in (package["name"], package["version"], package["source"],
-                      package["blake3"], digest, *package["dependencies"]):
-            assert json.dumps(value) in receipt, value
+        packages.append(dict(package, sha256=digest))
+    assert reviewed["packages"] == packages
     return receipt
 
 
@@ -147,7 +150,7 @@ def offline(compiler, app):
     for deny, keep in (("Entropy", "MonoNow"), ("MonoNow", "Entropy")):
         main.write_text(source.replace("needs Entropy, MonoNow", f"needs {keep}"))
         error = run(app, compiler, "build", "--locked", "-o", "invalid", reject=True)
-        assert deny in error and not (app / "invalid").exists(), error
+        assert f"issue requires {deny}" in error and not (app / "invalid").exists(), error
     main.write_text(source)
 
 
