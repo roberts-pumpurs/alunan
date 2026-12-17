@@ -174,8 +174,49 @@ static WallNowResult WallNow_now(void *ctx) {
 }
 #endif
 
-#ifdef ALU_PARALLEL
+#if defined(ALU_PARALLEL) || defined(ALU_CONSUME)
 #include <pthread.h>
+static int worker_stack(pthread_attr_t *attr) {
+  if (pthread_attr_init(attr))
+    return 0;
+  if (pthread_attr_setstacksize(attr, 8 * 1024 * 1024)) {
+    pthread_attr_destroy(attr);
+    return 0;
+  }
+  return 1;
+}
+#endif
+
+#ifdef ALU_CONSUME
+typedef struct {
+  void *context;
+  intptr_t (*invoke)(void *, Bytes);
+  Bytes data;
+  intptr_t status;
+} ByteJob;
+static void *run_bytes(void *ptr) {
+  ByteJob *job = ptr;
+  job->status = job->invoke(job->context, job->data);
+  return NULL;
+}
+static intptr_t consume_worker(void *ptr, Bytes data) {
+  ByteJob *job = ptr;
+  job->data = data;
+  pthread_t thread;
+  pthread_attr_t attr;
+  if (!worker_stack(&attr))
+    return 2;
+  int failed = pthread_create(&thread, &attr, run_bytes, job);
+  pthread_attr_destroy(&attr);
+  if (failed)
+    return 2;
+  if (pthread_join(thread, NULL))
+    abort();
+  return job->status;
+}
+#endif
+
+#ifdef ALU_PARALLEL
 // The gate prevents partial startup from entering any user callback.
 typedef intptr_t (*Worker)(void *, size_t, size_t);
 typedef struct {
@@ -209,12 +250,8 @@ static intptr_t run_parallel(void *context, Worker invoke) {
   if (!count)
     return 2;
   pthread_attr_t attr;
-  if (pthread_attr_init(&attr))
+  if (!worker_stack(&attr))
     return 2;
-  if (pthread_attr_setstacksize(&attr, 8 * 1024 * 1024)) {
-    pthread_attr_destroy(&attr);
-    return 2;
-  }
   Job *jobs = calloc(count, sizeof *jobs);
   Gate gate = {.lock = PTHREAD_MUTEX_INITIALIZER};
   if (!jobs || pthread_mutex_lock(&gate.lock)) {

@@ -39,7 +39,8 @@ raise. It permits Stall, Suspend, Stdout and the admitted thread-safe services.
 Reject forwarded callbacks of unknown origin and user effects crossing
 this boundary. Reject nested parallel groups, including calls through
 helpers. A worker can install a local handler. No application
-loan, owner or allocator crosses threads. This rule excludes even a
+loan, owner or allocator crosses threads through `parallel`. A separate
+[worker scope](0178-worker-buffer.md) lends one immutable payload. This rule excludes even a
 read-only handler that might be safe to share. Relax it only when the
 type of a handler records its sharing guarantees.
 

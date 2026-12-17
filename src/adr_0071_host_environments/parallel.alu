@@ -4,3 +4,12 @@ fn zzAluHostParallel<E: NoRaise>(worker: fn(usize, usize) -> Int needs E) -> Int
     needs zzAluHostThreads, E {
     worker(0, zzAluHostThreads.count())
 }
+
+// The caller keeps the allocator. The worker borrows only the payload
+// and joins before this scope can run its deferred release.
+fn zzAluHostConsumeOnWorker<A, E: NoRaise>(
+    input: Buffer<A>, alloc: &mut Allocator<A>, worker: fn(Bytes) -> Int needs E
+) -> Int needs zzAluHostThreads, Free<A>, Stall, E {
+    defer Buffer.free(move input, alloc);
+    worker(input.bytes())
+}

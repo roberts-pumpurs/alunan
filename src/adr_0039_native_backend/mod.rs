@@ -1723,9 +1723,20 @@ static {result} alu_rust_{index}({view}) {{
             continue;
         }
         if crate::host::trusted(sig, &program.aliases.visibility) {
-            let action = current().backend.adapter("Threads", "parallel")?;
-            writeln!(c, "    return {action}(s1.ctx0, s1.op0);\n}}").unwrap();
-            continue;
+            let slot = services(sig).count() - 1;
+            if sig.name == crate::host::PARALLEL {
+                let action = current().backend.adapter("Threads", "parallel")?;
+                writeln!(c, "    return {action}(s{slot}.ctx0, s{slot}.op0);\n}}").unwrap();
+                continue;
+            }
+            // Wrap only the callback. Emit the ordinary checked body and its cleanup.
+            let action = current().backend.adapter("Threads", "consumeOnWorker")?;
+            writeln!(
+                c,
+                "    ByteJob job = {{.context=s{slot}.ctx0, .invoke=s{slot}.op0}};"
+            )
+            .unwrap();
+            writeln!(c, "    s{slot}.ctx0 = &job; s{slot}.op0 = {action};").unwrap();
         }
         let captures = sig.captures.len();
         if methods.contains(&i) && (captures > 0 || services(sig).next().is_some()) {

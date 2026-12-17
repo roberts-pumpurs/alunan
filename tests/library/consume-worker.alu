@@ -1,0 +1,22 @@
+use alloc::*;
+use std::io::Stdout;
+use std::thread::{Threads, consumeOnWorker};
+
+fn worker(data: Bytes) -> Int needs Threads, Stdout {
+    match Stdout.write(data) {
+        Ok(n) => { if n != data.len() { return 7; } },
+        Err(_) => { return 8; },
+    };
+    if Threads.stopping() { return 9; }
+    17
+}
+
+fn main<A>(alloc: &mut Allocator<A>) -> Int
+    needs Alloc<A>, Free<A>, Threads, Stall, Stdout {
+    let mut buffer: Buffer<A> = Buffer.empty();
+    match appendGrowing(&mut buffer, b"sent", alloc) {
+        Err(_) => { Buffer.free(move buffer, alloc); return 1; },
+        Ok(_) => {},
+    };
+    consumeOnWorker(move buffer, alloc, worker)
+}

@@ -204,17 +204,24 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                             ]);
                         }
                     }
-                    if request.method == Some("parallel") {
+                    if matches!(request.method, Some("parallel" | "consumeOnWorker")) {
                         names.extend([
                             "getenv",
                             "strcmp",
-                            "calloc",
-                            "free",
                             "pthread_attr_init",
                             "pthread_attr_setstacksize",
                             "pthread_attr_destroy",
                             "pthread_create",
                             "pthread_join",
+                        ]);
+                    }
+                    if request.method == Some("consumeOnWorker") {
+                        names.extend(["sigaction", "sigemptyset"]);
+                    }
+                    if request.method == Some("parallel") {
+                        names.extend([
+                            "calloc",
+                            "free",
                             "pthread_mutex_destroy",
                             "pthread_mutex_lock",
                             "pthread_mutex_unlock",

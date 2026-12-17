@@ -36,6 +36,7 @@ const NATIVE: &[Binding] = bindings! {
     Spawn.run => Spawn_run in "adr_0071_host_environments/child.c", "ALUNAN_SPAWN=absolute executable path";
     ChildWait.wait => wait_child in "adr_0071_host_environments/child.c", "owned child";
     SignalSend.cancel => cancel_child in "adr_0071_host_environments/child.c", "owned child on shutdown";
+    Threads.consumeOnWorker => consume_worker in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=one or all";
     Threads.parallel => run_parallel in "adr_0071_host_environments/native.c", "ALUNAN_THREADS=all";
     Threads.count => Threads_count in "adr_0071_host_environments/native.c", "available CPUs";
     Threads.stopping => Threads_stopping in "adr_0071_host_environments/native.c", "shutdown flag";
@@ -150,7 +151,9 @@ impl Binding {
         match (self.service, self.method) {
             ("Stdin", _) => "src/adr_0036_compiler_architecture/lower.rs",
             ("Spawn" | "ChildWait" | "SignalSend", _) => "src/adr_0071_host_environments/child.alu",
-            ("Threads", "parallel") => "src/adr_0071_host_environments/parallel.alu",
+            ("Threads", "parallel" | "consumeOnWorker") => {
+                "src/adr_0071_host_environments/parallel.alu"
+            }
             ("NetAccept", _) => "src/adr_0071_host_environments/serve.alu",
             ("NetConnect" | "Resolve", _) => "src/adr_0071_host_environments/connect.alu",
             ("ProbeRead" | "ProbeWrite", _) => "src/library/sensor.alu",

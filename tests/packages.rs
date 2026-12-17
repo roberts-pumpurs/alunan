@@ -424,6 +424,47 @@ fn main() -> Int needs Threads {
 }
 
 #[test]
+fn consume_on_worker_joins_before_releasing_the_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let launch = with_faults(
+        dir.path(),
+        include_str!("library/consume-worker.alu"),
+        include_str!("library/consume-worker.c"),
+    );
+    let status = Command::new("sh")
+        .arg("tests/library/consume-worker.sh")
+        .arg(launch.get_program())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    ok(dir.path(), &["build", "caller.alu", "-o", "linked"]);
+    let out = Command::new(dir.path().join("linked"))
+        .env("ALUNAN_THREADS", "one")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(17));
+    assert_eq!(out.stdout, b"sent");
+}
+
+#[test]
+fn consume_on_worker_requires_exclusive_transfer_and_an_unbound_callback() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = include_str!("library/consume-worker.alu");
+    let call = "consumeOnWorker(move buffer, alloc, worker)";
+    for (invalid, reason) in [
+        (source.replace(call, &format!("let status = {call}; discard buffer.bytes(); status")), "moved buffer"),
+        (source.replace(call, &format!("let bytes = buffer.bytes(); let status = {call}; discard Stdout.write(bytes); status")), "invalidate borrowed bytes"),
+        (source.replace("worker(data:", "worker(other: Bytes, data:").replace("alloc, worker)", "alloc, bind(worker, b\"tag\"))"), "require an unbound callback"),
+        (source.replace("Threads, Stall, Stdout", "Threads, Stdout"), "Stall"),
+    ] {
+        write(dir.path(), "invalid.alu", &invalid);
+        for cmd in ["check", "build", "run"] {
+            err(dir.path(), &[cmd, "invalid.alu"], reason);
+        }
+    }
+}
+
+#[test]
 fn parallel_joins_started_workers_before_releasing_the_table() {
     let dir = tempfile::tempdir().unwrap();
     let launch = with_faults(

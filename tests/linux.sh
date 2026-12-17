@@ -45,8 +45,8 @@ for cpu in aarch64 x86_64; do
     "$alu" dump-c --target "$target" tests/library/inherited-file.alu > "$dir/inherited-file.c"
     compile -include "$PWD/tests/library/file-errors.c" "$dir/inherited-file.c" -c -o "$dir/preopened.o"
     compile tests/library/closed-streams.c "$dir/preopened.o" -o "$dir/preopened"
-    cp tests/library/inherited.py tests/library/relay-scopes.py tests/library/nested-streams.py tests/library/worker-launch.sh tests/library/file-errors.sh "$dir/"
-    for fixture in relay-scopes connection-errors resolution tcp-deadlines read-deadline read-line io-errors provider-errors launch-order worker-launch file-errors; do
+    cp tests/library/inherited.py tests/library/relay-scopes.py tests/library/nested-streams.py tests/library/worker-launch.sh tests/library/consume-worker.sh tests/library/file-errors.sh "$dir/"
+    for fixture in relay-scopes connection-errors resolution tcp-deadlines read-deadline read-line io-errors provider-errors launch-order worker-launch consume-worker file-errors; do
         "$alu" dump-c --target "$target" "tests/library/$fixture.alu" > "$dir/$fixture.c"
         compile -include "$PWD/tests/library/$fixture.c" "$dir/$fixture.c" -o "$dir/$fixture"
     done
@@ -91,6 +91,7 @@ for cpu in aarch64 x86_64; do
                 FAIL_RELEASE=$owner check_launch 2 "$ready"
             done
             sh worker-launch.sh ./worker-launch
+            sh consume-worker.sh ./consume-worker
             sh file-errors.sh ./file-errors ./inherited-file ./preopened
             python nested-streams.py ./nested
             python task-output.py ./task-output

@@ -81,6 +81,7 @@ subset leaves the rest of a proposal open.
 | 0175 | [File publication](adr/0175-file-publication.md) writes and syncs a fresh sibling, renames once and syncs the directory. | One managed local directory and one destination component. The launcher must control temporary names. |
 | 0176 | [WASI file input](adr/0176-wasi-input.md) checks one preopen, handles short reads and drops its descriptors. | WASI 0.2.12 only. One UTF-8 component. No checked close, writes or traversal. |
 | 0177 | [Proof work](adr/0177-proof-work.md) charges solver units across borrow and arithmetic checks. | No wall clock guarantee. Inconclusive checks still reject the program. |
+| 0178 | [Worker buffer](adr/0178-worker-buffer.md) consumes an owner and joins before release, including on cooperative cancellation. | One read-only payload. No shared allocator, detached task or mutable capture. |
 
 ### What changed after writing the WebSocket pair
 

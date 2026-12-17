@@ -41,6 +41,7 @@ fn publication_service(symbol: &str) -> bool {
 }
 pub const READ_DIR: &str = "zzAluHostReadDir";
 pub const RUN_CHILD: &str = "zzAluHostRunChild";
+pub const CONSUME: &str = "zzAluHostConsumeOnWorker";
 pub const PARALLEL: &str = "zzAluHostParallel";
 pub fn chip_service(service: &str) -> bool {
     crate::adr_0069_compilation_targets::Backend::Thumb
@@ -132,7 +133,7 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     {
         select!("wasi_file.alu");
     }
-    if items.contains(PARALLEL) {
+    if items.contains(PARALLEL) || items.contains(CONSUME) {
         select!("parallel.alu");
     }
     files
@@ -194,7 +195,7 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         "zzAluHostSpawn" | "zzAluHostChildWait" | "zzAluHostSignalSend" => {
             items.contains(RUN_CHILD)
         }
-        "zzAluHostThreads" => items.contains(PARALLEL),
+        "zzAluHostThreads" => any(&[PARALLEL, CONSUME]),
         _ => false,
     }
 }
@@ -235,7 +236,7 @@ pub fn native(program: &Program) -> bool {
             .any(|s| matches!(s, HostService::Native))
 }
 pub fn trusted(sig: &Signature, visibility: &crate::explicit::sources::Visibility) -> bool {
-    sig.name == PARALLEL && visibility.toolchain(&sig.span)
+    matches!(sig.name.as_str(), PARALLEL | CONSUME) && visibility.toolchain(&sig.span)
 }
 pub fn line(sig: &Signature, visibility: &crate::explicit::sources::Visibility) -> bool {
     sig.name == LINE && visibility.toolchain(&sig.span)
@@ -417,7 +418,7 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                 return Err(fail(if serving {
                     "serve requires a named connection callback"
                 } else {
-                    "parallel requires a named worker"
+                    "worker scope requires a named worker"
                 }));
             };
             if !body.installations[*slot].captures.is_empty() {
@@ -686,6 +687,9 @@ pub fn emit(
     }
     if actions.contains_key(&("Threads", "parallel")) {
         c.push_str("\n#define ALU_PARALLEL\n");
+    }
+    if actions.contains_key(&("Threads", "consumeOnWorker")) {
+        c.push_str("\n#define ALU_CONSUME\n");
     }
     c.push_str(include_str!("native.c"));
     if managed {
@@ -988,6 +992,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                         }
                     }
                     PARALLEL => ("Threads", Some("parallel"), true),
+                    CONSUME => ("Threads", Some("consumeOnWorker"), true),
                     _ => continue,
                 }
             }

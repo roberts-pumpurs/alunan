@@ -56,6 +56,11 @@ reserves the job table and thread stacks. The callback receives no
 allocator. Use `Threads.stopping()` to observe a shutdown request.
 A failed launch returns 2 before any callback starts.
 
+[consumeOnWorker](../adr/0178-worker-buffer.md) moves one buffer into a
+joined scope. The worker borrows its bytes. The parent frees the owner
+using the original allocator. Grant `ALUNAN_THREADS=one` for this call
+alone. A program that also starts a parallel group needs `all`.
+
 ## Bounded standard input and output
 
 On macOS and Linux, [standard streams](../adr/0170-inherited-streams.md)

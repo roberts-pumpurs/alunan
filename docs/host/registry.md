@@ -455,7 +455,7 @@ semantics, including any refusal. They do not imply target availability.
 | `ThreadExit` | ThreadRuntime | Private | [Native](native-operations.md#processes-threads-and-signals) |
 | `ThreadRegistration` | ThreadRuntime | Private | [Native](native-operations.md#processes-threads-and-signals) |
 | `ThreadSelf` | ThreadService | Scoped | [Mach](mach-contracts.md#port-rights-and-notifications) |
-| `Threads` | WorkerGroup | Service | [Joined workers](../adr/0082-scoped-parallelism.md) |
+| `Threads` | WorkerGroup | Service | [Joined workers](../adr/0082-scoped-parallelism.md), [worker input](../adr/0178-worker-buffer.md) |
 | `ThreadStart` | ThreadRuntime | Private | [Native](native-operations.md#processes-threads-and-signals) |
 | `ThreadSwitch` | Scheduler | Scoped | [Mach](mach-contracts.md#semaphores-and-scheduling) |
 | `ThreadSync` | ThreadRuntime | Private | [Native](native-operations.md#pipes-messages-and-synchronization) |
