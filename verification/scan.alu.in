@@ -1,0 +1,19 @@
+fn installed<A>(src: &mut Reader, mode: usize, alloc: &mut Allocator<A>)
+    -> Int needs Stall, Alloc<A>, Free<A>, Stdout {
+    let mut calls = 0;
+    let mut empty = 0;
+    if mode == 1 { empty = 1; }
+    let status = handle scan(&mut src, mode == 2, alloc) with Script(&mut calls, &mut empty);
+    if mode == 0 && calls != 2 { return 5; }
+    if mode != 0 && calls != 1 { return 6; }
+    status
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
+    needs Stall, Alloc<A>, Free<A>, Stdout {
+    let mut src = Reader { ended: false };
+    let mut mode = 0;
+    if argv.len() == 2 { mode = 1; }
+    if argv.len() == 3 { mode = 2; }
+    installed(&mut src, mode, alloc)
+}

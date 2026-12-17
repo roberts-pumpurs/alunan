@@ -116,3 +116,19 @@ example : (program ⟨[.boolCell], .usize, [.boolCell, .usize],
     [⟨[⟨1, .loadField 0⟩], .ret 1⟩]⟩).wellFormed = false := by decide +kernel
 example : (program ⟨[.boolCell], .unit, [.boolCell, .cell],
     [⟨[⟨1, .borrow 0⟩], .retUnit⟩]⟩).wellFormed = false := by decide +kernel
+
+-- Int has a signed range at the target's pointer width.
+example : (Value.signed (-2147483649)).valid 32 .int = false := by decide +kernel
+example : (Value.signed 2147483648).valid 32 .int = false := by decide +kernel
+example : (Value.signed (-9223372036854775809)).valid 64 .int = false := by decide +kernel
+example : (Value.signed 9223372036854775808).valid 64 .int = false := by decide +kernel
+example : (Value.scalar .int 0).valid 64 .int = false := by decide +kernel
+example : (Value.signed 0).valid 64 .usize = false := by decide +kernel
+
+private def copyFailure (family : Family) : Program :=
+  program ⟨[.result .u8 .bounds], .result .bool family, [.result .u8 .bounds, .result .bool family],
+    [⟨[⟨1, .copyResult 0⟩], .ret 1⟩]⟩
+
+example : (copyFailure .stream).wellFormed = false := by decide +kernel
+example : (copyFailure .readBoundsMemory).run 2 [.ok (.scalar .u8 1)] =
+    some (.stuck []) := by decide +kernel

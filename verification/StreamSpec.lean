@@ -1,3 +1,4 @@
+import HostTrace
 import MachineRoot
 open Alunan.V3 Subject
 
@@ -58,20 +59,6 @@ def observe (expected : List Event) : Option (Value × List Event) := do
 
 def hit := Value.ok (.scalar .bool 1)
 
--- Both runtime probes identify a released pointer by its allocation request.
-private def release : Option Alunan.V3.Buffer → String
-  | none => ""
-  | some b => s!" free {b.request} {b.bytes}"
-
-private def render : Event → String
-  | .input n (.bytes data) => s!" read {n} {data}"
-  | .input n (.error .Cancelled) => s!" read {n} Cancelled"
-  | .output data (some .BrokenPipe) => s!" write {data} BrokenPipe"
-  | .output data none => s!" write {data}"
-  | .growth n ok old => s!" alloc {n}" ++ (if ok then "" else " failed") ++ release old
-  | .cleanup old => release old
-  | _ => " unexpected event"
-
 def trace (expected : List Event) : String := Id.run do
   let some (result, events) := observe expected
     | return "incomplete run"
@@ -81,6 +68,6 @@ def trace (expected : List Event) : String := Id.run do
     | .error (.read .Cancelled) => " Some(Err(ReadCancelled))"
     | .error (.write .BrokenPipe) => " Some(Err(Write(BrokenPipe)))"
     | _ => " unexpected result"
-  return String.join (events.map render) ++ status
+  return String.join (events.map HostTrace.render) ++ status
 
 end StreamChecks

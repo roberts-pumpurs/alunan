@@ -76,6 +76,7 @@ fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
     match t {
         Ty::Bool => Some(".bool"),
         Ty::U8 => Some(".u8"),
+        Ty::Int => Some(".int"),
         Ty::U32 => Some(".u32"),
         Ty::U64 => Some(".u64"),
         Ty::Usize => Some(".usize"),
@@ -89,6 +90,9 @@ fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
                 Errors::MEMORY => ".memory".into(),
                 e if e == Errors::READ.union(Errors::WRITE).union(Errors::MEMORY) => {
                     ".stream".into()
+                }
+                e if e == Errors::READ.union(Errors::BOUNDS).union(Errors::MEMORY) => {
+                    ".readBoundsMemory".into()
                 }
                 Errors::BOUNDS => ".bounds".into(),
                 Errors::OVERFLOW => ".overflow".into(),
@@ -114,7 +118,6 @@ fn ty(t: Ty, aliases: &crate::aliases::Aliases) -> Option<String> {
         | Ty::Arguments
         | Ty::TextParts
         | Ty::RecordSlice(_)
-        | Ty::Int
         | Ty::ByteArray
         | Ty::SlicePair
         | Ty::ResultPair(..)
@@ -221,6 +224,9 @@ impl Graph<'_, '_> {
         let unsupported =
             |name| Error::new(span.clone(), format!("Lean export does not support {name}"));
         Ok(match *op {
+            Op::Constant(n) if dest == Ty::Int => {
+                format!(".signed ({})", dest.signed_value(n).unwrap())
+            }
             Op::Constant(n) => format!(".constant {n}"),
             Op::Bytes(ref xs) => format!(".bytes {xs:?}"),
             Op::Copy(x)
@@ -253,11 +259,22 @@ impl Graph<'_, '_> {
             Op::IsSome(x) if locals[x].0 == Ty::Optional(OptionItem::U8) => {
                 format!(".isSome {}", slot(x)?)
             }
+            Op::Copy(x)
+                if matches!((locals[x].0, dest), (Ty::Result(..), Ty::Result(..)))
+                    && locals[x].0 != dest =>
+            {
+                format!(".copyResult {}", slot(x)?)
+            }
             Op::Copy(x) => format!(".copy {}", slot(x)?),
             Op::Take(x) => format!(".take {}", slot(x)?),
             Op::Len(x) => format!(".len {}", slot(x)?),
             Op::Not(x) => format!(".neg {}", slot(x)?),
             Op::Index(x, k) => format!(".index {} {}", slot(x)?, slot(k)?),
+            Op::Binary(_, x, _) | Op::WrappingAdd(x, _) | Op::CheckedAdd(x, _)
+                if locals[x].0 == Ty::Int =>
+            {
+                return Err(unsupported("Int binary operations"));
+            }
             Op::WrappingAdd(x, y) => format!(".binary .wrappingAdd {} {}", slot(x)?, slot(y)?),
             Op::Binary(b, x, y) => {
                 let name = match b {
@@ -320,6 +337,7 @@ impl Graph<'_, '_> {
                     Case::Ok(None) => ".ok".into(),
                     Case::Ok(Some(value)) => format!("(.boolean {value})"),
                     Case::Err(group) if group == errors => ".error".into(),
+                    Case::Err(Errors::BOUNDS) => ".bounds".into(),
                     Case::Io(io) => io_variant(io),
                     Case::OkMember(_) | Case::Variant(..) | Case::Wrapped(_) | Case::Err(_) => {
                         return Err(unsupported("this result pattern"));
