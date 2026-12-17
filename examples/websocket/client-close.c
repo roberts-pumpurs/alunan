@@ -44,6 +44,10 @@ static ssize_t test_send(int fd, const void *buf, size_t n, int flags) {
   if (mode && sent > 0) {
     if (!strcmp(mode, "upgrade") && n == 4 && !memcmp(buf, "GET ", 4))
       expire = 10;
+    if (sent == 2 && n == 2 &&
+        ((!strcmp(mode, "pong") && !memcmp(buf, "\x8a\x81", 2)) ||
+         (!strcmp(mode, "close") && !memcmp(buf, "\x88\x82", 2))))
+      expire = 30;
     if (!strcmp(mode, "frame")) {
       static size_t left = 16384;
       if (n == left) {

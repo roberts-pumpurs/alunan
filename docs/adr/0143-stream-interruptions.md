@@ -13,13 +13,14 @@ If the server has sent a text frame header and the first byte of
 ```sh
 rg -n 'Finish|cancelWrite|goingAway' examples/websocket/model/FragmentCases.lean
 rg -n 'deliver|sendServer' examples/websocket/src/bin/server.alu
-rg -n 'onMessage|SessionError.Delivery|Peer.deliver|Cancelled' examples/websocket/src/frames.alu
+rg -n 'onMessage|DeliveryError|Peer.deliver|Cancelled' examples/websocket/src/frames.alu
 rg -n 'sendAll|SendFailure' src/library/sendAll.alu
 ```
 
 [sendAllBefore](../../src/library/sendAll.alu) returns the number of bytes
 it confirmed before the failure. The [echo handler](../../examples/websocket/src/bin/server.alu)
-returns false. Follow [Session.onMessage](../../examples/websocket/src/frames.alu)
+returns [DeliveryError.Forward](0159-wrapped-transfers.md) with the
+count and cause. Follow [Session.onMessage](../../examples/websocket/src/frames.alu)
 back to the connection callback. It returns without sending anything
 else. If it appended a close frame, the peer would take the first byte
 of that frame as the missing `b`.

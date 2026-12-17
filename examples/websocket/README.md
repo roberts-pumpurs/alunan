@@ -34,7 +34,7 @@ The server already has a validated message in `Echo.deliver`.
 
 ```alunan
 let frame = message.frame();
-match frame.sendServer(stream) { Ok(_) => true, Err(_) => false, }
+frame.sendServer(stream).mapErr(DeliveryError.Forward)
 ```
 
 The client uses `frame.sendClient(stream)` to mask the bytes with fresh
@@ -42,6 +42,13 @@ entropy. For control frames use `pingFrame`, `pongFrame`, `closeFrame`
 or a known code such as `CloseCode.Normal.frame()`. A caller cannot
 attach a different opcode to validated bytes or send a continuation
 as a complete message.
+
+`Peer.send` returns the frame write error. A timeout during a pong or
+close produces the same diagnostic as a timeout during the initial
+send. `Peer.deliver` returns a [delivery error](../../docs/adr/0159-wrapped-transfers.md).
+The echo handler preserves a failed socket write in `DeliveryError.Forward`.
+The client preserves a failed stdout write in `DeliveryError.Output`.
+Both keep the byte count from the failing write helper.
 
 The client allows [thirty seconds](../../docs/adr/0157-websocket-message-deadlines.md)
 to read the first complete reply after sending its message. Pings and

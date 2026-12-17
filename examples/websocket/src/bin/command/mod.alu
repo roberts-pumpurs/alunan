@@ -3,14 +3,15 @@ use std::net::{TcpStream, ConnectError, SocketCloseError};
 use std::net::{NetReceive, NetSend, ReceiveFailure, SendFailure};
 use std::io::{Stdin, Stdout, Stderr, ReadError, WriteError, writeAll};
 use std::random::Entropy;
+use websocket::{FrameSendError, DeliveryError};
 use websocket::{Peer, Message, Role, Frame, Outcome, SessionError, requestUpgrade, receive, textMessage, binaryMessage};
 
 handler Client implements Peer {
-    fn send(stream: &TcpStream, frame: &Frame) -> Bool needs NetSend, Entropy, Stall, Suspend {
-        match frame.sendClient(stream) { Ok(_) => true, Err(_) => false, }
+    fn send(stream: &TcpStream, frame: &Frame) -> Result<Unit, FrameSendError> needs NetSend, Entropy, Stall, Suspend {
+        frame.sendClient(stream)
     }
-    fn deliver(stream: &TcpStream, message: &Message) -> Bool needs Stdout, Stall {
-        match writeAll(message.data()) { Ok(_) => true, Err(_) => false, }
+    fn deliver(stream: &TcpStream, message: &Message) -> Result<Unit, DeliveryError> needs Stdout, Stall {
+        writeAll(message.data()).mapErr(DeliveryError.Output)
     }
 }
 
@@ -74,8 +75,12 @@ pub fn connected(host: Bytes, path: Bytes, message: &Message, stream: &TcpStream
         Err(SessionError.Protocol) => Exchange.Protocol,
         Err(SessionError.InvalidText) => Exchange.InvalidText,
         Err(SessionError.TooLarge) => Exchange.TooLarge,
-        Err(SessionError.Delivery) => Exchange.OutputFailed,
-        Err(SessionError.Send) => Exchange.SendFailed,
+        Err(_: DeliveryError) => Exchange.OutputFailed,
+        Err(SendFailure.Write(_, cause)) => match move cause {
+            WriteError.TimedOut => Exchange.SendTimedOut,
+            _: WriteError => Exchange.SendFailed,
+        },
+        Err(_: FrameSendError) => Exchange.SendFailed,
         Err(ReceiveFailure.Read(_, cause)) => match move cause {
             ReadError.TimedOut => Exchange.ReplyTimedOut,
             _: ReadError => Exchange.ReadFailed,

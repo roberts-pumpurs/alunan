@@ -16,6 +16,7 @@ enum Fault {
     Plain(Failure),
     RaisedInfo(u8),
     Fields(Errors, usize, Result<Payload, Cause>, Option<Cause>),
+    WrappedPair(Errors, usize, Errors, usize, Payload, Cause),
     Cleanup(Errors, usize, Cause),
 }
 
@@ -47,9 +48,9 @@ impl Fault {
         match self {
             Self::Plain(error) => error,
             Self::RaisedInfo(code) => Failure::Panic(code),
-            Self::Cleanup(member, index, _) | Self::Fields(member, index, ..) => {
-                Failure::Variant(member, index)
-            }
+            Self::Cleanup(member, index, _)
+            | Self::Fields(member, index, ..)
+            | Self::WrappedPair(member, index, ..) => Failure::Variant(member, index),
         }
     }
 }
@@ -1291,6 +1292,14 @@ impl Program {
                             get(*src).copy()
                         };
                         match value {
+                            Value::Result(Err(Fault::Fields(
+                                member,
+                                index,
+                                Ok(value),
+                                Some(cause),
+                            ))) => Value::Result(Err(Fault::WrappedPair(
+                                c.member, c.index, member, index, value, cause,
+                            ))),
                             Value::Result(Err(e)) => Value::Result(Err(Fault::Fields(
                                 c.member,
                                 c.index,
@@ -1406,6 +1415,9 @@ impl Program {
                         Value::Buffer(buffer)
                     }
                     Op::UnwrapError(src, index) => match (get(*src).result().unwrap_err(), index) {
+                        (Fault::WrappedPair(_, _, member, index, value, cause), 0) => {
+                            Value::Result(Err(Fault::Fields(member, index, Ok(value), Some(cause))))
+                        }
                         (Fault::Fields(_, _, Err(error), _), 0)
                         | (Fault::Cleanup(_, _, error), 1)
                         | (Fault::Fields(_, _, _, Some(error)), 1) => {

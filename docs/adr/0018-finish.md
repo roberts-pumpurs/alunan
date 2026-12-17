@@ -219,8 +219,9 @@ A nested enum can mix fieldless variants with variants carrying one
 scalar or scalar union. Its payload variants must appear in the first
 255 positions. The [layout comparison](../research/error-layout.md#nested-scalar-causes)
 explains this prototype limit. The checker rejects [recursive
-causes](../../tests/programs/nested-cause-recursive.alu), a second
-nested error and a nested pair.
+causes](../../tests/programs/nested-cause-recursive.alu) and a pair
+inside either side of FinishError. A [single-field wrapper](0159-wrapped-transfers.md)
+can use both words for a transfer count and its cause.
 
 Run `cargo test --locked nested_cause` for 25 combinations, both sides
 of the variant limit and changes to a type alias. In the [owned

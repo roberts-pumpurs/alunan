@@ -256,6 +256,19 @@ async def client_protocol_errors(failing_close):
         assert await reader.read() == b""
 
     if failing_close:
+        # A control frame can time out after the header but before its mask.
+        for mode, incoming, header, output in [
+            ("pong", b"\x89\x01p", b"\x8a\x81", b""),
+            ("close", b"\x81\x01x", b"\x88\x82", b"x"),
+            ("close", b"\x88\x02\x03\xe8", b"\x88\x82", b""),
+        ]:
+            async with exchange(b"WebSocket frame write timed out\nTCP close failed\n",
+                                output, status=2, executable=failing_close,
+                                expire_send=mode) as (reader, writer, _):
+                writer.write(b"\r\n")
+                assert await masked(reader, 129) == b"test"
+                writer.write(incoming)
+                assert await reader.read() == header, "unexpected bytes after partial control frame"
         # Expire after one masked chunk, leaving one byte of payload unsent.
         async with exchange(b"WebSocket frame write timed out\nTCP close failed\n",
                             status=2, executable=failing_close, expire_send="frame",

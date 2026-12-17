@@ -74,7 +74,8 @@ impl Scalars {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-// First mask: members without owners. Second mask: two-field members.
+// First mask: members without owners. Second mask: members needing two words,
+// including single-field wrappers of two-word errors.
 // A plain pair appears in both. Only an owned pair needs space for
 // a full buffer and a separate word for the second field.
 pub struct Errors(u64, u64);

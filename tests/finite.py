@@ -311,7 +311,7 @@ def fragments(work):
             "let frame = message.frame();",
             """let wrong = match textMessage(message.data()) {
                 Ok(text) => move text,
-                Err(_) => { return false; },
+                Err(_) => { return Err(DeliveryError.Rejected); },
             };
             let frame = wrong.frame();""",
         )
@@ -384,11 +384,14 @@ def shutdown(work):
         + before
         + "fn deliver"
         + deliver.replace(
-            "Err(_) => false",
-            """Err(_) => {
-                let close = CloseCode.Normal.frame();
-                discard close.sendServer(stream);
-                false
+            "frame.sendServer(stream).mapErr(DeliveryError.Forward)",
+            """match frame.sendServer(stream) {
+                Ok(_) => Ok(()),
+                Err(cause) => {
+                    let close = CloseCode.Normal.frame();
+                    discard close.sendServer(stream);
+                    Err(DeliveryError.Forward(move cause))
+                },
             }""",
             1,
         )

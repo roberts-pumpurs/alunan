@@ -49,6 +49,48 @@ struct EnumDecl {
     span: crate::data::Span,
 }
 
+// Choose widths before giving enums their error-set bits. A single-field
+// wrapper inherits both payload words through forward aliases and unions.
+pub fn wide_errors<'a>(declarations: &'a [crate::syntax::Declaration]) -> BTreeSet<String> {
+    use crate::syntax::Declaration;
+    let mut users = BTreeMap::<&str, Vec<&str>>::new();
+    let mut pending = Vec::new();
+    for declaration in declarations {
+        let mut link = |name: &'a str, ty: &'a TypeName| {
+            let parts = if ty.name == "|" {
+                &ty.args[..]
+            } else {
+                std::slice::from_ref(ty)
+            };
+            for part in parts {
+                users.entry(&part.name).or_default().push(name);
+            }
+        };
+        match declaration {
+            Declaration::Enum { name, variants, .. } => {
+                for variant in variants {
+                    match &variant.payload[..] {
+                        [_, _] => pending.push(name.as_str()),
+                        [ty] => link(name, ty),
+                        _ => {}
+                    }
+                }
+            }
+            Declaration::Alias { name, ty, .. } => link(name, ty),
+            _ => {}
+        }
+    }
+    let mut wide = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        if wide.insert(name.to_owned())
+            && let Some(dependents) = users.get(name)
+        {
+            pending.extend(dependents);
+        }
+    }
+    wide
+}
+
 #[derive(Default)]
 pub struct Aliases {
     pub visibility: crate::explicit::sources::Visibility,
@@ -85,6 +127,7 @@ impl Aliases {
 
     pub fn declare_enum(
         &mut self,
+        paired: bool,
         name: String,
         variants: Vec<crate::syntax::Variant>,
         pending: &mut Vec<(Errors, usize, Vec<TypeName>)>,
@@ -96,7 +139,6 @@ impl Aliases {
         if variants.is_empty() {
             return Err(Error::new(span, "an enum needs at least one variant"));
         }
-        let paired = variants.iter().any(|v| v.payload.len() == 2);
         let Some(member) = Errors::declared(self.enums.len(), paired) else {
             return Err(Error::new(
                 span,
@@ -142,9 +184,9 @@ impl Aliases {
 
     pub fn resolve_payloads(&mut self, pending: Vec<(Errors, usize, Vec<TypeName>)>) -> Result<()> {
         let mut causes = vec![];
-        let mut cause = |ty: &TypeName| -> Result<Errors> {
+        let mut cause = |ty: &TypeName, sole: bool| -> Result<Errors> {
             let group = Errors::parse(ty, self)?;
-            causes.push((group, ty.span.clone()));
+            causes.push((group, ty.span.clone(), sole));
             Ok(group)
         };
         let mut payloads = std::collections::HashMap::new();
@@ -161,15 +203,15 @@ impl Aliases {
                     };
                     Field::Value(crate::recover::CompletedValue::Scalars(set))
                 }
-                _ => Field::Error(cause(&types[0])?),
+                _ => Field::Error(cause(&types[0], types.len() == 1)?),
             };
-            let second = types.get(1).map(&mut cause).transpose()?;
+            let second = types.get(1).map(|ty| cause(ty, false)).transpose()?;
             payloads.insert((member, index), Payload { first, second });
         }
         // An alias or a wrapper can precede the enum it contains.
         self.payloads = payloads;
-        for (group, site) in causes {
-            self.check_cause(group, &site)?;
+        for (group, site, sole) in causes {
+            self.check_payload(group, &site, sole)?;
         }
         self.finish.check_causes(self)
     }
@@ -180,20 +222,32 @@ impl Aliases {
     }
 
     pub fn check_cause(&self, group: Errors, site: &crate::data::Span) -> Result<()> {
+        self.check_payload(group, site, false)
+    }
+
+    fn check_payload(&self, group: Errors, site: &crate::data::Span, sole: bool) -> Result<()> {
         for member in group.iter() {
             if self.leaf(member) {
                 continue;
             }
-            if member.paired()
-                || self
-                    .payloads
-                    .iter()
-                    .any(|(&(e, _), p)| member == e && !matches!(p.first, Field::Value(_)))
+            if member.paired() && (!sole || !self.enums.iter().any(|e| e.member == member)) {
+                return Err(Error::new(
+                    site.clone(),
+                    format!(
+                        "cannot nest {}, only a single-field variant can wrap a declared two-field error",
+                        member.name(self)
+                    ),
+                ));
+            }
+            if self
+                .payloads
+                .iter()
+                .any(|(&(e, _), p)| member == e && !matches!(p.first, Field::Value(_)))
             {
                 return Err(Error::new(
                     site.clone(),
                     format!(
-                        "cannot nest {}, each cause must be a built-in error, a fieldless error or an enum with one scalar or scalar union per payload",
+                        "cannot nest {}, the first field of a nested payload must be a scalar or scalar union",
                         member.name(self)
                     ),
                 ));

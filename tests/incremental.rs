@@ -2896,7 +2896,7 @@ fn finish_error_unions_recheck_work_cleanup_and_wrapper_types() {
                 "CloseError { Busy, Denied }",
                 "CloseError { Busy, Denied, Code(usize, PanicInfo) }",
             ),
-            "fieldless error",
+            "cannot nest CloseError",
         ),
     ] {
         let diagnostic = rejected_edits(dir.path(), &file, &bad);

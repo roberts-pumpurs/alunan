@@ -490,10 +490,18 @@ mod tests {
                 source.replace("match relay()", "let p = relay(); match &p"),
                 "cannot return a borrowed error",
             ),
-            ("enum A { Loop(A) }".into(), "fieldless error"),
+            ("enum A { Loop(A) }".into(), "cannot nest A"),
             (
-                "enum A { Bad(ReadError | B) } enum B { Offset(usize, ReadError) }".into(),
-                "fieldless error",
+                "enum A { Bad(usize, ReadError | B) } enum B { Offset(usize, ReadError) }".into(),
+                "cannot nest B",
+            ),
+            (
+                "enum A { Bad(B) } enum B { Both(ReadError, WriteError) }".into(),
+                "first field of a nested payload",
+            ),
+            (
+                "enum A { Bad(B) } enum B { Wrap(C) } enum C { Offset(usize, ReadError) }".into(),
+                "cannot nest B",
             ),
         ] {
             let err = compile(&code)

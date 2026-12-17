@@ -404,6 +404,12 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
                 "(Result){{.error={from}.next_cause, .variant={from}.next_variant, .cause={from}.next_member, .value={from}.second}}"
             )
         }
+        Op::UnwrapError(x, 0) if paired(body.locals[inst.dest].0) => {
+            let from = local(*x);
+            format!(
+                "(WideResult){{.error={from}.cause, .variant={from}.cause_variant, .cause={from}.member, .value={from}.value, .next_cause={from}.next_cause, .next_variant={from}.next_variant, .next_member={from}.next_member, .second={from}.second}}"
+            )
+        }
         Op::UnwrapError(x, _)
             if matches!(
                 body.locals[inst.dest].0,

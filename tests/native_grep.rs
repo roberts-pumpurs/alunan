@@ -3343,6 +3343,11 @@ fn slice_results_return_named_views_across_two_frames() {
 }
 
 #[test]
+fn wrapped_transfer_preserves_both_words_and_their_tags() {
+    compare_sanitized_program("wrapped-transfer", "");
+}
+
+#[test]
 fn nested_cause_preserves_both_variant_tags_and_scalar_union_members() {
     compare_sanitized_program("nested-cause", "");
 }

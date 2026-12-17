@@ -2,34 +2,35 @@ use std::net::{TcpStream, NetAccept, NetConnect, NetReceive, NetSend, NetClose};
 use std::net::{serve, withConnection, ReceiveFailure, ConnectError};
 use std::io::ReadError;
 use std::random::Entropy;
-use websocket::{Peer, Message, Role, Frame, Outcome, CloseCode, SessionError};
+use websocket::{FrameSendError, DeliveryError};
+use websocket::{Peer, Message, Role, Frame, Outcome, CloseCode};
 use websocket::{acceptUpgrade, requestUpgrade, receive};
 
 // Control frames belong to the leg that received them.
 handler Upstream(downstream: &TcpStream) implements Peer {
-    fn send(stream: &TcpStream, frame: &Frame) -> Bool needs NetSend, Entropy, Stall, Suspend {
-        match frame.sendClient(stream) { Ok(_) => true, Err(_) => false, }
+    fn send(stream: &TcpStream, frame: &Frame) -> Result<Unit, FrameSendError> needs NetSend, Entropy, Stall, Suspend {
+        frame.sendClient(stream)
     }
-    fn deliver(stream: &TcpStream, message: &Message) -> Bool needs NetSend, Stall, Suspend {
+    fn deliver(stream: &TcpStream, message: &Message) -> Result<Unit, DeliveryError> needs NetSend, Stall, Suspend {
         let frame = message.frame();
-        match frame.sendServer(downstream) { Ok(_) => true, Err(_) => false, }
+        frame.sendServer(downstream).mapErr(DeliveryError.Forward)
     }
 }
 
 enum Reply { Sent, GoingAway, Failed, IncompleteWrite }
 
 impl Reply {
-    fn finish(self, stream: &TcpStream) -> Bool needs NetSend, Stall, Suspend {
+    fn finish(self, stream: &TcpStream) -> Result<Unit, DeliveryError> needs NetSend, Stall, Suspend {
         let code = match self {
-            Reply.Sent => { return true; },
+            Reply.Sent => { return Ok(()); },
             // Close bytes could become part of the unfinished frame.
-            Reply.IncompleteWrite => { return false; },
+            Reply.IncompleteWrite => { return Err(DeliveryError.Rejected); },
             Reply.GoingAway => CloseCode.GoingAway,
             Reply.Failed => CloseCode.InternalError,
         };
         let close = code.frame();
-        discard close.sendServer(stream);
-        false
+        close.sendServer(stream).mapErr(DeliveryError.Forward)?;
+        Err(DeliveryError.Rejected)
     }
 }
 
@@ -44,7 +45,7 @@ fn request(message: &Message, upstream: &TcpStream) -> Reply
     };
     match receive(upstream, Role.Client) {
         Ok(outcome) => { if outcome == Outcome.CloseConfirmed { Reply.Sent } else { Reply.Failed } },
-        Err(SessionError.Delivery) => Reply.IncompleteWrite,
+        Err(DeliveryError.Forward(_)) => Reply.IncompleteWrite,
         Err(ReceiveFailure.Read(_, cause)) => match move cause {
             ReadError.Cancelled => Reply.GoingAway,
             _: ReadError => Reply.Failed,
@@ -54,10 +55,11 @@ fn request(message: &Message, upstream: &TcpStream) -> Reply
 }
 
 handler Downstream implements Peer {
-    fn send(stream: &TcpStream, frame: &Frame) -> Bool needs NetSend, Stall, Suspend {
-        match frame.sendServer(stream) { Ok(_) => true, Err(_) => false, }
+    fn send(stream: &TcpStream, frame: &Frame) -> Result<Unit, FrameSendError> needs NetSend, Stall, Suspend {
+        frame.sendServer(stream)?;
+        Ok(())
     }
-    fn deliver(stream: &TcpStream, message: &Message) -> Bool
+    fn deliver(stream: &TcpStream, message: &Message) -> Result<Unit, DeliveryError>
         needs NetConnect, NetClose, NetReceive, NetSend, Entropy, Stall, Suspend {
         let result = handle withConnection(bind(request, message)) with Upstream(&stream);
         let reply = match move result {
@@ -67,7 +69,7 @@ handler Downstream implements Peer {
                 _: ConnectError => Reply.Failed,
             },
             Err(FinishError.Cleanup(status, _)) => {
-                if status == Reply.IncompleteWrite { return false; }
+                if status == Reply.IncompleteWrite { return Err(DeliveryError.Rejected); }
                 Reply.Failed
             },
             Err(_) => Reply.Failed,

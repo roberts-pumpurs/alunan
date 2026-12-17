@@ -16,7 +16,8 @@ from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 
 HOST = "127.0.0.1"
-BASE = {k: v for k, v in os.environ.items() if not k.startswith("ALUNAN_")}
+BASE = {k: v for k, v in os.environ.items()
+        if not k.startswith("ALUNAN_") and k != "FAIL_UPSTREAM_CLOSE"}
 
 
 def sockets(pid):
@@ -62,6 +63,37 @@ async def listening(program, host, **grants):
     with socket.socket(family) as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind((host, port))
+
+
+async def partial_write(program):
+    finished = asyncio.Queue()
+
+    async def upstream(peer):
+        assert await peer.recv() == "x"
+        await peer.send("partial reply")
+        await peer.wait_closed()
+        finished.put_nowait(peer.close_code)
+
+    async with serve(upstream, HOST, 0, compression=None) as server:
+        address = f"{HOST}:{server.sockets[0].getsockname()[1]}"
+        for faults in [{}, {"FAIL_UPSTREAM_CLOSE": "1"}]:
+            async with listening(program, HOST, ALUNAN_CONNECT=address, **faults) as (proc, endpoint):
+                reader, writer = await asyncio.open_connection(HOST, int(endpoint.split(":")[1]))
+                try:
+                    writer.write(b"GET / HTTP/1.1\r\nHost: relay\r\nConnection: Upgrade\r\n"
+                                 b"Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+                                 b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")
+                    assert (await reader.readuntil(b"\r\n\r\n")).startswith(b"HTTP/1.1 101 ")
+                    writer.write(b"\x81\x81\x01\x02\x03\x04y")
+                    # Including even one close byte would corrupt the partial reply.
+                    data = await reader.read()
+                    assert data == b"\x81\x0dpa", data
+                    assert await finished.get() == 1006
+                    assert await asyncio.to_thread(sockets, proc.pid) == 1
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+    print("downstream stopped at two payload bytes with and without upstream close failure")
 
 
 async def exercise(program):
@@ -254,6 +286,8 @@ async def main():
     program = (
         sys.argv[1] if len(sys.argv) > 1 else "target/aarch64-apple-darwin/relay/relay"
     )
+    if len(sys.argv) > 3:
+        await asyncio.wait_for(partial_write(sys.argv[3]), 10)
     await asyncio.wait_for(exercise(program), 65)
     if len(sys.argv) > 2:
         for downstream, upstream in [

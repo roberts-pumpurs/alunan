@@ -16,7 +16,8 @@ rg -n 'send_bytes|NetSend_deadline|socket_ready' src/adr_0071_host_environments/
 [sendServer](../../examples/websocket/src/frames.alu) shares thirty
 seconds across the header and payload. Previously every short write
 gave the peer another three seconds. The [echo handler](../../examples/websocket/src/bin/server.alu)
-returns false on failure. Follow `Session.onMessage` back to `receive`.
+wraps a failed send in [DeliveryError.Forward](0159-wrapped-transfers.md).
+Follow `Session.onMessage` back to `receive`.
 The callback returns without appending a close. Those bytes would
 become part of the unfinished echo.
 

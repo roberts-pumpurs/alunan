@@ -14,6 +14,12 @@ keeps the incoming bytes borrowed until the upstream call returns.
 `request` sends the original opcode and payload with a fresh mask.
 `Upstream.deliver` sends the reply without a mask on the downstream socket.
 
+A [failed forward](../../docs/adr/0159-wrapped-transfers.md) ends that
+socket without appending a close frame. The [write fixture](partial.c)
+allows two payload bytes through and fails the next write. The peer
+checks the exact bytes through EOF, including when upstream cleanup
+also fails.
+
 Build the compiler from the repository root with `cargo build --locked`.
 Then run these commands from this directory on arm64 macOS.
 

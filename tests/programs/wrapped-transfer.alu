@@ -1,0 +1,82 @@
+use std::io::WriteError;
+
+enum Delivery { Forward(Failures), Rejected }
+type Failures = Transfer | WriteError;
+type Count = Bool | u64;
+enum Transfer { Sent(Count, Detail), Zero(usize), Closed }
+enum Detail { Offset(Count), Timeout }
+
+fn send(n: usize) -> Result<usize, Failures> {
+    if n == 1 { return Err(Transfer.Sent(18446744073709551615u64, Detail.Offset(true))); }
+    if n == 2 { return Err(Transfer.Sent(false, Detail.Offset(18446744073709551615u64))); }
+    if n == 3 { return Err(Transfer.Zero(9)); }
+    if n == 4 { return Err(Transfer.Closed); }
+    if n == 5 { return Err(WriteError.TimedOut); }
+    Ok(42)
+}
+
+fn deliver(n: usize) -> Result<usize, Delivery | BoundsError> {
+    let count = send(n).mapErr(Delivery.Forward)?;
+    Ok(count)
+}
+
+fn fromNarrow(ok: Bool) -> Result<usize, Delivery | BoundsError> {
+    let result: Result<usize, WriteError> = if ok { Ok(42) } else { Err(WriteError.TimedOut) };
+    let count = (move result).mapErr(Delivery.Forward)?;
+    Ok(count)
+}
+
+fn check(result: Result<usize, Delivery | BoundsError>, n: usize) -> Bool {
+    match move result {
+        Ok(count) => n == 0 && count == 42,
+        Err(Delivery.Forward(failure)) => match move failure {
+            Transfer.Sent(count, cause) => {
+                let valid = match move count {
+                    x: Bool => n == 2 && !x,
+                    x: u64 => n == 1 && x == 18446744073709551615u64,
+                };
+                match move cause {
+                    Detail.Offset(value) => match move value {
+                        x: Bool => valid && n == 1 && x,
+                        x: u64 => valid && n == 2 && x == 18446744073709551615u64,
+                    },
+                    Detail.Timeout => false,
+                }
+            },
+            Transfer.Zero(at) => n == 3 && at == 9,
+            Transfer.Closed => n == 4,
+            WriteError.TimedOut => n == 5,
+            _: WriteError => false,
+        },
+        Err(_) => false,
+    }
+}
+
+fn main() -> Int {
+    let mut i = 0;
+    while i < 6 {
+        if !check(deliver(i), i) { return 1; }
+        i += 1;
+    }
+    let direct: Result<usize, Delivery | BoundsError> =
+        Err(Delivery.Forward(Transfer.Sent(false, Detail.Offset(18446744073709551615u64))));
+    let preserved = match &direct {
+        Err(Delivery.Forward(failure)) => match &failure {
+            Transfer.Sent(_, cause) => match &cause {
+                Detail.Offset(value) => match &value {
+                    x: u64 => x == 18446744073709551615u64,
+                    _: Bool => false,
+                },
+                Detail.Timeout => false,
+            },
+            _: Transfer => false,
+            _: WriteError => false,
+        },
+        Ok(_) => false,
+        Err(_) => false,
+    };
+    if !preserved { return 3; }
+    if !check(move direct, 2) { return 2; }
+    if !check(fromNarrow(true), 0) || !check(fromNarrow(false), 5) { return 4; }
+    0
+}

@@ -63,6 +63,7 @@ subset leaves the rest of a proposal open.
 | 0041, 0156 | [Unsigned division and remainder](adr/0156-unsigned-division.md) require a positive divisor. The WebSocket client uses [core::fmt::formatInto](../src/library/formatInto.alu) for invalid UTF-8 byte offsets. | Unsigned decimal only. A short buffer returns Full without changing any bytes. |
 | 0089, 0151, 0157 | [WebSocket message deadlines](adr/0157-websocket-message-deadlines.md) cover fragmented messages on the server and replies on both clients and the relay. The relay test leaves a second client idle through expiry, then checks its next exchange. | Thirty seconds per message for reads. The server can wait indefinitely between messages. Writes and delivery have separate rules. |
 | 0076, 0158 | [Trait results](adr/0158-trait-result-bounds.md) preserve count bounds. The [serial loopback](adr/0076-portable-hardware-interfaces.md#serial-evidence) distinguishes short sends from completed transmission and checks timeouts and overrun. | The proof covers successful counts. The model has a single pending frame and no physical UART. |
+| 0009, 0018, 0159 | [Error wrappers](adr/0159-wrapped-transfers.md) retain a count and a cause. The WebSocket client diagnoses control frame write timeouts. The relay stops at a partial downstream write even if upstream cleanup also fails. | A wrapper can use two words. Counts cover one write helper call. |
 
 ### What changed after writing the WebSocket pair
 

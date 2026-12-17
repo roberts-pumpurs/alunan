@@ -720,6 +720,7 @@ pub fn resolve(
     let mut traits = Vec::new();
     let mut sets = crate::adr_0029_scoped_io::Sets::default();
     let mut implementations = Vec::new();
+    let wide_errors = crate::aliases::wide_errors(&declarations);
     for declaration in declarations {
         match declaration {
             Declaration::Import { .. } => unreachable!(),
@@ -782,10 +783,13 @@ pub fn resolve(
                 name,
                 variants,
                 span,
-            } => out
-                .defs
-                .aliases
-                .declare_enum(name, variants, &mut payloads, span)?,
+            } => out.defs.aliases.declare_enum(
+                wide_errors.contains(&name),
+                name,
+                variants,
+                &mut payloads,
+                span,
+            )?,
             Declaration::PolicyAlias {
                 name,
                 parameter,
