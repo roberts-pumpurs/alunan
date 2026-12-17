@@ -1422,14 +1422,25 @@ impl Builder<'_> {
                 };
                 (ty, Op::NoView)
             }
-            Kind::Name(name) => {
+            Kind::FieldLocal(name) if name == "None" => {
+                return Err(Error::new(span.clone(), "write `None: None` explicitly"));
+            }
+            Kind::Name(name) | Kind::FieldLocal(name) => {
                 let (id, mutable) = self.lookup(name, span)?;
-                crate::moves::check_copy(self.ty(id), name, span)?;
+                let ty = self.ty(id);
+                if let Err(mut error) = crate::moves::check_copy(ty, name, span) {
+                    if matches!(expr.kind, Kind::FieldLocal(_))
+                        && (ty.owns_resource() || matches!(ty, Ty::Record(_) | Ty::Union(_)))
+                    {
+                        error.message = format!("use `{name}: move {name}` to transfer ownership");
+                    }
+                    return Err(error);
+                }
                 // A later argument can install a handler that changes this counter.
                 if !mutable {
                     return Ok(id);
                 }
-                (self.ty(id), Op::Copy(id))
+                (ty, Op::Copy(id))
             }
             Kind::Catch(..) => return self.catch(expr),
             Kind::Handle(inner, handler, args, site) => {

@@ -155,11 +155,29 @@ check. If `f` takes two arguments, `f(x,)` must still fail.
   breaks before entering the inner loop. Keep plain `break`. An outer
   exit would also need rules for cleanup across intervening scopes.
 
+## Prototype
+
+Search for `FieldInit` and `ParenList` in the
+[grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop).
+For a bare field, the parser gives the field name and the local read
+the same byte range. The module resolver leaves both alone. Follow
+`FieldLocal` in [lowering](../../src/adr_0036_compiler_architecture/lower.rs)
+to the local lookup and copy check. An explicit initializer keeps a
+separate range for its expression.
+
+Run `cargo test --bin alunan field_tests` for the
+[diagnostics](../../src/adr_0062_parser_architecture/field_tests.rs).
+Run `cargo test --test field_initializers` on macOS with Apple silicon
+to compare interpreter output, native output and generated C for
+[temporary variants](../../tests/field_initializers.rs) of the label
+and WebSocket constructors. The request test checks the request line
+and Host header without opening a connection. Run `cargo test chained_cleanup`
+to compare release order for both spellings of `withBorrow`.
+
 ## Acceptance tests
 
 Run the same cases through `alunan check`, `build` and `run` with the
-[default checks](0058-tooling-defaults.md). These are tests for a future
-implementation.
+[default checks](0058-tooling-defaults.md).
 
 1. Compare both spellings of `withBorrow` in the
    [native cleanup test](../../tests/native_grep.rs). On success require

@@ -22,11 +22,12 @@ pub enum Token<'a> {
 
 pub type Spanned<'a> = (usize, Token<'a>, usize);
 
-fn is_name(t: &Token<'_>) -> bool {
-    matches!(
-        t,
-        Token::Name(_) | Token::Fixed("only" | "without" | "as" | "allocator" | "grant")
-    )
+pub(super) fn name<'a>(token: &Token<'a>) -> Option<&'a str> {
+    match token {
+        Token::Name(word)
+        | Token::Fixed(word @ ("only" | "without" | "as" | "allocator" | "grant")) => Some(word),
+        _ => None,
+    }
 }
 
 fn integer(word: &str) -> Result<Token<'_>, &'static str> {
@@ -187,19 +188,20 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
         {
             tokens[i].1 = Token::Name("copy");
         }
-        // `x { field: value }` starts a constructor. A type pattern
-        // in `match x { name: Member => ... }` shares that prefix.
+        // A colon also starts a typed match arm. A comma also occurs
+        // in enums and field selections. Leave `Name { name }` for blocks.
         if let [
             (.., Token::Name(name), _),
             (_, Token::Fixed("{"), _),
             (_, Token::Name(_), _),
-            (_, Token::Fixed(":"), _),
+            (_, Token::Fixed(separator @ (":" | ",")), _),
             ..,
         ] = &tokens[i..]
+            && !(*separator == "," && matches!(*name, "only" | "without"))
             && !matches!(tokens.get(i + 5), Some((_, Token::Fixed("=>"), _)))
             && !matches!(
                 i.checked_sub(1).map(|p| &tokens[p].1),
-                Some(Token::Fixed("struct" | "implements"))
+                Some(Token::Fixed("struct" | "enum" | "implements"))
             )
         {
             tokens[i].1 = Token::Constructor(name);
@@ -240,8 +242,8 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
                     && i == open + 2
                     && matches!(tokens.get(i + 1), Some((_, Token::Fixed("("), _)))
                     && !matches!(tokens[open - 2].1, Token::Fixed("fn" | "handler" | "impl"))
-                    && is_name(&tokens[open - 1].1)
-                    && is_name(&tokens[open + 1].1)
+                    && name(&tokens[open - 1].1).is_some()
+                    && name(&tokens[open + 1].1).is_some()
                 {
                     tokens[open].1 = Token::CallOpen;
                 }

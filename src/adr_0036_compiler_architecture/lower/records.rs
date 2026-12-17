@@ -1,5 +1,6 @@
 use super::*;
 use crate::adr_0035_library_policies::{Field, Requirement};
+use crate::syntax::FieldInit;
 
 fn require_projection(field: &Field, site: &Span) -> Result<()> {
     if matches!(field.ty, Ty::Record(_) | Ty::Union(_)) {
@@ -18,7 +19,7 @@ impl Builder<'_> {
     pub(super) fn construct(
         &mut self,
         name: &str,
-        fields: &[(String, Expr)],
+        fields: &[FieldInit],
         span: &Span,
     ) -> Result<(Ty, Op)> {
         if self.defs.aliases.capabilities.lookup(name).is_some() {
@@ -36,11 +37,11 @@ impl Builder<'_> {
         let mut values = vec![None; record.width];
         let mut brands = [None; 2];
         let mut files = None;
-        for (name, value) in fields {
-            let index = decl.index(name, &value.span)?;
+        for FieldInit { name, span, value } in fields {
+            let index = decl.index(name, span)?;
             if values[index].is_some() {
                 return Err(Error::new(
-                    value.span.clone(),
+                    span.clone(),
                     format!("duplicate field `{name}` in {}", decl.name),
                 ));
             }

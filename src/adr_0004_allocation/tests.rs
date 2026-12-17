@@ -2374,7 +2374,13 @@ fn ownership_model_branch_releases_the_owner_on_each_reaching_path() {
 
 #[test]
 fn chained_cleanup_releases_the_same_blocks_after_every_outcome() {
-    let program = compile(include_str!("../../tests/programs/chained-cleanup.alu")).unwrap();
+    for source in cleanup::chained() {
+        check_chained_cleanup(&source);
+    }
+}
+
+fn check_chained_cleanup(source: &str) {
+    let program = compile(source).unwrap();
     let left = b"left".as_slice();
     let right = b"right".as_slice();
     for argc in 1..=3 {

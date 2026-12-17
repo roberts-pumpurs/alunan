@@ -235,6 +235,12 @@ pub enum Pattern {
     Binding(String, Option<String>),
 }
 
+pub struct FieldInit {
+    pub name: String,
+    pub span: Span,
+    pub value: Expr,
+}
+
 pub enum Kind {
     Array(u8, usize),
     If(Box<Expr>, Vec<Stmt>, Vec<Stmt>),
@@ -250,7 +256,8 @@ pub enum Kind {
         brand: (String, crate::data::Span),
         body: Vec<Stmt>,
     },
-    Construct(String, Vec<(String, Expr)>),
+    Construct(String, Vec<FieldInit>),
+    FieldLocal(String),
     Applied(TypeName),
     SliceLiteral(Vec<Expr>),
     Pair(Box<Expr>, Box<Expr>),
@@ -340,10 +347,25 @@ fn diagnostic(issue: Issue<'_>, tokens: &[Spanned<'_>]) -> Error {
         ParseError::User { error } => return Error::new(0..0, error),
     };
     let wants = |s: &str| expected.iter().any(|e| e.trim_matches('"') == s);
+    let preceding = tokens.partition_point(|(_, _, end)| *end <= span.start);
+    if wants(".")
+        && let [.., (_, Token::Name(_), _)] = &tokens[..preceding]
+        && let [
+            (_, Token::Fixed("{"), _),
+            (start, token, end),
+            (_, Token::Fixed("}"), _),
+            ..,
+        ] = &tokens[preceding..]
+        && let Some(name) = lexer::name(token)
+    {
+        return Error::new(
+            *start..*end,
+            format!("use `{{ {name}, }}` or `{{ {name}: {name} }}` for a single field"),
+        );
+    }
     let missing_else = expected.len() == 1 && wants("else");
     if missing_else || wants(";") && !(span.is_empty() && wants("}")) {
         // Point to the insertion site, even when a comment precedes the next token.
-        let preceding = tokens.partition_point(|(_, _, end)| *end <= span.start);
         let at = tokens[..preceding].last().map_or(span.start, |t| t.2);
         let message = if missing_else {
             "expected `else` after the value branch"
@@ -483,3 +505,6 @@ pub fn parse_at(source: &str, offset: usize) -> Result<Vec<Declaration>> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod field_tests;
