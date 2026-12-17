@@ -307,24 +307,72 @@ fn window_block(block: &Block) -> String {
     proof
 }
 
+// A decision depends on the next decision down each arm. Follow jumps
+// without losing parallel edges, then prove dependencies first. A cycle
+// inside the update would need another induction.
+fn window_joins(
+    body: &Body,
+    start: BlockId,
+    inner: BlockId,
+    check: BlockId,
+) -> Option<Vec<BlockId>> {
+    use petgraph::{algo::toposort, graph::DiGraph};
+
+    let mut decisions = DiGraph::new();
+    let mut nodes = Map::new();
+    let mut pending = vec![(start, None)];
+    while let Some((mut id, parent)) = pending.pop() {
+        let mut path = BTreeSet::new();
+        while id != inner && id != check {
+            match body.blocks[id].exit {
+                Exit::Jump(next) => {
+                    if !path.insert(id) {
+                        return None;
+                    }
+                    id = next;
+                }
+                Exit::Branch { yes, no, .. } => {
+                    let node = *nodes.entry(id).or_insert_with(|| {
+                        let node = decisions.add_node(id);
+                        pending.extend([(yes, Some(node)), (no, Some(node))]);
+                        node
+                    });
+                    if let Some(parent) = parent {
+                        decisions.add_edge(node, parent, ());
+                    }
+                    break;
+                }
+                Exit::Return(_) => break,
+                _ => return None,
+            }
+        }
+    }
+    Some(
+        toposort(&decisions, None)
+            .ok()?
+            .into_iter()
+            .filter(|&node| decisions.edges(node).count() > 1)
+            .map(|node| decisions[node])
+            .collect(),
+    )
+}
+
 fn window_update(
     body: &Body,
     mut id: BlockId,
     inner: BlockId,
-    check: BlockId,
     exit: &ExitProof,
-    decisions: &mut BTreeSet<BlockId>,
+    joins: &Map<BlockId, usize>,
 ) -> Option<String> {
     let mut proof = String::new();
-    let mut path = BTreeSet::new();
     while id != inner {
-        // Leave this goal for the full-match test alongside the two
-        // guard failures. Each case' keeps the path's hypotheses.
-        if id == check {
+        if let Some(block) = joins.get(&id) {
+            writeln!(
+                proof,
+                "apply join{block} <;> ((try simp only [Nat.add_eq, Nat.sub_eq]); omega)"
+            )
+            .unwrap();
             return Some(proof);
-        }
-        if !path.insert(id) {
-            return None;
         }
         let block = &body.blocks[id];
         match block.exit {
@@ -337,19 +385,12 @@ fn window_update(
                 id = next;
             }
             Exit::Branch { .. } => {
-                // Both arms can share a straight-line tail. Stop before
-                // expanding a cycle or duplicating another decision tree.
-                if !decisions.insert(id) {
-                    return None;
-                }
                 let (decision, yes, no) = comparison(block)?;
                 proof.push_str(&window_block(block));
                 proof.push_str(&decision);
                 for (outcome, target) in [("true", yes), ("false", no)] {
-                    let arm = window_update(body, target, inner, check, exit, decisions)?;
-                    if !arm.is_empty() {
-                        writeln!(proof, "case' {outcome} =>\n{}", indent(&arm)).unwrap();
-                    }
+                    let arm = window_update(body, target, inner, exit, joins)?;
+                    writeln!(proof, "case {outcome} =>\n{}", indent(&arm)).unwrap();
                 }
                 return Some(proof);
             }
@@ -429,13 +470,12 @@ fn window_induction(
 
     // Each header keeps only the inputs and active counters. Lean checks
     // both the initialization and the update against these same slots.
-    let level = |start, header, counters: &[usize], branches: String| {
-        let depth = counters.len() - 1;
+    let frame = |counters: &[(usize, &str)]| {
         let mut slots = Vec::new();
         let mut other = Vec::new();
         for slot in 0..layout.slots.iter().count() {
-            if let Some(n) = counters.iter().position(|&x| x == slot) {
-                slots.push(format!("some (.scalar .usize i{n})"));
+            if let Some((_, name)) = counters.iter().find(|(x, _)| *x == slot) {
+                slots.push(format!("some (.scalar .usize {name})"));
             } else if let Some(arg) = call.params.get(slot) {
                 slots.push(format!("some ({arg})"));
             } else {
@@ -443,6 +483,11 @@ fn window_induction(
                 slots.push(format!("s{slot}"));
             }
         }
+        (slots.join(", "), other.join(" "))
+    };
+    let level = |start, header, counters: &[(usize, &str)], branches: String| {
+        let depth = counters.len() - 1;
+        let (slots, other) = frame(counters);
         let (invariant, intro) = if header == inner {
             (
                 format!(
@@ -461,8 +506,8 @@ fn window_induction(
             bits = bits,
             intro = intro,
             invariant = invariant,
-            other = other.join(" "),
-            slots = slots.join(", "),
+            other = other,
+            slots = slots,
             function = call.function,
             callers = call.callers.join(", "),
             block = layout.blocks[header],
@@ -470,23 +515,48 @@ fn window_induction(
             head = steps(header),
         )
     };
-    let update = window_update(body, next_byte, inner, check, exit, &mut BTreeSet::new())?;
+    let (slots, other) = frame(&[(offset, "i0"), (index, "j")]);
+    let join = |id, proof: &str| {
+        format!(
+            include_str!("window_join.lean"),
+            block = layout.blocks[id],
+            bytes = bytes,
+            other = other,
+            slots = slots,
+            function = call.function,
+            callers = call.callers.join(", "),
+            proof = indent(proof),
+        )
+    };
     let advance =
         window_block(&blocks[next_window]) + &format!(include_str!("progress.lean"), depth = 0);
+    let complete = format!(
+        include_str!("window_check.lean"),
+        check = steps(check),
+        next_window = indent(&advance),
+        hit = indent(&exit.after(steps(hit))),
+    );
+    let mut joins = Map::from([(check, layout.blocks[check])]);
+    let mut update = String::new();
+    for id in window_joins(body, next_byte, inner, check)? {
+        let proof = window_update(body, id, inner, exit, &joins)?;
+        update.push_str(&join(id, &proof));
+        joins.insert(id, layout.blocks[id]);
+    }
+    update.push_str(&window_update(body, next_byte, inner, exit, &joins)?);
     let scan = format!(
         include_str!("window_bytes.lean"),
+        check = join(check, &complete).trim_end(),
+        block = layout.blocks[check],
         compare = indent(&window_block(&blocks[compare])),
-        check = steps(check),
         next_byte = indent(&indent(&update)),
-        next_window = indent(&indent(&advance)),
-        hit = indent(&indent(&exit.after(steps(hit)))),
     );
     let guard = format!(
         include_str!("window_guard.lean"),
         exhausted = indent(&exit.after(steps(exhausted))),
-        inner = indent(&level(reset, inner, &[offset, index], scan)),
+        inner = indent(&level(reset, inner, &[(offset, "i0"), (index, "i1")], scan)),
     );
-    Some(level(start, outer, &[offset], guard))
+    Some(level(start, outer, &[(offset, "i0")], guard))
 }
 
 // Remove the machine's test of the encoded Boolean before splitting
