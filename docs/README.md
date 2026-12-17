@@ -268,6 +268,8 @@ driver and interrupt APIs to the rules they depend on.
 | [0219. Read a byte from a granted shared segment](adr/0219-read-only-shared-memory.md) | Accepted for the prototype | Read atomic bytes within a granted range of a fixed-size System V segment. |
 | [0220. Check the stack loan in the compiled checksum caller](adr/0220-native-checksum-caller.md) | Accepted for the prototype | Check the lifetime and operands at both checksum calls in the optimized caller. |
 | [0221. Read a fixed-size reply from one WASI TCP peer](adr/0221-wasi-loopback.md) | Accepted for the prototype | Require an exact loopback grant before opening a WASI 0.2.12 TCP connection. |
+| [0222. Check which dispatcher branches return a reservation](adr/0222-admission-returns.md) | Accepted for the prototype | Check the paths that return a reservation after setup failure or retirement in optimized code. |
+| [0223. Keep the event byte borrowed through DMA cancellation](adr/0223-scoped-event-dma.md) | Accepted for the prototype | Keep the destination byte on loan until virtual Chip A acknowledges DMA completion or cancellation. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

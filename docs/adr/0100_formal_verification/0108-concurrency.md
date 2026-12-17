@@ -8,6 +8,7 @@ connections on one worker against the fragment model, including
 [Worker traces](../0203-worker-traces.md) connect each observed frame to a live reservation on one or two workers.
 [Admission atomics](../0207-admission-atomics.md) check the optimized counter operations against each recorded prefix.
 [Capacity conservation](../0212-capacity-conservation.md) follows from local slot transitions and sequentially consistent counter reads.
+[Reservation returns](../0222-admission-returns.md) relate compiled branches to rollback and retirement in that model.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

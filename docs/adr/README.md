@@ -202,6 +202,8 @@ a hardware-independent example before adopting it as a general rule.
 * [0219. Read a byte from a granted shared segment](0219-read-only-shared-memory.md)
 * [0220. Check the stack loan in the compiled checksum caller](0220-native-checksum-caller.md)
 * [0221. Read a fixed-size reply from one WASI TCP peer](0221-wasi-loopback.md)
+* [0222. Check which dispatcher branches return a reservation](0222-admission-returns.md)
+* [0223. Keep the event byte borrowed through DMA cancellation](0223-scoped-event-dma.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
 * [0157. Share a read deadline across WebSocket fragments](0157-websocket-message-deadlines.md)
 * [0168. Leave room for outbound sockets when accepting a connection](0168-tcp-admission.md)

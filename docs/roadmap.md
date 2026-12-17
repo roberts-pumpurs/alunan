@@ -38,8 +38,9 @@ the remaining P2 extensions.
    even when one counter increases. [Counter resets](adr/0210-lexicographic-descent.md)
    cover `resetPair` when the sum increases. The generator tries one
    order. The [nested byte search](adr/0215-byte-search-totality.md)
-   in `matches` terminates for arbitrary valid inputs. Reversing the
-   comparison from `i < n` to `n > i` still leaves an open fuel goal.
+   in `matches` terminates for arbitrary valid inputs with either
+   `i < n` or `n > i`. An early return for an empty pattern still
+   leaves the author a fuel goal at the inner guard.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
@@ -57,7 +58,9 @@ the remaining P2 extensions.
    flushes the suffix only at EOF. [Buffer growth](adr/0218-stream-buffer-growth.md)
    in [stream](../examples/stream.alu) now agrees across Lean, the
    interpreter and native code at five read boundaries and two allocation
-   failures. Next, compare cancellation and broken pipes in all three.
+   failures. A cancelled read causes no write. A broken pipe at EOF
+   causes one write attempt. Both paths release the buffer once.
+   Next, compare a short write followed by failure across all three.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run
@@ -77,8 +80,11 @@ the remaining P2 extensions.
    workers. [Live storage](adr/0214-live-dispatch-storage.md) must stay
    disjoint as peers join and leave. Run `python3 -Bu tests/dispatch_storage.py`
    for three peers, one replacement and a reply sent to the wrong peer.
-   Next, check that each native branch returns a reservation
-   exactly once on failed setup or retirement.
+   [Compiled return paths](adr/0222-admission-returns.md) check rollback
+   and retirement. Skipping one rollback leaves six replies unchanged
+   but loses capacity. Slot ownership and context switches remain
+   assumptions. Next, check a second message on the same connection
+   across a new fragment sequence.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).
@@ -122,7 +128,7 @@ the remaining P2 extensions.
 | Verified | [Shared memory](adr/0219-read-only-shared-memory.md) supports atomic byte reads within one granted range of a fixed-size System V segment. Reads can see different versions. | Run `cargo test --locked shared_memory` and `sh tests/linux.sh`. Reject writes and out-of-range reads. Check one detach on success, failed setup and cancellation. |
 | Partial | [WASI input](adr/0176-wasi-input.md) reads one file on 0.2.12 and [0.3.3](adr/0209-wasi-file-stream.md). [TCP exchange](adr/0221-wasi-loopback.md) accepts an exact IPv4 loopback grant on 0.2.12. | Run `python3 -Bu tests/wasi.py` for foreign grants, path escapes, short reads, disposal and exact imports. On 0.3.3 require a late filesystem error to override a partial read or overflow. Require a denied peer to observe no connection. The Wasmtime CLI relies on the adapter for peer checks. A 0.3.3 client still needs separate send and receive streams. |
 | Partial | [Scoped parallelism](adr/0082-scoped-parallelism.md) and [buffer consumption](adr/0178-worker-buffer.md) allow one worker to read an owned payload. An [exclusive loan](adr/0213-mutable-worker-loan.md) allows one worker to edit initialized bytes until join. | Run `cargo test --locked on_worker` and `sh tests/linux.sh`. Reject live aliases, check parent visibility after join and count one release on cancellation and failed startup. A failed join must abort before parent access. Multiple mutable workers need disjoint ranges. |
-| Partial | [Weather](../examples/weather/verify.py) exercises WASI and virtual Chip A. The board lends fixed devices. | Run the linked board traces. Before DMA, reject reuse during cancellation until the device acknowledges completion. Physical timing and nested interrupts need hardware evidence. |
+| Partial | [Weather](../examples/weather/verify.py) exercises WASI and virtual Chip A. The board lends fixed devices. | Run the linked board traces. [DMA](adr/0223-scoped-event-dma.md) must block reuse until acknowledgement. Check three cancellation schedules and reject early CPU access. Physical timing and nested interrupts need hardware evidence. |
 | Partial | The [Rust proof](adr/0183-rust-checksum-proof.md) checks the safe body, generated bridge and Alunan call. The [loan model](adr/0187-checksum-loan.md) covers a range in one live allocation. | Run `python3 -Bu tests/rust-proof.py`. Reject a read after release, a range crossing two allocations and a substituted token at the correct length. Native pointer provenance and lifetime remain assumptions. |
 | Verified | [Vendored dependencies](adr/0217-vendored-sources.md) pin local copies of Alunan libraries and their dependencies. Ordinary path dependencies stay editable. | Run `cargo test --locked --offline --test packages vendored`. Use two versions offline, relocate the project, reject changed bytes and reject redirected paths. |
 | Deferred | Registry resolution and remote downloads need a source policy. | Select two versions from an index. Require the lock to reproduce both from the cache offline and reject changed downloads. |
