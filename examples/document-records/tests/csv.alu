@@ -1,0 +1,57 @@
+use core::bytes::equal;
+use document_records::{CsvError, csvRow};
+
+fn exact(id: usize, title: Bytes, expected: Bytes) -> Bool {
+    let mut buffer = [b'!'; 32];
+    let size = expected.len();
+    if size > buffer.len() { return false; }
+    let Ok(n) = csvRow(id, title, &mut buffer[0..size]) else { return false; };
+    n == size && equal(&buffer[0..size], expected)
+}
+
+fn testPlainTitles() -> Bool {
+    exact(0, b"", b"0,\r\n") &&
+        exact(12, b" a\tb ", b"12, a\tb \r\n") &&
+        exact(18446744073709551615, b"max", b"18446744073709551615,max\r\n")
+}
+
+fn testQuoteOnlyWhenNeeded() -> Bool {
+    exact(1, b"x,y", b"1,\"x,y\"\r\n") &&
+        exact(2, b"x\ry", b"2,\"x\ry\"\r\n") &&
+        exact(3, b"x\ny", b"3,\"x\ny\"\r\n") &&
+        exact(4, b"\"a\"", b"4,\"\"\"a\"\"\"\r\n")
+}
+
+fn short(id: usize, title: Bytes, dest: &mut [u8]) -> Bool {
+    match csvRow(id, title, &mut dest) {
+        Err(CsvError.Full) => true,
+        Ok(_) => false,
+    }
+}
+
+fn testShortBufferPreservesEveryByte() -> Bool {
+    let mut buffer = [b'!'; 10];
+    short(10, b"\"\"", &mut buffer) && short(0, b"", &mut buffer[0..3]) &&
+        short(0, b"", &mut buffer[0..0]) && equal(&buffer[0..10], b"!!!!!!!!!!")
+}
+
+fn testLeaveUnusedBytesAlone() -> Bool {
+    let mut buffer = [b'!'; 10];
+    let Ok(n) = csvRow(10, b"ok", &mut buffer) else { return false; };
+    n == 7 && equal(&buffer[0..10], b"10,ok\r\n!!!")
+}
+
+fn testEveryTitleByteDoubles() -> Bool {
+    let title = [b'"'; 1024];
+    let mut buffer = [b'!'; 2073];
+    let id = 18446744073709551615;
+    if !short(id, &title[0..1024], &mut buffer[0..2072]) { return false; }
+    let Ok(n) = csvRow(id, &title[0..1024], &mut buffer) else { return false; };
+    if n != 2073 || !equal(&buffer[0..21], b"18446744073709551615,") { return false; }
+    let mut i = 21;
+    while i < 2071 {
+        if buffer[i] != b'"' { return false; }
+        i += 1;
+    }
+    equal(&buffer[2071..2073], b"\r\n")
+}

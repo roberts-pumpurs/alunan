@@ -1,0 +1,48 @@
+use core::fmt::formatInto;
+
+pub enum CsvError { Full }
+
+pub fn csvRow(id: usize, title: Bytes, dest: &mut [u8]) -> Result<usize, CsvError> {
+    let mut edge = 0;
+    let mut quotes = 0;
+    let mut i = 0;
+    while i < title.len() {
+        let c = title[i];
+        if c == b'"' { quotes += 1; }
+        if c == b'"' || c == b',' || c == b'\r' || c == b'\n' { edge = 1; }
+        i += 1;
+    }
+
+    let framing = 1 + edge + edge + 2;
+    if dest.len() < framing || title.len() > dest.len() - framing { return Err(CsvError.Full); }
+    let remaining = dest.len() - framing - title.len();
+    if quotes > remaining { return Err(CsvError.Full); }
+    let Ok(digits) = formatInto(id, &mut dest[0..remaining - quotes]) else { return Err(CsvError.Full); };
+
+    let start = digits + 1 + edge;
+    let end = start + title.len() + quotes;
+    dest[digits] = b',';
+    if edge == 1 {
+        dest[digits + 1] = b'"';
+        dest[end] = b'"';
+    }
+    writeTitle(title, &mut dest[start..end]);
+    dest[end + edge] = b'\r';
+    dest[end + edge + 1] = b'\n';
+    Ok(end + edge + 2)
+}
+
+fn writeTitle(title: Bytes, dest: { b: &mut [u8] | title.len() <= b.len() }) -> Unit {
+    let quotes = dest.len() - title.len();
+    let mut extra = 0;
+    let mut i = 0;
+    while i < title.len() {
+        let c = title[i];
+        dest[i + extra] = c;
+        if c == b'"' && extra < quotes {
+            extra += 1;
+            dest[i + extra] = c;
+        }
+        i += 1;
+    }
+}
