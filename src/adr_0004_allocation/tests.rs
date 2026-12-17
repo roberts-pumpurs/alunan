@@ -39,6 +39,33 @@ impl Allocator for Counting {
 }
 
 #[test]
+fn record_growth_retries_the_same_capacity_after_failure_and_releases_each_block() {
+    let mut allocator = Counting {
+        fail_at: Some(3),
+        ..Default::default()
+    };
+    let program =
+        compile("struct Hit implements Copy { first: Bool, value: u64, last: Bool }").unwrap();
+    let hit = program.aliases.record("Hit").unwrap();
+    let layout = crate::adr_0039_native_backend::record_layout(&program.aliases, hit).unwrap();
+    let mut seq = super::Sequence::new(layout.size());
+    seq.append((true, 91, false), &mut allocator).unwrap();
+    seq.append((false, 83, true), &mut allocator).unwrap();
+    assert_eq!(
+        seq.append((true, 17, true), &mut allocator),
+        Err(Failure::OutOfMemory)
+    );
+    assert_eq!(seq.items(), &[(true, 91, false), (false, 83, true)]);
+    assert_eq!(allocator.released.len(), 1);
+    seq.append((true, 17, true), &mut allocator).unwrap();
+    seq.append((false, 42, false), &mut allocator).unwrap();
+    assert_eq!(seq.items()[2..], [(true, 17, true), (false, 42, false)]);
+    seq.free(&mut allocator);
+    assert_eq!(allocator.requests, [24, 48, 96, 96]);
+    assert_eq!(allocator.released.len(), 3);
+}
+
+#[test]
 fn complete_lines_borrow_the_chunk_even_when_the_allocator_refuses_every_request() {
     let program = compile(STREAM).unwrap();
     let mut allocator = Counting {

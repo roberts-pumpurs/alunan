@@ -3,7 +3,7 @@ use super::Program;
 use crate::adr_0029_scoped_io::append::{self, Append, Directory, File, denied};
 use crate::adr_0047_abort::Aborted;
 use crate::{
-    allocation::{Allocator, Buffer, Fixed},
+    allocation::{Allocator, Buffer, Fixed, Sequence},
     data::*,
     effects::{Call, Grants, HostOutput, HostService, Provider},
     stream::Failure,
@@ -90,6 +90,26 @@ impl Payload {
 
 type SavedResult = Result<Payload, Fault>;
 
+enum Block<'a> {
+    Bytes(Buffer),
+    Records(Sequence<Value<'a>>),
+}
+
+impl Default for Block<'_> {
+    fn default() -> Self {
+        Self::Bytes(Buffer::default())
+    }
+}
+
+impl Block<'_> {
+    fn free(self, allocator: &mut dyn Allocator) {
+        match self {
+            Self::Bytes(bytes) => bytes.free(allocator),
+            Self::Records(records) => records.free(allocator),
+        }
+    }
+}
+
 // Booleans and bytes use the same scalar slots as offsets. The checker
 // establishes their types before the interpreter sees a program.
 enum Value<'a> {
@@ -106,9 +126,9 @@ enum Value<'a> {
     FieldAddress(usize, usize),
     Fields(usize, &'a [usize]),
     ResultPair([SavedResult; 2]),
-    Buffer(Buffer),
-    OwnedSuccess(Buffer),
-    OwnedFailure(Buffer, Fault, Option<Box<[Value<'a>]>>),
+    Buffer(Block<'a>),
+    OwnedSuccess(Block<'a>),
+    OwnedFailure(Block<'a>, Fault, Option<Box<[Value<'a>]>>),
     RecordFailure(Box<[Value<'a>]>, Fault),
     FileFailure(&'a dyn File, Fault),
     Arena(Fixed),
@@ -132,7 +152,7 @@ enum Value<'a> {
     Result(Result<usize, Fault>),
     NestedSuccess(SavedResult),
 }
-impl Value<'_> {
+impl<'v> Value<'v> {
     fn subview(&self, slot: usize, start: usize, end: usize) -> Self {
         // A returned view may outlive local aliases in this frame.
         // Store its range relative to the original owner.
@@ -231,7 +251,23 @@ impl Value<'_> {
         }
     }
 
-    fn buffer(&mut self) -> &mut Buffer {
+    fn scalar(&self) -> usize {
+        let Self::Scalar(x) = self else {
+            unreachable!("checked scalar")
+        };
+        *x
+    }
+
+    fn block(&self) -> &Block<'v> {
+        let (Self::Buffer(block) | Self::OwnedSuccess(block) | Self::OwnedFailure(block, ..)) =
+            self
+        else {
+            unreachable!("checked buffer")
+        };
+        block
+    }
+
+    fn block_mut(&mut self) -> &mut Block<'v> {
         let (Self::Buffer(buf) | Self::OwnedSuccess(buf) | Self::OwnedFailure(buf, ..)) = self
         else {
             unreachable!("checked buffer")
@@ -239,35 +275,53 @@ impl Value<'_> {
         buf
     }
 
-    fn scalar(&self) -> usize {
-        let Self::Scalar(x) = self else {
-            unreachable!("checked scalar")
-        };
-        *x
-    }
-    fn bytes<'a>(&'a self, stack: &'a [Value<'_>]) -> &'a [u8] {
+    fn len(&self) -> usize {
         match self {
-            Self::Bytes(x) => x,
-            Self::Array(x) => x,
-            Self::Buffer(buffer) | Self::OwnedSuccess(buffer) | Self::OwnedFailure(buffer, ..) => {
-                buffer.bytes()
-            }
+            Self::Parts(_, parts) => parts.len(),
+            Self::Arguments(argv) => argv.len(),
+            Self::Slice { start, end, .. } | Self::FieldView { start, end, .. } => end - start,
+            Self::Bytes(x) => x.len(),
+            Self::Array(x) => x.len(),
+            _ => match self.block() {
+                Block::Bytes(buf) => buf.bytes().len(),
+                Block::Records(seq) => seq.items().len(),
+            },
+        }
+    }
+
+    fn view<'a>(&self, stack: &'a [Self]) -> (&'a Self, std::ops::Range<usize>) {
+        match *self {
             Self::FieldView {
                 slot,
                 field,
                 start,
                 end,
             } => {
-                let (Value::Record(fields) | Value::RecordFailure(fields, _)) = &stack[*slot]
-                else {
+                let (Self::Record(fields) | Self::RecordFailure(fields, _)) = &stack[slot] else {
                     unreachable!("checked storage field")
                 };
-                &fields[*field].bytes(stack)[*start..*end]
+                (&fields[field], start..end)
             }
-            Self::Slice { array, start, end } => &stack[*array].bytes(stack)[*start..*end],
-            _ => unreachable!("checked bytes"),
+            Self::Slice { array, start, end } => (&stack[array], start..end),
+            _ => unreachable!("checked storage view"),
         }
     }
+
+    fn bytes<'a>(&'a self, stack: &'a [Self]) -> &'a [u8] {
+        match self {
+            Self::Bytes(x) => x,
+            Self::Array(x) => x,
+            Self::FieldView { .. } | Self::Slice { .. } => {
+                let (owner, range) = self.view(stack);
+                &owner.bytes(stack)[range]
+            }
+            _ => match self.block() {
+                Block::Bytes(buf) => buf.bytes(),
+                Block::Records(_) => unreachable!("checked bytes"),
+            },
+        }
+    }
+
     fn take_owned(&mut self) -> Self {
         std::mem::replace(self, Self::Scalar(0))
     }
@@ -404,20 +458,24 @@ fn field_view<'a>(stack: &[Value<'a>], slot: usize, field: usize) -> Value<'a> {
         slot,
         field,
         start: 0,
-        end: fields[field].bytes(stack).len(),
+        end: fields[field].len(),
     }
 }
 
-fn storage_at<'a>(stack: &'a mut [Value<'_>], slot: usize, field: Option<usize>) -> &'a mut Buffer {
+fn storage_at<'a, 'v>(
+    stack: &'a mut [Value<'v>],
+    slot: usize,
+    field: Option<usize>,
+) -> &'a mut Block<'v> {
     let (slot, field) = match (field, &stack[slot]) {
         (Some(i), _) => field_slot(stack, slot, i),
         (None, Value::FieldAddress(owner, index)) => (*owner, *index),
-        (None, _) => return stack[slot].buffer(),
+        (None, _) => return stack[slot].block_mut(),
     };
     let (Value::Record(fields) | Value::RecordFailure(fields, _)) = &mut stack[slot] else {
         unreachable!("checked storage field")
     };
-    fields[field].buffer()
+    fields[field].block_mut()
 }
 
 fn writable<'a>(stack: &'a mut [Value<'_>], slot: usize) -> &'a mut [u8] {
@@ -979,7 +1037,7 @@ impl Program {
                         match get(*alloc)
                             .with_allocator(stack, allocators, |a| Buffer::concat(pieces, a))
                         {
-                            Ok(buffer) => Value::OwnedSuccess(buffer),
+                            Ok(buffer) => Value::OwnedSuccess(Block::Bytes(buffer)),
                             Err(e) => Value::plain(Err(e)),
                         }
                     }
@@ -989,16 +1047,29 @@ impl Program {
                         get(*pool).arena().reset();
                         Value::Scalar(0)
                     }
-                    Op::EmptyBuffer => Value::Buffer(Buffer::default()),
+                    Op::EmptyBuffer => {
+                        let storage = body.locals[instr.dest].0.storage().unwrap();
+                        Value::Buffer(match storage.view.ty() {
+                            Ty::RecordSlice(record) => {
+                                let layout = crate::adr_0039_native_backend::record_layout(
+                                    &self.aliases,
+                                    record,
+                                )
+                                .ok_or(Aborted)?;
+                                Block::Records(Sequence::new(layout.size()))
+                            }
+                            _ => Block::default(),
+                        })
+                    }
                     Op::MoveBuffer(id) => {
-                        Value::Buffer(std::mem::take(stack[scope.slot(*id)].buffer()))
+                        Value::Buffer(std::mem::take(stack[scope.slot(*id)].block_mut()))
                     }
                     Op::BufferView(id) => match *get(*id) {
                         Value::FieldAddress(slot, index) => field_view(stack, slot, index),
                         _ => Value::Slice {
                             array: scope.slot(*id),
                             start: 0,
-                            end: get(*id).bytes(stack).len(),
+                            end: get(*id).len(),
                         },
                     },
                     Op::Swap([a, b]) => {
@@ -1009,11 +1080,15 @@ impl Program {
                         Value::Scalar(0)
                     }
                     Op::Clear(p) => {
-                        storage_at(stack, scope.slot(p.local), p.field).clear();
+                        let Block::Bytes(bytes) = storage_at(stack, scope.slot(p.local), p.field)
+                        else {
+                            unreachable!("checked byte buffer")
+                        };
+                        bytes.clear();
                         Value::Scalar(0)
                     }
                     Op::Free { buffer, allocator } => {
-                        let block = std::mem::take(stack[scope.slot(*buffer)].buffer());
+                        let block = std::mem::take(stack[scope.slot(*buffer)].block_mut());
                         stack[scope.slot(*allocator)]
                             .with_allocator(stack, allocators, |a| block.free(a));
                         Value::Scalar(0)
@@ -1025,14 +1100,24 @@ impl Program {
                     } => {
                         let slot = scope.slot(buffer.local);
                         let mut dest = std::mem::take(storage_at(stack, slot, buffer.field));
-                        let source = stack[scope.slot(*bytes)].bytes(stack);
+                        let source = &stack[scope.slot(*bytes)];
                         let result = match allocator {
                             Some(id) => {
                                 stack[scope.slot(*id)].with_allocator(stack, allocators, |a| {
-                                    dest.append(source, Some(a))
+                                    match &mut dest {
+                                        Block::Bytes(buf) => {
+                                            buf.append(source.bytes(stack), Some(a))
+                                        }
+                                        Block::Records(seq) => seq.append(source.copy(), a),
+                                    }
                                 })
                             }
-                            None => dest.append(source, None),
+                            None => {
+                                let Block::Bytes(buf) = &mut dest else {
+                                    unreachable!("checked within-capacity append")
+                                };
+                                buf.append(source.bytes(stack), None)
+                            }
                         };
                         *storage_at(stack, slot, buffer.field) = dest;
                         Value::plain(result.map(|()| 0))
@@ -1134,11 +1219,7 @@ impl Program {
                         writable(stack, scope.slot(*array))[i] = byte;
                         Value::Scalar(0)
                     }
-                    Op::Len(x) => Value::Scalar(match get(*x) {
-                        Value::Parts(_, parts) => parts.len(),
-                        Value::Arguments(argv) => argv.len(),
-                        other => other.bytes(stack).len(),
-                    }),
+                    Op::Len(x) => Value::Scalar(get(*x).len()),
                     Op::CheckedAdd(a, b) => Value::plain(
                         get(*a)
                             .scalar()
@@ -1191,6 +1272,13 @@ impl Program {
                         Value::Parts(base, parts) => {
                             let id = parts[get(*i).scalar()];
                             stack[base + id.into_raw().into_u32() as usize].copy()
+                        }
+                        view if matches!(body.locals[*bytes].0, Ty::RecordSlice(_)) => {
+                            let (owner, range) = view.view(stack);
+                            let Block::Records(seq) = owner.block() else {
+                                unreachable!("checked record view")
+                            };
+                            seq.items()[range][get(*i).scalar()].copy()
                         }
                         Value::Arguments(argv) => Value::Bytes(argv[get(*i).scalar()]),
                         other => Value::Scalar(other.bytes(stack)[get(*i).scalar()] as usize),
@@ -1424,7 +1512,7 @@ impl Program {
                             }
                             Field::Owner(crate::recover::CleanupOwner::Buffer(_)) => {
                                 Value::OwnedFailure(
-                                    std::mem::take(stack[scope.slot(*a)].buffer()),
+                                    std::mem::take(stack[scope.slot(*a)].block_mut()),
                                     Fault::Cleanup(c.member, c.index, second),
                                     retry,
                                 )
@@ -1489,7 +1577,7 @@ impl Program {
                         stack[scope.slot(*value)].take_owned()
                     }
                     Op::Ok(value) if matches!(body.locals[*value].0, Ty::Buffer(_)) => {
-                        Value::OwnedSuccess(std::mem::take(stack[scope.slot(*value)].buffer()))
+                        Value::OwnedSuccess(std::mem::take(stack[scope.slot(*value)].block_mut()))
                     }
                     Op::Ok(value) => Value::Result(Ok(get(*value).scalar())),
                     Op::LendFile(id) => {
