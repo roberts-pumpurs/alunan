@@ -1,0 +1,9 @@
+use bounds::contains;
+
+fn testEmpty() -> Bool {
+    !contains(0, 0)
+}
+
+fn testLast() -> Bool {
+    contains(2, 3)
+}

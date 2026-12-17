@@ -19,6 +19,7 @@ const USAGE: &str = "usage: alunan targets | check | lint | build | run | explai
        alunan fmt [--check] [FILE | --workspace | -p PACKAGE | --package PACKAGE]
        alunan check --suspension-sites FILE
        alunan lint inspect
+       alunan test [--workspace | -p PACKAGE] [--locked] [--filter TEXT]
        alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace|evidence] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
 
 #[derive(Default)]
@@ -28,6 +29,7 @@ struct Options {
     workspace: bool,
     check: bool,
     package: Option<String>,
+    filter: Option<String>,
     bin: Option<String>,
     item: Option<String>,
     assumptions: Vec<String>,
@@ -47,6 +49,13 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
     while let Some(arg) = iter.next() {
         let flag = arg.to_str().ok_or(USAGE)?;
         match flag {
+            "--filter" if cmd == "test" && opts.filter.is_none() => {
+                let text = iter.next().and_then(|s| s.to_str()).ok_or(USAGE)?;
+                if text.is_empty() || text.starts_with('-') {
+                    return Err(USAGE.into());
+                }
+                opts.filter = Some(text.into());
+            }
             "-p" | "--package" | "--bin" | "--target" => {
                 let option = match flag {
                     "--bin" => &mut opts.bin,
@@ -98,6 +107,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
     if opts.file.is_some()
         && (opts.package.is_some() || opts.bin.is_some() || opts.workspace || opts.locked)
         || opts.package.is_some() && opts.workspace
+        || cmd == "test" && (opts.file.is_some() || opts.bin.is_some() || opts.target.is_some())
         || cmd == "fmt" && (opts.bin.is_some() || opts.target.is_some() || opts.locked)
         || cmd == "explain" && !opts.host
         || matches!(cmd, "dump-lean" | "prove-lean") && opts.item.is_none()
@@ -158,6 +168,7 @@ fn check(
         crate::adr_0070_core_by_default::check_flat(&sources)?;
     }
     if root.binary.is_some()
+        && cmd != "test"
         && program.command.is_none()
         && (graph.is_some() || !matches!(cmd, "check" | "dump-ir" | "dump-lean" | "prove-lean"))
     {
@@ -408,6 +419,7 @@ pub fn command() -> Result<u8, String> {
         "check"
             | "fmt"
             | "lint"
+            | "test"
             | "build"
             | "run"
             | "dump-c"
@@ -460,6 +472,8 @@ pub fn command() -> Result<u8, String> {
     }
     let cmd = if lint { "check" } else { cmd };
     let opts = options(cmd, args)?;
+    let test = cmd == "test";
+    let cmd = if test { "check" } else { cmd };
     if opts.suspension_sites && (lint || opts.file.is_none()) {
         return Err(USAGE.into());
     }
@@ -511,7 +525,11 @@ pub fn command() -> Result<u8, String> {
         .filter(|_| matches!(cmd, "check" | "build" | "run" | "verify"))
         .map(|g| Plan::new(g, &mut roots, action))
         .transpose()?;
+    let first_test = roots.len();
     let resolution = if let Some(g) = &graph {
+        if test {
+            roots.extend(crate::adr_0340_test::discover(g, &roots)?);
+        }
         let updates = match &plan {
             Some(plan) if action == Verify::Lock => Some(plan.locks(g)?),
             _ => None,
@@ -526,7 +544,7 @@ pub fn command() -> Result<u8, String> {
         .map(|(index, r)| {
             let resolved = resolution.rust.get(&r.file);
             check(
-                cmd,
+                if index >= first_test { "test" } else { cmd },
                 r,
                 graph.as_ref(),
                 &opts,
@@ -539,6 +557,9 @@ pub fn command() -> Result<u8, String> {
         let code = plan.execute(g, &checked, &resolution, opts.json)?;
         if cmd == "verify" || code != 0 {
             return Ok(code);
+        }
+        if test {
+            return crate::adr_0340_test::run(g, &checked[first_test..], opts.filter.as_deref());
         }
     }
     let units = &checked[..selected];

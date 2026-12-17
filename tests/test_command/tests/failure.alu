@@ -1,0 +1,5 @@
+use bounds::contains as inside;
+
+fn testPastEnd() -> Bool {
+    inside(3, 3)
+}
