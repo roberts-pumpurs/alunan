@@ -1,0 +1,44 @@
+use base64::{base64 as encode, EncodeError};
+use core::bytes::equal;
+
+fn encodes(input: Bytes, expected: Bytes) -> Bool {
+    let mut dest = [0u8; 8];
+    let Ok(n) = encode(input, &mut dest) else { return false; };
+    equal(&dest[0..n], expected)
+}
+
+fn testPadding() -> Bool {
+    encodes(b"", b"") &&
+        encodes(b"f", b"Zg==") &&
+        encodes(b"fo", b"Zm8=") &&
+        encodes(b"foo", b"Zm9v") &&
+        encodes(b"foob", b"Zm9vYg==") &&
+        encodes(b"fooba", b"Zm9vYmE=") &&
+        encodes(b"foobar", b"Zm9vYmFy")
+}
+
+fn testBinaryInput() -> Bool {
+    encodes(b"\xfb\xff\xff\x00", b"+///AA==")
+}
+
+fn testShortFirstBlockLeavesDestinationUntouched() -> Bool {
+    let mut dest = [b'!'; 3];
+    match encode(b"f", &mut dest) {
+        Err(EncodeError.Full) => equal(&dest[0..dest.len()], b"!!!"),
+        Ok(_) => false,
+    }
+}
+
+fn testShortLastBlockKeepsCompletePrefix() -> Bool {
+    let mut dest = [b'!'; 7];
+    match encode(b"foob", &mut dest) {
+        Err(EncodeError.Full) => equal(&dest[0..dest.len()], b"Zm9v!!!"),
+        Ok(_) => false,
+    }
+}
+
+fn testUnusedCapacityStaysUntouched() -> Bool {
+    let mut dest = [b'!'; 5];
+    let Ok(n) = encode(b"f", &mut dest) else { return false; };
+    n == 4 && equal(&dest[0..dest.len()], b"Zg==!")
+}
