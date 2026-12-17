@@ -35,7 +35,7 @@ actual imports and the methods reachable through its adapters. Only admit
 the following uses and the resource cleanup they require. Importing an
 interface can expose more methods than the adapter needs. Keep raw
 references private. Exclude all remaining declarations including HTTP,
-sockets, timezone, environment, insecure random, exit and terminal control.
+other socket and environment calls, timezone, insecure random, exit and terminal control.
 Use a minimal world when the larger world would require unrelated grants.
 
 | Contract | 0.2.12 | 0.3.3 |
@@ -47,6 +47,7 @@ Use a minimal world when the larger world would require unrelated grants.
 | WallNow | clocks/wall-clock.now, checked unsigned seconds | clocks/system-clock.now, signed seconds |
 | Entropy | random/random.get-random-bytes, exact length | random/random.get-random-bytes, accumulate short reads |
 | readPreopened | get-directories, open-at, read with EOF flag | get-directories, async open-at, read-via-stream and terminal future |
+| [exchangeLoopback](../adr/0221-wasi-loopback.md) | get-environment for one peer grant, instance-network, create-tcp-socket, start-connect, finish-connect, subscribe, block, blocking-write-and-flush and blocking-read | Unsupported |
 | Native scoped files | Unsupported in the stock profile | Unsupported in the stock profile |
 
 Reserve bounded adapter storage when instantiating the component.

@@ -1,4 +1,4 @@
 schema = 2
 targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
 revision = 1
-digest = "bb761a620decdda1f3b7084736a82a39a16e656ccc85efa46e4934677c2a70bd"
+digest = "59d7511683b2b938e5b33130243c22671dde3e32041b2fed3931ed047d098561"

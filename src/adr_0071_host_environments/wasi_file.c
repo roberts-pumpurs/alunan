@@ -110,10 +110,10 @@ static Result WasiFileRead_load(void *ctx, Bytes name, Array dest) {
       return WasiFileError_InvalidName;
 
   Preopens dirs;
-  listing_preopens = 1;
-  preopen_used = 0;
+  nested_list = 1;
+  nested_used = 0;
   wasi_directories(&dirs);
-  listing_preopens = 0;
+  nested_list = 0;
   if (dirs.len != 1 || dirs.data[0].name.len != 6 ||
       memcmp(dirs.data[0].name.data, "/input", 6)) {
     for (size_t i = 0; i < dirs.len; ++i)

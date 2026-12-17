@@ -184,6 +184,15 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "WasiFileRead",
             "WasiFileError",
             "readPreopened",
+            "Environment",
+            "Network",
+            "TcpCreate",
+            "TcpConnect",
+            "Poll",
+            "TcpSend",
+            "TcpReceive",
+            "WasiTcpError",
+            "exchangeLoopback",
         ],
     ),
     (
@@ -291,6 +300,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
             | "consumeOnWorker"
             | "mutateOnWorker"
             | "readPreopened"
+            | "exchangeLoopback"
             | "readTransferred"
             | "replaceFile"
             | "readDir"
@@ -310,6 +320,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::net", "serve") => crate::host::SERVE.into(),
                 ("std::net", "withConnection") => crate::host::CONNECT.into(),
                 ("std::net", "withResolvedConnection") => crate::host::RESOLVED_CONNECT.into(),
+                ("std::wasi", "exchangeLoopback") => crate::host::EXCHANGE_LOOPBACK.into(),
                 ("std::wasi", "readPreopened") => crate::host::READ_PREOPENED.into(),
                 ("std::fs::transfer", "readTransferred") => crate::host::READ_TRANSFERRED.into(),
                 ("std::fs::publish", "replaceFile") => crate::host::REPLACE_FILE.into(),

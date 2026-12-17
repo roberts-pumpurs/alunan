@@ -230,6 +230,11 @@ bind returns directly and connect differs by protocol.
 
 ### TCP
 
+[exchangeLoopback](../adr/0221-wasi-loopback.md) implements a 0.2.12
+client for one granted IPv4 loopback endpoint. The adapter opens the
+connection, writes the request and reads a fixed-size reply. It owns
+all handles. The remaining TCP operations are proposals.
+
 | Declaration | Effect and authority | Progress and result |
 | --- | --- | --- |
 | start-connect, finish-connect in 0.2 | `TcpConnect` on a fresh or bound socket and permitted peer | Allow an authorized implicit bind. On completion own the input and output streams. A failed connection attempt leaves only disposal. |

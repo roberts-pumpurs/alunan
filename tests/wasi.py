@@ -1,10 +1,13 @@
 """Run from the repo root with zig, wasm-tools, wasmtime and node on PATH."""
 import os
 import re
+import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 alu = Path(sys.argv[1] if len(sys.argv) > 1 else "target/debug/alunan").resolve()
@@ -169,6 +172,107 @@ def check_file(tmp, profile, version):
     print(version, "file grants, exact imports, bounded reads and resource drops passed")
 
 
+def check_tcp(tmp):
+    tmp.mkdir()
+    target = ["--target", "wasm32-wasip2"]
+    source = tmp / "client.alu"
+    component = tmp / "client.wasm"
+    fixture = Path("tests/library/wasi-tcp.alu").read_text()
+    effects = "Environment, Network, TcpCreate, TcpConnect, Poll, TcpSend, TcpReceive, Stall"
+
+    def reject(text, diagnostic, args=target):
+        source.write_text(text)
+        result = subprocess.run([alu, "check", *args, source], capture_output=True, timeout=30)
+        assert result.returncode == 2 and diagnostic.encode() in result.stderr, result
+
+    for effect in effects.split(", "):
+        remaining = ", ".join(item for item in effects.split(", ") if item != effect)
+        reject(fixture.replace(effects, remaining), effect)
+    reject(fixture.replace("match exchangeLoopback(", "match TcpConnect.exchange("),
+           "require exchangeLoopback")
+    for args in [[], ["--target", "wasm32-wasip3"]]:
+        reject(fixture, "no binding", args)
+
+    source.write_text(fixture.replace("fn main()", "fn unused()") + "\nfn main() -> Unit {}\n")
+    run(alu, "build", *target, source, "-o", component)
+    assert b"import " not in run("wasm-tools", "component", "wit", component)
+    assert b"cabi_realloc" not in run("wasm-tools", "print", component)
+    run(alu, "run", *target, source)
+
+    def build(port, outcome=None):
+        text = fixture.replace("8080", str(port))
+        if outcome:
+            text = text.split("        Ok(_)")[0] + outcome + "\n        Ok(_) => 1, Err(_) => 1,\n    }\n}\n"
+        source.write_text(text)
+        run(alu, "build", *target, source, "-o", component)
+
+    def launch(grant, expected):
+        env = os.environ.copy()
+        env.pop("ALUNAN_WASI_CONNECT", None)
+        if grant is not None:
+            env["ALUNAN_WASI_CONNECT"] = grant
+        result = subprocess.run([alu, "run", *target, source], env=env, capture_output=True, timeout=30)
+        assert result.returncode == expected, result
+        if expected == 2:
+            assert b"ALUNAN_WASI_CONNECT" in result.stderr, result
+
+    with socket.socket() as listener, socket.socket() as refused:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(10)
+        refused.bind(("127.0.0.1", 0))
+        port, other = listener.getsockname()[1], refused.getsockname()[1]
+        grant = f"127.0.0.1:{port}"
+        wrong = f"127.0.0.1:{other}"
+        runner = ["wasmtime", "run", "-S", "inherit-network"]
+        build(port, "        Err(WasiTcpError.Denied) => 0,")
+        for value in [None, "127.0.0.1:0", "127.0.0.1:65536", f"127.0.0.2:{port}", f"{grant}x", wrong]:
+            launch(value, 0 if value == wrong else 2)
+            args = [] if value is None else ["--env", f"ALUNAN_WASI_CONNECT={value}"]
+            run(*runner, *args, component)
+            assert not select.select([listener], [], [], 0)[0], value
+        run(*runner, "--env", f"ALUNAN_WASI_CONNECT={grant}", "--env", "EXTRA=1", component)
+        assert not select.select([listener], [], [], 0)[0]
+        build(other, """        Err(WasiTcpError.Start(code)) => {if code == 14 {return 0;} 1},
+        Err(WasiTcpError.Finish(code)) => {if code == 14 {return 0;} 1},""")
+        # On Darwin a bound but non-listening port can time out instead of refusing.
+        refused.close()
+        run(*runner, "--env", f"ALUNAN_WASI_CONNECT={wrong}", component)
+
+        def exchange(payload):
+            with ThreadPoolExecutor(1) as pool:
+                guest = pool.submit(launch, grant, 0)
+                with listener.accept()[0] as peer:
+                    peer.settimeout(10)
+                    assert peer.makefile("rb").read(4097) == b"a" * 4097
+                    peer.sendall(payload)
+                guest.result()
+
+        for prefix in [b"", b"ab"]:
+            build(port, f"        Err(WasiTcpError.Eof(n)) => {{if n == {len(prefix)} {{return 0;}} 1}},")
+            exchange(prefix)
+        build(port)
+        exchange(b"\x00\xffab*")
+        plan = run(alu, "explain", "--host", *target, source)
+        assert b"ALUNAN_WASI_CONNECT" in plan and b"inherit-network" in plan, plan
+
+    wit = run("wasm-tools", "component", "wit", component).decode()
+    imports = set(re.findall(r"^\s*import ([^;]+);", wit, re.MULTILINE))
+    used = {"cli/environment", "sockets/network", "sockets/instance-network", "sockets/tcp",
+            "sockets/tcp-create-socket", "io/poll", "io/streams", "io/error"}
+    assert imports == {f"wasi:{item}@0.2.12" for item in used}, wit
+    methods = set(re.findall(r"^\s*([a-z-]+): func\(", wit, re.MULTILINE))
+    assert methods == {"get-environment", "instance-network", "create-tcp-socket", "start-connect",
+                       "finish-connect", "subscribe", "block", "blocking-read",
+                       "blocking-write-and-flush", "run"}, wit
+    modules = tmp / "modules"
+    modules.mkdir()
+    run("wasm-tools", "component", "unbundle", "--threshold", "0",
+        "--module-dir", modules, component, "-o", tmp / "unbundled")
+    run("node", "tests/wasi-tcp.mjs", str(port), *modules.glob("*.wasm"))
+    print("0.2.12 loopback grants, refusal, short reads, EOF and resource drops passed")
+
+
 def verify(tmp, profile, version):
     target = f"wasm32-wasi{profile}"
     io = {"io/error", "io/streams"} if profile == "p2" else {"cli/types"}
@@ -262,6 +366,7 @@ def verify(tmp, profile, version):
 
 
 with tempfile.TemporaryDirectory() as work:
+    check_tcp(Path(work) / "tcp")
     check_file(Path(work) / "files-p2", "p2", "0.2.12")
     check_file(Path(work) / "files-p3", "p3", "0.3.3")
     verify(Path(work), "p2", "0.2.12")

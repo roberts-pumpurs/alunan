@@ -82,6 +82,16 @@ const NATIVE: &[Binding] = bindings! {
     FsClose.close => close_regular in "adr_0071_host_environments/files.c", "file owner";
 };
 
+pub(super) const LOOPBACK: &[Binding] = bindings! {
+    Environment.peer => get_environment in "adr_0071_host_environments/wasi_tcp.c", "cli/environment";
+    Network.instance => instance_network in "adr_0071_host_environments/wasi_tcp.c", "sockets/instance-network";
+    TcpCreate.create => create_tcp_socket in "adr_0071_host_environments/wasi_tcp.c", "sockets/tcp-create-socket";
+    TcpConnect.exchange => TcpConnect_exchange in "adr_0071_host_environments/wasi_tcp.c", "sockets/tcp";
+    Poll.block => block_tcp in "adr_0071_host_environments/wasi_tcp.c", "io/poll";
+    TcpSend.send => exchange_bytes in "adr_0071_host_environments/wasi_tcp.c", "io/streams";
+    TcpReceive.receive => exchange_bytes in "adr_0071_host_environments/wasi_tcp.c", "io/streams";
+};
+
 const COMPONENT: &[Binding] = bindings! {
     WasiPreopens.directories => wasi_directories in "adr_0071_host_environments/wasi_file.c", "filesystem/preopens";
     WasiOpen.openAt => wasi_open_at in "adr_0071_host_environments/wasi_file.c", "filesystem/types";
@@ -129,7 +139,12 @@ impl Backend {
             Self::Wasi(_) => COMPONENT,
             Self::Thumb => BOARD,
         };
-        rows.iter()
+        let tcp = if self == Self::Wasi("0.2.12") {
+            LOOPBACK
+        } else {
+            &[]
+        };
+        rows.iter().chain(tcp)
     }
 
     pub fn binding(self, service: &str, method: &str) -> Option<&'static Binding> {
@@ -170,6 +185,9 @@ impl Binding {
             }
             _ if self.source == "src/adr_0071_host_environments/publish.c" => {
                 "src/adr_0071_host_environments/publish.alu"
+            }
+            _ if self.source == "src/adr_0071_host_environments/wasi_tcp.c" => {
+                "src/adr_0071_host_environments/wasi_tcp.alu"
             }
             ("WasiPreopens" | "WasiOpen" | "WasiFileRead", _) => {
                 "src/adr_0071_host_environments/wasi_file.alu"
