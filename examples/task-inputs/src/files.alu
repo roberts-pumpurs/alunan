@@ -1,0 +1,44 @@
+use std::fs::{FsClose, FsOpenRead, FsRead, ReadDir, ReadFile, readInto};
+use task_key::{Sha256, finish, sha256, update};
+
+fn hashContents<S>(
+    file: &mut ReadFile<S>, state: &mut Sha256, tail: { b: &mut [u8] | b.len() == 64 }
+) -> Bool needs FsRead<S>, Stall {
+    let mut chunk = [0u8; 8192];
+    loop {
+        let Ok(n) = readInto(file, &mut chunk) else { return false; };
+        if n == 0 { return true; }
+        if !update(&mut state, &mut tail, &chunk[0..n]) { return false; }
+    }
+}
+
+pub fn fileDigest<S>(
+    root: &ReadDir<S>, path: Bytes, dest: { b: &mut [u8] | b.len() == 32 }
+) -> Bool needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Stall {
+    let mut file = match root.openRead(path) {
+        Ok(owner) => move owner,
+        Err(_) => { return false; },
+    };
+    let mut state = sha256();
+    let mut tail = [0u8; 64];
+    let complete = hashContents(&mut file, &mut state, &mut tail);
+    let Ok(closed) = ReadFile.close(move file) else { return false; };
+    if !complete { return false; }
+    finish(&mut state, &mut tail, &mut dest);
+    true
+}
+
+pub fn toolDigest<S>(
+    root: &ReadDir<S>, path: Bytes, dest: { b: &mut [u8] | b.len() == 32 }
+) -> Bool needs FsOpenRead<S>, FsRead<S>, FsClose<S>, Stall {
+    if path.len() == 0 { return false; }
+    let mut i = 0;
+    while i < path.len() {
+        let c = path[i];
+        let valid = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') ||
+            (c >= b'0' && c <= b'9') || c == b'_' || c == b'-';
+        if !valid { return false; }
+        i += 1;
+    }
+    fileDigest(root, path, &mut dest)
+}
