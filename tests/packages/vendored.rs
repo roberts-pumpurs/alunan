@@ -201,5 +201,14 @@ fn matching_digests_do_not_merge_library_identities() {
     ok(&dir, &["check"]);
     write(&dir, "alunan.toml", &(manifest("app") + EDGES));
     err(&dir, &["check", "--locked"], "stale");
-    err(&dir, &["check"], "expected Token");
+    let invalid = super::command(&dir, &["check"]);
+    let error = String::from_utf8_lossy(&invalid.stderr);
+    assert_eq!(invalid.status.code(), Some(2), "{error}");
+    for detail in [
+        "Token refers to a different struct declaration",
+        "vendor/v2/src/lib.alu",
+        "vendor/v1/src/lib.alu",
+    ] {
+        assert!(error.contains(detail), "{error}");
+    }
 }
