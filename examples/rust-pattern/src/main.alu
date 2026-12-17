@@ -1,0 +1,37 @@
+use rust_pattern::{firstMatch, Hit, Miss, Match, PatternError};
+
+fn hitAt(result: Result<Match, PatternError>, expected: u32) -> Bool {
+    match move result {
+        Ok(value) => match move value {
+            offset: Hit => offset == expected,
+            _: Miss => false,
+        },
+        Err(_) => false,
+    }
+}
+
+fn main() -> Int needs Foreign<rust::matcher>, Alloc<rust::system>, Free<rust::system>, Abort, Stall {
+    if !hitAt(firstMatch(b"[0-9]+", b"42 and 7"), 0u32) { return 1; }
+    match firstMatch(b"[0-9]+", b"none") {
+        Ok(value) => match move value {
+            _: Miss => {},
+            _: Hit => { return 2; },
+        },
+        Err(_) => { return 3; },
+    };
+    match firstMatch(b"(", b"") {
+        Err(PatternError.InvalidPattern) => {},
+        Err(_) => { return 4; },
+        Ok(_) => { return 5; },
+    };
+    match firstMatch(b"\xff", b"") {
+        Err(PatternError.InvalidUtf8) => {},
+        Err(_) => { return 6; },
+        Ok(_) => { return 7; },
+    };
+    if !hitAt(firstMatch(b"(?-u:\\xFF)", b"\xc3\xa9\x00\xff"), 3u32) { return 8; }
+    let mut input = [0u8; 257];
+    input[256] = b'x';
+    if !hitAt(firstMatch(b"x", &input[0..257]), 256u32) { return 9; }
+    0
+}
