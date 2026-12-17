@@ -2,7 +2,9 @@ use crate::{
     adr_0000_first_compiler, adr_0039_native_backend as native,
     adr_0040_compiler_distribution as distribution,
     adr_0068_packages::{Graph, Root},
-    adr_0069_compilation_targets as targets, adr_0091_cargo_integration as cargo, compiler,
+    adr_0069_compilation_targets as targets, adr_0091_cargo_integration as cargo,
+    adr_0110_verification::{Command as Verify, Plan},
+    compiler,
     explicit::sources::{LoadedRoot, Sources},
 };
 use std::{
@@ -11,7 +13,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]";
+const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
+       alunan verify [lock | prove NAME | explain NAME | extract NAME] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
 
 #[derive(Default)]
 struct Options {
@@ -26,6 +29,7 @@ struct Options {
     trace: bool,
     locked: bool,
     host: bool,
+    json: bool,
     args: Vec<OsString>,
 }
 
@@ -56,6 +60,7 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
             "--workspace" => opts.workspace = true,
             "--trace" if cmd == "build" || cmd == "check" => opts.trace = true,
             "--locked" => opts.locked = true,
+            "--json" if cmd == "verify" => opts.json = true,
             "--host" if cmd == "explain" => opts.host = true,
             "-o" if cmd == "build" && opts.output.is_none() => {
                 opts.output = Some(iter.next().ok_or(USAGE)?.into())
@@ -90,10 +95,10 @@ fn options(cmd: &str, args: &[OsString]) -> Result<Options, String> {
     Ok(opts)
 }
 
-struct Checked {
-    root: Root,
-    sources: Sources,
-    program: compiler::Program,
+pub(crate) struct Checked {
+    pub(crate) root: Root,
+    pub(crate) sources: Sources,
+    pub(crate) program: compiler::Program,
     bridge: Option<cargo::Bridge>,
 }
 
@@ -227,14 +232,39 @@ pub fn command() -> Result<u8, String> {
     }
     if !matches!(
         cmd,
-        "check" | "build" | "run" | "dump-c" | "dump-ir" | "dump-lean" | "explain"
+        "check" | "build" | "run" | "dump-c" | "dump-ir" | "dump-lean" | "explain" | "verify"
     ) {
         return Err(USAGE.into());
     }
+    let (action, args) = if cmd == "verify" {
+        match args.first().and_then(|a| a.to_str()) {
+            Some("lock") => (Verify::Lock, &args[1..]),
+            Some(op @ ("prove" | "explain" | "extract")) => {
+                let name = args.get(1).and_then(|a| a.to_str()).ok_or(USAGE)?;
+                let action = match op {
+                    "prove" => Verify::Prove(name),
+                    "explain" => Verify::Explain(name),
+                    _ => Verify::Extract(name),
+                };
+                (action, &args[2..])
+            }
+            _ => (Verify::Suite, args),
+        }
+    } else {
+        (Verify::Required, args)
+    };
     let opts = options(cmd, args)?;
+    if cmd == "verify"
+        && (opts.file.is_some()
+            || opts.bin.is_some()
+            || action == Verify::Lock && opts.locked
+            || opts.json && matches!(action, Verify::Lock | Verify::Extract(_)))
+    {
+        return Err(USAGE.into());
+    }
     let target = opts.target.as_deref().unwrap_or(targets::NATIVE);
     targets::select(target)?;
-    let (graph, roots) = if let Some(file) = &opts.file {
+    let (graph, mut roots) = if let Some(file) = &opts.file {
         (
             None,
             vec![Root {
@@ -261,18 +291,35 @@ pub fn command() -> Result<u8, String> {
     if (opts.output.is_some() || cmd.starts_with("dump-")) && roots.len() != 1 {
         return Err("select one root with --bin".into());
     }
-    let rust = match &graph {
-        Some(graph) => graph.resolve(&roots, opts.locked)?,
-        None => Default::default(),
+    let selected = roots.len();
+    let plan = graph
+        .as_ref()
+        .filter(|_| matches!(cmd, "check" | "build" | "run" | "verify"))
+        .map(|g| Plan::new(g, &mut roots, action))
+        .transpose()?;
+    let resolution = if let Some(g) = &graph {
+        let updates = match &plan {
+            Some(plan) if action == Verify::Lock => Some(plan.locks(g)?),
+            _ => None,
+        };
+        g.resolve(&roots, opts.locked, updates)?
+    } else {
+        Default::default()
     };
     let checked = roots
         .into_iter()
         .map(|r| {
-            let resolved = rust.get(&r.file);
+            let resolved = resolution.rust.get(&r.file);
             check(cmd, r, graph.as_ref(), &opts, resolved)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    for unit in &checked {
+    if let (Some(g), Some(plan)) = (&graph, &plan) {
+        let code = plan.execute(g, &checked, &resolution, opts.json)?;
+        if cmd == "verify" || code != 0 {
+            return Ok(code);
+        }
+    }
+    for unit in &checked[..selected] {
         let Checked {
             program,
             sources,
@@ -326,19 +373,22 @@ pub fn command() -> Result<u8, String> {
             }
             "explain" => {
                 output(&crate::host::explain(program, &sources.text, target)?)?;
-                if let Some(report) = rust.get(&root.file) {
+                if let Some(report) = resolution.rust.get(&root.file) {
                     output(&report.report)?;
                 }
                 if let Some(b) = bridge {
                     output(&b.report)?;
                 }
             }
-            "dump-lean" => output(&crate::adr_0102_lean::export(
-                program,
-                sources,
-                opts.item.as_deref().ok_or(USAGE)?,
-                &opts.assumptions,
-            )?)?,
+            "dump-lean" => output(
+                &crate::adr_0102_lean::extract(
+                    program,
+                    sources,
+                    opts.item.as_deref().ok_or(USAGE)?,
+                    &opts.assumptions,
+                )?
+                .render(),
+            )?,
             "dump-ir" => output(&program.dump(&sources.text))?,
             "dump-c" => output(&native::emit(program, &sources.text)?)?,
             "build" => {

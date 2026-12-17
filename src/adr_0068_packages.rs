@@ -1,6 +1,7 @@
 //! Resolve manifests without executing package code. Canonical directories
 //! identify live packages. Only relative paths go into the lock.
 use crate::adr_0091_cargo_integration as cargo;
+use crate::adr_0110_verification as verification;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap as Map, BTreeSet as Set};
 use std::fs;
@@ -15,6 +16,8 @@ struct Manifest {
     dependencies: Map<String, Dependency>,
     #[serde(default)]
     rust: cargo::Manifest,
+    #[serde(default)]
+    verify: Map<String, verification::Job>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,6 +44,8 @@ struct Lock {
     package: Vec<Locked>,
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     rust: Map<PathBuf, cargo::Selection>,
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    verify: verification::Locks,
 }
 #[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +64,7 @@ pub struct Node {
     pub bins: Map<String, PathBuf>,
     pub deps: Map<String, PathBuf>,
     pub rust: cargo::Manifest,
+    pub verify: Map<String, verification::Job>,
 }
 #[derive(PartialEq)]
 pub struct Graph {
@@ -67,6 +73,13 @@ pub struct Graph {
     members: Map<String, PathBuf>,
     current: PathBuf,
 }
+#[derive(Default)]
+pub struct Resolution {
+    pub rust: Map<PathBuf, cargo::Resolution>,
+    pub verify: verification::Locks,
+    pub lockfile: String,
+}
+
 pub struct Root {
     pub file: PathBuf,
     pub package: PathBuf,
@@ -179,6 +192,12 @@ impl Graph {
             .filter(|p| p.join("alunan.toml").is_file())
         {
             let manifest = read(dir)?;
+            if manifest.package.is_none() && !manifest.verify.is_empty() {
+                return Err(format!(
+                    "{}: verify requires [package]",
+                    dir.join("alunan.toml").display()
+                ));
+            }
             if manifest.package.is_none() && manifest.rust.allocator.is_some() {
                 return Err(format!(
                     "{}: rust.allocator requires [package]",
@@ -254,6 +273,11 @@ impl Graph {
         let lib = dir.join("src/lib.alu");
         let lib = lib.is_file().then_some(lib);
         let bins = binaries(dir, &name)?;
+        for (claim, job) in &m.verify {
+            ident(claim)?;
+            job.validate(&bins, lib.is_some())
+                .map_err(|e| format!("{}: verify.{claim}: {e}", manifest.display()))?;
+        }
         if lib.is_none() && bins.is_empty() {
             return Err(format!("no crate roots for {name}"));
         }
@@ -298,6 +322,7 @@ impl Graph {
                 bins,
                 deps,
                 rust: m.rust,
+                verify: m.verify,
             },
         );
         stack.remove(dir);
@@ -307,7 +332,8 @@ impl Graph {
         &self,
         roots: &[Root],
         locked: bool,
-    ) -> Result<Map<PathBuf, cargo::Resolution>, String> {
+        updates: Option<verification::Locks>,
+    ) -> Result<Resolution, String> {
         // The lockfile itself is replaced by rename. Lock the stable directory
         // so concurrent selections of different binaries preserve both entries.
         let directory = fs::File::open(&self.root).map_err(|e| e.to_string())?;
@@ -346,7 +372,22 @@ impl Graph {
         if locked && old.as_ref().is_none_or(|l| l.package != package) {
             return Err(stale());
         }
-        let mut rust = old.map(|l| l.rust).unwrap_or_default();
+        let (mut rust, mut verify) = old.map(|l| (l.rust, l.verify)).unwrap_or_default();
+        if let Some(changes) = updates {
+            if changes
+                .iter()
+                .all(|(p, jobs)| jobs.is_empty() && !verify.contains_key(p))
+            {
+                return Err("no verification jobs in selected packages".into());
+            }
+            for (package, jobs) in changes {
+                if jobs.is_empty() {
+                    verify.remove(&package);
+                } else {
+                    verify.insert(package, jobs);
+                }
+            }
+        }
         let mut reports = Map::new();
         for root in roots {
             let key = relative(&self.root, &root.file);
@@ -358,27 +399,32 @@ impl Graph {
                 reports.insert(root.file.clone(), cargo::Resolution { selection, report });
             }
         }
-        let content = toml::to_string(&Lock {
+        let lock = Lock {
             version: 1,
             package,
             rust,
-        })
-        .map_err(|e| e.to_string())?;
+            verify,
+        };
+        let content = toml::to_string(&lock).map_err(|e| e.to_string())?;
         if (!reports.is_empty() || content != previous) && Self::at(&self.current)? != *self {
             return Err("package inputs changed during resolution, retry the command".into());
         }
-        if content == previous {
-            return Ok(reports);
+        if content != previous {
+            if locked {
+                return Err(stale());
+            }
+            let mut temp =
+                tempfile::NamedTempFile::new_in(&self.root).map_err(|e| e.to_string())?;
+            use std::io::Write;
+            temp.write_all(content.as_bytes())
+                .map_err(|e| e.to_string())?;
+            temp.persist(path).map_err(|e| e.to_string())?;
         }
-        if locked {
-            return Err(stale());
-        }
-        let mut temp = tempfile::NamedTempFile::new_in(&self.root).map_err(|e| e.to_string())?;
-        use std::io::Write;
-        temp.write_all(content.as_bytes())
-            .map_err(|e| e.to_string())?;
-        temp.persist(path).map_err(|e| e.to_string())?;
-        Ok(reports)
+        Ok(Resolution {
+            rust: reports,
+            verify: lock.verify,
+            lockfile: content,
+        })
     }
     pub fn select(
         &self,

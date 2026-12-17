@@ -13,7 +13,7 @@ fn load_bin(path: impl AsRef<Path>, bin: Option<&str>) -> LoadedRoot {
     let dir = path.as_ref().canonicalize().unwrap();
     let graph = Graph::at(&dir).unwrap();
     let roots = graph.select(false, None, bin, true).unwrap();
-    let resolved = graph.resolve(&roots, true).unwrap();
+    let resolved = graph.resolve(&roots, true, None).unwrap().rust;
     let root = &roots[0];
     Sources::load_root(root, Some(&graph), Some(&resolved[&root.file].selection)).unwrap()
 }

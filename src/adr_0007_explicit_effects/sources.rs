@@ -249,6 +249,18 @@ impl Sources {
         }
     }
 
+    pub fn package_unchanged(&self) -> bool {
+        // Inline modules keep a padded view of their enclosing source.
+        // Only the file that supplied that view can be compared with disk.
+        self.files.iter().all(|file| {
+            let Some(original) = &file.original else {
+                return true;
+            };
+            !original.from_disk
+                || fs::read_to_string(&file.path).is_ok_and(|text| text == original.text)
+        })
+    }
+
     pub fn contains(&self, output: &Path) -> bool {
         use std::os::unix::fs::MetadataExt;
         // A hard link can name the same output even when its path differs.

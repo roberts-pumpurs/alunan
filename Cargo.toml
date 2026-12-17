@@ -23,11 +23,16 @@ semver = "1.0.28"
 object = { version = "0.40.0", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 wasmparser = { version = "0.264.0", default-features = false, features = ["component-model"] }
 serde_json = "1.0.157"
+sha2 = "0.11.3"
 
 # Avoid Z3's interactive debug assertions in the compiler process.
 [profile.dev.package.z3-sys]
 opt-level = 2
 debug = false
+
+# Verification checks the contents of the Lean installation on each invocation.
+[profile.dev.package.sha2]
+opt-level = 3
 
 [dev-dependencies]
 polonius-engine = "=0.13.0"

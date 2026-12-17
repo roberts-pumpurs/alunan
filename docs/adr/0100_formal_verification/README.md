@@ -2,7 +2,7 @@
 
 The [checked export](../0135-checked-lean-export.md) implements the first
 step below. It runs the [line matcher](../../../examples/line.alu) and
-[proves a length check](../../../verification/Version.lean) in the WebSocket
+[proves a length check](../../../examples/websocket/verify/Version.lean) in the WebSocket
 handshake. The [report proof](../0136-lean-requests.md) checks every
 supplied output reply. The [matcher proof](../0137-matcher-totality.md)
 establishes termination and occurrence for every representable input.
@@ -10,8 +10,8 @@ The installed proof checks the request trace and result for both
 handlers. The [independent retry check](../0138-retry-model.md)
 replays a lost reply and finds two ways to charge twice.
 The [report refinement](../0139-report-refinement.md) relates every
-prefix of one report to an abstract action. The next step is to bind
-proofs and evidence to locked package jobs.
+prefix of one report to an abstract action. [Required Lean proofs](../0140-required-lean-proofs.md)
+bind package claims to the checked graph and locked proof inputs.
 
 The repository has no payment application.
 
@@ -30,8 +30,9 @@ The repository has no payment application.
 Run `cargo build --locked` and `python3 tests/lean.py` with Lean 4.36.0.
 The [exporter](../../../src/adr_0102_lean.rs) takes the successful program
 after erasure. The [Lean library](../../../verification/Alunan.lean)
-defines execution. Open work includes stateful handlers, verification
-packages and the stream loop.
+defines execution. Run `python3 tests/verification.py` on macOS for
+the package checks. Open work includes stateful handlers, Veil jobs,
+trace replay and the stream loop.
 
 ## Decisions
 

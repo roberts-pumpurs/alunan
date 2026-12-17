@@ -1,9 +1,9 @@
 """Run from the repository root with Lean 4.36.0 and a debug alunan build."""
 
 import os
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ALUNAN = ROOT / "target/debug/alunan"
@@ -11,7 +11,7 @@ LIB = ROOT / "verification"
 
 
 def execute(*command, cwd=ROOT, status=0):
-    proc = subprocess.run(command, cwd=cwd, text=True, capture_output=True)
+    proc = subprocess.run(command, cwd=cwd, text=True, capture_output=True, check=False)
     if proc.returncode != status:
         raise RuntimeError(f"{command} returned {proc.returncode}, expected {status}\n"
                            f"{proc.stdout}{proc.stderr}")
@@ -74,8 +74,8 @@ def compile_graph(data, module, work):
     execute("lean", "-o", f"{module}.olean", f"{module}.lean", cwd=work)
 
 
-def audit(work, module, *names, requirement=""):
-    execute("lean", "-o", work / f"{module}.olean", f"{module}.lean", cwd=LIB)
+def audit(work, module, *names, requirement="", lib=LIB):
+    execute("lean", "-o", work / f"{module}.olean", f"{module}.lean", cwd=lib)
     checker = work / "CheckProof.lean"
     checks = "".join(f"#audit_proof {name}\n" for name in names)
     checker.write_text(f"import Audit\nimport {module}\n{requirement}\n{checks}")
@@ -307,7 +307,11 @@ def main(work):
         if item == "validVersion":
             proof = (work / "Subject.lean").read_text()
             compile_graph(original, "Subject", work)
-            audit(work, "Version", "rejectLongVersion")
+            project = ROOT / "examples/websocket/verify"
+            compile_graph((project / "Specification.lean").read_text(), "Specification", work)
+            audit(work, "Version", "Version.rejectLongVersion", lib=project,
+                  requirement="example : Specification.rejectLongVersion Subject.program "
+                              ":= Version.rejectLongVersion")
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
     results(work)
     report(work)

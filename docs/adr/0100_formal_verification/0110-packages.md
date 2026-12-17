@@ -2,6 +2,10 @@
 
 Status: Proposed
 
+[ADR 0140](../0140-required-lean-proofs.md) covers
+the dependency-free Lean subset on macOS. Proof runs start clean.
+Veil jobs and trace replay remain open.
+
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
 ## Context

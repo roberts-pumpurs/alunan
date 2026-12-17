@@ -114,7 +114,7 @@ fn ownership_model_inventory_checks_source_sites_across_erasure() {
             let roots = graph
                 .select(false, None, Some("rust-checksum"), true)
                 .unwrap();
-            let resolution = graph.resolve(&roots, true).unwrap();
+            let resolution = graph.resolve(&roots, true, None).unwrap().rust;
             Sources::load_root(&roots[0], Some(&graph), Some(&resolution[&file].selection)).unwrap()
         } else {
             Sources::load_root(&root, None, None).unwrap()

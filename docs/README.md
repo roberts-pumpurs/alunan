@@ -183,6 +183,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0137. Matcher totality](adr/0137-matcher-totality.md) | Accepted for the checked IR prototype | Prove byte-string occurrence, termination and the exact output trace under two handlers. |
 | [0138. Retry model](adr/0138-retry-model.md) | Accepted for the finite protocol fixture | Replay a lost reply and identify two ways to charge twice. |
 | [0139. Report refinement](adr/0139-report-refinement.md) | Accepted for the checked IR prototype | Prove request order, reply identity and return values for one report. |
+| [0140. Required Lean proofs](adr/0140-required-lean-proofs.md) | Accepted for dependency-free Lean projects on macOS | Check approved package claims before installing or running a binary. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

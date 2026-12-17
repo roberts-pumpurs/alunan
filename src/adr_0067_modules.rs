@@ -40,6 +40,7 @@ struct Import {
 }
 #[derive(Default)]
 struct Module {
+    from_disk: bool,
     path: PathBuf,
     text: String,
     tokens: Vec<(usize, usize)>,
@@ -203,6 +204,7 @@ pub struct ResolvedFile {
 
 use crate::data::Span;
 pub struct Original {
+    pub from_disk: bool,
     pub text: String,
     edits: Vec<(Span, Span)>,
 }
@@ -285,6 +287,7 @@ impl Tree {
         let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let dir = parent.map_or_else(|| path.parent().unwrap(), |(_, dir)| dir);
         let id = self.collect(path, text, parent.map(|p| p.0), dir)?;
+        self.modules[id].from_disk = true;
         self.stack.remove(&real);
         Ok(id)
     }
@@ -848,6 +851,7 @@ impl Tree {
             text,
             end: m.end,
             original: Some(Original {
+                from_disk: m.from_disk,
                 text: std::mem::take(&mut m.text),
                 edits,
             }),

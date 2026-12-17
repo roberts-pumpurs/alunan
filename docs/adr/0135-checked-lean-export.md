@@ -8,7 +8,7 @@ Can a four-byte WebSocket version reach the digit loop?
 
 ```sh
 rg -n 'validVersion|Version.Supported' examples/websocket/src/handshake.alu
-rg -n 'rejectLongVersion|def step|def Program.run' verification
+rg -n 'rejectLongVersion|def step|def Program.run' verification examples/websocket/verify
 cargo build --locked
 (cd examples/websocket && ../../target/debug/alunan dump-lean --locked \
   --bin server --item handshake.alu::validVersion) > target/Subject.lean
@@ -17,7 +17,7 @@ cargo build --locked
 [The parser](../../examples/websocket/src/handshake.alu) rejects lengths
 above three before the first index. Follow the first two branches in
 the dump. Both rejection edges reach the same return. The
-[theorem](../../verification/Version.lean) covers every representable
+[theorem](../../examples/websocket/verify/Version.lean) covers every representable
 byte string of length four or more. The exported graph returns false
 within ten steps. The caller separately checks for version 13.
 
@@ -78,6 +78,5 @@ to translate the source correctly. [The second version](0136-lean-requests.md)
 adds calls, capture-free handlers and Result propagation. Refinements
 remain unsupported. Each dump uses the name `Subject` in an isolated Lean
 project. The fingerprints grant no cache reuse or proof identity.
-[Proof packages](0100_formal_verification/0110-packages.md) still need
-to bind a reviewed claim to its exact inputs. Ordinary Alunan builds
-and checks require no Lean installation.
+[Required Lean proofs](0140-required-lean-proofs.md) bind a reviewed
+claim to its inputs. Packages without claims need no Lean installation.

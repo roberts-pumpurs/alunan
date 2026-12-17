@@ -3293,3 +3293,88 @@ pub use frame::{Opcode, Frame};
 
 #[path = "packages/rust.rs"]
 mod rust;
+
+const PROOF: &str = "
+[verify.answer]
+kind = 'lean'
+root = 'lib::inner.alu::value'
+project = 'verification'
+spec = 'Spec.ready'
+proof = 'Proof.ready'
+";
+
+#[test]
+fn only_selected_members_require_their_proofs() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(dir, "shared/alunan.toml", &(manifest("shared") + PROOF));
+    ok(dir, &["check", "-p", "app"]);
+    ok(dir, &["run", "-p", "app", "--locked"]);
+    for cmd in ["check", "build"] {
+        err(dir, &[cmd, "--workspace", "--locked"], "verification lock");
+    }
+    for args in [
+        vec!["verify", "-p", "app"],
+        vec!["verify", "lock", "-p", "app"],
+    ] {
+        err(dir, &args, "no verification jobs");
+    }
+    let snapshot = fs::read(dir.join("alunan.lock")).unwrap();
+    let extracted = ok(
+        dir,
+        &["verify", "extract", "answer", "-p", "shared", "--locked"],
+    );
+    assert!(String::from_utf8_lossy(&extracted.stdout).contains("theorem checked"));
+    err(dir, &["verify", "prove", "other"], "found 0");
+    err(dir, &["verify", "lock", "--locked"], "usage:");
+    assert_eq!(fs::read(dir.join("alunan.lock")).unwrap(), snapshot);
+}
+
+#[test]
+fn proof_names_resolve_in_the_selected_package() {
+    let tmp = setup();
+    let dir = tmp.path();
+    write(dir, "shared/alunan.toml", &(manifest("shared") + PROOF));
+    let app = fs::read_to_string(dir.join("app/alunan.toml")).unwrap();
+    write(
+        dir,
+        "app/alunan.toml",
+        &(app + &PROOF.replace("lib::inner.alu::value", "app::main")),
+    );
+    err(
+        dir,
+        &["verify", "extract", "answer", "--workspace"],
+        "found 2",
+    );
+    write(dir, "shared/src/bin/unrelated.alu", "fn broken(");
+    ok(dir, &["verify", "extract", "answer", "-p", "shared"]);
+    err(dir, &["run", "-p", "app"], "verification lock");
+}
+
+#[test]
+fn invalid_proof_declarations_fail_before_resolution() {
+    let tmp = setup();
+    let dir = tmp.path();
+    for (job, reason) in [
+        (format!("{PROOF}skip = true"), "unknown field"),
+        (format!("{PROOF}{PROOF}"), "duplicate"),
+        (
+            PROOF.replace("lib::", "absent::"),
+            "unknown verification root",
+        ),
+        (
+            PROOF.replace("Spec.ready", "Proof.spec"),
+            "separate modules",
+        ),
+        (PROOF.replace("Proof.ready", "Proof."), "Module.declaration"),
+        (
+            PROOF.replace("'verification'", "'../other'"),
+            "package-relative",
+        ),
+        (PROOF.replace("'lean'", "'other'"), "unknown variant"),
+    ] {
+        write(dir, "shared/alunan.toml", &(manifest("shared") + &job));
+        err(dir, &["check"], reason);
+        assert!(!dir.join("alunan.lock").exists());
+    }
+}

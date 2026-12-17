@@ -1,0 +1,6 @@
+[verify.version]
+kind = "lean"
+root = "server::handshake.alu::validVersion"
+project = "verify"
+spec = "Specification.rejectLongVersion"
+proof = "Version.rejectLongVersion"

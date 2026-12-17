@@ -355,12 +355,17 @@ impl Graph<'_, '_> {
     }
 }
 
-pub fn export(
+pub struct Export {
+    pub data: String,
+    pub map: String,
+}
+
+pub fn extract(
     program: &Program,
     sources: &Sources,
     item: &str,
     assumptions: &[String],
-) -> std::result::Result<String, String> {
+) -> std::result::Result<Export, String> {
     let (path, name) = item
         .rsplit_once("::")
         .map_or((None, item), |(path, name)| (Some(path), name));
@@ -428,9 +433,16 @@ pub fn export(
         .unwrap();
         writeln!(map, " {} {}", range.start, range.end).unwrap();
     }
-    let semantic = blake3::hash(format!("Alunan.V3\n{data}").as_bytes());
-    let source = blake3::hash(map.as_bytes());
-    Ok(format!(
-        "import Alunan\nopen Alunan.V3\nnamespace Subject\n-- graph {semantic}\n-- source map {source}\ndef program : Program := {data}\ntheorem checked : program.wellFormed = true := by decide +kernel\nend Subject\n{map}"
-    ))
+    Ok(Export { data, map })
+}
+
+impl Export {
+    pub fn render(&self) -> String {
+        let Self { data, map } = self;
+        let semantic = blake3::hash(format!("Alunan.V3\n{data}").as_bytes());
+        let source = blake3::hash(map.as_bytes());
+        format!(
+            "import Alunan\nopen Alunan.V3\nnamespace Subject\n-- graph {semantic}\n-- source map {source}\ndef program : Program := {data}\ntheorem checked : program.wellFormed = true := by decide +kernel\nend Subject\n{map}"
+        )
+    }
 }

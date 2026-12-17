@@ -36,6 +36,15 @@ version from an unsupported version. Only a successful upgrade returns
 `Ok(())`. A rejection returns a `HeaderError`. A failed read or write
 keeps its transfer error.
 
+The [version proof](verify/Version.lean) checks that `validVersion`
+rejects every field longer than three bytes. On macOS with Lean 4.36.0
+installed through elan, run `cargo build --locked` and
+`python3 -u tests/verification.py` from the repository root.
+The test adds [a required claim](verification.toml) to a temporary
+copy of the package. Ordinary builds need no Lean installation.
+See [ADR 0140](../../docs/adr/0140-required-lean-proofs.md) for the
+review and lock steps.
+
 The upgrade calls [SHA-1](../../src/library/sha1.alu) and
 [Base64](../../src/library/base64.alu) in core. The client asks the
 host for random mask bytes. The [masking loop](../../src/library/bytes.alu)

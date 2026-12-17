@@ -223,5 +223,6 @@ a hardware-independent example before adopting it as a general rule.
 * [0109. Safety, liveness and fairness](0100_formal_verification/0109-progress.md)
 * [0110. Verification packages and invalidation](0100_formal_verification/0110-packages.md)
 * [0111. Verification results and trace replay](0100_formal_verification/0111-diagnostics.md)
+* [0140. Required Lean proofs](0140-required-lean-proofs.md)
 * [0112. Proof and state machine views](0100_formal_verification/0112-views.md)
 * [0113. Rust dependencies in formal proofs](0100_formal_verification/0113-rust.md)
