@@ -224,6 +224,7 @@ subset leaves the rest of a proposal open.
 | 0600 | The [store log](adr/0600-store-log.md) validates a transaction before exposing its operations. Both engines match the independent history at all 81 byte cuts. | Recovery assumes a prefix of one append. No filesystem guarantees yet. |
 | 0610 | [Positional reads](adr/0610-positioned-file-reads.md) return a checked prefix without changing the open file's sequential offset. | Managed regular files under the existing read grant. The caller handles short reads and concurrent file changes. |
 | 0620 | [Store commits](adr/0620-store-commit.md) check the existing log before appending, syncing and closing one frame. Replay stops at the first damaged frame. | One writer and a stable, precreated file. A lost acknowledgement requires reconciliation. The filesystem must preserve the synced prefix. |
+| 0640 | [Recovery traces](adr/0640-store-recovery.md) preserve every acknowledged transaction and stop at the first incomplete or damaged frame. | Lean proves the property of accepted traces. Both engines exercise 82 concrete logs. Storage must preserve the acknowledged prefix. |
 
 ### What changed after writing the WebSocket pair
 

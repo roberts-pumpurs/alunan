@@ -186,8 +186,12 @@ The [store commands](../examples/store/README.md) refuse to append
 after a torn or corrupt transaction. A [commit](adr/0620-store-commit.md)
 acknowledges one frame after file sync and close. A writer killed before
 acknowledgement can leave a complete frame. Reopen the log before
-retrying. The [store checklist](implementation.md#durable-store) tracks
-the ordered index, compaction, concurrent readers and recovery proof.
+retrying. [Lean checks](adr/0640-store-recovery.md) that every accepted
+trace retains the acknowledged prefix. Both engines matched on 82 logs.
+A changed decoder turned deletes into empty puts and left every frame
+boundary unchanged. The operation check caught it. The
+[store checklist](implementation.md#durable-store) tracks the ordered
+index, compaction, concurrent readers and proof of the decoder itself.
 
 ## Implementation order
 

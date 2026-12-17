@@ -1,0 +1,17 @@
+use core::bytes::equal;
+use std::io::{Stdin, readExact};
+use trace::{Trace, run};
+
+handler Replay implements Trace {
+    fn emit(data: Bytes) -> Bool needs Stdin, Stall {
+        let mut buf = [0u8; 255];
+        let n = data.len();
+        if n > buf.len() { return false; }
+        let Ok(_read) = readExact(&mut buf[0..n]) else { return false; };
+        equal(data, &buf[0..n])
+    }
+}
+
+fn main() -> Int needs Stdin, Stall {
+    handle run() with Replay
+}

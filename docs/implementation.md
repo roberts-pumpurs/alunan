@@ -157,8 +157,11 @@ independent of the log decoder.
       and the possible outcomes of an interrupted commit.
 - [ ] Compact the log with concurrent readers and one writer. Interrupt
       replacement and check that readers see one complete generation.
-- [ ] Prove recovery for the transitions the store runs. Reject a change
-      that exposes part of a transaction.
+- [x] [Prove recovery for accepted traces](adr/0640-store-recovery.md).
+      [Compare both engines](../tests/store_recovery.py) at every cut of
+      a three-frame log. Reject a delete decoded as a put with an empty value.
+- [ ] Connect the proof to the decoder for arbitrary inputs. Keep the
+      filesystem assumptions explicit.
 
 ## Check and run grep
 
