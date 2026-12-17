@@ -1,0 +1,7 @@
+[package]
+name = "growth"
+version = "0.1.0"
+
+[dependencies]
+store_index = { path = "../.." }
+store_log = { path = "../../../store-log" }

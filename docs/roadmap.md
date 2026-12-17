@@ -180,7 +180,9 @@ transactions. Both engines replayed the same operations as the Python
 reference at all 81 byte cuts of a three-transaction history.
 This comparison runs in memory. On a managed file,
 [`readAt`](adr/0610-positioned-file-reads.md) lets a lookup read a value
-without changing where a sequential scan resumes. An ordered index can
+without changing where a sequential scan resumes. The
+[ordered index](adr/0630-store-index.md) checks a whole transaction
+before applying any of its puts or deletes. It can
 [replace an offset](adr/0381-sequence-assignment.md) in a full sequence
 without allocating. Insertion checks that growth succeeded before
 shifting any entries.
@@ -193,8 +195,8 @@ retrying. [Lean checks](adr/0640-store-recovery.md) that every accepted
 trace retains the acknowledged prefix. Both engines matched on 82 logs.
 A changed decoder turned deletes into empty puts and left every frame
 boundary unchanged. The operation check caught it. The
-[store checklist](implementation.md#durable-store) tracks the ordered
-index, compaction, concurrent readers and proof of the decoder itself.
+[store checklist](implementation.md#durable-store) tracks compaction,
+concurrent readers and proof of the decoder itself.
 
 ## Implementation order
 

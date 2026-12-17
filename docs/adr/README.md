@@ -237,6 +237,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0522. Keep the static TLS provider outside Alunan](0522-static-tls-provider.md)
 * [0600. Commit one batch of store operations per log frame](0600-store-log.md)
 * [0620. Check the log before appending one transaction](0620-store-commit.md)
+* [0630. Rebuild an ordered index over complete log transactions](0630-store-index.md)
 * [0640. Check recovery against the running log reader](0640-store-recovery.md)
 
 ### Hardware libraries

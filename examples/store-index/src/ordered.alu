@@ -1,0 +1,93 @@
+use alloc::*;
+use store_log::{Kind, Operation};
+
+pub struct Entry implements Copy {
+    pub keyStart: usize,
+    pub keyEnd: usize,
+    pub valueStart: usize,
+    pub valueEnd: usize,
+}
+
+pub enum Missing { Absent }
+
+enum Order { Before, Equal, After }
+
+fn compare(a: Bytes, b: Bytes) -> Order {
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        if a[i] < b[i] { return Order.Before; }
+        if a[i] > b[i] { return Order.After; }
+        i += 1;
+    }
+    if i < a.len() { return Order.After; }
+    if i < b.len() { return Order.Before; }
+    Order.Equal
+}
+
+enum Vacant { At(usize) }
+
+fn search(data: Bytes, items: &[Entry], live: { n: usize | n <= items.len() }, key: Bytes)
+    -> Result<{ at: usize | at < live }, Vacant> {
+    let mut first = 0;
+    let mut limit = live;
+    while first < limit {
+        let mid = first + (limit - first) / 2;
+        let entry = items[mid];
+        if entry.keyStart > entry.keyEnd || entry.keyEnd > data.len() { break; }
+        match compare(key, &data[entry.keyStart..entry.keyEnd]) {
+            Order.Before => { limit = mid; },
+            Order.Equal => { return Ok(mid); },
+            Order.After => { first = mid + 1; },
+        };
+    }
+    Err(Vacant.At(first))
+}
+
+pub fn find(data: Bytes, items: &[Entry], live: usize, key: Bytes) -> Result<Entry, Missing> {
+    if live > items.len() { return Err(Missing.Absent); }
+    match search(data, items, live, key) {
+        Ok(at) => Ok(items[at]),
+        Err(_) => Err(Missing.Absent),
+    }
+}
+
+pub fn apply<A>(data: Bytes, entries: &mut Sequence<Entry, A>, live: usize, op: Operation, alloc: &mut Allocator<A>)
+    -> Result<usize, OutOfMemory> needs Alloc<A>, Free<A> {
+    let { kind, keyStart, keyEnd, valueStart, valueEnd } = move op;
+    if live > entries.len() || keyStart > keyEnd || keyEnd > data.len() { return Ok(live); }
+    let entry = Entry { keyStart, keyEnd, valueStart, valueEnd };
+    let at = match search(data, entries.items(), live, &data[keyStart..keyEnd]) {
+        Ok(slot) => {
+            if kind == Kind.Put {
+                entries[slot] = copy entry;
+                return Ok(live);
+            }
+            let mut i = slot + 1;
+            while i < live {
+                let items = entries.items();
+                let next = items[i];
+                entries[i - 1] = copy next;
+                i += 1;
+            }
+            return Ok(live - 1);
+        },
+        Err(Vacant.At(slot)) => slot,
+    };
+    if kind == Kind.Delete { return Ok(live); }
+    if live == entries.len() {
+        appendGrowing(entries, copy entry, alloc)?;
+        if at == live { return Ok(entries.len()); }
+    }
+    if live < entries.len() {
+        let mut i = live;
+        while i > at {
+            let items = entries.items();
+            let previous = items[i - 1];
+            entries[i] = copy previous;
+            i -= 1;
+        }
+        entries[i] = copy entry;
+        return Ok(live + 1);
+    }
+    Ok(live)
+}

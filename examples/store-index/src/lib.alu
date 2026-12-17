@@ -1,0 +1,60 @@
+mod ordered;
+
+use alloc::{Allocator, OutOfMemory, Sequence};
+use store_log::{Stop, nextOperation, readTransaction};
+use crate::ordered::{apply, find};
+pub use crate::ordered::{Entry, Missing};
+
+pub struct Index {
+    live: usize,
+    pub end: usize,
+    pub stop: Stop,
+}
+
+pub fn emptyIndex() -> Index {
+    Index { live: 0, end: 0, stop: Stop.End }
+}
+
+pub fn entryAt(index: &Index, items: &[Entry], at: usize) -> Result<Entry, Missing> {
+    if at >= index.live || at >= items.len() { return Err(Missing.Absent); }
+    Ok(items[at])
+}
+
+pub fn lookup(index: &Index, items: &[Entry], data: Bytes, key: Bytes) -> Result<Entry, Missing> {
+    find(data, items, index.live, key)
+}
+
+pub fn rebuild<A>(data: Bytes, index: &mut Index, alloc: &mut Allocator<A>)
+    -> Result<Sequence<Entry, A>, OutOfMemory> needs Alloc<A>, Free<A> {
+    let mut entries: Sequence<Entry, A> = Sequence.empty();
+    let mut live = 0;
+    let mut end = 0;
+    index.live = 0;
+    index.end = 0;
+    index.stop = Stop.End;
+    while end < data.len() {
+        let mut tx = match readTransaction(data, end) {
+            Ok(tx) => move tx,
+            Err(Stop.Incomplete) => { index.stop = Stop.Incomplete; break; },
+            Err(Stop.Corrupt) => { index.stop = Stop.Corrupt; break; },
+            Err(Stop.End) => { break; },
+        };
+        if tx.next <= end { index.stop = Stop.Corrupt; break; }
+        let mut remaining = tx.next - end;
+        end = tx.next;
+        while remaining > 0 {
+            remaining -= 1;
+            let Ok(op) = nextOperation(data, &mut tx) else { break; };
+            live = match apply(data, &mut entries, live, move op, alloc) {
+                Ok(n) => n,
+                Err(err) => {
+                    Sequence.free(move entries, alloc);
+                    return Err(move err);
+                },
+            };
+        }
+    }
+    index.live = live;
+    index.end = end;
+    Ok(move entries)
+}

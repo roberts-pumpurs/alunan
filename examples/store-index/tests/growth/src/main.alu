@@ -1,0 +1,38 @@
+use alloc::*;
+use store_index::{emptyIndex, entryAt, lookup, rebuild};
+use store_log::{Kind, Operation, Stop, append};
+
+fn exercise<A>(data: Bytes, alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A> {
+    let mut index = emptyIndex();
+    let Ok(entries) = rebuild(data, &mut index, alloc) else {
+        if index.end == 0 { return 3; }
+        return 1;
+    };
+    defer Sequence.free(move entries, alloc);
+    if index.end != data.len() || index.stop != Stop.End { return 1; }
+    let Ok(last) = entryAt(&index, entries.items(), 4) else { return 1; };
+    let Ok(middle) = lookup(&index, entries.items(), data, b"c") else { return 1; };
+    if last.keyStart == 12 && middle.keyStart == 48 { 0 } else { 1 }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int needs Alloc<A>, Free<A>, Alloc, Free, Reset {
+    let mut log = [0u8; 64];
+    let first = &[Operation { kind: Kind.Put, keyStart: 4, keyEnd: 5, valueStart: 0, valueEnd: 0 }];
+    let second = &[
+        Operation { kind: Kind.Put, keyStart: 3, keyEnd: 4, valueStart: 0, valueEnd: 0 },
+        Operation { kind: Kind.Put, keyStart: 1, keyEnd: 2, valueStart: 0, valueEnd: 0 },
+        Operation { kind: Kind.Put, keyStart: 0, keyEnd: 1, valueStart: 0, valueEnd: 0 },
+        Operation { kind: Kind.Put, keyStart: 2, keyEnd: 3, valueStart: 0, valueEnd: 0 }
+    ];
+    let Ok(at) = append(&mut log, 0, b"abcde", first) else { return 1; };
+    let Ok(n) = append(&mut log, at, b"abcde", second) else { return 1; };
+    if n > log.len() { return 1; }
+    let data = &log[0..n];
+    let mut pool = Arena.fixed(224);
+    let status: Int = with allocator(pool) as scratch<S> {
+        exercise(data, scratch)
+    };
+    pool.reset();
+    if status != 3 { return 1; }
+    exercise(data, alloc)
+}

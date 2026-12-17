@@ -151,7 +151,7 @@ independent of the log decoder.
       Distinguish an incomplete tail from a corrupt record.
 - [x] [Read a value at its offset](adr/0610-positioned-file-reads.md) under an existing file grant.
       Preserve the file position used by sequential reads.
-- [ ] Build an ordered index of keys and value offsets. Check replacement,
+- [x] [Index keys and value offsets in byte order](adr/0630-store-index.md). Check replacement,
       deletion, duplicate keys and allocation failure.
 - [x] [Commit to a real file and reopen it](adr/0620-store-commit.md). Interrupt writes, syncs and
       acknowledgements. Document the guarantees required of the filesystem

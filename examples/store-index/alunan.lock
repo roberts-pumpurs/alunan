@@ -1,0 +1,16 @@
+version = 1
+
+[[package]]
+name = "store_index"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+store_log = "../store-log"
+
+[[package]]
+name = "store_log"
+version = "0.1.0"
+source = "../store-log"
+
+[package.dependencies]
