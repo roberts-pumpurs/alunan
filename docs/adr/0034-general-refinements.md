@@ -147,8 +147,9 @@ on every open. The writer still has to handle insufficient space.
 2. Accept both forms after the guard in `main`. Remove it and reject
    the direct call at its argument and the typed binding at its
    assignment. Restore it and expect one validation in both cases.
-3. Prove the log writer's byte layout. Reject an unchecked stem.
-   Count checks of the components and the completed name separately.
+3. Prove the [log writer's byte layout](0286-assembled-paths.md).
+   Reject an unchecked stem. Count checks of the components and the
+   completed name separately.
 4. Measure clean and incremental checks. Edit a loop body while
    preserving its contract, then weaken that contract. Compare which
    callers need checking again. Change the predicate and compare

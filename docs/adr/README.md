@@ -149,6 +149,7 @@ a hardware-independent example before adopting it as a general rule.
 
 * [0029. Scoped file I/O](0029-scoped-io.md)
 * [0033. Checked paths](0033-checked-paths.md)
+* [0286. Prove a path from the bytes written into a caller's array](0286-assembled-paths.md)
 * [0035. Library policies](0035-library-policies.md)
 * [0064. Streaming input](0064-streaming-input.md)
 * [0083. Scoped streams](0083-scoped-streams.md)
