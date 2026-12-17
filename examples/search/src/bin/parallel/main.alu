@@ -91,10 +91,17 @@ fn scan<A>(
         if n == 0 {
             if pending.len() == 0 { return Ok(report.found); }
             appendGrowing(&mut pending, b"\n", alloc)?;
-        } else {
-            appendGrowing(&mut pending, &chunk[0..end], alloc)?;
         }
-        if end > 0 || n == 0 {
+        let mut start = 0;
+        while start < end || n == 0 {
+            let mut stop = end;
+            if start < end && pending.len() > chunk.len() - end {
+                // Finish the carried line alone. Only one line may exceed the batch limit.
+                stop = fieldEnd(&chunk[0..end], start, b'\n');
+                if stop == end { return Err(BatchError.Failed); }
+                stop += 1;
+            }
+            appendGrowing(&mut pending, &chunk[start..stop], alloc)?;
             let lines = pending.bytes();
             if !matchBatch(lines, pattern, workers, &mut flags, alloc)? {
                 return Err(BatchError.Failed);
@@ -102,6 +109,7 @@ fn scan<A>(
             report.writeBatch(path, output, lines, flags.bytes())?;
             if n == 0 { return Ok(report.found); }
             pending.clear();
+            start = stop;
         }
         appendGrowing(&mut pending, &chunk[end..n], alloc)?;
     }
