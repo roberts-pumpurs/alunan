@@ -291,6 +291,8 @@ builds outside the checkout. Its caller needs no allocator or host
 services. WebSocket upgrades and temporary issue sessions now import
 it through their manifests. Removing the old export left 249 public
 paths under the same three roots, with 59 implicit names.
+The [Cargo test](research/library-inventory.md#review-changes-to-compiler-exports)
+checks registered exports against the reviewed bindings.
 
 ## Implementation order
 

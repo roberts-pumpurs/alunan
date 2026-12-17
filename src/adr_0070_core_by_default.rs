@@ -502,3 +502,38 @@ pub fn check_flat(
     }
     Ok(())
 }
+
+#[test]
+fn registered_exports_have_reviewed_bindings() {
+    let inventory = std::fs::read_to_string("docs/research/library-inventory-alunan.tsv").unwrap();
+    let mut reviewed = std::collections::BTreeMap::new();
+    for row in inventory.lines().skip(1) {
+        let mut fields = row.split('\t');
+        let [path, route, kind, _, symbol] = std::array::from_fn(|_| fields.next().unwrap());
+        let space = match kind {
+            "fn" | "handler" => Space::Value,
+            _ => Space::Type,
+        };
+        assert!(reviewed.insert(path, (route, space, symbol)).is_none());
+    }
+
+    assert_eq!(LIBRARIES[0].0, "core");
+    let builtin = LIBRARIES
+        .iter()
+        .map(|&(module, names)| (module, names, true));
+    let sources = SOURCES.iter().map(|s| (s.module, s.exports, false));
+    for (module, names, is_builtin) in builtin.chain(sources) {
+        for name in names {
+            let path = format!("{module}::{name}");
+            let Some((route, space, symbol)) = reviewed.remove(path.as_str()) else {
+                panic!("unreviewed or duplicate export {path}, see ADR 1100");
+            };
+            let (actual, binding) = resolve(&path).unwrap();
+            assert_eq!((actual, binding.as_str()), (space, symbol), "{path}");
+            assert_eq!(is_builtin, route.starts_with("LIBRARIES"), "{path}");
+            if is_builtin {
+                assert_eq!(optional(name), module != "core", "{path}");
+            }
+        }
+    }
+}

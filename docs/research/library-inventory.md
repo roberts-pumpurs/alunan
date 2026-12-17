@@ -34,6 +34,24 @@ test left only line 13 for that file in the Base64 row. The lookup
 check now reads the current source, checks each path under its own alias
 and requires the old Base64 export to be absent.
 
+## Review changes to compiler exports
+
+Run `cargo test --locked --bin alunan registered_exports_have_reviewed_bindings`.
+The [test](../../src/adr_0070_core_by_default.rs) checks the two tables
+that supply imports. For every registered path it compares the resolved
+symbol, type or value namespace, and registration table with the
+[reviewed inventory](library-inventory-alunan.tsv). It also checks that
+only `core` heads the table of names available without a module import.
+The test runs in the ordinary Cargo suite.
+
+A removal can leave a historical row. The [lookup check](../../scripts/library-inventory/lookup.py)
+separately verifies that the old Base64 import fails. To propose a new
+compiler path, explain which language rule or provider check requires it,
+review the generated row and include it in the change. The test cannot
+detect an unqualified operation implemented entirely outside these
+tables. Review the [bare-name list](../../scripts/library-inventory/alunan.py)
+when changing the parser or lowering.
+
 ## Public paths before extraction
 
 | Root | Alunan child modules | Alunan declarations | Rust 1.99.1 child modules | Rust 1.99.1 declarations |

@@ -233,6 +233,8 @@ needs one observable result across the service, database and live clients.
 
 - [x] [Inventory reserved roots, implicit names and public paths](adr/1100-library-inventory.md).
       Check imports and record the caller search at a fixed revision.
+- [x] [Check registered exports against the reviewed inventory](research/library-inventory.md#review-changes-to-compiler-exports).
+      Reject an unlisted path, changed symbol, namespace or registration table.
 - [x] [Build Base64 outside the source tree](adr/1101-base64-package.md).
       Check missing dependencies, short writes and both engines.
 - [x] Migrate WebSocket handshakes, session issuance and codec tests.
