@@ -14,7 +14,7 @@ TARGETS = {64: [], 32: ["--target", "wasm32-wasip2"]}
 
 def lean(*args, status=0):
     result = subprocess.run(
-        ["lean", *args], cwd=work, capture_output=True, text=True,
+        ["lean", *args], cwd=work, capture_output=True, text=True, check=False,
         env={**os.environ, "LEAN_PATH": str(work)},
     )
     assert result.returncode == status, result.stdout + result.stderr
@@ -29,7 +29,7 @@ def subject(graph):
 def prove(item, source, options=()):
     result = subprocess.run(
         [ALUNAN, "prove-lean", "--item", item, *options, source],
-        capture_output=True, text=True,
+        capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stderr
     assert f"proved Obligations.total for {item}" in result.stderr
@@ -40,7 +40,7 @@ def prove(item, source, options=()):
 def check_scan(bits, options):
     result = subprocess.run(
         [ALUNAN, "prove-lean", "--item", "scan", *options, SOURCE],
-        capture_output=True, text=True,
+        capture_output=True, text=True, check=False,
     )
     assert result.returncode == 2, result.stderr
     assert "theorem total" in result.stdout and "sorry" not in result.stdout

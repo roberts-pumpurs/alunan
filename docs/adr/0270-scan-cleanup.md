@@ -52,9 +52,17 @@ catch-all arm.
 Run `cargo build --locked`, `cargo test --locked --test lean` and
 `python3 -Bu tests/lean.py` with Lean 4.36.0 and a C compiler.
 
-To inspect the 32-bit graph, remove the driver's `main` with the same
-`sed` command and add `--target wasm32-wasip2` to `dump-lean`. That
-target has no launcher for the driver's argument list.
+The suite checks all six theorems on both 64-bit and 32-bit graphs
+and verifies the width in Lean. To inspect the 32-bit graph, remove
+the driver’s `main` with the same `sed` command and add
+`--target wasm32-wasip2` to `dump-lean`. That target has no launcher
+for the driver’s argument list. Only the native run compares all three
+engines.
+
+Run `cargo test --locked --bin alunan scan_trace -- --ignored --nocapture`
+to inspect cancellation in the original program without the driver.
+The probe checks status 1, two allocation requests and no live blocks
+on return.
 
 The [checks](../../verification/ScanChecks.lean) require each run to
 return within 256 steps. They compare the signed status, final reader

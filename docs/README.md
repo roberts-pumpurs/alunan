@@ -302,6 +302,8 @@ driver and interrupt APIs to the rules they depend on.
 | [0266. Allow other peers to act before the replacement's first frame](adr/0266-replacement-first-frame.md) | Accepted for the prototype | Let another peer complete a UTF-8 character before a replacement reads its first fragment. Check the updated offset after the read. |
 | [0267. Restrict compile-time environment reads in local Rust libraries](adr/0267-rust-entropy-environment.md) | Accepted on native targets | Reject a local library under an entropy graph grant if rustc records an environment input outside the reviewed Cargo names and versions. |
 | [0268. Allow peer progress between retirement and replacement admission](adr/0268-replacement-lifetime.md) | Accepted for the prototype | Let another connection advance before and after the new admission. Preserve that progress and keep the retired admission unavailable. |
+| [0269. Prove totality for a mutable word receiver](adr/0269-usize-receiver-totality.md) | Accepted for the prototype | Check every valid initial count for `Counter.next`. Show the remaining loop goal and both call sites in `scan`. |
+| [0270. Check cleanup and output across a fallible scan](adr/0270-scan-cleanup.md) | Accepted for the prototype | Check which buffers survive a cancelled read, which bytes reach the writer and which signed status returns. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

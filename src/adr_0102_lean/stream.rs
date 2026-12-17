@@ -111,9 +111,12 @@ fn interpreter_trace() {
 #[test]
 #[ignore = "tests/lean.py compares the trace with Lean and C"]
 fn scan_trace() {
-    let source = std::fs::read_to_string(std::env::var_os("ALUNAN_TEST_SCAN").unwrap()).unwrap();
+    let path = std::env::var_os("ALUNAN_TEST_SCAN")
+        .unwrap_or_else(|| "tests/programs/fallible-cursor.alu".into());
+    let source = std::fs::read_to_string(path).unwrap();
     let program = compile(&source).unwrap();
-    for case in std::env::var("ALUNAN_TEST_CASES").unwrap().lines() {
+    let cases = std::env::var("ALUNAN_TEST_CASES").unwrap_or_else(|_| "cancellation 0 0 0".into());
+    for case in cases.lines() {
         let mut fields = case.split_whitespace();
         let name = fields.next().unwrap();
         let mode: usize = fields.next().unwrap().parse().unwrap();
@@ -132,7 +135,12 @@ fn scan_trace() {
             &mut io::sink(),
             &mut blocks,
         );
-        println!(" {}", result.unwrap());
+        let status = result.unwrap();
+        println!(" {status}");
+        if name == "cancellation" {
+            assert_eq!(status, 1);
+            assert_eq!(blocks.requests, 2);
+        }
         assert!(blocks.live.is_empty());
     }
 }

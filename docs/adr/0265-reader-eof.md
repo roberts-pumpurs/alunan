@@ -59,6 +59,6 @@ unchanged. The extra request breaks `latched`. Clearing the flag at EOF
 instead lets the second pull return 255. Replacing `Cancelled` with
 `Reset` breaks the error check even though the count and flag agree.
 
-These four cases cover the reader and the specialized helper. The
-machine does not run the allocation and cleanup in `scan` or export
-its `Int` result.
+These four cases cover the reader and the specialized helper.
+[ADR 0270](0270-scan-cleanup.md) checks allocation, cleanup and
+the signed return value of `scan` separately.

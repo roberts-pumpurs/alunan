@@ -24,6 +24,7 @@ calls](../0195-repeated-loop-calls.md) can pass a scalar result into the next lo
 [Entry guards](../0233-entry-guards.md) pass branch facts into the returns and the loop induction.
 [Inner branches](../0243-inner-update-branches.md) check both reads before a two-byte step and justify each single-byte fallback.
 [Nested search breaks](../0252-nested-search-break.md) carry the guard facts into the full-match test.
+[Mutable receivers](../0269-usize-receiver-totality.md) with one unrefined `usize` field can enter a proof with the full target range.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

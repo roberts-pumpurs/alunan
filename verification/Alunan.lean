@@ -56,7 +56,7 @@ def Ty.limit (bits : Nat) : Ty → Nat
   | .usize => 2^bits
   | .int | .optionalByte | .cell | .boolCell | .writeError | .bytes | .array | .allocator | .buffer | .result .. | .capture .. => 0
 
-private def Ty.cellField : Ty → Option Ty
+@[simp] private def Ty.cellField : Ty → Option Ty
   | .cell => some .usize
   | .boolCell => some .bool
   | _ => none

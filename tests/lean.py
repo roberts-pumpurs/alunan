@@ -432,8 +432,9 @@ def ready_binary(work, code, paired=False):
     probe = "write-pair.c" if paired else "write-ready.c"
     task = "static _Thread_local Task *current_task;"
     hooks = [
-        ("static Result write_prefix(", "static ssize_t scripted_write(int, const void *, size_t);\n"
-         "static Result write_prefix("),
+        ("static Result write_prefix(",
+         ("static ssize_t scripted_write(int, const void *, size_t);\n"
+          "static Result write_prefix(")),
         ("write(fd, src.data, request)", "scripted_write(fd, src.data, request)"),
         (task, task + "\n" + (LIB / probe).read_text()),
         ("current_task = NULL;", """current_task = NULL;
@@ -649,9 +650,15 @@ def scan(work):
         return observed
 
     original = dict(zip(cases, compare(source, cases), strict=True))
-    audit(work, "ScanChecks", "ScanChecks.cancelled", "ScanChecks.exhausted", "ScanChecks.failed",
-          "ScanChecks.ignoredAllocation", "ScanChecks.failedAllocation", "ScanChecks.failedOutput",
-          "Subject.MachineView.agrees")
+    # The wasm32 target accepts the installed handler but has no argv launcher.
+    for bits, target in [(64, []), (32, ["--target", "wasm32-wasip2"])]:
+        if target:
+            installed, _ = driver.read_text().split("fn main<A>(")
+            driver.write_text(installed)
+            compile_graph(export("installed", "--machine", *target, driver), "MachineRoot", work)
+        audit(work, "ScanChecks", "ScanChecks.cancelled", "ScanChecks.exhausted", "ScanChecks.failed",
+              "ScanChecks.ignoredAllocation", "ScanChecks.failedAllocation", "ScanChecks.failedOutput",
+              "Subject.MachineView.agrees", requirement=f"example : Subject.program.bits = {bits} := rfl")
 
     free = "Buffer.free(move outer, alloc);"
     early = source.replace("defer " + free, "").replace("return 7;", free + " return 7;")

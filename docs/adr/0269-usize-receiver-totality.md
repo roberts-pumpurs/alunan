@@ -30,6 +30,11 @@ Lean checks entry against the graph's parameter types and checks the
 target width. The theorem requires a finite run with no events and a
 valid value of the declared result type.
 
+The [reader](0265-reader-eof.md) stores a Boolean in the same kind
+of cell. Lean simplifies `Ty.cellField` at entry to recover the field
+type from the graph. The count must fit a target word. The EOF flag
+must fit a Boolean.
+
 The [machine](../../verification/Alunan.lean) encodes a comparison as
 one or zero. A branch tests that number against one. For acyclic proofs,
 [branchBool](../../src/adr_0110_verification/obligations/branch_bool.lean)

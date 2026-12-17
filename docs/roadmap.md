@@ -74,6 +74,12 @@ the remaining P2 extensions.
    exact match. If two arms reach another decision, the open fuel
    goal shows three comparison spans and both inputs' bounds. Next,
    share the proof after that join.
+   [Mutable word receivers](adr/0269-usize-receiver-totality.md) include
+   the finite cursor's `Counter.next`. Run `python3 -Bu tests/cursor-obligations.py`.
+   Reverse the zero guard and require failure at zero. Check the
+   32-bit proof against the 64-bit graph and require a width error.
+   The open goal for `scan` includes the initial count bound and both
+   calls. To close it, prove that each `Some` lowers the remaining count.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins
@@ -114,10 +120,14 @@ the remaining P2 extensions.
    the error. The [I/O reader](adr/0265-reader-eof.md) makes one read
    for two pulls at EOF. Move the guard below the read. Both replies
    and the final flag stay the same, but all three engines detect a
-   second read. Next, cover the [full scan](../tests/programs/fallible-cursor.alu)
-   including its `Int` result and buffer cleanup on cancellation.
-   The [lending scan](../tests/programs/lending-cursor.alu)
-   still stops at the two-field `Pairs` constructor during export.
+   second read. Six scripts drive the [full scan](adr/0270-scan-cleanup.md)
+   through cancellation, EOF, a bounds error, two refused allocations
+   and a broken pipe. Check the signed status and the order of reads,
+   releases and line requests. Moving a release or changing `body` to
+   `BODY` must fail the trace check even when the status agrees.
+   Next, export the [lending scan](../tests/programs/lending-cursor.alu)
+   through the two-field `Pairs` constructor. Check both overlapping
+   views of `abc`, the final offset and exhaustion on short inputs.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run

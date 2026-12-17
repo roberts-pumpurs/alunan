@@ -67,7 +67,9 @@ the move with a copy breaks `consumed`. Decrementing before returning
 three engines then observe a final count of 2.
 
 These checks cover four inputs. The failure occurs on the first read.
-They do not prove termination for arbitrary cursors. The exporter still
-rejects receivers with multiple fields. [ADR 0265](0265-reader-eof.md)
+[ADR 0269](0269-usize-receiver-totality.md) proves that a single
+`Counter.next` call terminates for every valid count. The loop in
+`scan` still needs a progress proof. The exporter rejects receivers
+with multiple fields. [ADR 0265](0265-reader-eof.md)
 checks `Reader.ended` in the [I/O cursor](../../tests/programs/fallible-cursor.alu).
-Its `scan` still needs an `Int` result.
+[ADR 0270](0270-scan-cleanup.md) checks its `scan` result and cleanup.
