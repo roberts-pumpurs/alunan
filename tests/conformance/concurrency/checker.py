@@ -73,6 +73,8 @@ def checker(alunan):
     cut = (LIBRARY / "cut-sequence.alu").read_text()
     call = "cutOnWorkers(&mut data, cuts.items(), mark)"
     check(cut)
+    check(cut.replace("if data.len() == 0 { return 1; }", ""),
+          ("data[0]", "cannot prove the byte index is below the slice length"))
     before, after = cut.split(f"{call};")
     check(f"{before}{call};\n        if status != 0 {{ data.clear(); }}{after}")
     check(cut.replace("equal(data.bytes(),", "equal(bytes,"),
