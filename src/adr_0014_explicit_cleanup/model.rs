@@ -2,8 +2,8 @@
 //! the owner slots are independent so the invariant can detect a leak
 //! or duplicate owner. A view records its owner, block and the version of the bytes it saw.
 use crate::{
-    compiler::{compile, lower_source},
-    data::{Body, Exit, Op},
+    compiler::{Program, compile, lower_source},
+    data::{Body, Exit, LineOutput, LocalId, Op, Ty},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +11,7 @@ enum Step {
     Borrow { owner: usize, slot: usize },
     LastUse(usize),
     Clear(usize),
+    Grow(usize),
     Move,
     Swap,
     Free(usize),
@@ -71,7 +72,7 @@ impl State {
                 LastUse(slot) => self.views[slot].is_some(),
                 Move => exclusive(0) && self.owners[1].is_none(),
                 Swap => exclusive(0) && exclusive(1),
-                Clear(i) | Free(i) => exclusive(i),
+                Clear(i) | Grow(i) | Free(i) => exclusive(i),
                 Return => self.owners == [None; 2],
             }
     }
@@ -83,7 +84,9 @@ impl State {
                 self.views[slot] = Some((owner, block, self.version[block]));
             }
             LastUse(slot) => self.views[slot] = None,
-            Clear(i) => self.version[self.owners[i].unwrap()] ^= true,
+            // A successful replacement changes the bytes in the same logical
+            // block. On allocation failure the caller keeps the entire state.
+            Clear(i) | Grow(i) => self.version[self.owners[i].unwrap()] ^= true,
             Move => self.owners[1] = self.owners[0].take(),
             Swap => self.owners.swap(0, 1),
             Free(i) => self.live[self.owners[i].take().unwrap()] = false,
@@ -103,6 +106,8 @@ fn check_steps(state: State) {
         LastUse(1),
         Clear(0),
         Clear(1),
+        Grow(0),
+        Grow(1),
         Swap,
     ]) {
         if state.permits(step) {
@@ -148,13 +153,13 @@ fn ownership_model_each_permitted_step_preserves_unique_ownership_and_live_views
     assert!(viewed.permits(Clear(0)));
     assert!(!viewed.permits(Swap));
     assert!(!viewed.apply(Swap).valid());
-    // A check of only the first slot would permit all three invalidations.
+    // A check of only the first slot would permit all four invalidations.
     let state = ENTRY
         .apply(Borrow { owner: 0, slot: 0 })
         .apply(Borrow { owner: 0, slot: 1 })
         .apply(LastUse(0));
     assert!(state.valid());
-    for step in [Clear(0), Move, Free(0)] {
+    for step in [Clear(0), Grow(0), Move, Free(0)] {
         assert!(!state.permits(step));
         assert!(!state.apply(step).valid());
         assert!(state.apply(LastUse(1)).permits(step));
@@ -172,6 +177,10 @@ fn steps(body: &Body, mut flag: Option<bool>, entry: State) -> Vec<Step> {
         .take(entry.owners.iter().flatten().count())
         .map(|(id, _)| id)
         .collect();
+    let check_allocator = |buffer: LocalId, allocator: LocalId| {
+        let storage = body.locals[buffer].0.storage().unwrap();
+        assert_eq!(body.locals[allocator].0, Ty::Allocator(storage.brand));
+    };
     let mut views = Vec::new();
     let mut steps = vec![];
     for _ in 0..body.blocks.len() {
@@ -187,7 +196,24 @@ fn steps(body: &Body, mut flag: Option<bool>, entry: State) -> Vec<Step> {
                         slot,
                     }
                 }
-                Op::Len(id) => LastUse(views.iter().position(|&v| v == id).unwrap()),
+                Op::Copy(id) => {
+                    // Carry the selected view into the common result at the join.
+                    let slot = views.iter().position(|&v| v == id).unwrap();
+                    views[slot] = inst.dest;
+                    continue;
+                }
+                Op::Len(id) | Op::Write(LineOutput::Stdout, id) => {
+                    LastUse(views.iter().position(|&v| v == id).unwrap())
+                }
+                Op::ReserveRelease(_) | Op::Bytes(_) => continue,
+                Op::Append {
+                    buffer,
+                    allocator: Some(allocator),
+                    ..
+                } if buffer.field.is_none() => {
+                    check_allocator(buffer.local, allocator);
+                    Grow(binding(buffer.local))
+                }
                 Op::Swap([a, b]) if a.field.is_none() && b.field.is_none() => {
                     assert_eq!([binding(a.local), binding(b.local)], [0, 1]);
                     Swap
@@ -203,7 +229,10 @@ fn steps(body: &Body, mut flag: Option<bool>, entry: State) -> Vec<Step> {
                     bindings.push(inst.dest);
                     Move
                 }
-                Op::Free { buffer, .. } => Free(binding(buffer)),
+                Op::Free { buffer, allocator } => {
+                    check_allocator(buffer, allocator);
+                    Free(binding(buffer))
+                }
                 Op::Constant(0) if code.exit == Exit::Return(Some(inst.dest)) => continue,
                 _ => panic!("unexpected instruction at {:?}", body.sites[inst.site]),
             });
@@ -225,7 +254,11 @@ fn steps(body: &Body, mut flag: Option<bool>, entry: State) -> Vec<Step> {
     panic!("cycle in a loop-free probe")
 }
 
-fn check(entry: State, source: &str, paths: &[(Option<bool>, Vec<Step>)]) -> bool {
+fn check(
+    entry: State,
+    source: &str,
+    paths: &[(Option<bool>, Vec<Step>)],
+) -> crate::diagnostic::Result<Program> {
     let graph = lower_source(source).unwrap_or_else(|e| panic!("{source}\n{e:?}"));
     for (flag, expected) in paths {
         assert_eq!(
@@ -244,7 +277,8 @@ fn check(entry: State, source: &str, paths: &[(Option<bool>, Vec<Step>)]) -> boo
             true
         })
     });
-    match compile(source) {
+    let result = compile(source);
+    match &result {
         Ok(program) => {
             assert!(legal, "accepted {source}");
             for (flag, expected) in paths {
@@ -270,7 +304,7 @@ fn check(entry: State, source: &str, paths: &[(Option<bool>, Vec<Step>)]) -> boo
             );
         }
     }
-    legal
+    result
 }
 
 fn statements(path: &[Step]) -> String {
@@ -310,7 +344,7 @@ fn ownership_model_straight_line_programs_match_before_and_after_erasure() {
             let include = match step {
                 Borrow { owner: i, slot: 0 } => !borrowed && (i == 0 || moved),
                 LastUse(0) => unread,
-                Swap | Clear(_) | LastUse(_) | Borrow { .. } => unreachable!(),
+                Swap | Clear(_) | Grow(_) | LastUse(_) | Borrow { .. } => unreachable!(),
                 Move => !moved,
                 Free(i) => frees < 2 && (i == 0 || moved),
                 Return => false,
@@ -330,7 +364,7 @@ fn ownership_model_straight_line_programs_match_before_and_after_erasure() {
         );
         let mut expected = path;
         expected.push(Return);
-        counts[usize::from(check(ENTRY, &source, &[(None, expected)]))] += 1;
+        counts[usize::from(check(ENTRY, &source, &[(None, expected)]).is_ok())] += 1;
     }
     assert_eq!(counts, [149, 5]);
 }
@@ -371,7 +405,7 @@ fn ownership_model_joins_keep_only_the_binding_owned_on_each_reaching_path() {
                     }
                     (Some(flag), path)
                 });
-                counts[usize::from(check(ENTRY, &source, &paths))] += 1;
+                counts[usize::from(check(ENTRY, &source, &paths).is_ok())] += 1;
             }
         }
     }
@@ -393,7 +427,7 @@ fn ownership_model_joins_keep_only_the_binding_owned_on_each_reaching_path() {
                 ],
             )
         });
-        counts[usize::from(check(ENTRY, &source, &paths))] += 1;
+        counts[usize::from(check(ENTRY, &source, &paths).is_ok())] += 1;
     }
     assert_eq!(counts, [59, 15]);
 }
@@ -435,7 +469,7 @@ fn ownership_model_two_views_end_independently_on_either_owner() {
                         statements(&path)
                     );
                     path.push(Return);
-                    counts[usize::from(check(ENTRY, &source, &[(None, path)]))] += 1;
+                    counts[usize::from(check(ENTRY, &source, &[(None, path)]).is_ok())] += 1;
                 }
             }
         }
@@ -476,7 +510,7 @@ fn ownership_model_swaps_require_both_loans_to_end() {
                             statements(&path)
                         );
                         path.push(Return);
-                        counts[usize::from(check(PAIR, &source, &[(None, path)]))] += 1;
+                        counts[usize::from(check(PAIR, &source, &[(None, path)]).is_ok())] += 1;
                     }
                 }
             }
@@ -537,5 +571,102 @@ fn ownership_model_loop_renews_both_views_after_each_swap() {
                     && read.contains(&stale[span.clone()])),
             "{error:?}"
         );
+    }
+}
+
+#[path = "../../tests/support/arena_join.rs"]
+mod arena_join;
+
+#[test]
+fn ownership_model_growth_preserves_the_other_view_at_the_join() {
+    let paths = [0, 1].map(|owner| {
+        (
+            Some(owner == 0),
+            vec![
+                Borrow {
+                    owner: 1 - owner,
+                    slot: 0,
+                },
+                Grow(owner),
+                Borrow { owner, slot: 1 },
+                LastUse(1),
+                LastUse(0),
+                Free(1),
+                Free(0),
+                Return,
+            ],
+        )
+    });
+    for (full, source) in arena_join::programs().into_iter().enumerate() {
+        let program = check(PAIR, &source, &paths).unwrap();
+        for (flag, path) in &paths {
+            let mut state = PAIR;
+            let mut expected = Vec::new();
+            for &step in path {
+                assert!(state.permits(step));
+                if step == Grow(full) {
+                    continue;
+                }
+                if let LastUse(slot) = step {
+                    let (_, block, replaced) = state.views[slot].unwrap();
+                    expected.push(b"ab"[block]);
+                    if replaced {
+                        expected.push(b'+');
+                    }
+                    expected.push(b'\n');
+                }
+                state = state.apply(step);
+            }
+            let mut out = vec![];
+            let status = program.command(
+                &[b"test".as_slice(), b"left"][..=usize::from(flag.unwrap())],
+                &mut std::io::empty(),
+                &mut out,
+                &mut vec![],
+                &mut crate::allocation::System,
+            );
+            assert_eq!(status, Some(0));
+            assert_eq!(out, expected, "full={full}, flag={flag:?}");
+        }
+    }
+
+    for (owner, (view, buffer, pool, wrong)) in
+        [("v", "a", "left", "right"), ("w", "b", "right", "left")]
+            .into_iter()
+            .enumerate()
+    {
+        let other = ["b", "a"][owner];
+        let stale = arena_join::SOURCE.replace(
+            &format!("let {view} = {other}.bytes()"),
+            &format!("let {view} = {buffer}.bytes()"),
+        );
+        let mut conflict = paths.clone();
+        conflict[owner].1[0] = Borrow { owner, slot: 0 };
+        let error = check(PAIR, &stale, &conflict).err().unwrap();
+        assert!(error.message.contains("invalidate borrowed bytes"));
+        assert_eq!(
+            &stale[error.span],
+            format!("appendGrowing(&mut {buffer}, b\"+\", {pool})")
+        );
+
+        let missing =
+            arena_join::SOURCE.replace(&format!("defer Buffer.free(move {buffer}, {pool});"), "");
+        let mut leak = paths.clone();
+        for (_, path) in &mut leak {
+            path.retain(|step| *step != Free(owner));
+        }
+        let error = check(PAIR, &missing, &leak).err().unwrap();
+        assert!(error.message.contains("without Buffer.free"));
+
+        for arg in [format!("move {buffer}"), format!("&mut {buffer}, b\"+\"")] {
+            let bad =
+                arena_join::SOURCE.replace(&format!("{arg}, {pool}"), &format!("{arg}, {wrong}"));
+            let error = compile(&bad).err().expect("accepted the wrong allocator");
+            assert!(
+                error.message.contains("allocator identity mismatch"),
+                "{error:?}"
+            );
+            assert_eq!(&bad[error.span], wrong);
+        }
     }
 }
