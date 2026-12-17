@@ -93,6 +93,25 @@ an offloaded copy. An ordinary loop needs only the two transfer effects.
 A stdout grant routed to a pipe still authorizes Stdout only. A program
 that can select an arbitrary pipe must hold PipeWrite instead.
 
+## Read-only descriptor transfer
+
+For [readTransferred](../adr/0205-read-only-descriptor-transfer.md),
+pass an open regular file above the standard streams. For example,
+run the [fixture](../../tests/library/descriptor.alu) with descriptor 3
+open for reading. The fixture expects the first three bytes to be `abc`.
+
+```sh
+target/debug/alunan build tests/library/descriptor.alu -o target/descriptor
+printf abc > target/descriptor-input
+ALUNAN_HANDLE_EXPORT=fd:3 ALUNAN_HANDLE_IMPORT=fd:3 ALUNAN_HANDLE_READ=fd:3 \
+  target/descriptor 3<target/descriptor-input
+```
+
+These three grants authorize a single private sender and receiver per
+call. The [wrapper](../../src/adr_0071_host_environments/transfer.alu)
+requires the socket, message, file, and cleanup effects. No path lookup
+or TCP connection occurs.
+
 ## Commands, variants and extensions
 
 No declaration accepts an unrestricted command integer. Give each

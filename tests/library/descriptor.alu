@@ -1,0 +1,24 @@
+use std::fs::transfer::*;
+
+fn main() -> Int needs HandleExport, HandleImport, SocketPair, NetSend, NetReceive, HandleClose, FsRead, FsClose, Stall {
+    let mut dest = [0u8; 3];
+    match readTransferred(&mut dest) {
+        Ok(n) => {
+            if n == 0 { return 12; }
+            if n == 3 && dest[0] == 97u8 && dest[1] == 98u8 && dest[2] == 99u8 { return 0; }
+            1
+        },
+        Err(TransferError.Pair(_)) => 3,
+        Err(TransferError.Send(_)) => 4,
+        Err(TransferError.Receive(_)) => 5,
+        Err(TransferError.Truncated) => 6,
+        Err(TransferError.InvalidGrant) => 7,
+        Err(TransferError.Read(_)) => 8,
+        Err(TransferError.Close(n)) => { if n == 3 { return 9; } 1 },
+        Err(TransferError.TruncatedClose) => 10,
+        Err(TransferError.ReadClose(_)) => 11,
+        Err(TransferError.SendClose(_)) => 13,
+        Err(TransferError.ReceiveClose(_)) => 14,
+        Err(TransferError.InvalidGrantClose) => 15,
+    }
+}

@@ -213,6 +213,12 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                 }
                 "Entropy" => names.extend([if darwin { "getentropy" } else { "getrandom" }]),
                 "MonoNow" | "WallNow" => names.extend(["clock_gettime"]),
+                "HandleExport" | "HandleImport" => {
+                    names.extend(["getenv", "strcmp", "strncmp", "strtol", "fcntl"]);
+                    names.insert(if darwin { "fstat" } else { "__fxstat" });
+                }
+                "SocketPair" => names.extend(["socketpair"]),
+                "HandleClose" => names.extend(["close"]),
                 "FsInspect" => {
                     names.insert(if darwin { "fstatat" } else { "__fxstatat" });
                 }
@@ -351,11 +357,13 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                     }
                 }
                 "NetReceive" => match request.method {
+                    Some("receiveHandle") => names.extend(["recvmsg"]),
                     Some("read" | "readBefore" | "readUntilBefore") => names.extend(["recv"]),
                     Some("wait" | "deadline") => {}
                     _ => return Err("unrecognized NetReceive operation".into()),
                 },
                 "NetSend" => match request.method {
+                    Some("sendHandle") => names.extend(["sendmsg"]),
                     Some("write" | "writeBefore") => names.extend(["send"]),
                     Some("deadline") => {}
                     _ => return Err("unrecognized NetSend operation".into()),

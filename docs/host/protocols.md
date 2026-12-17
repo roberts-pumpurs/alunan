@@ -78,6 +78,13 @@ validate every transferred handle, close rejected descriptors and
 surface control truncation. No imported owner inherits a local grant
 just because its number matches an earlier one.
 
+[readTransferred](../adr/0205-read-only-descriptor-transfer.md) sends
+one inherited read-only regular file over a private Unix datagram pair
+on macOS and Linux. The launcher selects the same file for export,
+import, and read. The provider closes the received copy and both sockets
+before returning a byte count or a transfer error. The original file
+stays open and shares its offset with the copy.
+
 Test an allowed name resolving outside the permitted network, pending
 connect followed by refusal, peer EOF with live output, a zero-byte
 datagram, a truncated control list and a received descriptor with a

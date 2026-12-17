@@ -25,6 +25,10 @@ static int bind_standard_streams(void) { return 1; }
 #endif
 
 static int prepare_host(void) {
+#ifdef ALU_TRANSFER
+  if (!transfer_grant())
+    return 0;
+#endif
 #ifdef ALU_PARALLEL
   const char *workers = getenv("ALUNAN_THREADS");
   if (!workers || strcmp(workers, "all"))

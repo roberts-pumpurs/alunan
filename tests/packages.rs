@@ -4714,6 +4714,85 @@ fn directory_walk_requires_separate_matching_grants_and_never_follows_links() {
 }
 
 #[test]
+fn descriptor_transfer_requires_matching_grants_and_closes_every_received_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = include_str!("library/descriptor.alu");
+    write(dir, "descriptor.alu", source);
+    ok(dir, &["build", "descriptor.alu", "-o", "descriptor"]);
+    with_faults(dir, source, include_str!("library/descriptor-errors.c"));
+    assert!(
+        Command::new("python3")
+            .arg("tests/library/descriptor.py")
+            .arg(dir.join("descriptor"))
+            .arg(dir.join("caller"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    let report =
+        String::from_utf8(ok(dir, &["explain", "--host", "descriptor.alu"]).stdout).unwrap();
+    for op in [
+        "HandleExport.transfer  ALUNAN_HANDLE_EXPORT=",
+        "HandleImport.acceptRead  ALUNAN_HANDLE_IMPORT=",
+        "FsRead.readReceived  ALUNAN_HANDLE_READ=",
+        "SocketPair.local",
+        "NetSend.sendHandle",
+        "NetReceive.receiveHandle",
+        "HandleClose.releasePair",
+        "FsClose.closeReceived",
+    ] {
+        assert!(report.contains(&format!("binding {op}")), "{report}");
+    }
+    for target in ["wasm32-wasip2", "wasm32-wasip3", "thumbv6m-none-eabi"] {
+        err(
+            dir,
+            &["check", "descriptor.alu", "--target", target],
+            "has no binding",
+        );
+    }
+    let effects = source
+        .split_once("needs ")
+        .unwrap()
+        .1
+        .split_once(" {")
+        .unwrap()
+        .0;
+    for effect in effects.split(", ") {
+        let remaining = effects
+            .split(", ")
+            .filter(|name| *name != effect)
+            .collect::<Vec<_>>()
+            .join(", ");
+        write(dir, "descriptor.alu", &source.replace(effects, &remaining));
+        err(dir, &["check", "descriptor.alu"], effect);
+    }
+    write(
+        dir,
+        "descriptor.alu",
+        &source.replace("readTransferred(", "HandleExport.transfer("),
+    );
+    err(
+        dir,
+        &["check", "descriptor.alu"],
+        "descriptor transfer requires readTransferred",
+    );
+    let worker = source.replace("fn main()", "fn worker(index: usize, total: usize)");
+    write(
+        dir,
+        "descriptor.alu",
+        &format!(
+            "use std::thread::{{Threads, parallel}};\n{worker}\nfn main() -> Int needs Threads, {effects} {{ parallel(worker) }}"
+        ),
+    );
+    err(
+        dir,
+        &["check", "descriptor.alu"],
+        "a worker cannot share the inherited file offset",
+    );
+}
+
+#[test]
 fn publication_requires_matching_grants_and_reports_commitment() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

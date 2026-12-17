@@ -217,6 +217,21 @@ const LIBRARIES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "std::fs::transfer",
+        &[
+            "HandleExport",
+            "HandleImport",
+            "SocketPair",
+            "NetSend",
+            "NetReceive",
+            "HandleClose",
+            "FsRead",
+            "FsClose",
+            "TransferError",
+            "readTransferred",
+        ],
+    ),
+    (
         "std::fs::publish",
         &[
             "FsOpenWrite",
@@ -272,6 +287,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
             "parallel"
             | "consumeOnWorker"
             | "readPreopened"
+            | "readTransferred"
             | "replaceFile"
             | "readDir"
             | "walkEntries"
@@ -291,6 +307,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::net", "withConnection") => crate::host::CONNECT.into(),
                 ("std::net", "withResolvedConnection") => crate::host::RESOLVED_CONNECT.into(),
                 ("std::wasi", "readPreopened") => crate::host::READ_PREOPENED.into(),
+                ("std::fs::transfer", "readTransferred") => crate::host::READ_TRANSFERRED.into(),
                 ("std::fs::publish", "replaceFile") => crate::host::REPLACE_FILE.into(),
                 ("std::fs::walk", "walkEntries") => crate::host::WALK_ENTRIES.into(),
                 ("std::fs", "readDir") => crate::host::READ_DIR.into(),
@@ -298,7 +315,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::thread", "parallel") => crate::host::PARALLEL.into(),
                 ("std::thread", "consumeOnWorker") => crate::host::CONSUME.into(),
                 ("std::wasi", _)
-                | ("std::fs::publish" | "std::fs::walk", _)
+                | ("std::fs::publish" | "std::fs::walk" | "std::fs::transfer", _)
                 | ("std::fs", "FsList" | "ListError")
                 | ("std::io", "Stdout" | "Stderr")
                 | (
