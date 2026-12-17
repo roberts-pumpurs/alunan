@@ -40,9 +40,9 @@ def initial := tables start
 
 -- Enumerate arguments independently, including impossible requests for epoch zero.
 def allActions : List Action :=
-  [.Expire, .Reap, .Exhaust] ++
+  [.Expire, .Reap, .Exhaust, .Postpone] ++
   (workers.flatMap fun w =>
-    [.Acquire w, .Prepare w, .Send w, .Crash w, .Restart w, .Timeout w, .Finish w]) ++
+    [.Acquire w, .Prepare w, .Send w, .Crash w, .Restart w, .Timeout w, .Finish w, .RetryLocal w]) ++
   (epochs.flatMap fun e => [.Commit e, .Lose e, .Acknowledge e])
 
 -- Pure reference relation for the transition table in ADR 0108.
@@ -52,6 +52,12 @@ def step (th : Config) (s : Snapshot) (a : Action) : Option Snapshot := do
     { s with phase := s.phase.insert w phase, ticket := s.ticket.insert w 0,
              captured := s.captured.insert w .Absent }
   match a with
+  | .Postpone =>
+    guard (th.mayDelay && s.attempts != 0 && !s.paid && !s.exhausted)
+    return s
+  | .RetryLocal w =>
+    guard (th.maySpin && s.phase[w]! == .Prepared && !s.paid)
+    return s
   | .Acquire w =>
     guard (!s.paid && !current s.attempts && s.attempts < 2 && s.phase[w]! == .Idle)
     let e := s.attempts + 1
@@ -192,7 +198,8 @@ def lostReply : List Action :=
   firstSend ++ [.Commit 1, .Lose 1, .Timeout .First, .Finish .First] ++
   retry ++ [.Acknowledge 2, .Finish .Second]
 
-def baseline : Config := { freshKey := false, deduplicate := true, allowSuccess := true }
+def baseline : Config := { freshKey := false, deduplicate := true, allowSuccess := true,
+                           mayDelay := false, maySpin := false }
 def fresh : Config := { baseline with freshKey := true }
 def noDedup : Config := { baseline with deduplicate := false }
 def noSuccess : Config := { baseline with allowSuccess := false }

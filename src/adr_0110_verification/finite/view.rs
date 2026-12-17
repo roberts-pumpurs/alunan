@@ -15,6 +15,8 @@ struct State<'a> {
     state: usize,
     summary: &'a str,
     safe: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pending: Option<bool>,
     terminal: bool,
     accepted: bool,
 }
@@ -71,7 +73,7 @@ impl View<'_> {
                 r.package,
                 r.claim,
                 r.subject,
-                r.property,
+                r.progress.as_ref().map_or(&r.property, |p| &p.predicate),
                 r.outcome.status().1,
                 scope
             ))
@@ -89,6 +91,9 @@ impl View<'_> {
             label(&format!("Assumptions: {}", r.assumptions.join(", ")))
         )
         .unwrap();
+        if let Some(progress) = &r.progress {
+            writeln!(text, "  progress[\"{}\"]", label(&progress.describe())).unwrap();
+        }
         for n in &self.nodes {
             let mut tags = vec![];
             if n.id == 0 {
@@ -99,6 +104,9 @@ impl View<'_> {
             }
             if !n.safe {
                 tags.push("violation");
+            }
+            if n.pending == Some(true) {
+                tags.push("pending");
             }
             if n.accepted {
                 tags.push("witness accepted");
@@ -114,6 +122,12 @@ impl View<'_> {
                 e.actor, e.action, e.input, e.effect, e.site
             );
             writeln!(text, "  n{} -->|\"{}\"| n{}", t.from, label(&detail), t.to).unwrap();
+        }
+        if self.level == Level::Trace
+            && let Some(trace) = &r.trace
+            && let Some(start) = trace.cycle_start
+        {
+            writeln!(text, "  n{} -. repeat .-> n{start}", trace.steps.len()).unwrap();
         }
         text
     }
@@ -136,6 +150,7 @@ impl Graph {
                 state: index,
                 summary: &n.summary,
                 safe: n.safe,
+                pending: n.pending,
                 terminal: n.edges.is_empty(),
                 accepted: n.accepted,
             }

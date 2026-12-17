@@ -18,7 +18,12 @@ const GRAPH: &str = r#"{
 }"#;
 
 fn record(graph: &str, prior: Option<&finite::Report>) -> Result<finite::Report, String> {
-    let job: Job = toml::from_str("kind='veil'\nmodel='FragmentCases'\ncheck='interleaved'\nproject='model'\nspec='Fragments.sameType'").unwrap();
+    let mut job: Job = toml::from_str("kind='veil'\nmodel='FragmentCases'\ncheck='interleaved'\nproject='model'\nspec='Fragments.sameType'").unwrap();
+    if let Job::Veil { progress, .. } = &mut job
+        && graph.contains("\"progress\"")
+    {
+        *progress = Some("Fragments.pending".into());
+    }
     let pin = Project {
         files: Map::new(),
         libraries: Default::default(),
@@ -117,4 +122,69 @@ fn stream_budget_counts_every_occurrence_and_schedule() {
     step.validate().unwrap();
     assert!(plan.validate_path(&[&step; 31]).is_ok());
     assert!(plan.validate_path(&[&step; 32]).is_err());
+}
+
+fn progress_graph(second_exit: bool) -> String {
+    // At A and B, both turn and tick are always enabled. Finish can be
+    // postponed under weak fairness only if B sometimes disables it.
+    let edge = |label, dest| {
+        format!(
+            r#"{{"label":"{label}","destination":{dest},
+        "event":{{"actor":"worker","action":"{label}","site":"worker","input":"","effect":"{label}"}}}}"#
+        )
+    };
+    let edges = |dest, exit| {
+        let mut edges = vec![edge("turn", dest), edge("tick", 0)];
+        if exit {
+            edges.push(edge("finish", 2));
+        }
+        edges.join(",")
+    };
+    format!(
+        r#"{{
+        "version":1,"property":"Fragments.sameType","assumptions":[],"bounds":["one worker"],
+        "initial":"A","nodes":[
+            {{"summary":"A","safe":true,"accepted":false,"pending":true,"edges":[{}]}},
+            {{"summary":"B","safe":true,"accepted":false,"pending":true,"edges":[{}]}},
+            {{"summary":"done","safe":true,"accepted":true,"pending":false,"edges":[]}}
+        ],
+        "witness":["finish"],"search":{{"kind":"exhausted","states":3}},
+        "progress":{{"predicate":"Fragments.pending","formula":"always eventually not pending",
+            "safety":"established","weak_fair":["turn","tick","finish"],"result":{{"kind":"violation"}}}}
+    }}"#,
+        edges(1, true),
+        edges(0, second_exit)
+    )
+}
+
+#[test]
+fn replay_requires_a_fair_closed_walk_through_pending_states() {
+    let graph = progress_graph(false);
+    let violation = record(&graph, None).unwrap();
+    assert_eq!(record(&graph, Some(&violation)).unwrap().status(), 1);
+    // Without tick as a premise the generated cycle can just turn twice.
+    // Present that cycle under the full premises and require replay to reject it.
+    let weak = graph.replace("\"tick\",\"finish\"", "\"finish\"");
+    let other = record(&weak, None).unwrap();
+    let error = record(&graph, Some(&other)).err().unwrap();
+    assert!(
+        error.contains("postpones continuously enabled tick"),
+        "{error}"
+    );
+    for labels in ["turn", "missing"] {
+        let bad = graph.replace("\"tick\",\"finish\"", &format!("\"{labels}\",\"finish\""));
+        assert!(record(&bad, None).err().unwrap().contains("fair action"));
+    }
+}
+
+#[test]
+fn a_continuously_enabled_exit_rules_out_the_claimed_cycle() {
+    let graph = progress_graph(true);
+    assert!(record(&graph, None).err().unwrap().contains("disagrees"));
+    let safe = graph.replace("\"violation\"", "\"exhausted\",\"product_states\":5");
+    assert_eq!(record(&safe, None).unwrap().status(), 0);
+    // Terminal states repeat forever. Leaving an obligation there fails.
+    let pending = graph.replace("\"pending\":false", "\"pending\":true");
+    let violation = record(&pending, None).unwrap();
+    assert_eq!(record(&pending, Some(&violation)).unwrap().status(), 1);
 }

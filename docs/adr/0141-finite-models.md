@@ -147,6 +147,6 @@ Mermaid or versioned JSON. Protocol includes every reachable edge.
 Trace allocates a node per occurrence, even if a step returns to the
 same state. Node numbers belong to that view of the locked instance.
 JSON records the underlying state number, observations and source
-sites. Both views mark the implementation link as missing. Neither
-view establishes progress, covers temporal cycles or replays concrete
-Alunan instructions.
+sites. Both views mark the implementation link as missing. [Progress jobs](0144-progress.md)
+mark pending states and identify the repeating part of a trace.
+The views omit concrete Alunan instructions.

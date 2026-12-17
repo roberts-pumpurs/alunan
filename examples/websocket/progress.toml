@@ -1,0 +1,7 @@
+[verify.delivery]
+kind = "veil"
+project = "model"
+model = "FragmentCases"
+check = "eventuallyFinal"
+spec = "Fragments.sameType"
+progress = "FragmentCases.pending"

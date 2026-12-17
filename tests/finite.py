@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -49,9 +50,7 @@ class Package:
         return proc
 
     def select(self, check, prop=None):
-        text = self.declaration.replace("twoWorkers", check).replace(
-            "interleaved", check
-        )
+        text = re.sub(r'(?m)^check = ".*"$', f'check = "{check}"', self.declaration)
         if prop:
             text = text.replace("Fragments.sameType", prop)
         self.manifest.write_text(self.header + "\n" + text)

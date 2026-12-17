@@ -2,6 +2,9 @@
 
 Status: Proposed
 
+[ADR 0144](../0144-progress.md) checks pending obligations under weak
+fairness and replays repeating counterexamples in finite models.
+
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
 ## Context

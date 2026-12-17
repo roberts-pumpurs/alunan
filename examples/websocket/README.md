@@ -61,6 +61,11 @@ Run `python3 tests/finite.py` from the repository root after the
 The test builds a native server with a socket wrapper and compares
 all 42 exchanges through EOF on macOS.
 
+The [delivery check](progress.toml) asks whether every fragmented
+message eventually finishes. Without a fairness assumption on the
+peer, a continuation can repeat forever. See [ADR 0144](../../docs/adr/0144-progress.md)
+for the trace and the limits of that assumption.
+
 The upgrade calls [SHA-1](../../src/library/sha1.alu) and
 [Base64](../../src/library/base64.alu) in core. The client asks the
 host for random mask bytes. The [masking loop](../../src/library/bytes.alu)

@@ -1,4 +1,5 @@
 import Veil.Core.Tools.ModelChecker.Concrete.Checker
+import Veil.Core.Tools.LivenessMC.LivenessMC
 
 open Lean Veil Veil.ModelChecker
 namespace AlunanFinite
@@ -54,6 +55,7 @@ structure Case {ρ : Type} (σ κ : Type) (th : ρ) where
   assumptions : List String
   bounds : List String
   cutoff : Option Nat := none
+  weakFair : List κ := []
   stream : Option (StreamPlan × (σ → κ → σ → Exchange)) := none
 
 structure Edge where
@@ -67,13 +69,37 @@ structure Node where
   summary : String
   safe : Bool
   accepted : Bool
+  pending : Option Bool
   edges : Array Edge
   deriving ToJson
 
 variable {ρ σ κ : Type} {th : ρ}
   [BEq σ] [Hashable σ] [Repr σ] [BEq κ] [Repr κ]
 
-private def graph (c : Case σ κ th) (p : SafetyProperty ρ σ) : IO (Array Node) := do
+-- Every pending obligation must eventually clear. A continuously enabled
+-- action in weakFair must occur, including its exact argument.
+private def temporal [LawfulBEq σ] [Hashable κ] (c : Case σ κ th)
+    (name : Name) (pending : σ → Bool) : IO Json := do
+  letI : Inhabited σ := ⟨c.initial⟩
+  let fair := c.weakFair.map fun a =>
+    let label := Name.mkSimple (reprStr a)
+    let enabled : Lasso.Formula (LivenessMC.LivenessAtom ρ σ κ) :=
+      .atom (.enabled label (· == a))
+    let taken := Lasso.Formula.atom (LivenessMC.LivenessAtom.taken (ρ := ρ) (σ := σ) label (· == a))
+    Lasso.Formula.always (.eventually (.or (.not enabled) taken))
+  let clear : Lasso.Formula (LivenessMC.LivenessAtom ρ σ κ) :=
+    .not (.atom (.state { name, property := fun _ s => pending s = true }))
+  let spec := LivenessMC.LivenessProperty.ofFormula name
+    (.implies (Lasso.Formula.conj fair) (.always (.eventually clear)))
+  let result := match LivenessMC.checkFair c.system spec with
+    | .empty n => Json.mkObj [("kind", "exhausted"), ("product_states", toJson n)]
+    | .nonEmpty _ _ => Json.mkObj [("kind", "violation")]
+  return Json.mkObj [("predicate", toJson name.toString),
+    ("formula", "always eventually not pending"), ("safety", "established"),
+    ("weak_fair", toJson (c.weakFair.map reprStr)), ("result", result)]
+
+private def graph (c : Case σ κ th) (p : SafetyProperty ρ σ)
+    (progress : Option (Name × (σ → Bool))) : IO (Array Node) := do
   unless c.system.initStates == [c.initial] do throw <| IO.userError "unexpected initial states"
   let mut seen : Std.HashMap σ Nat := ({} : Std.HashMap σ Nat).insert c.initial 0
   let mut work := #[c.initial]
@@ -94,11 +120,15 @@ private def graph (c : Case σ κ th) (p : SafetyProperty ρ σ) : IO (Array Nod
         work := work.push next
       edges := edges.push (Edge.mk (reprStr a) (c.observe s a next) dest
         (c.stream.map fun (_, project) => project s a next))
-    nodes := nodes.push (Node.mk (reprStr s) (p.holdsOn th s) (c.accepts s) edges)
+    nodes := nodes.push (Node.mk (reprStr s) (p.holdsOn th s) (c.accepts s)
+      (progress.map fun (_, pending) => pending s) edges)
   return nodes
 
-def run {T : Type → Type} [Concrete.LabelTable κ T] [Display κ]
-    (c : Case σ κ th) (p : SafetyProperty ρ σ) : IO Unit := do
+def run [LawfulBEq σ] [Hashable κ] {T : Type → Type} [Concrete.LabelTable κ T] [Display κ]
+    (c : Case σ κ th) (p : SafetyProperty ρ σ)
+    (progress : Option (Name × (σ → Bool)) := none) : IO Unit := do
+  if progress.isNone && !c.weakFair.isEmpty then throw <| IO.userError "fairness requires a progress claim"
+  unless c.weakFair.all c.labels.contains do throw <| IO.userError "unknown fair action"
   unless c.spec == p.name do throw <| IO.userError s!"wrong property, expected {c.spec}"
   let opts : SearchParameters ρ σ := {
     invariants := [p]
@@ -110,7 +140,7 @@ def run {T : Type → Type} [Concrete.LabelTable κ T] [Display κ]
     c.system c.picks opts none 0 (← IO.CancelToken.new)
   let (search, nodes) ← match result with
     | .noViolationFound n .exploredAllReachableStates =>
-      pure (Json.mkObj [("kind", "exhausted"), ("states", toJson n)], ← graph c p)
+      pure (Json.mkObj [("kind", "exhausted"), ("states", toJson n)], ← graph c p progress)
     | .foundViolation _ (.safetyFailure [name]) (some tr) _ =>
       unless name == p.name && tr.initialState == c.initial && tr.failingStep.isNone do
         throw <| IO.userError "wrong property or initial state in counterexample"
@@ -121,13 +151,17 @@ def run {T : Type → Type} [Concrete.LabelTable κ T] [Display κ]
         s := edge.nextState
       if p.holdsOn th s then throw <| IO.userError "trace does not violate the property"
       pure (Json.mkObj [("kind", "violation"),
-        ("path", toJson (tr.steps.map fun e => reprStr e.transitionLabel))], ← graph c p)
+        ("path", toJson (tr.steps.map fun e => reprStr e.transitionLabel))], ← graph c p progress)
     | .cancelled | .noViolationFound _ (.earlyTermination _) =>
       pure (Json.mkObj [("kind", "unknown")], #[])
     | _ => throw <| IO.userError "unexpected Veil outcome"
+  let live ← match progress, result with
+    | some (name, pending), .noViolationFound _ .exploredAllReachableStates =>
+      temporal c name pending
+    | _, _ => pure Json.null
   let report := Json.mkObj [("version", toJson 1), ("property", toJson p.name.toString),
     ("assumptions", toJson c.assumptions), ("bounds", toJson c.bounds),
-    ("stream", toJson (c.stream.map Prod.fst)),
+    ("progress", live), ("stream", toJson (c.stream.map Prod.fst)),
     ("initial", toJson (reprStr c.initial)), ("nodes", toJson nodes),
     ("witness", toJson (c.witness.map reprStr)), ("search", search)]
   IO.FS.writeFile "graph.json" report.compress

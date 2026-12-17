@@ -369,7 +369,10 @@ impl Project {
                         include_str!("../adr_0036_compiler_architecture/interpret.rs"),
                         include_str!("../adr_0036_compiler_architecture/interpret/replay.rs")
                     ),
-                    Job::Veil { .. } => include_str!("finite.rs"),
+                    Job::Veil { .. } => concat!(
+                        include_str!("finite.rs"),
+                        include_str!("finite/progress.rs")
+                    ),
                 }
                 .as_bytes(),
             ),

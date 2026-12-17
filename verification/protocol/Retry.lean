@@ -12,6 +12,8 @@ macro "Epoch" : term => `(term|Fin 3)
 immutable individual freshKey : Bool
 immutable individual deduplicate : Bool
 immutable individual allowSuccess : Bool
+immutable individual mayDelay : Bool
+immutable individual maySpin : Bool
 
 -- The latest attempt identifies the lease. Epoch zero never owns one.
 individual attempts : Epoch
@@ -49,6 +51,17 @@ after_init {
   reply E := false
   receipt K := false
   commits := 0
+}
+
+-- Explicit time passing, or local work that never submits a request.
+action Postpone {
+  require mayDelay ∧ attempts ≠ 0 ∧ !paid ∧ !exhausted
+  attempts := attempts
+}
+
+action RetryLocal (w : Worker) {
+  require maySpin ∧ phase w = Prepared ∧ !paid
+  phase w := Prepared
 }
 
 action Acquire (w : Worker) {

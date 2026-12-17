@@ -1,8 +1,10 @@
 //! Replay deterministic actions against the generated Veil graph. Rebuild the
 //! graph on every invocation, including when a report supplies the input path.
+mod progress;
 mod view;
 use super::{Checked, Command, Pin, Set, key, targets};
 use crate::compiler::replay::{Exchange, Run, StreamPlan};
+use progress::Progress;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 pub use view::Level;
@@ -18,6 +20,7 @@ pub struct Graph {
     nodes: Vec<Node>,
     witness: Vec<String>,
     search: Search,
+    progress: Option<Progress>,
     stream: Option<StreamPlan>,
 }
 
@@ -34,6 +37,7 @@ enum Search {
 struct Node {
     summary: String,
     safe: bool,
+    pending: Option<bool>,
     accepted: bool,
     edges: Vec<Edge>,
 }
@@ -72,6 +76,8 @@ struct Trace {
     initial: String,
     steps: Vec<Step>,
     final_state: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cycle_start: Option<usize>,
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Copy, Clone)]
@@ -125,6 +131,8 @@ pub struct Report {
     states: usize,
     transitions: usize,
     trace: Option<Trace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<Progress>,
     diagnostic: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     stream: Option<StreamPlan>,
@@ -208,6 +216,7 @@ impl Graph {
             initial: self.initial.clone(),
             steps,
             final_state: state,
+            cycle_start: None,
         })
     }
 }
@@ -254,7 +263,11 @@ impl Report {
             ]),
             subject,
             property: property.into(),
-            property_digest: key(&[property.as_bytes(), &inputs]),
+            property_digest: key(&[
+                property.as_bytes(),
+                pin.job.progress().unwrap_or("").as_bytes(),
+                &inputs,
+            ]),
             dependencies: pin.clone(),
             target: target.into(),
             evidence: Kind::Finite,
@@ -267,6 +280,7 @@ impl Report {
             states: 0,
             transitions: 0,
             trace: None,
+            progress: None,
             diagnostic: None,
             stream: None,
             concrete: vec![],
@@ -310,6 +324,16 @@ impl Report {
             self.diagnostic = Some("Veil stopped before completing the search".into());
             return Ok(());
         }
+        let progress = self.dependencies.job.progress();
+        if graph.progress.is_some()
+            != (progress.is_some() && matches!(graph.search, Search::Exhausted { .. }))
+            || graph
+                .nodes
+                .iter()
+                .any(|n| n.pending.is_some() != progress.is_some())
+        {
+            return Err("model progress search and declaration disagree".into());
+        }
         self.sites = graph.validate()?;
         self.states = graph.nodes.len();
         self.transitions = graph.nodes.iter().map(|n| n.edges.len()).sum();
@@ -319,7 +343,26 @@ impl Report {
                 if *states != self.states || graph.nodes.iter().any(|n| !n.safe) {
                     return Err("Veil completion disagrees with the reachable graph".into());
                 }
-                if graph.nodes[witness.final_state].accepted {
+                let cycle = if let Some(predicate) = progress {
+                    let cycle = graph.check_progress(predicate)?;
+                    self.progress = graph.progress.clone();
+                    cycle
+                } else {
+                    None
+                };
+                if let Some(cycle) = cycle {
+                    (Outcome::Violated, cycle)
+                } else if progress.is_some()
+                    && (graph.nodes[witness.final_state].pending != Some(false)
+                        || !witness
+                            .steps
+                            .iter()
+                            .any(|s| graph.nodes[s.source].pending == Some(true)))
+                {
+                    self.diagnostic =
+                        Some("progress requires a witness that enters and clears pending".into());
+                    (Outcome::Open, witness)
+                } else if graph.nodes[witness.final_state].accepted {
                     (Outcome::Established, witness)
                 } else {
                     self.diagnostic = Some("safety holds but the required witness failed".into());
@@ -349,9 +392,18 @@ impl Report {
         self.trace = Some(trace);
         if let Some(old) = prior {
             let original = old.trace.as_ref().ok_or("missing replay trace")?;
-            let path =
+            let mut path =
                 graph.follow(original.steps.iter().map(|s| &s.edge.label), Some(original))?;
+            path.cycle_start = original.cycle_start;
+            if let Some(p) = &self.progress
+                && outcome == Outcome::Violated
+            {
+                graph.validate_cycle(&path, &p.weak_fair)?;
+            } else if path.cycle_start.is_some() {
+                return Err("unexpected cycle on a finite trace".into());
+            }
             if !self.matches(old)
+                || old.progress != self.progress
                 || old.stream != self.stream
                 || old.assumptions != self.assumptions
                 || old.bounds != self.bounds
@@ -359,7 +411,9 @@ impl Report {
                 || old.states != self.states
                 || old.transitions != self.transitions
                 || old.outcome != outcome
-                || (outcome == Outcome::Violated && graph.nodes[path.final_state].safe)
+                || (outcome == Outcome::Violated
+                    && self.progress.is_none()
+                    && graph.nodes[path.final_state].safe)
                 || (outcome == Outcome::Established && self.trace.as_ref() != Some(&path))
             {
                 return Err("trace does not reproduce the recorded model result".into());
@@ -421,10 +475,21 @@ impl Report {
                 self.package,
                 self.claim,
                 self.subject,
-                self.property,
+                self.dependencies
+                    .job
+                    .progress()
+                    .filter(|_| self.progress.is_some())
+                    .unwrap_or(&self.property),
                 self.states,
                 self.transitions
             );
+            if let Some(progress) = &self.progress {
+                eprintln!(
+                    "Safety {} established. Progress {}",
+                    self.property,
+                    progress.describe()
+                );
+            }
             if let Some(msg) = &self.diagnostic {
                 eprintln!("{msg}");
             }
@@ -453,6 +518,9 @@ impl Report {
             if command != Command::Required
                 && let Some(trace) = &self.trace
             {
+                if let Some(start) = trace.cycle_start {
+                    println!("Repeat from state after {start} steps");
+                }
                 for step in &trace.steps {
                     let e = &step.edge.event;
                     println!(

@@ -37,6 +37,8 @@ pub enum Job {
         root: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         replay: Option<Replay>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        progress: Option<String>,
     },
 }
 
@@ -62,6 +64,13 @@ impl Job {
             unit.program.validate_tcp(index)?;
         }
         Ok(index)
+    }
+
+    fn progress(&self) -> Option<&str> {
+        match self {
+            Self::Veil { progress, .. } => progress.as_deref(),
+            Self::Lean { .. } => None,
+        }
     }
 
     fn tcp(&self) -> bool {
@@ -114,6 +123,14 @@ impl Job {
         }
         if self.tcp() && self.root().is_none() {
             return Err("TCP replay requires a root".into());
+        }
+        if let Some(predicate) = self.progress() {
+            qualified(predicate)?;
+            if self.tcp() {
+                return Err(
+                    "temporal cycles require a separate model claim from finite TCP replay".into(),
+                );
+            }
         }
         qualified(self.spec())?;
         match self {
@@ -584,7 +601,7 @@ impl Plan<'_> {
                         );
                     }
                     match execution.run(package, name, pin, |project, tools| {
-                        runner::explore(model, check, spec, project, tools)
+                        runner::explore(model, check, spec, job.progress(), project, tools)
                     }) {
                         Ok(graph) => {
                             if let Err(message) = report.check(&graph, replay) {

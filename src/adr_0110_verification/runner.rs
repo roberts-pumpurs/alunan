@@ -145,6 +145,7 @@ pub fn explore(
     model: &str,
     check: &str,
     spec: &str,
+    progress: Option<&str>,
     project: &Project,
     tools: &Tools,
 ) -> Result<super::finite::Graph, Failure> {
@@ -155,8 +156,11 @@ pub fn explore(
     run.compile("AlunanFinite", false)?;
     run.visit(model, project, &mut Set::new(), &mut Set::new())?;
     let namespace = project::module(spec);
+    let temporal = progress
+        .map(|name| format!(" (some (``{name}, {name}))"))
+        .unwrap_or_default();
     let driver = format!(
-        "import {model}\nimport AlunanFinite\nopen {namespace} Veil Veil.ModelChecker\n#eval AlunanFinite.run {model}.{check} {{ name := ``{spec}, property := fun th s => {spec} th s }}\n"
+        "import {model}\nimport AlunanFinite\nopen {namespace} Veil Veil.ModelChecker\n#eval AlunanFinite.run {model}.{check} {{ name := ``{spec}, property := fun th s => {spec} th s }}{temporal}\n"
     );
     fs::write(path.join("RunModel.lean"), driver)?;
     let result = path.join("graph.json");

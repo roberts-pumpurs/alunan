@@ -52,10 +52,12 @@ crash and at most one lost reply.
 ## Evidence
 
 A second traversal compares the complete set of labelled successors
-against a separately written function for all 26 action and argument
+against a separately written function for all 29 action and argument
 combinations at every reachable state. It keeps whole states and
-continues past violations. The table counts distinct states in each
-category. A paid state can also have two charges.
+continues past violations. The [progress cases](0144-progress.md)
+added three choices that stay disabled in the table below. The table
+counts distinct states in each category. A paid state can also have
+two charges.
 
 | Change from key reuse | States | Transitions | Two charges | Paid | Exhausted |
 | --- | ---: | ---: | ---: | ---: | ---: |

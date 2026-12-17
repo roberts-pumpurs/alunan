@@ -88,4 +88,8 @@ private def scenario (th : Config) : Case Snapshot Frame th := {
 def interleaved := scenario { corruptOnPing := false }
 def clobbered := scenario { corruptOnPing := true }
 
+def pending (s : Snapshot) : Bool := s.active != .Idle
+def endless := { interleaved with stream := none }
+def eventuallyFinal := { endless with weakFair := [.Finish] }
+
 end FragmentCases

@@ -1,0 +1,7 @@
+[verify.settlement]
+kind = "veil"
+project = "protocol"
+model = "RetryCases"
+check = "fair"
+spec = "Retry.atMostOnce"
+progress = "RetryCases.pending"
