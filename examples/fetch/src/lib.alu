@@ -1,0 +1,99 @@
+use core::bytes::{equal, find};
+use core::uri::validOriginForm;
+use http_codec::Method;
+use std::net::{NetSend, SendFailure, TcpStream, sendAllBefore};
+
+pub enum Command { Get, Head, IssuesCsv }
+pub enum RequestError { Command, Host, Path }
+
+pub struct Request {
+    pub command: Command,
+    host: Bytes,
+    path: Bytes,
+}
+
+fn letter(c: u8) -> Bool {
+    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z')
+}
+
+fn validLabel(label: Bytes) -> Bool {
+    if label.len() == 0 || label.len() > 63 { return false; }
+    if label[0] == b'-' || label[label.len() - 1] == b'-' { return false; }
+    let mut i = 0;
+    while i < label.len() {
+        let c = label[i];
+        if !letter(c) && c != b'-' && (c < b'0' || c > b'9') { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn validName(name: Bytes) -> Bool {
+    if name.len() > 253 { return false; }
+    let mut start = 0;
+    let mut i = 0;
+    while i < name.len() {
+        if name[i] == b'.' {
+            if start >= i || !validLabel(&name[start..i]) { return false; }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    start < name.len() && letter(name[start]) && validLabel(&name[start..name.len()])
+}
+
+fn validPort(data: Bytes) -> Bool {
+    if data.len() == 0 || data.len() > 5 || data[0] == b'0' { return false; }
+    let mut port = 0;
+    let mut i = 0;
+    while i < data.len() {
+        let digit = widenUsize(data[i]);
+        if digit < 48 || digit > 57 { return false; }
+        port = port * 10 + (digit - 48);
+        if port > 65535 { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn validHost(host: Bytes) -> Bool {
+    let colon = find(host, b':');
+    colon < host.len() && validName(&host[0..colon]) && validPort(&host[colon + 1..host.len()])
+}
+
+fn parseCommand(command: Bytes) -> Result<Command, RequestError> {
+    if equal(command, b"GET") { return Ok(Command.Get); }
+    if equal(command, b"HEAD") { return Ok(Command.Head); }
+    if equal(command, b"issues-csv") { return Ok(Command.IssuesCsv); }
+    Err(RequestError.Command)
+}
+
+pub fn request(command: Bytes, host: Bytes, path: Bytes) -> Result<Request, RequestError> from { host, path } {
+    let action = parseCommand(command)?;
+    if !validHost(host) { return Err(RequestError.Host); }
+    if !validOriginForm(path) || (path.len() > 1 && path[1] == b'/') { return Err(RequestError.Path); }
+    Ok(Request { command: action, host: host, path: path })
+}
+
+impl Request {
+    pub fn method(&self) -> Method {
+        match self.command {
+            Command.Head => Method.Head,
+            Command.Get => Method.Get,
+            Command.IssuesCsv => Method.Get,
+        }
+    }
+
+    pub fn send(&self, stream: &TcpStream) -> Result<Unit, SendFailure> needs NetSend, Stall, Suspend {
+        let deadline = match NetSend.deadline(stream, 5000u32) {
+            Ok(value) => move value,
+            Err(e) => { return Err(SendFailure.Write(0, move e)); },
+        };
+        let prefix = match self.method() { Method.Get => b"GET ", Method.Head => b"HEAD ", };
+        sendAllBefore(stream, &deadline, prefix)?;
+        sendAllBefore(stream, &deadline, self.path)?;
+        sendAllBefore(stream, &deadline, b" HTTP/1.1\r\nHost: ")?;
+        sendAllBefore(stream, &deadline, self.host)?;
+        sendAllBefore(stream, &deadline, b"\r\nConnection: close\r\n\r\n")
+    }
+}
