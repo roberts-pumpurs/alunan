@@ -539,6 +539,12 @@ rules for discards. These designs still await review.
 
 ## Evaluate MLIR on the WebSocket masking loop
 
+The [masking benchmark](adr/0801-websocket-mask.md) checks each object
+against the same reference bytes before timing it. On arm64 macOS a
+four-byte C specialization produced packed XOR instructions. This
+measurement covers the loop on a hot buffer. It leaves WebSocket
+throughput and CPU time per frame open.
+
 Use [ADR 0254](adr/0254-mlir-backend.md) to test the first optimization.
 The [migration plan](post-wave-6.md#wave-11-switch-supported-targets-to-mlir)
 supersedes the proposal's choice of backend. The

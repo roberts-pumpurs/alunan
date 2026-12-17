@@ -1,0 +1,52 @@
+use core::bytes::{copyBytes, equal, readBig, xorCycle};
+use std::io::{Stdin, readExact};
+
+fn apply(buf: &mut [u8], key: { b: Bytes | b.len() > 0 }) -> Bool {
+    if key.len() == 4 {
+        let mut mask = [0u8; 4];
+        copyBytes(key, &mut mask[0..4]);
+        xorCycle(&mut buf[0..buf.len()], &mask[0..4]);
+        equal(&mask[0..4], key)
+    } else {
+        xorCycle(&mut buf, key);
+        true
+    }
+}
+
+fn record() -> Int needs Stdin, Stall {
+    let mut header = [0u8; 4];
+    let Ok(_header) = readExact(&mut header) else { return 1; };
+    let k = widenUsize(header[0]);
+    let start = widenUsize(header[1]);
+    let Ok(n) = readBig(&header[2..4]) else { return 1; };
+    if k == 0 || start > 16 || n > 16385 { return 2; }
+    let end = start + n;
+    let mut key = [0u8; 256];
+    let mut buf = [0u8; 16417];
+    let Ok(_key) = readExact(&mut key[1..k + 1]) else { return 1; };
+    let Ok(_data) = readExact(&mut buf[0..end + 16]) else { return 1; };
+    if !apply(&mut buf[start..end], &key[1..k + 1]) { return 3; }
+    let mut expected = [0u8; 16417];
+    let Ok(_expectedKey) = readExact(&mut expected[0..k]) else { return 1; };
+    if !equal(&key[1..k + 1], &expected[0..k]) { return 3; }
+    let Ok(_expected) = readExact(&mut expected[0..end + 16]) else { return 1; };
+    if !equal(&buf[0..end + 16], &expected[0..end + 16]) { return 4; }
+    0
+}
+
+fn main() -> Int needs Stdin, Stall {
+    let mut header = [0u8; 2];
+    let Ok(_count) = readExact(&mut header) else { return 1; };
+    let Ok(count) = readBig(&header[0..2]) else { return 1; };
+    records(count)
+}
+
+fn records(count: usize) -> Int needs Stdin, Stall {
+    let mut i = 0;
+    while i < count {
+        let status = record();
+        if status != 0 { return status; }
+        i += 1;
+    }
+    0
+}

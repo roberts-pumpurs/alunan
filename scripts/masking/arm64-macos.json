@@ -1,0 +1,271 @@
+{
+  "version": 1,
+  "command": [
+    "python3",
+    "-B",
+    "scripts/masking/bench.py",
+    "$ALUNAN",
+    "--output",
+    "target/mask-c"
+  ],
+  "revision": "6c30af831c7a1a6a0f37f7b5f76dc149f3b722d8",
+  "sha256": {
+    "scripts/masking/bench.py": "cd6f2904f161c56f0df14a20d9ca5649f51ff61b18797b7b6a27f8d1bcc3c389",
+    "$ALUNAN": "ba51b38f12fce68688e56dcdf4767be7e498c5c2a926193fb75c02391ecbcdd9",
+    "scripts/masking/mask.alu": "e2ff4b2fb3726479cd1e580a9011fd4361bfe77bd97189a8b37049c4fafab05c",
+    "scripts/masking/verify.py": "55e26634ba49e45149d8d2046340adfbce9f2b0acc6970e1b22da32f344e95a9",
+    "scripts/masking/verify.c": "79d932d60a5de4f59d65bc36f39676321417514146a3e56a55a70597a02cd399",
+    "src/library/bytes.alu": "51518da052f1bf6e7eadd09b671e477e50b217ea0334cfc07ba554adc36b499c",
+    "target/mask-c/dump.c": "cab3b9a37dc0c359ad93bf0c42f6410d88224a43ade05c7730bafec6b7de89f4",
+    "target/mask-c/checked.c": "11d8bfb2087c8994964cc21cf85ab24cf5d91ff3d904e001ca0d358d90463fd2",
+    "scripts/masking/scalar.c": "3a4be4148673e06c27da3fc44b40dc480f8edb442456128d59fe06d42ea6f309",
+    "scripts/masking/specialized.c": "f9acac6dc428174bdf54eb45978a06a2d3876204e2bbccbe6a714ce17643ec3f",
+    "scripts/masking/bench.c": "d5a27270ac3f96551e3c68f2fb17bb439602db366717bbc096f8bb02f2717223",
+    "target/mask-c/bench.o": "a24d961e8a31be2bff30f8f71bd39bd967726227978909765f164a6e7a1a5270",
+    "target/mask-c/checked.o": "6cedaf9fdb83bd56e450265b0fa8d47b38f4998309d7bd85e9c123af3d2de9cb",
+    "target/mask-c/scalar.o": "a85b1dd4169d9255d39d9b51536595780f06c18ee8b668fa829efb59eac8f9eb",
+    "target/mask-c/specialized.o": "b75f5948bd99917b1d38196160d04aad154a68cb8e914e1ab3ed53a8dc189109",
+    "target/mask-c/checked": "c8866555084c32b6c5ba25ecfa5feec972b0801263022d298794bb4b622d4492",
+    "target/mask-c/scalar": "363e852e22e92a48f92450081deae8d4085907cc9968695e75d33ec39a0e494a",
+    "target/mask-c/specialized": "bde13e066c601e2ff1054e64c917fa11931868d4106ba8a08584a26b362dbaa9"
+  },
+  "host": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "cpu_count": 18,
+  "load": [
+    19.5166015625,
+    28.57568359375,
+    34.11279296875
+  ],
+  "cpu": "Apple M5 Max",
+  "clang": "Apple clang version 21.0.0 (clang-2100.4.1.1)\nTarget: arm64-apple-darwin27.0.0\nThread model: posix\nInstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin",
+  "method": "One fresh process per sample. Rotate the first variant each round. Each process warms up with 256 calls on one buffer. Byte i starts at i modulo 256. The key is 37 fa 21 3d in hex. Both pointers start one byte past 16-byte alignment. Odd passes mask at least 256 MiB. Check every byte after timing. GB/s counts payload bytes per nanosecond.",
+  "build_method": "One invocation per step. CPU includes child user and system time. dump-c includes checking. Compilation includes optimization and object emission. Any MLIR object is supplied separately.",
+  "dump": {
+    "command": [
+      "$ALUNAN",
+      "dump-c",
+      "scripts/masking/mask.alu"
+    ],
+    "wall_ns": 322455791,
+    "cpu_ns": 230547000
+  },
+  "compile": {
+    "checked": {
+      "command": [
+        "clang",
+        "-O2",
+        "-std=c11",
+        "-Rpass=loop-vectorize",
+        "-Rpass-analysis=loop-vectorize",
+        "-Rpass-missed=loop-vectorize",
+        "-c",
+        "target/mask-c/checked.c",
+        "-o",
+        "target/mask-c/checked.o"
+      ],
+      "wall_ns": 236591125,
+      "cpu_ns": 49748000
+    },
+    "scalar": {
+      "command": [
+        "clang",
+        "-O2",
+        "-std=c11",
+        "-fno-vectorize",
+        "-fno-slp-vectorize",
+        "-Rpass=loop-vectorize",
+        "-Rpass-analysis=loop-vectorize",
+        "-Rpass-missed=loop-vectorize",
+        "-c",
+        "scripts/masking/scalar.c",
+        "-o",
+        "target/mask-c/scalar.o"
+      ],
+      "wall_ns": 55749083,
+      "cpu_ns": 30739000
+    },
+    "specialized": {
+      "command": [
+        "clang",
+        "-O2",
+        "-std=c11",
+        "-Rpass=loop-vectorize",
+        "-Rpass-analysis=loop-vectorize",
+        "-Rpass-missed=loop-vectorize",
+        "-c",
+        "scripts/masking/specialized.c",
+        "-o",
+        "target/mask-c/specialized.o"
+      ],
+      "wall_ns": 111633583,
+      "cpu_ns": 35184000
+    },
+    "bench": {
+      "command": [
+        "clang",
+        "-O2",
+        "-std=c11",
+        "-Rpass=loop-vectorize",
+        "-Rpass-analysis=loop-vectorize",
+        "-Rpass-missed=loop-vectorize",
+        "-c",
+        "scripts/masking/bench.c",
+        "-o",
+        "target/mask-c/bench.o"
+      ],
+      "wall_ns": 154003625,
+      "cpu_ns": 51265000
+    }
+  },
+  "verify": [
+    "python3",
+    "-B",
+    "scripts/masking/verify.py",
+    "$ALUNAN",
+    "target/mask-c/checked.o",
+    "target/mask-c/scalar.o",
+    "target/mask-c/specialized.o"
+  ],
+  "verification": "interpreter passed 493 calls\nnative passed 493 calls\ntarget/mask-c/checked.o passed 490 calls\ntarget/mask-c/scalar.o passed 490 calls\ntarget/mask-c/specialized.o passed 490 calls\n",
+  "disassemble": {
+    "checked": [
+      "objdump",
+      "-d",
+      "-t",
+      "target/mask-c/checked.o"
+    ],
+    "scalar": [
+      "objdump",
+      "-d",
+      "-t",
+      "target/mask-c/scalar.o"
+    ],
+    "specialized": [
+      "objdump",
+      "-d",
+      "-t",
+      "target/mask-c/specialized.o"
+    ]
+  },
+  "link": {
+    "checked": {
+      "command": [
+        "clang",
+        "-O2",
+        "target/mask-c/bench.o",
+        "target/mask-c/checked.o",
+        "-o",
+        "target/mask-c/checked"
+      ],
+      "wall_ns": 40214875,
+      "cpu_ns": 54449000
+    },
+    "scalar": {
+      "command": [
+        "clang",
+        "-O2",
+        "target/mask-c/bench.o",
+        "target/mask-c/scalar.o",
+        "-o",
+        "target/mask-c/scalar"
+      ],
+      "wall_ns": 38384792,
+      "cpu_ns": 51775000
+    },
+    "specialized": {
+      "command": [
+        "clang",
+        "-O2",
+        "target/mask-c/bench.o",
+        "target/mask-c/specialized.o",
+        "-o",
+        "target/mask-c/specialized"
+      ],
+      "wall_ns": 38958292,
+      "cpu_ns": 50830000
+    }
+  },
+  "samples": [
+    {"round": 1, "variant": "checked", "length": 16383, "command": ["target/mask-c/checked", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 209434000, "cpu_ns": 206399000, "wall_GB_s": 1.2818750584909804, "cpu_GB_s": 1.300724426959433},
+    {"round": 1, "variant": "scalar", "length": 16383, "command": ["target/mask-c/scalar", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 67045000, "cpu_ns": 65611000, "wall_GB_s": 4.004298918636737, "cpu_GB_s": 4.091817241011416},
+    {"round": 1, "variant": "specialized", "length": 16383, "command": ["target/mask-c/specialized", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 4675000, "cpu_ns": 4576000, "wall_GB_s": 57.42635743315508, "cpu_GB_s": 58.66875458916084},
+    {"round": 1, "variant": "checked", "length": 16384, "command": ["target/mask-c/checked", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 208084000, "cpu_ns": 201446000, "wall_GB_s": 1.29011283904577, "cpu_GB_s": 1.3326243261221369},
+    {"round": 1, "variant": "scalar", "length": 16384, "command": ["target/mask-c/scalar", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 74601000, "cpu_ns": 70001000, "wall_GB_s": 3.598501896757416, "cpu_GB_s": 3.834971500407137},
+    {"round": 1, "variant": "specialized", "length": 16384, "command": ["target/mask-c/specialized", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 4707000, "cpu_ns": 4642000, "wall_GB_s": 57.03247078818781, "cpu_GB_s": 57.83107281344248},
+    {"round": 1, "variant": "checked", "length": 16385, "command": ["target/mask-c/checked", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 225799000, "cpu_ns": 220620000, "wall_GB_s": 1.1889699467225276, "cpu_GB_s": 1.216880722509292},
+    {"round": 1, "variant": "scalar", "length": 16385, "command": ["target/mask-c/scalar", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 70535000, "cpu_ns": 68779000, "wall_GB_s": 3.8061703409654783, "cpu_GB_s": 3.9033458613821077},
+    {"round": 1, "variant": "specialized", "length": 16385, "command": ["target/mask-c/specialized", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 4922000, "cpu_ns": 4817000, "wall_GB_s": 54.54453982121089, "cpu_GB_s": 55.733490761884994},
+    {"round": 2, "variant": "scalar", "length": 16383, "command": ["target/mask-c/scalar", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 72231000, "cpu_ns": 68690000, "wall_GB_s": 3.7168005565477427, "cpu_GB_s": 3.908403275585966},
+    {"round": 2, "variant": "specialized", "length": 16383, "command": ["target/mask-c/specialized", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 4699000, "cpu_ns": 4619000, "wall_GB_s": 57.13305405405406, "cpu_GB_s": 58.12258519159991},
+    {"round": 2, "variant": "checked", "length": 16383, "command": ["target/mask-c/checked", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 223071000, "cpu_ns": 218293000, "wall_GB_s": 1.203510187339457, "cpu_GB_s": 1.2298526338453364},
+    {"round": 2, "variant": "scalar", "length": 16384, "command": ["target/mask-c/scalar", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 71486000, "cpu_ns": 70599000, "wall_GB_s": 3.7553064935791625, "cpu_GB_s": 3.802487853935608},
+    {"round": 2, "variant": "specialized", "length": 16384, "command": ["target/mask-c/specialized", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 4968000, "cpu_ns": 4869000, "wall_GB_s": 54.03619967793881, "cpu_GB_s": 55.134902444033685},
+    {"round": 2, "variant": "checked", "length": 16384, "command": ["target/mask-c/checked", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 217012000, "cpu_ns": 211865000, "wall_GB_s": 1.2370368458887067, "cpu_GB_s": 1.2670891369504165},
+    {"round": 2, "variant": "scalar", "length": 16385, "command": ["target/mask-c/scalar", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 71962000, "cpu_ns": 69113000, "wall_GB_s": 3.730694324782524, "cpu_GB_s": 3.884482297107635},
+    {"round": 2, "variant": "specialized", "length": 16385, "command": ["target/mask-c/specialized", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 4772000, "cpu_ns": 4747000, "wall_GB_s": 56.25905804694049, "cpu_GB_s": 56.555345481356646},
+    {"round": 2, "variant": "checked", "length": 16385, "command": ["target/mask-c/checked", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 240817000, "cpu_ns": 232637000, "wall_GB_s": 1.1148225623606307, "cpu_GB_s": 1.1540220386267017},
+    {"round": 3, "variant": "specialized", "length": 16383, "command": ["target/mask-c/specialized", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 4854000, "cpu_ns": 4652000, "wall_GB_s": 55.30865698393078, "cpu_GB_s": 57.71027966466036},
+    {"round": 3, "variant": "checked", "length": 16383, "command": ["target/mask-c/checked", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 222849000, "cpu_ns": 213516000, "wall_GB_s": 1.2047091124483396, "cpu_GB_s": 1.2573681644466925},
+    {"round": 3, "variant": "scalar", "length": 16383, "command": ["target/mask-c/scalar", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 65981000, "cpu_ns": 65220000, "wall_GB_s": 4.06887166002334, "cpu_GB_s": 4.116348068077277},
+    {"round": 3, "variant": "specialized", "length": 16384, "command": ["target/mask-c/specialized", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 4746000, "cpu_ns": 4561000, "wall_GB_s": 56.563809523809525, "cpu_GB_s": 58.85811006358255},
+    {"round": 3, "variant": "checked", "length": 16384, "command": ["target/mask-c/checked", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 220602000, "cpu_ns": 216053000, "wall_GB_s": 1.2169057397485064, "cpu_GB_s": 1.242527713107432},
+    {"round": 3, "variant": "scalar", "length": 16384, "command": ["target/mask-c/scalar", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 63030000, "cpu_ns": 61530000, "wall_GB_s": 4.259112168808504, "cpu_GB_s": 4.362942304566878},
+    {"round": 3, "variant": "specialized", "length": 16385, "command": ["target/mask-c/specialized", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 4246000, "cpu_ns": 4189000, "wall_GB_s": 63.22850329722091, "cpu_GB_s": 64.08885772260683},
+    {"round": 3, "variant": "checked", "length": 16385, "command": ["target/mask-c/checked", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 208141000, "cpu_ns": 204906000, "wall_GB_s": 1.2898382586804138, "cpu_GB_s": 1.3102018730539857},
+    {"round": 3, "variant": "scalar", "length": 16385, "command": ["target/mask-c/scalar", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 64022000, "cpu_ns": 62307000, "wall_GB_s": 4.193374543125801, "cpu_GB_s": 4.30879716564752},
+    {"round": 4, "variant": "checked", "length": 16383, "command": ["target/mask-c/checked", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 207849000, "cpu_ns": 204388000, "wall_GB_s": 1.2916502893927804, "cpu_GB_s": 1.3135224230385345},
+    {"round": 4, "variant": "scalar", "length": 16383, "command": ["target/mask-c/scalar", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 67429000, "cpu_ns": 64274000, "wall_GB_s": 3.981494920583132, "cpu_GB_s": 4.176933456763233},
+    {"round": 4, "variant": "specialized", "length": 16383, "command": ["target/mask-c/specialized", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 4807000, "cpu_ns": 4586000, "wall_GB_s": 55.84943228624922, "cpu_GB_s": 58.540824465765375},
+    {"round": 4, "variant": "checked", "length": 16384, "command": ["target/mask-c/checked", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 214835000, "cpu_ns": 209126000, "wall_GB_s": 1.2495721833034654, "cpu_GB_s": 1.2836846685730134},
+    {"round": 4, "variant": "scalar", "length": 16384, "command": ["target/mask-c/scalar", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 65409000, "cpu_ns": 64039000, "wall_GB_s": 4.104203397086028, "cpu_GB_s": 4.192005496650479},
+    {"round": 4, "variant": "specialized", "length": 16384, "command": ["target/mask-c/specialized", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 4622000, "cpu_ns": 4328000, "wall_GB_s": 58.08131544785807, "cpu_GB_s": 62.026765249537895},
+    {"round": 4, "variant": "checked", "length": 16385, "command": ["target/mask-c/checked", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 218035000, "cpu_ns": 211468000, "wall_GB_s": 1.231307932212718, "cpu_GB_s": 1.2695453922106419},
+    {"round": 4, "variant": "scalar", "length": 16385, "command": ["target/mask-c/scalar", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 65824000, "cpu_ns": 63615000, "wall_GB_s": 4.078576583009236, "cpu_GB_s": 4.220203175351725},
+    {"round": 4, "variant": "specialized", "length": 16385, "command": ["target/mask-c/specialized", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 4461000, "cpu_ns": 4396000, "wall_GB_s": 60.181175745348575, "cpu_GB_s": 61.07102479526843},
+    {"round": 5, "variant": "scalar", "length": 16383, "command": ["target/mask-c/scalar", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 64521000, "cpu_ns": 63139000, "wall_GB_s": 4.160943274282792, "cpu_GB_s": 4.252018894819367},
+    {"round": 5, "variant": "specialized", "length": 16383, "command": ["target/mask-c/specialized", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 4677000, "cpu_ns": 4434000, "wall_GB_s": 57.40180051314945, "cpu_GB_s": 60.547636671177266},
+    {"round": 5, "variant": "checked", "length": 16383, "command": ["target/mask-c/checked", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 213848000, "cpu_ns": 205636000, "wall_GB_s": 1.2554160946092552, "cpu_GB_s": 1.3055506866501974},
+    {"round": 5, "variant": "scalar", "length": 16384, "command": ["target/mask-c/scalar", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 63174000, "cpu_ns": 61921000, "wall_GB_s": 4.249403868680154, "cpu_GB_s": 4.335392516270732},
+    {"round": 5, "variant": "specialized", "length": 16384, "command": ["target/mask-c/specialized", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 4538000, "cpu_ns": 4283000, "wall_GB_s": 59.15642133098281, "cpu_GB_s": 62.678459024048564},
+    {"round": 5, "variant": "checked", "length": 16384, "command": ["target/mask-c/checked", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 205207000, "cpu_ns": 196167000, "wall_GB_s": 1.3082002075952575, "cpu_GB_s": 1.3684862387659493},
+    {"round": 5, "variant": "scalar", "length": 16385, "command": ["target/mask-c/scalar", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 69195000, "cpu_ns": 66072000, "wall_GB_s": 3.8798789652431536, "cpu_GB_s": 4.063267723089963},
+    {"round": 5, "variant": "specialized", "length": 16385, "command": ["target/mask-c/specialized", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 4543000, "cpu_ns": 4474000, "wall_GB_s": 59.09492075720889, "cpu_GB_s": 60.00630867232901},
+    {"round": 5, "variant": "checked", "length": 16385, "command": ["target/mask-c/checked", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 206612000, "cpu_ns": 197113000, "wall_GB_s": 1.299383506282307, "cpu_GB_s": 1.3620016183610417},
+    {"round": 6, "variant": "specialized", "length": 16383, "command": ["target/mask-c/specialized", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 4545000, "cpu_ns": 4525000, "wall_GB_s": 59.068915511551154, "cpu_GB_s": 59.32999359116022},
+    {"round": 6, "variant": "checked", "length": 16383, "command": ["target/mask-c/checked", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 209002000, "cpu_ns": 202469000, "wall_GB_s": 1.2845246504818135, "cpu_GB_s": 1.3259719808958408},
+    {"round": 6, "variant": "scalar", "length": 16383, "command": ["target/mask-c/scalar", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 71095000, "cpu_ns": 69095000, "wall_GB_s": 3.776189900836908, "cpu_GB_s": 3.8854941891598522},
+    {"round": 6, "variant": "specialized", "length": 16384, "command": ["target/mask-c/specialized", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 4751000, "cpu_ns": 4665000, "wall_GB_s": 56.50428120395706, "cpu_GB_s": 57.54594640943194},
+    {"round": 6, "variant": "checked", "length": 16384, "command": ["target/mask-c/checked", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 203750000, "cpu_ns": 199214000, "wall_GB_s": 1.3175550429447853, "cpu_GB_s": 1.3475550915096328},
+    {"round": 6, "variant": "scalar", "length": 16384, "command": ["target/mask-c/scalar", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 72874000, "cpu_ns": 68913000, "wall_GB_s": 3.683780772291901, "cpu_GB_s": 3.8955181170461306},
+    {"round": 6, "variant": "specialized", "length": 16385, "command": ["target/mask-c/specialized", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 4975000, "cpu_ns": 4634000, "wall_GB_s": 53.96346231155779, "cpu_GB_s": 57.9344464825205},
+    {"round": 6, "variant": "checked", "length": 16385, "command": ["target/mask-c/checked", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 201445000, "cpu_ns": 199154000, "wall_GB_s": 1.3327122787857728, "cpu_GB_s": 1.3480433483635779},
+    {"round": 6, "variant": "scalar", "length": 16385, "command": ["target/mask-c/scalar", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 75943000, "cpu_ns": 70555000, "wall_GB_s": 3.5351279907298894, "cpu_GB_s": 3.805091418042662},
+    {"round": 7, "variant": "checked", "length": 16383, "command": ["target/mask-c/checked", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 210469000, "cpu_ns": 204577000, "wall_GB_s": 1.2755713240429707, "cpu_GB_s": 1.312308915469481},
+    {"round": 7, "variant": "scalar", "length": 16383, "command": ["target/mask-c/scalar", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 81603000, "cpu_ns": 73545000, "wall_GB_s": 3.289930774603875, "cpu_GB_s": 3.6503939220885173},
+    {"round": 7, "variant": "specialized", "length": 16383, "command": ["target/mask-c/specialized", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 5327000, "cpu_ns": 4932000, "wall_GB_s": 50.397638633377134, "cpu_GB_s": 54.433945863746956},
+    {"round": 7, "variant": "checked", "length": 16384, "command": ["target/mask-c/checked", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 527309000, "cpu_ns": 210945000, "wall_GB_s": 0.5090977775839214, "cpu_GB_s": 1.2726153262698807},
+    {"round": 7, "variant": "scalar", "length": 16384, "command": ["target/mask-c/scalar", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 77021000, "cpu_ns": 72995000, "wall_GB_s": 3.4854369587515093, "cpu_GB_s": 3.6776743612576204},
+    {"round": 7, "variant": "specialized", "length": 16384, "command": ["target/mask-c/specialized", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 5101000, "cpu_ns": 4960000, "wall_GB_s": 52.62729660850813, "cpu_GB_s": 54.12335483870968},
+    {"round": 7, "variant": "checked", "length": 16385, "command": ["target/mask-c/checked", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 293906000, "cpu_ns": 221856000, "wall_GB_s": 0.9134492831041218, "cpu_GB_s": 1.2101012593754508},
+    {"round": 7, "variant": "scalar", "length": 16385, "command": ["target/mask-c/scalar", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 73311000, "cpu_ns": 73050000, "wall_GB_s": 3.6620456002509854, "cpu_GB_s": 3.6751297056810404},
+    {"round": 7, "variant": "specialized", "length": 16385, "command": ["target/mask-c/specialized", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 5245000, "cpu_ns": 4879000, "wall_GB_s": 51.18555290753098, "cpu_GB_s": 55.02525620004099},
+    {"round": 8, "variant": "scalar", "length": 16383, "command": ["target/mask-c/scalar", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 75977000, "cpu_ns": 73135000, "wall_GB_s": 3.533545954696816, "cpu_GB_s": 3.6708582894646886},
+    {"round": 8, "variant": "specialized", "length": 16383, "command": ["target/mask-c/specialized", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 5604000, "cpu_ns": 5018000, "wall_GB_s": 47.90653479657387, "cpu_GB_s": 53.501040454364286},
+    {"round": 8, "variant": "checked", "length": 16383, "command": ["target/mask-c/checked", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 731093000, "cpu_ns": 212030000, "wall_GB_s": 0.3672148700644104, "cpu_GB_s": 1.2661803565533178},
+    {"round": 8, "variant": "scalar", "length": 16384, "command": ["target/mask-c/scalar", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 73441000, "cpu_ns": 72845000, "wall_GB_s": 3.655340205062567, "cpu_GB_s": 3.685247305923536},
+    {"round": 8, "variant": "specialized", "length": 16384, "command": ["target/mask-c/specialized", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 5583000, "cpu_ns": 4981000, "wall_GB_s": 48.083797241626364, "cpu_GB_s": 53.89516964464967},
+    {"round": 8, "variant": "checked", "length": 16384, "command": ["target/mask-c/checked", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 652085000, "cpu_ns": 213792000, "wall_GB_s": 0.4116822806842666, "cpu_GB_s": 1.2556683131267774},
+    {"round": 8, "variant": "scalar", "length": 16385, "command": ["target/mask-c/scalar", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 104657000, "cpu_ns": 73807000, "wall_GB_s": 2.565219956620197, "cpu_GB_s": 3.6374358123213244},
+    {"round": 8, "variant": "specialized", "length": 16385, "command": ["target/mask-c/specialized", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 5507000, "cpu_ns": 4983000, "wall_GB_s": 48.75035863446523, "cpu_GB_s": 53.87682620911098},
+    {"round": 8, "variant": "checked", "length": 16385, "command": ["target/mask-c/checked", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 363344000, "cpu_ns": 211463000, "wall_GB_s": 0.7388816796204148, "cpu_GB_s": 1.269575410355476},
+    {"round": 9, "variant": "specialized", "length": 16383, "command": ["target/mask-c/specialized", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 5421000, "cpu_ns": 4996000, "wall_GB_s": 49.52374488101826, "cpu_GB_s": 53.73663350680545},
+    {"round": 9, "variant": "checked", "length": 16383, "command": ["target/mask-c/checked", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 613756000, "cpu_ns": 211141000, "wall_GB_s": 0.43741848715124576, "cpu_GB_s": 1.2715115538905282},
+    {"round": 9, "variant": "scalar", "length": 16383, "command": ["target/mask-c/scalar", "16383"], "passes": 16387, "bytes": 268468221, "wall_ns": 80209000, "cpu_ns": 72966000, "wall_GB_s": 3.347108441696069, "cpu_GB_s": 3.6793605377847216},
+    {"round": 9, "variant": "specialized", "length": 16384, "command": ["target/mask-c/specialized", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 4958000, "cpu_ns": 4944000, "wall_GB_s": 54.14518757563534, "cpu_GB_s": 54.29851132686084},
+    {"round": 9, "variant": "checked", "length": 16384, "command": ["target/mask-c/checked", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 580763000, "cpu_ns": 213119000, "wall_GB_s": 0.46223991542160914, "cpu_GB_s": 1.25963353807028},
+    {"round": 9, "variant": "scalar", "length": 16384, "command": ["target/mask-c/scalar", "16384"], "passes": 16385, "bytes": 268451840, "wall_ns": 119377000, "cpu_ns": 73569000, "wall_GB_s": 2.248773549343676, "cpu_GB_s": 3.64898041294567},
+    {"round": 9, "variant": "specialized", "length": 16385, "command": ["target/mask-c/specialized", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 5642000, "cpu_ns": 4959000, "wall_GB_s": 47.58387539879475, "cpu_GB_s": 54.13757309941521},
+    {"round": 9, "variant": "checked", "length": 16385, "command": ["target/mask-c/checked", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 592714000, "cpu_ns": 207217000, "wall_GB_s": 0.45294733210283544, "cpu_GB_s": 1.2955897682139978},
+    {"round": 9, "variant": "scalar", "length": 16385, "command": ["target/mask-c/scalar", "16385"], "passes": 16385, "bytes": 268468225, "wall_ns": 74436000, "cpu_ns": 72859000, "wall_GB_s": 3.606698707614595, "cpu_GB_s": 3.684764064837563}
+  ]
+}

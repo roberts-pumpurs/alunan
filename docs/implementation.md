@@ -203,6 +203,8 @@ needs one observable result across the service, database and live clients.
 - [x] [Measure clean, unchanged and edited builds](adr/0800-application-build-phases.md)
       of search, tasks and both WebSocket commands. Separate native compilation
       from linking. Compare output and diagnostics after deleting the cache.
+- [x] [Establish the masking baseline](adr/0801-websocket-mask.md). Check
+      scalar tails, misaligned starts and key rotation across split reads.
 - [ ] [Evaluate the masking loop](roadmap.md#evaluate-mlir-on-the-websocket-masking-loop)
       against optimized C. Report application performance and build cost
       alongside MLIR as each [target migrates](post-wave-6.md#wave-11-switch-supported-targets-to-mlir).
