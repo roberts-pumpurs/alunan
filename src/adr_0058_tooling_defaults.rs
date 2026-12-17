@@ -675,11 +675,12 @@ pub fn command() -> Result<u8, String> {
                 opts.item.as_deref().ok_or(USAGE)?,
             )?,
             "dump-lean" => {
-                let export = crate::adr_0102_lean::extract(
+                let export = crate::adr_0102_lean::extract_with_mode(
                     program,
                     sources,
                     opts.item.as_deref().ok_or(USAGE)?,
                     &opts.assumptions,
+                    opts.machine,
                 )?;
                 output(&export.render())?;
                 if opts.machine {
