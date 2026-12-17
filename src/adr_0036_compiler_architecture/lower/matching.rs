@@ -195,12 +195,12 @@ impl Builder<'_> {
     pub(super) fn then_branch(
         &mut self,
         branch: &Branch,
+        yes: BlockId,
         no: BlockId,
         kind: BlockKind,
     ) -> Result<(bool, Option<LocalId>)> {
         match branch {
             Branch::Bool(test, body) => {
-                let yes = self.new_block(&test.span);
                 self.branch(test, yes, no)?;
                 self.current = yes;
                 self.statements(body, kind)
@@ -220,7 +220,6 @@ impl Builder<'_> {
                     unreachable!()
                 };
                 let test = self.emit(Ty::Bool, Op::IsCase(value, tag), &arm.span);
-                let yes = self.new_block(&arm.span);
                 self.exit(Exit::Branch { test, yes, no }, &arm.span);
                 self.current = yes;
                 let depth = self.loans.len();

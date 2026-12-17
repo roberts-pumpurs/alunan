@@ -520,13 +520,14 @@ impl Builder<'_> {
         expected: Option<Ty>,
         span: &Span,
     ) -> Result<LocalId> {
+        let then_block = self.new_block(span);
         let else_block = self.new_block(span);
         let join = self.new_block(span);
         let mut dest = None;
         let kind = BlockKind::Value(expected);
         for (test, branch) in [(Some(yes), yes.body()), (None, no)] {
             let (returned, value) = if let Some(test) = test {
-                self.then_branch(test, else_block, kind)?
+                self.then_branch(test, then_block, else_block, kind)?
             } else {
                 self.current = else_block;
                 self.statements(branch, kind)?
@@ -1010,7 +1011,12 @@ impl Builder<'_> {
                     self.current = no;
                 }
                 Statement::If(branch, other) => {
-                    let no = self.new_block(&s.span);
+                    let site = match branch {
+                        Branch::Bool(test, _) => &test.span,
+                        Branch::Let { arm, .. } => &arm.span,
+                    };
+                    let yes = self.new_block(site);
+                    let no = self.new_block(site);
                     let branch_kind = if position + 1 == stmts.len()
                         && matches!(kind, BlockKind::Function | BlockKind::ReturnArm)
                         && self.function.result != Ty::Unit
@@ -1020,7 +1026,7 @@ impl Builder<'_> {
                     } else {
                         BlockKind::Statement
                     };
-                    let yes_returns = self.then_branch(branch, no, branch_kind)?.0;
+                    let yes_returns = self.then_branch(branch, yes, no, branch_kind)?.0;
                     let join = if other.is_some() {
                         self.new_block(&s.span)
                     } else {
