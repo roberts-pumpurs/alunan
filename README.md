@@ -52,7 +52,22 @@ For example, `end = end;` leaves the cursor unchanged and
 exits successfully with both mistakes. The linter points to both
 operands of each mistake. It also checks for adjacent literal writes to
 one byte and redundant `discard` on a `Unit` expression.
-Project policies, exceptions and extensions remain proposals.
+
+To change a rule, put `lints/policy.toml` beside the workspace lock.
+This example makes a self-comparison fail the lint job.
+
+```toml
+version = 1
+
+[levels]
+"alunan/self_comparison" = "deny"
+```
+
+Choose `off`, `warn` or `deny` for each built-in. A denial gives
+`alunan lint` exit status 1. An invalid policy gives it status 2.
+The [WebSocket example](docs/adr/0231-default-lints.md#prototype) shows
+how to enable `alunan/discarded_result` and explain one exception.
+`check`, `build` and `run` ignore lint levels and exceptions.
 
 ## Package the compiler for arm64 macOS
 

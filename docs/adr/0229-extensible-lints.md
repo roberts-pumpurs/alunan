@@ -30,9 +30,10 @@ here warrants review.
 Ship `alunan lint` with the compiler. With no policy file, run the
 default built-ins. Let a workspace add rules written in WebAssembly
 text, or WAT. Keep rule source, levels and exceptions in the checkout.
-The [prototype](0231-default-lints.md#prototype) runs four built-ins.
-The policy, exception syntax, inspection command and extension interface
-below remain proposals.
+The [prototype](0231-default-lints.md#prototype) runs four warnings by
+default. It accepts version 1 policies with built-in levels, including
+the optional `alunan/discarded_result` rule, and checks exact exceptions.
+Project rules, inspection and WebAssembly execution remain proposals.
 
 ### What can fail
 

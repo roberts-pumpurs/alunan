@@ -72,8 +72,13 @@ the remaining P2 extensions.
    The [partial write test](adr/0234-partial-writes.md) checks
    that `writeAll` offers `cd` after two bytes of `abcd` succeed. Test
    zero, error, success and an oversized count. Only Lean and C see the
-   raw invalid count. Next, compare two short writes across suspension
-   in `writeAllWhenReady`.
+   raw invalid count. [Suspended writes](adr/0240-write-all-when-ready.md)
+   compare `writeAllWhenReady` with native task switches. After two
+   short writes of `abcdef`, the task offers `def` on readiness and
+   confirms three bytes on cancellation. A busy retry returns the
+   right result but skips both waits. Next, park two writers with
+   different confirmed counts. On readiness, require each to resume
+   at its own offset. On shutdown, check both counts independently.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
    to [two native tasks](adr/0182-native-dispatch.md). Run
@@ -99,9 +104,13 @@ the remaining P2 extensions.
    assumptions. [Consecutive messages](adr/0235-consecutive-fragment-sequences.md)
    now cover binary `abc`, then text `new`, on a single admission.
    Reject a stale echo or wrong recipient with unchanged counters.
-   The dispatch model checks ASCII chunks of at most four bytes and
-   messages of at most 125 bytes. Next, split a UTF-8 character across
-   fragments and compare the validator offset with the native trace.
+   [Split UTF-8](adr/0245-split-utf8-dispatch.md) checks offsets 1 and 5
+   while a second peer finishes its binary message. Invalid continuation
+   and truncated final text both produce close code 1007. The test
+   rejects a lost offset even when all replies match. It covers one
+   native schedule, up to four bytes per fragment and 125 per message.
+   Next, exercise the same split across workers and check that a reused
+   slot starts with no pending bytes.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).
@@ -157,17 +166,19 @@ the remaining P2 extensions.
 
 ## Language and tooling proposals
 
-The syntax changes and project lint rules below remain proposals.
-The compiler ships a prototype of the four default warnings. Run
-`cargo test --locked --test lint` for their boundaries. Mandatory
-checks stay in `check`, `build` and `run`.
+The compiler supports direct `else if`, field shorthand and trailing
+commas. Run `cargo test --locked else_if` and
+`cargo test --locked --test field_initializers`. The [lint tests](../tests/lint.rs)
+cover four default warnings, one opt-in rule and workspace policies.
+Integer matches, refutable bindings, iterators and WebAssembly rules
+remain proposals.
 
 | Proposed change | First acceptance test | Next boundary |
 | --- | --- | --- |
-| [Conditionals](adr/0226-conditionals.md) | Compare a direct `else if` with its nested equivalent in a statement, initializer and function tail. Require each reached test to run once. | Add a borrowed `if let` with one pattern. A failed guard must leave no loan in the next branch. |
-| [Field shorthand and trailing commas](adr/0228-syntax-conveniences.md) | Compare `data` with `data: data` in a constructor. Reject a bare field that would move an owner. | Accept trailing commas in signatures and calls. Keep a single-field constructor distinct from a function body. |
+| [Conditionals](adr/0226-conditionals.md) | The [branch test](../tests/programs/else-if.alu) checks statements, initializers and function tails. Both engines evaluate each reached test once. Losing the first guard invalidates the index proof. | Add a borrowed `if let` with one pattern. A failed guard must leave no loan in the next branch. |
+| [Field shorthand and trailing commas](adr/0228-syntax-conveniences.md) | The [constructor tests](../tests/field_initializers.rs) compare interpreted results, native output and generated C for both spellings. Calls and signatures accept trailing commas. | A single bare field needs a comma in `Label { text, }`. Keep ownership transfers explicit. Run `cargo test --locked chained_cleanup` to check release order. |
 | [Integer matches](adr/0225-numeric-match.md) | Compare the close-code intervals with [validClose](../examples/websocket/src/frames.alu) for all 65,536 values. Report both spans for an overlap. | Check missing cases at 32 and 64 bits. Use the selected arm's bounds to prove a shift safe. |
 | [Let-else](adr/0227-let-else.md) | Bind `Ok(name)` or `Some(name)` once. Reject failure paths that reach the next statement or abandon a resource. | Compare cleanup order with the equivalent consuming match, including an early return and loop exit. |
 | [Iterators](adr/0224-iterators.md) | Stop a byte cursor at zero, then resume at the next byte. Reject a cursor that returns an item forever without progress. | Test bounded adapters, then fallible reads. Lending a view must prevent a new step until the last use. |
-| [Extensible lints](adr/0229-extensible-lints.md) | The prototype checks the selected roots and runs required proofs before reporting warnings. Next, support one exception with an exact ID and a reason. | Execute the pinned WebAssembly example over compiler facts. Reject a stale pin, forbidden import or exhausted budget without reporting a clean run. |
-| [Default lints](adr/0231-default-lints.md) | The [header example](research/clippy-and-dylint.md#a-passing-program-can-hide-two-mistakes) reports both `end = end` and `end != end` even though the program exits 0. Separate branches stay quiet. A bad index fails before linting. | Add per-rule levels. Promote one warning to `deny` and require exit 1 only for the lint command. |
+| [Extensible lints](adr/0229-extensible-lints.md) | [The WebSocket test](../tests/verification.py) requires a server proof even for client linting. Only the workspace reports both injected warnings. An open proof suppresses both. Each exception must identify one finding and give a reason. | Execute the pinned WebAssembly example over compiler facts. Reject a stale pin, forbidden import or exhausted budget without reporting a clean run. |
+| [Default lints](adr/0231-default-lints.md) | The [header example](research/clippy-and-dylint.md#a-passing-program-can-hide-two-mistakes) reports both `end = end` and `end != end` even though the program exits 0. Separate branches stay quiet. A bad index fails before linting. | The [policy example](adr/0231-default-lints.md#prototype) denies a discarded result only in `lint`. Expect status 1 for denial, 0 with one exact exception and 2 after moving the statement. |

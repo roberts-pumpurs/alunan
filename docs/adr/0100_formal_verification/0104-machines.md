@@ -13,6 +13,7 @@ or [disjoint ranges](../0197-mutable-ranges.md) exclusively.
 [Handler captures](../0206-handler-captures.md) keep a cursor and bytes across repeated requests.
 [Stream growth](../0218-stream-buffer-growth.md) records allocation, failed replacement and release in the exported search.
 [Partial writes](../0234-partial-writes.md) show which suffix the library offers after a short write.
+[Suspended writes](../0240-write-all-when-ready.md) keep the same suffix pending until the task resumes or receives cancellation.
 
 [The report prototype](../0139-report-refinement.md) observes requests
 and replies at distinct steps and keeps both sites of a repeated write.
