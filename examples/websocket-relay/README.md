@@ -45,6 +45,12 @@ This example uses one worker to exercise [concurrent socket scopes](../../docs/a
 An upstream wait suspends that client's task. Other clients can proceed.
 The [echo server](../websocket/README.md) uses all available CPUs.
 
+The relay allows [thirty seconds](../../docs/adr/0157-websocket-message-deadlines.md)
+to read the complete upstream reply. Pings do not extend that wait.
+On expiry it drops the upstream socket and sends close code 1011
+downstream. The [test](verify.py) keeps a second client idle during
+the wait and checks that it can send another request afterward.
+
 After forwarding a reply, the relay sends Close upstream. If the
 [three-second read deadline](../../docs/adr/0151-tcp-read-deadlines.md#reading-frames)
 expires, it releases the upstream socket and sends close code 1011

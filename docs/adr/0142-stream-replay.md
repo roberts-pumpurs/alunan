@@ -60,6 +60,8 @@ The root sends read, deadline, wait and write requests to the simulated
 stream. A [read deadline](0151-tcp-read-deadlines.md) or
 [write deadline](0153-tcp-write-deadlines.md) consumes no bytes.
 The setup, pong, echo and close each request one write deadline.
+The server requests read deadlines for the upgrade, the entire
+[fragmented message](0157-websocket-message-deadlines.md) and the close.
 Installed handlers execute in Alunan. Replay opens no sockets
 and supplies no host grants.
 
@@ -80,9 +82,9 @@ identifies the model action even when every write points to
 
 | Max read | Max write | Requests including waits and deadlines | Result |
 | ---: | ---: | ---: | --- |
-| 4096 | 4096 | 178 | Matched |
-| 2 | 3 | 225 | Matched |
-| 1 | 1 | 330 | Matched |
+| 4096 | 4096 | 180 | Matched |
+| 2 | 3 | 227 | Matched |
+| 1 | 1 | 332 | Matched |
 
 The [tests](../../tests/finite.py) change the handler to echo binary.
 The finite claim still holds. Each uninterrupted replay reports step 4, output byte

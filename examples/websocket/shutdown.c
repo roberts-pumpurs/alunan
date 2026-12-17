@@ -23,6 +23,10 @@ static _Thread_local int sends, elapsed_ms;
 static ssize_t signal_send(int fd, const void *buf, size_t n, int flags) {
   const char *mode = getenv("TRACE_WORKERS");
   if (mode) {
+    // Advance after each pong. Receiving the second ping refreshes the
+    // ordinary progress timer but must leave only 21 ms for the message.
+    if (!strcmp(mode, "fragment") && n == 2 && !memcmp(buf, "\x8a\x00", 2))
+      elapsed_ms = elapsed_ms ? 29979 : 15000;
     if (!strcmp(mode, "write")) {
       if (n == 2 && !memcmp(buf, "\x81\x05", 2))
         elapsed_ms = 29979;
@@ -78,7 +82,8 @@ static ssize_t trace_recv(int fd, void *buf, size_t n, int flags) {
 static _Thread_local int interrupted, previous_sends;
 static int test_clock(clockid_t id, struct timespec *t) {
   const char *mode = getenv("TRACE_WORKERS");
-  if (mode && (!strcmp(mode, "upgrade") || !strcmp(mode, "write")) && id == CLOCK_MONOTONIC) {
+  if (mode && (!strcmp(mode, "upgrade") || !strcmp(mode, "write") ||
+               !strcmp(mode, "fragment")) && id == CLOCK_MONOTONIC) {
     t->tv_sec = 1 + elapsed_ms / 1000;
     t->tv_nsec = (elapsed_ms % 1000) * 1000000;
     return 0;
@@ -94,7 +99,7 @@ static int test_poll(struct pollfd *fds, nfds_t n, int timeout) {
   const char *mode = getenv("TRACE_WORKERS");
   if (task && (elapsed_ms == 9979 || elapsed_ms == 29979)) {
     report(timeout == 21 ? 'T' : 'X');
-    elapsed_ms = !strcmp(mode, "write") ? 30000 : 10000;
+    elapsed_ms = elapsed_ms == 29979 ? 30000 : 10000;
     errno = EINTR;
     return -1;
   }

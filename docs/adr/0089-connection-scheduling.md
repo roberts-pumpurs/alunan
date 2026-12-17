@@ -41,9 +41,12 @@ never migrate. The provider saves and restores the compiler's array
 cursor when switching stacks. Sharing that cursor would let another
 connection overwrite a suspended message.
 
-The program waits without an idle timeout between messages. The first
-read has ten seconds to make progress. Subsequent reads restart a
-30-second deadline on receipt. A blocked write gets up to
+The server waits without an idle timeout between messages. The provider
+allows ten seconds for the first read and resets a 30-second progress
+timer on receipt. The WebSocket library also limits reads across a
+[whole upgrade](0151-tcp-read-deadlines.md) or
+[fragmented message](0157-websocket-message-deadlines.md).
+A blocked write gets up to
 three seconds. A [frame deadline](0153-tcp-write-deadlines.md) can
 shorten that wait even if earlier writes made progress.
 A successful short transfer advances the caller by the confirmed

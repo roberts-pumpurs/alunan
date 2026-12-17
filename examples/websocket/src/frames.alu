@@ -1,5 +1,5 @@
 use core::bytes::{copyBytes, xorCycle, readBig, writeBig, validUtf8};
-use std::net::{TcpStream, StreamInput, ProgressReads, DeadlineReads};
+use std::net::{TcpStream, StreamInput, DeadlineReads};
 use std::io::ReadError;
 use std::net::{NetReceive, NetSend, readExactWith, WriteDeadline, sendAllBefore};
 use std::net::{SendFailure, ReceiveFailure};
@@ -267,12 +267,20 @@ impl MessageState {
 }
 
 enum Step { Next, Disconnected, PeerClosed }
-enum CloseState { Open, Sent }
-struct Session { role: Role, close: CloseState }
+enum Phase { Serving, AwaitingReply, AwaitingClose }
+
+impl Phase {
+    fn role(self) -> Role {
+        if self == Phase.Serving { return Role.Server; }
+        Role.Client
+    }
+}
+
+struct Session { phase: Phase }
 
 impl Session {
     fn fail(&self, stream: &TcpStream, code: CloseCode) -> Unit needs Peer, Suspend {
-        if self.close == CloseState.Open {
+        if self.phase != Phase.AwaitingClose {
             let frame = code.frame();
             discard Peer.send(stream, &frame);
         }
@@ -281,7 +289,7 @@ impl Session {
     fn onClose(&self, stream: &TcpStream, data: Bytes)
         -> Result<Step, SessionError> needs Peer, Suspend {
         let close = closeFrame(data)?;
-        if self.close == CloseState.Open && !Peer.send(stream, &close) {
+        if self.phase != Phase.AwaitingClose && !Peer.send(stream, &close) {
             return Err(SessionError.Send);
         }
         Ok(Step.PeerClosed)
@@ -289,29 +297,24 @@ impl Session {
 
     fn onMessage(&mut self, stream: &TcpStream, message: &Message)
         -> Result<Unit, SessionError> needs Peer, Suspend {
-        if self.close == CloseState.Sent { return Ok(()); }
+        if self.phase == Phase.AwaitingClose { return Ok(()); }
         if !Peer.deliver(stream, &message) { return Err(SessionError.Delivery); }
-        if self.role == Role.Client {
+        if self.phase == Phase.AwaitingReply {
             let close = CloseCode.Normal.frame();
             if !Peer.send(stream, &close) {
                 return Err(SessionError.Send);
             }
-            self.close = CloseState.Sent;
+            self.phase = Phase.AwaitingClose;
         }
         Ok(())
     }
 
     fn readFrame(&mut self, stream: &TcpStream, state: &mut MessageState, message: &mut [u8])
-        -> Result<Step, SessionError | ReceiveFailure> needs Peer, StreamInput, NetReceive, Stall, Suspend {
+        -> Result<Step, SessionError | ReceiveFailure> needs Peer, StreamInput, Stall, Suspend {
         let mut head = [0u8; 2];
         // A ping cannot overwrite a fragmented message.
         let mut control = [0u8; 125];
-        if self.role == Role.Server && state.idle() {
-            match NetReceive.wait(stream) {
-                Ok(_) => {},
-                Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
-            };
-        }
+        let role = self.phase.role();
         let got = match StreamInput.read(stream, &mut head) {
             Ok(n) => n,
             Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
@@ -319,11 +322,11 @@ impl Session {
         if got == 0 { return Ok(Step.Disconnected); }
         if got == 1 { readExactWith(stream, &mut head[1..2])?; }
 
-        let frame = decodeHeader(stream, self.role, head[0], head[1])?;
+        let frame = decodeHeader(stream, role, head[0], head[1])?;
         if frame.opcode.isControl() {
             let n = frame.length;
             if !frame.fin || n > control.len() { return Err(SessionError.Protocol); }
-            readPayload(stream, &mut control[0..n], self.role)?;
+            readPayload(stream, &mut control[0..n], role)?;
             let data = &control[0..n];
             if frame.opcode == Opcode.Close { return Ok(self.onClose(stream, data)?); }
             if frame.opcode == Opcode.Ping {
@@ -331,7 +334,7 @@ impl Session {
                 if !Peer.send(stream, &pong) { return Err(SessionError.Send); }
             }
         } else {
-            let end = state.append(stream, self.role, &frame, &mut message)?;
+            let end = state.append(stream, role, &frame, &mut message)?;
             if frame.fin {
                 let data = &message[0..end];
                 let complete = state.finish(data)?;
@@ -341,29 +344,42 @@ impl Session {
         Ok(Step.Next)
     }
 
-    fn run(&mut self, stream: &TcpStream)
-        -> Result<Outcome, SessionError | ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
-        let mut message = [0u8; 1048576];
-        let mut state = MessageState { fragment: Fragment.Idle, used: 0 };
-        loop {
-            let step = (handle self.readFrame(stream, &mut state, &mut message) with ProgressReads)?;
-            match step {
-                Step.Next => {},
-                Step.Disconnected => { return Ok(Outcome.Disconnected); },
-                Step.PeerClosed => { return Ok(Outcome.PeerClosed); },
+    fn readPhase(&mut self, stream: &TcpStream, message: &mut [u8])
+        -> Result<Step, SessionError | ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
+        let phase = self.phase;
+        // Only a server between messages may wait without a deadline.
+        if phase == Phase.Serving {
+            match NetReceive.wait(stream) {
+                Ok(_) => {},
+                Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
             };
-            if self.close == CloseState.Sent { break; }
         }
-        let deadline = match NetReceive.deadline(stream, 3000u32) {
+        let limit = if phase == Phase.AwaitingClose { 3000u32 } else { 30000u32 };
+        let deadline = match NetReceive.deadline(stream, limit) {
             Ok(value) => move value,
             Err(e) => { return Err(ReceiveFailure.Read(0, move e)); },
         };
+        let mut state = MessageState { fragment: Fragment.Idle, used: 0 };
         loop {
             let step = (handle self.readFrame(stream, &mut state, &mut message) with DeadlineReads(&deadline))?;
+            if step != Step.Next { return Ok(step); }
+            if phase == Phase.Serving && state.idle() { return Ok(Step.Next); }
+            if self.phase != phase { return Ok(Step.Next); }
+        }
+    }
+
+    fn run(&mut self, stream: &TcpStream)
+        -> Result<Outcome, SessionError | ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
+        let mut message = [0u8; 1048576];
+        loop {
+            let step = self.readPhase(stream, &mut message)?;
             match step {
                 Step.Next => {},
                 Step.Disconnected => { return Ok(Outcome.Disconnected); },
-                Step.PeerClosed => { return Ok(Outcome.CloseConfirmed); },
+                Step.PeerClosed => {
+                    if self.phase == Phase.AwaitingClose { return Ok(Outcome.CloseConfirmed); }
+                    return Ok(Outcome.PeerClosed);
+                },
             };
         }
     }
@@ -371,12 +387,16 @@ impl Session {
 
 pub fn receive(stream: &TcpStream, role: Role)
     -> Result<Outcome, SessionError | ReceiveFailure> needs Peer, NetReceive, Stall, Suspend {
-    let mut session = Session { role: role, close: CloseState.Open };
+    let phase = match role {
+        Role.Server => Phase.Serving,
+        Role.Client => Phase.AwaitingReply,
+    };
+    let mut session = Session { phase: phase };
     match session.run(stream) {
         Ok(outcome) => Ok(outcome),
         Err(ReceiveFailure.Read(count, cause)) => match move cause {
             ReadError.TimedOut => {
-                if session.close == CloseState.Sent { return Err(SessionError.CloseTimedOut); }
+                if session.phase == Phase.AwaitingClose { return Err(SessionError.CloseTimedOut); }
                 Err(ReceiveFailure.Read(count, ReadError.TimedOut))
             },
             ReadError.Cancelled => {

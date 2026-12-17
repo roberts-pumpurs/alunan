@@ -61,6 +61,7 @@ subset leaves the rest of a proposal open.
 | 0068, 0069, 0154 | [Package builds](adr/0154-package-build-outputs.md) verify every selected binary before replacing any executable. | Each rename is atomic. An interruption between renames can leave a partial installation. |
 | 0088, 0131, 0155 | [Scoped callbacks](adr/0155-bound-records.md) borrow records with byte views. Both clients and the relay preserve a validated message through the socket call. | Shared records only. The callback cannot capture an owner or return a view into the record. |
 | 0041, 0156 | [Unsigned division and remainder](adr/0156-unsigned-division.md) require a positive divisor. The WebSocket client uses [core::fmt::formatInto](../src/library/formatInto.alu) for invalid UTF-8 byte offsets. | Unsigned decimal only. A short buffer returns Full without changing any bytes. |
+| 0089, 0151, 0157 | [WebSocket message deadlines](adr/0157-websocket-message-deadlines.md) cover fragmented messages on the server and replies on both clients and the relay. The relay test leaves a second client idle through expiry, then checks its next exchange. | Thirty seconds per message for reads. The server can wait indefinitely between messages. Writes and delivery have separate rules. |
 
 ### What changed after writing the WebSocket pair
 

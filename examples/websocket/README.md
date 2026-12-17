@@ -43,6 +43,11 @@ or a known code such as `CloseCode.Normal.frame()`. A caller cannot
 attach a different opcode to validated bytes or send a continuation
 as a complete message.
 
+The client allows [thirty seconds](../../docs/adr/0157-websocket-message-deadlines.md)
+to read the first complete reply after sending its message. Pings and
+continuations leave that deadline unchanged. On expiry the client
+prints `WebSocket reply timed out` on stderr and leaves stdout empty.
+
 After sending Close, the client gives the peer
 [three seconds](../../docs/adr/0151-tcp-read-deadlines.md#reading-frames)
 to reply. Pings and partial frames share that deadline. Expiry keeps
@@ -84,7 +89,7 @@ the four steps and render the full nine-state graph.
 [ADR 0142](../../docs/adr/0142-stream-replay.md) explains how replay
 calls [connection](src/bin/server.alu) with a simulated stream.
 The one-byte schedule checks the upgrade, pong, text echo and close
-in 330 requests. The [interruption tests](../../docs/adr/0143-stream-interruptions.md)
+in 332 requests. The [interruption tests](../../docs/adr/0143-stream-interruptions.md)
 repeat the exchange with cancellation, timeouts, EOF and zero writes.
 Run `python3 tests/finite.py` from the repository root after the
 [Veil setup](../../docs/adr/0141-finite-models.md#running-the-checks).
@@ -193,7 +198,10 @@ The server gives the request headers [ten seconds](../../docs/adr/0151-tcp-read-
 in total. A peer that keeps sending partial lines still loses its slot
 at expiry. The client gives the response headers the same limit and
 reports `WebSocket upgrade timed out` on stderr. Once upgraded, a
-server connection can stay idle between messages.
+server connection can stay idle between messages. When input becomes
+ready, the server allows thirty seconds to read the entire message,
+including interleaved control frames. On expiry it discards incomplete
+data and releases the connection.
 
 Each endpoint gives an HTTP request or response ten seconds to write.
 A [single frame](../../docs/adr/0153-tcp-write-deadlines.md) gets

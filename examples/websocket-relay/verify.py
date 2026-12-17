@@ -78,6 +78,13 @@ async def exercise(program):
         requests.put_nowait(data)
         if data == "no reply":
             await peer.close()
+        elif data == "late reply":
+            # Keep the socket active without completing the reply.
+            for _ in range(2):
+                await asyncio.sleep(12)
+                pong = await peer.ping(b"still waiting")
+                await asyncio.wait_for(pong, 3)
+            await peer.wait_closed()
         elif data == "late close":
             # Leave the relay's close unread while fresh frames keep arriving.
             peer.transport.pause_reading()
@@ -162,6 +169,22 @@ async def exercise(program):
                     resume.set()
                 assert (await finished.get())[0] == "late close"
             print("upstream traffic did not extend the close deadline")
+            async with (
+                connect(uri, proxy=None, ping_interval=None) as idle,
+                connect(uri, proxy=None, ping_interval=None) as stalled,
+            ):
+                started = asyncio.get_running_loop().time()
+                await stalled.send("late reply")
+                assert await requests.get() == "late reply"
+                await asyncio.wait_for(stalled.wait_closed(), 35)
+                elapsed = asyncio.get_running_loop().time() - started
+                assert elapsed >= 29 and stalled.close_code == 1011, (elapsed, stalled.close_code)
+                assert await finished.get() == ("late reply", 1006)
+                await idle.send("after timeout")
+                assert await requests.get() == "after timeout"
+                assert await idle.recv() == "tuoemit retfa"
+                assert await finished.get() == ("after timeout", 1000)
+                print(f"upstream reply expired after {elapsed:.2f}s, idle peer still usable")
             for _ in range(100):
                 if await asyncio.to_thread(sockets, proc.pid) == 1:
                     break
@@ -231,7 +254,7 @@ async def main():
     program = (
         sys.argv[1] if len(sys.argv) > 1 else "target/aarch64-apple-darwin/relay/relay"
     )
-    await asyncio.wait_for(exercise(program), 30)
+    await asyncio.wait_for(exercise(program), 65)
     if len(sys.argv) > 2:
         for downstream, upstream in [
             (HOST, HOST),

@@ -8,17 +8,17 @@ Can the WebSocket client spin in its close loop without requesting
 another byte? The loop calls a method that returns a frame step.
 
 ```sh
-rg -n 'fn run|readFrame|StreamInput.read|Step.Next|DeadlineReads' examples/websocket/src/frames.alu
+rg -n 'fn run|readPhase|readFrame|StreamInput.read|Step.Next|DeadlineReads' examples/websocket/src/frames.alu
 rg -n 'StreamInput|DeadlineReads|readBefore' src/library/readExact.alu
 rg -n 'StreamReads|on_success|failure_edge|stream_loop' src/adr_0045_termination.rs
 ```
 
-Follow [Session.run](../../examples/websocket/src/frames.alu) into
-`readFrame`. The method checks the first read before it can return
-`Step.Next`. Follow the installed [handler](../../src/library/readExact.alu)
-back to the socket operation to see which deadline applies. This costs
-one extra lookup. It lets both loops use the same decoder and keeps
-each loop's read policy visible at its call site.
+Follow [Session.run](../../examples/websocket/src/frames.alu) through
+`readPhase` to `readFrame`. The inner loop can repeat only after
+`readFrame` checks the first read. The outer loop can repeat only after
+`readPhase` succeeds. Follow the [handler](../../src/library/readExact.alu)
+to find the socket operation. That extra lookup keeps the
+[deadline choice](0157-websocket-message-deadlines.md) in one place.
 
 ## Decision
 

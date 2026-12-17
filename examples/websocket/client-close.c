@@ -37,6 +37,9 @@ static ssize_t test_send(int fd, const void *buf, size_t n, int flags) {
     return -1;
   }
   ssize_t sent = send(fd, buf, n, flags);
+  // Two empty pings arrive in separate reads, fifteen seconds apart.
+  if (sent > 0 && n == 2 && !memcmp(buf, "\x8a\x80", 2) && getenv("EXPIRE_REPLY"))
+    expire += 15;
   const char *mode = getenv("EXPIRE_SEND");
   if (mode && sent > 0) {
     if (!strcmp(mode, "upgrade") && n == 4 && !memcmp(buf, "GET ", 4))

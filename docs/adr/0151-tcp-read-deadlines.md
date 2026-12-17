@@ -66,14 +66,14 @@ deadline does not cover name lookup, connection setup or writes.
 Can a peer keep the client waiting for a close by sending pings?
 
 ```sh
-rg -n 'CloseState.Sent|deadline|Reads|readExactWith|CloseTimedOut' examples/websocket/src/frames.alu
+rg -n 'Phase.AwaitingClose|deadline|Reads|readExactWith|CloseTimedOut' examples/websocket/src/frames.alu
 rg -n 'StreamInput|ProgressReads|DeadlineReads|readExact' src/library/readExact.alu
 ```
 
-[Session.run](../../examples/websocket/src/frames.alu) installs
-`ProgressReads` while the session is open. After the client delivers
-its first reply and sends Close, it samples one deadline for all
-remaining reads. Three seconds matches the provider's allowance for
+[Session.readPhase](../../examples/websocket/src/frames.alu) installs
+`DeadlineReads` for the [whole message](0157-websocket-message-deadlines.md).
+After the client delivers its first reply and sends Close, it samples
+a new deadline for all remaining reads. Three seconds matches the provider's allowance for
 one stalled write. The expected reply is a control frame of at most
 125 payload bytes. Each call to `readFrame` borrows the same deadline
 through `DeadlineReads`. The client answers pings and checks late data

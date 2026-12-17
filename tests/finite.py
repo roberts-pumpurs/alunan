@@ -97,17 +97,19 @@ class Package:
         return json.loads(result.stdout)
 
 
-def read_operation(phase):
-    return "NetReceive.readBefore" if phase == 0 else "NetReceive.read"
-
-
 def check_interruptions(runs, phases, schedules):
     observed = []
     for run in runs:
         assert run["outcome"] == "matched", run["diagnostic"]
         fault = run["interruption"]
         events = run["events"]
+        assert all(e["operation"] != "NetReceive.read" for e in events)
         if fault is None:
+            # Upgrade, one fragmented message, then the peer's close.
+            # Continuations and pings must not renew the read deadline.
+            finish = len(phases) - 1
+            assert [e["phase"] for e in events if e["operation"] == "NetReceive.deadline"] == [0, 1, finish]
+            assert [e["phase"] for e in events if e["operation"] == "NetReceive.wait"] == [1, finish]
             assert all("stop" not in e for e in events)
             continue
         index = fault["phase"]
@@ -120,7 +122,7 @@ def check_interruptions(runs, phases, schedules):
         after = events[failed["occurrence"] :]
         assert all(e["phase"] == index for e in after)
         writing = cause in ("cancelWrite", "writeZero", "timeoutWrite")
-        operation = "NetSend.writeBefore" if writing else read_operation(index)
+        operation = "NetSend.writeBefore" if writing else "NetReceive.readBefore"
         assert failed["operation"] == (
             "NetReceive.wait" if cause == "cancelWait" else operation
         )
@@ -197,13 +199,12 @@ def fragments(work):
         assert run["outcome"] == "matched", run["diagnostic"]
         events = run["events"]
         assert events[0]["operation"] == "NetReceive.deadline"
-        assert sum(e["operation"] == "NetReceive.deadline" for e in events) == 1
         assert [e["occurrence"] for e in events] == list(range(1, len(events) + 1))
         for index, phase in enumerate(phases):
             requests = [e for e in events if e["phase"] == index]
             assert sum(e["operation"] == "NetSend.deadline" for e in requests) == bool(phase["output"])
             for op, key, limit in [
-                (read_operation(index), "input", "read"),
+                ("NetReceive.readBefore", "input", "read"),
                 ("NetSend.writeBefore", "output", "write"),
             ]:
                 transfers = [e for e in requests if e["operation"] == op]

@@ -144,6 +144,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0150. Grant name lookup separately from TCP access](0150-resolved-tcp.md)
 * [0151. Share a read deadline across a TCP exchange](0151-tcp-read-deadlines.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
+* [0157. Share a read deadline across WebSocket fragments](0157-websocket-message-deadlines.md)
 * [0118. Clock domains](0118-clock-domains.md)
 * [0119. Stream failures](0119-stream-failures.md)
 * [0125. Standard error](0125-standard-error.md)

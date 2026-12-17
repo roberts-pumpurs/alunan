@@ -130,6 +130,9 @@ The duration is in milliseconds. Nonempty reads at expiry return
 `ReadError.TimedOut` without consuming buffered bytes. Empty reads
 return zero. The [WebSocket parser](../../examples/websocket/src/handshake.alu)
 uses one deadline for all the lines in a header block.
+The [frame loop](../../examples/websocket/src/frames.alu) installs
+`DeadlineReads(&deadline)` around the decoder so every call to
+`readExactWith` shares the same deadline across fragments.
 
 Call `NetSend.deadline(stream, 30000u32)` once per frame. On success
 pass the [WriteDeadline](../adr/0153-tcp-write-deadlines.md) to
