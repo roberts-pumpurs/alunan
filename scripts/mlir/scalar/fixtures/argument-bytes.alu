@@ -1,0 +1,7 @@
+fn main(argv: &[Bytes]) -> Int {
+    if argv.len() < 2 { return 11; }
+    let value = argv[1];
+    if value.len() == 0 { return 12; }
+    if value[0] == b'!' { return 13; }
+    if value[0] > b'~' { 15 } else { 14 }
+}

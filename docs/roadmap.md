@@ -308,6 +308,11 @@ branch in both optimized objects. All three engines agree at 255 and
 256 arguments, counting the program name. Changing the guard exposed a
 wrong result that the process exit code alone concealed.
 
+The [argument reader](adr/1303-argument-bytes.md) also checks for a
+missing argument, an empty argument and a leading `!`. The paired run
+covers 31 inputs. The reader accepts constant indices with bounds that
+hold on every incoming path. It still rejects variable indices and loops.
+
 The [mask correspondence proof](adr/1302-mask-correspondence.md) checks
 the order and value of byte stores for any length, including a split
 with a rotated key. Lean and a compiled reference caught the same lane
@@ -365,6 +370,9 @@ when a branch changes without changing the exit status.
 The [ownership chapter](reference/ownership.md) follows moves and loans
 through store replay. The [native cleanup probe](adr/1201-ownership-conformance.md)
 detects reversed releases even when status and output remain identical.
+The [worker probe](adr/1204-worker-conformance.md) checks the bytes the
+parent sees after join. A changed worker still returned 17 but wrote
+`X|XB|XCC|` in place of `A|BB|CCC|`.
 
 The [effect cases](adr/1202-effect-conformance.md) distinguish a missing
 append grant from a granted directory with no log by checking how much

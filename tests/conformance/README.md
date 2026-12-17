@@ -11,6 +11,7 @@ python3 -B tests/conformance/run.py
 python3 -B tests/conformance/ownership/run.py
 python3 -B tests/conformance/effects/run.py
 python3 -B tests/conformance/modules/run.py
+python3 -B tests/conformance/concurrency/run.py
 ```
 
 [The runner](run.py) uses a temporary directory here for the package copy,
@@ -23,7 +24,9 @@ cleanup. Its native probe records the order of releases. See the
 The [effects runner](effects/run.py) checks declarations and observes
 native storage grants. The [modules runner](modules/run.py) relocates
 an application, checks imports and compares the bytes produced by two
-versions of a local source file.
+versions of a local source file. The [worker runner](concurrency/run.py)
+checks borrow errors and records native launches, joins, parent reads
+and releases.
 
 ## Find a case
 

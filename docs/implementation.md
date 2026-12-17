@@ -245,7 +245,9 @@ needs one observable result across the service, database and live clients.
 - [x] [Prove masking correspondence in Lean](adr/1302-mask-correspondence.md)
       for the recognized loops. Reject a changed shuffle lane even when both
       programs exit successfully.
-- [ ] Lower checked reads of argument bytes with explicit bounds and source locations.
+- [x] [Lower guarded argument reads](adr/1303-argument-bytes.md) at constant
+      indices. Check the first byte against the interpreter and optimized C.
+- [ ] Carry checked bounds through variable indices and loops.
 
 ## Language comparison
 
@@ -289,8 +291,8 @@ needs one observable result across the service, database and live clients.
       Observe stdin and both log files when the command exits 2.
 - [x] [Check imports and locked package names](adr/1203-module-conformance.md).
       Relocate the client and change a dependency without changing its version.
-- [ ] Cover concurrency.
-      Keep target limits and experimental features visible.
+- [x] [Check scoped workers and joins](adr/1204-worker-conformance.md).
+      Compare the parent bytes and cleanup after cancellation or start failure.
 
 ## Check and run grep
 

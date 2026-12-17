@@ -3,7 +3,8 @@
 This edition covers [integer types](#integer-types), [arithmetic](#arithmetic),
 [checked conversion](#checked-conversion), [evaluation order](#evaluation-order),
 [ownership and cleanup](ownership.md),
-[effects and capabilities](effects.md) and [modules](modules.md).
+[effects and capabilities](effects.md), [modules](modules.md) and
+[scoped workers](concurrency.md).
 Version 1 identifies this reference. The compiler remains experimental.
 The rules state the intended behavior. The [conformance cases](../../tests/conformance/README.md)
 record what the compiler accepts, rejects, and executes.
