@@ -111,6 +111,19 @@ example : declared.run 1 [.error (.variant [70] [[65], [66]] 2)] = none := by de
 example : declared.run 1 [.error (.variant [71] [[65], [66]] 0)] = none := by decide +kernel
 example : declared.run 1 [.error (.variant [70] [[66], [65]] 0)] = none := by decide +kernel
 
+private def tagTest (op : Binary) (rhs : Ty) : Program :=
+  let t := Ty.tag [70] [[65], [66]]
+  program ⟨[t, rhs], .bool, [t, rhs, .bool], [⟨[⟨2, .binary op 0 1⟩], .ret 2⟩]⟩
+
+example : (tagTest .eq (.tag [71] [[65], [66]])).wellFormed = false := by decide +kernel
+example : (tagTest .ne (.tag [70] [[66], [65]])).wellFormed = false := by decide +kernel
+example : (tagTest .lt (.tag [70] [[65], [66]])).wellFormed = false := by decide +kernel
+
+example : (program ⟨[.array, .array], .unit, [.array, .array], [⟨[], .retUnit⟩]⟩).wellFormed =
+    false := by decide +kernel
+example : { program copyByte with assumptions := [⟨.function [97], [.array], .unit⟩] }.wellFormed =
+    false := by decide +kernel
+
 private def overlap : Program :=
   ⟨32, ⟨[.cell], .unit, [.cell, .cell, .cell, .unit],
     [⟨[⟨1, .borrow 0⟩, ⟨2, .borrow 0⟩, ⟨3, .call (.body 1) [1, 2]⟩], .retUnit⟩]⟩,
