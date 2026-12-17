@@ -1,5 +1,7 @@
 //! Serialize checked data only. The transition rules live in verification/Alunan.lean.
 mod calls;
+#[cfg(test)]
+mod stream;
 use crate::{
     adr_0067_modules::declaration_name,
     adr_0069_compilation_targets as targets,
@@ -34,6 +36,8 @@ fn ty(t: Ty) -> Option<String> {
             let family = match errors {
                 Errors::WRITE => "write",
                 Errors::READ => "read",
+                Errors::MEMORY => "memory",
+                e if e == Errors::READ.union(Errors::WRITE).union(Errors::MEMORY) => "stream",
                 Errors::BOUNDS => "bounds",
                 Errors::OVERFLOW => "overflow",
                 _ => return None,
@@ -133,10 +137,11 @@ impl Graph<'_, '_> {
         // Only calls with a body can borrow arrays. Roots and
         // assumed signatures still go through checked_type.
         let ty = self.body.locals[id].0;
-        self.types.push(if ty == Ty::ByteArray {
-            ".array".into()
-        } else {
-            self.checked_type(ty, span)?
+        self.types.push(match ty {
+            Ty::ByteArray => ".array".into(),
+            Ty::Buffer(storage) if storage.view == View::Bytes => ".buffer".into(),
+            Ty::Allocator(_) => ".allocator".into(),
+            _ => self.checked_type(ty, span)?,
         });
         self.slots.insert(id, n);
         Ok(n)
@@ -215,6 +220,7 @@ impl Graph<'_, '_> {
             }
             Op::Failure(crate::stream::Failure::BoundsError) => ".error .bounds".into(),
             Op::Failure(crate::stream::Failure::Overflow) => ".error .overflow".into(),
+            Op::Failure(crate::stream::Failure::OutOfMemory) => ".error .memory".into(),
             Op::Failure(cause) => {
                 let variant = crate::recover::IoVariant::ALL
                     .into_iter()
@@ -272,6 +278,24 @@ impl Graph<'_, '_> {
             | Op::Concat(..)
             | Op::NoView
             | Op::IsSome(..) => return Err(unsupported("text operations")),
+            Op::Read(x) => format!(".stdin {}", slot(x)?),
+            Op::Write(LineOutput::Stdout, x) => format!(".stdout {}", slot(x)?),
+            Op::EmptyBuffer => ".emptyBuffer".into(),
+            Op::BufferView(x) => format!(".bufferView {}", slot(x)?),
+            Op::Clear(place) if place.field.is_none() => format!(".clear {}", slot(place.local)?),
+            Op::Append {
+                buffer,
+                bytes,
+                allocator: Some(a),
+            } if buffer.field.is_none() => format!(
+                ".grow {} {} {}",
+                slot(buffer.local)?,
+                slot(bytes)?,
+                slot(a)?
+            ),
+            Op::Free { buffer, allocator } => {
+                format!(".free {} {}", slot(buffer)?, slot(allocator)?)
+            }
             Op::LendFields(..)
             | Op::StoreField(..)
             | Op::ByteRef(..)
@@ -281,13 +305,10 @@ impl Graph<'_, '_> {
             | Op::FixedArena(..)
             | Op::OpenArena(..)
             | Op::Reset(..)
-            | Op::EmptyBuffer
             | Op::MoveBuffer(..)
-            | Op::BufferView(..)
             | Op::Clear(..)
             | Op::Swap(..)
             | Op::Append { .. }
-            | Op::Free { .. }
             | Op::Record(..)
             | Op::Field(..)
             | Op::FieldView(..)
@@ -306,8 +327,7 @@ impl Graph<'_, '_> {
             | Op::Recovery(..)
             | Op::PairError(..)
             | Op::UnwrapError(..) => return Err(unsupported("union or result operations")),
-            Op::Read(..)
-            | Op::Write(..)
+            Op::Write(LineOutput::Stderr, _)
             | Op::LendFile(..)
             | Op::FileAppend(..)
             | Op::FileAppendSome(..)
@@ -352,12 +372,18 @@ impl Graph<'_, '_> {
             .iter()
             .map(|t| format!("(.capture {t})"))
             .collect();
-        for (id, _) in locals.take(sig.params.len()) {
+        let root = self.instance == self.selection.queue[0];
+        let mut allocator = false;
+        for (id, local) in locals.take(sig.params.len()) {
+            match local.0 {
+                Ty::Allocator(_) if !allocator => allocator = true,
+                Ty::ByteArray if !root => (),
+                t => {
+                    self.checked_type(t, &sig.span)?;
+                }
+            }
             let slot = self.local(id, &sig.span)?;
             params.push(self.types[slot].clone());
-        }
-        if self.instance == self.selection.queue[0] {
-            return self.parameters(sig);
         }
         Ok(params.join(", "))
     }

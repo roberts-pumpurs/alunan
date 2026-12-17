@@ -10,8 +10,8 @@ ALUNAN = ROOT / "target/debug/alunan"
 LIB = ROOT / "verification"
 
 
-def execute(*command, cwd=ROOT, status=0):
-    proc = subprocess.run(command, cwd=cwd, text=True, capture_output=True, check=False)
+def execute(*command, cwd=ROOT, status=0, env=None):
+    proc = subprocess.run(command, cwd=cwd, env=env, text=True, capture_output=True, check=False)
     if proc.returncode != status:
         raise RuntimeError(f"{command} returned {proc.returncode}, expected {status}\n"
                            f"{proc.stdout}{proc.stderr}")
@@ -294,6 +294,69 @@ example : Subject.program.run 64 [.scalar .bool 0] = some (.stuck [request]) := 
     assert "parents false" in failure and "is false" in failure and failure.count("error:") == 1, failure
 
 
+def stream_traces(work, source, cases):
+    compile_graph(export("run", "--machine", source), "MachineRoot", work)
+    compile_graph((LIB / "StreamSpec.lean").read_text(), "StreamSpec", work)
+    probe = work / "Trace.lean"
+    probe.write_text("import StreamSpec\n" + "".join(
+        f"#eval IO.println (StreamChecks.trace {cut} {fail})\n" for cut, fail in cases))
+    observed = execute("lean", probe, cwd=work).splitlines()
+
+    # The release callback gets only a pointer. Capture the initialized length
+    # at both call sites before the runtime clears or replaces the block.
+    code = execute(ALUNAN, "dump-c", source)
+    release = "a->release(a->context, b->data)"
+    assert code.count(release) == 2
+    code = code.replace(release, f"(released_len = b->len, {release})")
+    c = work / "stream.c"
+    c.write_text("#define main stream_main\n#include <stddef.h>\nstatic size_t released_len;\n"
+                 + code + "\n" + (LIB / "stream.c").read_text())
+    binary = work / "stream"
+    execute("cc", "-std=c11", c, "-o", binary)
+    native = [execute(binary, str(cut), str(fail)).strip() for cut, fail in cases]
+    assert observed == native, (observed, native)
+
+    output = execute("cargo", "test", "--locked", "--bin", "alunan",
+                     "adr_0102_lean::stream::interpreter_trace", "--", "--ignored", "--nocapture",
+                     env={**os.environ, "ALUNAN_TEST_STREAM": str(source)})
+    interpreted = [line for line in output.splitlines() if line.startswith("trace ")]
+    for line in observed:
+        assert line in interpreted, (line, interpreted)
+    return observed
+
+
+def stream(work):
+    file = ROOT / "examples/stream.alu"
+    cases = [(i, 0) for i in range(1, 6)] + [(2, 1), (2, 2)]
+    traces = stream_traces(work, file, cases)
+    audit(work, "StreamChecks", "StreamChecks.allSplits", "StreamChecks.firstFailure",
+          "StreamChecks.replacementFailure", "StreamChecks.readFailure",
+          "StreamChecks.writeFailure", "Subject.MachineView.agrees")
+
+    # Skipping clear joins the suffix onto the previous line. Clearing on
+    # failed growth destroys the prefix before defer runs. Neither changes
+    # the result at cut two.
+    source = file.read_text()
+    mutant = work / "stream.alu"
+    append = "appendGrowing(&mut pending, &chunk[start..i], alloc)"
+    for old, new, fail, claim in [
+        ("pending.clear();", "", 0, "observe (success 2) = some (hit, success 2)"),
+        (append + "?;", "match " + append + """ {
+                        Ok(_) => {},
+                        Err(_) => { pending.clear(); return Err(OutOfMemory); },
+                    };""", 2, "observe (refusal 2) = some (.error .memory, refusal 2)"),
+    ]:
+        assert source.count(old) == 1
+        mutant.write_text(source.replace(old, new))
+        changed, = stream_traces(work, mutant, [(2, fail)])
+        original = traces[cases.index((2, fail))]
+        assert changed != original and changed.split()[-1] == original.split()[-1], changed
+        check = work / "Mutation.lean"
+        check.write_text("import StreamSpec\nopen StreamChecks\n"
+                         f"example : ¬ ({claim}) := by decide +kernel\n")
+        execute("lean", check, cwd=work)
+
+
 def split_lines(work):
     file = LIB / "split.alu"
     compare_driver(file, work)
@@ -505,10 +568,11 @@ def main(work):
     storage(work)
     reads(work)
     split_lines(work)
+    stream(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 81 cases. "
-          "The wasm32 width check passed. Lean rejected 13 mutations, stopped four invalid accesses "
+    print("Lean, interpreter and native code agree on 88 cases. "
+          "The wasm32 width check passed. Lean rejected 15 mutations, stopped four invalid accesses "
           "and blocked two oversized read replies.")
 
 

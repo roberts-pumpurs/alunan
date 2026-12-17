@@ -61,8 +61,17 @@ impl<'a> Selection<'a> {
 }
 
 pub(super) fn check_contract(sig: &Signature, installed: bool) -> Result<&'static str> {
-    if sig.needs.iter().any(|e| !matches!(e, Effect::User(_)))
-        || (!installed && !sig.captures.is_empty())
+    if sig.needs.iter().any(|e| {
+        !matches!(
+            e,
+            Effect::User(_)
+                | Effect::Stdin
+                | Effect::Stdout
+                | Effect::Stall
+                | Effect::Alloc(_)
+                | Effect::Free(_)
+        )
+    }) || (!installed && !sig.captures.is_empty())
         || !sig.callbacks.is_empty()
         || !sig.predicates.is_empty()
         || sig.result_predicate.is_some()
@@ -71,7 +80,7 @@ pub(super) fn check_contract(sig: &Signature, installed: bool) -> Result<&'stati
     {
         return Err(Error::new(
             sig.span.clone(),
-            "Lean export does not support host effects, unbound captures, callbacks or refinements",
+            "Lean export does not support these effects, unbound captures, callbacks or refinements",
         ));
     }
     let Some((bound, site)) = &sig.result_bound else {
