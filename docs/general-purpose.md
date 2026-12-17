@@ -56,6 +56,32 @@ for every change.
    any unsupported features explicitly. An individual workstream can
    finish before these integrated checks pass.
 
+### Literal search baseline
+
+Use this snapshot for the first comparison. It contains 1,673 regular
+files, including hidden files. None contains a NUL byte. Run the Alunan
+command on the same extracted directory with a read grant for that root.
+Keep the output files outside the directory.
+
+```sh
+work=$(mktemp -d) || exit 2
+tree="$work/tree"
+mkdir "$tree" || exit 2
+git archive 2969554b928b2f01bb2112f06f0926d08a897505 | tar -xf - -C "$tree"
+(
+    cd "$tree" || exit 2
+    rg --no-config --hidden --no-ignore --sort path --color never --no-heading -nHF -- openChecked .
+) > "$work/expected.txt"
+```
+
+Ripgrep 16.0.0 and an independent byte scan agreed on 41 matching lines
+in 15 files, exit 0. Compare all 3,877 output bytes, including the `./`
+path prefix, one-based line numbers and final newline. With `-g '*.alu'`
+before `--`, 10 lines in six files match. Replacing the pattern with
+`absent-pattern-2969554-zz` gives empty output and exit 1. These are
+reference results. Check binary files, links and denied reads separately
+in the generated tree.
+
 ## Wave 2. Run the build
 
 Implement a task runner that reads TOML, resolves dependencies and runs

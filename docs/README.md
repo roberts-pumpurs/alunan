@@ -25,6 +25,9 @@ checks for parsing and cleanup.
 
 The [implementation roadmap](roadmap.md) lists the next checks for the
 WebSocket pair, compiler, host providers and standard library.
+The [application plan](general-purpose.md) starts with repository search
+and gives [a fixed comparison](general-purpose.md#literal-search-baseline)
+for the first release.
 
 The [language completeness audit](language-completeness.md) compares
 the first 82 decisions with compiler behavior and identifies release checks.
