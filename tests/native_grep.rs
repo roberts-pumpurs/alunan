@@ -4478,22 +4478,17 @@ fn ownership_model_growth_releases_each_request_in_its_own_arena() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("join.alu");
     let exe = dir.path().join("join");
-    for (full, source) in arena_join::programs().into_iter().enumerate() {
-        fs::write(&file, source).unwrap();
-        // Request 3 replaces request 1 or 2. The defers release b before a.
-        for (owner, (unchanged, replaced, order)) in
-            [("a\nb\n", "a+\nb\n", "123"), ("b\na\n", "b+\na\n", "231")]
-                .into_iter()
-                .enumerate()
-        {
-            let (order, output) = if owner == full {
-                ("21", unchanged)
-            } else {
-                (order, replaced)
-            };
+    for case in arena_join::programs() {
+        fs::write(&file, &case.source).unwrap();
+        for owner in [0, 1] {
+            let arena_join::Run {
+                releases: order,
+                output,
+            } = case.run(owner);
             sanitized_arena(file.to_str().unwrap(), &[1, 1, 2], order.len(), 2, &exe);
             let native = Command::new(&exe)
                 .env("ALUNAN_TEST_ARENA_ORDER", order)
+                .env("ALUNAN_TEST_GROW", owner.to_string())
                 .args(["8", "0", "0", "0", "0", "2", "--"])
                 .args((owner == 0).then_some("left"))
                 .output()
