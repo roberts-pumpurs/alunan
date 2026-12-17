@@ -33,8 +33,9 @@ Run `cargo build --locked` and `python3 tests/lean.py` with Lean 4.36.0.
 The [exporter](../../../src/adr_0102_lean.rs) takes the successful program
 after erasure. The [Lean library](../../../verification/Alunan.lean)
 defines execution. Run `python3 tests/verification.py` on macOS for
-the proof package checks. For Veil, follow the
-[setup](../0141-finite-models.md#running-the-checks) and run
+the proof package checks. Run `python3 tests/evidence.py` to follow
+the [request bound](../0146-evidence-graphs.md) through the installed handlers.
+For Veil, follow the [setup](../0141-finite-models.md#running-the-checks) and run
 `python3 tests/finite.py`. [TCP replay](../0142-stream-replay.md) checks one
 connection. [Interrupted transfers](../0143-stream-interruptions.md)
 compare the interpreter with a native loopback server. Run

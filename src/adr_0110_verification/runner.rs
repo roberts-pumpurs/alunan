@@ -1,5 +1,5 @@
-use super::Set;
 use super::project::{self, Project, Tools};
+use super::{Map, Set};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -11,6 +11,86 @@ pub struct Audit {
     pub theorem: String,
     pub statement: String,
     pub axioms: Vec<String>,
+    #[serde(skip_serializing)]
+    pub declarations: Vec<Declaration>,
+}
+
+#[derive(Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Theorem,
+    Definition,
+    Inductive,
+    Constructor,
+    Recursor,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Theorem => "theorem",
+            Self::Definition => "definition",
+            Self::Inductive => "inductive",
+            Self::Constructor => "constructor",
+            Self::Recursor => "recursor",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Declaration {
+    pub name: String,
+    pub module: String,
+    pub kind: Kind,
+    pub statement: String,
+    pub signature: Vec<(String, String)>,
+    pub body: Vec<(String, String)>,
+    pub axioms: Vec<String>,
+}
+
+fn allowed(axioms: &[String]) -> bool {
+    axioms
+        .iter()
+        .all(|a| matches!(a.as_str(), "propext" | "Classical.choice" | "Quot.sound"))
+}
+
+impl Audit {
+    fn complete(&self, spec: &str, modules: &Set<String>) -> bool {
+        let local: Map<_, _> = self
+            .declarations
+            .iter()
+            .map(|d| (d.name.as_str(), d))
+            .collect();
+        if local.len() != self.declarations.len()
+            || !local.get(self.theorem.as_str()).is_some_and(|d| {
+                d.kind == Kind::Theorem && d.statement == self.statement && d.axioms == self.axioms
+            })
+        {
+            return false;
+        }
+        let mut seen = Set::new();
+        let mut todo = vec![spec, self.theorem.as_str()];
+        while let Some(name) = todo.pop() {
+            if !seen.insert(name) {
+                continue;
+            }
+            let Some(d) = local.get(name) else {
+                return false;
+            };
+            if !modules.contains(&d.module) || d.statement.is_empty() || !allowed(&d.axioms) {
+                return false;
+            }
+            for (reference, origin) in d.signature.iter().chain(&d.body) {
+                match local.get(reference.as_str()) {
+                    Some(dep) if dep.module == *origin => todo.push(reference),
+                    None if !modules.contains(origin) => (),
+                    _ => return false,
+                }
+            }
+        }
+        seen.len() == local.len()
+    }
 }
 
 pub enum Failure {
@@ -178,6 +258,7 @@ pub fn prove(
     project: &Project,
     tools: &Tools,
     graph: &str,
+    evidence: bool,
 ) -> Result<Audit, Failure> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().canonicalize()?;
@@ -196,9 +277,15 @@ pub fn prove(
     for module in [spec, proof] {
         run.visit(module, project, &mut done, &mut Set::new())?;
     }
+    let modules = if evidence {
+        done.iter()
+            .map(|name| format!(" {name:?}"))
+            .collect::<String>()
+    } else {
+        String::new()
+    };
     let check = format!(
-        "import Audit\nimport Subject\nimport {spec}\nimport {proof}\n\nexample : Alunan.V3.Program → Prop := {}\nexample : {} Subject.program := {}\n#record_proof {}\n",
-        spec_name, spec_name, proof_name, proof_name
+        "import Audit\nimport Subject\nimport {spec}\nimport {proof}\n\nexample : Alunan.V3.Program → Prop := {spec_name}\nexample : {spec_name} Subject.program := {proof_name}\n#record_proof {proof_name} {spec_name}{modules}\n"
     );
     fs::write(path.join("CheckProof.lean"), check)?;
     let result = path.join("audit.json");
@@ -210,12 +297,12 @@ pub fn prove(
         .map_err(|e| Failure::Error(format!("invalid proof record: {e}")))?;
     if audit.theorem != proof_name
         || audit.statement.is_empty()
-        || audit
-            .axioms
-            .iter()
-            .any(|a| !matches!(a.as_str(), "propext" | "Classical.choice" | "Quot.sound"))
+        || !allowed(&audit.axioms)
+        || (evidence && !audit.complete(spec_name, &done))
     {
-        return Err(Failure::Error("unexpected proof identity or axioms".into()));
+        return Err(Failure::Error(
+            "unexpected proof identity, dependencies or axioms".into(),
+        ));
     }
     Ok(audit)
 }

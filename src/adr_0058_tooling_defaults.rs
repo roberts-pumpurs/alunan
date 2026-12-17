@@ -14,7 +14,7 @@ use std::{
 };
 
 const USAGE: &str = "usage: alunan targets | check | build | run | explain --host | dump-ir | dump-lean --item NAME [--assume NAME] | dump-c [FILE | --workspace | -p PACKAGE] [--bin NAME] [--locked] [--target NAME] [-o OUTPUT] [--trace] [-- ARGS...]
-       alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
+       alunan verify [lock | prove NAME | explain NAME | extract NAME | explore NAME | replay TRACE | graph NAME --level protocol|trace|evidence] [--workspace | -p PACKAGE] [--locked] [--target NAME] [--json]";
 
 #[derive(Default)]
 struct Options {
@@ -243,12 +243,13 @@ pub fn command() -> Result<u8, String> {
                 if args.get(2).is_none_or(|a| a != "--level") {
                     return Err(USAGE.into());
                 }
-                let level = match args.get(3).and_then(|a| a.to_str()) {
-                    Some("protocol") => Level::Protocol,
-                    Some("trace") => Level::Trace,
-                    _ => return Err("expected graph level protocol or trace".into()),
+                let action = match args.get(3).and_then(|a| a.to_str()) {
+                    Some("protocol") => Verify::Graph(name, Level::Protocol),
+                    Some("trace") => Verify::Graph(name, Level::Trace),
+                    Some("evidence") => Verify::Evidence(name),
+                    _ => return Err("expected graph level protocol, trace or evidence".into()),
                 };
-                (Verify::Graph(name, level), &args[4..])
+                (action, &args[4..])
             }
             Some("lock") => (Verify::Lock, &args[1..]),
             Some(op @ ("prove" | "explain" | "extract" | "explore" | "replay")) => {

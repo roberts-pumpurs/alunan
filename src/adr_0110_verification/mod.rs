@@ -1,4 +1,5 @@
 //! Required checks on selected packages. Dependencies never contribute proof jobs.
+mod evidence;
 mod finite;
 pub use finite::Level;
 mod project;
@@ -190,6 +191,7 @@ pub enum Command<'a> {
     Explore(&'a str),
     Replay(&'a str),
     Graph(&'a str, Level),
+    Evidence(&'a str),
 }
 
 pub struct Plan<'a> {
@@ -218,6 +220,7 @@ impl<'a> Plan<'a> {
             Command::Prove(name)
             | Command::Extract(name)
             | Command::Explain(name)
+            | Command::Evidence(name)
             | Command::Graph(name, _)
             | Command::Explore(name) => Some(name),
             Command::Replay(_) => replay.as_ref().map(|r| r.claim.as_str()),
@@ -384,6 +387,10 @@ impl<'a> Evidence<'a> {
             Outcome::Open { diagnostic } => (1, "open", Some(diagnostic)),
             Outcome::Error { diagnostic } => (2, "error", Some(diagnostic)),
         };
+        if matches!(command, Command::Evidence(_)) {
+            self.graph(outcome).emit(self, json)?;
+            return Ok(code);
+        }
         if json {
             println!(
                 "{}",
@@ -575,7 +582,14 @@ impl Plan<'_> {
                     }
                     let pin = locked()?;
                     let result = execution.run(package, name, pin, |project, tools| {
-                        runner::prove(spec, proof, project, tools, &subject.render())
+                        runner::prove(
+                            spec,
+                            proof,
+                            project,
+                            tools,
+                            &subject.render(),
+                            matches!(self.command, Command::Evidence(_)),
+                        )
                     });
                     results.push(Report::Kernel(Box::new(Evidence::new(
                         owner,
@@ -647,6 +661,10 @@ impl Plan<'_> {
         for result in results {
             let code = match result {
                 Report::Kernel(report) => report.emit(self.command, json)?,
+                Report::Model(report) if matches!(self.command, Command::Evidence(_)) => {
+                    report.graph().emit(&report, json)?;
+                    report.status()
+                }
                 Report::Model(report) => report.emit(self.command, json)?,
                 Report::View(text, code) => {
                     println!("{text}");

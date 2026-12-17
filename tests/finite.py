@@ -81,7 +81,10 @@ class Package:
         )
         view = json.loads(result.stdout)
         assert view["level"] == level and view["version"] == 1 and not view["truncated"]
-        assert all(e["link"] == "unlinked" for e in view["edges"])
+        if level == "evidence":
+            assert all(e["link"] in ("conditional", "unlinked") for e in view["edges"])
+        else:
+            assert all(e["link"] == "unlinked" for e in view["edges"])
         return view
 
     def replay(self, status=0):
@@ -189,6 +192,14 @@ def fragments(work):
     print("Replayed upgrade, pong, fragmented echo and close with partial transfers")
     source = pkg.run("dump-c", "--locked", "--bin", "server").stdout
     compare_native(work, source, phases, replayed["concrete"])
+    proof = pkg.graph("evidence")
+    assert proof["evidence"] == record and "concrete" not in record
+    assert any(
+        e["relation"] == "missing refinement"
+        and e["link"] == "unlinked"
+        and e["to"] == "implementation:" + record["coverage_intent"]
+        for e in proof["edges"]
+    )
     protocol = pkg.graph("protocol")
     assert protocol["evidence"] == record
     assert len(protocol["nodes"]) == 9 and len(protocol["edges"]) == 14
@@ -366,6 +377,18 @@ def stream_limits(work):
     )
 
 
+def check_receipts(pkg, record):
+    proof = pkg.graph("evidence")
+    assert proof["evidence"] == record
+    model = "model:" + record["subject_digest"]
+    assert any(
+        e["from"] == model
+        and e["to"] == "assumption:Durable receipts"
+        and e["link"] == "conditional"
+        for e in proof["edges"]
+    )
+
+
 def retry(work):
     (work / "src").mkdir()
     (work / "src/main.alu").write_text("fn main() -> Unit {}")
@@ -382,6 +405,14 @@ def retry(work):
     for s in ["charge 1 with A", "lost acknowledgement", "charge 2 with B"]:
         assert s in replayed.stdout
     trace = pkg.graph("trace", 1)
+    proof = pkg.graph("evidence", 1)
+    assert proof["evidence"] == duplicate
+    sites = {e["from"]: e["to"] for e in proof["edges"] if e["relation"] == "site"}
+    assert sites == {
+        "occurrence:" + str(step["occurrence"]): "model site:"
+        + step["edge"]["event"]["site"]
+        for step in duplicate["trace"]["steps"]
+    }
     events = trace["edges"]
     assert [edge["event"] for edge in events] == [
         step["edge"]["event"] for step in duplicate["trace"]["steps"]
@@ -410,6 +441,17 @@ def retry(work):
         pkg.select(check)
         record = pkg.explore(outcome, status)
         assert record["states"] == states and record["completed"] == (states > 0)
+        if check == "twoWorkers":
+            check_receipts(pkg, record)
+        if check == "limited":
+            proof = pkg.graph("evidence", 2)
+            assert proof["evidence"] == record
+            assert not any(n["kind"] == "occurrence" for n in proof["nodes"])
+            assert all(
+                e["link"] == "unlinked"
+                for e in proof["edges"]
+                if e["from"].startswith("claim:")
+            )
         print(check, outcome, states)
 
 

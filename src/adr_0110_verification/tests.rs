@@ -187,4 +187,16 @@ fn a_continuously_enabled_exit_rules_out_the_claimed_cycle() {
     let pending = graph.replace("\"pending\":false", "\"pending\":true");
     let violation = record(&pending, None).unwrap();
     assert_eq!(record(&pending, Some(&violation)).unwrap().status(), 1);
+    let drawing = violation.graph().mermaid();
+    assert!(drawing.contains("terminal state: 2 repeats forever"));
+    assert!(drawing.contains("cycle entry / conditional"));
+}
+
+#[test]
+fn evidence_labels_cannot_add_mermaid_edges() {
+    let source = GRAPH.replace("valid frames", r#"frames\"] --> hidden\nclick hidden"#);
+    let diagram = record(&source, None).unwrap().graph().mermaid();
+    assert!(diagram.contains("frames#34;#93; --#62; hidden click hidden"));
+    assert!(!diagram.contains("] --> hidden"));
+    assert!(!diagram.contains("\nclick"));
 }

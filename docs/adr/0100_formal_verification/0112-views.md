@@ -8,6 +8,9 @@ model replay and the protocol and trace views.
 [ADR 0144](../0144-progress.md) checks pending obligations under weak
 fairness and replays repeating counterexamples in finite models.
 
+[ADR 0146](../0146-evidence-graphs.md) adds the evidence view for
+checked Lean declarations and finite model instances.
+
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
 ## Context

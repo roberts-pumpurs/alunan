@@ -104,6 +104,9 @@ job. A source comment changes the map while preserving the subject
 digest. The property digest includes every project input, so a change
 to a helper can also change that digest.
 
+Use [the evidence graph](0146-evidence-graphs.md) to follow the checked
+statement, proof lemmas and transitive axioms.
+
 An established theorem returns zero. An open proof returns one.
 A failed tactic alone gives no counterexample. Invalid configuration,
 missing approval or unavailable tools return two. The suite returns

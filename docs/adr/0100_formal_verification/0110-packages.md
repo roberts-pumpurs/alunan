@@ -5,7 +5,9 @@ Status: Proposed
 [ADR 0140](../0140-required-lean-proofs.md) covers
 the dependency-free Lean subset on macOS. Proof runs start clean.
 [ADR 0141](../0141-finite-models.md) adds finite Veil jobs and model
-replay. Concrete replay and evidence reuse remain open.
+replay. [ADR 0143](../0143-stream-interruptions.md) checks declared TCP
+replays. [ADR 0146](../0146-evidence-graphs.md) traces dependencies
+for a selected job. Evidence reuse remains open.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

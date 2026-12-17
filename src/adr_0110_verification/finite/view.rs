@@ -1,3 +1,4 @@
+use super::super::evidence::{Diagram, Link::*, label};
 use super::{Edge, Graph, Report};
 use serde::Serialize;
 use std::fmt::Write;
@@ -39,22 +40,6 @@ struct View<'a> {
     truncated: bool,
     nodes: Vec<State<'a>>,
     edges: Vec<Transition<'a>>,
-}
-
-// Mermaid treats punctuation inside labels as syntax in several contexts.
-// Keep only a small readable alphabet and encode the remaining characters.
-fn label(text: &str) -> String {
-    let mut result = String::new();
-    for c in text.chars() {
-        if c.is_ascii_alphanumeric() || " ._:/,-".contains(c) {
-            result.push(c);
-        } else if c.is_control() {
-            result.push(' ');
-        } else {
-            write!(result, "#{};", c as u32).unwrap();
-        }
-    }
-    result
 }
 
 impl View<'_> {
@@ -191,5 +176,86 @@ impl Graph {
         } else {
             Ok(view.mermaid())
         }
+    }
+}
+
+impl Report {
+    pub(in crate::adr_0110_verification) fn graph(&self) -> Diagram {
+        let mut g = Diagram::default();
+        let name = format!("{}::{}", self.package, self.claim);
+        let claim = g.node(
+            "claim",
+            &name,
+            &format!(
+                "{name} / {} / finite model only / {}",
+                self.outcome.status().1,
+                self.target
+            ),
+        );
+        let model = g.node(
+            "model",
+            &self.subject_digest,
+            &format!(
+                "{} / {} states / {} transitions",
+                self.subject, self.states, self.transitions
+            ),
+        );
+        let property = g.node("property", &self.property, &self.property);
+        let status = if self.completed {
+            Conditional
+        } else {
+            Unlinked
+        };
+        g.edge(&claim, &model, "instance", status);
+        g.edge(&claim, &property, "safety", status);
+        if let Some(root) = &self.coverage_intent {
+            let to = g.node("implementation", root, root);
+            g.edge(&model, &to, "missing refinement", Unlinked);
+        }
+        for (kind, items) in [("bound", &self.bounds), ("assumption", &self.assumptions)] {
+            for item in items {
+                let to = g.node(kind, item, item);
+                g.edge(&model, &to, kind, Conditional);
+            }
+        }
+        if let Some(predicate) = self.dependencies.job.progress() {
+            let to = g.node(
+                "progress",
+                predicate,
+                &format!("always eventually not {predicate}"),
+            );
+            if let Some(progress) = &self.progress {
+                g.edge(&claim, &to, "progress", status);
+                for action in &progress.weak_fair {
+                    let fair = g.node("weak fairness", action, action);
+                    g.edge(&to, &fair, "assumes", Conditional);
+                }
+            } else {
+                g.edge(&claim, &to, "unchecked progress", Unlinked);
+            }
+        }
+        if let Some(trace) = &self.trace {
+            if trace.cycle_start == Some(trace.steps.len()) {
+                let id = trace.final_state.to_string();
+                let terminal = g.node("terminal state", &id, &format!("{id} repeats forever"));
+                g.edge(&model, &terminal, "cycle entry", Conditional);
+            }
+            for step in &trace.steps {
+                let e = &step.edge.event;
+                let id = step.occurrence.to_string();
+                let action = g.node(
+                    "occurrence",
+                    &id,
+                    &format!("{id}. {} {} {} / {}", e.actor, e.action, e.input, e.effect),
+                );
+                let site = g.node("model site", &e.site, &e.site);
+                g.edge(&model, &action, "model trace", Conditional);
+                g.edge(&action, &site, "site", Conditional);
+                if trace.cycle_start == Some(step.occurrence - 1) {
+                    g.edge(&model, &action, "cycle entry", Conditional);
+                }
+            }
+        }
+        g
     }
 }

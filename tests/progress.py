@@ -46,6 +46,11 @@ def delivery(work):
     assert actions(trace) == ["StartText", "Continue"] and trace["cycle_start"] == 1
     assert pkg.replay_json(1)["trace"] == trace
     print("Replayed a never-ending message")
+    proof = pkg.graph("evidence", 1)
+    assert proof["evidence"] == failure
+    assert [e["to"] for e in proof["edges"] if e["relation"] == "cycle entry"] == [
+        "occurrence:2"
+    ]
     graph = pkg.graph("trace", 1)
     assert [n["pending"] for n in graph["nodes"]] == [False, True, True]
     assert graph["nodes"][-1]["state"] == graph["nodes"][1]["state"]
@@ -66,6 +71,10 @@ def delivery(work):
     success = pkg.explore("established", 0)
     assert success["progress"]["result"]["product_states"] == 13
     assert len(success["progress"]["weak_fair"]) == 1
+    proof = pkg.graph("evidence")
+    assert [
+        n["label"] for n in proof["nodes"] if n["kind"] == "weak fairness"
+    ] == success["progress"]["weak_fair"]
     assert "cycle_start" not in success["trace"]
     print("Delivery requires eventual Finish")
     model = work / "model/FragmentCases.lean"

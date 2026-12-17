@@ -43,7 +43,10 @@ installed through elan, run `cargo build --locked` and
 The test adds [a required claim](verification.toml) to a temporary
 copy of the package. Ordinary builds need no Lean installation.
 See [ADR 0140](../../docs/adr/0140-required-lean-proofs.md) for the
-review and lock steps.
+review and lock steps. In the copy with the claim enabled, run
+`alunan verify graph version --level evidence --locked` to see which
+[definitions and axioms](../../docs/adr/0146-evidence-graphs.md) the
+specification and theorem use.
 
 The [fragment model](model/Fragments.lean) checks that pings preserve
 the message type. Search `FragmentCases.interleaved` in [the wire

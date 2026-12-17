@@ -189,6 +189,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0143. Interrupted TCP transfers](adr/0143-stream-interruptions.md) | Accepted for one connection on macOS | Require declared TCP replays before package installation or launch. |
 | [0144. Eventual completion](adr/0144-progress.md) | Accepted for finite Veil models on macOS | Check pending obligations under named fairness assumptions and replay a repeating wait. |
 | [0145. Typed TCP results](adr/0145-typed-tcp-results.md) | Accepted for native outbound TCP | Preserve the visitor's enum, scalar or scalar union across socket cleanup. |
+| [0146. Evidence graphs](adr/0146-evidence-graphs.md) | Accepted for locked Lean and Veil jobs on macOS | Trace the theorem and specification separately or inspect the assumptions of a finite model. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

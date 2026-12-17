@@ -55,6 +55,21 @@ def verify(work):
         assert ("audit" in report) == (status == 0)
         return report
 
+    graph_args = ("verify", "graph", "version", "--level", "evidence", "--locked")
+
+    def graph(trust, status=0):
+        result = run(*graph_args, "--json", status=status, trust=trust)
+        view = json.loads(result.stdout)
+        assert view["version"] == 1 and view["level"] == "evidence"
+        assert not view["truncated"]
+        ids = [node["id"] for node in view["nodes"]]
+        assert ids == sorted(set(ids))
+        assert all(e["from"] in ids and e["to"] in ids for e in view["edges"])
+        if status:
+            assert all(e["link"] == "unlinked" for e in view["edges"])
+            assert "missing proof:Version.rejectLongVersion" in ids
+        return view
+
     extracted = run("verify", "extract", "version", ELAN_HOME=work / "missing").stdout
     assert (
         extracted
@@ -78,6 +93,26 @@ def verify(work):
     )
     assert cold["assumptions"] == cold["bounds"] == []
     assert evidence(trust=token) == cold
+    assert graph("", 2)["evidence"]["outcome"] == "error"
+    view = graph(token)
+    assert view["evidence"] == cold
+    theorem = "theorem:Version.rejectLongVersion"
+    spec = "definition:Specification.rejectLongVersion"
+    assert any(
+        e["from"] == theorem and e["relation"] == "signature" and e["to"] == spec
+        for e in view["edges"]
+    )
+    assert any(
+        e["from"] == spec
+        and ["Alunan.V3.Program.run", "Alunan"] in e.get("references", [])
+        for e in view["edges"]
+    )
+    assert {
+        e["to"]
+        for e in view["edges"]
+        if e["from"] == theorem and e["relation"] == "transitive axiom"
+    } == {"axiom:" + ax for ax in cold["audit"]["axioms"]}
+    assert run(*graph_args, trust=token).stdout.startswith("flowchart TD\n")
     print("Locked proof matched the extracted server graph and repeated suite result")
 
     source = work / "src/handshake.alu"
@@ -90,6 +125,9 @@ def verify(work):
     moved = evidence("prove", "version", trust=token)
     assert moved["sites"] != cold["sites"]
     assert moved["subject_digest"] == cold["subject_digest"]
+    relocated = graph(token)
+    assert relocated["evidence"] == moved
+    assert relocated["nodes"] == view["nodes"] and relocated["edges"] == view["edges"]
     source.write_text(text)
     args = ("--locked", "--bin", "client")
     host = {"ALUNAN_CONNECT": "127.0.0.1:12345"}
@@ -106,6 +144,7 @@ def verify(work):
         err = run(action, *args, trust=token, status=1, **host).stderr
         assert "version open" in err and "Usage: client" not in err, err
         assert binary.stat() == installed
+    assert graph(token, 1)["evidence"]["outcome"] == "open"
     source.write_text(text)
     print("Changed limit blocked check, installation and execution")
 
@@ -118,6 +157,33 @@ def verify(work):
     updated = lock()
     assert "untrusted" in evidence(trust=token, status=2)["diagnostic"]
     assert evidence(trust=updated)["audit"] == cold["audit"]
+    helper.write_text(
+        good.replace("Version.rejectLongVersion", "Aux.long")
+        + "\ntheorem Aux.unused : True := trivial\n"
+    )
+    proof.write_text(
+        "import Helper\ntheorem Version.rejectLongVersion : "
+        "Specification.rejectLongVersion Subject.program := Aux.long\n"
+    )
+    assert graph(updated, 2)["evidence"]["outcome"] == "error"
+    updated = lock()
+    expanded = graph(updated)
+    nodes = {n["id"]: n for n in expanded["nodes"]}
+    assert "theorem:Aux.unused" not in nodes
+    assert nodes["theorem:Aux.long"]["module"] == "Helper"
+    assert any(
+        e["from"] == theorem
+        and e["to"] == "theorem:Aux.long"
+        and e["relation"] == "proof"
+        for e in expanded["edges"]
+    )
+    assert all(
+        e["to"] != "theorem:Aux.long" for e in expanded["edges"] if e["from"] == spec
+    )
+    assert graph(updated) == expanded
+    print(
+        "The proof graph follows checked terms across namespaces and omits unused helpers"
+    )
     helper.write_text("import Specification\n-- changed\n")
     assert "stale" in evidence(trust=updated, status=2)["diagnostic"]
 
@@ -127,6 +193,25 @@ def verify(work):
     )
     wrong = evidence(trust=lock(), status=1)
     assert "Specification.rejectLongVersion" in wrong["diagnostic"]
+    # The theorem above has no axioms and matches this specification by reduction.
+    specification = work / "verify/Specification.lean"
+    saved = specification.read_text()
+    specification.write_text(
+        "import Alunan\n"
+        "axiom hidden : Prop\n"
+        "def ignorePremise (_ : Prop) : Prop := True\n"
+        "def Specification.rejectLongVersion (_ : Alunan.V3.Program) : Prop := ignorePremise hidden\n"
+    )
+    hidden = lock()
+    assert (
+        "forbidden axiom hidden"
+        in run("check", "--locked", status=1, trust=hidden).stderr
+    )
+    assert "forbidden axiom hidden" in graph(hidden, 1)["evidence"]["diagnostic"]
+    specification.write_text(saved)
+    print(
+        "Both check and graph rejected a forbidden axiom used only by the specification"
+    )
     proof.write_text(good.split(":= by")[0] + ":= by sorry\n")
     assert "forbidden axiom sorryAx" in evidence(trust=lock(), status=1)["diagnostic"]
     print(
