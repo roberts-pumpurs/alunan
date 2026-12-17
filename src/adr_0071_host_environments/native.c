@@ -347,10 +347,16 @@ typedef struct {
   WorkerCuts cuts;
   Array data;
 } CutJob;
+static size_t cut_at(WorkerCuts cuts, size_t index) {
+  // A sequence in a fixed arena can start at any byte offset.
+  WorkerCut cut;
+  memcpy(&cut, (const uint8_t *)cuts.data + index * sizeof cut, sizeof cut);
+  return cut.f0;
+}
 static intptr_t run_cut(void *ptr, size_t index, size_t count) {
   CutJob *job = ptr;
-  size_t start = index ? job->cuts.data[index - 1].f0 : 0;
-  size_t end = index < job->cuts.len ? job->cuts.data[index].f0 : job->data.len;
+  size_t start = index ? cut_at(job->cuts, index - 1) : 0;
+  size_t end = index < job->cuts.len ? cut_at(job->cuts, index) : job->data.len;
   Array part = {job->data.data + start, end - start};
   return job->invoke(job->context, index, part);
 }

@@ -43,9 +43,12 @@ allocation or thread startup. Workers can read the validated list
 until join because [Copy struct slices](0164-record-slices.md) have
 immutable elements and the caller retains their storage.
 
-A list literal fixes the number of cuts in source. Each offset can
-depend on runtime input. A reader can see the boundaries together,
-but must follow the code that computes those values. Use
+A list literal fixes the number of cuts in source. A
+[sequence](0380-typed-sequences.md) can grow as the caller finds record
+boundaries. The [arena example](../../tests/library/cut-sequence.alu)
+stores `x|y` before the cuts. The first cut can therefore start at an
+unaligned address. Follow `cut_at` in the native provider to see the
+copy into an aligned local before the worker reads the offset. Use
 [partitionOnWorkers](0279-partition-worker-loan.md) for a runtime count
 of balanced ranges and `splitOnWorkers` for one cut without a job table.
 

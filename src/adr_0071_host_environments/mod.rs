@@ -901,7 +901,7 @@ pub fn emit(
     if cut {
         let id = program.aliases.record(WORKER_CUT).unwrap().id;
         c.push_str(&format!(
-            "\n#define ALU_CUT_WORKERS\ntypedef Parts{id} WorkerCuts;\n"
+            "\n#define ALU_CUT_WORKERS\ntypedef R{id} WorkerCut;\ntypedef Parts{id} WorkerCuts;\n"
         ));
     }
     if partition || cut || actions.contains_key(&("Threads", "parallel")) {

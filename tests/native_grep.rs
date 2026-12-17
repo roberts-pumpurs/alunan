@@ -4802,6 +4802,29 @@ fn deferred_parcel_releases_each_request_before_reset() {
 }
 
 #[test]
+fn worker_cuts_read_an_unaligned_sequence_after_a_three_byte_payload() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("cut-sequence");
+    let dump = Command::new(ALUNAN)
+        .args(["dump-c", "tests/library/cut-sequence.alu"])
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    sanitize(&dump.stdout, &exe);
+    let output = Command::new(exe)
+        .env("ALUNAN_THREADS", "all")
+        .output()
+        .unwrap();
+    let expected = if std::thread::available_parallelism().unwrap().get() >= 2 {
+        0
+    } else {
+        2
+    };
+    assert_eq!(output.status.code(), Some(expected), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
 fn typed_sequence_releases_each_block_on_success_and_failed_growth() {
     let source = "tests/programs/typed-sequence.alu";
     let dir = tempfile::tempdir().unwrap();

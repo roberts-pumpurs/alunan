@@ -1,0 +1,31 @@
+use alloc::*;
+use core::bytes::equal;
+use std::thread::{Threads, WorkerCut, cutOnWorkers};
+
+fn mark(index: usize, data: &mut [u8]) -> Int {
+    if data.len() == 0 { return 1; }
+    let label = if index == 0 { b'A' } else { b'B' };
+    data[0] = label;
+    0
+}
+
+fn main() -> Int needs Alloc, Free, Threads, Stall {
+    let mut pool = Arena.fixed(32);
+    with allocator(pool) as a<A> {
+        let mut data: Buffer<A> = Buffer.empty();
+        defer Buffer.free(move data, a);
+        discard appendGrowing(&mut data, b"x|y", a);
+        let mut cuts: Sequence<WorkerCut, A> = Sequence.empty();
+        defer Sequence.free(move cuts, a);
+        let bytes = data.bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'|' {
+                discard appendGrowing(&mut cuts, WorkerCut { at: i + 1 }, a);
+            }
+            i += 1;
+        }
+        let status = cutOnWorkers(&mut data, cuts.items(), mark);
+        if status != 0 { status } else if equal(data.bytes(), b"A|B") { 0 } else { 1 }
+    }
+}
