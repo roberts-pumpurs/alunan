@@ -214,6 +214,35 @@ def cursor(work):
     compile_graph(proof.replace("(broken, .cell 3)", "(broken, .cell 2)"), "Changed", work)
 
 
+def lending_cursor(work):
+    fixture = ROOT / "tests/programs/lending-cursor.alu"
+    graph = export("scan", "--machine", fixture)
+    source, _ = fixture.read_text().split("fn main(")
+    checks = (LIB / "lending.alu.in").read_text()
+    driver = work / "lending.alu"
+    driver.write_text(source + checks)
+    assert identity(export("scan", driver), "graph") == identity(graph, "graph")
+    compare_driver(driver, work)
+    prove(export("Pairs.next", fixture), [
+        (".cursor [97, 98, 99] 1", ".optionalBytes (some [98, 99])"),
+        (".cursor [97, 98, 99] 3", ".optionalBytes none")], work)
+    compile_graph(graph, "MachineRoot", work)
+    audit(work, "LendingChecks", "LendingChecks.empty", "LendingChecks.single",
+          "LendingChecks.accepted", "LendingChecks.wrongOffset", "LendingChecks.mismatch",
+          "Subject.machine_agrees")
+
+    # On abd both scans return false at offset 2. Only the second view changes.
+    view = "Some(&data[i..i + 2])"
+    changed = "if data[i + 1] == b'd' { return Some(&data[0..2]); } " + view
+    driver.write_text(source.replace(view, changed) + checks.replace("b'b', b'd'", "b'a', b'b'"))
+    compare_driver(driver, work)
+    compile_graph(export("scan", "--machine", driver), "MachineRoot", work)
+    failure = execute("lean", "LendingChecks.lean", cwd=LIB, status=1)
+    assert "outcome abd 2" in failure and "is false" in failure and failure.count("error:") == 1, failure
+    proof = (LIB / "LendingChecks.lean").read_text()
+    compile_graph(proof.replace("some [98, 100]", "some [97, 98]"), "Changed", work)
+
+
 def reader(work):
     fixture = ROOT / "tests/programs/fallible-cursor.alu"
     source, _ = fixture.read_text().split("fn main<A>(")
@@ -950,6 +979,7 @@ def main(work):
                               ":= Version.rejectLongVersion")
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
     cursor(work)
+    lending_cursor(work)
     reader(work)
     scan(work)
     storage(work)
@@ -960,10 +990,10 @@ def main(work):
     ready_writes(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 109 cases. "
+    print("Lean, interpreter and native code agree on 114 cases. "
           "Lean and native tasks agree on three single-writer and five paired writeAllWhenReady "
           "runs and detect busy retry, wrong suffixes and writes after cancellation. "
-          "The wasm32 width check passed. Lean rejected 28 mutations, stopped four invalid accesses "
+          "The wasm32 width check passed. Lean rejected 29 mutations, stopped four invalid accesses "
           "and blocked two oversized read replies.")
 
 
