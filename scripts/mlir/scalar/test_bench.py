@@ -80,22 +80,26 @@ class References(unittest.TestCase):
             if name == "indexed-scan"
         )
         argv = (b"ab=",)
-        # The interpreter cannot run Stdout with an empty PATH. Check the linked C programs.
-        noisy = "use std::io::Stdout;\n" + program.replace(
-            "-> Int {", '-> Int needs Stdout, Stall {\n    discard Stdout.line(b"noise");'
-        )
-        for change, source, actual in [
-            ("bound", program.replace("while i <", "while i + 1 <"), (3, b"", b"")),
-            ("byte", program.replace("b'='", "b'b'"), (1, b"", b"")),
-            ("output", noisy, (2, b"noise\n", b"")),
-        ]:
-            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
-                out = Path(tmp)
-                (out / "source.alu").write_text(source)
-                bench.build_c(out)
-                with self.assertRaises(SystemExit) as failure:
-                    bench.verify([out / "c"], {argv: expected[argv]})
-                self.assertIn(f"returned {actual!r}", str(failure.exception))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "indexed-scan"
+            bench.prepare(out, program, expected)
+            path = out / "scalar.mlir"
+            mlir = path.read_text()
+            noisy = mlir.replace("module {", "module {\n  func.func private @putchar(i32) -> i32")
+            noisy = noisy.replace("func.return %exit", """%byte = arith.constant 88 : i32
+    %written = func.call @putchar(%byte) : (i32) -> i32
+    func.return %exit""")
+            for change, mutant, actual in [
+                ("bound", mlir.replace("cmpi ult,", "cmpi eq,", 1), (3, b"", b"")),
+                ("byte", mlir.replace("constant 61 : i8", "constant 98 : i8"), (1, b"", b"")),
+                ("output", noisy, (2, b"X", b"")),
+            ]:
+                with self.subTest(change=change):
+                    path.write_text(mutant)
+                    bench.link_mlir(out)
+                    with self.assertRaises(SystemExit) as failure:
+                        bench.verify([out / "mlir"], {argv: expected[argv]})
+                    self.assertIn(f"returned {actual!r}", str(failure.exception))
 
     def test_report_preserves_raw_arguments(self):
         rows = bench.report_inputs({
