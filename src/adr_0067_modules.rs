@@ -5,7 +5,7 @@ mod lookup;
 pub use contracts::check_exports;
 
 use crate::{
-    adr_0068_packages::{Graph, Root},
+    adr_0068_packages::{Graph, Root, Source},
     adr_0070_core_by_default as prelude, adr_0092_binding_generation as rust,
     syntax::{lexer, names::Space},
 };
@@ -257,7 +257,7 @@ impl Tree {
                 .map(|(index, dep)| (dep.alias.clone(), index))
                 .collect(),
         );
-        self.load(path, None)
+        self.load(path, None, &graph.nodes[dir].source)
     }
 
     fn library(&mut self, graph: &Graph, dir: &Path) -> Result<usize> {
@@ -277,16 +277,24 @@ impl Tree {
         }
         Ok(())
     }
-    fn load(&mut self, path: &Path, parent: Option<(usize, &Path)>) -> Result<usize> {
-        let real = path
-            .canonicalize()
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+    fn load(
+        &mut self,
+        path: &Path,
+        parent: Option<(usize, &Path)>,
+        source: &Source,
+    ) -> Result<usize> {
+        let real = match source {
+            Source::Editable => path
+                .canonicalize()
+                .map_err(|e| format!("{}: {e}", path.display()))?,
+            Source::Vendored { .. } => path.to_owned(),
+        };
         if !self.stack.insert(real.clone()) {
             return Err(format!("recursive inclusion of {}", path.display()));
         }
-        let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = source.read(path)?;
         let dir = parent.map_or_else(|| path.parent().unwrap(), |(_, dir)| dir);
-        let id = self.collect(path, text, parent.map(|p| p.0), dir)?;
+        let id = self.collect(path, text, parent.map(|p| p.0), dir, source)?;
         self.modules[id].from_disk = true;
         self.stack.remove(&real);
         Ok(id)
@@ -340,6 +348,7 @@ impl Tree {
         text: String,
         parent: Option<usize>,
         dir: &Path,
+        source: &Source,
     ) -> Result<usize> {
         let id = self.modules.len();
         let root = parent.map_or(id, |i| self.modules[i].root);
@@ -449,7 +458,8 @@ impl Tree {
                         ";" => {
                             let a = dir.join(format!("{name}.alu"));
                             let b = child_dir.join("mod.alu");
-                            if a.is_file() == b.is_file() {
+                            let flat = source.is_file(&a);
+                            if flat == source.is_file(&b) {
                                 return Err(m.fail(
                                     i,
                                     format!(
@@ -459,7 +469,7 @@ impl Tree {
                                     ),
                                 ));
                             }
-                            self.load(if a.is_file() { &a } else { &b }, Some((id, &child_dir)))?;
+                            self.load(if flat { &a } else { &b }, Some((id, &child_dir)), source)?;
                             i += 3;
                         }
                         "{" => {
@@ -469,7 +479,7 @@ impl Tree {
                             let mut body = "\n".repeat(prefix.matches('\n').count());
                             body.push_str(&" ".repeat(prefix.rsplit('\n').next().unwrap().len()));
                             body.push_str(&m.text[offset..m.tokens[end].0]);
-                            self.collect(path, body, Some(id), &child_dir)?;
+                            self.collect(path, body, Some(id), &child_dir, source)?;
                             i = end + 1;
                         }
                         _ => return Err(m.fail(i, "expected ; or inline module")),
@@ -882,7 +892,7 @@ pub fn load(
         }
         tree.dependencies(g, &root.package, 0)?;
     } else {
-        tree.load(&root.file, None)?;
+        tree.load(&root.file, None, &Source::Editable)?;
     }
     // All application and dependency modules precede bundled library files.
     let package_modules = tree.modules.len();
@@ -927,7 +937,13 @@ pub fn load(
         }) {
             let src = available.remove(index);
             let path = Path::new(src.path);
-            let i = tree.collect(path, src.text.to_owned(), None, path.parent().unwrap())?;
+            let i = tree.collect(
+                path,
+                src.text.to_owned(),
+                None,
+                path.parent().unwrap(),
+                &Source::Editable,
+            )?;
             if src.provider {
                 trusted.insert(i);
             }

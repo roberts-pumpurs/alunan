@@ -1,8 +1,10 @@
 //! Resolve manifests without executing package code. Canonical directories
 //! identify live packages. Only relative paths go into the lock.
+mod source;
 use crate::adr_0091_cargo_integration as cargo;
 use crate::adr_0110_verification as verification;
 use serde::{Deserialize, Serialize};
+pub use source::Source;
 use std::collections::{BTreeMap as Map, BTreeSet as Set};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -35,6 +37,8 @@ struct Package {
 struct Dependency {
     path: PathBuf,
     package: Option<String>,
+    #[serde(default)]
+    vendored: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -53,11 +57,14 @@ struct Locked {
     name: String,
     version: String,
     source: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blake3: Option<String>,
     dependencies: Map<String, PathBuf>,
 }
 
 #[derive(PartialEq)]
 pub struct Node {
+    pub source: Source,
     pub name: String,
     version: String,
     pub lib: Option<PathBuf>,
@@ -86,9 +93,9 @@ pub struct Root {
     pub binary: Option<String>,
 }
 
-fn read(dir: &Path) -> Result<Manifest, String> {
+fn read(dir: &Path, source: &Source) -> Result<Manifest, String> {
     let path = dir.join("alunan.toml");
-    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = source.read(&path)?;
     toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 fn directory(dir: &Path) -> Result<PathBuf, String> {
@@ -162,7 +169,7 @@ pub fn package_hint(file: &Path) -> Option<String> {
         .ancestors()
         .skip(1)
         .find(|p| p.join("alunan.toml").is_file())?;
-    let package = read(dir).ok()?.package?;
+    let package = read(dir, &Source::Editable).ok()?.package?;
     let mut command = "alunan check".to_owned();
     if file != dir.join("src/lib.alu") {
         let bins = binaries(dir, &package.name).ok()?;
@@ -214,7 +221,7 @@ impl WorkspaceIndex {
 }
 
 fn workspace_members(dir: &Path) -> Result<Option<Set<PathBuf>>, String> {
-    let manifest = read(dir)?;
+    let manifest = read(dir, &Source::Editable)?;
     if manifest.package.is_none() {
         let missing = |key: &str| {
             format!(
@@ -300,7 +307,7 @@ impl Graph {
         };
         let mut names = Map::new();
         for path in members {
-            graph.visit(&path, &mut Set::new())?;
+            graph.visit(&path, false, &mut Set::new())?;
             let name = &graph.nodes[&path].name;
             let key = ident(name)?;
             if let Some(other) = names.insert(key.clone(), path.clone()) {
@@ -315,8 +322,16 @@ impl Graph {
         Ok(graph)
     }
 
-    fn visit(&mut self, dir: &Path, stack: &mut Set<PathBuf>) -> Result<(), String> {
-        if self.nodes.contains_key(dir) {
+    fn visit(
+        &mut self,
+        dir: &Path,
+        vendored: bool,
+        stack: &mut Set<PathBuf>,
+    ) -> Result<(), String> {
+        if let Some(node) = self.nodes.get(dir) {
+            if node.source.checksum().is_some() != vendored {
+                return Err(format!("{} is both editable and vendored", dir.display()));
+            }
             return Ok(());
         }
         let manifest = dir.join("alunan.toml");
@@ -326,14 +341,25 @@ impl Graph {
                 manifest.display()
             ));
         }
-        let m = read(dir)?;
+        let source = if vendored {
+            Source::snapshot(dir)?
+        } else {
+            Source::Editable
+        };
+        let m = read(dir, &source)?;
+        if vendored && (m.rust != cargo::Manifest::default() || !m.verify.is_empty()) {
+            return Err(format!(
+                "{}: vendored Alunan packages cannot declare Rust or verification inputs",
+                manifest.display()
+            ));
+        }
         let Package { name, version } = m
             .package
             .ok_or_else(|| format!("{} requires [package]", dir.display()))?;
         let library = ident(&name)?;
         semver::Version::parse(&version).map_err(|e| format!("{name}: {e}"))?;
         let lib = dir.join("src/lib.alu");
-        let lib = lib.is_file().then_some(lib);
+        let lib = source.is_file(&lib).then_some(lib);
         let bins = binaries(dir, &name)?;
         for (claim, job) in &m.verify {
             ident(claim)?;
@@ -358,8 +384,14 @@ impl Graph {
                 ));
             }
             let edge = |error| format!("{}: {entry}\n{error}", manifest.display());
-            let path = directory(&dir.join(dep.path)).map_err(edge)?;
-            self.visit(&path, stack).map_err(edge)?;
+            let pin = vendored || dep.vendored;
+            let path = if pin {
+                source::vendor_directory(&self.root, dir, &dep.path)
+            } else {
+                directory(&dir.join(dep.path))
+            }
+            .map_err(edge)?;
+            self.visit(&path, pin, stack).map_err(edge)?;
             let provider = &self.nodes[&path];
             let source = path.join("alunan.toml");
             if provider.lib.is_none() {
@@ -378,6 +410,7 @@ impl Graph {
         self.nodes.insert(
             dir.into(),
             Node {
+                source,
                 name,
                 version,
                 lib,
@@ -423,6 +456,7 @@ impl Graph {
                 name: node.name.clone(),
                 version: node.version.clone(),
                 source: relative(&self.root, path),
+                blake3: node.source.checksum().map(str::to_owned),
                 dependencies: node
                     .deps
                     .iter()
@@ -431,6 +465,18 @@ impl Graph {
             })
             .collect();
         package.sort_by(|a, b| a.source.cmp(&b.source));
+        for pinned in old.iter().flat_map(|lock| &lock.package) {
+            if pinned.blake3.is_some()
+                && let Ok(i) = package.binary_search_by(|p| p.source.cmp(&pinned.source))
+                && package[i].blake3 != pinned.blake3
+            {
+                return Err(format!(
+                    "{}: vendored source changed at {}. Restore the locked files or choose a new source directory",
+                    path.display(),
+                    pinned.source.display()
+                ));
+            }
+        }
         if locked && old.as_ref().is_none_or(|l| l.package != package) {
             return Err(stale());
         }
@@ -498,8 +544,12 @@ impl Graph {
         [self.root.join("alunan.toml"), self.root.join("alunan.lock")]
             .into_iter()
             .chain(self.nodes.iter().flat_map(|(dir, node)| {
-                std::iter::once(dir.join("alunan.toml"))
-                    .chain(node.lib.iter().chain(node.bins.values()).cloned())
+                match &node.source {
+                    Source::Editable => std::iter::once(dir.join("alunan.toml"))
+                        .chain(node.lib.iter().chain(node.bins.values()).cloned())
+                        .collect::<Vec<_>>(),
+                    Source::Vendored { files, .. } => files.keys().cloned().collect(),
+                }
             }))
     }
 

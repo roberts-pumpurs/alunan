@@ -4850,3 +4850,6 @@ fn publication_requires_matching_grants_and_reports_commitment() {
         "publication operations require replaceFile",
     );
 }
+
+#[path = "packages/vendored.rs"]
+mod vendored;
