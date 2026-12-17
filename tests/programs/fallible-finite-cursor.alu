@@ -1,0 +1,36 @@
+enum Fault { Broken }
+struct Counter { left: usize }
+
+impl Counter {
+    fn next(&mut self) -> Result<Option<u8>, Fault> {
+        if self.left == 0 { return Ok(None); }
+        if self.left > 2 { return Err(Fault.Broken); }
+        self.left -= 1;
+        if self.left == 1 { return Ok(Some(255u8)); }
+        Ok(Some(0u8))
+    }
+}
+
+fn scan(src: &mut Counter) -> Result<Bool, Fault> {
+    let opt = src.next()?;
+    if let Some(first) = &opt && first == 255u8 {
+        let Some(again) = move opt else { return Ok(false); };
+        if again != first { return Ok(false); }
+    } else {
+        return Ok(false);
+    }
+    let mut zero = false;
+    for byte from src.next()? {
+        zero = byte == 0u8;
+    }
+    Ok(zero)
+}
+
+fn main() -> Int {
+    let mut src = Counter { left: 2 };
+    match scan(&mut src) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    }
+}

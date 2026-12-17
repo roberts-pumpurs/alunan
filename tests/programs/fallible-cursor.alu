@@ -1,0 +1,80 @@
+use alloc::*;
+use std::io::*;
+
+effect Input {
+    fn read(into: &mut [u8]) -> Result<{ n: usize | n <= into.len() }, ReadError>;
+}
+
+trait ByteSource<F> {
+    fn next(&mut self) -> Result<Option<u8>, ReadError> needs F;
+}
+
+struct Reader { ended: Bool }
+
+impl ByteSource<{Input}> for Reader {
+    fn next(&mut self) -> Result<Option<u8>, ReadError> needs Input {
+        if self.ended { return Ok(None); }
+        let mut buf = [0u8; 1];
+        let n = Input.read(&mut buf)?;
+        if n == 0 {
+            self.ended = true;
+            return Ok(None);
+        }
+        Ok(Some(buf[0]))
+    }
+}
+
+fn nextIsZero<F, S: ByteSource<F>>(src: &mut S)
+    -> Result<Bool, ReadError> needs F {
+    match src.next()? {
+        Some(byte) => Ok(byte == 0u8),
+        None => Ok(false),
+    }
+}
+
+handler Script(calls: &mut usize, empty: &mut usize) implements Input {
+    fn read(into: &mut [u8]) -> Result<{ n: usize | n <= into.len() }, ReadError> {
+        if calls < 3 { calls += 1; }
+        if empty == 1 && calls == 1 { return Ok(0); }
+        if empty == 0 && calls >= 2 { return Err(ReadError.Cancelled); }
+        if into.len() == 0 { return Err(ReadError.Failed); }
+        into[0] = 255u8;
+        Ok(1)
+    }
+}
+
+fn scan<A>(src: &mut Reader, fail: Bool, alloc: &mut Allocator<A>)
+    -> Int needs Input, Stall, Alloc<A>, Free<A>, Stdout {
+    let mut outer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move outer, alloc);
+    discard appendGrowing(&mut outer, b"oo", alloc);
+    let result = attempt -> Result<Bool, ReadError | BoundsError | OutOfMemory> {
+        for byte from src.next()? {
+            let mut work: Buffer<A> = Buffer.empty();
+            defer Buffer.free(move work, alloc);
+            appendGrowing(&mut work, b"ii", alloc)?;
+            if byte != 255u8 { return 7; }
+            if fail { discard getByte(b"", 0)?; }
+        }
+        Ok(nextIsZero(&mut src)?)
+    };
+    match move result {
+        Err(ReadError.Cancelled) => { discard Stdout.line(b"cancelled"); 1 },
+        Err(_: BoundsError) => { discard Stdout.line(b"body"); 2 },
+        Err(_) => 3,
+        Ok(false) => { discard Stdout.line(b"end"); 0 },
+        Ok(true) => 4,
+    }
+}
+
+fn main<A>(argv: &[Bytes], alloc: &mut Allocator<A>) -> Int
+    needs Stall, Alloc<A>, Free<A>, Stdout {
+    let mut src = Reader { ended: false };
+    let mut calls = 0;
+    let mut empty = 0;
+    if argv.len() == 2 { empty = 1; }
+    let status = handle scan(&mut src, argv.len() == 3, alloc) with Script(&mut calls, &mut empty);
+    if argv.len() == 1 && calls != 2 { return 5; }
+    if argv.len() != 1 && calls != 1 { return 6; }
+    status
+}

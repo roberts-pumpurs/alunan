@@ -26,6 +26,7 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
     }
     let success = match sig.result {
         Ty::Result(shape, _) => Some(shape),
+        Ty::Optional(crate::data::OptionItem::U8) => Some(ResultShape::OptionalByte),
         ty => ResultShape::from_value(ty),
     };
     if sig
@@ -53,6 +54,7 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
         success,
         Some(
             ResultShape::Scalar(_)
+                | ResultShape::OptionalByte
                 | ResultShape::Union(_)
                 | ResultShape::Enum(_)
                 | ResultShape::Record(_)
@@ -60,7 +62,7 @@ fn method(defs: &Definitions, mut header: Header) -> Result<Signature> {
     ) {
         return Err(Error::new(
             sig.span,
-            "a trait method returns a scalar, fieldless enum, scalar union or plain struct, directly or in Result",
+            "a trait method returns a scalar, Option<u8>, fieldless enum, scalar union or plain struct, directly or in Result",
         ));
     }
     Ok(sig)

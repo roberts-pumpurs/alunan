@@ -5250,6 +5250,84 @@ fn loop_progress_rechecks_repetition_after_an_update_changes() {
 }
 
 #[test]
+fn fallible_cursor_rechecks_authority_and_every_path_to_some() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/fallible-cursor.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    for (old, new, reason) in [
+        ("needs Input, Stall,", "needs Stall,", "requires Input"),
+        ("needs Input, Stall,", "needs Input,", "requires Stall"),
+        ("needs F {", "{", "requires Input"),
+        ("needs F;", "needs F, Suspend;", "requires Suspend"),
+        (
+            "for byte from src.next()?",
+            "for byte from src.next()",
+            "next()?",
+        ),
+        (
+            "if self.ended { return Ok(None); }",
+            "if self.ended { return Ok(Some(0u8)); }",
+            "successful read",
+        ),
+        (
+            "let n = Input.read(&mut buf)?;",
+            "let n = match Input.read(&mut buf) {
+                Ok(n) => n, Err(_) => { return Ok(Some(0u8)); },
+            };",
+            "successful read",
+        ),
+        (
+            "for byte from src.next()? {",
+            "loop { discard src.next()?; if fail { break; } let byte = 255u8;",
+            "unconditional read",
+        ),
+        (
+            "match src.next()? {",
+            "for byte from src.next()? { discard byte; } match src.next()? {",
+            "trait bound cannot prove cursor progress",
+        ),
+    ] {
+        let errors = rejected_edits(home, &file, &source.replace(old, new));
+        assert!(errors.contains(reason), "{errors}");
+    }
+}
+
+#[test]
+fn fallible_finite_cursor_rechecks_the_proof_and_option_moves() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    let file = home.join("source.alu");
+    let source = include_str!("programs/fallible-finite-cursor.alu");
+    fs::write(&file, source).unwrap();
+    trace(home, &file);
+    for (old, new, reason) in [
+        ("self.left -= 1;", "", "cursor progress for `left`"),
+        (
+            "return Ok(None);",
+            "return Ok(Some(0u8));",
+            "cursor progress for `left`",
+        ),
+        ("move opt", "opt", "move name"),
+        ("if again", "discard move opt; if again", "moved Option"),
+        ("zero = byte", "src.left = 2; zero = byte", "reset `left`"),
+    ] {
+        let errors = rejected_edits(home, &file, &source.replace(old, new));
+        assert!(errors.contains(reason), "{errors}");
+    }
+    let rewind = "trait Rewind { fn reset(&mut self) -> Unit; }
+        impl Rewind for Counter { fn reset(&mut self) -> Unit { self.left = 2; } }
+        fn rewind<S: Rewind>(src: &mut S) -> Unit { src.reset(); }";
+    for call in ["src.reset();", "rewind(&mut src);"] {
+        let edit = source.replace("zero = byte", &format!("{call} zero = byte"));
+        let errors = rejected_edits(home, &file, &format!("{rewind} {edit}"));
+        assert!(errors.contains("reset `left`"), "{errors}");
+    }
+}
+
+#[test]
 fn value_cursor_rechecks_the_step_and_repeating_paths_after_edits() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();

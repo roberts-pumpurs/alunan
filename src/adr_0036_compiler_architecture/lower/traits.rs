@@ -143,19 +143,7 @@ impl<'a> Builder<'a> {
                     )
                     .related(decl.span.clone(), "receiver type declared here"));
                 }
-                for i in 0..record.width {
-                    self.check_field(id, mutable, i, access, &arg.span)?;
-                }
-                self.loans.push(Loan {
-                    place: Place::whole(self.held.root(id)),
-                    access,
-                    span: arg.span.clone(),
-                });
-                Ok(self.emit(
-                    Ty::Receiver(bound, Some(record), access),
-                    Op::Copy(id),
-                    &arg.span,
-                ))
+                self.trait_receiver(id, mutable, bound, access, &arg.span)
             }
             Kind::Name(name)
                 if let (id, _) = self.lookup(name, &arg.span)?
@@ -184,22 +172,42 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub(super) fn trait_method(
+    fn trait_receiver(
         &mut self,
-        receiver: &Expr,
-        name: &str,
-        args: &[Expr],
+        id: LocalId,
+        mutable: bool,
+        bound: usize,
+        access: Access,
         span: &Span,
-        route: Route,
-    ) -> Result<Option<(&'a Signature, Ty, Op)>> {
-        let Kind::Name(local) = &receiver.kind else {
-            return Ok(None);
-        };
-        let Some(&(id, _)) = self.names.get(local) else {
-            return Ok(None);
-        };
-        let (bound, concrete) = match self.ty(id) {
-            Ty::Receiver(bound, concrete, _) => (bound, concrete),
+    ) -> Result<LocalId> {
+        let record = self.ty(id).record().unwrap();
+        let root = self.held.root(id);
+        for i in 0..record.width {
+            self.check_field(id, mutable, i, access, span)?;
+            if access == Access::Exclusive {
+                self.emit(Ty::Unit, Op::ForgetField(root, i), span);
+            }
+        }
+        self.loans.push(Loan {
+            place: Place::whole(root),
+            access,
+            span: span.clone(),
+        });
+        Ok(self.emit(
+            Ty::Receiver(bound, Some(record), access),
+            Op::Copy(id),
+            span,
+        ))
+    }
+
+    pub(super) fn trait_slot(
+        &self,
+        id: LocalId,
+        name: &str,
+        span: &Span,
+    ) -> Result<Option<(usize, usize)>> {
+        let bound = match self.ty(id) {
+            Ty::Receiver(bound, _, _) => bound,
             Ty::Fields(..) => {
                 return Err(Error::new(
                     span.clone(),
@@ -229,22 +237,40 @@ impl<'a> Builder<'a> {
                         ),
                     ));
                 }
-                (bound, Some(record))
+                bound
             }
             _ => return Ok(None),
         };
         let contract = &self.defs.traits[bound];
-        let Some((slot, method)) = contract
-            .methods
-            .iter()
-            .enumerate()
-            .find(|(_, m)| m.name == name)
-        else {
+        let Some(slot) = contract.methods.iter().position(|m| m.name == name) else {
             return Err(Error::new(
                 span.clone(),
                 format!("{} has no method {name}", contract.name),
             ));
         };
+        Ok(Some((bound, slot)))
+    }
+
+    pub(super) fn trait_method(
+        &mut self,
+        receiver: &Expr,
+        name: &str,
+        args: &[Expr],
+        span: &Span,
+        route: Route,
+    ) -> Result<Option<(&'a Signature, Ty, Op)>> {
+        let Kind::Name(local) = &receiver.kind else {
+            return Ok(None);
+        };
+        let Some(&(id, _)) = self.names.get(local) else {
+            return Ok(None);
+        };
+        let Some((bound, slot)) = self.trait_slot(id, name, span)? else {
+            return Ok(None);
+        };
+        let concrete = self.ty(id).record();
+        let contract = &self.defs.traits[bound];
+        let method = &contract.methods[slot];
         crate::restrictions::require(method, self.function, span)?;
         if method.can_raise() {
             crate::adr_0050_explicit_propagation::check(&self.defs.aliases, method, span, &route)?;
@@ -255,27 +281,21 @@ impl<'a> Builder<'a> {
         let access = method.receiver_access;
         let (_, mutable) = self.access(local, &receiver.span, access)?;
         let start = self.loans.len();
-        if let Ty::Receiver(_, _, actual) = self.ty(id) {
+        let receiver = if let Ty::Receiver(_, _, actual) = self.ty(id) {
             if actual == Access::Shared && access == Access::Exclusive {
                 return Err(Error::new(
                     span.clone(),
                     "mutable trait method requires &mut receiver",
                 ));
             }
-        } else {
-            for i in 0..concrete.unwrap().width {
-                self.check_field(id, mutable, i, access, span)?;
-            }
-        }
-        self.loans.push(Loan {
-            place: Place::whole(self.held.root(id)),
-            access,
-            span: span.clone(),
-        });
-        let receiver = if matches!(self.ty(id), Ty::Receiver(..)) {
+            self.loans.push(Loan {
+                place: Place::whole(self.held.root(id)),
+                access,
+                span: span.clone(),
+            });
             id
         } else {
-            self.emit(Ty::Receiver(bound, concrete, access), Op::Copy(id), span)
+            self.trait_receiver(id, mutable, bound, access, span)?
         };
         let mut values = self.call_arguments(name, method, None, None, args, span)?;
         self.loans.truncate(start);
@@ -313,12 +333,7 @@ impl<'a> Builder<'a> {
             .call_providers(promised.clone(), span, &operation, &route)
             .map_err(|e| e.related(method.span.clone(), "trait method declared here"))?;
         let target = if let Some(record) = concrete {
-            let implementation = contract
-                .implementations
-                .iter()
-                .find(|i| i.record.id == record.id)
-                .unwrap();
-            let function = implementation.methods[slot];
+            let function = contract.selected(record).methods[slot];
             let needs = &self.signatures[function].needs;
             // Each implementation receives just its own handlers in declaration order.
             let providers = if needs.as_slice() == promised.as_ref() {

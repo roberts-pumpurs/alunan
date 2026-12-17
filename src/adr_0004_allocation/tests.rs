@@ -2277,6 +2277,17 @@ mod exit_scopes;
 
 #[test]
 fn ownership_model_observes_releases_before_and_after_the_recovery_code() {
+    for source in exit_scopes::programs() {
+        check_exit_scopes(&source, &exit_scopes::RUNS);
+    }
+}
+
+#[test]
+fn fallible_cursor_releases_the_body_before_the_catch_and_the_owner_after() {
+    check_exit_scopes(exit_scopes::CURSOR, &exit_scopes::CURSOR_RUNS);
+}
+
+fn check_exit_scopes(source: &str, runs: &[exit_scopes::Run]) {
     use crate::effects::HostOutput;
     use std::cell::RefCell;
 
@@ -2305,23 +2316,21 @@ fn ownership_model_observes_releases_before_and_after_the_recovery_code() {
         }
     }
 
-    for source in exit_scopes::programs() {
-        let program = compile(&source).unwrap();
-        for (n, (status, events)) in exit_scopes::RUNS.into_iter().enumerate() {
-            let trace = Trace::default();
-            let result = program
-                .command_outcome(
-                    &[b"x".as_slice(); 4][..=n],
-                    &mut io::empty(),
-                    &mut &trace,
-                    &mut vec![],
-                    &mut &trace,
-                )
-                .unwrap();
-            assert_eq!(result.ok(), status, "{source}");
-            assert_eq!(trace.requests.get(), 2);
-            assert_eq!(trace.events.into_inner(), events.as_bytes(), "{source}");
-        }
+    let program = compile(source).unwrap();
+    for (n, (status, events, requests)) in runs.iter().copied().enumerate() {
+        let trace = Trace::default();
+        let result = program
+            .command_outcome(
+                &[b"x".as_slice(); 4][..=n],
+                &mut io::empty(),
+                &mut &trace,
+                &mut vec![],
+                &mut &trace,
+            )
+            .unwrap();
+        assert_eq!(result.ok(), status, "{source}");
+        assert_eq!(trace.requests.get(), requests);
+        assert_eq!(trace.events.into_inner(), events.as_bytes(), "{source}");
     }
 }
 

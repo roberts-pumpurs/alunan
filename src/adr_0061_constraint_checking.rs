@@ -341,6 +341,9 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
             }
         }
         // Independent unknowns overapproximate bytes and call results.
+        Op::NoView if body.locals[inst.dest].0 == Ty::Optional(OptionItem::U8) => {
+            Int::from_u64(OptionItem::NO_BYTE as u64)
+        }
         Op::NoView
         | Op::EnumError(..)
         | Op::ScalarError(..)
@@ -947,7 +950,7 @@ fn check_with_budget(
         valid.push(path);
         let path = Bool::and(&valid);
         // A single field must move in one direction on every Some return.
-        // None is -1. Zero is a byte and must prove progress too.
+        // Errors are -1 and an absent byte is 256, including inside Ok.
         if let Exit::Return(Some(value)) = block.exit {
             for (&index, field) in &mut steps {
                 let before = &prior[field.entry];
@@ -955,7 +958,8 @@ fn check_with_budget(
                 let stalled = [after.le(before), after.ge(before)].map(|wrong| {
                     let goal = Bool::fresh_const("stalled");
                     fp.register_relation(&goal.decl());
-                    let bad = Bool::and(&[&path, &target_bounds, &state[value].ne(-1), &wrong]);
+                    let bad =
+                        Bool::and(&[&path, &target_bounds, &fits(&state[value], &max8), &wrong]);
                     rule(&fp, &vars, &bad, &goal);
                     goal
                 });

@@ -876,6 +876,12 @@ impl Program {
                         };
                         Value::Buffer(owner)
                     }
+                    Op::NoView if body.locals[instr.dest].0 == Ty::Optional(OptionItem::U8) => {
+                        Value::Scalar(OptionItem::NO_BYTE)
+                    }
+                    Op::IsSome(id) if body.locals[*id].0 == Ty::Optional(OptionItem::U8) => {
+                        Value::Scalar(usize::from(get(*id).scalar() != OptionItem::NO_BYTE))
+                    }
                     Op::NoView => Value::NoView,
                     Op::IsSome(id) => {
                         Value::Scalar(usize::from(!matches!(get(*id), Value::NoView)))

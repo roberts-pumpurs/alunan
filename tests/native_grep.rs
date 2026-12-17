@@ -4078,6 +4078,11 @@ fn selected_storage_preserves_both_owners_through_read_and_failure() {
 }
 
 #[test]
+fn fallible_finite_cursor_distinguishes_zero_and_255_from_exhaustion() {
+    compare_statuses("fallible-finite-cursor", &[0]);
+}
+
+#[test]
 fn value_cursor_stops_at_zero_and_resumes_without_read_ahead() {
     compare_statuses("value-cursor", &[0]);
 }
@@ -4465,34 +4470,47 @@ mod exit_scopes;
 
 #[test]
 fn ownership_model_native_traces_cleanup_across_catches_and_abort() {
+    for source in exit_scopes::programs() {
+        check_exit_scopes(&source, &exit_scopes::RUNS);
+    }
+}
+
+#[test]
+fn fallible_cursor_releases_the_body_before_the_catch_and_the_owner_after() {
+    check_exit_scopes(exit_scopes::CURSOR, &exit_scopes::CURSOR_RUNS);
+}
+
+fn check_exit_scopes(source: &str, runs: &[exit_scopes::Run]) {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("exits.alu");
     let exe = dir.path().join("exits");
-    for source in exit_scopes::programs() {
-        fs::write(&file, source).unwrap();
-        let dump = Command::new(ALUNAN)
-            .arg("dump-c")
-            .arg(&file)
-            .output()
-            .unwrap();
-        assert!(dump.status.success(), "{dump:?}");
-        let harness = format!(
-            "#define main run_program\n#define TRACE_RELEASES\n{}\n{}",
-            String::from_utf8(dump.stdout).unwrap(),
-            include_str!("abort_host.c")
+    fs::write(&file, source).unwrap();
+    let dump = Command::new(ALUNAN)
+        .arg("dump-c")
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(dump.status.success(), "{dump:?}");
+    let harness = format!(
+        "#define main run_program\n#define TRACE_RELEASES\n{}\n{}",
+        String::from_utf8(dump.stdout).unwrap(),
+        include_str!("abort_host.c")
+    );
+    sanitize(harness.as_bytes(), &exe);
+    for (n, (status, events, requests)) in runs.iter().copied().enumerate() {
+        let native = Command::new(&exe).args(vec!["x"; n]).output().unwrap();
+        assert_eq!(
+            native.status.code(),
+            Some(status.unwrap_or(134).into()),
+            "{native:?}"
         );
-        sanitize(harness.as_bytes(), &exe);
-        for (n, (status, events)) in exit_scopes::RUNS.into_iter().enumerate() {
-            let native = Command::new(&exe).args(vec!["x"; n]).output().unwrap();
-            assert_eq!(
-                native.status.code(),
-                Some(status.unwrap_or(134).into()),
-                "{native:?}"
-            );
-            assert_eq!(native.stdout, events.as_bytes());
-            let hooks = if status.is_some() { "AAFFE" } else { "AA" };
-            assert_eq!(native.stderr, hooks.as_bytes());
-        }
+        assert_eq!(native.stdout, events.as_bytes());
+        let hooks = match (requests, status) {
+            (1, _) => "AFE",
+            (_, None) => "AA",
+            _ => "AAFFE",
+        };
+        assert_eq!(native.stderr, hooks.as_bytes());
     }
 }
 
