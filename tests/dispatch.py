@@ -597,10 +597,18 @@ def check(work):
         f"example : withCode {mutant} = false := by decide +kernel"
         for mutant in compiled_mutations(raw, compile_server)
     )
-    (work / "Observed.lean").write_text(f"""import Scheduler
+    (work / "Observed.lean").write_text(f"""import DispatchCapacity
 open Dispatch Admission Scheduler
 set_option maxHeartbeats 4000000
 def nativeCode : Atomics := {code}
+
+theorem nativeCapacity {{limit : Nat}} {{xs ys : List Event}} {{value : Int}}
+    (fits : limit < 2 ^ 63) (steps : Steps nativeCode limit (xs ++ ys) value) :
+    ∃ s, Admission.replay ⟨limit, [], []⟩ (xs.filterMap Event.change) = some s ∧
+      s.valid limit ∧ Agreement xs s ∧ s.free < 2 ^ 63 ∧
+      nativeCode.counter limit (xs.filterMap Event.change) = some s.free :=
+  steps.capacity (by decide +kernel) fits
+
 {history("singleRun", single)}
 {history("dualRun", parallel)}
 {history("reuseRun", reuse)}
@@ -619,6 +627,12 @@ theorem continued : {recycled(recycled_run, "Recycled reuseRun")} := recycleRefi
 #print axioms Scheduler.preservesWorkers
 #print axioms Scheduler.everySlot
 #print axioms Scheduler.frameLive
+#print axioms Scheduler.Steps.conserves
+#print axioms Scheduler.Steps.capacity
+#print axioms Scheduler.Steps.restored
+#print axioms Scheduler.Steps.ofOrder
+#print axioms nativeCapacity
+#print axioms DispatchCapacity.saturated
 #print axioms Scheduler.certified
 #print axioms Scheduler.Certified.frameHeld
 #print axioms execution
@@ -649,6 +663,7 @@ def main(work):
         VERIFY / "Dispatch.lean",
         VERIFY / "Admission.lean",
         VERIFY / "Scheduler.lean",
+        ROOT / "tests/DispatchCapacity.lean",
     ]:
         shutil.copy(path, work)
         subprocess.run(
@@ -668,12 +683,13 @@ def main(work):
     print(result.stdout)
     result.check_returncode()
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 11
+    assert len(audits) == 17
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
         "Checked eight frames each on one and two workers, six across slot reuse. "
-        "Checked native atomics, worker traces, capacity and slot lifetimes. "
+        "Proved capacity for finite worker interleavings under the native atomic and slot rules. "
+        "Checked four-worker saturation and six counterexamples. "
         "Rejected 20 trace and 13 compiled admission mutations."
     )
 
