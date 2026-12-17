@@ -57,9 +57,11 @@ for cpu in aarch64 x86_64; do
     "$alu" dump-c --target "$target" tests/library/inherited-file.alu > "$dir/inherited-file.c"
     compile -include "$PWD/tests/library/file-errors.c" "$dir/inherited-file.c" -c -o "$dir/preopened.o"
     compile tests/library/closed-streams.c "$dir/preopened.o" -o "$dir/preopened"
-    cp tests/library/inherited.py tests/library/relay-scopes.py tests/library/nested-streams.py tests/library/worker-launch.sh tests/library/consume-worker.sh tests/library/mutate-worker.sh tests/library/split-workers.sh tests/library/file-errors.sh "$dir/"
+    cp tests/library/inherited.py tests/library/relay-scopes.py tests/library/nested-streams.py tests/library/worker-launch.sh tests/library/consume-worker.sh tests/library/mutate-worker.sh tests/library/split-workers.sh tests/library/partition-workers.sh tests/library/file-errors.sh "$dir/"
     "$alu" dump-c --target "$target" tests/library/mutate-worker.alu > "$dir/mutate-worker.c"
     compile -include "$PWD/tests/library/consume-worker.c" "$dir/mutate-worker.c" -o "$dir/mutate-worker"
+    "$alu" dump-c --target "$target" tests/library/partition-workers.alu > "$dir/partition-workers.c"
+    compile -include "$PWD/tests/library/split-workers.c" "$dir/partition-workers.c" -o "$dir/partition-workers"
     for fixture in relay-scopes connection-errors resolution tcp-deadlines read-deadline read-line io-errors provider-errors launch-order worker-launch consume-worker split-workers file-errors; do
         "$alu" dump-c --target "$target" "tests/library/$fixture.alu" > "$dir/$fixture.c"
         compile -include "$PWD/tests/library/$fixture.c" "$dir/$fixture.c" -o "$dir/$fixture"
@@ -111,6 +113,7 @@ for cpu in aarch64 x86_64; do
             sh consume-worker.sh ./consume-worker
             sh mutate-worker.sh ./mutate-worker
             sh split-workers.sh ./split-workers
+            sh partition-workers.sh ./partition-workers
             sh file-errors.sh ./file-errors ./inherited-file ./preopened
             python nested-streams.py ./nested
             python task-output.py ./task-output

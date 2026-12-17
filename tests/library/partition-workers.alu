@@ -1,0 +1,38 @@
+use alloc::*;
+use std::io::{Stdin, Stdout};
+use std::thread::{Threads, partitionOnWorkers};
+
+fn worker(index: usize, data: &mut [u8]) -> Int needs Threads, Stdout {
+    let labels = b"ABCDEF";
+    if index >= labels.len() { return 7; }
+    let mut i = 0;
+    while i < data.len() {
+        data[i] = labels[index];
+        i += 1;
+    }
+    if data.len() == 0 {
+        discard Stdout.write(b"empty");
+    } else {
+        discard Stdout.write(&data[0..data.len()]);
+    }
+    if index == 0 {
+        if Threads.stopping() { return 9; }
+        return 17;
+    }
+    if Threads.stopping() { return 23; }
+    0
+}
+
+fn main<A>(alloc: &mut Allocator<A>) -> Int
+    needs Alloc<A>, Free<A>, Threads, Stall, Stdin, Stdout {
+    let mut request = [0u8; 8];
+    let count = match Stdin.read(&mut request) { Ok(n) => n, Err(_) => { return 3; }, };
+    let mut buffer: Buffer<A> = Buffer.empty();
+    defer Buffer.free(move buffer, alloc);
+    discard appendGrowing(&mut buffer, b"-----XYZ", alloc);
+    buffer.clear();
+    discard appendGrowing(&mut buffer, b"abcde", alloc);
+    let status = partitionOnWorkers(&mut buffer, count, worker);
+    discard Stdout.write(buffer.bytes());
+    status
+}

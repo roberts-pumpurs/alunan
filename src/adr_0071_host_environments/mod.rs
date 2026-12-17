@@ -89,8 +89,9 @@ fn shared_service(symbol: &str) -> bool {
         .is_some_and(|s| s == "SharedRead" || SHARED.iter().any(|&(service, _)| service == s))
 }
 pub const RUN_CHILD: &str = "zzAluHostRunChild";
-const WORKER_SCOPES: &[&str] = &[PARALLEL, CONSUME, MUTATE, SPLIT];
+const WORKER_SCOPES: &[&str] = &[PARALLEL, CONSUME, MUTATE, SPLIT, PARTITION];
 pub const SPLIT: &str = "zzAluHostSplitOnWorkers";
+pub const PARTITION: &str = "zzAluHostPartitionOnWorkers";
 pub const MUTATE: &str = "zzAluHostMutateOnWorker";
 pub const CONSUME: &str = "zzAluHostConsumeOnWorker";
 pub const PARALLEL: &str = "zzAluHostParallel";
@@ -853,7 +854,11 @@ pub fn emit(
     if actions.contains_key(&("Threads", "splitOnWorkers")) {
         c.push_str("\n#define ALU_SPLIT_WORKERS\n");
     }
-    if actions.contains_key(&("Threads", "parallel")) {
+    let partition = actions.contains_key(&("Threads", "partitionOnWorkers"));
+    if partition {
+        c.push_str("\n#define ALU_PARTITION_WORKERS\n");
+    }
+    if partition || actions.contains_key(&("Threads", "parallel")) {
         c.push_str("\n#define ALU_PARALLEL\n");
     }
     if actions.contains_key(&("Threads", "consumeOnWorker"))
@@ -1188,6 +1193,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                     PARALLEL => ("Threads", Some("parallel"), true),
                     CONSUME => ("Threads", Some("consumeOnWorker"), true),
                     SPLIT => ("Threads", Some("splitOnWorkers"), true),
+                    PARTITION => ("Threads", Some("partitionOnWorkers"), true),
                     MUTATE => ("Threads", Some("mutateOnWorker"), true),
                     _ => continue,
                 }

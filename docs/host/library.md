@@ -81,6 +81,17 @@ grant `ALUNAN_THREADS=all`. A split past the initialized length,
 fewer than two available CPUs or a failed second start returns 2
 without calling either worker. Cancellation keeps completed writes.
 
+Use [partitionOnWorkers](../adr/0279-partition-worker-loan.md) to
+choose the number of workers. Call
+`partitionOnWorkers(&mut buffer, count, worker)` with the same
+callback type, effects and grant as `splitOnWorkers`. A zero count
+or a count above `Threads.count()` returns 2 without running callbacks.
+The provider divides initialized bytes evenly. The first workers
+each get one extra byte if the division leaves a remainder.
+For five bytes and three workers, the slice lengths are 2, 2 and 1.
+With six workers, the last slice is empty. The parent sees the edits
+after all workers join.
+
 ## Bounded standard input and output
 
 On macOS and Linux, [standard streams](../adr/0170-inherited-streams.md)

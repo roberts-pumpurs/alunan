@@ -28,3 +28,10 @@ fn zzAluHostSplitOnWorkers<A, E: NoRaise>(
     if zzAluHostThreads.count() < 2 { return 2; }
     worker(at, input.bytesMut())
 }
+
+fn zzAluHostPartitionOnWorkers<A, E: NoRaise>(
+    input: &mut Buffer<A>, count: usize, worker: fn(usize, &mut [u8]) -> Int needs E
+) -> Int needs zzAluHostThreads, Stall, E {
+    if count > zzAluHostThreads.count() { return 2; }
+    worker(count, input.bytesMut())
+}

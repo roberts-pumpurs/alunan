@@ -338,10 +338,12 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                             ]);
                         }
                     }
-                    if matches!(
-                        request.method,
-                        Some("parallel" | "consumeOnWorker" | "mutateOnWorker" | "splitOnWorkers")
-                    ) {
+                    let single =
+                        matches!(request.method, Some("consumeOnWorker" | "mutateOnWorker"));
+                    let split = request.method == Some("splitOnWorkers");
+                    let partition = request.method == Some("partitionOnWorkers");
+                    let parallel = request.method == Some("parallel");
+                    if single || split || partition || parallel {
                         names.extend([
                             "getenv",
                             "strcmp",
@@ -352,16 +354,13 @@ fn imports(program: Option<&Program>, backend: Backend) -> Result<BTreeSet<&'sta
                             "pthread_join",
                         ]);
                     }
-                    if matches!(
-                        request.method,
-                        Some("consumeOnWorker" | "mutateOnWorker" | "splitOnWorkers")
-                    ) {
+                    if single || split || partition {
                         names.extend(["sigaction", "sigemptyset"]);
                     }
-                    if request.method == Some("parallel") {
+                    if parallel || partition {
                         names.extend(["calloc", "free"]);
                     }
-                    if matches!(request.method, Some("parallel" | "splitOnWorkers")) {
+                    if parallel || split || partition {
                         names.extend([
                             "pthread_mutex_destroy",
                             "pthread_mutex_lock",
