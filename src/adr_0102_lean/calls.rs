@@ -86,17 +86,28 @@ pub(super) fn check_contract(sig: &Signature, installed: bool) -> Result<&'stati
     let Some((bound, site)) = &sig.result_bound else {
         return Ok("");
     };
-    if installed
-        && matches!(sig.params.as_slice(), [(_, Ty::ByteArray)])
-        && sig.result == Ty::READ
-        && matches!(bound.single(), Some((Binary::Le, Limit::Slot(0))))
-    {
-        return Ok(" .readCount");
+    if installed && matches!(bound.single(), Some((Binary::Le, Limit::Slot(0)))) {
+        match (sig.params.as_slice(), sig.result) {
+            ([(_, Ty::ByteArray)], Ty::READ) => return Ok(" .readCount"),
+            ([(_, Ty::Bytes)], Ty::Result(ResultShape::USIZE, Errors::WRITE)) => {
+                return Ok(" .writeCount");
+            }
+            _ => {}
+        }
     }
     Err(Error::new(
         site.declaration.clone(),
-        "Lean export only supports the result bound n <= into.len() on installed read handlers",
+        "Lean export only supports the result bound n <= data.len() on installed read or write handlers",
     ))
+}
+
+pub(super) fn host_stdout(program: &Program, service: usize) -> bool {
+    let interface = &program.interfaces[service];
+    interface.name.strip_prefix(crate::host::PREFIX) == Some("Stdout")
+        && program
+            .aliases
+            .visibility
+            .toolchain(&interface.operations[0].span)
 }
 
 impl Graph<'_, '_> {
@@ -269,19 +280,23 @@ impl Graph<'_, '_> {
                 };
                 let installation = &program.bodies[owner].installations[index];
                 let method = &installation.methods[*slot];
-                if !method.providers.is_empty() {
+                let sig = &program.signatures[method.function];
+                // Only the bounded byte writer can forward to native stdout.
+                let direct_write = sig.result_bound.is_some()
+                    && sig.result == Ty::Result(ResultShape::USIZE, Errors::WRITE)
+                    && matches!(sig.needs.as_slice(), [Effect::User(i)] if host_stdout(program, *i));
+                if !method.providers.is_empty() && !direct_write {
                     return Err(Error::new(
                         span.clone(),
                         "Lean export requires a handler without nested providers",
                     ));
                 }
                 // Resolution checked the method and operation against the same bound.
-                let sig = &program.signatures[method.function];
                 let bound = check_contract(sig, true)?;
                 self.pass_captures(*provider, captures, span)?;
                 let id = self.selection.register(Instance {
                     function: method.function,
-                    providers: vec![],
+                    providers: vec![None; method.providers.len()],
                 });
                 Ok(format!("(.handler {:?} {id}{bound})", name.as_bytes()))
             }

@@ -294,6 +294,56 @@ example : Subject.program.run 64 [.scalar .bool 0] = some (.stuck [request]) := 
     assert "parents false" in failure and "is false" in failure and failure.count("error:") == 1, failure
 
 
+def writes(work):
+    caller = LIB / "write.alu"
+    library = (ROOT / "src/library/writeAll.alu").read_text()
+    driver = caller.read_text()
+    script = (LIB / "write-handler.alu.in").read_text()
+    checks = (LIB / "WriteChecks.lean").read_text()
+    original = export("send", "--machine", caller)
+    # The interpreter cannot bind native Stdout.write. Install a checked handler
+    # at the same private loop, retaining the library definitions verbatim.
+    included = work / "included.alu"
+    included.write_text(library + driver[driver.index("fn send"):])
+    assert identity(export("send", included), "graph") == identity(original, "graph")
+    offer = "data[at..data.len()]"
+    assert library.count(offer) == 1
+    replay = library.replace(offer, "data[0..data.len() - at]")
+    mutant = work / "replay.alu"
+    mutant.write_text(replay + driver[driver.index("fn send"):])
+    for source, definitions, suffix in [(caller, library, "cd"), (mutant, replay, "ab")]:
+        graph = original if source == caller else export("send", "--machine", source)
+        compile_graph(graph, "MachineRoot", work)
+        if source == caller:
+            audit(work, "WriteChecks", "WriteChecks.brokenPipe", "WriteChecks.zero",
+                  "WriteChecks.success", "WriteChecks.oversized", "Subject.MachineView.agrees")
+        else:
+            must_fail(checks, work)
+            compile_graph(checks.replace("[99, 100]", "[97, 98]"), "Replay", work)
+
+        # Intercept the syscall below write_prefix so the real count check runs.
+        code = execute(ALUNAN, "dump-c", source)
+        syscall = "write(fd, src.data, request)"
+        assert code.count(syscall) == 1
+        c = work / "write.c"
+        c.write_text((LIB / "write.c").read_text() + code.replace(syscall, "scripted_" + syscall))
+        binary = work / "write"
+        execute("cc", "-std=c11", c, "-o", binary)
+        for raw, reply, status in [
+            (-1, "Err(WriteError.BrokenPipe)", 11),
+            (0, "Ok(0)", 13),
+            (2, "Ok(2)", 10),
+            (3, "Err(WriteError.BindingError)", 12),
+        ]:
+            trace = execute(binary, status=status, env={**os.environ, "SECOND_WRITE": str(raw)})
+            assert trace == f"abcd\n{suffix}\n", trace
+            interpreted = work / "script.alu"
+            handler = script.replace("SECOND", suffix).replace("REPLY", reply)
+            interpreted.write_text("use core::bytes::equal;\n" + definitions + handler +
+                                   driver[driver.index("    match move result"):])
+            execute(ALUNAN, "run", interpreted, status=status)
+
+
 def stream_traces(work, source, cases):
     compile_graph(export("run", "--machine", source), "MachineRoot", work)
     compile_graph((LIB / "StreamSpec.lean").read_text(), "StreamSpec", work)
@@ -575,10 +625,11 @@ def main(work):
     reads(work)
     split_lines(work)
     stream(work)
+    writes(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 90 cases. "
-          "The wasm32 width check passed. Lean rejected 17 mutations, stopped four invalid accesses "
+    print("Lean, interpreter and native code agree on 94 cases. "
+          "The wasm32 width check passed. Lean rejected 18 mutations, stopped four invalid accesses "
           "and blocked two oversized read replies.")
 
 

@@ -2,7 +2,7 @@
 namespace Alunan.V3
 
 inductive Family where
-  | read | write | overflow | bounds | memory | stream
+  | read | write | writeFailure | overflow | bounds | memory | stream
   deriving BEq, DecidableEq
 
 def Family.includes (target source : Family) : Bool :=
@@ -21,18 +21,22 @@ inductive WriteError where
 inductive Fault where
   | read (cause : ReadError)
   | write (cause : WriteError)
+  | uncertain (confirmed : Nat) (cause : WriteError)
+  | writeZero (confirmed : Nat)
   | overflow | bounds | memory
   deriving DecidableEq
 
 def Fault.family : Fault → Family
   | .read _ => .read
   | .write _ => .write
+  | .uncertain .. | .writeZero _ => .writeFailure
   | .overflow => .overflow
   | .bounds => .bounds
   | .memory => .memory
 
 inductive Ty where
   | bool | u8 | u32 | u64 | usize | bytes | array | unit | allocator | buffer
+  | writeError
   | result (ok : Ty) (err : Family)
   | capture (localType : Ty)
   deriving BEq, DecidableEq
@@ -44,7 +48,7 @@ def Ty.limit (bits : Nat) : Ty → Nat
   | .u32 => 2^32
   | .u64 => 2^64
   | .usize => 2^bits
-  | .bytes | .array | .allocator | .buffer | .result .. | .capture .. => 0
+  | .writeError | .bytes | .array | .allocator | .buffer | .result .. | .capture .. => 0
 
 def Ty.unsigned : Ty → Bool
   | .u8 | .u32 | .u64 | .usize => true
@@ -78,7 +82,10 @@ def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
     | .result t _ => v.valid bits t
     | _ => false
   | .error e => match expected with
-    | .result _ family => family.includes e.family
+    | .writeError => e.family == .write
+    | .result _ family => family.includes e.family && match e with
+      | .uncertain n _ | .writeZero n => n < 2^bits
+      | _ => true
     | _ => false
 
 inductive Binary where
@@ -99,6 +106,7 @@ structure Assumption where
 inductive ReplyContract where
   | plain
   | readCount
+  | writeCount
 
 inductive Target where
   | body (index : Nat)
@@ -128,6 +136,10 @@ inductive Op where
   | len (src : Nat)
   | stdin (into : Nat)
   | stdout (bytes : Nat)
+  | writePrefix (bytes : Nat)
+  | writeCause (result : Nat)
+  | uncertain (confirmed cause : Nat)
+  | writeZero (confirmed : Nat)
   | emptyBuffer
   | bufferView (src : Nat)
   | clear (dst : Nat)
@@ -194,6 +206,10 @@ def Target.signature (p : Program) : Target → Option (List Ty × Ty)
     let d ← p.lookup i
     guard (d.params.dropWhile Ty.isCapture == [.array] && d.result == .result .usize .read)
     return (d.params, d.result)
+  | .handler _ i .writeCount => do
+    let d ← p.lookup i
+    guard (d.params.dropWhile Ty.isCapture == [.bytes] && d.result == .result .usize .write)
+    return (d.params, d.result)
   | .assumed i => p.assumptions[i]?.map fun a => (a.params, a.result)
 
 -- Keep the formal type to distinguish a captured array from the read destination.
@@ -221,6 +237,12 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
     | .bytes xs => t == .bytes && (Value.bytes xs).valid p.bits t
     | .stdin x => t == .result .usize .read && has x .array
     | .stdout x => t == .result .unit .write && has x .bytes
+    | .writePrefix x => t == .result .usize .write && has x .bytes
+    | .writeCause x => match d.locals[x]? with
+      | some (.result _ .write) => t == .writeError
+      | _ => false
+    | .uncertain n e => t == .result .unit .writeFailure && has n .usize && has e .writeError
+    | .writeZero n => t == .result .unit .writeFailure && has n .usize
     | .emptyBuffer => t == .buffer
     | .bufferView x => t == .bytes && has x .buffer
     | .clear x => t == .unit && has x .buffer
@@ -277,7 +299,7 @@ def Exit.valid (d : Definition) : Exit → Bool
 
 -- Mutable loans are internal to a program. No array crosses a boundary.
 private def Ty.passable : Ty → Bool
-  | .array | .buffer | .allocator | .capture _ => false
+  | .writeError | .array | .buffer | .allocator | .capture _ => false
   | .result t _ => t.passable
   | _ => true
 
@@ -322,15 +344,22 @@ inductive InputReply where
   | error (cause : ReadError)
   deriving DecidableEq
 
+inductive WriteReply where
+  | count (n : Nat)
+  | error (cause : WriteError)
+  deriving DecidableEq
+
 inductive HostReply where
   | read (reply : InputReply)
   | write (failure : Option WriteError)
+  | writePrefix (reply : WriteReply)
   | allocate (success : Bool)
   deriving DecidableEq
 
 inductive Event where
   | input (limit : Nat) (reply : InputReply)
   | output (bytes : List Nat) (failure : Option WriteError)
+  | writePrefix (bytes : List Nat) (reply : WriteReply)
   | growth (capacity : Nat) (success : Bool) (released : Option Buffer)
   | cleanup (released : Option Buffer)
   | assumed (boundary : Boundary) (args : List Value) (answer : Value)
@@ -491,7 +520,17 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     let .ok v ← f.read x | none
     return v
   | .error e => some (.error e)
-  | .stdin .. | .stdout .. | .free .. | .clear .. | .grow ..
+  | .writeCause x => do
+    let .error (.write cause) ← f.read x | none
+    return .error (.write cause)
+  | .uncertain n e => do
+    let .scalar .usize confirmed ← f.read n | none
+    let .error (.write cause) ← f.read e | none
+    return .error (.uncertain confirmed cause)
+  | .writeZero n => do
+    let .scalar .usize confirmed ← f.read n | none
+    return .error (.writeZero confirmed)
+  | .stdin .. | .stdout .. | .writePrefix .. | .free .. | .clear .. | .grow ..
   | .call .. | .storeByte .. => none  -- These also update the frame in advance.
 
 inductive State where
@@ -510,7 +549,8 @@ inductive Transition where
 
 private def consume : List Answer → Event → List Answer
   | .once _ :: rest, .assumed .. => rest
-  | .host _ :: rest, .input .. | .host _ :: rest, .output .. | .host _ :: rest, .growth .. => rest
+  | .host _ :: rest, .input .. | .host _ :: rest, .output ..
+  | .host _ :: rest, .writePrefix .. | .host _ :: rest, .growth .. => rest
   | answers, _ => answers
 
 def Transition.apply (answers : List Answer) (trace : List Event) : Transition → State
@@ -566,7 +606,8 @@ private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
   match m.answers with
   | .once _ :: _ | .host _ :: _ => guard (!m.callers.isEmpty)
   | _ => pure ()
-  if !d.params.any Ty.loan then return leave m.callers v
+  let writeReply := d.result == .result .usize .write && (m.callers.head?.bind Continuation.site).isSome
+  if !d.params.any Ty.loan && !writeReply then return leave m.callers v
   let c :: rest := m.callers | none
   let parent ← p.lookup c.frame.function
   let block ← parent.blocks[c.frame.block]?
@@ -576,6 +617,12 @@ private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
     | .body i | .handler _ i _ => some i
     | .assumed _ => none
   guard (child == m.active.function)
+  if let .handler _ _ .writeCount := target then
+    let .bytes xs ← c.frame.read (← args.getLast?) | none
+    match v with
+    | .ok (.scalar .usize n) => guard (n ≤ xs.length)
+    | .error (.write _) => pure ()
+    | _ => none
   let mut frame := c.frame
   for ⟨ty, param, slot⟩ in loans d.params args do
     let value ← m.active.read param
@@ -634,6 +681,13 @@ private def advance (p : Program) (m : Machine) : Option Transition := do
         let bytes := restoreRange xs data region.first (region.first + data.length)
         let updated := next.store region.owner (.bytes bytes)
         return .resume (updated.store i.dest (.ok (.scalar .usize data.length))) m.callers event
+    if let .writePrefix x := i.op then
+      let .bytes xs ← f.read x | none
+      let .host (.writePrefix reply) :: _ := m.answers | none
+      let result : Value := match reply with
+        | .count n => if n ≤ xs.length then .ok (.scalar .usize n) else .error (.write .BindingError)
+        | .error e => .error (.write e)
+      return .resume (next.store i.dest result) m.callers (some (.writePrefix xs reply))
     if let .stdout x := i.op then
       let .bytes xs ← f.read x | none
       let .host (.write failure) :: _ := m.answers | none

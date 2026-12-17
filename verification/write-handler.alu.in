@@ -1,0 +1,13 @@
+handler Script(calls: &mut usize) implements Output {
+    fn write(data: Bytes) -> Result<{ n: usize | n <= data.len() }, WriteError> {
+        if calls < 3 { calls += 1; }
+        if calls == 1 && data.len() >= 2 && equal(data, b"abcd") { return Ok(2); }
+        if calls == 2 && data.len() >= 2 && equal(data, b"SECOND") { return REPLY; }
+        Err(WriteError.Full)
+    }
+}
+
+fn main() -> Int needs Stall {
+    let mut calls = 0;
+    let result = handle writeAllWith(b"abcd") with Script(&mut calls);
+    if calls != 2 { return 4; }

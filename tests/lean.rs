@@ -225,3 +225,27 @@ fn graph_identity_tracks_which_counter_an_installed_handler_borrows() {
         key(&source.replace("&mut cursor, &mut split", "&mut split, &mut cursor"))
     );
 }
+
+#[test]
+fn write_all_requires_the_checked_count_and_exact_failure_variants() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("writes.alu");
+    let source = include_str!("../src/library/writeAll.alu");
+    fs::write(&file, source.replace("Stdout.write(data)", "Ok(3)")).unwrap();
+    let error = export(&file, "writeAll").unwrap_err();
+    assert!(
+        error.contains("cannot prove the required count bound"),
+        "{error}"
+    );
+
+    fs::write(
+        &file,
+        source.replace("WriteZero(usize)", "WriteZero(usize), Other"),
+    )
+    .unwrap();
+    let error = export(&file, "writeAll").unwrap_err();
+    assert!(
+        error.contains("Lean export does not support type Result<Unit, WriteFailure>"),
+        "{error}"
+    );
+}
