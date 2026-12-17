@@ -6,10 +6,9 @@ fn main() -> Int {
     let binary = binaryMessage(b"\xff");
     let frame = binary.frame();
     if frame.opcode() != Opcode.Binary || !equal(frame.data(), b"\xff") { return 1; }
-    match textMessage(b"\xff") {
-        Err(SessionError.InvalidText) => {},
+    match textMessage(b"ab\xff") {
+        Err(e) => { if e.offset() != 2 || e.incomplete() { return 2; } },
         Ok(_) => { return 2; },
-        Err(_) => { return 2; },
     };
     let bytes = [0u8; 126];
     match pingFrame(&bytes[0..125]) {

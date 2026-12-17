@@ -80,6 +80,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0097. Foreign callbacks and concurrency](0090_rust_support/0097-callbacks-and-concurrency.md)
 * [0134. Rust visitors](0134-rust-visitors.md)
 * [0114. Unsigned bits](0114-unsigned-bits.md)
+* [0156. Prove a divisor is nonzero before dividing](0156-unsigned-division.md)
 * [0115. Mutable slice lengths](0115-mutable-slice-lengths.md)
 
 ### Effects and handlers

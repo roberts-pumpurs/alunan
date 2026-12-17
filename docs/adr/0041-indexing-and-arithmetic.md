@@ -89,7 +89,8 @@ visible to the reader.
   guard and adds no second bounds test.
 - For `readAt`, distinguish `MAX + 1` from a representable sum equal
   to the slice length. Verify both errors reach the correct boundary.
-- Keep signed arithmetic, multiplication and division open.
+- Keep signed arithmetic and multiplication open.
+  [ADR 0156](0156-unsigned-division.md) covers unsigned division and remainder.
   [ADR 0114](0114-unsigned-bits.md) specifies unsigned shifts and conversions. [ADR 0061](0061-constraint-checking.md) selects Z3 for unresolved
   arithmetic. The pilot needs no new syntax for these checks.
 

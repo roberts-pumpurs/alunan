@@ -38,10 +38,12 @@ order, starting at zero. The first branch successor is the true edge.
 
 The supported types are Bool, u8, u32, u64, usize and immutable Bytes.
 The graph can copy or take a local, compare scalars, negate a Boolean,
-read lengths and bytes, add, subtract, wrap an addition and loop.
+read lengths and bytes, add, subtract, wrap an addition, compute
+[unsigned quotients and remainders](0156-unsigned-division.md) and loop.
 The selected target supplies the width of usize. A step reads operands
 before writing its destination. Take clears its source. An invalid read,
-unchecked index or out-of-range ordinary sum or difference gets stuck.
+unchecked index, zero divisor or out-of-range ordinary sum or difference
+gets stuck.
 
 `Program.run` rejects malformed graphs and arguments with `none`.
 It returns the final value, a stuck state or the running frame when the

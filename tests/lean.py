@@ -277,6 +277,8 @@ def main(work):
              [("", "255u8", "", ".scalar .u8 255")], work)
     exercise("fn wrap(x: u32) -> u32 { wrappingAdd(x, 1u32) }", "wrap",
              [("4294967295u32", "0u32", ".scalar .u32 4294967295", ".scalar .u32 0")], work)
+    exercise("fn tens(x: u64) -> u64 { x / 10 % 10 }", "tens",
+             [("18446744073709551615u64", "1u64", ".scalar .u64 18446744073709551615", ".scalar .u64 1")], work)
     increment = "fn next(x: usize) -> usize { wrappingAdd(x, 1) }"
     exercise(increment, "next",
              [("4294967295", "4294967296", ".scalar .usize 4294967295",
@@ -315,7 +317,7 @@ def main(work):
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 33 cases. "
+    print("Lean, interpreter and native code agree on 34 cases. "
           "The wasm32 width check passed. Lean rejected six mutations.")
 
 

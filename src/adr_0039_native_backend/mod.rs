@@ -716,6 +716,18 @@ fn statement(inst: &Instruction, body: &Body, captures: usize) -> String {
             local(*bytes),
             allocator.map(local).unwrap_or_else(|| "NULL".into())
         ),
+        Op::Binary(op @ (Binary::Div | Binary::Rem), x, y)
+            if crate::adr_0069_compilation_targets::current().backend
+                == crate::adr_0069_compilation_targets::Backend::Thumb =>
+        {
+            let width = body.locals[*x].0.unsigned_bits().unwrap();
+            let remainder = u8::from(*op == Binary::Rem);
+            format!(
+                "alu_divide{width}({}, {}, {remainder})",
+                local(*x),
+                local(*y)
+            )
+        }
         Op::FloatBinary(op, x, y) | Op::Binary(op, x, y) => {
             format!("{} {} {}", local(*x), op.symbol(), local(*y))
         }

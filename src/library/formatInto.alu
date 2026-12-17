@@ -1,0 +1,24 @@
+pub fn formatInto(value: usize | u8 | u32 | u64, dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, Full> {
+    if dest.len() == 0 { return Err(Full); }
+    let original = match move value {
+        n: usize => widenU64(n),
+        n: u8 => widenU64(n),
+        n: u32 => widenU64(n),
+        n: u64 => n,
+    };
+    let mut left = original;
+    let mut count = 1;
+    while left >= 10 {
+        if count >= dest.len() { return Err(Full); }
+        count += 1;
+        left = left / 10;
+    }
+    let mut i = count;
+    left = original;
+    while i > 0 {
+        i -= 1;
+        dest[i] = lowByte(48u64 + left % 10);
+        left = left / 10;
+    }
+    Ok(count)
+}

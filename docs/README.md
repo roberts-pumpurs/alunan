@@ -199,6 +199,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0153. TCP write deadlines](adr/0153-tcp-write-deadlines.md) | Accepted for macOS and Linux | One deadline bounds every write of a WebSocket frame, including short transfers. |
 | [0154. Package build outputs](adr/0154-package-build-outputs.md) | Accepted for the prototype | Keep installed binaries until every selected binary passes its link checks. |
 | [0155. Borrowed callback records](adr/0155-bound-records.md) | Accepted for the prototype | Keep a message and its payload borrowed across a socket callback. |
+| [0156. Unsigned division](adr/0156-unsigned-division.md) | Accepted for the prototype | Prove nonzero divisors and format decimal values into a borrowed slice. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

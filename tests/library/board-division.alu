@@ -1,0 +1,20 @@
+use std::board::chipA::{ProbeRead, ProbeWrite, SensorPort};
+use std::hal::i2c::I2cWriteRead;
+
+// Read the divisor from the board so the linked image must do the arithmetic.
+fn main(port: &mut SensorPort) -> Int needs ProbeRead, ProbeWrite {
+    let mut reply = [0u8; 1];
+    match port.writeRead(b"\x01", &mut reply) {
+        Ok(_) => {},
+        Err(_) => { return 1; },
+    };
+    let n = reply[0];
+    if n == 0u8 { return 2; }
+    if 255u8 / n != 25u8 || 255u8 % n != 5u8 { return 3; }
+    let word = widenU32(n);
+    if 4294967295u32 / word != 429496729u32 || 4294967295u32 % word != 5u32 { return 4; }
+    let wide = widenU64(n);
+    if 18446744073709551615u64 / wide != 1844674407370955161u64 { return 5; }
+    if 18446744073709551615u64 % wide != 5u64 { return 6; }
+    0
+}

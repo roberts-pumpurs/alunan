@@ -161,7 +161,7 @@ pub fn lex<'a>(source: &'a str, errors: &mut Vec<Error>) -> Vec<Spanned<'a>> {
             Some("=>" | ".." | "->" | "==" | "!=" | "+=" | "-=" | "<=" | ">=" | "&&" | "||")
         ) {
             (Token::Fixed(&rest[..2]), 2)
-        } else if b"(){}[],.:;!?+-=<>&|*".contains(&first) {
+        } else if b"(){}[],.:;!?+-=<>&|*/%".contains(&first) {
             (Token::Fixed(&rest[..1]), 1)
         } else {
             let c = rest.chars().next().unwrap();

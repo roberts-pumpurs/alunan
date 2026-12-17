@@ -1,6 +1,9 @@
 import Alunan
 open Alunan.V3
 
+example : Binary.eval 64 .u64 1 0 .div = none := by decide +kernel
+example : Binary.eval 64 .u64 1 0 .rem = none := by decide +kernel
+
 private def copyByte : Definition :=
   ⟨[.u8], .u8, [.u8, .u8], [⟨[⟨1, .copy 0⟩], .ret 0⟩]⟩
 

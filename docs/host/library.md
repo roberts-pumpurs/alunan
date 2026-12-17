@@ -16,7 +16,7 @@ The table includes proposed helpers. Declare effects on
 | Library function | Result on success | Required effects |
 | --- | --- | --- |
 | core.bytes.find, splitAt, checkedAdd | index, borrowed views or checked value | None |
-| core.fmt.formatInto | initialized prefix length | None |
+| [core::fmt::formatInto](../adr/0156-unsigned-division.md#decimal-output) | decimal byte count bounded by the destination length | None |
 | io.writeAll and io.line on stdout | Unit | Stdout, Stall |
 | io.readExact on stdin | filled destination | Stdin, Stall |
 | io.visitLines on stdin | whether any visit returned true | Stdin, Stall, Alloc<A>, Free<A> and callback effects |

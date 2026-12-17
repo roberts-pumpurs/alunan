@@ -160,14 +160,16 @@ The client sends one text message, prints the first response without
 adding a newline and closes. Add `--binary` after the message to send
 argument bytes as binary. Replace the message with `--binary-stdin`
 to read up to 1 MiB from stdin, including NUL bytes. An oversized
-input or invalid UTF-8 text fails before connecting. The client
+input or invalid UTF-8 text fails before connecting. Both clients
+report the [zero-based byte offset](../../docs/adr/0156-unsigned-division.md)
+of the first invalid or incomplete sequence on stderr. The client
 [binds a shared Message](../../docs/adr/0155-bound-records.md)
 that borrows the input buffer for the duration of the socket call. The first
 two arguments supply the HTTP Host field and request path. The launch
 grant selects the actual network destination. Use Ctrl-C to stop the server.
 
-The client reserves stdout for reply bytes. It writes diagnostics to
-[stderr](../../docs/adr/0125-standard-error.md) after the TCP scope
+The client reserves stdout for reply bytes. It reports network errors
+on [stderr](../../docs/adr/0125-standard-error.md) after the TCP scope
 returns. Status 1 covers input and WebSocket failures. Status 2 covers
 usage errors, an oversized input, connection setup and cleanup failures.
 The [scope result](../../docs/adr/0145-typed-tcp-results.md) keeps the

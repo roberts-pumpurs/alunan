@@ -55,6 +55,7 @@ pub const SOURCES: &[Source] = &[
         "readBig",
         "writeBig"
     ),
+    library!("core::fmt", "formatInto", "formatInto"),
     library!("core::encoding", "base64", "base64"),
     library!("core::encoding", "sha1", "sha1"),
 ];

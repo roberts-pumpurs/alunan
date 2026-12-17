@@ -1,6 +1,26 @@
 #ifdef ALU_FREESTANDING
 #include <stddef.h>
 #include <stdint.h>
+#ifdef __ARM_ARCH_6M__
+// The EABI division routines lack stack records. Divide one bit at a time
+// so the linked stack check covers every call, including 64-bit arithmetic.
+// Before subtraction r never exceeds the dividend prefix read so far.
+#define ALU_DIVIDE(bits, T) \
+static T alu_divide##bits(T x, T y, int remainder) { \
+    T q = 0, r = 0; \
+    for (unsigned i = 0; i < bits; ++i) { \
+        r = (r << 1) | (x >> (bits - 1)); \
+        x <<= 1; \
+        q <<= 1; \
+        if (r >= y) { r -= y; q |= 1; } \
+    } \
+    return remainder ? r : q; \
+}
+ALU_DIVIDE(8, uint8_t)
+ALU_DIVIDE(32, uint32_t)
+ALU_DIVIDE(64, uint64_t)
+#undef ALU_DIVIDE
+#endif
 #define abort() __builtin_trap()
 #define _Exit(code) __builtin_trap()
 static void *memcpy(void *dst, const void *src, size_t n) {

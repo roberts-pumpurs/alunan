@@ -19,6 +19,7 @@ pub fn requirement(op: &Op, dest: Ty) -> Option<&'static str> {
         Op::Index(..) | Op::ByteRef(..) | Op::Store(..) => {
             Some("cannot prove the byte index is below the slice length")
         }
+        Op::Binary(Binary::Div | Binary::Rem, ..) => Some("cannot prove the divisor is nonzero"),
         Op::Binary(Binary::Add, ..) => Some(match dest {
             Ty::U32 => "cannot prove the sum fits u32",
             Ty::U64 => "cannot prove the sum fits u64",

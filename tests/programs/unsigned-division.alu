@@ -1,0 +1,28 @@
+fn digit(n: usize) -> u8 { b"0123456789"[n % 10] }
+
+fn pick(data: Bytes, offset: usize) -> u8 {
+    if data.len() == 0 { return 0u8; }
+    data[offset % data.len()]
+}
+
+fn leadingDigit(n: usize) -> usize {
+    let mut remaining = n;
+    while remaining >= 10 {
+        remaining = remaining / 10;
+    }
+    remaining
+}
+
+fn quotient(x: u64, y: { d: u64 | d > 0 }) -> u64 { x / y }
+
+fn main() -> Int {
+    if digit(321) != b'1' || pick(b"ABC", 32) != b'C' || pick(b"", 0) != 0u8 { return 1; }
+    if 3 + 17 / 5 % 2 != 4 || 81 / 3 / 9 != 3 { return 2; }
+    if 255u8 % 10u8 != 5u8 || 255u8 / 2u8 != 127u8 { return 3; }
+    if 4294967295u32 / 10 != 429496729u32 || 4294967295u32 % 10 != 5u32 { return 4; }
+    if quotient(18446744073709551615, 10) != 1844674407370955161u64 { return 5; }
+    if 18446744073709551615u64 % 9223372036854775808u64 != 9223372036854775807u64 { return 6; }
+    let folded = comptime leadingDigit(12345);
+    if folded != 1 || leadingDigit(987654321) != 9 { return 7; }
+    0
+}

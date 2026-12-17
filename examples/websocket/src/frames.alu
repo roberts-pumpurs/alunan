@@ -41,8 +41,8 @@ pub fn binaryMessage(data: Bytes) -> Message from data {
     Message { opcode: Opcode.Binary, data: data }
 }
 
-pub fn textMessage(data: Bytes) -> Result<Message, SessionError> from data {
-    if !validUtf8(data) { return Err(SessionError.InvalidText); }
+pub fn textMessage(data: Bytes) -> Result<Message, Utf8Error> from data {
+    discard utf8(data)?;
     Ok(Message { opcode: Opcode.Text, data: data })
 }
 
@@ -256,7 +256,10 @@ impl MessageState {
         self.fragment = Fragment.Idle;
         self.used = 0;
         match kind {
-            Fragment.Text => textMessage(data),
+            Fragment.Text => match textMessage(data) {
+                Ok(text) => Ok(move text),
+                Err(_) => Err(SessionError.InvalidText),
+            },
             Fragment.Binary => Ok(binaryMessage(data)),
             Fragment.Idle => Err(SessionError.Protocol),
         }

@@ -17,6 +17,8 @@ fn helper() -> Unit needs Stdin {
 }
 fn main() -> Unit needs Stdin, Stdout, Stderr {}""",
     "bits": Path("tests/programs/unsigned-bits.alu").read_text(),
+    "decimal": Path("tests/programs/decimal.alu").read_text(),
+    "division": Path("tests/programs/unsigned-division.alu").read_text(),
     "message": Path("tests/borrowed-message.alu").read_text(),
     "bind-record": Path("tests/bind-record.alu").read_text(),
     "signed": Path("tests/programs/signed-record.alu").read_text(),
@@ -95,6 +97,8 @@ def verify(tmp, profile, version):
         "core": set(),
         "unused": set(),
         "bits": set(),
+        "decimal": set(),
+        "division": set(),
         "message": set(),
         "bind-record": set(),
         "signed": set(),

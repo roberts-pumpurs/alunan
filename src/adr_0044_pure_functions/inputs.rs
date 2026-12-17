@@ -33,6 +33,14 @@ impl Known {
                 .read(a)
                 .zip(self.read(b))
                 .and_then(|(a, b)| a.checked_sub(b)),
+            Op::Binary(Binary::Div, a, b) => self
+                .read(a)
+                .zip(self.read(b))
+                .and_then(|(a, b)| a.checked_div(b)),
+            Op::Binary(Binary::Rem, a, b) => self
+                .read(a)
+                .zip(self.read(b))
+                .and_then(|(a, b)| a.checked_rem(b)),
             // Unknown writes, including ForgetCounter after a handler,
             // replace any earlier constant at the destination.
             _ => None,

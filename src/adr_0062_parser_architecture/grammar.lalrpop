@@ -315,8 +315,13 @@ Comparison: Binary = {
     "<=" => Binary::Le, ">" => Binary::Gt, ">=" => Binary::Ge,
 };
 Sum: Expr = {
-    <a:Sum> "+" <b:Unary> => binary(a, Binary::Add, b),
-    <a:Sum> "-" <b:Unary> => binary(a, Binary::Sub, b),
+    <a:Sum> "+" <b:Product> => binary(a, Binary::Add, b),
+    <a:Sum> "-" <b:Product> => binary(a, Binary::Sub, b),
+    Product,
+};
+Product: Expr = {
+    <a:Product> "/" <b:Unary> => binary(a, Binary::Div, b),
+    <a:Product> "%" <b:Unary> => binary(a, Binary::Rem, b),
     Unary,
 };
 Unary: Expr = {
@@ -518,6 +523,8 @@ extern {
         "!" => Token::Fixed("!"),
         "?" => Token::Fixed("?"),
         "*" => Token::Fixed("*"),
+        "/" => Token::Fixed("/"),
+        "%" => Token::Fixed("%"),
         "+" => Token::Fixed("+"),
         "-" => Token::Fixed("-"),
         "=" => Token::Fixed("="),

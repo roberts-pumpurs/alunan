@@ -60,6 +60,7 @@ subset leaves the rest of a proposal open.
 | 0089, 0116, 0153 | A [write deadline](adr/0153-tcp-write-deadlines.md) covers each HTTP request, HTTP response or WebSocket frame. A partial echo ends at the confirmed prefix. | The provider limits new attempts. A send already in progress can finish later. |
 | 0068, 0069, 0154 | [Package builds](adr/0154-package-build-outputs.md) verify every selected binary before replacing any executable. | Each rename is atomic. An interruption between renames can leave a partial installation. |
 | 0088, 0131, 0155 | [Scoped callbacks](adr/0155-bound-records.md) borrow records with byte views. Both clients and the relay preserve a validated message through the socket call. | Shared records only. The callback cannot capture an owner or return a view into the record. |
+| 0041, 0156 | [Unsigned division and remainder](adr/0156-unsigned-division.md) require a positive divisor. The WebSocket client uses [core::fmt::formatInto](../src/library/formatInto.alu) for invalid UTF-8 byte offsets. | Unsigned decimal only. A short buffer returns Full without changing any bytes. |
 
 ### What changed after writing the WebSocket pair
 
@@ -162,7 +163,7 @@ Both installed files must retain their original bytes.
 | aarch64-apple-darwin | [WebSocket test](../examples/websocket/verify.py) in a normal build and with AddressSanitizer and UndefinedBehaviorSanitizer. The process started 18 workers. A client completed an exchange during 18 partial upgrades. Then 72 peers exchanged messages, a 32 MiB transfer resumed and 36 live peers received close code 1001. Only the listener remained after abrupt disconnects. The process exited and the port rebound. |
 | aarch64-unknown-linux-gnu, x86_64-unknown-linux-gnu | The same client and server suite ran in isolated Linux containers with eight online CPUs, 32 concurrent peers and 16 live peers at shutdown. Docker Desktop translated the x86-64 run on Apple silicon. With Linux arm64 restricted to CPU 0 or CPUs 0 and 2, the server started one and two workers respectively. A [separate fixture](adr/0082-scoped-parallelism.md#checks) simulates a sparse affinity mask and partial thread startup. |
 | wasm32-wasip2, wasm32-wasip3 | Wasmtime executed both [station commands](../examples/weather/verify.py). The components export the corresponding versioned run interface and import no services. The [WASI checks](../tests/wasi.py) verify exact imports, clocks, entropy, early input release and a 1,048,577-byte round trip. A [Node.js test](../tests/wasi-clocks.mjs) supplies the high bit of the seconds field to both adapters. The 0.2 adapter returns Range. The 0.3 adapter preserves the negative second. |
-| thumbv6m-none-eabi | The same script checked 91 traces in Unicorn. They cover 80 combinations of readings, flags and IRQ0 schedules, three arbitration losses, three retries, three lamp faults and two rebindings. Four incorrect linked layouts failed before installation. No hardware was flashed. |
+| thumbv6m-none-eabi | The same script checked 94 traces in Unicorn. They cover 80 combinations of readings, flags and IRQ0 schedules, three arbitration losses, three retries, three lamp faults, two rebindings and three sensor inputs for unsigned division. Four incorrect linked layouts failed before installation. No hardware was flashed. |
 
 ## Original audit
 

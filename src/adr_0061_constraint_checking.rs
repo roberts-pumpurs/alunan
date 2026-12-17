@@ -202,7 +202,7 @@ pub fn satisfies(
                         Binary::Le => value.le(&n),
                         Binary::Gt => value.gt(&n),
                         Binary::Ge => value.ge(&n),
-                        Binary::Add | Binary::Sub => unreachable!(),
+                        Binary::Add | Binary::Sub | Binary::Div | Binary::Rem => unreachable!(),
                     }
                 })
                 .collect::<Vec<_>>();
@@ -289,6 +289,15 @@ fn value(body: &Body, inst: &Instruction, state: &State, vars: &mut Vec<Int>, ma
             match op {
                 Binary::Add => x + y,
                 Binary::Sub => x - y,
+                // Variable division is nonlinear. Keep its range below and
+                // use exact integer arithmetic for positive literal divisors.
+                Binary::Div if y.as_u64().is_some_and(|n| n > 0) => x.div(y),
+                Binary::Rem if y.as_u64().is_some_and(|n| n > 0) => x.modulo(y),
+                Binary::Div | Binary::Rem => {
+                    let result = Int::fresh_const("division");
+                    vars.push(result.clone());
+                    result
+                }
                 Binary::Lt => flag(x.lt(y)),
                 Binary::Le => flag(x.le(y)),
                 Binary::Gt => flag(x.gt(y)),
@@ -660,6 +669,7 @@ fn check_with_budget(
                             satisfied
                         }
                     }
+                    Op::Binary(Binary::Div | Binary::Rem, _, divisor) => state[*divisor].gt(0),
                     Op::Bits(Bits::Left | Bits::Right, x, count) => {
                         state[*count].lt(body.locals[*x].0.unsigned_bits().unwrap() as i64)
                     }
@@ -809,6 +819,19 @@ fn check_with_budget(
             }
             if let Some(range) = scalar_range(body.locals[inst.dest].0, &result) {
                 path = Bool::and(&[path, range]);
+            }
+            if let Op::Binary(op @ (Binary::Div | Binary::Rem), a, b) = inst.op {
+                let (x, y) = (&state[a], &state[b]);
+                let bound = if op == Binary::Rem {
+                    result.lt(y)
+                } else {
+                    Bool::and(&[
+                        y.eq(1).implies(result.eq(x)),
+                        Bool::and(&[x.gt(0), y.gt(1)]).implies(result.lt(x)),
+                        x.lt(y).iff(result.eq(0)),
+                    ])
+                };
+                path = Bool::and(&[path, result.ge(0), result.le(x), bound]);
             }
             if let Op::Bits(Bits::And, a, b) = inst.op {
                 path = Bool::and(&[path, result.le(&state[a]), result.le(&state[b])]);

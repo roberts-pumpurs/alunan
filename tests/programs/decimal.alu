@@ -1,0 +1,32 @@
+use core::fmt::formatInto;
+use core::bytes::equal;
+
+fn main() -> Int {
+    let mut out = [b'!'; 20];
+    match formatInto(0, &mut out[0..0]) {
+        Err(_) => {},
+        Ok(_) => { return 1; },
+    };
+    match formatInto(10u8, &mut out[0..1]) {
+        Err(_) => {},
+        Ok(_) => { return 2; },
+    };
+    if out[0] != b'!' { return 3; }
+    match formatInto(0, &mut out) {
+        Ok(n) => { if n != 1 || out[0] != b'0' || out[1] != b'!' { return 4; } },
+        Err(_) => { return 5; },
+    };
+    match formatInto(10u8, &mut out[0..2]) {
+        Ok(n) => { if n != 2 || !equal(&out[0..2], b"10") { return 6; } },
+        Err(_) => { return 7; },
+    };
+    match formatInto(4294967295u32, &mut out) {
+        Ok(n) => { if !equal(&out[0..n], b"4294967295") { return 8; } },
+        Err(_) => { return 9; },
+    };
+    match formatInto(18446744073709551615u64, &mut out) {
+        Ok(n) => { if !equal(&out[0..n], b"18446744073709551615") { return 10; } },
+        Err(_) => { return 11; },
+    };
+    0
+}

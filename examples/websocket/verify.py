@@ -73,6 +73,21 @@ async def client(port, message, binary=False, status=0, stdin=None, diagnostic=b
             await proc.wait()
 
 
+async def reject_invalid_text():
+    # Keep the accept queue untouched so even a connect followed by EOF is visible.
+    with socket.socket(FAMILY) as listener:
+        listener.bind((HOST, 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        for program in ["client", "named"]:
+            resolve = f"localhost:{port}" if program == "named" else None
+            for data, offset in [(b"\xff", 0), ("é".encode() * 50 + b"\xc2", 100)]:
+                diagnostic = f"Invalid UTF-8 at byte {offset}\n".encode()
+                assert await client(port, data, status=1, diagnostic=diagnostic,
+                                    executable=BIN / program, resolve=resolve) == b""
+                assert not select.select([listener], [], [], 0)[0], program
+
+
 async def independent_server(failing_close):
     seen = []
     closes = []
@@ -98,8 +113,6 @@ async def independent_server(failing_close):
         assert await client(port, "café") == "café".encode()
         assert await client(port, "abc", True) == b"abc"
         assert await client(port, b"\xff", True) == b"\xff"
-        # A text argument must be valid before the client opens a socket.
-        assert await client(port, b"\xff", status=1, diagnostic=b"Text messages require valid UTF-8\n") == b""
         assert await client(port, "--binary-stdin", stdin=b"") == b""
         payload = bytes(range(256)) * 4096
         assert await client(port, "--binary-stdin", stdin=payload) == payload
@@ -865,6 +878,7 @@ async def check_grants():
 
 
 async def main():
+    await reject_invalid_text()
     if len(sys.argv) == 1:
         with tempfile.TemporaryDirectory() as work:
             server = Path(work) / "server"

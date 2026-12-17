@@ -56,7 +56,7 @@ def Value.valid (bits : Nat) (expected : Ty) : Value → Bool
     | _ => false
 
 inductive Binary where
-  | eq | ne | lt | le | gt | ge | add | sub | wrappingAdd | checkedAdd
+  | eq | ne | lt | le | gt | ge | add | sub | div | rem | wrappingAdd | checkedAdd
 
 -- Both kinds of substitution are visible in the graph and in the trace.
 inductive Boundary where
@@ -168,7 +168,7 @@ def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool :=
       | some a => has y a && match op with
         | .eq | .ne => (a.unsigned || a == .bool) && t == .bool
         | .lt | .gt | .le | .ge => a.unsigned && t == .bool
-        | .add | .sub | .wrappingAdd => a.unsigned && t == a
+        | .add | .sub | .div | .rem | .wrappingAdd => a.unsigned && t == a
         | .checkedAdd => a.unsigned && t == .result a .overflow
 
 def Exit.valid (d : Definition) : Exit → Bool
@@ -246,6 +246,8 @@ def Binary.eval (bits : Nat) (ty : Ty) (x y : Nat) : Binary → Option Value
   | .ge => some (boolean (x ≥ y))
   | .add => if x + y < ty.limit bits then some (.scalar ty (x + y)) else none
   | .sub => if y ≤ x then some (.scalar ty (x - y)) else none
+  | .div => if y == 0 then none else some (.scalar ty (x / y))
+  | .rem => if y == 0 then none else some (.scalar ty (x % y))
   | .wrappingAdd => some (.scalar ty ((x + y) % ty.limit bits))
   | .checkedAdd =>
     some (if x + y < ty.limit bits then .ok (.scalar ty (x + y)) else .error .overflow)

@@ -57,6 +57,39 @@ fn rejection(case: &str, source: &str) -> String {
 }
 
 #[test]
+fn division_requires_a_current_proof_of_a_nonzero_divisor() {
+    for source in [
+        "fn f(n: usize) -> usize { n / 0 }",
+        "fn f(n: usize) -> usize { 0 % n }",
+        "fn f(n: usize) -> usize { 1 / (n % 3) }",
+        "fn f(data: Bytes, i: usize) -> u8 { data[i % data.len()] }",
+        "fn f(n: usize) -> usize {
+            let mut d = n;
+            if d == 0 { return 0; }
+            d -= 1;
+            n / d
+        }",
+    ] {
+        let diagnostic = rejection("divisor", source);
+        assert!(
+            diagnostic.contains("cannot prove the divisor is nonzero"),
+            "{diagnostic}"
+        );
+    }
+}
+
+#[test]
+fn division_requires_matching_unsigned_types() {
+    assert!(
+        rejection("float-div", "fn f() -> Float { 1.0 / 2.0 }")
+            .contains("requires unsigned operands")
+    );
+    assert!(
+        rejection("mixed-rem", "fn f() -> u8 { 1u8 % 1u32 }").contains("expected u8, found u32")
+    );
+}
+
+#[test]
 fn check_and_run_reject_the_same_write_before_execution() {
     let diagnostic = rejection(
         "undeclared",
