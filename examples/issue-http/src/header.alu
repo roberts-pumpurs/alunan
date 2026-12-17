@@ -1,0 +1,25 @@
+use core::bytes::copyBytes;
+use core::fmt::formatInto;
+
+pub enum Status { Ok, Created, Bad }
+pub enum HeaderError { Full }
+
+pub fn header(status: Status, size: usize, dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, HeaderError> {
+    let line = match status {
+        Status.Ok => b"HTTP/1.1 200 OK\r\n",
+        Status.Created => b"HTTP/1.1 201 Created\r\n",
+        Status.Bad => b"HTTP/1.1 400 Bad Request\r\n",
+    };
+    let fields = b"Content-Type: application/json\r\nContent-Length: ";
+    let close = b"\r\nConnection: close\r\n\r\n";
+    let mut digits = [0u8; 20];
+    let Ok(n) = formatInto(size, &mut digits) else { return Err(HeaderError.Full); };
+    let start = line.len() + fields.len();
+    let end = start + n + close.len();
+    if end > dest.len() { return Err(HeaderError.Full); }
+    copyBytes(line, &mut dest);
+    copyBytes(fields, &mut dest[line.len()..start]);
+    copyBytes(&digits[0..n], &mut dest[start..start + n]);
+    copyBytes(close, &mut dest[start + n..end]);
+    Ok(end)
+}

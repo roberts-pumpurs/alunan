@@ -1,0 +1,28 @@
+use core::bytes::equal;
+use issue_http::{HeaderError, Status, header};
+
+fn exact(status: Status, size: usize, expected: Bytes) -> Bool {
+    let mut dest = [b'!'; 128];
+    let len = expected.len();
+    if len == 0 || len > dest.len() { return false; }
+    match header(status, size, &mut dest[0..len - 1]) { Err(HeaderError.Full) => {}, Ok(_) => { return false; }, };
+    let untouched = [b'!'; 128];
+    if !equal(&dest[0..128], &untouched[0..128]) { return false; }
+    let Ok(n) = header(status, size, &mut dest[0..len]) else { return false; };
+    n == len && equal(&dest[0..n], expected)
+}
+
+fn testOk() -> Bool {
+    exact(Status.Ok, 0,
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+}
+
+fn testCreated() -> Bool {
+    exact(Status.Created, 6254,
+        b"HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 6254\r\nConnection: close\r\n\r\n")
+}
+
+fn testBadRequest() -> Bool {
+    exact(Status.Bad, 17,
+        b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 17\r\nConnection: close\r\n\r\n")
+}
