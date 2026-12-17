@@ -4,10 +4,10 @@ open FragmentCases
 
 namespace Dispatch
 
--- Two live connections on the same worker, from acceptance to the first
--- complete message on each. A new admission needs a new binding.
+-- Slots are local to each worker. Admission numbers span the test run.
 structure Binding where
   admission : Nat
+  worker : Nat
   slot : Nat
   fd : Nat
   base : Nat
@@ -22,7 +22,8 @@ def Binding.valid (b : Binding) : Bool :=
   b.stack ≤ b.fragment && b.fragment < b.limit
 
 def separate (a b : Binding) : Bool :=
-  a.valid && b.valid && a.admission != b.admission && a.slot != b.slot && a.fd != b.fd &&
+  a.valid && b.valid && a.admission != b.admission && a.fd != b.fd &&
+  (a.worker != b.worker || a.slot != b.slot) &&
   (a.limit ≤ b.base || b.limit ≤ a.base)
 
 def tag : Kind → Nat
@@ -146,7 +147,8 @@ theorem refines {a b : Binding} {samples : List Sample} (h : accepts a b samples
 
 -- The dispatcher retires a and admits c in its slot. Only b stays live.
 def replaces (a b c : Binding) : Prop :=
-  separate a b ∧ separate c b ∧ a.slot = c.slot ∧ a.admission < b.admission ∧ b.admission < c.admission
+  separate a b ∧ separate c b ∧ a.worker = c.worker ∧ a.slot = c.slot ∧
+  a.admission < b.admission ∧ b.admission < c.admission
 
 instance (a b c : Binding) : Decidable (replaces a b c) := by unfold replaces; infer_instance
 
@@ -168,7 +170,7 @@ theorem reused {a b c : Binding} {earlier later : List Sample}
     (h : reuse a b c earlier later) : Reused a b c earlier later := by
   obtain ⟨slots, done⟩ := Bool.and_eq_true_iff.mp h
   have live := of_decide_eq_true slots
-  obtain ⟨_, _, _, ab, bc⟩ := live
+  obtain ⟨_, _, _, _, ab, bc⟩ := live
   cases first : replay a b initial earlier with
   | none => simp [first] at done
   | some p =>

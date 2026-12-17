@@ -35,8 +35,9 @@ the remaining P2 extensions.
    to [two native tasks](adr/0182-native-dispatch.md). Run
    `python3 -Bu tests/dispatch.py` for shared storage and wrong echo
    mutations. [Slot reuse](adr/0186-slot-reuse.md) checks two live
-   sessions across three admissions. Next, distinguish workers when
-   both use the same local slot and compare simultaneous pauses.
+   sessions across three admissions. The two-worker run pauses both
+   tasks in the same local slot. A general proof still needs the
+   native synchronization and memory ordering rules.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).
@@ -60,7 +61,7 @@ the remaining P2 extensions.
 | Verified | [Core exports](../src/adr_0070_core_by_default.rs) need no host by default. [Bindings](../src/adr_0071_host_environments/bindings.rs) select explicit services. Native code covers the [twelve initial requests](host/contracts.md#operation-list), TCP and workers. | Check missing grants before entry, partial I/O, failed sync and consuming close in [provider fixtures](../tests/library). Run `python3 tests/wasi.py` for exact imports on both WASI versions. |
 | Verified | [Standard library](../src/library) covers byte slices, UTF-8, unsigned decimal formatting, URI, codecs, bounded streams, file copy, clocks and entropy. [WriteError.Closed](../src/adr_0009_recoverable_errors.rs) distinguishes an unavailable descriptor from a broken pipe. | Distinguish a [closed stream](adr/0170-inherited-streams.md) from a broken pipe in [the inherited stream test](../tests/library/inherited.alu). Preserve confirmed counts on a short write followed by failure. Keep the catchall for unknown errors. |
 | Partial | [Ownership](ownership-correctness.md) covers selected views, cleanup and swaps. The [finite model](../src/adr_0014_explicit_cleanup/model.rs) covers two allocations and two independent shared views. | Run `cargo test --locked ownership_model` for [failed growth and swaps](../tests/programs/arena-swap.alu). The compiler and model agree on 54 single-block and 200 two-block view programs. The [loop](../tests/programs/swap-loop.alu) checks fresh views across swaps and release order on exit. The model still bounds the number of blocks and views. |
-| Partial | [Rust imports](adr/0090_rust_support/README.md) cover reviewed core calls, byte visitors and selected owners. [Verification](adr/0100_formal_verification/README.md) covers checked graphs and finite traces. | Run [Rust package tests](../tests/packages/rust.rs) and [finite replay](../tests/finite.py). Require changed echo opcodes to fail. Lean checks [independent fragment sessions](../examples/websocket/model/FragmentCases.lean) across arbitrary finite interleavings. The [dispatch test](../tests/dispatch.py) checks eight interleaved frames and six more across slot reuse. A proof for every native dispatch remains open. |
+| Partial | [Rust imports](adr/0090_rust_support/README.md) cover reviewed core calls, byte visitors and selected owners. [Verification](adr/0100_formal_verification/README.md) covers checked graphs and finite traces. | Run [Rust package tests](../tests/packages/rust.rs) and [finite replay](../tests/finite.py). Require changed echo opcodes to fail. Lean checks [independent fragment sessions](../examples/websocket/model/FragmentCases.lean) across arbitrary finite interleavings. The [dispatch test](../tests/dispatch.py) checks eight frames on each of one and two workers and six across slot reuse. A proof for every native dispatch remains open. |
 
 ## P2. Extend the supported subset
 

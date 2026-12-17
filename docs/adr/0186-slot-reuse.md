@@ -1,6 +1,6 @@
 # 0186. Check a fresh WebSocket session in a reused slot
 
-Accepted for [native dispatch](0182-native-dispatch.md) on one worker.
+Accepted for [native dispatch](0182-native-dispatch.md) on one or two workers.
 
 ## Question
 
@@ -11,7 +11,7 @@ keep its pending message?
 ```sh
 rg -n 'MessageState|validated|readPhase' examples/websocket/src/frames.alu
 rg -n 'free_slot|start_connection|close_stream|munmap' src/adr_0071_host_environments/network.c
-rg -n 'observed_id|retire|stale' tests/dispatch.py
+rg -n 'observed_id|retire|stale|pthread_self|paused' tests/dispatch.py
 rg -n 'represents|untouched|Reused|reused' verification/Dispatch.lean
 ```
 
@@ -21,8 +21,8 @@ the test trace distinguishes successive occupants unconditionally.
 
 ## Decision
 
-[Instrument](../../tests/dispatch.py) each start on the test worker
-with a new ordinal. The peer selects the actor. Check that the actor,
+[Instrument](../../tests/dispatch.py) each start with an atomic admission
+number. The peer selects the actor. Check that the actor, worker,
 slot and descriptor agree with the task that ran. Record fragment kind,
 used length and validation offset before and after each frame. The
 model uses one ASCII byte at the start and an empty continuation, so
@@ -42,8 +42,22 @@ have their original kinds.
 
 The harness checks the close and release sequence. Lean checks the
 frame samples and the change of live bindings. Both depend on accurate
-instrumentation. The single worker ordinal would need a worker identity
-to distinguish concurrent admissions on different workers.
+instrumentation.
+
+## Two workers
+
+The slot table is thread local. In a separate run, pause the first
+worker after reading its first frame. Admit a second peer while that
+worker waits on the test pipe. Require a second worker in the same
+local slot. Release both only after both report their pending fragments.
+Check both returns to the dispatcher in either order. The pipe and
+admission counter exist only in the instrumented build.
+
+Use the pair of pthread identity and slot to distinguish the two tasks.
+The live workers must still use different descriptors and disjoint
+mappings. Repeat the eight-frame schedule. Merge the worker identities
+in the trace and require rejection. This checks two observed overlapping
+tasks. It leaves other schedules and memory ordering open.
 
 ## Check
 

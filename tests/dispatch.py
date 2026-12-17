@@ -44,17 +44,17 @@ def instrument():
         text=True,
     )
     count = "static size_t Threads_count(void *ctx) {"
-    source = once(source, count, count + " return 1;")
+    source = once(source, count, count + " return PROBE_WORKERS;")
     marker = "static void start_connection(int index) {"
     source = once(
         source,
         marker,
         "static _Thread_local Task *observed;\nstatic _Thread_local size_t sent[MAX_STREAMS];\n"
-        + "static _Thread_local unsigned serial, observed_id[MAX_STREAMS];\n"
+        + "static _Atomic unsigned serial;\nstatic _Thread_local unsigned observed_id[MAX_STREAMS];\n"
         + marker
         + r"""
-  observed_id[index] = serial++;
-  fprintf(stderr, "start %u %d %d\n", observed_id[index], index, tasks[index].incoming.fd);""",
+  observed_id[index] = atomic_fetch_add(&serial, 1);
+  fprintf(stderr, "start %u %zu %d %d\n", observed_id[index], (size_t)pthread_self(), index, tasks[index].incoming.fd);""",
     )
     # Locate the actual state, array and stream passed by Session.readPhase.
     (name,) = re.findall(
@@ -92,11 +92,19 @@ def instrument():
       observed = t;
       if (resolve_stream({stream}) != &t->incoming || {array}.len != 1048576)
         abort();
-      fprintf(stderr, "frame %u %td %d %zu %zu %zu %zu %zu %u %zu %zu %u %zu %zu %zu\n",
-              observed_id[t - tasks], t - tasks, t->incoming.fd, (size_t)t->mapping, (size_t){array}.data,
+      fprintf(stderr, "frame %u %zu %td %d %zu %zu %zu %zu %zu %u %zu %zu %u %zu %zu %zu\n",
+              observed_id[t - tasks], (size_t)pthread_self(), t - tasks, t->incoming.fd, (size_t)t->mapping, (size_t){array}.data,
               (size_t)t->task.base, (size_t)&{state}->f0,
               (size_t)t->mapping + t->length, active, used, validated,
               (unsigned){state}->f0, {state}->f1, {state}->f2, sent[t - tasks]);
+#if PROBE_WORKERS == 2
+      static _Thread_local int paused;
+      if (!paused) {{
+        char release;
+        paused = 1;
+        if (read(0, &release, 1) != 1) abort();
+      }}
+#endif
     }}
     }}""",
     )
@@ -107,7 +115,7 @@ def instrument():
       if (current_task != s) abort();
       if (observed) {
         if (observed != s) abort();
-        fprintf(stderr, "%s %u %u %d\n", s->done ? "done" : "park", observed_id[i], i, s->incoming.fd);
+        fprintf(stderr, "%s %u %zu %u %d\n", s->done ? "done" : "park", observed_id[i], (size_t)pthread_self(), i, s->incoming.fd);
         observed = NULL;
       }
       current_task = NULL;""",
@@ -117,7 +125,7 @@ def instrument():
         "s->mapping = NULL;",
         r"""
         s->mapping = NULL;
-        fprintf(stderr, "free %u %u\n", observed_id[i], i);""",
+        fprintf(stderr, "free %u %zu %u\n", observed_id[i], (size_t)pthread_self(), i);""",
     )
 
 
@@ -130,10 +138,10 @@ def masked(header, data):
     )
 
 
-def trace(binary, source, reuse=False):
+def trace(binary, source, reuse=False, parallel=False):
     subprocess.run(
         ["cc", "-std=c11", "-O1", "-x", "c", "-", "-o", binary],
-        input=source,
+        input=f"#define PROBE_WORKERS {2 if parallel else 1}\n" + source,
         text=True,
         check=True,
     )
@@ -144,7 +152,7 @@ def trace(binary, source, reuse=False):
     env.update(ALUNAN_THREADS="all", ALUNAN_LISTEN=f"{host}:{port}")
     with (
         subprocess.Popen(
-            [binary], env=env, stderr=subprocess.PIPE, bufsize=0
+            [binary], env=env, stdin=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0
         ) as server,
         ExitStack() as stack,
     ):
@@ -157,7 +165,7 @@ def trace(binary, source, reuse=False):
 
         def sample(binding):
             row = read()
-            assert row[:4] == ["frame", *binding], row
+            assert row[:5] == ["frame", *binding], row
             return list(map(int, row[1:]))
 
         peers, bindings, records = [], [], []
@@ -172,16 +180,16 @@ def trace(binary, source, reuse=False):
                 assert chunk
                 response += chunk
             assert response.startswith(b"HTTP/1.1 101 ")
-            event, actor, slot, fd = read()
+            event, actor, worker, slot, fd = read()
             assert event == "start" and int(actor) == len(bindings)
-            bindings.append([actor, slot, fd])
+            bindings.append([actor, worker, slot, fd])
 
         def retire(actor):
             peer, binding = peers[actor], bindings[actor]
             peer.sendall(masked(136, b"\x03\xe8"))
             sample(binding)
             assert read() == ["done", *binding]
-            assert read() == ["free", *binding[:2]]
+            assert read() == ["free", *binding[:3]]
             assert peer.recv(4, socket.MSG_WAITALL) == b"\x88\x02\x03\xe8"
             assert peer.recv(1) == b""
             peer.close()
@@ -190,23 +198,30 @@ def trace(binary, source, reuse=False):
             wire = masked(header, data)
             peers[actor].sendall(wire)
             row = sample(bindings[actor])
-            assert read() == ["park", *bindings[actor]]
+            if not (parallel and len(records) < 2):
+                assert read() == ["park", *bindings[actor]]
             size = row[-1]
             assert size <= 125
             output = peers[actor].recv(size, socket.MSG_WAITALL) if size else b""
             records.append(
-                (actor, row[:8], frame, list(wire), list(output), row[8:11], row[11:14])
+                (actor, row[:9], frame, list(wire), list(output), row[9:12], row[12:15])
             )
 
         try:
-            admit()
-            admit()
             for step in SCHEDULE[:2]:
+                admit()
                 dispatch(*step)
+            if parallel:
+                # The first worker is paused inside the first task. A second
+                # worker must have admitted the other peer before either resumes.
+                assert bindings[0][1] != bindings[1][1]
+                assert bindings[0][2] == bindings[1][2]
+                assert server.stdin.write(b"xx") == 2
+                assert sorted([read(), read()]) == [["park", *b] for b in bindings]
             if reuse:
                 retire(0)
                 admit()
-                assert bindings[2][1] == bindings[0][1]
+                assert bindings[2][1:3] == bindings[0][1:3]
                 dispatch(2, "StartBinary", 2, b"a")
                 dispatch(1, "Ping", 137, b"?")
                 dispatch(2, "Finish", 128, b"b")
@@ -273,6 +288,13 @@ def check(work):
         work / "text", once(source, body, once(body, "UINT64_C(2)", "UINT64_C(1)"))
     )
     assert wrong[-2][4] == [129, 2, 97, 98]
+    dual = trace(work / "dual", source, parallel=True)
+    # Erase the worker distinction. All other fields, including mappings
+    # and descriptors, still differ between the live connections.
+    merged = [
+        (actor, [place[0], dual[0][1][1], *place[2:]], *rest)
+        for actor, place, *rest in dual
+    ]
     recycled_run = trace(work / "reuse", source, reuse=True)
     # Carry the previous text validation offset into the new binary reader.
     # Binary echo ignores that offset, so the replies alone still agree.
@@ -296,6 +318,10 @@ set_option maxHeartbeats 4000000
 theorem observed : {witness(records)} = true := by decide +kernel
 theorem execution : {witness(records).replace("accepts", "Verified")} := refines observed
 #print axioms execution
+theorem parallelRun : {witness(dual)} = true := by decide +kernel
+theorem parallelExecution : {witness(dual).replace("accepts", "Verified")} := refines parallelRun
+#print axioms parallelExecution
+example : {witness(merged)} = false := by decide +kernel
 theorem replacement : {recycled(recycled_run)} = true := by decide +kernel
 theorem continued : {recycled(recycled_run).replace("reuse", "Reused")} := reused replacement
 #print axioms continued
@@ -335,11 +361,11 @@ def main(work):
     print(result.stdout)
     result.check_returncode()
     audits = re.findall(r"depends on axioms: \[(.*)\]", result.stdout)
-    assert len(audits) == 2
+    assert len(audits) == 3
     for axioms in audits:
         assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
     print(
-        "Checked eight interleaved frames and six across slot reuse. Rejected four mutations."
+        "Checked eight frames each on one and two workers, six across slot reuse. Rejected five mutations."
     )
 
 
