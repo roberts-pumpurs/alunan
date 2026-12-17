@@ -218,6 +218,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0232. Grant native entropy to one Rust std crate](0232-rust-native-entropy.md)
 * [0251. Grant native entropy to one locked Rust dependency graph](0251-rust-entropy-graph.md)
 * [0258. Pin local Rust inputs for native entropy](0258-rust-entropy-sources.md)
+* [0267. Restrict compile-time environment reads in local Rust libraries](0267-rust-entropy-environment.md)
 
 ## Compiler and tooling
 
@@ -299,6 +300,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0240. Trace suspension in writeAllWhenReady](0240-write-all-when-ready.md)
 * [0250. Check two suspended writers at different offsets](0250-two-suspended-writers.md)
 * [0260. Follow a fallible byte cursor through the Lean machine](0260-fallible-cursor-machine.md)
+* [0265. Check that a second pull after EOF skips Input.read](0265-reader-eof.md)
 * [0105. Abstraction and refinement proofs](0100_formal_verification/0105-refinement.md)
 * [0182. Check two suspended WebSocket connections against the fragment model](0182-native-dispatch.md)
 * [0186. Check a fresh WebSocket session in a reused slot](0186-slot-reuse.md)
@@ -313,6 +315,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0253. Check split UTF-8 across workers and slot reuse](0253-split-utf8-slot-reuse.md)
 * [0262. Check both workers under the production listener policy](0262-replacement-listener.md)
 * [0266. Allow other peers to act before the replacement's first frame](0266-replacement-first-frame.md)
+* [0268. Allow peer progress between retirement and replacement admission](0268-replacement-lifetime.md)
 * [0139. Report refinement](0139-report-refinement.md)
 * [0106. Formal models of effects and handlers](0100_formal_verification/0106-effects.md)
 * [0107. Veil protocol verification](0100_formal_verification/0107-veil.md)

@@ -1,6 +1,8 @@
 # 0266. Allow other peers to act before the replacement's first frame
 
 Extends the replacement proof in [ADR 0262](0262-replacement-listener.md).
+[ADR 0268](0268-replacement-lifetime.md) removes the adjacency requirement
+and updates the native test to send a continuation on each side of admission.
 
 ## Question
 
@@ -46,7 +48,7 @@ python3 -Bu tests/dispatch.py
 python3 -Bu tests/dispatch_storage.py
 ```
 
-In both listener placements, the continuation advances the live peer's
+In the original test, the continuation advances the live peer's
 validated offset from 2 to 5. The replacement starts at 0 and validates
 the first three bytes of `6E 65 77 F0`. The live peer keeps offset 5
 through a ping and receives `bc€!`. The replacement receives `new🌍!`.

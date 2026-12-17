@@ -44,8 +44,9 @@ when they select the same graph and inputs.
 
 The bridge runs before Alunan consults its check cache. It reads the
 inputs again for the final archive and compares both builds' evidence.
-The digest assumes a stable checkout during compilation. It does not
-cover environment values or prove what foreign code does with entropy.
+The digest assumes a stable checkout during compilation. [ADR 0267](0267-rust-entropy-environment.md)
+checks the names of compile-time environment inputs separately.
+Neither check constrains how foreign code uses entropy at runtime.
 
 ## Review
 

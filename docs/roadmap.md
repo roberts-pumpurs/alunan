@@ -38,8 +38,12 @@ the remaining P2 extensions.
    matches byte logs with only the crate's `std` feature. Enable
    `perf-backtrack` to invalidate the graph grant. Change `ERROR` to
    `DEBUG` to invalidate the source digest. Both edits leave the lock
-   unchanged. The check assumes stable inputs during compilation.
-   It cannot restrict how foreign code uses the process.
+   unchanged. [Compile-time environment checks](adr/0267-rust-entropy-environment.md)
+   reject `env!("CARGO_MANIFEST_DIR")` in a local library under a graph
+   grant. Test a move with the same lock and sources. Require check,
+   build and run to name the rejected variable without printing its
+   value. The review assumes stable files during compilation and
+   cannot restrict how foreign code uses the process.
 2. **Partial.** [Automatic totality](adr/0180-automatic-totality.md)
    handles acyclic graphs and [counting loops](adr/0184-counted-loops.md).
    Run `python3 -Bu tests/obligations.py` for changed guards, byte reads,
@@ -107,8 +111,12 @@ the remaining P2 extensions.
    `Some(255)`, `Some(0)` and `None` from a starting count of two.
    All three engines agree on the result and final count for inputs
    0 through 3. Reject a copied option and a decrement that preserves
-   the error. Next, check that the [I/O reader](../tests/programs/fallible-cursor.alu)
-   makes no second read after EOF. The [lending scan](../tests/programs/lending-cursor.alu)
+   the error. The [I/O reader](adr/0265-reader-eof.md) makes one read
+   for two pulls at EOF. Move the guard below the read. Both replies
+   and the final flag stay the same, but all three engines detect a
+   second read. Next, cover the [full scan](../tests/programs/fallible-cursor.alu)
+   including its `Int` result and buffer cleanup on cancellation.
+   The [lending scan](../tests/programs/lending-cursor.alu)
    still stops at the two-field `Pairs` constructor during export.
 4. **Partial.** [WebSocket refinement](adr/0100_formal_verification/0105-refinement.md)
    connects [interleavings](adr/0100_formal_verification/0108-concurrency.md)
@@ -148,9 +156,11 @@ the remaining P2 extensions.
    other to roll back. The replacement can reuse the retired slot or
    take a second slot beside the live peer. [Before the first frame](adr/0266-replacement-first-frame.md),
    any finite sequence of other peers' actions can run in the replay.
-   In both native runs the live peer completes `€` and advances from
-   offset 2 to 5. Reject a replay that restores 2. Next, allow other
-   peers to act between retirement and replacement admission.
+   The [same applies before admission](adr/0268-replacement-lifetime.md).
+   In both native runs the live peer completes `€` before admission
+   and appends `!` before the replacement reads. Reject a replay that
+   loses either advance, from 2 to 5 or from 5 to 6. The proof covers
+   accepted histories. The probes cannot observe transient writes.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).

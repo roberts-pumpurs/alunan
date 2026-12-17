@@ -16,6 +16,7 @@ or [disjoint ranges](../0197-mutable-ranges.md) exclusively.
 [Suspended writes](../0240-write-all-when-ready.md) keep the same suffix pending until the task resumes or receives cancellation.
 [Two writers](../0250-two-suspended-writers.md) preserve separate confirmed byte counts when shutdown cancels both or only the remaining writer.
 [Fallible byte cursors](../0260-fallible-cursor-machine.md) keep the remaining count across calls and distinguish a zero byte from exhaustion.
+[A reader with an EOF flag](../0265-reader-eof.md) returns `None` twice after a single empty read, even across a generic call.
 
 [The report prototype](../0139-report-refinement.md) observes requests
 and replies at distinct steps and keeps both sites of a repeated write.

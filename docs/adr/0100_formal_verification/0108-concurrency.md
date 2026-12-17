@@ -14,6 +14,7 @@ connections on one worker against the fragment model, including
 [Slot reuse across workers](../0253-split-utf8-slot-reuse.md) checks that the replacement starts at zero while the other peer keeps its own offset.
 [Replacement placement](../0262-replacement-listener.md) checks both workers under the production listener condition.
 [The first frame](../0266-replacement-first-frame.md) preserves any progress other peers made since the new admission.
+[Delayed admission](../0268-replacement-lifetime.md) also allows other peers to act after retirement and before a replacement joins.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

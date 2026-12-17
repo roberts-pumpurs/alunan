@@ -68,5 +68,6 @@ three engines then observe a final count of 2.
 
 These checks cover four inputs. The failure occurs on the first read.
 They do not prove termination for arbitrary cursors. The exporter still
-rejects receivers with multiple fields. The [I/O cursor](../../tests/programs/fallible-cursor.alu)
-also needs an `Int` result for `scan` and a mutable `Bool` for `Reader.ended`.
+rejects receivers with multiple fields. [ADR 0265](0265-reader-eof.md)
+checks `Reader.ended` in the [I/O cursor](../../tests/programs/fallible-cursor.alu).
+Its `scan` still needs an `Int` result.

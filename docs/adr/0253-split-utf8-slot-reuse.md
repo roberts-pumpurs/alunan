@@ -57,10 +57,10 @@ The original echoes are `a!b` and `a🌍€`. The next two text messages
 have validated offsets 1 and 2. A nonfinal `80` after `61 F0` leaves
 offset 1 intact and closes that peer with code 1007. Its replacement
 starts at 0, validates `new` before `F0`, and stays at 3 through
-`9F 8C`. In the [extended run](0266-replacement-first-frame.md), the
-other peer completes `€` before the replacement starts its message.
-It keeps offset 5 through a ping and receives `bc€!`. The replacement
-receives `new🌍!`.
+`9F 8C`. In the [extended run](0268-replacement-lifetime.md), the
+other peer completes `€` and appends `!` before the replacement starts
+its message. It keeps offset 6 through a ping and receives `bc€!`.
+The replacement receives `new🌍!`.
 
 A generated C variant forces offset 1 on the replacement after each
 append. The replies and recipients match. Lean rejects the run and

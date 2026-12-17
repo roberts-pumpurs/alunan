@@ -23,5 +23,7 @@ The [manifest](alunan.toml) grants the [locked Rust graph](../../docs/adr/0251-r
 native entropy for the default `HashSet` hasher. The `sources` digest
 pins [the local inputs](../../docs/adr/0258-rust-entropy-sources.md).
 After editing `keys`, run `alunan check --locked` and review the listed
-files before updating `sources`. Changing the grant to
+files before updating `sources`. The [environment check](../../docs/adr/0267-rust-entropy-environment.md)
+also rejects `env!("CARGO_MANIFEST_DIR")` because a move can change
+its value without changing those files. Changing the grant to
 `native-entropy = "keys"` fails because `keys` depends on `hifijson`.
