@@ -1,4 +1,4 @@
-use crate::head::Framing;
+use crate::head::{Framing, tokenEnd};
 use core::bytes::{equalAscii, find};
 
 pub enum BodyError { InvalidChunk, InvalidTrailer, ForbiddenTrailer, SizeOverflow, LineTooLong, UnexpectedEof, Failed }
@@ -30,23 +30,17 @@ pub fn startBody(framing: Framing, length: usize) -> Body {
     Body { phase: phase, remaining: length, used: 0, afterCr: false }
 }
 
+pub fn resetBody(body: &mut Body, framing: Framing, length: usize) -> Unit {
+    let next = startBody(framing, length);
+    body.phase = next.phase;
+    body.remaining = next.remaining;
+    body.used = next.used;
+    body.afterCr = next.afterCr;
+}
+
 fn spaces(line: Bytes, at: usize) -> { end: usize | end >= at } {
     let mut i = at;
     while i < line.len() && (line[i] == b' ' || line[i] == b'\t') { i += 1; }
-    i
-}
-
-fn tokenByte(c: u8) -> Bool {
-    if (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') {
-        return true;
-    }
-    let punctuation = b"!#$%&'*+-.^_\x60|~";
-    find(punctuation, c) < punctuation.len()
-}
-
-fn tokenEnd(line: Bytes, at: usize) -> { end: usize | end >= at } {
-    let mut i = at;
-    while i < line.len() && tokenByte(line[i]) { i += 1; }
     i
 }
 

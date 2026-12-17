@@ -1,4 +1,4 @@
-use core::bytes::{equal, equalAscii, find};
+use core::bytes::{equal, equalAscii, find, trimAscii, trimAsciiStart, trimAsciiEnd};
 
 pub enum Method { Get, Head }
 pub enum HeadState { More, Interim, Final }
@@ -12,6 +12,8 @@ pub struct HeadStep implements Copy {
     pub framing: Framing,
     pub length: usize,
     pub close: Bool,
+    pub locationStart: usize,
+    pub locationEnd: usize,
 }
 
 pub fn readHead(method: Method, scratch: &mut [u8], used: usize, input: Bytes, eof: Bool)
@@ -34,7 +36,10 @@ pub fn readHead(method: Method, scratch: &mut [u8], used: usize, input: Bytes, e
     }
     if end >= scratch.len() { return Err(HeadError.TooLong); }
     if eof { return Err(HeadError.UnexpectedEof); }
-    Ok(HeadStep { consumed: i, state: HeadState.More, status: 0, framing: Framing.Empty, length: 0, close: false })
+    Ok(HeadStep {
+            consumed: i, state: HeadState.More, status: 0, framing: Framing.Empty,
+            length: 0, close: false, locationStart: 0, locationEnd: 0,
+        })
 }
 
 fn decimal(data: Bytes) -> Result<usize, HeadError> {
@@ -64,25 +69,22 @@ fn statusCode(line: Bytes) -> Result<usize, HeadError> {
     Ok(code)
 }
 
-fn token(data: Bytes) -> Bool {
-    let marks = b"!#$%&'*+-.^_\x60|~";
-    let mut i = 0;
-    while i < data.len() {
-        let c = data[i];
-        let letter = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z');
-        let digit = c >= b'0' && c <= b'9';
-        if !letter && !digit && find(marks, c) == marks.len() { return false; }
-        i += 1;
+fn tokenByte(c: u8) -> Bool {
+    if (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') {
+        return true;
     }
-    data.len() > 0
+    let punctuation = b"!#$%&'*+-.^_\x60|~";
+    find(punctuation, c) < punctuation.len()
 }
 
-fn trim(data: Bytes) -> Bytes {
-    let mut start = 0;
-    while start < data.len() && (data[start] == 32u8 || data[start] == 9u8) { start += 1; }
-    let mut end = data.len();
-    while end > start && (data[end - 1] == 32u8 || data[end - 1] == 9u8) { end -= 1; }
-    &data[start..end]
+pub fn tokenEnd(line: Bytes, at: usize) -> { end: usize | end >= at } {
+    let mut i = at;
+    while i < line.len() && tokenByte(line[i]) { i += 1; }
+    i
+}
+
+fn token(data: Bytes) -> Bool {
+    data.len() > 0 && tokenEnd(data, 0) == data.len()
 }
 
 enum Field { Length, Transfer, Connection }
@@ -111,10 +113,19 @@ impl HeadStep {
         Ok(())
     }
 
-    fn header(&mut self, line: Bytes) -> Result<Unit, HeadError> {
+    fn header(&mut self, line: Bytes, lineEnd: { n: usize | n >= line.len() }) -> Result<Unit, HeadError> {
         let colon = find(line, b':');
         let name = &line[0..colon];
         if colon == line.len() || !token(name) { return Err(HeadError.Invalid); }
+        if equalAscii(name, b"Location") {
+            if self.locationEnd != 0 { return Err(HeadError.Invalid); }
+            let value = &line[colon + 1..line.len()];
+            let start = trimAsciiStart(value);
+            let end = trimAsciiEnd(value, start);
+            self.locationStart = lineEnd - value.len() + start;
+            self.locationEnd = lineEnd - value.len() + end;
+            return Ok(());
+        }
         let field = if equalAscii(name, b"Content-Length") { Field.Length }
         else if equalAscii(name, b"Transfer-Encoding") { Field.Transfer }
         else if equalAscii(name, b"Connection") { Field.Connection }
@@ -122,7 +133,7 @@ impl HeadStep {
         let mut start = colon + 1;
         while start <= line.len() {
             let end = start + find(&line[start..line.len()], b',');
-            let item = trim(&line[start..end]);
+            let item = trimAscii(&line[start..end]);
             if field == Field.Length || item.len() > 0 { self.record(field, item)?; }
             if end == line.len() { break; }
             start = end + 1;
@@ -142,12 +153,14 @@ fn parseHead(method: Method, data: Bytes, consumed: usize) -> Result<HeadStep, H
         framing: Framing.UntilClose,
         length: 0,
         close: false,
+        locationStart: 0,
+        locationEnd: 0,
     };
     let mut i = first;
     while i < data.len() && data.len() - i > 2 {
         i += 2;
         let end = i + find(&data[i..data.len()], 13u8);
-        step.header(&data[i..end])?;
+        step.header(&data[i..end], end)?;
         i = end;
     }
     if status < 200 || status == 204 {

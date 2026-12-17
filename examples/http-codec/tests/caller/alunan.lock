@@ -1,0 +1,16 @@
+version = 1
+
+[[package]]
+name = "caller"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+http_codec = "../.."
+
+[[package]]
+name = "http_codec"
+version = "0.1.0"
+source = "../.."
+
+[package.dependencies]

@@ -1,0 +1,35 @@
+use core::bytes::equal;
+use http_codec::{HeadState, Method, readHead};
+
+fn splitLocation(wire: Bytes, cut: usize, scratch: &mut [u8]) -> Bool {
+    if cut >= wire.len() { return false; }
+    let Ok(prefix) = readHead(Method.Get, &mut scratch, 0, &wire[0..cut], false) else { return false; };
+    if prefix.state != HeadState.More || prefix.consumed != cut { return false; }
+    let Ok(head) = readHead(Method.Get, &mut scratch, cut, &wire[cut..wire.len()], true) else { return false; };
+    let start = head.locationStart;
+    let end = head.locationEnd;
+    if head.state != HeadState.Final || head.consumed != wire.len() - cut ||
+        start > end || end > wire.len() || end > scratch.len() { return false; }
+    equal(&scratch[start..end], b"/a,b?c=%2F")
+}
+
+fn testLocationAcrossEverySplit() -> Bool {
+    let wire = b"HTTP/1.1 302 Found\r\nContent-Location: /wrong\r\nLOCATION: \t/a,b?c=%2F\t \r\n\r\n";
+    let mut scratch = [0u8; 96];
+    let mut cut = 0;
+    while cut < wire.len() {
+        if !splitLocation(wire, cut, &mut scratch) { return false; }
+        cut += 1;
+    }
+    let Ok(next) = readHead(Method.Get, &mut scratch, 0, b"HTTP/1.1 204 OK\r\n\r\n", true) else { return false; };
+    next.state == HeadState.Final && next.locationEnd == 0
+}
+
+fn testDuplicateLocation() -> Bool {
+    let wire = b"HTTP/1.1 302 Found\r\nLocation: /a\r\nlocation: /b\r\n\r\n";
+    let mut scratch = [0u8; 96];
+    match readHead(Method.Get, &mut scratch, 0, wire, false) {
+        Ok(_) => false,
+        Err(_) => true,
+    }
+}
