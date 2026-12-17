@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+printf '%s\n' "$1" >> ../launches
+IFS= read -r line < "$2"
+case "$line" in
+    fail) exit 37 ;;
+    wait) exec /bin/sleep 30 ;;
+esac
+printf '%s%s%s\n' "${PREFIX-}" "$line" "${4-}" > "$3"
