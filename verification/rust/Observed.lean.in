@@ -1,0 +1,46 @@
+import Native
+open Aeneas Aeneas.Std Result alunan_bridge Reuse
+
+namespace Observed
+
+inductive Mark where
+  | input (byte : Nat)
+  | slot (size : Nat)
+  | enter (same len : Nat) (bytes : List Nat)
+  | leave (same len : Nat) (bytes : List Nat) (result : Nat)
+  | done (result : Nat)
+
+def trace (a x y reuse : Nat) (first next : List Nat) : List Mark :=
+  [.input a, .slot 2, .enter 1 2 first, .leave 1 2 first x,
+   .enter reuse 2 next, .leave reuse 2 next y, .done 1]
+
+OBSERVATIONS
+
+def expected (reuse : Nat) :=
+  (List.range 256).map fun a => trace a a (a + 1) reuse [a, 0] [a, 1]
+
+set_option maxRecDepth 2048 in
+theorem samples : generated = expected 1 ∧ copied = expected 0 := by
+  constructor <;> rfl
+
+theorem linked (n : Nat) (token : ConstRawPtr U8) (a : U8) :
+    let first := Loan.memory (slot n (pair a 0#u8)) (grant n token)
+    let next := Loan.memory (slot (n + 1) (pair a 1#u8)) (grant (n + 1) token)
+    @BRIDGE_SYMBOL first token 2#usize ⦃ x =>
+      @BRIDGE_SYMBOL next token 2#usize ⦃ y =>
+        let events := (Native.loans Native.Probe.generated (some a)).map fun (before, after) =>
+          trace a.val x.val y.val 1 (before.val.map (·.val)) (after.val.map (·.val))
+        generated[a.val]? = events ∧ copied[a.val]? ≠ events ⦄ ⦄ := by
+  dsimp only
+  have ordered := Native.allBytes n token a
+  apply WP.spec_mono ordered.2
+  intro x hx
+  apply WP.spec_mono hx
+  intro y hy
+  have ha : a.val < 256 := a.hmax
+  rw [samples.1, samples.2, ordered.1, hy.1, hy.2.1]
+  simp [expected, ha, trace, pair]
+
+end Observed
+
+#print axioms Observed.linked
