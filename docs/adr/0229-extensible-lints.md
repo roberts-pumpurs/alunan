@@ -168,6 +168,7 @@ message = "Handle the diagnostic write error or explain why it can be lost."
 ```
 
 1. As the author, put both files in a copy of `examples/websocket`.
+   Copy `examples/base64` beside it so the locked dependency resolves.
    Run `alunan lint inspect`. It lists IDs, levels, versions, paths and
    computed hashes without running code. It reports the computed hash
    even when the pin is stale. After review, update the pin and test

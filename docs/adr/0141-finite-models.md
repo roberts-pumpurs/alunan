@@ -80,9 +80,11 @@ check by hand, start in the repository root and make a private copy.
 alu="$PWD/target/debug/alunan"
 export ALUNAN_VEIL_PACKAGES="$PWD/verification/protocol/.lake/packages"
 work=$(mktemp -d)
-cp -R examples/websocket/src examples/websocket/model "$work/"
-cat examples/websocket/alunan.toml examples/websocket/fragments.toml > "$work/alunan.toml"
-cd "$work"
+mkdir "$work/websocket" "$work/base64"
+cp -R examples/base64/src examples/base64/alunan.toml "$work/base64/"
+cp -R examples/websocket/src examples/websocket/model "$work/websocket/"
+cat examples/websocket/alunan.toml examples/websocket/fragments.toml > "$work/websocket/alunan.toml"
+cd "$work/websocket"
 "$alu" verify lock
 ```
 

@@ -38,8 +38,9 @@ To try the rule in a copy, start at the repository root.
 cargo build --locked
 alunan="$PWD/target/debug/alunan"
 work=$(mktemp -d)
-cp -R examples/websocket "$work/client"
-cp -R tests/lints "$work/client/"
+mkdir "$work/client" "$work/base64"
+cp -R examples/base64/src examples/base64/alunan.toml "$work/base64/"
+cp -R examples/websocket/src examples/websocket/alunan.toml examples/websocket/alunan.lock tests/lints "$work/client/"
 cd "$work/client"
 "$alunan" lint inspect
 ```
