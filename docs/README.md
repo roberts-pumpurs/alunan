@@ -326,6 +326,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0287. Defer a record release with two allocators](adr/0287-deferred-record-release.md) | Accepted for two live allocator parameters | Follow a field replacement from the scheduled release to the block freed at exit. |
 | [0288. Import a Rust function that returns an optional byte](adr/0288-rust-optional-byte.md) | Accepted for foreign functions | Distinguish an empty slice from one starting with 0 or 255. |
 | [0289. Count releases across finite buffer histories](adr/0289-buffer-histories.md) | Accepted for the Lean machine | Check one release per successful allocation after any finite sequence of growth and clear operations. |
+| [0300. Specialize records and functions at compile time](adr/0300-ordinary-type-parameters.md) | Implemented for value parameters | Follow an inferred field type through two callers and a renamed import. |
 | [0310. Borrow search fields and render matches into caller storage](adr/0310-search-bytes.md) | Implemented in core | Split adjacent fields and reuse the output buffer after the last read. |
 | [0320. Visit one path at a time under a directory grant](adr/0320-recursive-directory-walk.md) | Accepted for macOS and Linux | Cancel a deep walk and close every active directory cursor. |
 | [0330. Search explicit files and stdin for literal bytes](adr/0330-literal-search.md) | Implemented for native commands | Check the status when one file matches and the next open fails. |

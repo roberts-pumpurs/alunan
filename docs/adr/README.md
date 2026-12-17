@@ -49,6 +49,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0164. Borrow a slice of Copy structs](0164-record-slices.md)
 * [0225. Match integers by value and range](0225-numeric-match.md)
 * [0228. Shorten same-name fields and allow trailing commas in signatures and calls](0228-syntax-conveniences.md)
+* [0300. Specialize records and functions at compile time](0300-ordinary-type-parameters.md)
 
 ### Ownership and cleanup
 

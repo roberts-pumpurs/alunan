@@ -75,6 +75,7 @@ ordered parallel results, cancellation and memory use.
 | Available component | What its tests establish | Remaining integration |
 | --- | --- | --- |
 | [Fields and formatting](adr/0310-search-bytes.md) | Split raw bytes without copying. A short output buffer stays untouched. | Stream long lines that exceed the formatting buffer. |
+| [Generic records and functions](adr/0300-ordinary-type-parameters.md) | Instantiate `Hit<T>` across modules. Reject a mixed instantiation, an illegal copy and an invalid unused helper. | Grow a sequence of typed matches without losing earlier entries after failed allocation. |
 | [Recursive walk](adr/0320-recursive-directory-walk.md) | Visit one path at a time and close outstanding cursors on cancellation. Listing grants no file reads. | Bound queued paths and preserve component order across workers. |
 | [Package tests](adr/0340-package-tests.md) and [formatting](adr/0350-source-formatting.md) | Discover direct test files for both commands. Check required proofs before running filtered assertions. | Both commands pass on the combined search package. |
 | [Rust byte patterns](adr/0360-rust-byte-patterns.md) | Distinguish invalid syntax, offset zero and a miss. Release the compiled pattern after the search. | Connect the Rust owner to a streaming caller. Keep the literal command free of Rust dependencies. |

@@ -18,6 +18,11 @@ drivers, components and virtual firmware.
 
 ## Repository search
 
+- [x] Run `cargo test --locked --test generic_types` for
+      [generic value parameters](adr/0300-ordinary-type-parameters.md).
+      Compare interpreted and compiled calls with different field types.
+- [ ] Grow a sequence of match records. Keep prior elements on failure,
+      reject stale views and release once on early return.
 - [x] [Search explicit files and stdin](adr/0330-literal-search.md).
       Follow the [build and verification commands](../examples/search/README.md).
       Match across reads, finish a partial line and return 2 for a failed
@@ -42,6 +47,33 @@ drivers, components and virtual firmware.
       Compare the [caller](../examples/search-filters/verify.py) with ripgrep.
 - [ ] Apply those filters in recursive search. Check that the selected paths
       and statuses agree, including nested overrides and denied reads.
+- [ ] Compile one regex per search. Exercise a match at offset zero, a
+      miss, an invalid pattern and a later read failure. Check the owner
+      release count and keep literal builds independent of Rust.
+- [ ] Test Unicode scalars and raw bytes separately on invalid UTF-8.
+      Document which Unicode operations the selected matcher supports.
+- [ ] Compare one and several workers on the same snapshot. Force
+      different completion orders and interrupt a blocked writer.
+      Count joined workers and open files. Report peak queued bytes,
+      elapsed time and peak resident memory.
+
+## Task runner
+
+Use the [build tasks](general-purpose.md#wave-2-run-the-build) as the
+first caller. Each step below can fail independently.
+
+- [ ] Decode tool names, argument lists, dependencies, input and output
+      paths and explicit environment entries. Report malformed fields at
+      the offending bytes before any task starts.
+- [ ] Resolve forward references, reject duplicate edges and cycles,
+      and run a diamond graph with either sibling finishing first.
+      Failed prerequisites and cancellation must prevent launch.
+- [ ] Run a granted executable with arguments and a bounded output
+      capture. Fill both pipes beyond capacity, cancel the job and
+      check that the child was reaped and the descriptors closed.
+- [ ] Run this repository's actual build and tests from the manifest.
+      An unchanged run skips current outputs. Change an input, the tool
+      or the manifest and check exactly which tasks rerun.
 
 ## Check and run grep
 
