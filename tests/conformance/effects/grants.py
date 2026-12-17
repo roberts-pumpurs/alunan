@@ -5,9 +5,11 @@ import runpy
 import shutil
 import subprocess
 
+from declarations import label
 
-def invoke(*command, cwd=None, env=None, data=b"", status=0):
-    result = subprocess.run(command, cwd=cwd, env=env, input=data, capture_output=True, timeout=120)
+
+def invoke(*command, cwd=None, env=None, stdin=subprocess.DEVNULL, status=0):
+    result = subprocess.run(command, cwd=cwd, env=env, stdin=stdin, capture_output=True, timeout=120)
     if result.returncode != status or result.stderr:
         raise AssertionError((env, status, result))
     return result.stdout
@@ -19,17 +21,11 @@ def missing_append(alunan):
     source = main.read_bytes()
     main.write_bytes(source.replace(b" FsAppend<Store>,", b""))
 
-    def label(path, token, message):
-        data = path.read_bytes()
-        start = data.index(token)
-        end = data.index(b" {", start) if token.startswith(b"fn ") else start + len(token)
-        return dict(path=str(path), start=start, end=end, message=message)
-
-    call = b"commit(readDir, appendDir, Store.pattern, &frame[0..n], alloc)"
+    call = "commit(readDir, appendDir, Store.pattern, &frame[0..n], alloc)"
     error = label(main, call, "commit requires FsAppend<Store>")
     error["related"] = [
-        label(main, b"fn main", "main does not declare FsAppend<Store>"),
-        label(library, b"fn commit", "commit declares its effects here"),
+        label(main, "fn main", "main does not declare FsAppend<Store>", through="Stall"),
+        label(library, "fn commit", "commit declares its effects here", through="Stall"),
     ]
     report = json.loads(invoke(alunan, "check", "--json", "--locked", "--bin", "commit",
                                cwd="store", status=1))
@@ -75,17 +71,28 @@ def grants(alunan):
     append = {"ALUNAN_DIR_APPEND_Store": f"managed:{live.parent}"}
     readers = dict(read, ALUNAN_DIR_READ_Archive=f"managed:{archive.parent}")
 
-    def run(name, env, expected_log, *, status=0, output=b"", data=b""):
-        stdout = invoke(work / name, env=env, data=data, status=status)
-        actual = stdout, live.read_bytes(), archive.read_bytes()
-        expected = output, expected_log, other
+    frame = work / "frame"
+    frame.write_bytes(second)
+
+    def run(name, env, expected_log, *, status=0, output=b"", consumed=0):
+        with frame.open("rb") as stdin:
+            stdout = invoke(work / name, env=env, stdin=stdin, status=status)
+            actual = stdout, stdin.tell(), live.read_bytes(), archive.read_bytes()
+        expected = output, consumed, expected_log, other
         if actual != expected:
             raise AssertionError((name, env, expected, actual))
 
     for denied in ({}, read, append, dict(read, ALUNAN_DIR_APPEND_Store=str(live.parent))):
-        run("commit", denied, first, status=2, data=second)
+        run("commit", denied, first, status=2)
+    empty = work / "empty"
+    empty.mkdir()
+    run("commit", dict(read, ALUNAN_DIR_APPEND_Store=f"managed:{empty}"), first,
+        status=2, consumed=len(second))
+    if (empty / "store.log").exists():
+        raise AssertionError("append created a missing log")
+
     history = first + second
-    run("commit", {**read, **append}, history, data=second)
+    run("commit", {**read, **append}, history, consumed=len(second))
     run("replay", append, history, status=2)
     linked = work / "linked"
     linked.mkdir()
