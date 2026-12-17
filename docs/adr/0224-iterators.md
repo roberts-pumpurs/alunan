@@ -1,0 +1,373 @@
+# 0224. Iterate by calling a named cursor's next method
+
+Status: Proposed
+
+## Question
+
+Can a search stop at the first zero byte and leave the next byte for
+another parser? Can the caller refill the input before that second read?
+
+```sh
+rg -n 'fn containsZero|data\[i\]' tests/programs/obligations.alu
+rg -n 'Input\.read|i < n|chunk\[i\]|pending\.clear|defer' examples/stream.alu
+rg -n 'fn skipZero|cur\.next|impl ByteCursor|from data' docs/adr/0224-iterators.md
+```
+
+[The indexed search](../../tests/programs/obligations.alu) returns a
+Boolean and loses its position. In [the stream reader](../../examples/stream.alu),
+follow `n` to the bound on `Input.read`. Only the first `n` bytes belong
+to this read. Follow the slices passed to `report` to see why the next
+read can overwrite `chunk`.
+
+## Decision
+
+An iterator is an ordinary value that stores a position. Call this
+value a cursor. The loop needs one method, `next(&mut self) -> Option<T>`.
+Here `T` stands for the concrete item type. The examples use proposed
+Alunan syntax.
+
+```alunan
+struct ByteCursor { data: Bytes, at: usize }
+
+fn byteIter(data: Bytes) -> ByteCursor from data {
+    ByteCursor { data: data, at: 0 }
+}
+
+impl ByteCursor {
+    fn next(&mut self) -> Option<u8> {
+        let i = self.at;
+        if i >= self.data.len() { return None; }
+        self.at = i + 1;
+        Some(self.data[i])
+    }
+}
+
+fn skipZero(cur: &mut ByteCursor) -> Bool {
+    for byte from cur.next() {
+        if byte == 0u8 { return true; }
+    }
+    false
+}
+```
+
+With `let mut cur = byteIter(b"a\0b");`, `skipZero(&mut cur)` returns
+`true`. The next `cur.next()` returns `Some(b'b')`. The update precedes
+the body. A reader must follow `cur` to its type and read `next` to
+learn how far it advances. A search for `next(` finds both manual
+steps and loops. A search for `for` alone misses the manual steps.
+
+### What the loop does
+
+Accept `for name from cursor.next() { ... }` and the same call with
+a trailing `?`. Require a mutable local or an exclusive parameter as
+the receiver. Resolve the method as for a direct call and require
+`&mut self` as its only parameter. Reject ambiguous methods, bare
+collections and `byteIter(data).next()` in the header. Bind the cursor
+once before the loop so the header cannot restart it on every step.
+
+1. Borrow the cursor exclusively for one call. Evaluate the written
+   `?` if present. Require the resulting type to be `Option<T>`.
+2. On `Some`, bind the payload once in a fresh body scope. On `None`,
+   leave the loop. Never read ahead or poll again on that exit.
+3. On fallthrough, leave the body scope and repeat. A `break` leaves
+   the innermost loop. A return leaves the function. Both preserve
+   the cursor's last update. Neither calls `next` again.
+
+Use the same graph as a call followed by an exhaustive
+[`match`](../../src/adr_0036_compiler_architecture/lower/matching.rs)
+inside a loop. Keep the header span on the call and the back edge.
+Reuse [loop exits and cleanup](../../src/adr_0036_compiler_architecture/lower.rs).
+The [grammar](../../src/adr_0062_parser_architecture/grammar.lalrpop)
+currently has `while`, `loop` and `break`. This proposal adds one
+statement. It adds no `continue` or loop result.
+
+### Composition and exhaustion
+
+Pass, return and store cursors under the ordinary
+[move and copy rules](0013-moves-and-copies.md). An adapter owns its
+state and asks its input for only the items it needs.
+
+```alunan
+struct Prefix { inner: ByteCursor, left: usize }
+
+impl Prefix {
+    fn next(&mut self) -> Option<u8> {
+        if self.left == 0 { return None; }
+        match self.inner.next() {
+            Some(byte) => { self.left -= 1; Some(byte) },
+            None => { self.left = 0; None },
+        }
+    }
+}
+
+fn prefix(data: Bytes, limit: usize) -> Prefix from data {
+    let cur = byteIter(data);
+    Prefix { inner: move cur, left: limit }
+}
+```
+
+Moving `cur` into `Prefix` rules out another use of `cur`. Construction
+reads no bytes. With `let mut first = prefix(data, 2);`, the loop
+`for byte from first.next() { break; }` consumes at most one byte.
+If the body runs, one request remains. A zero limit leaves the input
+untouched.
+
+For core cursors, require every call after exhaustion to return
+`None` without another input request. `ByteCursor` stays at the end.
+`Prefix` records the first `None` in its existing count. This also
+works if the inner source can resume after `None`.
+An arbitrary user method can return `Some` on a later manual call.
+The compiler cannot assume otherwise or skip that call. A new loop
+makes a new request at the cursor's current position.
+
+### Effects and errors
+
+A fallible step returns `Result<Option<T>, E>`. Here `Input` and
+`ReadError` come from [the stream reader](../../examples/stream.alu).
+This example reads one byte per request to expose the order of effects.
+
+```alunan
+struct Reader { ended: Bool }
+
+impl Reader {
+    fn next(&mut self) -> Result<Option<u8>, ReadError> needs Input {
+        if self.ended { return Ok(None); }
+        let mut buf = [0u8; 1];
+        let n = Input.read(&mut buf)?;
+        if n == 0 {
+            self.ended = true;
+            return Ok(None);
+        }
+        Ok(Some(buf[0]))
+    }
+}
+
+fn scan(src: &mut Reader) -> Result<Bool, ReadError> needs Input, Stall {
+    for byte from src.next()? {
+        if byte == 0u8 { return Ok(true); }
+    }
+    Ok(false)
+}
+```
+
+Reject `for byte from src.next()` here. An error is neither a byte
+nor exhaustion. The written [propagation marker](0050-explicit-propagation.md)
+sends it to the nearest enclosing `attempt` or function. No body runs
+on that step. The loop neither retries nor rolls back a failed call.
+Use a manual `match` to choose a recovery policy. Preserve the usual
+rules for a typed raise, panic and calls with two ways to fail.
+
+Check construction, each step and the body as ordinary calls. A
+handler around construction alone cannot handle a later read. Follow
+`Input` to `StandardInput` to find `Stdin`. Add a call to `report`
+with `?` in a loop over lines and the caller must also account for
+`Output` and `WriteError`. Keep `Suspend` and all loans across a
+suspending call.
+
+Use ordinary traits when callers need more than one implementation.
+For example, a single step can work with any byte source.
+
+```alunan
+trait ByteSource<F> {
+    fn next(&mut self) -> Result<Option<u8>, ReadError> needs F;
+}
+
+fn nextIsZero<F, S: ByteSource<F>>(src: &mut S)
+    -> Result<Bool, ReadError> needs F {
+    match src.next()? {
+        Some(byte) => Ok(byte == 0u8),
+        None => Ok(false),
+    }
+}
+```
+
+To use `Reader` here, replace `impl Reader` with
+`impl ByteSource<{Input}> for Reader`. Apply the
+[declared effect bound](0084-trait-effect-bounds.md) even when a
+particular body uses fewer services. Specialize by receiver. No
+handler, permission or return context selects an implementation.
+
+### Progress
+
+A call can finish every time and still produce a byte forever.
+Keep the [termination checks](0045-termination.md) on the call and on
+the enclosing loop separately.
+
+* For a finite cursor, compare one unsigned field at call entry and
+  at every `Some` return. Prove a strict change in the same direction
+  on every such path, with checked arithmetic. Exclude
+  writes to that field through the body or aliases on paths that
+  repeat. For `ByteCursor`, `i < data.len()` proves both the read and
+  the increment safe. For `Prefix`, `left` decreases even if the inner
+  cursor has no bound. Neither cursor needs `Stall` for repetition.
+* For a stream, extend [the read analysis](0152-stream-helpers.md)
+  to follow paths that produce an item. Every path back to the header
+  must cross a successful checked read. In `Reader`, the early
+  `Ok(None)` needs no read because it cannot repeat. Require `Stall`
+  because the input can keep arriving.
+* Reject a repeating loop without either proof, even with `Stall`.
+  A trait signature alone proves neither. A generic caller can pull
+  once or use a counted `while` with its own limit. Reject a generic
+  unbounded traversal before specialization. A buffered reader that
+  alternates reads and cached items still needs separate outer and
+  inner loops as in the stream reader.
+
+These are new proof rules for the [checker](../../src/adr_0045_termination.rs).
+Check the selected body, record the field or read evidence and
+recheck callers when that evidence changes. Apply the same rules to
+an equivalent manual pull loop. The short form hides the counter
+test. A diagnostic should name the field and the return or write
+that prevented the proof.
+
+### Loans and cleanup
+
+The cursor in `let mut cur = byteIter(&chunk[0..n]);` borrows that
+range through its last use. A byte is an independent scalar. Keep
+the byte after refilling the array, but reject a refill followed by
+another use of `cur`. The refill would change the unread input.
+
+A lending step can instead tie a view to this call's receiver using
+[a return source](0024-permission-aliases.md). For example, a cursor
+over adjacent pairs can advance by one and lend two bytes at a time.
+
+```alunan
+struct Pairs { data: Bytes, at: usize }
+
+impl Pairs {
+    fn next(&mut self) -> Option<Bytes> from self {
+        let i = self.at;
+        let data = self.data;
+        if i >= data.len() { return None; }
+        if data.len() - i < 2 { return None; }
+        self.at = i + 1;
+        Some(&data[i..i + 2])
+    }
+}
+```
+
+On `b"abc"`, the two views overlap at `b'b'`. Allow each view's
+last use before the next step. Reject the following order.
+
+```alunan
+let saved = pairs.next();
+discard pairs.next();
+match move saved { Some(view) => { discard view.len(); }, None => {}, };
+```
+
+The second call needs exclusive access while `saved` can still read
+through the first loan. Trace [loans](0060-loan-analysis.md) through
+the option, matches, derived slices and the loop back edge. An
+exhausted branch carries no view. A break can leave a view live only
+while its source stays valid. Reject returning a loan into a local
+cursor. This conservative `from self` rule also prevents keeping two
+views of immutable backing bytes. Use direct slices of the original
+input when they must coexist.
+
+The loop borrows the cursor. Its owner still owes any
+[explicit release](0014-explicit-cleanup.md). In the stream reader,
+`defer Buffer.free(move pending, alloc);` belongs outside the loop.
+A break leaves `pending` usable. A body-local [defer](0052-defer.md)
+runs before the next step or on exit from that body. An error from
+`next` enters no body. A body error runs reached releases in reverse
+order through the propagation destination. Reject a release that
+invalidates a live view or a move that competes with a defer.
+The loop never closes a file on the caller's behalf. Use
+[`finish`](0018-finish.md) when both the scan and close can fail.
+
+## Evidence and alternatives
+
+### Rust
+
+Rust's [iterator contract](https://doc.rust-lang.org/std/iter/index.html)
+uses a single item type and a mutable `next`. Its
+[`take` adapter](https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.take)
+limits the items a consumer sees. Keep the single pull and test the
+stronger operational requirement that a zero limit performs no read.
+
+Rust's [loop expansion](https://doc.rust-lang.org/reference/expressions/loop-expr.html#iterator-loops)
+calls [`IntoIterator::into_iter`](https://doc.rust-lang.org/std/iter/trait.IntoIterator.html)
+once, then polls the result. The input type can itself be a reference.
+In [trevor's vector example](https://users.rust-lang.org/t/for-loop-permanently-borrows-immutable-vector/98713),
+the author mistook a move for a lasting borrow and tried cloning the
+vector. [Elbows reported the same surprise with a range](https://users.rust-lang.org/t/for-loops-and-ownership/1197).
+With `for byte in data`, a reviewer would need to find the conversion
+to answer who keeps `data`. Write `byteIter(data)` once and keep
+ownership transfers visible with `move`.
+
+Rust permits [resumption after `None`](https://doc.rust-lang.org/std/iter/trait.Iterator.html#tymethod.next).
+[`FusedIterator`](https://doc.rust-lang.org/std/iter/trait.FusedIterator.html)
+adds the stronger guarantee. In the [discussion of that guarantee](https://internals.rust-lang.org/t/pre-rfc-iter-fused-trait/2278/6),
+bluss reported finding adapter bugs with inputs that resumed. Test
+adapters with `Some, None, Some` even though core sources stay exhausted.
+Avoid a hidden Boolean on every cursor.
+
+[Rust's associated type proposal](https://rust-lang.github.io/rfcs/1598-generic_associated_types.html)
+ties each lent item to one call and uses overlapping mutable windows
+as motivation. The [Rust team's stabilization report](https://blog.rust-lang.org/2022/10/28/gats-stabilization/)
+described borrow checker limits in a lending filter. In 2025,
+[felstead's tree traversal](https://users.rust-lang.org/t/borrow-scope-in-gat-lending-iterator-seems-to-extend-beyond-where-it-should/130442)
+hit a conflict when returning a child borrow on one branch and
+replacing the child on another. Start with concrete shared views.
+Require a branch-sensitive test before generalizing lending adapters.
+
+### Go and Alunan callbacks
+
+[Go's range statement](https://go.dev/ref/spec#For_range) passes a
+`yield` function to the producer. After a break, `yield` returns false
+and the producer must stop. [The design discussion](https://github.com/golang/go/discussions/56413)
+shows the benefit for a recursive tree walk. The producer's call stack
+holds the path. A pull cursor must store that path itself.
+
+[Alan Donovan proposed a diagnostic](https://github.com/golang/go/issues/65795)
+for producers that ignore the reply. Converting to pull with
+[Go's `iter.Pull`](https://pkg.go.dev/iter#Pull) also obliges the
+consumer to call `stop` on early exit. Keep the consumer in charge
+of the next call. No producer remains suspended between steps.
+Keep [`visitLines`](../../src/library/visitLines.alu) for whole scans.
+Its Boolean records a match and deliberately allows more visits.
+Changing it to mean stop would change existing programs.
+
+## Adoption and checks
+
+The [type representation](../../src/adr_0059_compiler_data.rs) limits
+`Optional` to views. [Trait resolution](../../src/adr_0036_compiler_architecture/resolve/traits.rs)
+also excludes optional results, borrowed views and owners. Extend
+only the shapes below. These are acceptance tests for future work.
+Run the same [required checks](0058-tooling-defaults.md) on check,
+build and run. Compare interpreter and native behavior.
+
+1. **Value cursors.** Admit `Option<u8>`, including ordinary calls
+   and matches. Check the finite proof and loop against an indexed
+   scan on empty input, a single zero and `b"a\0b"`. Require one
+   call on empty input and two calls to reach the zero in `b"a\0b"`.
+   Repeat with `break` and check that the next call returns `b'b'`
+   inside `Some`. Reject a repeating loop over a constant `Some`,
+   a counter reset on a back edge and use after move.
+2. **Composition.** Compare `Prefix` with a manual limit of zero, one
+   and more than the input length. Check repeated exhaustion. Feed
+   a resuming test source to an adapter promising permanent exhaustion
+   and require no third pull. Inspect optimized native code for the
+   core scan against the indexed loop. Reuse the end test for indexing.
+   Reject extra allocation, indirect dispatch and runtime checks for
+   [proven facts](0032-compile-time-enforcement.md). The inlined scan
+   should need no option storage. A separately stored option still
+   needs a representation.
+3. **Fallible steps.** Admit `Result<Option<u8>, E>` and the byte
+   trait signatures above. Script a byte then an error, a zero count
+   then more input, and a body failure before the next read. Expect
+   two reads, one read and one read respectively. Catch the body error
+   in an outer `attempt`. Require the body release before the catch
+   and the enclosing owner's release once at scope exit. Remove
+   `Input`, `Stall`, `needs F` or `?` separately and require rejection.
+   Reject a path that catches a failed read and yields without progress.
+4. **Lending.** Check `Pairs` on zero, one and three bytes. Reject
+   reuse before the last read through a derived slice, including across
+   suspension. Accept reuse after that read and on the `None` arm.
+   Check the branch that returns a view against a sibling branch that
+   mutates the source and returns no view.
+
+Keep the byte scan in [core](0070-core-by-default.md) without a host,
+allocator or runtime iterator interface. Defer a universal item type
+parameter, borrowed trait results, mutable or resource-owning items,
+implicit collection conversion, generators, asynchronous polling,
+automatic collection and a general adapter library.
