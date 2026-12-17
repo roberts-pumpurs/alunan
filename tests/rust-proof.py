@@ -167,7 +167,7 @@ def decode(body, parameter):
     return "[\n  " + ",\n  ".join(ops) + "]"
 
 
-def native(source, archive):
+def native(source, archive, symbol):
     clang = run(source, "xcrun", "--find", "clang").strip()
     sdk = run(source, "xcrun", "--sdk", "macosx", "--show-sdk-path").strip()
     version = run(source, clang, "--version").splitlines()[0]
@@ -223,6 +223,59 @@ int main(void) {
     (source.parent / "NativeCode").write_text(
         f"{specialized}\n\nnamespace Probe\n{probe}\nend Probe"
     )
+    observe(source, cc, archive, symbol, ir, body)
+
+
+def observe(source, cc, archive, symbol, ir, body):
+    alloc, start, *_ = body.splitlines()
+    base, size = re.fullmatch(OPS["alloc"], alloc.strip()).groups()
+    assert re.fullmatch(OPS["start"], start.strip()).groups() == (size, base)
+    assert body.count(f"@{symbol}(") == 2
+    hooked = body.replace(f"@{symbol}(", "@observe_call(").replace(
+        start, f"{start}\n  call void @observe_slot(ptr {base}, i64 {size})"
+    )
+    _, second = [line for line in hooked.splitlines() if "@observe_call(" in line]
+    copied = hooked.replace(
+        second,
+        f"""  %copy = alloca [2 x i8], align 2
+  %word = load i16, ptr {base}, align 2
+  store i16 %word, ptr %copy, align 2
+"""
+        + second.replace(f"{base},", "%copy,"),
+    )
+    ir += (
+        "\ndeclare void @observe_slot(ptr, i64)\ndeclare i32 @observe_call(ptr, i64)\n"
+    )
+    tables = []
+    for name, instructions in [("generated", hooked), ("copied", copied)]:
+        (source / "observe.ll").write_text(ir.replace(body, instructions))
+        run(
+            source,
+            *cc,
+            "observe.ll",
+            ROOT / "verification/rust/observe.c",
+            f"-DBRIDGE_SYMBOL={symbol}",
+            archive,
+            "-Wl,-dead_strip",
+            "-o",
+            "observe",
+        )
+        lines = run(source, "./observe").splitlines()
+        assert len(lines) == 256, name
+        rows = []
+        for line in lines:
+            marks = line.split(";")
+            for mark in marks:
+                assert re.fullmatch(
+                    r"(input|slot|enter|leave|done)( [0-9]+| \[[0-9]+,[0-9]+\])+",
+                    mark,
+                ), mark
+            rows.append("[" + ", ".join("." + mark for mark in marks) + "]")
+        tables.append(
+            f"def {name} : List (List Mark) := [\n  " + ",\n  ".join(rows) + "]"
+        )
+        print(name, "observed", lines[0], lines[-1])
+    (source.parent / "Observations").write_text("\n\n".join(tables))
 
 
 def variants(source, cc, archive, ir, body, parameter=None):
@@ -315,7 +368,7 @@ int main(void) {{
     archive = source / "target" / TARGET / "release/libalunan_bridge.a"
     run(source, "cc", main, archive, "-o", "exercise")
     run(source, "./exercise")
-    native(source, archive)
+    native(source, archive, symbol)
 
 
 def tools(work):
@@ -579,12 +632,24 @@ def check(work, symbol, env, mutation):
     for name in ["Alunan", *graphs]:
         run(work, "lean", "-o", name + ".olean", name + ".lean", env=env)
     shutil.copy(proof / "Checksum.lean", work)
-    for module in ["Bridge", "Loan", "Window", "Reuse", "Increment", "Native"]:
+    for module in [
+        "Bridge",
+        "Loan",
+        "Window",
+        "Reuse",
+        "Increment",
+        "Native",
+        "Observed",
+    ]:
         template = (proof / f"{module}.lean.in").read_text()
         template = template.replace("BRIDGE_SYMBOL", symbol)
         if module == "Native":
             template = template.replace(
                 "NATIVE_CODE", (work.parent / "NativeCode").read_text()
+            )
+        if module == "Observed":
+            template = template.replace(
+                "OBSERVATIONS", (work.parent / "Observations").read_text()
             )
         (work / f"{module}.lean").write_text(template)
     for module, theorems, bad in [
@@ -616,6 +681,7 @@ def check(work, symbol, env, mutation):
             ],
             None,
         ),
+        ("Observed", ["Observed.linked"], None),
     ]:
         result = subprocess.run(
             ["lean", "-o", module + ".olean", module + ".lean"],
