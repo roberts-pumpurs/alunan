@@ -1,0 +1,25 @@
+version = 1
+
+[[package]]
+name = "journal"
+version = "0.1.0"
+source = "."
+
+[package.dependencies]
+store = ".."
+store_log = "../../store-log"
+
+[[package]]
+name = "store"
+version = "0.1.0"
+source = ".."
+
+[package.dependencies]
+store_log = "../../store-log"
+
+[[package]]
+name = "store_log"
+version = "0.1.0"
+source = "../../store-log"
+
+[package.dependencies]
