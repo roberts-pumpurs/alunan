@@ -4,6 +4,7 @@ import os
 import runpy
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -12,7 +13,7 @@ STORE = PACKAGE.parent / "store"
 PUBLICATION = PACKAGE.parent / "store-publication"
 publication = runpy.run_path(str(PUBLICATION / "verify.py"))
 encode, decode = publication["encode"], publication["decode"]
-readers, run = publication["readers"], publication["run"]
+readers, run, interrupt = publication["readers"], publication["run"], publication["interrupt"]
 OLD = publication["OLD"]
 
 
@@ -31,17 +32,6 @@ def build(compiler, work):
         subprocess.run([compiler, "dump-c", *compact], cwd=PACKAGE, env=env, stdout=out, check=True)
     subprocess.run(["cc", "-std=c11", "-include", PACKAGE / "faults/io.h", source,
                     "-o", work / "compact-faults"], cwd=work, env=env, check=True)
-
-
-def check_operations(data, live):
-    # Compare the operations in order, independent of how many fit in a frame.
-    bodies = bytearray()
-    at = 0
-    while at < len(data):
-        size = int.from_bytes(data[at + 3:at + 5], "big")
-        bodies += data[at + 7:at + 7 + size]
-        at += size + 12
-    assert bodies == b"".join(encode([item])[7:-5] for item in sorted(live.items()))
 
 
 def grants(root, *operations):
@@ -63,11 +53,10 @@ def verify(work):
 
     def rewrite():
         live = decode(log.read_bytes())
+        expected = b"".join(encode([item]) for item in sorted(live.items()))
         run(compact, publish, 0)
-        data = log.read_bytes()
-        replay(root, data, live)
-        check_operations(data, live)
-        return data
+        replay(root, expected, live)
+        return expected
 
     run(compact, publish, 2)
     assert not list(root.iterdir())
@@ -118,13 +107,19 @@ def verify(work):
         ("unknown-after", 6, new, b"other"),
         ("dir-sync", 7, new, None),
         ("dir-close", 8, new, None),
+        ("kill-file-sync", None, OLD, new),
+        ("kill-rename", None, new, None),
     ]:
         case = work / fault
         case.mkdir()
         (case / "store.log").write_bytes(OLD)
-        env = grants(case, "CREATE", "RENAME", "SYNC")
-        run(work / "compact-faults", dict(env, STORE_FAULT=fault), status)
-        replay(case, visible, decode(OLD))
+        env = dict(grants(case, "CREATE", "RENAME", "SYNC"), STORE_FAULT=fault)
+        reopen = partial(replay, case, visible, decode(OLD))
+        if status is None:
+            interrupt(work / "compact-faults", env, reopen)
+        else:
+            run(work / "compact-faults", env, status)
+        reopen()
         others = {p.name: p.read_bytes() for p in case.iterdir() if p.name != "store.log"}
         assert others == ({} if sibling is None else {".alunan-tmp-0": sibling}), fault
 
