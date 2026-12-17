@@ -19,7 +19,9 @@ def verify(work):
     server.write_text(server.read_text() + "\nmod extra;\n")
     module = work / "src/bin/extra/mod.alu"
     module.parent.mkdir()
-    module.write_text("pub fn flag() -> Bool { true }")
+    module.write_text("pub fn flag(x: Bool) -> Bool { x == x }")
+    client = work / "src/bin/client.alu"
+    client.write_text(client.read_text() + "\nfn same(n: u8) -> Bool { n == n }\n")
     shutil.copytree(
         APP / "verify", work / "verify", ignore=shutil.ignore_patterns(".lake")
     )
@@ -83,7 +85,8 @@ def verify(work):
             "dump-lean", "--bin", "server", "--item", "handshake.alu::validVersion"
         ).stdout
     )
-    assert "stale" in run("check", "--locked", status=2).stderr
+    for action in ("check", "lint"):
+        assert "stale" in run(action, "--locked", status=2).stderr
     token = lock()
     assert "untrusted proof" in evidence(trust="", status=2)["diagnostic"]
     assert (
@@ -137,9 +140,17 @@ def verify(work):
     source.write_text(text)
     args = ("--locked", "--bin", "client")
     host = {"ALUNAN_CONNECT": "127.0.0.1:12345"}
-    run("check", *args, trust=token)
-    run("build", *args, trust=token)
     binary = work / "target" / cold["target"] / "websocket/client"
+    assert "warning[alunan/" not in run("check", *args, trust=token).stderr
+    warning = "warning[alunan/self_comparison]"
+    selected = run("lint", *args, trust=token).stderr
+    assert selected.count(warning) == 1 and "src/bin/client.alu:" in selected, selected
+    workspace = run("lint", "--workspace", "--locked", trust=token).stderr
+    assert workspace.count(warning) == 2 and selected in workspace, workspace
+    assert "src/bin/extra/mod.alu:" in workspace, workspace
+    assert not binary.exists() and not binary.with_name("server").exists()
+    print("Only selected roots reported warnings after the required proof passed")
+    run("build", *args, trust=token)
     assert binary.exists() and not binary.with_name("server").exists()
     assert "Usage: client" in run("run", *args, trust=token, status=2, **host).stderr
     print("Client selection checked the server claim and only installed the client")
@@ -160,13 +171,14 @@ def verify(work):
 
     installed = binary.stat()
     source.write_text(text.replace("value.len() > 3", "value.len() > 4"))
-    for action in ("check", "build", "run"):
+    for action in ("check", "lint", "build", "run"):
         err = run(action, *args, trust=token, status=1, **host).stderr
         assert "version open" in err and "Usage: client" not in err, err
+        assert "warning[alunan/" not in err, err
         assert binary.stat() == installed
     assert graph(token, 1)["evidence"]["outcome"] == "open"
     source.write_text(text)
-    print("Changed limit blocked check, installation and execution")
+    print("Changed limit blocked warnings, installation and execution")
 
     proof = work / "verify/Version.lean"
     good = proof.read_text()
