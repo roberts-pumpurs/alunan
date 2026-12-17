@@ -48,8 +48,6 @@ fn main(inputs: &[Bytes]) -> Int {
 }
 """
         cls.compare = checked(status + comparison)
-        # A raw 256 also exits with 2. Compare before the process status conversion.
-        cls.off_by_one = checked(status.replace("<= 255", "<= 256") + comparison)
         cls.choose = checked(CHOOSE)
 
     def test_programs(self):
@@ -61,7 +59,6 @@ fn main(inputs: &[Bytes]) -> Int {
             (checked("fn main() -> Int { 256 }"), {0: 2}),
             (self.count, {0: 1, 1: 2, 2: 3, 254: 255, 255: 2, 256: 2}),
             (self.compare, {0: 41, 1: 2, 254: 41, 255: 2, 256: 2}),
-            (self.off_by_one, {255: 41, 256: 2}),
             (checked(COUNT_BRANCH), {0: 1, 254: 255, 255: 41}),
         ]:
             with self.subTest(dump=dump), tempfile.TemporaryDirectory() as directory:

@@ -43,15 +43,17 @@ class References(unittest.TestCase):
                 out = Path(tmp) / name
                 out.mkdir()
                 source, expected = programs[name]
-                (out / "source.alu").write_text(source.replace("status <= 255", "status <= 256"))
-                bench.build_c(out)
-                command = [out / "c"]
+                (out / "source.alu").write_text(source)
+                bench.build_mlir(out)
+                path = out / "scalar.mlir"
+                # Widen only the helper's bound. Keep the process limit at 255.
+                path.write_text(path.read_text().replace("constant 255", "constant 256", 1))
+                bench.link_mlir(out)
+                command = [out / "mlir"]
                 if name == "argv":
                     self.assertEqual(bench.verify(command, expected)[255], 2)
                 else:
-                    wrong = sp.run(command + ["x"] * 255, capture_output=True)
-                    self.assertEqual(wrong.returncode, 41)
-                    with self.assertRaises(SystemExit):
+                    with self.assertRaisesRegex(SystemExit, r"255 user args returned \(41,"):
                         bench.verify(command, expected)
 
     def test_unexpected_output(self):
