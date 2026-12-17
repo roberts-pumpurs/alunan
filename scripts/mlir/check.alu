@@ -1,0 +1,22 @@
+use core::bytes::{equal, readBig, xorCycle};
+use std::io::{Stdin, readExact};
+
+fn main() -> Int needs Stdin, Stall {
+    let mut size = [0u8; 2];
+    let mut key = [0u8; 4];
+    let mut data = [0u8; 16385];
+    let mut actual = [0u8; 16385];
+    loop {
+        let have = match Stdin.read(&mut size) { Ok(k) => k, Err(_) => { return 1; }, };
+        if have == 0 { break; }
+        match readExact(&mut size[have..2]) { Ok(_) => {}, Err(_) => { return 1; }, };
+        let n = match readBig(&size[0..2]) { Ok(n) => n, Err(_) => { return 2; }, };
+        if n > data.len() { return 3; }
+        match readExact(&mut key) { Ok(_) => {}, Err(_) => { return 4; }, };
+        match readExact(&mut data[0..n]) { Ok(_) => {}, Err(_) => { return 5; }, };
+        xorCycle(&mut data[0..n], &key[0..4]);
+        match readExact(&mut actual[0..n]) { Ok(_) => {}, Err(_) => { return 6; }, };
+        if !equal(&data[0..n], &actual[0..n]) { return 7; }
+    }
+    0
+}
