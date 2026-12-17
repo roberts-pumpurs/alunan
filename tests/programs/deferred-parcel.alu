@@ -1,0 +1,48 @@
+use alloc::*;
+use std::io::*;
+
+struct Parcel<A, B> { data: Buffer<A>, label: String<B> }
+
+fn pack<Y, X>(left: &mut Allocator<X>, right: &mut Allocator<Y>) -> Parcel<X, Y>
+    needs Alloc<X>, Free<X>, Alloc<Y>, Free<Y> {
+    let mut buffer: Buffer<X> = Buffer.empty();
+    let mut text: String<Y> = String.empty();
+    discard appendGrowing(&mut buffer, b"data", left);
+    discard text.appendGrowing("label", right);
+    Parcel { label: move text, data: move buffer }
+}
+
+fn release<X, Y>(parcel: Parcel<X, Y>, left: &mut Allocator<X>, right: &mut Allocator<Y>)
+    -> Unit needs Free<X>, Free<Y> {
+    let { data, label } = move parcel;
+    String.free(move label, right);
+    Buffer.free(move data, left);
+}
+
+fn run<X, Y>(suffix: Bytes, left: &mut Allocator<X>, right: &mut Allocator<Y>)
+    -> Result<Bool, OutOfMemory | WriteError> needs Alloc<X>, Free<X>, Alloc<Y>, Free<Y>, Stdout {
+    let mut parcel = pack(left, right);
+    defer release(move parcel, left, right);
+    appendGrowing(&mut parcel.data, suffix, left)?;
+    parcel.label.appendGrowing("!", right)?;
+    Stdout.line(parcel.data.bytes())?;
+    Stdout.line(bytes(parcel.label.asStr()))?;
+    Ok(true)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Alloc, Free, Reset, Stdout {
+    let mut first = Arena.fixed(12);
+    let mut second = Arena.fixed(15);
+    let result = with allocator(second) as right<R> {
+        with allocator(first) as left<L> {
+            run(b"+", left, right)
+        }
+    };
+    first.reset();
+    second.reset();
+    match move result {
+        Ok(_) => 0,
+        Err(_: OutOfMemory) => 1,
+        Err(_: WriteError) => 2,
+    }
+}

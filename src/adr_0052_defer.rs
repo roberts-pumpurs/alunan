@@ -15,7 +15,11 @@ pub struct Release {
 #[derive(Clone, Copy)]
 pub enum Action {
     Free(LocalId),
-    Call { function: usize, allocator: LocalId },
+    Call {
+        function: usize,
+        first: LocalId,
+        second: Option<LocalId>,
+    },
     Rust(crate::adr_0092_binding_generation::OwnerId),
 }
 
@@ -28,13 +32,17 @@ impl Release {
             },
             Action::Call {
                 function,
-                allocator,
+                first,
+                second,
             } => Op::Call(
                 crate::data::Target::Function(crate::effects::Call {
                     function,
                     providers: vec![],
                 }),
-                vec![owner, allocator],
+                match second {
+                    Some(other) => vec![owner, first, other],
+                    None => vec![owner, first],
+                },
                 None,
             ),
             Action::Rust(id) => Op::Rust(
@@ -222,5 +230,189 @@ mod storage_swap {
             .err()
             .unwrap();
         assert!(e.message.contains("already borrowed"));
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/support/deferred_parcel.rs"]
+mod deferred_parcel;
+
+#[cfg(test)]
+mod parcel_tests {
+    use super::deferred_parcel::{SOURCE, programs};
+    use crate::{
+        allocation::{Allocator, Fixed},
+        compiler::compile,
+        effects::FailingLine,
+        stream::Failure,
+    };
+    use std::{cell::RefCell, io};
+
+    #[test]
+    fn deferred_parcel_frees_current_blocks_in_their_own_arenas() {
+        struct Pool<'a> {
+            arena: Fixed,
+            released: &'a RefCell<Vec<String>>,
+        }
+
+        impl Allocator for Pool<'_> {
+            fn allocate(&mut self, size: usize) -> Result<Vec<u8>, Failure> {
+                (&self.arena).allocate(size)
+            }
+
+            fn free(&mut self, block: Vec<u8>) {
+                self.released
+                    .borrow_mut()
+                    .push(String::from_utf8(block.clone()).unwrap());
+                (&self.arena).free(block);
+            }
+        }
+
+        let all = &["data", "label", "label!", "data+"][..];
+        for source in programs() {
+            let program = compile(&source).unwrap();
+            for (first, second, fail_write, result, order) in [
+                (12, 15, 0, Ok(true), all),
+                (3, 15, 0, Ok(true), &["label", "label!", "+"]),
+                (12, 4, 0, Ok(true), &["data", "!", "data+"]),
+                (0, 15, 0, Err(Failure::OutOfMemory), &["label"]),
+                (12, 0, 0, Err(Failure::OutOfMemory), &["data", "data+"]),
+                (0, 0, 0, Err(Failure::OutOfMemory), &[]),
+                (4, 15, 0, Err(Failure::OutOfMemory), &["label", "data"]),
+                (
+                    12,
+                    5,
+                    0,
+                    Err(Failure::OutOfMemory),
+                    &["data", "label", "data+"],
+                ),
+                (
+                    12,
+                    15,
+                    2,
+                    Err(Failure::Write(io::ErrorKind::BrokenPipe)),
+                    all,
+                ),
+            ] {
+                let released = RefCell::new(vec![]);
+                let pool = |size| Pool {
+                    arena: Fixed::new(size),
+                    released: &released,
+                };
+                let mut left = pool(first);
+                let mut right = pool(second);
+                assert_eq!(
+                    program.stream_with_allocators(
+                        b"+",
+                        &mut io::empty(),
+                        &mut FailingLine(0, fail_write, vec![]),
+                        &mut [&mut left, &mut right],
+                    ),
+                    Some(result)
+                );
+                assert_eq!(*released.borrow(), order);
+                left.arena.reset();
+                right.arena.reset();
+            }
+        }
+    }
+
+    fn reject(source: &str, reason: &str) {
+        let err = compile(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert!(err.message.contains(reason), "{err:?} expected {reason}");
+    }
+
+    #[test]
+    fn deferred_parcel_checks_both_exclusive_arguments_and_free_effects() {
+        let call = "release(move parcel, left, right)";
+        for (replacement, reason) in [
+            ("release(move parcel, right, left)", "expected X, found Y"),
+            ("release(move parcel, left, left)", "already borrowed"),
+            ("release(parcel, left, right)", "infallible release"),
+            ("release(move parcel, left)", "infallible release"),
+        ] {
+            reject(&SOURCE.replace(call, replacement), reason);
+        }
+
+        reject(
+            "fn free<X, Y>(b: Buffer<X>, x: &mut Allocator<X>, y: &mut Allocator<Y>) -> Unit needs Free<X> {
+                Buffer.free(move b, x);
+            }
+            fn bad<X, Y>(b: Buffer<X>, x: &mut Allocator<X>, y: &mut Allocator<Y>) -> Unit needs Free<X> {
+                defer free(move b, x, y);
+            }",
+            "infallible release",
+        );
+
+        let caller = format!("{SOURCE}
+            fn cleanup<A, B, C>(p: Parcel<A, B>, a: &mut Allocator<A>, b: &mut Allocator<B>, c: &mut Allocator<C>)
+                -> Unit needs Free<A>, Free<B> {{
+                defer release(move p, a, b);
+            }}");
+        compile(&caller).unwrap();
+        reject(
+            &caller.replace("move p, a, b", "move p, a, c"),
+            "expected B, found C",
+        );
+        for (only, missing) in [("Free<A>", "Free<B>"), ("Free<B>", "Free<A>")] {
+            reject(
+                &caller.replace("Free<A>, Free<B>", only),
+                &format!("release requires {missing}"),
+            );
+        }
+    }
+
+    #[test]
+    fn deferred_parcel_rejects_fallible_releases() {
+        let fallible = SOURCE
+            .replace("-> Unit needs", "-> Result<Unit, WriteError> needs")
+            .replace(
+                "Buffer.free(move data, left);",
+                "Buffer.free(move data, left); Ok(())",
+            );
+        reject(&fallible, "infallible release");
+        reject(
+            &SOURCE.replace("-> Unit needs", "-> Unit needs Panic,"),
+            "infallible release",
+        );
+    }
+
+    #[test]
+    fn deferred_parcel_rejects_competing_moves_and_escaping_field_views() {
+        let declaration = "defer release(move parcel, left, right);";
+        for competing in [
+            "let { data, label } = move parcel;",
+            "release(move parcel, left, right);",
+            declaration,
+        ] {
+            reject(
+                &SOURCE.replace(declaration, &format!("{declaration} {competing}")),
+                "reserved by defer",
+            );
+        }
+        for view in ["parcel.data.bytes()", "bytes(parcel.label.asStr())"] {
+            let escaped = format!("{SOURCE}
+                fn show<X, Y>(parcel: Parcel<X, Y>, left: &mut Allocator<X>, right: &mut Allocator<Y>)
+                    -> Unit needs Free<X>, Free<Y>, Stdout {{
+                    let view = -> Bytes {{ {declaration} {view} }};
+                    discard Stdout.line(view);
+                }}");
+            reject(&escaped, "invalidate borrowed bytes");
+        }
+    }
+
+    #[test]
+    fn deferred_parcel_requires_a_live_owner_on_error_and_a_transfer_on_success() {
+        let on_error = SOURCE.replace("defer release", "errdefer release");
+        reject(&on_error, "without releasing or transferring");
+        reject(
+            &on_error.replace(
+                "Stdout.line(bytes(parcel.label.asStr()))?;",
+                "release(move parcel, left, right); Stdout.line(suffix)?;",
+            ),
+            "moved struct",
+        );
     }
 }

@@ -345,9 +345,15 @@ impl Builder<'_> {
             return Ok(release);
         }
         let invalid = || {
+            let form = match &expr.kind {
+                Kind::Call(_, args) | Kind::Method(_, _, args) if args.len() == 3 => {
+                    "release(move record, left, right)"
+                }
+                _ => "release(move owner, alloc)",
+            };
             Error::new(
                 expr.span.clone(),
-                "defer requires an infallible release of the form release(move owner, alloc)",
+                format!("defer requires an infallible release of the form {form}"),
             )
         };
         let (function, args) = match &expr.kind {
@@ -369,8 +375,16 @@ impl Builder<'_> {
             _ => return Err(invalid()),
         };
         let callee = &self.signatures[function];
-        let [(_, expected), (_, Ty::Allocator(_))] = callee.params.as_slice() else {
+        let [(_, expected), (_, Ty::Allocator(_)), extra @ ..] = callee.params.as_slice() else {
             return Err(invalid());
+        };
+        let [owner, alloc, rest @ ..] = args.as_slice() else {
+            return Err(invalid());
+        };
+        let second = match (expected, extra, rest) {
+            (_, [], []) => None,
+            (Ty::Record(r), [(_, Ty::Allocator(_))], [arg]) if r.two_brands() => Some(arg),
+            _ => return Err(invalid()),
         };
         if !callee.owners.contains_key(&0)
             || !expected.holds_buffer()
@@ -386,34 +400,39 @@ impl Builder<'_> {
                 "a deferred release must consume owned storage, return Unit and require only Free",
             ));
         }
-        let [owner, alloc] = args.as_slice() else {
-            return Err(invalid());
-        };
         let Kind::Move(name) = &owner.kind else {
             return Err(invalid());
         };
         let (id, _) = self.access(name, &owner.span, Access::Exclusive)?;
         // The signature and caller number their allocators independently.
-        // Match the entire owner shape here, then bind the allocator below.
+        // Match the entire owner shape here, then bind the allocators below.
         let shape = |ty| crate::identity::substitute(ty, |_| 0);
         if shape(*expected) != shape(self.ty(id)) {
             return Err(self.mismatch(&owner.span, shape(*expected), shape(self.ty(id))));
         }
         let start = self.loans.len();
         let (allocator, _) = self.resource(alloc, Resource::Allocator)?;
-        self.loans.truncate(start);
-        let args = [
+        let mut types = vec![
             (self.ty(id), &owner.span),
             (self.ty(allocator), &alloc.span),
         ];
-        let (_, effects) = crate::identity::instantiate(callee, &self.brands, &args)?;
+        let second = if let Some(arg) = second {
+            let (other, _) = self.resource(arg, Resource::Allocator)?;
+            types.push((self.ty(other), &arg.span));
+            Some(other)
+        } else {
+            None
+        };
+        self.loans.truncate(start);
+        let (_, effects) = crate::identity::instantiate(callee, &self.brands, &types)?;
         self.require(&effects, &expr.span, &callee.name)?;
         Ok(Release {
             timing,
             owner: id,
             action: Action::Call {
                 function,
-                allocator,
+                first: allocator,
+                second,
             },
             span: expr.span.clone(),
         })

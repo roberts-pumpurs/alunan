@@ -4751,3 +4751,52 @@ fn if_let_runs_only_reached_guards_and_reuses_the_proved_index() {
 fn if_let_inspects_cursor_bytes_and_views_before_a_move() {
     compare_statuses("if-let-option", &[0]);
 }
+
+#[path = "support/deferred_parcel.rs"]
+mod deferred_parcel;
+
+#[test]
+fn deferred_parcel_releases_each_request_before_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("parcel.alu");
+    let exe = dir.path().join("parcel");
+    for source in deferred_parcel::programs() {
+        for (first, second, sizes, order, fail, writes, status, output) in [
+            (
+                12,
+                15,
+                &[4, 5, 8, 10][..],
+                "1243",
+                "0",
+                "2",
+                0,
+                "data+\nlabel!\n",
+            ),
+            (3, 15, &[4, 5, 1, 10], "243", "0", "2", 0, "+\nlabel!\n"),
+            (12, 4, &[4, 5, 8, 1], "143", "0", "2", 0, "data+\n!\n"),
+            (0, 15, &[4, 5, 1], "2", "0", "0", 1, ""),
+            (12, 0, &[4, 5, 8, 1], "13", "0", "0", 1, ""),
+            (0, 0, &[4, 5, 1], "", "0", "0", 1, ""),
+            (4, 15, &[4, 5, 8], "21", "0", "0", 1, ""),
+            (12, 5, &[4, 5, 8, 10], "123", "0", "0", 1, ""),
+            (12, 15, &[4, 5, 8, 10], "1243", "2", "2", 2, "data+\n"),
+        ] {
+            fs::write(
+                &file,
+                source
+                    .replace("fixed(12)", &format!("fixed({first})"))
+                    .replace("fixed(15)", &format!("fixed({second})")),
+            )
+            .unwrap();
+            sanitized_arena(file.to_str().unwrap(), sizes, order.len(), 2, &exe);
+            let native = Command::new(&exe)
+                .env("ALUNAN_TEST_ARENA_ORDER", order)
+                .args(["8", "0", "0", fail, "0", writes])
+                .output()
+                .unwrap();
+            assert_eq!(native.status.code(), Some(status), "{native:?}");
+            assert_eq!(native.stdout, output.as_bytes());
+            assert!(native.stderr.is_empty(), "{native:?}");
+        }
+    }
+}
