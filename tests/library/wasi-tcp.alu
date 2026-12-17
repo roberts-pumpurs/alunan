@@ -1,11 +1,13 @@
 use std::wasi::{Environment, Network, TcpCreate, TcpConnect, Poll, TcpSend, TcpReceive, WasiTcpError, exchangeLoopback};
 
 fn main() -> Int needs Environment, Network, TcpCreate, TcpConnect, Poll, TcpSend, TcpReceive, Stall {
-    let request = [97u8; 4097];
+    let mut request = [97u8; 4097];
+    request[4096] = 33u8;
     let mut reply = [0u8; 5];
     match exchangeLoopback(8080, &request[0..request.len()], &mut reply) {
         Ok(_) => {
-            if reply[0] != 0u8 || reply[1] != 255u8 || reply[4] != 42u8 {return 1;}
+            if reply[0] != 0u8 || reply[1] != 255u8 || reply[2] != 97u8
+                || reply[3] != 98u8 || reply[4] != 42u8 {return 1;}
             0
         },
         Err(_) => 1,

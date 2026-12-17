@@ -1,4 +1,4 @@
 schema = 2
 targets = ["thumbv6m-none-eabi"]
 revision = 1
-digest = "c7c672e1c30f530daf8b98a2106675d1c0a811a2d9078c2a4ed21418a21d58e4"
+digest = "e03c64e3eb1969b52478e1dff50b9a949a1daa739677f1c04445a2a548d58ed1"

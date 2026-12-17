@@ -72,7 +72,7 @@ function test(mode, expected) {
         "wasi:io/streams@0.2.12": {
             "[method]output-stream.blocking-write-and-flush"(id, ptr, size, p) {
                 assert.equal(id, 5);
-                assert.deepEqual(Buffer.from(instance.exports.memory.buffer, ptr, size), Buffer.alloc(size, 97));
+                assert.deepEqual(Buffer.from(instance.exports.memory.buffer, ptr, size), Buffer.alloc(size, size === 1 ? 33 : 97));
                 calls.push("write " + size);
                 word(p, Number(size === 1 && (mode === "write" || mode === "closed")));
                 word(p + 4, Number(mode === "closed"));
@@ -87,7 +87,7 @@ function test(mode, expected) {
                     word(p, 1);
                     word(p + 4, Number(mode === "eof"));
                     word(p + 8, 6);
-                } else bytes(p + 4, mode === "zero" ? [] : mode === "excess" ? [1, 2, 3, 4] : [1, 2, 42]);
+                } else bytes(p + 4, mode === "zero" ? [] : mode === "excess" ? [1, 2, 3, 4] : [97, 98, 42]);
             },
             "[resource-drop]input-stream"(id) { calls.push("drop " + id); },
             "[resource-drop]output-stream"(id) { calls.push("drop " + id); },

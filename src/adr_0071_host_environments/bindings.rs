@@ -96,6 +96,16 @@ pub(super) const LOOPBACK: &[Binding] = bindings! {
     TcpReceive.receive => exchange_bytes in "adr_0071_host_environments/wasi_tcp.c", "io/streams";
 };
 
+const LOOPBACK_STREAMS: &[Binding] = bindings! {
+    Environment.peer => get_environment in "adr_0071_host_environments/wasi_tcp.c", "cli/environment";
+    Network.instance => connect_loopback in "adr_0071_host_environments/wasi_tcp.c", "sockets/types";
+    TcpCreate.create => create_tcp_socket in "adr_0071_host_environments/wasi_tcp.c", "sockets/types";
+    TcpConnect.exchange => TcpConnect_exchange in "adr_0071_host_environments/wasi_tcp.c", "sockets/types";
+    Poll.block => connect_loopback in "adr_0071_host_environments/wasi_tcp.c", "sockets/types";
+    TcpSend.send => send_request in "adr_0071_host_environments/wasi_tcp.c", "sockets/types";
+    TcpReceive.receive => receive_reply in "adr_0071_host_environments/wasi_tcp.c", "sockets/types";
+};
+
 const COMPONENT: &[Binding] = bindings! {
     WasiPreopens.directories => wasi_directories in "adr_0071_host_environments/wasi_file.c", "filesystem/preopens";
     WasiOpen.openAt => wasi_open_at in "adr_0071_host_environments/wasi_file.c", "filesystem/types";
@@ -144,10 +154,10 @@ impl Backend {
             Self::Wasi(_) => COMPONENT,
             Self::Thumb => BOARD,
         };
-        let tcp = if self == Self::Wasi("0.2.12") {
-            LOOPBACK
-        } else {
-            &[]
+        let tcp = match self {
+            Self::Wasi("0.2.12") => LOOPBACK,
+            Self::Wasi("0.3.3") => LOOPBACK_STREAMS,
+            _ => &[],
         };
         rows.iter().chain(tcp)
     }
