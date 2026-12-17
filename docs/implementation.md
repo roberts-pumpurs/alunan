@@ -129,7 +129,7 @@ first caller. Each step below can fail independently.
 - [x] [Measure peak memory](adr/0501-fetch.md#slow-consumer) under a slow consumer.
 - [x] [Follow redirects on the same origin](adr/0503-fetch-redirects.md). Verify that a different destination receives no connection.
 - [x] [Stream a PUT from stdin](adr/0504-streaming-put.md). End the body only on clean input and require a 204 response and successful close.
-- [ ] Check connection reuse with an independent peer.
+- [x] [Reuse one connection](adr/0505-batch.md). Have the peer wait for all eight requests before replying.
 - [x] [Reproduce the Rust TLS build refusal](adr/0520-rust-tls-client.md)
       with the locked client and provider graphs separately.
 - [x] Check [a standalone TLS client](adr/0521-native-tls-records.md)

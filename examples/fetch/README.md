@@ -32,6 +32,9 @@ id,title
 7,"Fix a, b"
 ```
 
+To fetch two to eight paths from the same server, use
+[`batch`](BATCH.md). To send a PUT, see [Upload bytes from stdin](#upload-bytes-from-stdin).
+
 ## Choose the destination
 
 ```text

@@ -134,6 +134,14 @@ impl Request {
     }
 
     pub fn send(&self, stream: &TcpStream) -> Result<Unit, SendFailure> needs NetSend, Stall, Suspend {
+        self.sendWithEnding(stream, b"\r\nConnection: close\r\n\r\n")
+    }
+
+    pub fn sendPersistent(&self, stream: &TcpStream) -> Result<Unit, SendFailure> needs NetSend, Stall, Suspend {
+        self.sendWithEnding(stream, b"\r\n\r\n")
+    }
+
+    fn sendWithEnding(&self, stream: &TcpStream, ending: Bytes) -> Result<Unit, SendFailure> needs NetSend, Stall, Suspend {
         let deadline = match NetSend.deadline(stream, 5000u32) {
             Ok(value) => move value,
             Err(e) => { return Err(SendFailure.Write(0, move e)); },
@@ -143,7 +151,7 @@ impl Request {
         sendAllBefore(stream, &deadline, self.path)?;
         sendAllBefore(stream, &deadline, b" HTTP/1.1\r\nHost: ")?;
         sendAllBefore(stream, &deadline, self.host)?;
-        sendAllBefore(stream, &deadline, b"\r\nConnection: close\r\n\r\n")
+        sendAllBefore(stream, &deadline, ending)
     }
 }
 

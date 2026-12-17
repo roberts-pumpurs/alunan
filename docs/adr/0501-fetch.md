@@ -60,9 +60,11 @@ Send one request per connection. Accept 200 for a document and 204
 for an empty GET or HEAD response. A partial response such as 206
 cannot stand in for the requested document. A direct fetch rejects redirects.
 [`--follow`](0503-fetch-redirects.md) resolves Location and checks
-the original authority before each new connection. Reuse would require retaining unread response bytes
-and tracking the next method. HTTPS would require a trust policy and
-peer identity checks before sending any request bytes.
+the original authority before each new connection. The separate
+[batch command](0505-batch.md) keeps unread bytes for the next response.
+[Uploads](0504-streaming-put.md) accept only a final 204 and never retry.
+HTTPS still needs explicit trust and peer identity checks before any
+application bytes leave the client.
 
 ## Slow consumer
 

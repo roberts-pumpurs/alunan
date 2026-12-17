@@ -363,6 +363,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0502. Check the requested authority before DNS lookup](adr/0502-tcp-authority.md) | Implemented for native TCP | Trace a mismatched request name to a denial before lookup. |
 | [0503. Follow HTTP redirects only within the requested origin](adr/0503-fetch-redirects.md) | Implemented for fetch | Trace a relative Location to the next authorized request. |
 | [0504. Stream one HTTP PUT from stdin](adr/0504-streaming-put.md) | Implemented over HTTP/1.1 | Find the only path that writes the final zero-length chunk. |
+| [0505. Pipeline a bounded batch on one checked connection](adr/0505-batch.md) | Implemented over HTTP/1.1 | Find how the client handles the next reply in the same read. |
 | [0510. Decode one issue at a time into caller storage](adr/0510-document-records.md) | Implemented for issue arrays | Trace a malformed record to its byte offset and check whether any output escaped. |
 | [0511. Return a record or the end of input](adr/0511-record-payloads.md) | Implemented for Result successes | Follow the row from the JSON decoder to the CSV filter. |
 | [0520. Keep TCP in Alunan and use Rust for TLS records](adr/0520-rust-tls-client.md) | Proposed | Find which build inputs block HTTPS and what the client must verify before sending a request. |

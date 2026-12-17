@@ -155,7 +155,9 @@ backpressure. A direct fetch rejects redirects. With
 match the original name and port. The client stops after five redirects.
 The [upload command](adr/0504-streaming-put.md) streams a chunked PUT
 from stdin and requires a final 204 and successful close. It never
-retries or follows a redirect. Connection reuse remains open.
+retries or follows a redirect. [`batch`](adr/0505-batch.md) sends two to
+eight GET or HEAD requests on one connection. It checks every path
+before connecting and keeps replies in request order.
 
 The [TLS probe](adr/0520-rust-tls-client.md) stops before compilation.
 Both rustls 0.23.46 and ring 0.17.14 require build scripts that the Rust

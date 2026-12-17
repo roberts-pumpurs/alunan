@@ -229,6 +229,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0501. Stream HTTP bytes and validate issues before writing CSV](0501-fetch.md)
 * [0503. Follow HTTP redirects only within the requested origin](0503-fetch-redirects.md)
 * [0504. Stream one HTTP PUT from stdin](0504-streaming-put.md)
+* [0505. Pipeline a bounded batch on one checked connection](0505-batch.md)
 * [0510. Decode one issue at a time into caller storage](0510-document-records.md)
 * [0511. Return a record or the end of input](0511-record-payloads.md)
 * [0520. Keep TCP in Alunan and use Rust for TLS records](0520-rust-tls-client.md)

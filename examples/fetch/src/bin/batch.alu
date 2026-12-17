@@ -1,0 +1,157 @@
+use fetch::{Command, RequestError, request};
+use http_codec::{Body, Framing, HeadState, Method, readBody, readHead, resetBody, startBody};
+use std::io::{ReadError, Stderr, Stdout, WriteError, writeAllWhenReady};
+use std::net::{ConnectError, NetClose, NetConnect, NetReceive, NetSend, Resolve, SendFailure, TcpStream, withResolvedConnectionTo};
+
+fn fail(message: Bytes) -> Int needs Stderr {
+    discard Stderr.line(message);
+    1
+}
+
+enum ResponseError { Head, Close, Status, Body, Output }
+
+struct Responses {
+    remaining: usize,
+    used: usize,
+    readingHead: Bool,
+}
+
+impl Responses {
+    fn consume(&mut self, body: &mut Body, method: Method, scratch: &mut [u8], input: Bytes, eof: Bool)
+        -> Result<usize, ResponseError> needs Stdout, Stall, Suspend {
+        let mut at = 0;
+        if self.readingHead {
+            let used = self.used;
+            let Ok(head) = readHead(method, &mut scratch, used, input, eof) else {
+                return Err(ResponseError.Head);
+            };
+            if head.consumed > input.len() || used > scratch.len() || head.consumed > scratch.len() - used {
+                return Err(ResponseError.Head);
+            }
+            if self.remaining > 1 && head.close {
+                return Err(ResponseError.Close);
+            }
+            if head.state == HeadState.More {
+                self.used = used + head.consumed;
+                return Ok(head.consumed);
+            }
+            self.used = 0;
+            if head.state == HeadState.Interim { return Ok(head.consumed); }
+            if head.status != 200 && head.status != 204 { return Err(ResponseError.Status); }
+            resetBody(&mut body, head.framing, head.length);
+            self.readingHead = false;
+            at = head.consumed;
+        }
+        let bytes = &input[at..input.len()];
+        let Ok(step) = readBody(&mut body, &mut scratch, bytes, eof) else {
+            return Err(ResponseError.Body);
+        };
+        if step.start > step.end || step.end > step.consumed || step.consumed > bytes.len() {
+            return Err(ResponseError.Body);
+        }
+        if step.start < step.end {
+            let Ok(_written) = writeAllWhenReady(&bytes[step.start..step.end]) else {
+                return Err(ResponseError.Output);
+            };
+        }
+        if step.done {
+            if self.remaining == 0 { return Err(ResponseError.Head); }
+            self.remaining -= 1;
+            self.readingHead = true;
+        }
+        Ok(at + step.consumed)
+    }
+}
+
+fn receive(stream: &TcpStream, method: Method, count: usize) -> Int
+    needs NetReceive, Stdout, Stderr, Stall, Suspend {
+    let deadline = match NetReceive.deadline(stream, 5000u32) {
+        Ok(value) => move value,
+        Err(ReadError.Cancelled) => { return fail(b"Fetch cancelled"); },
+        Err(_) => { return fail(b"Could not read response"); },
+    };
+    let mut buffer = [0u8; 4096];
+    let mut scratch = [0u8; 16384];
+    let mut replies = Responses {
+        remaining: count, used: 0, readingHead: true,
+    };
+    let mut body = startBody(Framing.Empty, 0);
+    loop {
+        let n = match NetReceive.readBefore(stream, &deadline, &mut buffer) {
+            Ok(size) => size,
+            Err(ReadError.Cancelled) => { return fail(b"Fetch cancelled"); },
+            Err(ReadError.TimedOut) => { return fail(b"Response timed out"); },
+            Err(_) => { return fail(b"Could not read response"); },
+        };
+        let mut at = 0;
+        while at <= n {
+            if n > buffer.len() { return fail(b"Could not read response"); }
+            let consumed = match replies.consume(&mut body, method, &mut scratch, &buffer[at..n], n == 0) {
+                Ok(size) => size,
+                Err(ResponseError.Head) => { return fail(b"Invalid or incomplete HTTP response head"); },
+                Err(ResponseError.Close) => { return fail(b"Connection closes before the last response"); },
+                Err(ResponseError.Status) => { return fail(b"Unexpected HTTP status"); },
+                Err(ResponseError.Body) => { return fail(b"Invalid or incomplete HTTP response body"); },
+                Err(ResponseError.Output) => { return fail(b"Could not write to stdout"); },
+            };
+            if replies.remaining == 0 { return 0; }
+            if consumed == 0 || consumed > n - at { return fail(b"Invalid or incomplete HTTP response"); }
+            at += consumed;
+            if at == n { break; }
+        }
+        if n == 0 { return fail(b"Invalid or incomplete HTTP response"); }
+    }
+}
+
+fn connected(argv: &[Bytes], stream: &TcpStream) -> Int
+    needs NetSend, NetReceive, Stdout, Stderr, Stall, Suspend {
+    let mut i = 3;
+    while i < argv.len() {
+        let Ok(req) = request(argv[1], argv[2], argv[i]) else { return fail(b"Invalid request"); };
+        let last = i + 1 == argv.len();
+        let sent = if last { req.send(stream) } else { req.sendPersistent(stream) };
+        match move sent {
+            Ok(_) => {},
+            Err(SendFailure.Write(_, cause)) => match move cause {
+                WriteError.Cancelled => { return fail(b"Fetch cancelled"); },
+                WriteError.TimedOut => { return fail(b"Request write timed out"); },
+                _: WriteError => { return fail(b"Could not send request"); },
+            },
+            Err(_) => { return fail(b"Could not send request"); },
+        };
+        if last { return receive(stream, req.method(), argv.len() - 3); }
+        i += 1;
+    }
+    fail(b"Missing request")
+}
+
+fn main(argv: &[Bytes]) -> Int
+    needs Resolve, NetConnect, NetClose, NetSend, NetReceive, Stdout, Stderr, Stall, Suspend {
+    let usage = b"Usage: batch GET|HEAD HOST:PORT PATH PATH ...";
+    if argv.len() < 5 || argv.len() > 11 { return fail(usage); }
+    let authority = argv[2];
+    let command = argv[1];
+    let mut i = 3;
+    while i < argv.len() {
+        let path = argv[i];
+        if path.len() > 1024 { return fail(b"Path exceeds 1024 bytes"); }
+        match request(command, authority, path) {
+            Ok(req) => { if req.command == Command.IssuesCsv { return fail(usage); } },
+            Err(RequestError.Command) => { return fail(usage); },
+            Err(RequestError.Host) => { return fail(b"Expected a DNS name and port in HOST:PORT"); },
+            Err(RequestError.Path) => { return fail(b"Invalid HTTP request path"); },
+        };
+        i += 1;
+    }
+    match withResolvedConnectionTo(authority, bind(connected, argv)) {
+        Ok(outcome) => outcome,
+        Err(FinishError.Work(cause)) => match move cause {
+            ConnectError.Cancelled => fail(b"Connection cancelled"),
+            ConnectError.TimedOut => fail(b"Connection timed out"),
+            ConnectError.AddressDenied => fail(b"Requested host or resolved address denied"),
+            _: ConnectError => fail(b"Could not resolve or connect to host"),
+        },
+        Err(FinishError.Cleanup(_, _)) => fail(b"TCP close failed"),
+        Err(FinishError.Both(_, _)) => fail(b"TCP setup and close failed"),
+    }
+}
