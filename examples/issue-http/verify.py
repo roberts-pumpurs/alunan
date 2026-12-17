@@ -54,8 +54,13 @@ def exercise(address, server):
 
     exchange(address, POST + b"0\r\n\r\n",
              response(b"201 Created", b'{"id":41,"version":1,"title":"","open":true}'))
-    exchange(address, POST + b"1024\r\n\r\n" + b"\0" * 1024,
-             response(b"201 Created", b'{"id":41,"version":1,"title":"' + b"\\u0000" * 1024 + b'","open":true}'))
+    head = (b"PUT /issues/9223372036854775807 HTTP/1.1\r\nHost: localhost\r\n"
+            b'If-Match: "9223372036854775806"\r\nIssue-Open: false\r\n'
+            b"Content-Type: text/plain\r\nContent-Length: 1024\r\nAuthorization: ")
+    padded = head + b"x" * (4096 - len(head) - 4) + b"\r\n\r\n"
+    edited = (b'{"id":9223372036854775807,"version":9223372036854775807,"title":"'
+              + b"\\u0000" * 1024 + b'","open":false,"eventId":7000000000000000051}')
+    exchange(address, padded + bytes(1024), response(b"200 OK", edited))
     exchange(address, b"PUT /issues/6000000000000000039 HTTP/1.1\r\nHost: localhost\r\n"
              b'If-Match: "9223372036854775806"\r\nIssue-Open: false\r\n'
              b"Authorization: Bearer fixture-only\r\nConnection: close\r\n"
@@ -114,9 +119,13 @@ def verify(binary):
 
 
 if __name__ == "__main__":
+    compiler = Path(sys.argv[1]).resolve()
+    probe = subprocess.run([compiler, "check", "probes/serve-tool.alu"], cwd=SERVER.parent,
+                           capture_output=True, timeout=30)
+    assert probe.returncode == 2 and b"a worker cannot supervise a child process" in probe.stderr
     with TemporaryDirectory(dir=SERVER) as work:
         binary = Path(work) / "issue_server"
-        subprocess.run([Path(sys.argv[1]).resolve(), "build", "--locked", "-o", binary],
+        subprocess.run([compiler, "build", "--locked", "-o", binary],
                        cwd=SERVER, check=True)
         verify(binary)
     print("Issue HTTP replies, EOF, denied grants, timeout and cancellation passed.")
