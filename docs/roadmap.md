@@ -96,8 +96,12 @@ the remaining P2 extensions.
    [Compiled return paths](adr/0222-admission-returns.md) check rollback
    and retirement. Skipping one rollback leaves six replies unchanged
    but loses capacity. Slot ownership and context switches remain
-   assumptions. Next, check a second message on the same connection
-   across a new fragment sequence.
+   assumptions. [Consecutive messages](adr/0235-consecutive-fragment-sequences.md)
+   now cover binary `abc`, then text `new`, on a single admission.
+   Reject a stale echo or wrong recipient with unchanged counters.
+   The dispatch model checks ASCII chunks of at most four bytes and
+   messages of at most 125 bytes. Next, split a UTF-8 character across
+   fragments and compare the validator offset with the native trace.
 5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
    uses Charon and Aeneas on the generated entry. Run the
    [proof test](../examples/rust-checksum/README.md#check-the-proof).

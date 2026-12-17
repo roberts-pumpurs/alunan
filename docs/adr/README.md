@@ -298,6 +298,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0212. Prove admission capacity for every finite worker schedule](0212-capacity-conservation.md)
 * [0214. Check storage across WebSocket admissions and retirements](0214-live-dispatch-storage.md)
 * [0222. Check which dispatcher branches return a reservation](0222-admission-returns.md)
+* [0235. Check consecutive fragmented messages on one admission](0235-consecutive-fragment-sequences.md)
 * [0139. Report refinement](0139-report-refinement.md)
 * [0106. Formal models of effects and handlers](0100_formal_verification/0106-effects.md)
 * [0107. Veil protocol verification](0100_formal_verification/0107-veil.md)

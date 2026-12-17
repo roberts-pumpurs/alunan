@@ -280,6 +280,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0232. Grant native entropy to one Rust std crate](adr/0232-rust-native-entropy.md) | Accepted for the prototype | Grant one Rust std crate the imports for seeding a hash map. Check them in isolation before linking host adapters. |
 | [0233. Prove early returns before a loop](adr/0233-entry-guards.md) | Accepted for the prototype | Use each branch fact to check a return or continue to loop induction. |
 | [0234. Trace partial writes in writeAll](adr/0234-partial-writes.md) | Accepted for the prototype | Check the bytes offered by the standard library after a short write and the confirmed count on failure. |
+| [0235. Check consecutive fragmented messages on one admission](adr/0235-consecutive-fragment-sequences.md) | Accepted for the prototype | Check successive messages on a live WebSocket admission. Preserve the binding and start each message with fresh fragment state. |
 | [0236. Check the compiled checksum caller for every byte](adr/0236-checksum-byte-arguments.md) | Accepted for the prototype | Check one compiled checksum caller on arm64 macOS for every byte argument. |
 | [0237. Split one buffer loan between two joined workers](adr/0237-split-worker-loan.md) | Accepted for the prototype | Lend disjoint ranges of one initialized buffer to two workers until both join. |
 | [0238. Exchange a fixed reply over WASI 0.3.3 TCP streams](adr/0238-wasi-loopback-streams.md) | Accepted for the prototype | Check the destination before a WASI 0.3.3 TCP exchange and await both stream results. |

@@ -71,6 +71,16 @@ and returns `Int`. The parent sees the edits after join and still owns
 the release. The call requires `Threads`, `Stall`, the worker's effects
 and the same launch grant as `consumeOnWorker`.
 
+Use [splitOnWorkers](../adr/0237-split-worker-loan.md) when two workers
+can edit separate parts of the same buffer. The
+[example](../../tests/library/split-workers.alu) splits five bytes
+at two. Worker zero gets `ab` and worker one gets `cde`. The parent
+sees `LLRRR` after both join. Each callback receives its index and
+a mutable slice. Require the same effects as `mutateOnWorker` and
+grant `ALUNAN_THREADS=all`. A split past the initialized length,
+fewer than two available CPUs or a failed second start returns 2
+without calling either worker. Cancellation keeps completed writes.
+
 ## Bounded standard input and output
 
 On macOS and Linux, [standard streams](../adr/0170-inherited-streams.md)
