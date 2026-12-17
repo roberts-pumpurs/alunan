@@ -1,0 +1,26 @@
+use core::bytes::equal;
+use search_filters::{Decision, Glob, applyIgnore, glob};
+
+fn main(argv: &[Bytes]) -> Int {
+    if argv.len() < 4 { return 2; }
+    let path = argv[1];
+    let isDir = equal(argv[2], b"dir");
+    let pattern = argv[3];
+    let mut decision = Decision.Include;
+    let mut i = 4;
+    while i < argv.len() {
+        let scope = argv[i];
+        i += 1;
+        if i >= argv.len() { return 2; }
+        decision = applyIgnore(path, isDir, scope, argv[i], decision);
+        i += 1;
+    }
+    if decision == Decision.Unsupported { return 2; }
+    if decision == Decision.Exclude { return 1; }
+    if isDir || pattern.len() == 0 { return 0; }
+    match glob(path, pattern) {
+        Glob.Match => 0,
+        Glob.Miss => 1,
+        Glob.Unsupported => 2,
+    }
+}
