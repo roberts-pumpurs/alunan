@@ -252,6 +252,7 @@ subset leaves the rest of a proposal open.
 | 0900 | The [four-byte mask](adr/0900-checked-mask-mlir.md) lowers one checked call through MLIR and LLVM on arm64 macOS. | The object requires four separate key bytes. Application calls still use the C backend. |
 | 0901 | [Unchanged native builds](adr/0901-unchanged-native-builds.md) can restore a verified executable after checking and C emission. | Only eligible arm64 macOS builds with the default Xcode toolchain can reuse an image. Linked imports are always checked. |
 | 0902 | [Cold server checks](adr/0902-websocket-checking.md) trace repeated arithmetic proofs and compare cached edits with clean checks. | Skipping two queries broke valid guarded reads. The symbolic checks remain in place. |
+| 0903 | [Explicit nonempty group checks](adr/0903-uri-cost.md) reduce the IPv6 parser’s solver work by 22% on the WebSocket server. | The host corpus covers 11,639 cases. The 500 ms cold check target remains open. |
 | 1000 | The [agent benchmark](adr/1000-agent-tasks.md) fixes ten tasks and rotates the starting language for each one. | The runner checks observable results. Missing session data stays unknown. |
 | 1001 | [One braced list rule](adr/1001-language-audit.md) parses enum variants, match arms and named fields. | Record constructors still require a field. A split can bind a remainder. |
 | 1002 | The [live loan diagnostic](adr/1002-loan-origins.md) identifies the conflicting write, last use, borrow and owner declaration. | An anonymous temporary has no declaration to label. |

@@ -399,6 +399,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0900. Lower the checked four-byte mask through MLIR](adr/0900-checked-mask-mlir.md) | Implemented for one checked call | Can the last vector read extend past a 16,385-byte payload? |
 | [0901. Reuse an unchanged Darwin executable](adr/0901-unchanged-native-builds.md) | Implemented for arm64 macOS | When does rebuilding an unchanged WebSocket server skip Clang and ld? |
 | [0902. Measure repeated arithmetic checks in the WebSocket server](adr/0902-websocket-checking.md) | Measured on arm64 macOS | Compare proof costs and replay a guarded grep edit that the faster path rejected. |
+| [0903. Reduce proof work in the IPv6 parser](adr/0903-uri-cost.md) | Measured on arm64 macOS | Compare proof costs and accepted IPv6 hosts with the earlier parser. |
 | [1000. Freeze ten tasks before comparing agent repairs](adr/1000-agent-tasks.md) | Implemented for the evaluation kit | How does the runner detect a leaked lease after a second request fails? |
 | [1001. Share the comma rule for enum variants and match arms](adr/1001-language-audit.md) | Verified in both engines | Preserve the order of the issue tracker’s response headers with and without a final comma. |
 | [1002. Show the owner of a live loan](adr/1002-loan-origins.md) | Implemented | Follow a saved scheduler slice back to the parameter in `claim`. |

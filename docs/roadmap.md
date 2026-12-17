@@ -291,6 +291,11 @@ arithmetic proofs that retried with target bounds. Skipping two initial
 queries saved 0.74% of solver work but rejected a guarded read in grep.
 The compiler still tries the symbolic proof first.
 
+Putting the [nonempty group checks](adr/0903-uri-cost.md) beside the
+IPv6 slices reduced solver work for the whole server from 10,508,952
+to 9,533,438 units. Both parsers accepted the same 602 hosts out of
+11,639. The 500 ms cold check target remains open.
+
 [Scalar MLIR lowering](adr/1300-checked-scalar-mlir.md) now handles
 calls and branches in seven standalone cases, including the task
 runner’s status guard. Both MLIR readers require a single checked

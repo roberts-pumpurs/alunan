@@ -222,6 +222,8 @@ needs one observable result across the service, database and live clients.
       image on every build.
 - [x] [Trace repeated server checks](adr/0902-websocket-checking.md) and
       compare a rejected edit and its repair with clean replays.
+- [x] [Reduce proof work in the IPv6 parser](adr/0903-uri-cost.md).
+      Compare each host with an independent decision and measure the full server.
 - [ ] Meet the 500 ms cold check budget without rejecting valid guarded reads.
 - [ ] Meet the 50 ms unchanged server budget. Measure the cost of checking
       the toolchain identity on a cache hit.

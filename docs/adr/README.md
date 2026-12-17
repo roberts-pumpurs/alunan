@@ -342,6 +342,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0900. Lower the checked four-byte mask through MLIR](0900-checked-mask-mlir.md)
 * [0901. Reuse an unchanged Darwin executable](0901-unchanged-native-builds.md)
 * [0902. Measure repeated arithmetic checks in the WebSocket server](0902-websocket-checking.md)
+* [0903. Reduce proof work in the IPv6 parser](0903-uri-cost.md)
 * [1000. Freeze ten tasks before comparing agent repairs](1000-agent-tasks.md)
 * [1001. Share the comma rule for enum variants and match arms](1001-language-audit.md)
 * [1002. Show the owner of a live loan](1002-loan-origins.md)
