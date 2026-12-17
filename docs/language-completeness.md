@@ -214,6 +214,8 @@ subset leaves the rest of a proposal open.
 | 0502 | [Named TCP connections](adr/0502-tcp-authority.md) check the caller’s host and port against the lookup grant before DNS. Numeric endpoints need separate grants. | The caller must send the checked Host value. DNS and TCP alone cannot authenticate a peer. |
 | 0510 | [Issue records](adr/0510-document-records.md) decode JSON strings and write CSV rows for open issues. The caller publishes output only after checking the whole array. | A fixed schema and caller-owned buffers. The caller needs a complete body before decoding. |
 | 0520 | The [Rust TLS probe](adr/0520-rust-tls-client.md) reproduces the build refusal for both rustls and ring. | No authenticated transport. The selected graphs require build scripts. |
+| 0521 | The [native TLS prototype](adr/0521-native-tls-records.md) tests a Go peer with an explicit root, name and verification time. | Standalone C client. The compiler does not admit these libraries. The Alunan CLI supports plain HTTP. |
+| 0600 | The [store log](adr/0600-store-log.md) validates a transaction before exposing its operations. Both engines match the independent history at all 81 byte cuts. | Recovery assumes a prefix of one append. No filesystem guarantees yet. |
 
 ### What changed after writing the WebSocket pair
 

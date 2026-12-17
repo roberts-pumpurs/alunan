@@ -101,8 +101,7 @@ The [scheduler](../examples/task-graph/src/schedule.alu) returns
 On a reverse chain of 128 tasks, the indexed preview calls the
 [decoder](adr/0400-task-manifests.md) once per declaration. The
 [callback planner](adr/0404-task-planning.md) made 25,271,101 calls
-for identical output. These measurements
-cover planning only.
+for identical output. These measurements cover planning only.
 
 The preview assumes each command succeeds. The runners use the
 [dependency graph](adr/0401-task-graph.md) to track actual results.
@@ -155,6 +154,20 @@ Both rustls 0.23.46 and ring 0.17.14 require build scripts that the Rust
 bridge rejects. HTTPS remains open until an admitted implementation
 verifies the requested name and issuer against an explicit trust root
 before the first HTTP write.
+
+A [standalone TLS experiment](adr/0521-native-tls-records.md) sent
+zero HTTP bytes on five certificate failures. It used a C client
+and a Go peer. The compiler still needs a reviewed native build and
+explicit authority for the provider's runtime dependencies.
+
+### Durable store progress
+
+The [binary log](adr/0600-store-log.md) groups puts and deletes into
+transactions. Both engines replayed the same operations as the Python
+reference at all 81 byte cuts of a three-transaction history.
+The [store checklist](implementation.md#durable-store) tracks file I/O,
+indexing and recovery after interrupted writes and compaction.
+The current comparison runs in memory.
 
 ## Implementation order
 

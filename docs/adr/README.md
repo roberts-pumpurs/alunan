@@ -227,6 +227,8 @@ a hardware-independent example before adopting it as a general rule.
 * [0501. Stream HTTP bytes and validate issues before writing CSV](0501-fetch.md)
 * [0510. Decode one issue at a time into caller storage](0510-document-records.md)
 * [0520. Keep TCP in Alunan and use Rust for TLS records](0520-rust-tls-client.md)
+* [0521. Test an optional native TLS record provider](0521-native-tls-records.md)
+* [0600. Commit one batch of store operations per log frame](0600-store-log.md)
 
 ### Hardware libraries
 

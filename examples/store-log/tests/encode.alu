@@ -1,0 +1,70 @@
+use core::bytes::equal;
+use store_log::{append, EncodeError, Kind, Operation};
+
+fn testAppendMixedBatchAtOffset() -> Bool {
+    let ops = &[
+        Operation { kind: Kind.Put, keyStart: 2, keyEnd: 4, valueStart: 5, valueEnd: 8 },
+        Operation { kind: Kind.Delete, keyStart: 0, keyEnd: 1, valueStart: 8, valueEnd: 8 }
+    ];
+    let mut dest = [b'.'; 32];
+    let Ok(next) = append(&mut dest, 2, b"z:k\x00:v\xff!", ops) else { return false; };
+    next == 30 && equal(&dest[0..9], b"..AL\x01\x00\x10\xff\xef") &&
+        equal(&dest[9..19], b"\x01\x00\x02\x00\x03k\x00v\xff!") &&
+        equal(&dest[19..25], b"\x02\x00\x01\x00\x00z") &&
+        equal(&dest[25..32], b"\x13\x4b\xc6\x0c!..")
+}
+
+fn testExactFitEmptyKeyAndValue() -> Bool {
+    let ops = &[Operation { kind: Kind.Put, keyStart: 0, keyEnd: 0, valueStart: 0, valueEnd: 0 }];
+    let mut dest = [0u8; 17];
+    let Ok(next) = append(&mut dest, 0, b"", ops) else { return false; };
+    next == 17 && equal(&dest[0..17], b"AL\x01\x00\x05\xff\xfa\x01\x00\x00\x00\x00\xb0\x3c\x8a\x7d!")
+}
+
+fn rejects(source: Bytes, ops: &[Operation], at: usize, expected: EncodeError) -> Bool {
+    let mut dest = [b'.'; 32];
+    let matched = match append(&mut dest, at, source, ops) {
+        Ok(_) => { return false; },
+        Err(EncodeError.Invalid) => expected == EncodeError.Invalid,
+        Err(EncodeError.Full) => expected == EncodeError.Full,
+        Err(EncodeError.TooLarge) => expected == EncodeError.TooLarge,
+    };
+    matched && equal(&dest[0..32], b"................................")
+}
+
+fn testInvalidOperationsLeaveDestinationUntouched() -> Bool {
+    let valid = Operation { kind: Kind.Put, keyStart: 0, keyEnd: 1, valueStart: 1, valueEnd: 2 };
+    let reversedKey = Operation { kind: Kind.Put, keyStart: 1, keyEnd: 0, valueStart: 0, valueEnd: 0 };
+    let reversedValue = Operation { kind: Kind.Put, keyStart: 0, keyEnd: 1, valueStart: 2, valueEnd: 1 };
+    let pastKey = Operation { kind: Kind.Delete, keyStart: 1, keyEnd: 3, valueStart: 0, valueEnd: 0 };
+    let pastValue = Operation { kind: Kind.Put, keyStart: 0, keyEnd: 1, valueStart: 1, valueEnd: 3 };
+    let deleteValue = Operation { kind: Kind.Delete, keyStart: 0, keyEnd: 1, valueStart: 1, valueEnd: 2 };
+    let ops = &[move valid, move pastValue];
+    rejects(b"kv", &[], 0, EncodeError.Invalid) &&
+        rejects(b"kv", &[move reversedKey], 0, EncodeError.Invalid) &&
+        rejects(b"kv", &[move reversedValue], 0, EncodeError.Invalid) &&
+        rejects(b"kv", &[move pastKey], 0, EncodeError.Invalid) &&
+        rejects(b"kv", ops, 0, EncodeError.Invalid) &&
+        rejects(b"kv", &[move deleteValue], 0, EncodeError.Invalid)
+}
+
+fn testShortBufferAndOffsetOverflowLeaveDestinationUntouched() -> Bool {
+    let ops = &[Operation { kind: Kind.Put, keyStart: 0, keyEnd: 1, valueStart: 1, valueEnd: 2 }];
+    rejects(b"kv", ops, 14, EncodeError.Full) &&
+        rejects(b"kv", ops, 18446744073709551615, EncodeError.Full)
+}
+
+fn testBodyOverflowIncludesEveryOperationHeader() -> Bool {
+    let source = [b'a'; 32763];
+    let op = Operation { kind: Kind.Delete, keyStart: 0, keyEnd: 32763, valueStart: 0, valueEnd: 0 };
+    rejects(&source[0..32763], &[copy op, move op], 0, EncodeError.TooLarge)
+}
+
+fn testMaximumBodyFits() -> Bool {
+    let source = [b'a'; 65530];
+    let ops = &[Operation { kind: Kind.Put, keyStart: 0, keyEnd: 65530, valueStart: 0, valueEnd: 0 }];
+    let mut dest = [0u8; 65547];
+    let Ok(next) = append(&mut dest, 0, &source[0..65530], ops) else { return false; };
+    next == 65547 && equal(&dest[0..12], b"AL\x01\xff\xff\x00\x00\x01\xff\xfa\x00\x00") &&
+        equal(&dest[65542..65547], b"\x24\x31\x02\xb9!")
+}

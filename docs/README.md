@@ -361,6 +361,8 @@ driver and interrupt APIs to the rules they depend on.
 | [0502. Check the requested authority before DNS lookup](adr/0502-tcp-authority.md) | Implemented for native TCP | Trace a mismatched request name to a denial before lookup. |
 | [0510. Decode one issue at a time into caller storage](adr/0510-document-records.md) | Implemented for issue arrays | Trace a malformed record to its byte offset and check whether any output escaped. |
 | [0520. Keep TCP in Alunan and use Rust for TLS records](adr/0520-rust-tls-client.md) | Proposed | Find which build inputs block HTTPS and what the client must verify before sending a request. |
+| [0521. Test an optional native TLS record provider](adr/0521-native-tls-records.md) | Proposed | Check which handshake failures prevent a request and what still blocks native admission. |
+| [0600. Commit one batch of store operations per log frame](adr/0600-store-log.md) | Implemented for byte buffers | Find the last complete transaction and distinguish an interrupted append from a corrupt frame. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

@@ -1,0 +1,98 @@
+use core::bytes::copyBytes;
+use store_log::{Kind, Stop, nextOperation, readTransaction, recover};
+
+fn corrupt(data: Bytes) -> Bool {
+    match readTransaction(data, 0) {
+        Err(Stop.Corrupt) => true,
+        Err(_) => false,
+        Ok(_) => false,
+    }
+}
+
+fn testInvalidHeader() -> Bool {
+    corrupt(b"X") && corrupt(b"AX") && corrupt(b"AL\x02") &&
+        corrupt(b"AL\x01\x00\x00\xff\xff") && corrupt(b"AL\x01\x00\x04\xff\xfb") &&
+        corrupt(b"AL\x01\x00\x05\xfe") && corrupt(b"AL\x01\x00\x05\xff\xfb")
+}
+
+fn testBigEndianKeyLength() -> Bool {
+    let mut log = [0u8; 273];
+    copyBytes(b"AL\x01\x01\x05\xfe\xfa\x01\x01\x00\x00\x00", &mut log[0..12]);
+    copyBytes(b"\x2f\x2b\x73\x1a!", &mut log[268..273]);
+    let Ok(frame) = readTransaction(&log[0..273], 0) else { return false; };
+    let mut tx = move frame;
+    let Ok(put) = nextOperation(&log[0..273], &mut tx) else { return false; };
+    tx.next == 273 && put.keyStart == 12 && put.keyEnd == 268 &&
+        put.valueStart == 268 && put.valueEnd == 268
+}
+
+fn testOperationLengthsCannotReachChecksum() -> Bool {
+    corrupt(b"AL\x01\x00\x05\xff\xfa\x01\xff\xff\x00\x00\xd0\xa1\xb8\x61!") &&
+        corrupt(b"AL\x01\x00\x06\xff\xf9\x01\x00\x01\x00\x01x\x0b\x1a\x57\xf4!")
+}
+
+fn testBadSecondOperationRejectsWholeTransaction() -> Bool {
+    let deleteWithValue = b"AL\x01\x00\x0b\xff\xf4\x01\x00\x00\x00\x00\x02\x00\x00\x00\x01z\x44\x22\x20\x70!";
+    let unknownTag = b"AL\x01\x00\x0a\xff\xf5\x01\x00\x00\x00\x00\x03\x00\x00\x00\x00\x7f\x18\x6c\x53!";
+    let shortHeader = b"AL\x01\x00\x06\xff\xf9\x01\x00\x00\x00\x00\x01\x83\x64\xc8\x48!";
+    corrupt(deleteWithValue) && corrupt(unknownTag) && corrupt(shortHeader)
+}
+
+fn testChecksumAndCommit() -> Bool {
+    corrupt(b"AL\x01\x00\x05\xff\xfa\x01\x00\x00\x00\x00\xb1\x3c\x8a\x7d!") &&
+        corrupt(b"AL\x01\x00\x05\xff\xfa\x01\x00\x00\x00\x00\xb0\x3c\x8a\x7d?")
+}
+
+fn validPrefix(prefix: Bytes) -> Bool {
+    let result = recover(prefix);
+    let boundary = if prefix.len() < 17 { 0 } else { 17 };
+    if result.end != boundary { return false; }
+    if prefix.len() == boundary { return result.stop == Stop.End; }
+    result.stop == Stop.Incomplete
+}
+
+fn testEveryTruncationRetainsOnlyCommittedFrames() -> Bool {
+    let log = b"AL\x01\x00\x05\xff\xfa\x01\x00\x00\x00\x00\xb0\x3c\x8a\x7d!AL\x01\x00\x05\xff\xfa\x02\x00\x00\x00\x00\xf7\x9c\xf0\xad!";
+    let mut cut = 0;
+    while cut < log.len() {
+        if !validPrefix(&log[0..cut]) { return false; }
+        cut += 1;
+    }
+    let complete = recover(log);
+    complete.end == log.len() && complete.stop == Stop.End
+}
+
+fn testCorruptionStopsBeforeAnotherValidFrame() -> Bool {
+    let log = b"AL\x01\x00\x05\xff\xfa\x01\x00\x00\x00\x00\xb0\x3c\x8a\x7d!XAL\x01\x00\x05\xff\xfa\x02\x00\x00\x00\x00\xf7\x9c\xf0\xad!";
+    let result = recover(log);
+    result.end == 17 && result.stop == Stop.Corrupt
+}
+
+fn testAbsoluteOperationOffsetsAndEnd() -> Bool {
+    let log = b"AL\x01\x00\x05\xff\xfa\x01\x00\x00\x00\x00\xb0\x3c\x8a\x7d!AL\x01\x00\x0e\xff\xf1\x01\x00\x01\x00\x02kxy\x02\x00\x01\x00\x00z\x39\xee\x05\x33!";
+    let Ok(first) = readTransaction(log, 0) else { return false; };
+    let Ok(second) = readTransaction(log, first.next) else { return false; };
+    let mut tx = move second;
+    if tx.next != log.len() { return false; }
+    let Ok(put) = nextOperation(log, &mut tx) else { return false; };
+    if put.kind != Kind.Put || put.keyStart != 29 || put.keyEnd != 30 ||
+        put.valueStart != 30 || put.valueEnd != 32 { return false; }
+    let Ok(delete) = nextOperation(log, &mut tx) else { return false; };
+    if delete.kind != Kind.Delete || delete.keyStart != 37 || delete.keyEnd != 38 ||
+        delete.valueStart != 38 || delete.valueEnd != 38 { return false; }
+    match nextOperation(log, &mut tx) {
+        Err(Stop.End) => (),
+        Err(_) => { return false; },
+        Ok(_) => { return false; },
+    };
+    match readTransaction(log, tx.next) {
+        Err(Stop.End) => (),
+        Err(_) => { return false; },
+        Ok(_) => { return false; },
+    };
+    match readTransaction(log, 44) {
+        Err(Stop.Corrupt) => true,
+        Err(_) => false,
+        Ok(_) => false,
+    }
+}

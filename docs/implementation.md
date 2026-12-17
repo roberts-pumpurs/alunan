@@ -128,8 +128,33 @@ first caller. Each step below can fail independently.
 - [ ] Check redirects, uploads and connection reuse with independent peers.
 - [x] [Reproduce the Rust TLS build refusal](adr/0520-rust-tls-client.md)
       with the locked client and provider graphs separately.
+- [x] Check [a standalone TLS client](adr/0521-native-tls-records.md)
+      against an independent peer. Count request bytes on each failure.
+- [ ] Admit an optional native TLS provider with explicit build inputs,
+      entropy, clock and trust grants. Preserve the default host imports.
 - [ ] Check HTTPS identity with an explicit trust root. Reject a wrong
       name or issuer before sending application data.
+
+## Durable store
+
+Use the [store](general-purpose.md#wave-4-recover-a-durable-store) to
+test which transactions survive a restart. Keep the reference history
+independent of the log decoder.
+
+- [x] [Encode puts and deletes](adr/0600-store-log.md) in one transaction.
+      Cut the log at every byte and compare the recovered history with complete transactions.
+      Distinguish an incomplete tail from a corrupt record.
+- [ ] Read a value at its recorded offset under an existing file grant.
+      Preserve the file position used by sequential reads.
+- [ ] Build an ordered index of keys and value offsets. Check replacement,
+      deletion, duplicate keys and allocation failure.
+- [ ] Commit to a real file and reopen it. Interrupt writes, syncs and
+      acknowledgements. Document the guarantees required of the filesystem
+      and the possible outcomes of an interrupted commit.
+- [ ] Compact the log with concurrent readers and one writer. Interrupt
+      replacement and check that readers see one complete generation.
+- [ ] Prove recovery for the transitions the store runs. Reject a change
+      that exposes part of a transaction.
 
 ## Check and run grep
 

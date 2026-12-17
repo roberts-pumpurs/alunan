@@ -1,0 +1,112 @@
+use core::bytes::{equal, readBig, writeBig};
+use std::io::{Stdin, readExact, readToEnd};
+use store_log::{Kind, Operation, Stop, Transaction, append, nextOperation, readTransaction, recover};
+
+fn expect(data: Bytes) -> Bool needs Stdin, Stall {
+    let mut expected = [0u8; 1024];
+    let n = data.len();
+    if n > expected.len() { return false; }
+    let Ok(_read) = readExact(&mut expected[0..n]) else { return false; };
+    equal(data, &expected[0..n])
+}
+
+fn history() -> Bool needs Stdin, Stall {
+    let source = b"k\x00\xffv\x00x";
+    let first = &[
+        Operation { kind: Kind.Put, keyStart: 0, keyEnd: 2, valueStart: 2, valueEnd: 5 },
+        Operation { kind: Kind.Put, keyStart: 5, keyEnd: 6, valueStart: 0, valueEnd: 0 }
+    ];
+    let second = &[
+        Operation { kind: Kind.Delete, keyStart: 0, keyEnd: 2, valueStart: 0, valueEnd: 0 },
+        Operation { kind: Kind.Put, keyStart: 0, keyEnd: 2, valueStart: 5, valueEnd: 6 },
+        Operation { kind: Kind.Delete, keyStart: 5, keyEnd: 6, valueStart: 0, valueEnd: 0 }
+    ];
+    let third = &[
+        Operation { kind: Kind.Put, keyStart: 0, keyEnd: 0, valueStart: 0, valueEnd: 2 }
+    ];
+    let mut log = [0u8; 128];
+    let Ok(a) = append(&mut log, 0, source, first) else { return false; };
+    let Ok(b) = append(&mut log, a, source, second) else { return false; };
+    let Ok(c) = append(&mut log, b, source, third) else { return false; };
+    c <= log.len() && expect(&log[0..c])
+}
+
+fn number(n: usize) -> Bool needs Stdin, Stall {
+    let mut buf = [0u8; 2];
+    writeBig(&mut buf, n) && expect(&buf[0..2])
+}
+
+fn checkOperation(data: Bytes, op: Operation) -> Bool needs Stdin, Stall {
+    if op.keyStart > op.keyEnd || op.keyEnd > data.len() ||
+        op.valueStart > op.valueEnd || op.valueEnd > data.len() { return false; }
+    let key = &data[op.keyStart..op.keyEnd];
+    let value = &data[op.valueStart..op.valueEnd];
+    let tag = if op.kind == Kind.Put { b"P" } else { b"D" };
+    expect(tag) && number(key.len()) && expect(key) && number(value.len()) && expect(value)
+}
+
+fn operations(data: Bytes, tx: &mut Transaction) -> Bool needs Stdin, Stall {
+    let mut count = 0;
+    while count < data.len() {
+        match nextOperation(data, &mut tx) {
+            Ok(op) => { if !checkOperation(data, move op) { return false; } },
+            Err(Stop.End) => { return true; },
+            Err(_) => { return false; },
+        };
+        count += 1;
+    }
+    false
+}
+
+fn replay(data: Bytes) -> Bool needs Stdin, Stall {
+    let prefix = recover(data);
+    let mut at = 0;
+    while at <= data.len() {
+        let mut tx = match readTransaction(data, at) {
+            Ok(tx) => move tx,
+            Err(stop) => {
+                if at != prefix.end { return false; }
+                return match move stop {
+                    Stop.End => prefix.stop == Stop.End && expect(b"E"),
+                    Stop.Incomplete => prefix.stop == Stop.Incomplete && expect(b"I"),
+                    Stop.Corrupt => prefix.stop == Stop.Corrupt && expect(b"C"),
+                } && number(at);
+            },
+        };
+        if tx.next <= at || tx.next > data.len() { return false; }
+        at = tx.next;
+        if !expect(b"T") || !number(at) { return false; }
+        if !operations(data, &mut tx) { return false; }
+    }
+    false
+}
+
+enum Failure { Input }
+
+fn size() -> Result<usize, Failure> needs Stdin, Stall {
+    let mut header = [0u8; 2];
+    let Ok(_header) = readExact(&mut header) else { return Err(Failure.Input); };
+    let Ok(n) = readBig(&header[0..2]) else { return Err(Failure.Input); };
+    Ok(n)
+}
+
+fn caseFailure(index: usize) -> Int {
+    if index < 250 { toInt(5 + index) } else { 3 }
+}
+
+fn main() -> Int needs Stdin, Stall {
+    if !history() { return 1; }
+    let mut data = [0u8; 1024];
+    let Ok(count) = size() else { return 2; };
+    let mut i = 0;
+    while i < count {
+        let Ok(n) = size() else { return 2; };
+        if n > data.len() { return 2; }
+        let Ok(_input) = readExact(&mut data[0..n]) else { return 2; };
+        if !replay(&data[0..n]) { return caseFailure(i); }
+        i += 1;
+    }
+    let mut extra = [0u8; 1];
+    let Ok(n) = readToEnd(&mut extra) else { return 4; };
+    if n == 0 { 0 } else { 4 }
+}
