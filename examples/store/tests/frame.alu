@@ -1,0 +1,26 @@
+use store::isSingleTransaction;
+use store_log::{Kind, Operation, append};
+
+fn testOneTransactionCanContainSeveralOperations() -> Bool {
+    let ops = &[
+        Operation { kind: Kind.Delete, keyStart: 0, keyEnd: 1, valueStart: 0, valueEnd: 0 },
+        Operation { kind: Kind.Put, keyStart: 0, keyEnd: 1, valueStart: 1, valueEnd: 2 }
+    ];
+    let mut data = [0u8; 64];
+    let Ok(end) = append(&mut data, 0, b"kv", ops) else { return false; };
+    end <= data.len() && isSingleTransaction(&data[0..end])
+}
+
+fn testRejectsExtraBytesAndSecondTransaction() -> Bool {
+    let ops = &[Operation { kind: Kind.Put, keyStart: 0, keyEnd: 1, valueStart: 1, valueEnd: 2 }];
+    let mut data = [0u8; 64];
+    let Ok(first) = append(&mut data, 0, b"kv", ops) else { return false; };
+    let Ok(end) = append(&mut data, first, b"kv", ops) else { return false; };
+    first < end && end <= data.len() && !isSingleTransaction(&data[0..first + 1]) &&
+        !isSingleTransaction(&data[0..end])
+}
+
+fn testRejectsMissingOrDamagedTransaction() -> Bool {
+    !isSingleTransaction(b"") && !isSingleTransaction(b"AL\x01") &&
+        !isSingleTransaction(b"AL\x01\x00\x05\xff\xfa\x01\x00\x00\x00\x00\x00\x00\x00\x00!")
+}
