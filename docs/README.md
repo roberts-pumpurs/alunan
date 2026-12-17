@@ -244,6 +244,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0195. Prove a sequence of calls to counting loops](adr/0195-repeated-loop-calls.md) | Accepted for the prototype | Lean checks the return from one helper and entry to the next. |
 | [0196. Transfer whole arrays through internal Lean calls](adr/0196-mutable-call-loans.md) | Accepted for the prototype | Return each mutable array to its caller slot on success and error. |
 | [0197. Preserve neighboring bytes across mutable slice calls](adr/0197-mutable-ranges.md) | Accepted for the prototype | Lean checks disjoint loans and proves that each replacement preserves the prefix and suffix. |
+| [0198. Check the caller's bytes after a read handler replies](adr/0198-mutable-handler-input.md) | Accepted for the prototype | Lean tracks the bytes an installed handler changes on success and cancellation. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

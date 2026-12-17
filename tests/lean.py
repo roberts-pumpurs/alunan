@@ -254,6 +254,32 @@ example : ReportAction.atMostOnce Subject.program := Refinement.oneRequest
     explain_report(graph, source)
 
 
+def reads(work):
+    source = (LIB / "reads.alu").read_text()
+    driver = work / "reads.alu"
+    checks = """
+fn main() -> Int {
+    if installed(true) != 81u8 { return 1; }
+    if installed(false) != 81u8 { return 2; }
+    0
+}
+"""
+    driver.write_text(source + checks)
+    compare_driver(driver, work)
+    machine = export("installed", "--machine", LIB / "reads.alu")
+    assert machine.startswith(export("installed", LIB / "reads.alu"))
+    assert identity(machine, "graph") == identity(export("installed", driver), "graph")
+    compile_graph(machine, "MachineRoot", work)
+    audit(work, "ReadChecks", "ReadChecks.observed", "ReadChecks.restored")
+
+    # A second store leaves both return values and both event histories intact.
+    driver.write_text(source.replace("Ok(1)", "into[1] = 99u8; Ok(1)") + checks)
+    compare_driver(driver, work)
+    compile_graph(export("installed", "--machine", driver), "MachineRoot", work)
+    failure = execute("lean", "ReadChecks.lean", cwd=LIB, status=1)
+    assert "parents false" in failure and "is false" in failure and failure.count("error:") == 1, failure
+
+
 def check_observations(work, driver, source):
     compile_graph(export("installed", "--machine", driver), "MachineRoot", work)
     audit(work, "Selectors", "Subject.MachineView.indexed", "Subject.MachineView.located",
@@ -412,10 +438,11 @@ def main(work):
                               ":= Version.rejectLongVersion")
             must_fail(proof.replace(".binary .le ", ".binary .lt "), work)
     storage(work)
+    reads(work)
     results(work)
     report(work)
-    print("Lean, interpreter and native code agree on 67 cases. "
-          "The wasm32 width check passed. Lean rejected eight mutations and stopped four invalid accesses.")
+    print("Lean, interpreter and native code agree on 69 cases. "
+          "The wasm32 width check passed. Lean rejected nine mutations and stopped four invalid accesses.")
 
 
 if __name__ == "__main__":

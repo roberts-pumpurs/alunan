@@ -100,7 +100,8 @@ subset leaves the rest of a proposal open.
 | 0194 | [Check the slice selected by the Alunan checksum caller](adr/0194-checksum-window.md) ties the caller’s endpoints and event bytes to the translated Rust entry. | The live allocation and native token correspondence remain premises. |
 | 0195 | [Prove a sequence of calls to counting loops](adr/0195-repeated-loop-calls.md) covers repeated calls and passing a result into the next loop. | Branches between calls can still leave a fuel goal. |
 | 0196 | [Transfer whole arrays through internal Lean calls](adr/0196-mutable-call-loans.md) covers nested exclusive loans of fixed arrays with reordered arguments. | See 0197 for mutable subranges. |
-| 0197 | [Preserve neighboring bytes across mutable slice calls](adr/0197-mutable-ranges.md) covers adjacent, nested and empty ranges, including error returns. | Mutable handler arguments and heap allocation remain open. |
+| 0198 | [Check the caller's bytes after a read handler replies](adr/0198-mutable-handler-input.md) covers capture-free handlers on fixed arrays. | Host input and the stream reader's result bound remain open. |
+| 0197 | [Preserve neighboring bytes across mutable slice calls](adr/0197-mutable-ranges.md) covers adjacent, nested and empty ranges, including error returns. | See 0198 for mutable handler arguments. Heap allocation remains open. |
 
 ### What changed after writing the WebSocket pair
 

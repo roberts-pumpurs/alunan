@@ -1,0 +1,36 @@
+use std::io::ReadError;
+
+effect Input {
+    fn read(into: &mut [u8]) -> Result<usize, ReadError>;
+}
+
+handler Source implements Input {
+    fn read(into: &mut [u8]) -> Result<usize, ReadError> {
+        if into.len() == 0 { return Ok(0); }
+        into[0] = 81u8;
+        if into.len() == 1 { return Err(ReadError.Cancelled); }
+        Ok(1)
+    }
+}
+
+fn receive(short: Bool) -> u8 needs Input {
+    let mut buffer = [7u8; 4];
+    if short {
+        let result = Input.read(&mut buffer[1..2]);
+        match move result {
+            Ok(_) => 250u8,
+            Err(ReadError.Cancelled) => buffer[1],
+            Err(_) => 253u8,
+        }
+    } else {
+        let result = Input.read(&mut buffer[1..3]);
+        match move result {
+            Ok(n) => { if n == 1 { buffer[1] } else { 251u8 } },
+            Err(_) => 252u8,
+        }
+    }
+}
+
+fn installed(short: Bool) -> u8 {
+    handle receive(short) with Source
+}

@@ -152,22 +152,20 @@ fn a_mutable_loan_needs_an_internal_caller_to_receive_the_updates() {
 }
 
 #[test]
-fn an_assumed_reply_cannot_replace_the_mutations_of_a_helper() {
-    let output = Command::new(env!("CARGO_BIN_EXE_alunan"))
-        .args([
-            "dump-lean",
-            "--item",
-            "observe",
-            "--assume",
-            "forward",
-            "verification/loans.alu",
-        ])
-        .output()
-        .unwrap();
-    assert!(!output.status.success() && output.stdout.is_empty());
-    let error = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        error.contains("does not support type [u8]") && error.contains("fn forward"),
-        "{error}"
-    );
+fn an_assumed_reply_cannot_replace_mutations_by_a_helper_or_handler() {
+    for (item, assumed, file, declaration) in [
+        ("observe", "forward", "verification/loans.alu", "fn forward"),
+        ("receive", "Input.read", "verification/reads.alu", "fn read"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_alunan"))
+            .args(["dump-lean", "--item", item, "--assume", assumed, file])
+            .output()
+            .unwrap();
+        assert!(!output.status.success() && output.stdout.is_empty());
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            error.contains("does not support type [u8]") && error.contains(declaration),
+            "{error}"
+        );
+    }
 }

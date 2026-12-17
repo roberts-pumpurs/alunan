@@ -2,8 +2,13 @@
 namespace Alunan.V3
 
 inductive Family where
-  | write | overflow | bounds
+  | read | write | overflow | bounds
   deriving BEq, DecidableEq
+
+inductive ReadError where
+  | Failed | LineTooLong | WouldBlock | Denied | Encoding | BindingError
+  | Interrupted | TimedOut | Reset | NotConnected | Cancelled
+  deriving DecidableEq
 
 inductive WriteError where
   | BrokenPipe | Full | WriteZero | Quota | WouldBlock | Denied | Encoding
@@ -11,11 +16,13 @@ inductive WriteError where
   deriving DecidableEq
 
 inductive Fault where
+  | read (cause : ReadError)
   | write (cause : WriteError)
   | overflow | bounds
   deriving DecidableEq
 
 def Fault.family : Fault → Family
+  | .read _ => .read
   | .write _ => .write
   | .overflow => .overflow
   | .bounds => .bounds
@@ -81,12 +88,14 @@ inductive Pattern where
   | ok
   | boolean (value : Bool)
   | error
+  | read (cause : ReadError)
   | write (cause : WriteError)
 
 def Pattern.accepts (test : Pattern) (payload : Ty) (family : Family) : Bool :=
   match test with
   | .ok | .error => true
   | .boolean _ => payload == .bool
+  | .read _ => family == .read
   | .write _ => family == .write
 
 inductive Op where
@@ -151,8 +160,8 @@ private def loans (params : List Ty) (args : List Nat) : List (Nat × Nat) :=
 private def distinctLoans (target : Target) (params : List Ty) (args : List Nat) : Bool :=
   let slots := (loans params args).map Prod.snd
   match target with
-  | .body _ => decide slots.Nodup
-  | _ => slots.isEmpty
+  | .body _ | .handler .. => decide slots.Nodup
+  | .assumed _ => slots.isEmpty
 
 def Instruction.valid (p : Program) (d : Definition) (i : Instruction) : Bool := Id.run do
   let some t := d.locals[i.dest]? | return false
@@ -360,6 +369,7 @@ private def evaluate (p : Program) (f : Frame) (ty : Ty) : Op → Option Value
     match (← f.read x), test with
     | .ok _, .ok | .error _, .error => return boolean true
     | .ok (.scalar .bool n), .boolean b => return boolean ((n == 1) == b)
+    | .error (.read e), .read cause => return boolean (decide (e = cause))
     | .error (.write e), .write cause => return boolean (decide (e = cause))
     | .ok _, _ | .error _, _ => return boolean false
     | _, _ => none
@@ -430,7 +440,10 @@ private def returning (p : Program) (m : Machine) (d : Definition) (v : Value) :
   let parent ← p.lookup c.frame.function
   let block ← parent.blocks[c.frame.block]?
   let call ← block.code[c.frame.offset - 1]?
-  let .call (.body child) args := call.op | none
+  let .call target args := call.op | none
+  let child ← match target with
+    | .body i | .handler _ i => some i
+    | .assumed _ => none
   guard (child == m.active.function)
   let mut frame := c.frame
   for (param, slot) in loans d.params args do

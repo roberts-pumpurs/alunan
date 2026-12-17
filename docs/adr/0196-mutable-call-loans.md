@@ -23,7 +23,8 @@ array reads in `observe`.
 An internal call can lend a [fixed array](0191-local-byte-arrays.md)
 to a mutable parameter. Pair each such parameter with its argument
 slot. Check the types and reject duplicate slots in Lean. Keep mutable
-arrays out of root parameters, assumed calls, handlers and results.
+arrays out of root parameters, assumed calls and results. See
+[0198](0198-mutable-handler-input.md) for installed handlers.
 
 Move each array's contents into the child frame and clear the caller
 slot. When the child returns, use the instruction immediately before

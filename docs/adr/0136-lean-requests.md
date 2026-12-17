@@ -63,7 +63,7 @@ On failure it follows the lowered failure blocks without touching the
 destination. A return across
 different success types requires the same error family. A success value
 on that edge gets stuck. The prototype supports scalar results with
-WriteError, BoundsError or Overflow. Checked addition and checked byte
+[ReadError](0198-mutable-handler-input.md), WriteError, BoundsError or Overflow. Checked addition and checked byte
 access produce ordinary errors.
 
 Use `--assume NAME` once per pure callee or unbound operation to replace.

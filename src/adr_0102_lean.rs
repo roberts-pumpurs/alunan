@@ -12,6 +12,15 @@ use crate::{
 use calls::{Instance, Selection};
 use std::fmt::Write;
 
+fn io_variant(io: crate::recover::IoVariant) -> String {
+    let family = if io.member() == Errors::WRITE {
+        "write"
+    } else {
+        "read"
+    };
+    format!("(.{family} .{})", io.name().1)
+}
+
 fn ty(t: Ty) -> Option<String> {
     match t {
         Ty::Bool => Some(".bool"),
@@ -24,6 +33,7 @@ fn ty(t: Ty) -> Option<String> {
         Ty::Result(ResultShape::Scalar(payload), errors) => {
             let family = match errors {
                 Errors::WRITE => "write",
+                Errors::READ => "read",
                 Errors::BOUNDS => "bounds",
                 Errors::OVERFLOW => "overflow",
                 _ => return None,
@@ -108,7 +118,7 @@ impl Graph<'_, '_> {
             return Ok(n);
         }
         let n = self.types.len();
-        // Only internal calls can transfer a whole array. Roots and
+        // Only calls with a body can borrow arrays. Roots and
         // assumed signatures still go through checked_type.
         let ty = self.body.locals[id].0;
         self.types.push(if ty == Ty::ByteArray {
@@ -180,14 +190,8 @@ impl Graph<'_, '_> {
                     Case::Ok(None) => ".ok".into(),
                     Case::Ok(Some(value)) => format!("(.boolean {value})"),
                     Case::Err(group) if group == errors => ".error".into(),
-                    Case::Io(io) if io.member() == Errors::WRITE => {
-                        format!("(.write .{})", io.name().1)
-                    }
-                    Case::OkMember(_)
-                    | Case::Variant(..)
-                    | Case::Wrapped(_)
-                    | Case::Err(_)
-                    | Case::Io(_) => {
+                    Case::Io(io) => io_variant(io),
+                    Case::OkMember(_) | Case::Variant(..) | Case::Wrapped(_) | Case::Err(_) => {
                         return Err(unsupported("this result pattern"));
                     }
                 };
@@ -198,9 +202,9 @@ impl Graph<'_, '_> {
             Op::Failure(cause) => {
                 let variant = crate::recover::IoVariant::ALL
                     .into_iter()
-                    .find(|v| v.member() == Errors::WRITE && v.1 == cause)
+                    .find(|v| v.1 == cause)
                     .ok_or_else(|| unsupported("this error variant"))?;
-                format!(".error (.write .{})", variant.name().1)
+                format!(".error {}", io_variant(variant))
             }
             Op::Comptime(..)
             | Op::BorrowPlace(..)
