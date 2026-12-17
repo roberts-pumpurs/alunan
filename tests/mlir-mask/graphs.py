@@ -1,80 +1,81 @@
 """Recognize the ADR 0900 codec specialization and pass its shuffle to Lean."""
 
 import re
+from pathlib import Path
 
 HEADER = "alunan-ir 1 target aarch64-apple-darwin word-bits 64"
 NAME = "zzAluLib_core_bytes_xorCycle"
-MAIN = """fn main#2() -> Int  @tests/library/codecs.alu:16:1
+MAIN = """fn main#2() -> Int
 b0:
-  v0: [u8] = [97u8; 128]  @tests/library/codecs.alu:17:21
+  v0: [u8] = [97u8; 128]
 """
 CALL = r"""
 b37:
-  v111: Bytes = b"Hello"  @tests/library/codecs.alu:40:35
-  v112: usize = 0  @tests/library/codecs.alu:40:56
-  v113: usize = 5  @tests/library/codecs.alu:40:59
-  v114: [u8] = slice v0[v112..v113]  @tests/library/codecs.alu:40:45
-  v115: Unit = call zzAluLib_core_bytes_copyBytes#8(v111, v114)  @tests/library/codecs.alu:40:5
-  v116: usize = 0  @tests/library/codecs.alu:41:45
-  v117: usize = 5  @tests/library/codecs.alu:41:48
-  v118: [u8] = slice v0[v116..v117]  @tests/library/codecs.alu:41:34
-  v119: Bytes = b"7\xfa!="  @tests/library/codecs.alu:41:52
-  v120: Unit = call zzAluLib_core_bytes_xorCycle#9(v118, v119)  @tests/library/codecs.alu:41:5
+  v111: Bytes = b"Hello"
+  v112: usize = 0
+  v113: usize = 5
+  v114: [u8] = slice v0[v112..v113]
+  v115: Unit = call zzAluLib_core_bytes_copyBytes#8(v111, v114)
+  v116: usize = 0
+  v117: usize = 5
+  v118: [u8] = slice v0[v116..v117]
+  v119: Bytes = b"7\xfa!="
+  v120: Unit = call zzAluLib_core_bytes_xorCycle#9(v118, v119)
 """
-HELPER = """fn zzAluLib_core_bytes_xorCycle#9(v0 dest: [u8], v1 key: Bytes) -> Unit  @src/library/bytes.alu:49:5
+HELPER = """fn zzAluLib_core_bytes_xorCycle#9(v0 dest: [u8], v1 key: Bytes) -> Unit
 b0:
-  v2: usize = 0  @src/library/bytes.alu:50:17
-  v3: usize = copy v2  @src/library/bytes.alu:50:5
-  v4: usize = 0  @src/library/bytes.alu:51:22
-  v5: usize = copy v4  @src/library/bytes.alu:51:5
-  jump b1  @src/library/bytes.alu:52:11
+  v2: usize = 0
+  v3: usize = copy v2
+  v4: usize = 0
+  v5: usize = copy v4
+  jump b1
 b1:
-  v6: usize = copy v3  @src/library/bytes.alu:52:11
-  v7: usize = v0.len()  @src/library/bytes.alu:52:15
-  v8: Bool = v6 < v7  @src/library/bytes.alu:52:11
-  if v8 then b2 else b3  @src/library/bytes.alu:52:11
+  v6: usize = copy v3
+  v7: usize = v0.len()
+  v8: Bool = v6 < v7
+  if v8 then b2 else b3
 b2:
-  v9: usize = copy v5  @src/library/bytes.alu:53:12
-  v10: usize = v1.len()  @src/library/bytes.alu:53:22
-  v11: Bool = v9 == v10  @src/library/bytes.alu:53:12
-  if v11 then b4 else b5  @src/library/bytes.alu:53:12
+  v9: usize = copy v5
+  v10: usize = v1.len()
+  v11: Bool = v9 == v10
+  if v11 then b4 else b5
 b3:
-  return ()  @src/library/bytes.alu:52:11
+  return ()
 b4:
-  v12: usize = 0  @src/library/bytes.alu:53:43
-  v5: usize = copy v12  @src/library/bytes.alu:53:34
-  jump b5  @src/library/bytes.alu:53:9
+  v12: usize = 0
+  v5: usize = copy v12
+  jump b5
 b5:
-  v13: usize = copy v3  @src/library/bytes.alu:54:14
-  v14: usize = copy v3  @src/library/bytes.alu:54:31
-  v15: u8 = v0[v14]  @src/library/bytes.alu:54:26
-  v16: usize = copy v5  @src/library/bytes.alu:54:39
-  v17: u8 = v1[v16]  @src/library/bytes.alu:54:35
-  v18: u8 = bitXor(v15, v17)  @src/library/bytes.alu:54:19
-  v19: Unit = v0[v13] = v18  @src/library/bytes.alu:54:9
-  v20: usize = 1  @src/library/bytes.alu:55:19
-  v5: usize = v5 + v20  @src/library/bytes.alu:55:9
-  v21: usize = 1  @src/library/bytes.alu:56:14
-  v3: usize = v3 + v21  @src/library/bytes.alu:56:9
-  jump b1  @src/library/bytes.alu:52:5
+  v13: usize = copy v3
+  v14: usize = copy v3
+  v15: u8 = v0[v14]
+  v16: usize = copy v5
+  v17: u8 = v1[v16]
+  v18: u8 = bitXor(v15, v17)
+  v19: Unit = v0[v13] = v18
+  v20: usize = 1
+  v5: usize = v5 + v20
+  v21: usize = 1
+  v3: usize = v3 + v21
+  jump b1
 """
 
-MLIR = """#caller = loc("@ROOT@/tests/library/codecs.alu":41:5)
-#definition = loc(callsite("@ROOT@/src/library/bytes.alu":49:5 at #caller))
-#zero = loc(callsite("@ROOT@/src/library/bytes.alu":50:17 at #caller))
-#length = loc(callsite("@ROOT@/src/library/bytes.alu":52:15 at #caller))
-#bound = loc(callsite("@ROOT@/src/library/bytes.alu":52:11 at #caller))
-#branch = loc(callsite("@ROOT@/src/library/bytes.alu":52:11 at #caller))
-#period = loc(callsite("@ROOT@/src/library/bytes.alu":53:22 at #caller))
-#reset = loc(callsite("@ROOT@/src/library/bytes.alu":53:12 at #caller))
-#done = loc(callsite("@ROOT@/src/library/bytes.alu":52:11 at #caller))
-#data = loc(callsite("@ROOT@/src/library/bytes.alu":54:26 at #caller))
-#key = loc(callsite("@ROOT@/src/library/bytes.alu":54:35 at #caller))
-#xor = loc(callsite("@ROOT@/src/library/bytes.alu":54:19 at #caller))
-#store = loc(callsite("@ROOT@/src/library/bytes.alu":54:9 at #caller))
-#one = loc(callsite("@ROOT@/src/library/bytes.alu":56:14 at #caller))
-#advance = loc(callsite("@ROOT@/src/library/bytes.alu":56:9 at #caller))
-#back = loc(callsite("@ROOT@/src/library/bytes.alu":52:5 at #caller))
+MLIR = """#caller = loc("@ROOT@/tests/library/codecs.alu":@SITE@)
+#definition = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#zero = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#length = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#bound = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#branch = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#period = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#reset = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#done = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#data = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#key = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#xor = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#store = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#one = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#advance = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
+#back = loc(callsite("@ROOT@/src/library/bytes.alu":@SITE@ at #caller))
 module {
   func.func @alunan_xor4(%base: memref<0xi8> loc(#caller), %length: index loc(#caller),
                          %key: memref<4xi8> loc(#caller)) attributes {llvm.bareptr} {
@@ -123,30 +124,45 @@ module {
 """
 
 
+def operations(function, source):
+    site = re.compile(r"  @" + re.escape(source) + r":[1-9][0-9]*:[1-9][0-9]*$")
+    lines = []
+    for line in function.splitlines():
+        if line and not line.endswith(":"):
+            line, count = site.subn("", line)
+            if not count:
+                raise ValueError(f"expected a source location in {source}")
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def extract(dump: str, mlir: str) -> list[int]:
     """Accept only this codec call and kernel, leaving the lane order to Lean."""
     if not dump.startswith(HEADER + "\nfn ") or dump.count("alunan-ir ") != 1:
         raise ValueError(f"expected a single graph with header {HEADER!r}")
 
     functions = re.split(r"(?m)(?=^fn )", dump)
-    mains = [fn for fn in functions if fn.startswith("fn main#")]
+    mains = [operations(fn, "tests/library/codecs.alu")
+             for fn in functions if fn.startswith("fn main#")]
     if len(mains) != 1 or not mains[0].startswith(MAIN) or CALL not in mains[0]:
         raise ValueError("expected the four-byte xorCycle call in the codec")
-    helpers = [fn.rstrip("\n") for fn in functions if fn.startswith(f"fn {NAME}#")]
+    helpers = [operations(fn, "src/library/bytes.alu").rstrip("\n")
+               for fn in functions if fn.startswith(f"fn {NAME}#")]
     if helpers != [HELPER.rstrip("\n")] or dump.count(NAME) != 2:
         raise ValueError("expected one xorCycle definition with the checked loop and one call")
 
-    pattern = re.escape(MLIR).replace("@ROOT@", r'(?P<root>/(?:[^"\\\n]|\\["\\])*)', 1)
-    pattern = pattern.replace("@ROOT@", r"(?P=root)")
-    pattern = pattern.replace("@LANES@", r"(?P<lanes>[0-3](?:, [0-3]){15})")
-    match = re.fullmatch(pattern, mlir)
+    root = str(Path(__file__).resolve().parents[2]).replace("\\", "\\\\").replace('"', '\\"')
+    pattern = re.escape(MLIR).replace("@SITE@", r"[1-9][0-9]*:[1-9][0-9]*")
+    pattern = pattern.replace("@LANES@", r"(?P<lanes>[0-7](?:, [0-7]){15})")
+    match = re.fullmatch(pattern.replace("@ROOT@", re.escape(root)), mlir)
     if not match:
         raise ValueError("expected the ADR 0900 vector loop and scalar tail")
     return [int(lane) for lane in match["lanes"].split(", ")]
 
 
 def check_mutations(dump: str, mlir: str) -> None:
-    extract(dump, mlir)
+    helper, = [fn for fn in re.split(r"(?m)(?=^fn )", dump) if fn.startswith(f"fn {NAME}#")]
+    call, = [line for line in dump.splitlines() if f"call {NAME}#" in line]
 
     def reject(graph, module, change):
         try:
@@ -166,14 +182,14 @@ def check_mutations(dump: str, mlir: str) -> None:
         (r'b"7\xfa!="', 'b"abc"'),
         ("xorCycle#9(v118, v119)", "xorCycle#9(v118, v118)"),
         ("call " + NAME + "#9", "call " + NAME + "#8"),
-        (CALL, CALL + CALL),
-        (HELPER, HELPER + "\n" + HELPER),
-        (HELPER, HELPER.rsplit("  jump b1", 1)[0]),
+        (call, call + "\n" + call),
+        (helper, helper + "\n" + helper),
+        (helper, helper.rsplit("  jump b1", 1)[0]),
         ("v9 == v10", "v9 != v10"),
         ("bitXor(v15, v17)", "bitOr(v15, v17)"),
         ("v0[v13] = v18", "v1[v13] = v18"),
         ("v5 + v20", "v5 + v12"),
-        ("  v19: Unit = v0[v13]", "  p0 = Entropy\n  v19: Unit = v0[v13]"),
+        ("  v19: Unit = v0[v13]", "  p0 = Entropy  @src/library/bytes.alu:54:9\n  v19: Unit = v0[v13]"),
     ]:
         reject(dump.replace(before, after, 1), mlir, before)
 
