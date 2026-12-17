@@ -194,3 +194,19 @@ pub fn transfers() -> Vec<Case> {
     }
     cases
 }
+
+pub fn chained() -> [String; 2] {
+    let source = include_str!("../programs/chained-cleanup.alu");
+    let short = source
+        .replace("ok: ok", "ok")
+        .replace(
+            "Buffer<A>) -> Result<Unit, WriteError> needs E)",
+            "Buffer<A>,) -> Result<Unit, WriteError> needs E,)",
+        )
+        .replace(
+            "work(&mut left, &mut right)",
+            "work(&mut left, &mut right,)",
+        );
+    assert!(short.contains("right: move right, ok }"));
+    [source.to_owned(), short]
+}

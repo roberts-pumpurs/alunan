@@ -1,4 +1,4 @@
-use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, StateParam, Statement, Stmt, StructField, Token, TypeName};
+use super::{binary, Constant, Parameter, Arm, Pattern, Bound, Declaration, Expr, FieldInit, Function, Generic, Header, Issue, Kind, LimitExpr, Need, StateArg, StateParam, Statement, Stmt, StructField, Token, TypeName};
 use crate::data::{Binary, Ty};
 use super::names::{Names, Space};
 
@@ -76,9 +76,9 @@ Generic: Generic = {
     <name:"lifetime"> => Generic { name:name.to_owned(), bound:None,arguments:vec![] },
 };
 Header: Header = {
-    <start:@L> "fn" <name:Name> <generics:("<" <List<Generic>> ">")?> "(" <params:List<Param>?> ")" "->"
+    <start:@L> "fn" <name:Name> <generics:("<" <List<Generic>> ">")?> <params:ParenList<Param>> "->"
     <output:Output> <needs:("needs" <List<Type>>)?> <forbids:"restrictions"?> <end:@R> =>
-        Header { forbids:forbids.unwrap_or_default(), name, generics: generics.unwrap_or_default(), params: params.unwrap_or_default(), result:output.0,
+        Header { forbids:forbids.unwrap_or_default(), name, generics: generics.unwrap_or_default(), params, result:output.0,
             from: output.1, needs: needs.unwrap_or_default().into_iter().map(|ty| Need { ty, alias:None }).collect(), span: start..end },
 };
 Output: (TypeName, Vec<String>) = {
@@ -142,8 +142,8 @@ Param: Parameter = {
     <l:@L> "&" <name:Name> <r:@R> =>
         Parameter::Value {mutable:false,name,ty:TypeName{name:"&Self".into(),args:vec![],bound:None,span:l..r}},
     <m:"mut"?> <name:Name> ":" <ty:ParameterType> => Parameter::Value { mutable:m.is_some(), name, ty },
-    <l:@L> <name:Name> ":" "fn" <lifetimes:("<" <List<Lifetime>> ">")?> "(" <params:List<ParameterType>?> ")" <result:("->" <ViewResult>)?> <variable:("needs" <Name>)?> <forbids:"restrictions"?> <r:@R> =>
-        Parameter::Callback { forbids:forbids.unwrap_or_default(), name, lifetimes:lifetimes.unwrap_or_default(), params: params.unwrap_or_default(), result, variable, span: l..r },
+    <l:@L> <name:Name> ":" "fn" <lifetimes:("<" <List<Lifetime>> ">")?> <params:ParenList<ParameterType>> <result:("->" <ViewResult>)?> <variable:("needs" <Name>)?> <forbids:"restrictions"?> <r:@R> =>
+        Parameter::Callback { forbids:forbids.unwrap_or_default(), name, lifetimes:lifetimes.unwrap_or_default(), params, result, variable, span: l..r },
 };
 StoredParameter: TypeName = {
     <l:@L> <name:TypeRef> "<" <args:(<Lifetime> ",")+> <brand:NamedType> ">" <r:@R> =>
@@ -243,7 +243,11 @@ Name: String = {
     "only" => "only".into(),
     "without" => "without".into(),
 };
-Field<T>: (String, T) = <name:Name> ":" <value:T> => (name, value);
+Field: FieldInit = <l:@L> <name:Name> <r:@R> <value:(":" <Expr>)?> => {
+    let value = value.unwrap_or_else(|| Expr { kind: Kind::FieldLocal(name.clone()), span:l..r });
+    FieldInit { name, span:l..r, value }
+};
+ParenList<T>: Vec<T> = "(" <items:TrailingList<T>?> ")" => items.unwrap_or_default();
 TrailingList<T>: Vec<T> = <first:T> <rest:("," <T>)*> ","? =>
     std::iter::once(first).chain(rest).collect();
 List<T>: Vec<T> = <first:T> <rest:("," <T>)*> =>
@@ -377,7 +381,7 @@ Receiver: Expr = <e:Postfix> => {
     e
 };
 PostfixKind: Kind = {
-    <l:@L> <name:"constructor"> "{" <fields:TrailingList<Field<Expr>>> "}" => {
+    <l:@L> <name:"constructor"> "{" <fields:TrailingList<Field>> "}" => {
         if let Some(p) = positions { p.references.insert(l, Space::Type); }
         Kind::Construct(name.into(),fields)
     },
@@ -442,7 +446,7 @@ PostfixKind: Kind = {
     "-" <n:"number"> => Kind::Negative(n),
     <n:"number"> => Kind::Constant(n, Ty::Usize),
 };
-Arguments: Vec<Expr> = "(" <args:List<Expr>?> ")" => args.unwrap_or_default();
+Arguments: Vec<Expr> = ParenList<Expr>;
 
 extern {
     type Location = usize;

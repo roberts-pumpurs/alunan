@@ -4461,7 +4461,12 @@ fn chained_cleanup_native_checks_each_allocation_and_write_failure() {
         .iter()
         .map(|(args, code, order, out)| (args.as_str(), *code, *order, *out))
         .collect::<Vec<_>>();
-    check_release_order("tests/programs/chained-cleanup.alu", "4", &inputs);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("chained-cleanup.alu");
+    for source in cleanup::chained() {
+        fs::write(&file, source).unwrap();
+        check_release_order(file.to_str().unwrap(), "4", &inputs);
+    }
 }
 
 #[test]

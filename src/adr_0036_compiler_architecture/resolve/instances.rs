@@ -119,8 +119,8 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
             }
         }
         Kind::Construct(_, fields) => {
-            for (_, value) in fields {
-                expression(value, sites);
+            for field in fields {
+                expression(&field.value, sites);
             }
         }
         Kind::Try(e, _)
@@ -146,6 +146,7 @@ fn expression<'a>(expr: &'a Expr, sites: &mut Sites<'a>) {
         Kind::Array(..)
         | Kind::Applied(_)
         | Kind::Name(_)
+        | Kind::FieldLocal(_)
         | Kind::Borrow(_)
         | Kind::Shared(_)
         | Kind::Copy(_)
