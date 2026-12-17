@@ -388,6 +388,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0732. Issue two temporary roles for a local tracker](adr/0732-issue-sessions.md) | Implemented for local sessions | How does the tracker reject an expired editor role? |
 | [0800. Measure application builds by phase](adr/0800-application-build-phases.md) | Measured on arm64 macOS | Compare clean builds, unchanged sources and one edit. Check the program and replay failures after cache removal. |
 | [0801. Compare WebSocket masking on the same byte ranges](adr/0801-websocket-mask.md) | Measured on arm64 macOS | Compare checked C, scalar C and a four-byte specialization with the same keys, payloads and tail bytes. |
+| [0900. Lower the checked four-byte mask through MLIR](adr/0900-checked-mask-mlir.md) | Implemented for one checked call | Can the last vector read extend past a 16,385-byte payload? |
 | [1100. Keep only language primitives in the base](adr/1100-library-inventory.md) | Proposed | Which names require a compiler rule, and which can callers import from a package? |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).

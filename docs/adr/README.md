@@ -327,6 +327,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0701. Show diagnostics for a saved Alunan file in Vim](0701-saved-diagnostics.md)
 * [0800. Measure application builds by phase](0800-application-build-phases.md)
 * [0801. Compare WebSocket masking on the same byte ranges](0801-websocket-mask.md)
+* [0900. Lower the checked four-byte mask through MLIR](0900-checked-mask-mlir.md)
 * [0065. Contract narrowing](0065-contract-narrowing.md)
 * [0229. Run built-in and project lints on checked Alunan source](0229-extensible-lints.md)
 * [0231. Warn when a copied operand hides a mistake](0231-default-lints.md)

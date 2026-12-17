@@ -556,6 +556,12 @@ four-byte C specialization produced packed XOR instructions. This
 measurement covers the loop on a hot buffer. It leaves WebSocket
 throughput and CPU time per frame open.
 
+The [first paired run](adr/0900-checked-mask-mlir.md#paired-masking-results)
+used the same input and driver for all four objects. At 16 KiB, median
+throughput reached 43.46 GB/s through MLIR and 54.96 GB/s through
+specialized C. Keep both in the comparison. Measure time spent masking
+in the real peers before tuning this loop further.
+
 Use [ADR 0254](adr/0254-mlir-backend.md) to test the first optimization.
 The [migration plan](post-wave-6.md#wave-11-switch-supported-targets-to-mlir)
 supersedes the proposal's choice of backend. The
