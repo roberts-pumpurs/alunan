@@ -312,6 +312,58 @@ fn linux_thread_count_can_allocate_a_wider_affinity_mask() {
 }
 
 #[test]
+fn unused_permissions_do_not_turn_core_storage_into_worker_storage() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    // Two arrays cross the native stack cutoff. No operation starts a worker.
+    write(
+        dir,
+        "app.alu",
+        r#"
+        use std::net::NetAccept;
+        use std::io::Stdout;
+        fn main() -> Int needs NetAccept, Stdout {
+            let buffer = [7u8; 1048576];
+            let extra = [7u8; 1];
+            if buffer[1048575] == extra[0] { return 0; }
+            1
+        }"#,
+    );
+    for target in [
+        "aarch64-apple-darwin",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ] {
+        let c =
+            String::from_utf8(ok(dir, &["dump-c", "--target", target, "app.alu"]).stdout).unwrap();
+        assert!(!c.contains("_Thread_local"), "{target}");
+        assert!(!c.contains("prepare_host"), "{target}");
+    }
+    ok(dir, &["run", "app.alu"]);
+}
+
+#[test]
+fn a_directory_input_still_requires_a_grant_without_file_requests() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    write(
+        dir,
+        "app.alu",
+        r#"
+        use std::fs::{PathPolicy, ReadDir};
+        struct Config implements PathPolicy { const pattern: Bytes = b"config.toml" }
+        fn main(root: &ReadDir<Config>) -> Int { 23 }
+    "#,
+    );
+    ok(dir, &["build", "app.alu", "-o", "app"]);
+    let mut launch = Command::new(dir.join("app"));
+    launch.env_remove("ALUNAN_DIR_READ_Config");
+    assert_eq!(launch.status().unwrap().code(), Some(2));
+    launch.env("ALUNAN_DIR_READ_Config", managed(dir));
+    assert_eq!(launch.status().unwrap().code(), Some(23));
+}
+
+#[test]
 fn unused_service_is_not_a_launch_grant_and_missing_effect_is_rejected() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

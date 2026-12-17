@@ -1534,17 +1534,11 @@ static {result} alu_rust_{index}({view}) {{
         )
         .unwrap();
     }
-    let bindings = if crate::host::native(program) || matches!(current().backend, Backend::Wasi(_))
-    {
-        crate::host::emit(program, entry, &used, &mut c)
-    } else {
-        std::collections::BTreeMap::new()
-    };
+    let provider = crate::host::emit(program, entry, &used, &mut c);
+    let native = provider.is_some() && !matches!(current().backend, Backend::Wasi(_));
+    let bindings = provider.unwrap_or_default();
     let reserve = peak > 1024 * 1024 || peak > 0 && (serving || current().bits == 32);
-    if reserve
-        && crate::host::native(program)
-        && matches!(current().backend, Backend::Darwin | Backend::Linux(_))
-    {
+    if reserve && native && matches!(current().backend, Backend::Darwin | Backend::Linux(_)) {
         writeln!(c, "static _Thread_local uint8_t arrays[{peak}];").unwrap();
         if !serving {
             c.push_str("static _Thread_local uint8_t *next_frame;\n");
@@ -1710,7 +1704,7 @@ static {result} alu_rust_{index}({view}) {{
         }
         let frame = reserve && frames::frame(body) > 0;
         if frame {
-            if crate::host::native(program) {
+            if native {
                 c.push_str("    if (!next_frame) next_frame = arrays;\n");
             }
             c.push_str("    uint8_t *frame = next_frame;\n");
@@ -1798,7 +1792,7 @@ static {result} alu_rust_{index}({view}) {{
                 denied.push_str(", (Capability){0}");
                 args.push(name);
             }
-            Ty::AppendDir(scope) if crate::host::native(program) => {
+            Ty::AppendDir(scope) if native => {
                 let index = grants.len();
                 let open = if scope.read_only {
                     current().backend.adapter("FsOpenRead", "openRead")?
@@ -1851,7 +1845,7 @@ static {result} alu_rust_{index}({view}) {{
         ),
     };
     if current().backend == Backend::Thumb {
-        if !crate::host::native(program) {
+        if !native {
             return Err(
                 "thumbv6m-none-eabi requires an admitted board startup and link layout".into(),
             );
@@ -1871,7 +1865,7 @@ static {result} alu_rust_{index}({view}) {{
         )
         .unwrap();
         writeln!(c, "__attribute__((export_name(\"wasi:cli/run@{version}#run\"))) int run(void) {{ return command() != 0; }}").unwrap();
-    } else if crate::host::native(program) {
+    } else if native {
         if !files.is_empty() {
             return Err(
                 "native provider needs an explicit launch adapter for file capabilities".into(),

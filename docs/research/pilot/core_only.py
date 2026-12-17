@@ -160,6 +160,9 @@ def inspect(directory, name, args):
             assert not (
                 {"_Stdout_write", "_system_allocate", "_system_release"} & local
             )
+        if name in {"empty", "unused", "spare"}:
+            assert not ({"_prepare_host", "_finish_host"} & local)
+            assert not imports
         if name in {"pure", "matcher"}:
             assert not ({"_append", "_release", "_arena_allocate"} & local)
         print(name, level, sizes, "imports", sorted(imports), "defined", sorted(local))

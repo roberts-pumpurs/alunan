@@ -390,8 +390,12 @@ pub fn emit(
     entry: usize,
     used: &BTreeSet<usize>,
     c: &mut String,
-) -> BTreeMap<(usize, usize), &'static str> {
+) -> Option<BTreeMap<(usize, usize), &'static str>> {
+    use crate::adr_0069_compilation_targets::Backend;
     let backend = crate::adr_0069_compilation_targets::current().backend;
+    if !native(program) && !matches!(backend, Backend::Wasi(_)) {
+        return None;
+    }
     let mut names = BTreeSet::new();
     let mut bindings = BTreeMap::new();
     let mut actions = BTreeMap::new();
@@ -406,7 +410,16 @@ pub fn emit(
             }
         }
     }
-    if backend == crate::adr_0069_compilation_targets::Backend::Thumb {
+    // A declared service can have no reachable requests. Directory arguments
+    // still require acquisition at entry, even if the body never opens a file.
+    let directory = program.signatures[entry]
+        .params
+        .iter()
+        .any(|(_, ty)| matches!(ty, Ty::AppendDir(_)));
+    if matches!(backend, Backend::Darwin | Backend::Linux(_)) && names.is_empty() && !directory {
+        return None;
+    }
+    if backend == Backend::Thumb {
         if used
             .iter()
             .any(|&i| line(&program.signatures[i], &program.aliases.visibility))
@@ -414,7 +427,7 @@ pub fn emit(
             c.push_str("\n#define ALU_IRQ\n");
         }
         c.push_str(include_str!("chip_a.c"));
-        return bindings;
+        return Some(bindings);
     }
     // Error tags depend on the enums in the linked program. Use the same
     // declaration and variant indices as the Alunan match expressions.
@@ -458,9 +471,7 @@ pub fn emit(
             ));
         }
     }
-    if let crate::adr_0069_compilation_targets::Backend::Wasi(version) =
-        crate::adr_0069_compilation_targets::current().backend
-    {
+    if let Backend::Wasi(version) = backend {
         c.push_str(&format!("\n#define VERSION \"{version}\"\n"));
         if version == "0.3.3" {
             c.push_str("#define P3\n");
@@ -469,7 +480,7 @@ pub fn emit(
             c.push_str("#define USE_LIST\n");
         }
         c.push_str(include_str!("wasi.c"));
-        return bindings;
+        return Some(bindings);
     }
     let network = names.iter().any(|s| s.starts_with("Net"));
     if network {
@@ -517,12 +528,7 @@ pub fn emit(
         c.push_str(include_str!("network.c"));
     }
     c.push_str(include_str!("launch.c"));
-    if program.command.is_some_and(|i| {
-        program.signatures[i]
-            .params
-            .iter()
-            .any(|(_, ty)| matches!(ty, Ty::AppendDir(_)))
-    }) {
+    if directory {
         // Taking a function's address in a table can keep its imports alive
         // even when the program never calls that slot.
         for (service, method, slot) in [
@@ -536,7 +542,7 @@ pub fn emit(
         }
         c.push_str(include_str!("files.c"));
     }
-    bindings
+    Some(bindings)
 }
 
 // Save one predecessor per body. Only diagnostics and explain need

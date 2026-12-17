@@ -161,20 +161,34 @@ on an arm64 Mac. The [script](../research/pilot/core_only.py) compares
 `explain --host` with the symbols and sections of each executable, then
 runs it. It links the same `dump-c` output twice with Apple Clang and
 debug info off. These are Mach-O section sizes in bytes on macOS 27.0.1
-with Apple Clang 21.0.0. Each pair lists `-O0` first and `-O2` second.
+with Apple Clang 21.0.0 and SDK 27.2. Each pair lists `-O0` first and
+`-O2` second.
 
 | Program | Code, `__text` | Literals, `__cstring` | Unwind info | Host calls |
 | --- | ---: | ---: | ---: | --- |
 | Empty or unused stdout import | 64 / 8 | 0 / 0 | 96 / 88 | None |
-| Unused stdout permission | 188 / 8 | 0 / 0 | 104 / 88 | None |
+| Unused stdout permission | 108 / 8 | 0 / 0 | 96 / 88 | None |
 | Matcher alone or beside grow | 580 / 8 | 4 / 0 | 96 / 88 | None |
 | Grow in a fixed arena | 1908 / 8 | 7 / 0 | 120 / 88 | None |
-| Write a line | 2704 / 296 | 5 / 5 | 104 / 88 | write, signal, errno access |
-| [Streaming grep](../../examples/grep.alu) | 6400 / 1596 | 131 / 131 | 120 / 104 | Same plus read, malloc and free |
+| Write a line | 3520 / 372 | 5 / 5 | 120 / 88 | write, signal, errno access |
+| [Streaming grep](../../examples/grep.alu) | 6860 / 1532 | 131 / 131 | 136 / 104 | Same plus read, malloc and free |
 
-Without optimization the spare permission retains empty startup and
-cleanup functions. It imports no writer. Both matchers keep `contains`
-and [find](../../src/library/find.alu). Neither links buffer growth.
+The unused stdout permission leaves an empty service argument at
+`-O0`. The unoptimized command previously used 240 bytes of code on this
+toolchain. Removing the host setup and cleanup calls saves 132 bytes.
+Neither build imports a writer.
+
+Does an unused `NetAccept` permission put a large buffer in thread-local
+storage? Search for `names.is_empty` in the
+[provider selection](../../src/adr_0071_host_environments/mod.rs)
+and `let reserve` in the [backend](../../src/adr_0039_native_backend/mod.rs).
+On macOS and Linux a command with no reachable host request or directory
+input uses ordinary static storage above the stack cutoff. A directory
+argument still needs a grant at launch even if the body never opens a
+file. The [package tests](../../tests/packages.rs) check both cases.
+
+Both unoptimized matchers keep `contains` and
+[find](../../src/library/find.alu). Neither links buffer growth.
 Removing `Free<A>` from the unused helper still fails at `Buffer.free`.
 Removing `Free` from its caller fails at `grow`.
 
