@@ -1,0 +1,60 @@
+use std::io::{Stdin, Stdout, Stderr};
+use std::process::{Spawn, ChildWait, SignalSend, ToolError, ToolPairOutput, runToolPair};
+use std::thread::Threads;
+use task_graph::{LaunchKind, Outcome, claim, finish};
+use tasks::{RunError, complete, execute, reference, requestAt, runOne};
+
+fn capturePair(data: Bytes, offsets: Bytes, left: usize, right: usize,
+    out1: &mut [u8], err1: &mut [u8], out2: &mut [u8], err2: &mut [u8])
+    -> Result<ToolPairOutput, ToolError> needs Spawn, ChildWait, SignalSend, Stall {
+    let mut args1 = [0u8; 16384];
+    let mut env1 = [0u8; 16384];
+    let mut args2 = [0u8; 16384];
+    let mut env2 = [0u8; 16384];
+    let a = requestAt(data, offsets, left, &mut args1, &mut env1)?;
+    let b = requestAt(data, offsets, right, &mut args2, &mut env2)?;
+    if a.toolStart >= a.toolEnd || a.toolEnd > data.len() || a.argBytes > args1.len() || a.envBytes > env1.len() ||
+        b.toolStart >= b.toolEnd || b.toolEnd > data.len() || b.argBytes > args2.len() || b.envBytes > env2.len() {
+        return Err(ToolError.Invalid);
+    }
+    runToolPair(
+        &data[a.toolStart..a.toolEnd], &args1[0..a.argBytes], &env1[0..a.envBytes], &mut out1, &mut err1,
+        &data[b.toolStart..b.toolEnd], &args2[0..b.argBytes], &env2[0..b.envBytes], &mut out2, &mut err2
+    )
+}
+
+fn runBatch(data: Bytes, state: &mut [u8], offsets: Bytes, left: usize)
+    -> Result<usize, ToolError | RunError> needs Stdout, Stderr, Spawn, ChildWait, SignalSend, Stall {
+    let Ok(next) = claim(data, &mut state, reference) else {
+        discard finish(&mut state, left, Outcome.Failed);
+        return Err(RunError.Graph);
+    };
+    if next.kind == LaunchKind.Wait { return runOne(data, &mut state, offsets, left); }
+    if next.kind != LaunchKind.Start || next.task >= state.len() {
+        discard finish(&mut state, left, Outcome.Failed);
+        return Err(RunError.Launch);
+    }
+    let right = next.task;
+    let mut out1 = [0u8; 16384];
+    let mut err1 = [0u8; 16384];
+    let mut out2 = [0u8; 16384];
+    let mut err2 = [0u8; 16384];
+    let pair = match capturePair(data, offsets, left, right, &mut out1, &mut err1, &mut out2, &mut err2) {
+        Ok(output) => move output,
+        Err(error) => {
+            discard finish(&mut state, left, Outcome.Failed);
+            discard finish(&mut state, right, Outcome.Failed);
+            return Err(move error);
+        },
+    };
+    let { first, second } = move pair;
+    let a = complete(&mut state, left, &first, &out1[0..out1.len()], &err1[0..err1.len()]);
+    let b = complete(&mut state, right, &second, &out2[0..out2.len()], &err2[0..err2.len()]);
+    let firstStatus = (move a)?;
+    let secondStatus = (move b)?;
+    if firstStatus == 0 { Ok(secondStatus) } else { Ok(firstStatus) }
+}
+
+fn main() -> Int needs Stdin, Stdout, Stderr, Threads, Spawn, ChildWait, SignalSend, Stall {
+    execute(runBatch)
+}
