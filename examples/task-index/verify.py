@@ -10,6 +10,7 @@ from time import perf_counter_ns
 
 PACKAGE = Path(__file__).resolve().parent
 TASKS = PACKAGE.parent / "tasks"
+CALLER = PACKAGE / "tests" / "caller"
 
 
 def plan(data):
@@ -44,7 +45,7 @@ def wide(size):
     ).encode()
 
 
-def cases():
+def small_cases():
     diamond = b'''[tasks.join]
 tool = "true"
 deps = ["left", "right"]
@@ -60,13 +61,11 @@ tool = "true"
 tool = "true"
 '''
     ready = '# Rīga\r\n[tasks.ready]\r\ntool = "true"\r\n'.encode()
-    full = "".join(f'[tasks.t{n}]\ntool = "true"\n' for n in range(256)).encode()
     for label, data in [
         ("package", (PACKAGE.parent / "task-config" / "tasks.toml").read_bytes()),
         ("declaration order after each completion", diamond),
         ("reverse chain", chain(8)),
         ("wide", wide(8)),
-        ("256 tasks", full),
         ("16384 bytes", ready.ljust(16384)),
     ]:
         yield label, data, plan(data)
@@ -91,12 +90,22 @@ deps = ["ready", "next"]
         offset = data.rindex(marker)
         yield label, data, (1, b"", f"{message} at byte {offset}\n".encode())
 
+    yield "invalid UTF-8", ready + b"# \xff", (1, b"", f"invalid UTF-8 at byte {len(ready) + 2}\n".encode())
+
+
+def limits():
+    full = "".join(f'[tasks.t{n}]\ntool = "true"\n' for n in range(256)).encode()
+    ready = b'[tasks.ready]\ntool = "true"\n'
+    yield "256 tasks", full, plan(full)
     yield "257 tasks", full + ready, (2, b"", b"manifest exceeds 256 tasks\n")
+    excess = full + ready
+    duplicate = f"duplicate task at byte {len(excess)}\n".encode()
+    yield "duplicate beyond capacity", excess + ready, (1, b"", duplicate)
     yield "16385 bytes", ready.ljust(16385), (2, b"", b"cannot read manifest within 16384 bytes\n")
 
 
-def run(command, data):
-    return subprocess.run(command, cwd=PACKAGE, input=data, capture_output=True, timeout=60)
+def run(command, data, cwd=PACKAGE):
+    return subprocess.run(command, cwd=cwd, input=data, capture_output=True, timeout=60)
 
 
 def check(label, result, expected):
@@ -105,23 +114,36 @@ def check(label, result, expected):
         raise AssertionError(f"{label} {result.args} expected {expected!r}, got {actual!r}")
 
 
-def benchmark(binary):
-    command = [binary]
-    print("graph tasks median_ms min_ms max_ms samples_ms")
+def benchmark(binary, original):
+    print("binary graph tasks median_ms min_ms max_ms samples_ms")
     for size in (8, 16, 32, 64, 128, 256):
         for graph in (chain, wide):
             data = graph(size)
             expected = plan(data)
             label = f"{graph.__name__} {size}"
-            check(label, run(command, data), expected)
-            samples = []
+            binaries = [binary, original] if graph is chain and size == 128 else [binary]
+            samples = {exe: [] for exe in binaries}
+            for exe in binaries:
+                check(label, run([exe], data), expected)
             for _ in range(5):
-                start = perf_counter_ns()
-                result = run(command, data)
-                samples.append((perf_counter_ns() - start) / 1e6)
-                check(label, result, expected)
-            summary = [median(samples), min(samples), max(samples)]
-            print(label, *(f"{ms:.3f}" for ms in summary + samples), flush=True)
+                for exe in binaries:
+                    start = perf_counter_ns()
+                    result = run([exe], data)
+                    samples[exe].append((perf_counter_ns() - start) / 1e6)
+                    check(label, result, expected)
+            for exe, times in samples.items():
+                summary = [median(times), min(times), max(times)]
+                print(exe.name, label, *(f"{ms:.3f}" for ms in summary + times), flush=True)
+
+
+def check_caller(compiler, binary):
+    for command in ([binary], [compiler, "run", "--locked", "--"]):
+        for label, data, (status, out, err) in small_cases():
+            args = out.splitlines() if status == 0 else [err.split()[-1]]
+            result = run([*command, *args], data, CALLER)
+            check(label, result, (status, b"", b""))
+        check("allocation refused", run(command, chain(64), CALLER), (3, b"", b""))
+        check("output refused", run(command, chain(8), CALLER), (4, b"", b""))
 
 
 def main():
@@ -133,18 +155,20 @@ def main():
     with TemporaryDirectory(dir=PACKAGE) as work:
         original = Path(work) / "tasks"
         preview = Path(work) / "preview"
-        for package, binary in [(TASKS, original), (PACKAGE, preview)]:
+        compare = Path(work) / "compare"
+        for package, binary in [(TASKS, original), (PACKAGE, preview), (CALLER, compare)]:
             subprocess.run(
                 [compiler, "build", "--locked", "--bin", binary.name, "-o", binary],
                 cwd=package, check=True,
             )
-        direct = [compiler, "run", "--locked", "--bin", "preview"]
-        for count, (label, data, expected) in enumerate(cases(), 1):
-            for command in ([original], [preview], direct):
+        for count, (label, data, expected) in enumerate([*small_cases(), *limits()], 1):
+            for command in ([original], [preview]):
                 check(label, run(command, data), expected)
-        print(f"Native tasks, native preview and alunan run passed {count} cases.")
+        print(f"Both native previews passed {count} cases.", flush=True)
+        check_caller(compiler, compare)
+        print("Native and interpreted callers agreed on order, offsets and refusals.", flush=True)
         if args.bench:
-            benchmark(preview)
+            benchmark(preview, original)
 
 
 if __name__ == "__main__":

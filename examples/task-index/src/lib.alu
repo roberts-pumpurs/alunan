@@ -1,0 +1,85 @@
+mod index;
+
+use alloc::*;
+use task_config::ConfigError;
+use crate::index::{Node, build};
+pub use crate::index::{Capacity, Edge, GraphError, Problem, Range};
+
+pub enum PlanFailure { InvalidIndex, Output }
+
+fn blocker(row: Range, edges: &[Edge], state: Bytes) -> Result<usize, PlanFailure> {
+    let mut i = row.first;
+    if i > row.limit || row.limit > edges.len() { return Err(PlanFailure.InvalidIndex); }
+    while i < row.limit {
+        let edge = edges[i];
+        if edge.target >= state.len() { return Err(PlanFailure.InvalidIndex); }
+        if state[edge.target] != b'D' { return Ok(i); }
+        i += 1;
+    }
+    Ok(edges.len())
+}
+
+fn cycle(rows: &[Range], edges: &[Edge], state: &mut [u8]) -> Result<Unit, GraphError | PlanFailure> {
+    let mut task = 0;
+    while task < state.len() && state[task] == b'D' { task += 1; }
+    let mut depth = 0;
+    while depth < rows.len() {
+        depth += 1;
+        if task >= rows.len() || task >= state.len() { return Err(PlanFailure.InvalidIndex); }
+        state[task] = b'V';
+        let i = blocker(rows[task], edges, &state[0..state.len()])?;
+        if i >= edges.len() { return Err(PlanFailure.InvalidIndex); }
+        let edge = edges[i];
+        task = edge.target;
+        if task < state.len() && state[task] == b'V' {
+            return Err(GraphError.At(edge.at, Problem.Cycle));
+        }
+    }
+    Err(PlanFailure.InvalidIndex)
+}
+
+pub fn order(rows: &[Range], edges: &[Edge], dest: &mut [u8]) -> Result<Unit, GraphError | PlanFailure> {
+    let mut state = [0u8; 256];
+    let count = rows.len();
+    if count > state.len() || count > dest.len() { return Err(PlanFailure.InvalidIndex); }
+    let mut written = 0;
+    while written < count {
+        let mut task = 0;
+        while task < count {
+            if state[task] != b'D' && blocker(rows[task], edges, &state[0..count])? == edges.len() { break; }
+            task += 1;
+        }
+        if task == count { return cycle(rows, edges, &mut state[0..count]); }
+        dest[written] = lowByte(task);
+        state[task] = b'D';
+        written += 1;
+    }
+    Ok(())
+}
+
+pub fn plan<A, E: NoRaise>(data: Bytes, alloc: &mut Allocator<A>, emit: fn(usize, Bytes) -> Bool needs E)
+    -> Result<usize, ConfigError | GraphError | Capacity | PlanFailure | OutOfMemory>
+    needs Alloc<A>, Free<A>, E {
+    let mut nodes: Sequence<Node, A> = Sequence.empty();
+    defer Sequence.free(move nodes, alloc);
+    let mut ranges: Sequence<Range, A> = Sequence.empty();
+    defer Sequence.free(move ranges, alloc);
+    let mut edges: Sequence<Edge, A> = Sequence.empty();
+    defer Sequence.free(move edges, alloc);
+    build(data, &mut nodes, &mut ranges, &mut edges, alloc)?;
+
+    let mut indices = [0u8; 256];
+    order(ranges.items(), edges.items(), &mut indices)?;
+    let names = nodes.items();
+    let mut i = 0;
+    while i < names.len() {
+        if i >= indices.len() { return Err(PlanFailure.InvalidIndex); }
+        let task = widenUsize(indices[i]);
+        if task >= names.len() { return Err(PlanFailure.InvalidIndex); }
+        let name = names[task];
+        if name.start >= name.end || name.end > data.len() { return Err(PlanFailure.InvalidIndex); }
+        if !emit(i, &data[name.start..name.end]) { return Err(PlanFailure.Output); }
+        i += 1;
+    }
+    Ok(names.len())
+}

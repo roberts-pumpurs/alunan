@@ -1,0 +1,33 @@
+use alloc::*;
+use core::bytes::equal;
+use core::fmt::formatInto;
+use std::io::{Stdin, readToEnd};
+use task_config::ConfigError;
+use task_index::{GraphError, PlanFailure, plan};
+
+fn expect(argv: &[Bytes], index: usize, name: Bytes) -> Bool {
+    index < argv.len() && index + 1 < argv.len() && equal(argv[index + 1], name)
+}
+
+fn invalid(argv: &[Bytes], at: usize) -> Int {
+    let mut digits = [0u8; 20];
+    let Ok(n) = formatInto(at, &mut digits) else { return 2; };
+    if argv.len() == 2 && equal(argv[1], &digits[0..n]) { 1 } else { 2 }
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stall, Alloc, Free {
+    if argv.len() == 0 { return 2; }
+    let mut buffer = [0u8; 16384];
+    let Ok(n) = readToEnd(&mut buffer) else { return 2; };
+    let mut pool = Arena.fixed(2048);
+    with allocator(pool) as scratch<S> {
+        match plan(&buffer[0..n], scratch, bind(expect, argv)) {
+            Ok(count) => { if count == argv.len() - 1 { 0 } else { 2 } },
+            Err(ConfigError.At(at, _)) => invalid(argv, at),
+            Err(GraphError.At(at, _)) => invalid(argv, at),
+            Err(_: OutOfMemory) => 3,
+            Err(PlanFailure.Output) => 4,
+            Err(_) => 2,
+        }
+    }
+}
