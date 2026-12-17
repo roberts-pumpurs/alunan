@@ -89,11 +89,11 @@ def check_scan(bits, options, source, mutations):
 def check_scans(bits, options):
     check_scan(bits, options, SOURCE, [
         # Store the old count. The first call can still return a valid result.
-        (".storeField 0 12", ".storeField 0 11", "advances"),
+        (".storeField 0 12", ".storeField 0 11", "decreases n.succ n.succ n.succ"),
         # Store one forever, so the loop keeps receiving Some(255).
-        (".storeField 0 12", ".storeField 0 10", "explore"),
+        (".storeField 0 12", ".storeField 0 10", "decreases n.succ 1 1"),
         # The second move reads a slot the first move cleared.
-        ("⟨11, .take 4⟩", "⟨11, .take 4⟩, ⟨11, .take 4⟩", "explore"),
+        ("⟨11, .take 4⟩", "⟨11, .take 4⟩, ⟨11, .take 4⟩", "State.stuck"),
     ])
 
     longer = work / "Longer.alu"
@@ -101,21 +101,39 @@ def check_scans(bits, options):
                       .replace("left > 2", "left > 4").replace("left == 1", "left == 3"))
     prove("consume", longer, options)
 
+    seven = work / "Seven.alu"
+    seven.write_text(SOURCE.read_text().replace("left > 2", "left > 7").replace("left == 1", "left == 6"))
+    check_scan(bits, options, seven, [
+        # Exhaustion has no payload.
+        (".branch 24 14 15", ".branch 24 15 14", "State.stuck"),
+        # Subtract two even when just one byte remains.
+        ("⟨10, .constant 1⟩", "⟨10, .constant 2⟩", "2 ≤ n.succ"),
+    ])
+
+    billion = work / "Billion.alu"
+    guarded = SOURCE.read_text().replace("left > 2", "left > 1000000000")
+    billion.write_text(guarded)
+    check_scan(bits, options, billion, [
+        (".storeField 0 12", ".storeField 0 11", "decreases n.succ n.succ n.succ"),
+    ])
+    billion.write_text(guarded.replace("left == 1", "left == 999999999"))
+    prove("scan", billion, options)
+
     unbounded = work / "Unbounded.alu"
     guard = "if self.left > 2 { return Err(Fault.Broken); }"
     source = SOURCE.read_text().replace(guard, "").replace("left == 1", "left != 0")
     unbounded.write_text(source)
     check_scan(bits, options, unbounded, [
         # Restore the pre-subtraction count, even for the first pull.
-        (".storeField 0 8", ".storeField 0 7", "advances"),
+        (".storeField 0 8", ".storeField 0 7", "decreases n.succ n.succ n.succ"),
         # Reset the receiver to one on every successful pull.
-        (".storeField 0 8", ".storeField 0 6", "advances"),
+        (".storeField 0 8", ".storeField 0 6", "decreases n.succ 1 1"),
         # Read the payload on exhaustion.
         (".branch 24 14 15", ".branch 24 15 14", "State.stuck"),
     ])
 
     check_open_scan(bits, options, source.replace("left != 0", "left != 3"))
-    check_open_scan(bits, options, SOURCE.read_text().replace("left > 2", "left > 1000000000"))
+    check_open_scan(bits, options, guarded.replace("left == 1", "left != 3"))
 
 
 with tempfile.TemporaryDirectory() as directory:

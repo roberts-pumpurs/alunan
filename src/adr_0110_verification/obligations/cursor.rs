@@ -1,5 +1,5 @@
-//! A literal guard suggests a small case split. A pull that tests for
-//! zero before and after the update suggests induction on the owner slot.
+//! Use the restored count for induction when the pull tests for zero,
+//! optionally rejects a large count, then selects a byte after the update.
 //! Lean checks the path lengths, receiver restoration and strict decrease.
 use super::{Map, Program, adr_0102_lean::Layout, fuel};
 use crate::data::{Binary, Block, BlockId, Body, Exit, Op, ResultShape, Target, Ty};
@@ -20,6 +20,15 @@ fn guard(block: &Block) -> Option<(Binary, usize, BlockId, BlockId)> {
         return Some((op, n, yes, no));
     }
     None
+}
+
+fn upper_guard(pull: &Body, block: &Block) -> Option<(usize, BlockId)> {
+    match guard(block)? {
+        (Binary::Gt, n, yes, no) if matches!(pull.blocks[yes].exit, Exit::Return(_)) => {
+            Some((n, no))
+        }
+        _ => None,
+    }
 }
 
 fn bounded(body: &Body, repeated: &BTreeSet<BlockId>, cost: usize, limit: usize) -> Option<String> {
@@ -54,18 +63,27 @@ fn induction(
     repeated: &BTreeSet<BlockId>,
     pull: &Body,
 ) -> Option<String> {
-    let (Binary::Eq, 0, _, update) = guard(&pull.blocks[pull.entry])? else {
-        return None;
-    };
-    let (Binary::Ne, 0, byte, last) = guard(&pull.blocks[update])? else {
+    let (Binary::Eq, 0, _, next) = guard(&pull.blocks[pull.entry])? else {
         return None;
     };
     let size = |b: &Block| b.instructions.len() + 1;
     let steps = |id| size(&pull.blocks[id]);
-    if steps(byte) != steps(last) || body.callees().count() != 2 {
+    let (update, guard_steps, bound) = match upper_guard(pull, &pull.blocks[next]) {
+        Some((_, update)) => (
+            update,
+            steps(next),
+            "    all_goals cases bound : Nat.ble _ _ <;> cbv\n",
+        ),
+        None => (next, 0, ""),
+    };
+    let (op, marker, byte, last) = guard(&pull.blocks[update])?;
+    if !matches!((op, marker), (Binary::Ne, 0) | (Binary::Eq, _))
+        || steps(byte) != steps(last)
+        || body.callees().count() != 2
+    {
         return None;
     }
-    let success = steps(pull.entry) + steps(update) + steps(byte);
+    let success = steps(pull.entry) + guard_steps + steps(update) + steps(byte);
     let cycle = success
         + repeated
             .iter()
@@ -115,6 +133,7 @@ fn induction(
     }
     Some(format!(
         include_str!("cursor_induction.lean"),
+        split = format!(include_str!("cursor_pull.lean"), bound = bound).trim_end(),
         header = layout.blocks[header],
         slots = slots.join(", "),
         other = other.join(" "),
@@ -153,17 +172,18 @@ pub(super) fn prove(program: &Program, layout: &Layout) -> Option<(String, Strin
     }
     let cost = fuel(program, pull, &mut Map::new())?;
     let pull = &program.bodies[pull];
-    let limit = pull.blocks.values().find_map(|block| match guard(block)? {
-        (Binary::Gt, n, yes, _) if matches!(pull.blocks[yes].exit, Exit::Return(_)) => Some(n),
-        _ => None,
-    });
     let mut lemmas = include_str!("cursor.lean").to_owned();
-    let proof = if let Some(limit) = limit {
+    let proof = if let Some(scan) = induction(body, layout, header, &repeated, pull) {
+        lemmas.push_str(include_str!("branch_bool.lean"));
+        lemmas.push_str(&scan);
+        include_str!("cursor_total.lean")
+    } else {
+        let (limit, _) = pull
+            .blocks
+            .values()
+            .find_map(|block| upper_guard(pull, block))?;
         lemmas.push_str(&bounded(body, &repeated, cost, limit)?);
         "  exact ⟨scanFuel, (boundedScan x0).2⟩\nend Obligations\n"
-    } else {
-        lemmas.push_str(&induction(body, layout, header, &repeated, pull)?);
-        include_str!("cursor_total.lean")
     };
     Some((lemmas, proof.into()))
 }
