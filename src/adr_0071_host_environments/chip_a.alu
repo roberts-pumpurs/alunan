@@ -4,6 +4,9 @@ struct zzAluHostEvents {
 struct zzAluHostIrq0 {
     reserved: Unit
 }
+effect zzAluHostEventDma {
+    fn capture(events: &mut zzAluHostEvents, dest: &mut [u8], cancel: Bool) -> Bool;
+}
 effect zzAluHostEventsQuery {
     fn overrun(events: &zzAluHostEvents) -> Bool;
 }

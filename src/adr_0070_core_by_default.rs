@@ -158,6 +158,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "Events",
             "Irq0",
             "EventsQuery",
+            "EventDma",
             "OverrunAck",
             "LineConfigure",
             "withLine",

@@ -1,0 +1,17 @@
+use std::board::chipA::{Events, EventDma};
+
+fn main(events: &mut Events) -> Int needs EventDma {
+    let mut slot = [0u8; 1];
+    let completed = EventDma.capture(&mut events, &mut slot, true);
+    let first = slot[0];
+    slot[0] = 255u8;
+    if !EventDma.capture(&mut events, &mut slot, false) || slot[0] != 3u8 {
+        return 3;
+    }
+    let mut pair = [0u8; 2];
+    if EventDma.capture(&mut events, &mut pair, false) { return 5; }
+    if completed && first == 3u8 { return 0; }
+    if !completed && first == 0u8 { return 1; }
+    if !completed && first == 3u8 { return 2; }
+    4
+}

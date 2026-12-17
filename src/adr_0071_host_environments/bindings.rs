@@ -114,6 +114,7 @@ const BOARD: &[Binding] = bindings! {
     ProbeRead.sample => ProbeRead_sample in "adr_0071_host_environments/chip_a.c", "SensorPort 0x40000000";
     ProbeWrite.request => ProbeWrite_request in "adr_0071_host_environments/chip_a.c", "SensorPort 0x40000020..0x40000030";
     LampWrite.set => LampWrite_set in "adr_0071_host_environments/chip_a.c", "Lamp 0x40000004, status 0x40000008 bit 0";
+    EventDma.capture => EventDma_capture in "adr_0071_host_environments/chip_a.c", "Events DMA 0x40000030..0x4000003c";
     EventsQuery.overrun => EventsQuery_overrun in "adr_0071_host_environments/chip_a.c", "Events 0x40000010 bit 1";
     OverrunAck.clear => OverrunAck_clear in "adr_0071_host_environments/chip_a.c", "Events 0x40000010 bit 1";
     LineConfigure.enable => LineConfigure_enable in "adr_0071_host_environments/chip_a.c", "Irq0 0x40000014";
@@ -184,7 +185,7 @@ impl Binding {
             ("NetConnect" | "Resolve", _) => "src/adr_0071_host_environments/connect.alu",
             ("ProbeRead" | "ProbeWrite", _) => "src/library/sensor.alu",
             ("LampWrite", _) => "src/library/lamp.alu",
-            ("EventsQuery" | "LineConfigure" | "OverrunAck", _) => {
+            ("EventDma" | "EventsQuery" | "LineConfigure" | "OverrunAck", _) => {
                 "src/adr_0071_host_environments/chip_a.alu"
             }
             _ if self.source == "src/adr_0071_host_environments/transfer.c" => {
