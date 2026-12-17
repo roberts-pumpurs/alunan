@@ -4,6 +4,15 @@ use super::{Program, reachable, requests};
 use std::{collections::BTreeSet, path::Path};
 use wasmparser::{ComponentExternalKind, ComponentTypeRef, Encoding, Parser, Payload};
 
+pub fn uses_preopen(program: &Program) -> bool {
+    program.command.is_some_and(|entry| {
+        reachable(program, entry)
+            .into_iter()
+            .flat_map(|i| requests(program, i))
+            .any(|request| request.host && request.service == "WasiPreopens")
+    })
+}
+
 pub fn verify(program: &Program, path: &Path, version: &str) -> Result<(), String> {
     let entry = program.command.ok_or("expected WASI command entry main")?;
     let p2 = version == "0.2.12";

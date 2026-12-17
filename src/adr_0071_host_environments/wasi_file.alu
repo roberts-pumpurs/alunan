@@ -1,0 +1,18 @@
+enum zzAluHostWasiFileError {
+    Denied, InvalidName, Open(usize), Read(usize), Full, NoProgress, BindingError
+}
+effect zzAluHostWasiPreopens { fn directories() -> Unit; }
+effect zzAluHostWasiOpen { fn openAt() -> Unit; }
+effect zzAluHostWasiFileRead {
+    fn load(name: Bytes, dest: &mut [u8]) -> Result<{ n: usize | n <= dest.len() }, zzAluHostWasiFileError>;
+}
+
+fn zzAluHostReadPreopened(name: Bytes, dest: &mut [u8])
+    -> Result<{ n: usize | n <= dest.len() }, zzAluHostWasiFileError>
+    needs zzAluHostWasiPreopens, zzAluHostWasiOpen, zzAluHostWasiFileRead, Stall {
+    match utf8(name) {
+        Ok(_) => {},
+        Err(_) => { return Err(zzAluHostWasiFileError.InvalidName); },
+    };
+    zzAluHostWasiFileRead.load(name, &mut dest)
+}

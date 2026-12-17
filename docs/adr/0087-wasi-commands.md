@@ -27,7 +27,8 @@ and [0.3.3](../../src/adr_0071_host_environments/wasip3.wit) command
 worlds. Both expose a single run operation. Exit zero maps to success.
 The embedded declarations bound the available imports. The linker
 removes unused operations. An empty main imports nothing. The
-[profile](../host/wasi.md) excludes sockets, files and arguments.
+[profile](../host/wasi.md) excludes sockets, native file grants and arguments.
+[ADR 0176](0176-wasi-input.md) adds a WASI-specific input grant on 0.2.12.
 The embedding must supply binary streams. A terminal that transcodes
 bytes cannot meet this contract.
 

@@ -173,6 +173,16 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     ),
     ("std::random", &["Entropy", "RandomError"]),
     (
+        "std::wasi",
+        &[
+            "WasiPreopens",
+            "WasiOpen",
+            "WasiFileRead",
+            "WasiFileError",
+            "readPreopened",
+        ],
+    ),
+    (
         "std::fs",
         &[
             "FsList",
@@ -249,6 +259,7 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
     {
         let space = match name {
             "parallel"
+            | "readPreopened"
             | "replaceFile"
             | "readDir"
             | "runChild"
@@ -266,11 +277,13 @@ pub fn resolve(path: &str) -> Result<(Space, String), String> {
                 ("std::net", "serve") => crate::host::SERVE.into(),
                 ("std::net", "withConnection") => crate::host::CONNECT.into(),
                 ("std::net", "withResolvedConnection") => crate::host::RESOLVED_CONNECT.into(),
+                ("std::wasi", "readPreopened") => crate::host::READ_PREOPENED.into(),
                 ("std::fs::publish", "replaceFile") => crate::host::REPLACE_FILE.into(),
                 ("std::fs", "readDir") => crate::host::READ_DIR.into(),
                 ("std::process", "runChild") => crate::host::RUN_CHILD.into(),
                 ("std::thread", "parallel") => crate::host::PARALLEL.into(),
-                ("std::fs::publish", _)
+                ("std::wasi", _)
+                | ("std::fs::publish", _)
                 | ("std::fs", "FsList" | "ListError")
                 | ("std::io", "Stdout" | "Stderr")
                 | (

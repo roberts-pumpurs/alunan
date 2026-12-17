@@ -23,6 +23,7 @@ pub const LAMP: &str = "zzAluHostLamp";
 pub const EVENTS: &str = "zzAluHostEvents";
 pub const IRQ0: &str = "zzAluHostIrq0";
 pub const LINE: &str = "zzAluHostWithLine";
+pub const READ_PREOPENED: &str = "zzAluHostReadPreopened";
 pub const REPLACE_FILE: &str = "zzAluHostReplaceFile";
 const PUBLICATION: &[(&str, &str)] = &[
     ("FsCreate", "reserve"),
@@ -44,7 +45,6 @@ pub const PARALLEL: &str = "zzAluHostParallel";
 pub fn chip_service(service: &str) -> bool {
     crate::adr_0069_compilation_targets::Backend::Thumb
         .bindings()
-        .iter()
         .any(|b| b.service == name(service))
 }
 // Keep each provider's original file and spans. Selection works on parsed
@@ -126,6 +126,12 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     }) {
         select!("publish.alu");
     }
+    if items
+        .iter()
+        .any(|s| s.starts_with("zzAluHostWasi") || s == READ_PREOPENED)
+    {
+        select!("wasi_file.alu");
+    }
     if items.contains(PARALLEL) {
         select!("parallel.alu");
     }
@@ -178,6 +184,10 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         ]),
         "zzAluHostPublishError" => any(&[REPLACE_FILE, "zzAluHostFsOpenWrite"]),
         s if publication_service(s) => items.contains(REPLACE_FILE),
+        "zzAluHostWasiFileError" => any(&[READ_PREOPENED, "zzAluHostWasiFileRead"]),
+        "zzAluHostWasiPreopens" | "zzAluHostWasiOpen" | "zzAluHostWasiFileRead" => {
+            items.contains(READ_PREOPENED)
+        }
         "zzAluHostListError" => any(&[READ_DIR, "zzAluHostFsList"]),
         "zzAluHostFsList" => items.contains(READ_DIR),
         "zzAluHostChildError" => any(&[RUN_CHILD, "zzAluHostSpawn"]),
@@ -307,6 +317,15 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         } else {
                             "socket acquisition and close require serve or withConnection or withResolvedConnection"
                         },
+                    ));
+                }
+                if svc.name.starts_with("zzAluHostWasi")
+                    && visibility.toolchain(&svc.operations[0].span)
+                    && !(sig.name == READ_PREOPENED && visibility.toolchain(&sig.span))
+                {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "preopened file operations require readPreopened",
                     ));
                 }
                 if publication_service(&svc.name)
@@ -555,6 +574,7 @@ pub fn emit(
         if !matches!(
             family,
             "zzAluHostRandomError"
+                | "zzAluHostWasiFileError"
                 | "zzAluHostListError"
                 | "zzAluHostChildError"
                 | "zzAluHostClockError"
@@ -598,10 +618,15 @@ pub fn emit(
         if version == "0.3.3" {
             c.push_str("#define P3\n");
         }
-        if names.contains("Entropy") || names.contains("Stdin") && version == "0.2.12" {
+        if names.contains("WasiFileRead") {
+            c.push_str("#define WASI_FILE\n#define USE_LIST\n");
+        } else if names.contains("Entropy") || names.contains("Stdin") && version == "0.2.12" {
             c.push_str("#define USE_LIST\n");
         }
         c.push_str(include_str!("wasi.c"));
+        if names.contains("WasiFileRead") {
+            c.push_str(include_str!("wasi_file.c"));
+        }
         return Some(bindings);
     }
     let network = names.iter().any(|s| s.starts_with("Net"));
@@ -916,6 +941,9 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                     let scoped = match service {
                         "Spawn" => &[("ChildWait", "wait"), ("SignalSend", "cancel")][..],
                         "FsOpenWrite" => PUBLICATION,
+                        "WasiFileRead" => {
+                            &[("WasiPreopens", "directories"), ("WasiOpen", "openAt")]
+                        }
                         _ => &[],
                     };
                     for &(service, method) in scoped {
@@ -1094,6 +1122,9 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
             manifest(backend)
         )
         .unwrap();
+    }
+    if operations.contains_key("WasiPreopens.directories") {
+        writeln!(out, "launch ALUNAN_WASI_INPUT=absolute directory as /input").unwrap();
     }
     if operations.contains_key("NetConnect.open") {
         let slots = crate::adr_0039_native_backend::outbound_slots(program, main);

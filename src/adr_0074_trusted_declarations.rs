@@ -17,6 +17,8 @@ const WASI: &str = include_str!("adr_0071_host_environments/wasi.toml");
 const COMPONENT: &[&str] = &[
     include_str!("adr_0071_host_environments/services.alu"),
     include_str!("adr_0071_host_environments/wasi.c"),
+    include_str!("adr_0071_host_environments/wasi_file.alu"),
+    include_str!("adr_0071_host_environments/wasi_file.c"),
     include_str!("adr_0071_host_environments/wasip2.wit"),
     include_str!("adr_0071_host_environments/wasip3.wit"),
     include_str!("adr_0039_native_backend/runtime.c"),

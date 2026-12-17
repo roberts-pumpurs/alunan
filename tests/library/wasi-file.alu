@@ -1,0 +1,19 @@
+use std::wasi::{WasiPreopens, WasiOpen, WasiFileRead, WasiFileError, readPreopened};
+
+fn main() -> Int needs WasiPreopens, WasiOpen, WasiFileRead, Stall {
+    let mut storage = [0u8; 5];
+    match readPreopened(b"../data", &mut storage) {
+        Err(WasiFileError.InvalidName) => {},
+        Err(_) => {return 1;}, Ok(_) => {return 2;},
+    };
+    match readPreopened(b"\xff", &mut storage) {
+        Err(WasiFileError.InvalidName) => {},
+        Err(_) => {return 6;}, Ok(_) => {return 7;},
+    };
+    let n = match readPreopened(b"data", &mut storage) {
+        Ok(n) => n, Err(_) => {return 3;},
+    };
+    if n != 5 { return 4; }
+    if storage[0] != 97u8 || storage[4] != 101u8 { return 5; }
+    0
+}

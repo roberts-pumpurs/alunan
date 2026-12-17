@@ -5,11 +5,28 @@
                  import_name(field))) extern
 enum { LIMIT = 4096 };
 #if defined(USE_LIST)
-// Only one list<u8> result can be live. The caller copies it before
-// making another import. Reject every other allocation shape.
+#ifdef WASI_FILE
+// A list of preopens owns nested strings. Keep their allocations disjoint
+// until get-directories returns and all guest names have been checked.
+static _Bool listing_preopens;
+static size_t preopen_used;
+static _Alignas(4) uint8_t preopen_storage[LIMIT];
+#endif
+// Other calls return at most one byte list, copied before the next import.
 static uint8_t scratch[LIMIT];
 __attribute__((export_name("cabi_realloc"))) void *
 allocate_list(void *old, size_t prev, size_t align, size_t size) {
+#ifdef WASI_FILE
+  if (listing_preopens) {
+    if (old || prev || (align != 1 && align != 4))
+      abort();
+    size_t start = (preopen_used + align - 1) & ~(align - 1);
+    if (size > LIMIT - start)
+      abort();
+    preopen_used = start + size;
+    return preopen_storage + start;
+  }
+#endif
   if (old || prev || align != 1 || size > LIMIT)
     abort();
   return scratch;

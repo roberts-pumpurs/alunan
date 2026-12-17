@@ -34,10 +34,7 @@ pub struct Target {
 }
 impl Target {
     pub fn supports(self, service: &str) -> bool {
-        self.backend
-            .bindings()
-            .iter()
-            .any(|row| row.service == service)
+        self.backend.bindings().any(|row| row.service == service)
     }
 }
 const TARGETS: &[Target] = &[

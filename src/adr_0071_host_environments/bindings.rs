@@ -69,6 +69,12 @@ const NATIVE: &[Binding] = bindings! {
     FsClose.close => close_regular in "adr_0071_host_environments/files.c", "file owner";
 };
 
+const WASI_FILES: &[Binding] = bindings! {
+    WasiPreopens.directories => wasi_directories in "adr_0071_host_environments/wasi_file.c", "filesystem/preopens";
+    WasiOpen.openAt => wasi_open_at in "adr_0071_host_environments/wasi_file.c", "filesystem/types";
+    WasiFileRead.load => WasiFileRead_load in "adr_0071_host_environments/wasi_file.c", "filesystem/types";
+};
+
 const COMPONENT: &[Binding] = bindings! {
     Stdin.read => read_input in "adr_0071_host_environments/wasi.c", "cli/stdin";
     Stdout.line => Stdout_line in "adr_0071_host_environments/wasi.c", "cli/stdout";
@@ -107,18 +113,23 @@ pub const FLAT_DIAGNOSTIC: Binding = Binding {
 };
 
 impl Backend {
-    pub fn bindings(self) -> &'static [Binding] {
-        match self {
+    pub fn bindings(self) -> impl Iterator<Item = &'static Binding> {
+        let common = match self {
             Self::Darwin | Self::Linux(_) => NATIVE,
             Self::Wasi(_) => COMPONENT,
             Self::Thumb => BOARD,
-        }
+        };
+        let files = if self == Self::Wasi("0.2.12") {
+            WASI_FILES
+        } else {
+            &[]
+        };
+        common.iter().chain(files)
     }
 
     pub fn binding(self, service: &str, method: &str) -> Option<&'static Binding> {
         let mut matches = self
             .bindings()
-            .iter()
             .filter(|row| row.service == service && row.method == method);
         let row = matches.next()?;
         matches.next().is_none().then_some(row)
@@ -149,6 +160,9 @@ impl Binding {
             }
             _ if self.source == "src/adr_0071_host_environments/publish.c" => {
                 "src/adr_0071_host_environments/publish.alu"
+            }
+            ("WasiPreopens" | "WasiOpen" | "WasiFileRead", _) => {
+                "src/adr_0071_host_environments/wasi_file.alu"
             }
             ("FsList", _) => "src/adr_0071_host_environments/list.alu",
             (s, _) if s.starts_with("Fs") => "src/adr_0036_compiler_architecture/lower/append.rs",

@@ -99,6 +99,59 @@ fi
     assert out.read_bytes() == previous
 
 
+def check_file(tmp):
+    source = Path("tests/library/wasi-file.alu")
+    component = tmp / "file.wasm"
+    target = ["--target", "wasm32-wasip2"]
+    run(alu, "build", *target, source, "-o", component)
+    wit = run("wasm-tools", "component", "wit", component).decode()
+    imports = set(re.findall(r"^\s*import ([^;]+);", wit, re.MULTILINE))
+    assert imports == {"wasi:filesystem/preopens@0.2.12", "wasi:filesystem/types@0.2.12"}, wit
+    effects = "WasiPreopens, WasiOpen, WasiFileRead, Stall"
+    denied = tmp / "denied.alu"
+    for effect in effects.split(", "):
+        remaining = ", ".join(item for item in effects.split(", ") if item != effect)
+        denied.write_text(source.read_text().replace(effects, remaining))
+        result = subprocess.run([alu, "check", *target, denied], capture_output=True, timeout=30)
+        assert result.returncode == 2 and effect.encode() in result.stderr, result
+    denied.write_text(source.read_text().replace("match readPreopened(", "match WasiFileRead.load("))
+    result = subprocess.run([alu, "check", *target, denied], capture_output=True, timeout=30)
+    assert result.returncode == 2 and b"require readPreopened" in result.stderr, result
+    root = tmp / "files"
+    root.mkdir()
+    data = root / "data"
+    data.write_bytes(b"abcde")
+    env = os.environ.copy()
+    env.pop("ALUNAN_WASI_INPUT", None)
+    for grant, expected in [(None, 2), ("relative", 2), (f"{root}::/foreign", 2), (str(root), 0)]:
+        if grant:
+            env["ALUNAN_WASI_INPUT"] = grant
+        result = subprocess.run([alu, "run", *target, source], env=env, capture_output=True, timeout=30)
+        assert result.returncode == expected, result
+    for guest, expected in [("/input", 0), ("/other", 1)]:
+        result = subprocess.run(["wasmtime", "run", "--dir", f"{root}::{guest}", component],
+                                capture_output=True, timeout=10)
+        assert result.returncode == expected, result
+    data.unlink()
+    outside = tmp / "other"
+    outside.write_bytes(b"abcde")
+    data.symlink_to(outside)
+    result = subprocess.run(["wasmtime", "run", "--dir", f"{root}::/input", component],
+                            capture_output=True, timeout=10)
+    assert result.returncode == 1, result
+
+    modules = tmp / "wasi-files"
+    modules.mkdir()
+    run("wasm-tools", "component", "unbundle", "--threshold", "0",
+        "--module-dir", modules, component, "-o", tmp / "file-unbundled")
+    run("node", "tests/wasi-file.mjs", "0.2.12", *modules.glob("*.wasm"))
+    for command in ["check", "build", "run"]:
+        result = subprocess.run([alu, command, "--target", "wasm32-wasip3", source],
+                                capture_output=True, timeout=30)
+        assert result.returncode == 2 and b"has no binding" in result.stderr, result
+    print("WASI 0.2 file grants, exact imports, short reads and descriptor drops passed")
+
+
 def verify(tmp, profile, version):
     target = f"wasm32-wasi{profile}"
     io = {"io/error", "io/streams"} if profile == "p2" else {"cli/types"}
@@ -188,5 +241,6 @@ def verify(tmp, profile, version):
 
 
 with tempfile.TemporaryDirectory() as work:
+    check_file(Path(work))
     verify(Path(work), "p2", "0.2.12")
     verify(Path(work), "p3", "0.3.3")

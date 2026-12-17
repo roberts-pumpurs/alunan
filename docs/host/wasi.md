@@ -83,7 +83,13 @@ each positive request must return at least one byte. Reject zero or
 excess counts. The [0.2 operation](https://github.com/WebAssembly/WASI/blob/v0.2.12/proposals/random/wit/random.wit)
 requires the requested length. Skip empty requests on both targets.
 
-## Why decline file grants?
+## Filesystem access
+
+[ADR 0176](../adr/0176-wasi-input.md) adds a separate WASI 0.2.12
+operation for a bounded read under one launcher-selected directory.
+It requires WasiPreopens, WasiOpen, WasiFileRead and Stall.
+
+### Why decline native file grants?
 
 Both [0.2 descriptors](https://github.com/WebAssembly/WASI/blob/v0.2.12/proposals/filesystem/wit/types.wit)
 and [0.3 descriptors](https://github.com/WebAssembly/WASI/blob/v0.3.3/proposals/filesystem/wit/types.wit)
