@@ -291,6 +291,138 @@ fn sum_induction(
     ))
 }
 
+fn window_induction(
+    call: &Invocation,
+    body: &Body,
+    layout: &Layout,
+    bits: u32,
+    exit: &ExitProof,
+) -> Option<String> {
+    let blocks = &body.blocks;
+    let steps = |id: BlockId| blocks[id].instructions.len() + 1;
+    let branch = |id: BlockId, op| {
+        let Exit::Branch { test, yes, no } = blocks[id].exit else {
+            return None;
+        };
+        let last = blocks[id].instructions.last()?;
+        let Op::Binary(cmp, _, rhs) = last.op else {
+            return None;
+        };
+        (last.dest == test && cmp == op).then_some((yes, no, rhs))
+    };
+    let (reject, start, _) = branch(body.entry, Binary::Gt)?;
+    let Exit::Jump(outer) = blocks[start].exit else {
+        return None;
+    };
+    let (reset, exhausted, _) = branch(outer, Binary::Le)?;
+    let Exit::Jump(inner) = blocks[reset].exit else {
+        return None;
+    };
+    let (compare, check, length) = branch(inner, Binary::Lt)?;
+    let (next_byte, mismatch, _) = branch(compare, Binary::Eq)?;
+    let (hit, next_window, _) = branch(check, Binary::Eq)?;
+    if check != mismatch
+        || ![reject, exhausted, hit]
+            .iter()
+            .all(|&id| matches!(blocks[id].exit, Exit::Return(_)))
+    {
+        return None;
+    }
+
+    let counter = |step: BlockId, header| {
+        if blocks[step].exit != Exit::Jump(header) {
+            return None;
+        }
+        let update = blocks[step].instructions.last()?;
+        let Op::Binary(Binary::Add, x, _) = update.op else {
+            return None;
+        };
+        (x == update.dest && body.locals[x].0 == Ty::Usize).then_some(layout.slots[x])
+    };
+    let offset = counter(next_window, outer)?;
+    let index = counter(next_byte, inner)?;
+    let Op::Len(input) = blocks[inner]
+        .instructions
+        .iter()
+        .find(|i| i.dest == length)?
+        .op
+    else {
+        return None;
+    };
+    let bytes = call.params.get(layout.slots[input])?;
+
+    // Each header keeps only the inputs and active counters. Lean checks
+    // both the initialization and the update against these same slots.
+    let level = |start, header, counters: &[usize], branches: String| {
+        let depth = counters.len() - 1;
+        let mut slots = Vec::new();
+        let mut other = Vec::new();
+        for slot in 0..layout.slots.iter().count() {
+            if let Some(n) = counters.iter().position(|&x| x == slot) {
+                slots.push(format!("some (.scalar .usize i{n})"));
+            } else if let Some(arg) = call.params.get(slot) {
+                slots.push(format!("some ({arg})"));
+            } else {
+                other.push(format!("s{slot}"));
+                slots.push(format!("s{slot}"));
+            }
+        }
+        let (invariant, intro) = if header == inner {
+            (
+                format!(
+                    "(match ({bytes} : Value) with | .bytes xs => i1 ≤ xs.length | _ => False) → "
+                ),
+                " within",
+            )
+        } else {
+            (String::new(), "")
+        };
+        format!(
+            include_str!("level.lean"),
+            induction = "increasing",
+            branches = branches.trim_end(),
+            depth = depth,
+            bits = bits,
+            intro = intro,
+            invariant = invariant,
+            other = other.join(" "),
+            slots = slots.join(", "),
+            function = call.function,
+            callers = call.callers.join(", "),
+            block = layout.blocks[header],
+            start = steps(start),
+            head = steps(header),
+        )
+    };
+    let advance = |depth, block| {
+        indent(&indent(&format!(
+            include_str!("advance.lean"),
+            steps = steps(block),
+            update = include_str!("update.lean"),
+            depth = depth,
+        )))
+    };
+    let scan = format!(
+        include_str!("window_bytes.lean"),
+        compare = steps(compare),
+        check = steps(check),
+        next_byte = advance(1, next_byte),
+        next_window = advance(0, next_window),
+        hit = indent(&indent(&exit.after(steps(hit)))),
+    );
+    let guard = format!(
+        include_str!("window_guard.lean"),
+        exhausted = indent(&exit.after(steps(exhausted))),
+        inner = indent(&level(reset, inner, &[offset, index], scan)),
+    );
+    Some(format!(
+        include_str!("window.lean"),
+        entry = steps(body.entry),
+        reject = indent(&exit.after(steps(reject))),
+        outer = indent(&level(start, outer, &[offset], guard)),
+    ))
+}
+
 impl Invocation {
     fn prove(
         &self,
@@ -306,6 +438,7 @@ impl Invocation {
                 .or_else(|| sum_induction(self, body, layout, bits, exit));
         }
         self.calls(program, export, bits, body.entry, exit)
+            .or_else(|| window_induction(self, body, layout, bits, exit))
     }
 
     // Execute the instructions after the calls, then resume the caller
