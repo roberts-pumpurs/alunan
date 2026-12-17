@@ -118,3 +118,14 @@ fn branchAfterCall(data: Bytes) -> Bool {
     if count(data) == 0 { return true; }
     containsZero(data)
 }
+
+fn chooseSearch(data: Bytes, other: Bytes, limit: usize) -> Bool {
+    if count(data) < limit { return containsZero(data); }
+    containsZero(other)
+}
+
+fn countDown(limit: usize) -> usize {
+    let mut i = limit;
+    while i > 0 { i -= 1; }
+    i
+}

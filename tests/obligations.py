@@ -119,6 +119,27 @@ with tempfile.TemporaryDirectory() as directory:
     assert failure.count("State.stuck") >= 2, failure
     print("Lean rejected an uninitialized caller read on both exits of a search")
 
+    conditional = prove("branchAfterCall").stdout
+    graph = subprocess.check_output(
+        [ALUNAN, "dump-lean", "--machine", "--item", "branchAfterCall", SOURCE],
+        text=True,
+    )
+    (work / "Subject.lean").write_text(graph)
+    shutil.copyfile(ROOT / "verification/BranchChecks.lean", work / "BranchChecks.lean")
+    lean("-o", "Subject.olean", "Subject.lean")
+    lean("BranchChecks.lean")
+    # Swapping the successors preserves totality but changes which helper runs.
+    assert graph.count(".branch 3 1 2") == 1
+    (work / "Subject.lean").write_text(graph.replace(".branch 3 1 2", ".branch 3 2 1"))
+    lean("-o", "Subject.olean", "Subject.lean")
+    failure = lean("BranchChecks.lean", status=1)
+    assert "calls []" in failure and "calls [0]" in failure, failure
+    (work / "Obligations.lean").write_text(conditional)
+    failure = lean("Obligations.lean", status=1)
+    assert "arm2" in failure, failure
+    print("Lean rejected swapped successors between counting helpers")
+
+prove("chooseSearch", "--target", "wasm32-wasip2")
 prove("twoCounts")
 prove("bothSearches", "--target", "wasm32-wasip2")
 prove("countThroughHelper")
@@ -129,9 +150,9 @@ prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
 prove("parity")
-loop = prove("branchAfterCall", status=2)
+loop = prove("countDown", status=2)
 for expected in [
-    "open obligation for branchAfterCall",
+    "open obligation for countDown",
     "obligations.alu",
     "-- exit",
     "unsolved goals",
@@ -139,4 +160,4 @@ for expected in [
 ]:
     assert expected in loop.stderr, loop.stderr
 assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
-print("Proved repeated calls. A branch between calls still leaves a fuel goal.")
+print("Proved conditional calls. A descending counter still leaves a fuel goal.")

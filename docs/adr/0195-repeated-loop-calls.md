@@ -32,11 +32,11 @@ multiple exits. It loses relations between earlier results. The proof
 of `twoCounts` establishes a valid Boolean result, without claiming
 that the comparison returns true. A series can call loops directly.
 An enclosing chain of single-call wrappers can lead to the series.
-Branches between calls still need an author proof.
+[Conditional calls](0199-conditional-loop-calls.md) cover a comparison
+between calls.
 
 ## Check
 
 Run `python3 -Bu tests/obligations.py`. Prove `twoCounts` and both
 searches in `bothSearches`. Set each increment in `countThenReach`
-to zero in turn. Lean must reject each proof. Require the fuel goal
-and source map for `branchAfterCall`.
+to zero in turn. Lean must reject each proof. See 0199 for `branchAfterCall`.

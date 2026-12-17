@@ -161,11 +161,86 @@ impl Invocation {
     ) -> Option<String> {
         let layout = export.layouts.get(self.function)?;
         let body = &program.bodies[layout.function];
-        let entry = &body.blocks[body.entry];
-        if !matches!(entry.exit, Exit::Return(_)) {
+        if matches!(body.blocks[body.entry].exit, Exit::Jump(_)) {
             return induction(self, body, layout, bits, exit);
         }
+        self.calls(program, export, bits, body.entry, exit)
+    }
 
+    // Execute the instructions after the calls, then resume the caller
+    // or prove the selected branch from its actual first instruction.
+    fn continuation(
+        &self,
+        program: &Program,
+        export: &Export,
+        bits: u32,
+        id: BlockId,
+        calls: usize,
+        exit: &ExitProof,
+    ) -> Option<(String, ExitProof)> {
+        let layout = &export.layouts[self.function];
+        let body = &program.bodies[layout.function];
+        let entry = &body.blocks[id];
+        let code = &entry.instructions;
+        let mut arms = String::new();
+        let tail = code.len() - calls + 1;
+        let exit = match entry.exit {
+            Exit::Return(_) => ExitProof {
+                steps: exit.steps + tail,
+                proof: exit.proof.clone(),
+            },
+            Exit::Branch { test, yes, no } if id == body.entry => {
+                let check = code.last()?;
+                if check.dest != test {
+                    return None;
+                }
+                let (cmp, yes, no) = match check.op {
+                    Op::Binary(Binary::Eq, ..) => ("Nat.beq", yes, no),
+                    Op::Binary(Binary::Ne, ..) => ("Nat.beq", no, yes),
+                    Op::Binary(Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge, ..) => {
+                        ("Nat.ble", yes, no)
+                    }
+                    _ => return None,
+                };
+                let mut proof = format!("cases decision : {cmp} _ _ <;> cbv");
+                for (outcome, target) in [("true", yes), ("false", no)] {
+                    let arm = &body.blocks[target];
+                    if !matches!(arm.exit, Exit::Return(_)) {
+                        return None;
+                    }
+                    let action = if arm
+                        .instructions
+                        .iter()
+                        .any(|i| matches!(i.op, Op::Call(..)))
+                    {
+                        let lemma = self.calls(program, export, bits, target, exit)?;
+                        writeln!(arms, "{lemma}").unwrap();
+                        format!("apply arm{}", layout.blocks[target])
+                    } else {
+                        exit.after(arm.instructions.len() + 1)
+                    };
+                    write!(proof, "\ncase {outcome} =>\n{}", indent(&action)).unwrap();
+                }
+                ExitProof { steps: tail, proof }
+            }
+            _ => return None,
+        };
+        Some((arms, exit))
+    }
+
+    fn calls(
+        &self,
+        program: &Program,
+        export: &Export,
+        bits: u32,
+        id: BlockId,
+        exit: &ExitProof,
+    ) -> Option<String> {
+        let layout = &export.layouts[self.function];
+        let body = &program.bodies[layout.function];
+        let block = layout.blocks[id];
+        let caller = self.function;
+        let entry = &body.blocks[id];
         // Calls form a straight-line prefix. Give each later call a lemma
         // over all bounded scalar results returned to the caller so far.
         let code = &entry.instructions;
@@ -183,14 +258,29 @@ impl Invocation {
         for (slot, value) in values.iter_mut().zip(&self.params) {
             *slot = Some(value.clone());
         }
+        // An arm can start with arbitrary temporary slots. Its arguments
+        // must come from the original parameters or earlier calls in this arm.
+        let temps = (self.params.len()..values.len())
+            .map(|slot| format!("t{block}_{slot}"))
+            .collect::<Vec<_>>();
+        let render = |values: &[Option<String>]| {
+            values
+                .iter()
+                .enumerate()
+                .map(|(slot, value)| match value {
+                    Some(v) => format!("some ({v})"),
+                    None if id == body.entry => "none".into(),
+                    None => temps[slot - self.params.len()].clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let initial = (id != body.entry).then(|| render(&values));
         let mut intro = String::new();
         let mut bounds = String::new();
         let mut proofs = Vec::new();
         let word = format!("2^{bits}");
-        let exit = ExitProof {
-            steps: exit.steps + (code.len() - n) + 1,
-            proof: exit.proof.clone(),
-        };
+        let (arms, exit) = self.continuation(program, export, bits, id, n, exit)?;
         for (index, inst) in code[..n].iter().enumerate() {
             let Op::Call(Target::Function(call), operands, _) = &inst.op else {
                 return None;
@@ -203,27 +293,24 @@ impl Invocation {
             // proof. A series can invoke loops directly, or follow wrappers
             // with a single call per frame.
             let callee = &program.bodies[call.function];
-            if n > 1 && matches!(callee.blocks[callee.entry].exit, Exit::Return(_)) {
+            if (n > 1 || id != body.entry || !matches!(entry.exit, Exit::Return(_)))
+                && !matches!(callee.blocks[callee.entry].exit, Exit::Jump(_))
+            {
                 return None;
             }
             let params = operands
                 .iter()
                 .map(|&x| values[layout.slots[x]].clone())
                 .collect::<Option<_>>()?;
-            let slots = values
-                .iter()
-                .map(|s| {
-                    s.as_ref()
-                        .map_or_else(|| "none".into(), |v| format!("some ({v})"))
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
+            let slots = render(&values);
             let dest = layout.slots[inst.dest];
-            let caller = self.function;
             let mut callers = self.callers.clone();
             callers.insert(
                 0,
-                format!("⟨⟨{caller}, 0, {}, [{slots}]⟩, {dest}, none⟩", index + 1),
+                format!(
+                    "⟨⟨{caller}, {block}, {}, [{slots}]⟩, {dest}, none⟩",
+                    index + 1
+                ),
             );
             let child = Invocation {
                 function,
@@ -248,6 +335,7 @@ impl Invocation {
                     index = index,
                     bounds = bounds.trim_end(),
                     caller = caller,
+                    block = block,
                     slots = slots,
                     callers = self.callers.join(", "),
                     intro = intro,
@@ -262,7 +350,19 @@ impl Invocation {
             }
         }
         proofs.reverse();
-        Some(proofs.join("\n"))
+        let proof = arms + &proofs.join("\n");
+        let Some(initial) = initial else {
+            return Some(proof);
+        };
+        Some(format!(
+            include_str!("arm.lean"),
+            block = block,
+            caller = caller,
+            temps = temps.join(" "),
+            slots = initial,
+            callers = self.callers.join(", "),
+            proof = indent(&proof)
+        ))
     }
 }
 

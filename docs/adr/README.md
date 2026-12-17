@@ -179,6 +179,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0196. Transfer whole arrays through internal Lean calls](0196-mutable-call-loans.md)
 * [0197. Preserve neighboring bytes across mutable slice calls](0197-mutable-ranges.md)
 * [0198. Check the caller's bytes after a read handler replies](0198-mutable-handler-input.md)
+* [0199. Prove conditional calls to counting loops](0199-conditional-loop-calls.md)
 * [0153. Share a write deadline across a TCP frame](0153-tcp-write-deadlines.md)
 * [0157. Share a read deadline across WebSocket fragments](0157-websocket-message-deadlines.md)
 * [0168. Leave room for outbound sockets when accepting a connection](0168-tcp-admission.md)
