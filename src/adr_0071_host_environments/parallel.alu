@@ -13,3 +13,9 @@ fn zzAluHostConsumeOnWorker<A, E: NoRaise>(
     defer Buffer.free(move input, alloc);
     worker(input.bytes())
 }
+
+fn zzAluHostMutateOnWorker<A, E: NoRaise>(
+    input: &mut Buffer<A>, worker: fn(&mut [u8]) -> Int needs E
+) -> Int needs zzAluHostThreads, Stall, E {
+    worker(input.bytesMut())
+}

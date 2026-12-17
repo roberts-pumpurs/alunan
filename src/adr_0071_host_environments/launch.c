@@ -33,7 +33,7 @@ static int prepare_host(void) {
   const char *workers = getenv("ALUNAN_THREADS");
   if (!workers || strcmp(workers, "all"))
     return 0;
-#elif defined(ALU_CONSUME)
+#elif defined(ALU_SINGLE_WORKER)
   const char *workers = getenv("ALUNAN_THREADS");
   if (!workers || (strcmp(workers, "one") && strcmp(workers, "all")))
     return 0;
@@ -65,7 +65,7 @@ static int prepare_host(void) {
   if (!child_grant())
     return 0;
 #endif
-#if defined(ALU_NETWORK) || defined(ALU_CHILD) || defined(ALU_CONSUME)
+#if defined(ALU_NETWORK) || defined(ALU_CHILD) || defined(ALU_SINGLE_WORKER)
   // A blocking stream transfer must return to the cancellation check.
   struct sigaction action = {.sa_handler = request_stop};
   if (sigemptyset(&action.sa_mask) || sigaction(SIGINT, &action, NULL) ||

@@ -299,7 +299,10 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                             ]);
                         }
                     }
-                    if matches!(request.method, Some("parallel" | "consumeOnWorker")) {
+                    if matches!(
+                        request.method,
+                        Some("parallel" | "consumeOnWorker" | "mutateOnWorker")
+                    ) {
                         names.extend([
                             "getenv",
                             "strcmp",
@@ -310,7 +313,7 @@ fn imports(program: &Program, backend: Backend) -> Result<BTreeSet<&'static str>
                             "pthread_join",
                         ]);
                     }
-                    if request.method == Some("consumeOnWorker") {
+                    if matches!(request.method, Some("consumeOnWorker" | "mutateOnWorker")) {
                         names.extend(["sigaction", "sigemptyset"]);
                     }
                     if request.method == Some("parallel") {

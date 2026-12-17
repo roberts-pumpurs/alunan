@@ -423,16 +423,11 @@ fn main() -> Int needs Threads {
     }
 }
 
-#[test]
-fn consume_on_worker_joins_before_releasing_the_owner() {
+fn joined_worker(source: &str, script: &str, output: &[u8]) {
     let dir = tempfile::tempdir().unwrap();
-    let launch = with_faults(
-        dir.path(),
-        include_str!("library/consume-worker.alu"),
-        include_str!("library/consume-worker.c"),
-    );
+    let launch = with_faults(dir.path(), source, include_str!("library/consume-worker.c"));
     let status = Command::new("sh")
-        .arg("tests/library/consume-worker.sh")
+        .arg(script)
         .arg(launch.get_program())
         .status()
         .unwrap();
@@ -443,7 +438,134 @@ fn consume_on_worker_joins_before_releasing_the_owner() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(17));
-    assert_eq!(out.stdout, b"sent");
+    assert_eq!(out.stdout, output);
+}
+
+#[test]
+fn consume_on_worker_joins_before_releasing_the_owner() {
+    joined_worker(
+        include_str!("library/consume-worker.alu"),
+        "tests/library/consume-worker.sh",
+        b"sent",
+    );
+}
+
+#[test]
+fn mutate_on_worker_returns_the_original_storage_to_the_parent() {
+    joined_worker(
+        include_str!("library/mutate-worker.alu"),
+        "tests/library/mutate-worker.sh",
+        b"wentwend",
+    );
+}
+
+#[test]
+fn mutate_on_worker_requires_a_single_owner_and_an_isolated_callback() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = include_str!("library/mutate-worker.alu");
+    let call = "mutateOnWorker(&mut buffer, worker)";
+    let free = "defer Buffer.free(move buffer, alloc);";
+    let forward = "fn forward<A, E: NoRaise>(
+        b: &mut Buffer<A>, f: fn(&mut [u8]) -> Int needs E
+    ) -> Int needs Threads, Stall, E { mutateOnWorker(b, f) }";
+    let leak = "fn leak(data: &mut [u8]) -> Bytes from data { &data[0..data.len()] }";
+    let handler = "effect Put { fn send() -> Unit; }
+        handler Local(state: &mut [u8]) implements Put {
+            fn send() -> Unit { if state.len() > 0 { state[0] = 1u8; } }
+        }";
+    for (invalid, reason) in [
+        (
+            source
+                .replace("let status =", "let old = buffer.bytes(); let status =")
+                .replace("write(buffer.bytes())", "write(old)"),
+            "invalidate borrowed bytes",
+        ),
+        (source.replace(free, ""), "without Buffer.free"),
+        (
+            source.replace(free, &format!("{free} {free}")),
+            "already reserved by defer",
+        ),
+        (
+            source.replace(call, "mutateOnWorker(buffer, worker)"),
+            "borrow the buffer",
+        ),
+        (
+            source.replace(call, "worker(buffer.bytesMut())"),
+            "expected `&mut` and a byte array",
+        ),
+        (
+            source.replace("Threads, Stall, Stdout", "Stall, Stdout"),
+            "requires Threads",
+        ),
+        (
+            source.replace("Threads, Stall, Stdout", "Threads, Stdout"),
+            "requires Stall",
+        ),
+        (
+            source
+                .replace("Threads, Stall, Stdout", "Threads, Stall")
+                .replace("discard Stdout.write(buffer.bytes());", ""),
+            "worker requires Stdout",
+        ),
+        (
+            source
+                .replace("worker(data:", "worker(tag: Bytes, data:")
+                .replace(call, r#"mutateOnWorker(&mut buffer, bind(worker, b"tag"))"#),
+            "require an unbound callback",
+        ),
+        (
+            source.replace("needs Threads, Stdout", "needs Threads, Stdout, Panic"),
+            "violates NoRaise",
+        ),
+        (
+            source
+                .replace("fn main", &format!("{leak}\nfn main"))
+                .replace(call, "mutateOnWorker(&mut buffer, leak)"),
+            "callback `leak` does not match",
+        ),
+        (
+            source
+                .replace("fn main", &format!("{forward}\nfn main"))
+                .replace(call, "forward(&mut buffer, worker)"),
+            "worker scope requires a named worker",
+        ),
+        (
+            source
+                .replace("fn worker", &format!("{handler}\nfn worker"))
+                .replace(
+                    "needs Threads, Stdout {",
+                    "needs Threads, Stdout, Put { Put.send();",
+                )
+                .replace("let status =", "let mut state = [0u8; 1]; let status =")
+                .replace(call, &format!("handle {call} with Local(&mut state)")),
+            "worker cannot share",
+        ),
+        (
+            source
+                .replace(
+                    "Threads, mutateOnWorker",
+                    "Threads, parallel, mutateOnWorker",
+                )
+                .replace(
+                    "fn worker",
+                    "fn leaf(i: usize, n: usize) -> Int { 0 }\nfn worker",
+                )
+                .replace("    17", "    parallel(leaf)"),
+            "cannot start another parallel group",
+        ),
+    ] {
+        write(dir.path(), "invalid.alu", &invalid);
+        for cmd in ["check", "build", "run"] {
+            err(dir.path(), &[cmd, "invalid.alu"], reason);
+        }
+        for target in ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"] {
+            err(
+                dir.path(),
+                &["check", "--target", target, "invalid.alu"],
+                reason,
+            );
+        }
+    }
 }
 
 #[test]
