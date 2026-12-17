@@ -54,5 +54,5 @@ Run `python3 -Bu tests/obligations.py`. Prove `count` for arbitrary byte
 slices and `reach` for arbitrary wasm32 words. Change the exported
 increment to zero. The graph still type checks but the induction step
 must fail. Prove `parity` and `containsZero`. Substitute the length for
-the index and require the byte read proof to fail. Check that `consecutive`
-leaves the fuel goal visible.
+the index and require the byte read proof to fail. See [0190](0190-consecutive-loops.md)
+for consecutive loops and the remaining fuel goal.

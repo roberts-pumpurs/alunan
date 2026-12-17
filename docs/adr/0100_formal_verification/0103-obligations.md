@@ -11,7 +11,8 @@ The transition lemmas still require manual proofs.
 acyclic functions with scalar and byte inputs and [counting
 loops](../0184-counted-loops.md) with scalar state and an optional
 early exit on a byte comparison. [Nested induction](../0188-nested-induction.md)
-checks the inner and outer increments separately.
+checks the inner and outer increments separately. [Consecutive loops](../0190-consecutive-loops.md)
+use the actual exit state at each later header.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 

@@ -83,31 +83,34 @@ with tempfile.TemporaryDirectory() as directory:
     assert "omega" in failure and "x0" in failure, failure
     print("Lean rejected the read at the end of the slice")
 
-    nested = prove("nested").stdout
-    graph = subprocess.check_output(
-        [ALUNAN, "dump-lean", "--item", "nested", SOURCE],
-        text=True,
-    )
     # Each counter must make progress even if the other still advances.
-    before, between, after = graph.split(".constant 1")
-    (work / "Obligations.lean").write_text(nested)
-    for inner, outer, counter in [(0, 1, "i1"), (1, 0, "i0")]:
-        (work / "Subject.lean").write_text(
-            f"{before}.constant {inner}{between}.constant {outer}{after}"
+    for item in ["nested", "consecutive"]:
+        proof = prove(item).stdout
+        graph = subprocess.check_output(
+            [ALUNAN, "dump-lean", "--item", item, SOURCE],
+            text=True,
         )
-        lean("-o", "Subject.olean", "Subject.lean")
-        failure = lean("Obligations.lean", status=1)
-        assert f"{counter}.add 0" in failure and f"{counter} + 1" in failure, failure
-    print("Lean rejected lost progress at both nesting levels")
+        before, between, after = graph.split(".constant 1")
+        (work / "Obligations.lean").write_text(proof)
+        counters = ("i1", "i0") if item == "nested" else ("i0", "i1")
+        for (first, second), counter in zip([(0, 1), (1, 0)], counters, strict=True):
+            (work / "Subject.lean").write_text(
+                f"{before}.constant {first}{between}.constant {second}{after}"
+            )
+            lean("-o", "Subject.olean", "Subject.lean")
+            failure = lean("Obligations.lean", status=1)
+            assert f"{counter}.add 0" in failure and f"{counter} + 1" in failure, failure
+        print(f"Lean rejected both stalled increments in {item}")
 
+prove("passes", "--target", "wasm32-wasip2")
 prove("triangular", "--target", "wasm32-wasip2")
 prove("reach", "--target", "wasm32-wasip2")
 prove("advance", "--target", "wasm32-wasip2")
 prove("first")
 prove("parity")
-loop = prove("consecutive", status=2)
+loop = prove("countThroughHelper", status=2)
 for expected in [
-    "open obligation for consecutive",
+    "open obligation for countThroughHelper",
     "obligations.alu",
     "-- exit",
     "unsolved goals",
@@ -116,5 +119,5 @@ for expected in [
     assert expected in loop.stderr, loop.stderr
 assert "theorem total" in loop.stdout and "sorry" not in loop.stdout
 print(
-    "Proved nested loops, scalar state, calls and byte reads. Consecutive loops leave a fuel goal."
+    "Proved nested and consecutive loops. A loop inside a helper leaves a fuel goal."
 )

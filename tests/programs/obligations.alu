@@ -81,3 +81,21 @@ fn consecutive(firstLimit: usize, secondLimit: usize) -> usize {
     while i < secondLimit { i += 1; }
     i
 }
+
+fn countThroughHelper(data: Bytes) -> usize { count(data) }
+
+fn passes(limit: usize) -> Bool {
+    let mut odd = false;
+    let mut i = 0;
+    while i < limit {
+        let mut j = 0;
+        while j < i { j += 1; }
+        i += 1;
+    }
+    let mut k = 0;
+    while k < i {
+        odd = !odd;
+        k += 1;
+    }
+    odd
+}

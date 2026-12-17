@@ -43,5 +43,5 @@ bounds. A claim about the final parity needs a separate specification.
 Run `python3 -Bu tests/obligations.py`. Change each increment of
 `nested` to zero in turn. Both graphs still type check. Lean must reject
 the corresponding induction step. Prove `triangular` at wasm32 width
-with three counters and one changing Boolean. Leave the fuel goal open
-for the two consecutive loops that share a counter.
+with three counters and one changing Boolean. See [0190](0190-consecutive-loops.md)
+for two consecutive loops that share a counter.

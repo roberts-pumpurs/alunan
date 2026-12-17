@@ -1,10 +1,12 @@
 //! Generate one induction per counting loop. The exit of a nested loop
-//! must execute the enclosing increment and restore its header invariant.
+//! restores the enclosing invariant. A top-level exit can start another loop.
 use super::{Map, adr_0102_lean::Export, scalar};
 use crate::data::{Binary, BlockId, Body, Exit, LocalId, Op, Ty};
 use std::fmt::Write;
 
 struct Level {
+    parent: Option<usize>,
+    search: String,
     start: BlockId,
     header: BlockId,
     first: BlockId,
@@ -20,12 +22,13 @@ fn indent(text: &str) -> String {
         .join("\n")
 }
 
-fn levels(body: &Body) -> Option<(Vec<Level>, String)> {
+fn levels(body: &Body) -> Option<Vec<Level>> {
     let blocks = &body.blocks;
     let steps = |id: BlockId| blocks[id].instructions.len() + 1;
     let mut start = body.entry;
     let mut levels = Vec::new();
-    let mut search = String::new();
+    let mut parent = None;
+    let mut group = 0;
     loop {
         let Exit::Jump(header) = blocks[start].exit else {
             return None;
@@ -33,9 +36,7 @@ fn levels(body: &Body) -> Option<(Vec<Level>, String)> {
         let Exit::Branch { yes, no, .. } = blocks[header].exit else {
             return None;
         };
-        if levels.is_empty() && !matches!(blocks[no].exit, Exit::Return(_)) {
-            return None;
-        }
+        let mut search = String::new();
         let (step, nested) = match blocks[yes].exit {
             Exit::Jump(target) if target == header => (yes, false),
             Exit::Jump(inner) => {
@@ -74,13 +75,14 @@ fn levels(body: &Body) -> Option<(Vec<Level>, String)> {
                 }
                 _ => None,
             })?;
-        if levels
-            .iter()
-            .any(|l: &Level| l.header == header || l.counter == counter)
+        if levels.iter().any(|l: &Level| l.header == header)
+            || levels[group..].iter().any(|l| l.counter == counter)
         {
             return None;
         }
         levels.push(Level {
+            parent,
+            search,
             start,
             header,
             first: yes,
@@ -88,17 +90,22 @@ fn levels(body: &Body) -> Option<(Vec<Level>, String)> {
             step,
             counter,
         });
-        if !nested {
-            break;
+        if nested {
+            parent = Some(levels.len() - 1);
+            start = yes;
+        } else {
+            start = levels[group].exit;
+            if matches!(blocks[start].exit, Exit::Return(_)) {
+                return Some(levels);
+            }
+            group = levels.len();
+            parent = None;
         }
-        start = yes;
     }
-
-    Some((levels, search))
 }
 
 pub(super) fn prove(body: &Body, export: &Export, params: &[String], bits: u32) -> Option<String> {
-    let (levels, search) = levels(body)?;
+    let levels = levels(body)?;
     let blocks = &body.blocks;
     let steps = |id: BlockId| blocks[id].instructions.len() + 1;
     let advance = |depth: usize| {
@@ -108,23 +115,37 @@ pub(super) fn prove(body: &Body, export: &Export, params: &[String], bits: u32) 
             depth = depth
         )
     };
-    let mut proof = search + &advance(levels.len() - 1);
+    let last = levels.iter().rfind(|l| l.parent.is_none())?;
+    let mut nested = None;
+    let mut proof = format!(
+        "apply resume {}\ncbv\napply finish\ncbv <;> (rw [Nat.ble_eq] <;> omega)",
+        steps(last.exit)
+    );
     let word = format!("2^{bits}");
     let mut assigned = Map::new();
-    for (depth, level) in levels.iter().enumerate().rev() {
-        // At an inner header the outer counters keep their current values.
-        // Generalize the other scalar locals updated across a back edge.
+    // A scalar changed by a later loop needs a bound even at the
+    // earlier headers. Temporary slots can still hold arbitrary values.
+    for level in &levels {
         for block in [level.header, level.first, level.step] {
             for inst in &blocks[block].instructions {
                 assigned.insert(export.root_slots[inst.dest], body.locals[inst.dest].0);
             }
         }
+    }
+    for (depth, level) in levels.iter().enumerate().rev() {
+        let group = levels[..=depth].iter().rposition(|l| l.parent.is_none())?;
         let mut known = Map::new();
         for (n, outer) in levels[..=depth].iter().enumerate() {
+            if n < group && outer.parent.is_some() {
+                continue;
+            }
             for inst in &blocks[outer.start].instructions {
                 known.insert(export.root_slots[inst.dest], None);
             }
-            known.insert(export.root_slots[outer.counter], Some(n));
+            // Only the counters of currently active loops keep their values.
+            if n >= group {
+                known.insert(export.root_slots[outer.counter], Some(n));
+            }
         }
         let mut slots = Vec::new();
         let mut other = Vec::new();
@@ -148,7 +169,14 @@ pub(super) fn prove(body: &Body, export: &Export, params: &[String], bits: u32) 
                 slots.push(format!("s{slot}"));
             }
         }
-        proof = format!(
+        let on_entry = nested
+            .take()
+            .unwrap_or_else(|| level.search.clone() + &advance(depth));
+        let on_exit = match level.parent {
+            Some(parent) => advance(parent),
+            None => std::mem::take(&mut proof),
+        };
+        let induction = format!(
             include_str!("level.lean"),
             depth = depth,
             bits = bits,
@@ -159,16 +187,14 @@ pub(super) fn prove(body: &Body, export: &Export, params: &[String], bits: u32) 
             block = export.root_blocks[level.header],
             start = steps(level.start),
             head = steps(level.header),
-            on_entry = indent(&proof),
-            on_exit = indent(&if depth == 0 {
-                format!(
-                    "apply resume {}\ncbv\napply finish\ncbv <;> (rw [Nat.ble_eq] <;> omega)",
-                    steps(level.exit)
-                )
-            } else {
-                advance(depth - 1)
-            })
+            on_entry = indent(&on_entry),
+            on_exit = indent(&on_exit)
         );
+        if level.parent.is_some() {
+            nested = Some(induction);
+        } else {
+            proof = induction;
+        }
     }
     Some(format!(
         include_str!("../counted.lean"),
