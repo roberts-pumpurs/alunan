@@ -2,9 +2,13 @@
 
 mod sum {
     pub fn hash(bytes: &[u8]) -> u32 {
-        bytes
-            .iter()
-            .fold(0u32, |sum, &byte| sum.wrapping_add(u32::from(byte)))
+        let mut sum = 0u32;
+        let mut i = 0;
+        while i < bytes.len() {
+            sum = sum.wrapping_add(u32::from(bytes[i]));
+            i += 1;
+        }
+        sum
     }
 }
 

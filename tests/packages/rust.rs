@@ -407,7 +407,7 @@ fn rust_checksum_borrows_a_slice_and_rebuilds_an_edited_path_dependency() {
     write(
         dir,
         "checksums/src/lib.rs",
-        &LIB.replace("fold(0u32", "fold(1u32"),
+        &LIB.replace("let mut sum = 0u32", "let mut sum = 1u32"),
     );
     assert_eq!(command(dir, &["run", "--locked"]).status.code(), Some(1));
     assert_eq!(lock, fs::read(dir.join("alunan.lock")).unwrap());
@@ -550,7 +550,7 @@ fn rust_review_requires_the_exact_implementation_even_with_an_unchanged_lock() {
     write(
         dir,
         "checksums/src/lib.rs",
-        &LIB.replace("fold(0u32", "fold(1u32"),
+        &LIB.replace("let mut sum = 0u32", "let mut sum = 1u32"),
     );
     for step in ["check", "build", "run"] {
         err(dir, &[step, "--locked"], "no matching admission");
@@ -653,11 +653,10 @@ fn rust_logging_invalidates_review_and_fails_the_native_import_check() {
         dir,
         "checksums/src/lib.rs",
         &LIB.replace(
-            "        bytes\n",
+            "        let mut sum = 0u32;",
             r#"        extern "C" { fn putchar(ch: i32) -> i32; }
         unsafe { putchar(65); }
-        bytes
-"#,
+        let mut sum = 0u32;"#,
         ),
     );
     write(

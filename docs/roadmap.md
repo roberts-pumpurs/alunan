@@ -33,9 +33,10 @@ the remaining P2 extensions.
    `python3 -Bu tests/dispatch.py` for shared storage and wrong echo
    mutations. Next, retire a task and reuse its slot while the other
    connection still has an unfinished message.
-5. **Missing.** [Rust proof](adr/0100_formal_verification/0113-rust.md)
-   needs Charon and Aeneas extraction for the checksum, then a separate
-   bridge theorem. Mutate the implementation and the bridge independently.
+5. **Verified under the stated loan premise.** [Checksum composition](adr/0183-rust-checksum-proof.md)
+   uses Charon and Aeneas on the generated entry. Run the
+   [proof test](../examples/rust-checksum/README.md#check-the-proof).
+   Change arithmetic, length, logging and the Alunan argument separately.
 
 ## P0. Keep the reference programs working
 
@@ -68,7 +69,7 @@ the remaining P2 extensions.
 | Partial | [WASI input](adr/0176-wasi-input.md) reads one file from a 0.2.12 preopen. No socket provider. | Run `python3 -Bu tests/wasi.py` for foreign grants, path escapes, short reads, disposal and exact imports. Next, check the 0.3.3 terminal future after an empty stream and after partial input. For sockets, enforce the destination grant before connecting. |
 | Partial | [Scoped parallelism](adr/0082-scoped-parallelism.md) and [buffer consumption](adr/0178-worker-buffer.md) allow one worker to read an owned payload. The parent retains the allocator. | Run `cargo test --locked consume_on_worker` and `sh tests/linux.sh`. Reject live aliases and count one release on cancellation and failed startup. Before allowing mutable captures, prove exclusive access across callbacks and join on every exit. |
 | Partial | [Weather](../examples/weather/verify.py) exercises WASI and virtual Chip A. The board lends fixed devices. | Run the linked board traces. Before DMA, reject reuse during cancellation until the device acknowledges completion. Physical timing and nested interrupts need hardware evidence. |
-| Missing | The [Rust proof proposal](adr/0100_formal_verification/0113-rust.md) requires extraction and a proof about the generated bridge. The native checksum test only checks executions. | Change the Rust sum and require the extracted proof to fail. Change only the bridge length and require composition to fail while the Rust theorem still holds. |
+| Partial | The [Rust proof](adr/0183-rust-checksum-proof.md) checks the safe body, generated bridge and Alunan call. The unsafe slice read still needs a premise. | Model a range in one live allocation. Reject a read after release, a range crossing two allocations and a substituted pointer at the correct length. |
 | Deferred | Registry resolution and reproducible remote source pinning need a package source policy beyond [local paths](adr/0068-packages.md). | Resolve two versions, then refuse changed bytes under the same lock offline. |
 | Deferred | TLS, negotiated extensions and subprotocols require decisions beyond the [plain WebSocket pair](../examples/websocket/README.md). | Before enabling TLS, require explicit trust inputs and reject a wrong peer name before sending an upgrade. Keep rejecting unsolicited extensions and protocols. |
 | Deferred | General closures, independent resource policies in one record and public foreign layouts need contracts beyond the [existing examples](../IDEAS.md). | Start with two separately granted fields. Reject swapping their grants through a helper. For a foreign owner specify who releases it on each exit before adding a new layout. |

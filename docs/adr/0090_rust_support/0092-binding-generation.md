@@ -71,9 +71,9 @@ name stands in for the generated symbol.
 uint32_t alu_digest(const uint8_t *data, size_t length);
 ```
 
-In Rust, require a safe typed call. For this shape the adapter can
-bind `let f: fn(&[u8]) -> u32 = checksums::digest;` before calling
-`f(bytes)`. Keep pointer reconstruction in the bridge. Never call a
+In Rust, require a safe typed call. For this shape the [adapter](../0183-rust-checksum-proof.md)
+checks `const _: fn(&[u8]) -> u32 = checksums::digest;` and calls
+`checksums::digest(bytes)` directly. Keep pointer reconstruction in the bridge. Never call a
 mangled Rust symbol from C. Reject a documentation-only path, changed
 safety, unsatisfied bound or incompatible result at the import.
 An item that type-checks still requires a matching behavioral contract.

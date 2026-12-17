@@ -1,0 +1,327 @@
+"""Regenerate the reviewed checksum and check the Rust and bridge proofs."""
+
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "examples/rust-checksum"
+ALUNAN = ROOT / "target/debug/alunan"
+TARGET = "aarch64-apple-darwin"
+NIGHTLY = "nightly-2026-11-25"
+COMPILER = "739adecd444342128b4ef32cbbd8352856cb1651"
+CHARON_REV = "bea3fcc27f625ee05ffe2a1acd1d761e8d2f32b9"
+AENEAS_REV = "ab0f2177190919e93e9ad19ede397c239ab229eb"
+
+
+def run(cwd, *args, env=None):
+    cmd = subprocess.run(
+        args, cwd=cwd, env=env, text=True, capture_output=True, check=False
+    )
+    if cmd.returncode:
+        raise RuntimeError(f"{args}\n{cmd.stdout}{cmd.stderr}")
+    return cmd.stdout
+
+
+def snapshot(work):
+    # Ask the compiler for new outputs. Never reuse an edited inspection copy.
+    app = work / "package"
+    shutil.copytree(APP, app, ignore=shutil.ignore_patterns("target"))
+    report = run(app, ALUNAN, "explain", "--host", "--locked", "--bin", "reviewed")
+    assert f"Rust {NIGHTLY}, {TARGET} release, panic=abort, lto=thin" in report
+    assert "reviewed byte-sum v1" in report and "Rust core runtime" in report
+    (workspace,) = re.findall(r"generated workspace (.*)", report)
+    (generated,) = re.findall(r"Generated Rust sources (.*)", report)
+    source = work / "bridge"
+    shutil.copytree(workspace, source)
+    shutil.copytree(generated, source, dirs_exist_ok=True)
+    lock = tomllib.loads((app / "alunan.lock").read_text())["rust"][
+        "src/bin/reviewed.alu"
+    ]
+    assert (source / "Cargo.lock").read_text() == lock["cargo_lock"]
+    manifest = source / "Cargo.toml"
+    cargo = manifest.read_text().replace("[lib]", '[lib]\ncrate-type=["staticlib"]')
+    manifest.write_text(cargo + '\n[profile.release]\npanic="abort"\nlto="thin"\n')
+    adapter = source / "alunan_adapter_0/Cargo.toml"
+    dep = tomllib.loads(adapter.read_text())["dependencies"]["alu_checksums"]
+    assert dep == {
+        "package": "byte-sum",
+        "features": ["digest"],
+        "default-features": False,
+        "path": dep["path"],
+    }
+    assert Path(dep["path"]).resolve() == (app / "checksums").resolve()
+    (symbol,) = re.findall(
+        r"fn (alu_rust_[a-f0-9]{64})\(", (source / "lib.rs").read_text()
+    )
+    c = run(app, ALUNAN, "dump-c", "--bin", "reviewed", "--locked")
+    (wrapper,) = re.findall(r"static uint32_t alu_rust_0\(Bytes bytes\) .*", c)
+    assert (
+        wrapper
+        == f"static uint32_t alu_rust_0(Bytes bytes) {{ return {symbol}(bytes.data, bytes.len); }}"
+    )
+    for path in [
+        app / "checksums/src/lib.rs",
+        app / "checksums/Cargo.toml",
+        manifest,
+        adapter,
+        source / "Cargo.lock",
+        source / "lib.rs",
+        source / "alunan_adapter_0/lib.rs",
+    ]:
+        print(hashlib.sha256(path.read_bytes()).hexdigest(), path.relative_to(work))
+    dump = (ALUNAN, "dump-lean", "--bin", "reviewed", "--locked", "--item", "checksum")
+    try:
+        run(app, *dump)
+    except RuntimeError as err:
+        assert "requires --assume rust::checksums::digest" in str(err)
+    else:
+        raise AssertionError("export silently assumed Rust")
+    export = (*dump, "--assume", "rust::checksums::digest")
+    (work / "Subject.lean").write_text(run(app, *export))
+    command = app / "src/bin/reviewed.alu"
+    original = command.read_text()
+    command.write_text(original.replace("digest(data)", 'digest(b"")'))
+    (work / "Wrong.lean").write_text(run(app, *export))
+    command.write_text(original)
+    return source, symbol, app / "checksums/src/lib.rs"
+
+
+def execute(source, symbol, env):
+    run(
+        source,
+        "cargo",
+        "build",
+        "--frozen",
+        "--release",
+        "--lib",
+        "--target",
+        TARGET,
+        env=env,
+    )
+    main = source / "exercise.c"
+    main.write_text(f"""#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+extern uint32_t {symbol}(const uint8_t *, size_t);
+int main(void) {{
+    static uint8_t bytes[UINT32_MAX / 255 + 2];
+    memset(bytes, 255, sizeof bytes);
+    if ({symbol}(NULL, 0) != 0) return 1;
+    if ({symbol}(bytes + 1, sizeof bytes - 2) != UINT32_MAX) return 2;
+    if ({symbol}(bytes + 1, sizeof bytes - 1) != 254) return 3;
+    return 0;
+}}
+""")
+    run(
+        source,
+        "cc",
+        main,
+        source / "target" / TARGET / "release/libalunan_bridge.a",
+        "-o",
+        "exercise",
+    )
+    run(source, "./exercise")
+
+
+def tools(work):
+    charon = Path(os.environ["CHARON_DIR"]).resolve()
+    aeneas = Path(os.environ["AENEAS_DIR"]).resolve()
+    for repo, rev in [(charon, CHARON_REV), (aeneas, AENEAS_REV)]:
+        assert run(repo, "git", "rev-parse", "HEAD").strip() == rev
+        assert not run(repo, "git", "status", "--porcelain", "--untracked-files=no")
+    assert (aeneas / "charon-pin").read_text().splitlines()[-1] == CHARON_REV
+    translator = Path(os.environ["AENEAS_BIN"]).resolve()
+    assert AENEAS_REV[:7] in run(work, translator, "-version")
+    backend = aeneas / "backends/lean"
+    assert (
+        backend / "lean-toolchain"
+    ).read_text().strip() == "leanprover/lean4:v4.36.0"
+    assert "version 4.36.0" in run(work, "lean", "--version")
+    path = run(backend, "lake", "env", "printenv", "LEAN_PATH").strip()
+    rust = Path(run(work, "rustup", "which", "--toolchain", NIGHTLY, "rustc").strip())
+    assert f"commit-hash: {COMPILER}" in run(work, rust, "-vV")
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("CARGO", "RUST", "CHARON", "LEAN"))
+    }
+    env.update(
+        RUSTUP_TOOLCHAIN=NIGHTLY,
+        CARGO_HOME=str(work / "cargo"),
+        PATH=f"{rust.parent}:{env['PATH']}",
+        LEAN_PATH=f".:{path}",
+    )
+    print(TARGET, NIGHTLY, COMPILER, CHARON_REV, AENEAS_REV)
+    print(
+        run(
+            work,
+            rust,
+            "--print",
+            "cfg",
+            "--target",
+            TARGET,
+            "-Cpanic=abort",
+            "-Copt-level=3",
+            "--cfg",
+            'feature="digest"',
+            env=env,
+        )
+    )
+    return charon / "charon/target/release/charon", translator, env
+
+
+def extract(work, charon, translator, source, symbol, env):
+    assert CHARON_REV in run(work, charon, "version")
+    assert run(work, charon, "toolchain-version").strip() == NIGHTLY
+    llbc = work / "alunan_bridge.llbc"
+    env = dict(env, CARGO_TARGET_DIR=str(work / "charon-target"))
+    run(
+        source,
+        charon,
+        "cargo",
+        "--preset=aeneas",
+        "--sysroot",
+        "default",
+        "--start-from",
+        f"crate::{symbol}",
+        "--include",
+        "alunan_adapter_0::invoke_0",
+        "--include",
+        "byte_sum::sum::hash",
+        "--dest-file",
+        llbc,
+        "--",
+        "--frozen",
+        "--lib",
+        "--release",
+        "--target",
+        TARGET,
+        "-p",
+        "alunan_bridge",
+        env=env,
+    )
+    print("LLBC", hashlib.sha256(llbc.read_bytes()).hexdigest())
+    run(
+        work,
+        translator,
+        "-backend",
+        "lean",
+        "-abort-on-error",
+        "-split-files",
+        "-loops-to-rec",
+        "-dest",
+        work / "AlunanBridge",
+        llbc,
+        env=env,
+    )
+
+
+def check(work, symbol, env, mutation):
+    proof = ROOT / "verification/rust"
+    model = work / "AlunanBridge"
+    template = (model / "FunsExternal_Template.lean").read_text()
+    externs = re.findall(r"^axiom (\S+)", template, re.MULTILINE)
+    if mutation == "logging":
+        assert any("putchar" in name for name in externs), externs
+        print("Rejected unaccounted external call", externs)
+        return
+    assert externs == ["core.slice.raw.from_raw_parts"], externs
+    # Bind the raw memory operation as a parameter. Do not install the
+    # generated axiom or change any translated definition.
+    shutil.copy(proof / "FunsExternal.lean", model)
+    funs = model / "Funs.lean"
+    source = funs.read_text()
+    namespace = "namespace alunan_bridge\n"
+    assert source.count(namespace) == 1
+    funs.write_text(source.replace(namespace, namespace + "variable [RawParts]\n"))
+    for name in ["Types", "FunsExternal", "Funs"]:
+        file = f"AlunanBridge/{name}"
+        run(work, "lean", "-o", file + ".olean", file + ".lean", env=env)
+    shutil.copy(proof.parent / "Alunan.lean", work)
+    shutil.copy(work.parent / "Subject.lean", work)
+    for name in ["Alunan", "Subject"]:
+        run(work, "lean", "-o", name + ".olean", name + ".lean", env=env)
+    shutil.copy(proof / "Checksum.lean", work)
+    bridge = (proof / "Bridge.lean.in").read_text().replace("BRIDGE_SYMBOL", symbol)
+    (work / "Bridge.lean").write_text(bridge)
+    for module, theorem, bad in [
+        ("Checksum", "hash_spec", "arithmetic"),
+        ("Bridge", "supplies_answer", "length"),
+    ]:
+        result = subprocess.run(
+            ["lean", "-o", module + ".olean", module + ".lean"],
+            cwd=work,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        log = result.stdout + result.stderr
+        if mutation == bad:
+            assert (
+                result.returncode == 1 and f"{module}.lean:" in log and "error" in log
+            ), log
+            assert "type mismatch" in log.lower() or "Tactic" in log, log
+            print(f"{mutation} mutation rejected by {module}")
+            return
+        assert result.returncode == 0, log
+        (axioms,) = re.findall(rf"'{theorem}' depends on axioms: \[(.*)\]", log)
+        assert set(axioms.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}
+        print(theorem, axioms)
+    # The Rust proof is unchanged. The actual caller must supply its input.
+    shutil.copy(work.parent / "Wrong.lean", work / "Subject.lean")
+    run(work, "lean", "-o", "Subject.olean", "Subject.lean", env=env)
+    try:
+        run(work, "lean", "Bridge.lean", env=env)
+    except RuntimeError as err:
+        assert "rfl" in str(err) and "Bridge.lean:" in str(err), err
+    else:
+        raise AssertionError("accepted a different Alunan argument")
+    print("Different Alunan argument rejected by supplies_answer")
+
+
+def main(root):
+    charon, translator, env = tools(root)
+    source, symbol, implementation = snapshot(root)
+    execute(source, symbol, env)
+    print("Empty, maximum and wrapping sums passed")
+    for name, file, before, after in [
+        ("original", None, "", ""),
+        (
+            "length",
+            source / "lib.rs",
+            "from_raw_parts(data, len)",
+            "from_raw_parts(data, len.wrapping_sub(1))",
+        ),
+        ("arithmetic", implementation, "sum.wrapping_add", "sum.wrapping_sub"),
+        (
+            "logging",
+            implementation,
+            "let mut sum = 0u32;",
+            """extern "C" { fn putchar(ch: i32) -> i32; }
+        unsafe { putchar(65); }
+        let mut sum = 0u32;""",
+        ),
+    ]:
+        work = root / name
+        work.mkdir()
+        if file:
+            original = file.read_text()
+            assert original.count(before) == 1
+            file.write_text(original.replace(before, after))
+        extract(work, charon, translator, source, symbol, env)
+        check(work, symbol, env, name)
+        if file:
+            file.write_text(original)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        main(Path(directory))

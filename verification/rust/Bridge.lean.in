@@ -1,0 +1,50 @@
+import Checksum
+import Subject
+open Aeneas Aeneas.Std Result alunan_bridge
+
+theorem bridge_spec [r : RawParts] (data : ConstRawPtr U8) (len : Usize)
+    (bytes : List U8) (length : len.val = bytes.length)
+    (bound : len ≤ IScalar.hcast .Usize core.num.Isize.MAX)
+    (loan : len ≠ 0#usize → ∃ s, r.read data len = ok s ∧ s.val = bytes) :
+    BRIDGE_SYMBOL data len ⦃ result => result.val = checksum bytes ⦄ := by
+  unfold BRIDGE_SYMBOL
+  simp at bound
+  simp [lift, massert, bound, core.slice.raw.from_raw_parts, alunan_adapter_0.invoke_0]
+  by_cases empty : len = 0#usize
+  · have nil : bytes = [] := by simpa [empty] using length.symm
+    subst bytes
+    have zero : (Std.Array.empty U8).val = [] := rfl
+    simpa [empty, zero] using hash_spec (Std.Array.empty U8).to_slice
+  · obtain ⟨s, read, rfl⟩ := loan empty
+    simpa [empty, read] using hash_spec s
+
+#print axioms bridge_spec
+
+open Alunan.V3
+
+-- Use the native entry's identity in both the call and the trace.
+theorem supplies_answer [r : RawParts] (data : ConstRawPtr U8) (len : Usize)
+    (bytes : List U8) (length : len.val = bytes.length)
+    (valid : (Value.bytes (bytes.map (·.val))).valid 64 .bytes)
+    (bound : len ≤ IScalar.hcast .Usize core.num.Isize.MAX)
+    (loan : len ≠ 0#usize → ∃ s, r.read data len = ok s ∧ s.val = bytes) :
+    BRIDGE_SYMBOL data len ⦃ result =>
+      let input := Value.bytes (bytes.map (·.val))
+      let output := Value.scalar .u32 result.val
+      let entry := Boundary.function ("BRIDGE_SYMBOL".toList.map Char.toNat)
+      result.val = checksum bytes ∧
+        Subject.program.run 2 [input] [output] =
+          some (.returned output [.assumed entry [input] output]) ⦄ := by
+  apply WP.spec_mono (bridge_spec data len bytes length bound loan)
+  intro x sum
+  refine ⟨sum, ?_⟩
+  have fits : (Value.scalar .u32 x.val).valid 64 .u32 := by
+    simp [Value.valid, Ty.limit, sum, checksum]
+    exact ⟨rfl, Nat.mod_lt _ (by decide)⟩
+  unfold Program.run
+  rw [Subject.checked]
+  simp only [Program.entry, Subject.program, List.length_cons, List.length_nil, List.zip_cons_cons,
+    List.zip_nil_left, List.all_cons, List.all_nil, valid, fits]
+  rfl
+
+#print axioms supplies_answer

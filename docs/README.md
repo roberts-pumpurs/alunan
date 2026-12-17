@@ -229,6 +229,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0180. Prove totality for a checked function](adr/0180-automatic-totality.md) | Accepted for the prototype | Generate a Lean proof and report unresolved obligations. |
 | [0181. Extract every step of a checked function](adr/0181-machine-paths.md) | Accepted for the prototype | Keep intermediate machines and ordered events with a checked path to the same endpoint. |
 | [0182. Check two suspended WebSocket connections against the fragment model](adr/0182-native-dispatch.md) | Accepted for the prototype | Compare the selected task, storage and echo bytes with the interleaving proof. |
+| [0183. Check the Rust checksum at the Alunan call](adr/0183-rust-checksum-proof.md) | Accepted for the prototype | Prove the extracted Rust sum and compose it with the bridge and the checked caller. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist

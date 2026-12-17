@@ -13,6 +13,7 @@ pub(super) struct Instance {
 enum Boundary {
     Function(usize),
     Operation(usize, usize),
+    Rust(usize),
 }
 
 pub(super) struct Selection<'a> {
@@ -108,7 +109,7 @@ impl Graph<'_, '_> {
                 ));
             }
             let kind = match boundary {
-                Boundary::Function(_) => "function",
+                Boundary::Function(_) | Boundary::Rust(_) => "function",
                 Boundary::Operation(..) => "operation",
             };
             let params = self.parameters(sig)?;
@@ -116,6 +117,54 @@ impl Graph<'_, '_> {
             let data = format!("⟨.{kind} {:?}, [{params}], {result}⟩", name.as_bytes());
             self.selection.substitutions[id] = Some((boundary, data));
         }
+        Ok(format!("(.assumed {id})"))
+    }
+
+    pub(super) fn rust_target(&mut self, index: usize, span: &Span) -> Result<String> {
+        use crate::adr_0092_binding_generation::{ByteInput, Mode, Output, Payload, Signature};
+        use crate::ownership::Access;
+        let rust = &self.program.aliases.visibility.rust;
+        let call = &rust.calls[index];
+        let Some(native) = call.native.as_ref().filter(|native| {
+            call.mode == Mode::Reviewed
+                && matches!(
+                    native.signature,
+                    Signature {
+                        bytes: Some(ByteInput::Slice(Access::Shared)),
+                        owner: None,
+                        visitor: None,
+                        output: Output::Value(Payload::U32),
+                    }
+                )
+        }) else {
+            return Err(Error::new(
+                span.clone(),
+                "Lean export requires a reviewed fn(Bytes) -> u32 Rust import",
+            ));
+        };
+        let alias = &rust.dependencies[call.dependency].alias;
+        let name = format!("rust::{alias}::{}", call.path.join("::"));
+        let Some(id) = self.selection.names.iter().position(|n| n == &name) else {
+            return Err(Error::new(
+                span.clone(),
+                format!("Rust call requires --assume {name}"),
+            ));
+        };
+        // Bind the assumed event to the compiled entry, including target,
+        // dependency fingerprint and specialization. The alias alone can drift.
+        let boundary = Boundary::Rust(index);
+        let entry = &mut self.selection.substitutions[id];
+        if entry
+            .as_ref()
+            .is_some_and(|(previous, _)| *previous != boundary)
+        {
+            return Err(Error::new(
+                span.clone(),
+                format!("ambiguous Lean assumption {name}"),
+            ));
+        }
+        let symbol = native.symbol.as_bytes();
+        *entry = Some((boundary, format!("⟨.function {symbol:?}, [.bytes], .u32⟩")));
         Ok(format!("(.assumed {id})"))
     }
 

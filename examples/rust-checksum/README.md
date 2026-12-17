@@ -92,3 +92,40 @@ signature and lockfile makes the reviewed command fail admission.
 The foreign command still requires all three effects. Run
 `cargo test --locked --test packages rust::` at the repository root
 to exercise these cases.
+
+## Check the proof
+
+On arm64 macOS, inspect the assumed call from this directory.
+
+```sh
+../../target/debug/alunan dump-lean --locked --bin reviewed \
+    --item checksum --assume rust::checksums::digest
+```
+
+[The proof](../../docs/adr/0183-rust-checksum-proof.md) connects this
+graph to the Rust body, adapter and slice reconstruction. It assumes
+that a nonempty raw slice reads the live Alunan loan. The checker
+rebuilds the extraction for each mutation.
+
+Use Python 3.11 or later, rustup, Lean 4.36.0, Nix with flakes and
+the system C compiler. From the repository root, prepare the pinned
+tools outside the checkout. The Nix override skips the extra Charon
+symlink. Cargo builds that tool against Alunan's Rust nightly below.
+
+```sh
+cargo build --locked
+tools=$(mktemp -d)
+export AENEAS_DIR="$tools/aeneas" CHARON_DIR="$tools/charon"
+export AENEAS_BIN="$tools/pinned/bin/aeneas"
+git clone https://github.com/AeneasVerif/aeneas.git "$AENEAS_DIR"
+git -C "$AENEAS_DIR" checkout --detach ab0f2177190919e93e9ad19ede397c239ab229eb
+git clone https://github.com/AeneasVerif/charon.git "$CHARON_DIR"
+git -C "$CHARON_DIR" checkout --detach bea3fcc27f625ee05ffe2a1acd1d761e8d2f32b9
+git -C "$CHARON_DIR" submodule update --init --recursive
+(cd "$CHARON_DIR/charon" && cargo build --locked --release -p charon)
+(cd "$AENEAS_DIR" && nix build --impure --expr \
+    '(builtins.getFlake ("git+file://" + (toString ./.) + "?shallow=1")).packages.aarch64-darwin.aeneas.overrideAttrs (old: { postInstall = ""; })' \
+    -o ../pinned)
+(cd "$AENEAS_DIR/backends/lean" && export CI=1 && lake exe cache get && lake build Aeneas)
+python3 -Bu tests/rust-proof.py
+```

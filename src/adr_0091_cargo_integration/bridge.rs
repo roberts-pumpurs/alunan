@@ -252,17 +252,21 @@ impl Build<'_> {
                     inputs.push(ty);
                     args.push("bytes");
                 }
-                writeln!(
-                    source,
-                    r#"pub fn invoke_{i}{generics}({}) -> {output} {{
-    let f: fn({}) -> {output} = {item};
-    f({})
-}}"#,
-                    params.join(", "),
-                    inputs.join(", "),
-                    args.join(", ")
-                )
-                .unwrap();
+                let params = params.join(", ");
+                let inputs = inputs.join(", ");
+                let args = args.join(", ");
+                // A named lifetime in a specialization belongs to invoke. All
+                // other bindings can check the signature outside its body.
+                if generics.is_empty() {
+                    writeln!(source, "const _: fn({inputs}) -> {output} = {item};").unwrap();
+                    writeln!(
+                        source,
+                        "pub fn invoke_{i}({params}) -> {output} {{\n    {item}({args})\n}}"
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(source, "pub fn invoke_{i}{generics}({params}) -> {output} {{\n    let f: fn({inputs}) -> {output} = {item};\n    f({args})\n}}").unwrap();
+                }
             }
             let contract = match call.mode {
                 Mode::Foreign => {
@@ -499,7 +503,7 @@ fn write_entry(
                 Access::Exclusive => ("*mut u8", "&mut []", "from_raw_parts_mut"),
             };
             params.push(format!("data: {ptr}, len: usize"));
-            writeln!(prepare, r#"    if len > isize::MAX as usize {{ unsafe {{ abort() }} }}
+            writeln!(prepare, r#"    assert!(len <= isize::MAX as usize);
     let bytes = if len == 0 {{ {empty} }} else {{ unsafe {{ core::slice::{from_raw}(data, len) }} }};"#).unwrap();
             args.push("bytes");
         }

@@ -225,6 +225,10 @@ impl Graph<'_, '_> {
             Op::Convert(..) => return Err(unsupported("numeric conversions")),
             Op::Slice(..) => return Err(unsupported("slicing")),
             Op::Abort => return Err(unsupported("abort")),
+            Op::Rust(crate::adr_0092_binding_generation::Operation::Invoke(index), ref args) => {
+                let args = args.iter().map(|&x| slot(x)).collect::<Result<Vec<_>>>()?;
+                format!(".call {} {args:?}", self.rust_target(index, span)?)
+            }
             Op::Rust(..) => return Err(unsupported("Rust imports")),
             Op::FloatBinary(..) => return Err(unsupported("floating point")),
             Op::Utf8(..)

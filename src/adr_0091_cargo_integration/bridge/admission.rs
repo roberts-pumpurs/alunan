@@ -12,7 +12,7 @@ use crate::ownership::Access;
 use std::{borrow::Cow, collections::BTreeSet, fs};
 
 const COMMIT: &str = "739adecd444342128b4ef32cbbd8352856cb1651";
-pub(super) const DIGEST: &str = "1910df1e09eac6934495622dc5c8d4b76cedf7089203e0f07897efa91073b2b0";
+pub(super) const DIGEST: &str = "deeb983d3087509b251cc3403a920b38904d7536d0902ebabffcf429165f30bb";
 
 pub(super) fn contract(call: &Import) -> Option<Signature> {
     if call.argument.is_some() {

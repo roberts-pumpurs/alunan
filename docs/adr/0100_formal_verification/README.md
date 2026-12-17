@@ -14,6 +14,8 @@ prefix of one report to an abstract action. [Required Lean proofs](../0140-requi
 bind package claims to the checked graph and locked proof inputs.
 [Finite checks](../0141-finite-models.md) explore a WebSocket fragment
 model and replay the retry counterexample.
+[Checksum composition](../0183-rust-checksum-proof.md) supplies the
+answer for one reviewed call from the generated Rust entry.
 
 The repository has no payment application.
 
