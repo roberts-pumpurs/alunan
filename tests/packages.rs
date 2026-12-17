@@ -5389,3 +5389,6 @@ fn publication_requires_matching_grants_and_reports_commitment() {
 
 #[path = "packages/vendored.rs"]
 mod vendored;
+
+#[path = "packages/tree.rs"]
+mod tree;

@@ -16,7 +16,7 @@
 #define ListError_FullClose(code) LIST(7, code)
 #include "../../src/adr_0071_host_environments/list.c"
 
-static _Atomic int stopping;
+#include "../../src/adr_0071_host_environments/native.c"
 static enum {
   NORMAL, DELETE, VANISH, SWAP, INSPECT, DESCEND, CURSOR, READ, CANCEL, INTERRUPT, ALLOC
 } fault;
