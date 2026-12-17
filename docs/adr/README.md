@@ -218,6 +218,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0106. Formal models of effects and handlers](0100_formal_verification/0106-effects.md)
 * [0107. Veil protocol verification](0100_formal_verification/0107-veil.md)
 * [0108. Scheduling, crashes and recovery](0100_formal_verification/0108-concurrency.md)
+* [0138. Retry model](0138-retry-model.md)
 * [0109. Safety, liveness and fairness](0100_formal_verification/0109-progress.md)
 * [0110. Verification packages and invalidation](0100_formal_verification/0110-packages.md)
 * [0111. Verification results and trace replay](0100_formal_verification/0111-diagnostics.md)

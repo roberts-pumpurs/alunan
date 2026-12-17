@@ -42,6 +42,7 @@ subset leaves the rest of a proposal open.
 | 0101, 0102, 0135 | [Lean export](adr/0135-checked-lean-export.md) covers pure scalar and byte loops. [The version proof](../verification/Version.lean) excludes every version field longer than three bytes. | The proof covers the checked graph. Proof packages remain open. |
 | 0101, 0102, 0106, 0136 | [Lean calls and results](adr/0136-lean-requests.md) follow capture-free handlers. The line reporter propagates every supplied write error. | Stateful handlers and host models remain open. |
 | 0100, 0103, 0137 | [Matcher totality](adr/0137-matcher-totality.md) covers all valid byte inputs. The native and wasm32 handler graphs terminate and request the entire line exactly once on a match. | The proof excludes the stdin loop, terminal delivery and code generation. |
+| 0106, 0107, 0108, 0138 | The [retry model](adr/0138-retry-model.md) checks 1,832 states with key reuse and replays two duplicate-charge mutations. | The finite model assumes durable provider receipts. No payment implementation or liveness claim. |
 
 ### What changed after writing the WebSocket pair
 

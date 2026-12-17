@@ -7,9 +7,11 @@ handshake. The [report proof](../0136-lean-requests.md) checks every
 supplied output reply. The [matcher proof](../0137-matcher-totality.md)
 establishes termination and occurrence for every representable input.
 The installed proof checks the request trace and result for both
-handlers. The next step is the independent protocol check.
+handlers. The [independent retry check](../0138-retry-model.md)
+replays a lost reply and finds two ways to charge twice.
+The next step relates the report trace to an abstract action.
 
-The later payment example is a protocol fixture. There is no payment application in the repository.
+The repository has no payment application.
 
 ## Implementation order
 
@@ -27,7 +29,7 @@ Run `cargo build --locked` and `python3 tests/lean.py` with Lean 4.36.0.
 The [exporter](../../../src/adr_0102_lean.rs) takes the successful program
 after erasure. The [Lean library](../../../verification/Alunan.lean)
 defines execution. Open work includes stateful handlers, verification
-packages and protocol models.
+packages and refinement proofs.
 
 ## Decisions
 
@@ -72,11 +74,9 @@ axiom audit.
 
 ## Questions that require implementation evidence
 
-* Can the pinned Veil release expose the exact relations to Lean?
-  Compare one guarded action and one disabled transition with the
-  exported relation. Until a checked connection exists, report only
-  the Veil result. Do not copy model rules into a second definition
-  and assume equivalence.
+* Does Veil enumerate every logical transition? The [lease examples](../../../verification/protocol/Guard.lean)
+  cover one enabled and one disabled acquisition. Equivalence for the
+  full relation remains open.
 * Can a generated monadic view simplify loop proofs enough to justify
   maintaining it? Compare the matcher proof against step lemmas. Keep
   one semantics unless the view comes with a correspondence proof.

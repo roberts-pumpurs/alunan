@@ -4,6 +4,9 @@ Status: Proposed
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
+[The finite retry check](../0138-retry-model.md) records the model,
+replays and limits of the first implementation.
+
 ## Context
 
 Can cleanup run after an external action succeeds and the worker dies?

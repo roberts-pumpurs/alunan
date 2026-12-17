@@ -1,0 +1,11 @@
+name = "protocol"
+version = "0.1.0"
+
+[[require]]
+name = "veil"
+git = "https://github.com/verse-lab/veil"
+rev = "d618dab314bf67d96f78e1ef226e9b2eb45f9080"
+
+[[lean_lib]]
+name = "Retry"
+roots = ["Retry", "Guard"]

@@ -181,6 +181,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0135. Export a checked function to Lean](adr/0135-checked-lean-export.md) | Accepted for the pure function prototype | Check typed control flow and prove that the WebSocket parser rejects long version fields. |
 | [0136. Trace requests and propagate errors in Lean](adr/0136-lean-requests.md) | Accepted for the checked IR prototype | Prove how the line reporter handles a failed write and run installed handlers. |
 | [0137. Matcher totality](adr/0137-matcher-totality.md) | Accepted for the checked IR prototype | Prove byte-string occurrence, termination and the exact output trace under two handlers. |
+| [0138. Retry model](adr/0138-retry-model.md) | Accepted for the finite protocol fixture | Replay a lost reply and identify two ways to charge twice. |
 
 Earlier design sketches predate [required semicolons](adr/0062-parser-architecture.md).
 Use [the matcher](../examples/line.alu) for runnable syntax and the checklist
