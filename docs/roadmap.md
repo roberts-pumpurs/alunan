@@ -87,10 +87,12 @@ memory and the load on the test machine.
 
 ### Task runner progress
 
-The [manifest parser](adr/0400-task-manifests.md) and
-[dependency graph](adr/0401-task-graph.md) pass separate interpreter and
-native comparisons. Connect the parser's name spans to the graph and
-check the launch order of [the package tasks](../examples/task-config/tasks.toml).
+The [planner](adr/0404-task-planning.md) connects the
+[manifest parser](adr/0400-task-manifests.md) to the
+[dependency graph](adr/0401-task-graph.md). For the
+[package manifest](../examples/task-config/tasks.toml) it prints `check`,
+`format`, `lint` and `test` in that order. A cycle leaves stdout empty.
+The preview assumes each command succeeds.
 [Granted tools](adr/0402-granted-tools.md) capture both output streams and
 return the direct child's status. The [implementation checklist](implementation.md#task-runner)
 tracks the remaining work on scheduling and invalidation.

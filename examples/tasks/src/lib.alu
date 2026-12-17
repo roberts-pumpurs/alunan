@@ -1,0 +1,76 @@
+use task_config::{ConfigError, Span as ConfigSpan, Task, item, task, validate as validateConfig};
+use task_graph::{GraphError, LaunchKind, Lookup, Outcome, Problem, Span, claim, finish, validate as validateGraph};
+
+pub enum Capacity { TooManyTasks }
+
+pub fn prepare(data: Bytes, state: &mut [u8])
+    -> Result<{ n: usize | n <= state.len() }, ConfigError | GraphError | Capacity> {
+    let count = validateConfig(data)?;
+    if count > state.len() { return Err(Capacity.TooManyTasks); }
+    validateGraph(data, &mut state[0..count], reference)?;
+    Ok(count)
+}
+
+pub fn taskAt(data: Bytes, index: usize) -> Result<Task, ConfigError> {
+    let mut at = 0;
+    let mut i = 0;
+    while i < index {
+        at = task(data, at)?.next;
+        i += 1;
+    }
+    task(data, at)
+}
+
+pub fn reference(data: Bytes, task: usize, slot: usize) -> Result<Span, Lookup> {
+    let current = match taskAt(data, task) {
+        Ok(value) => move value,
+        Err(ConfigError.At(offset, _)) => { return Err(Lookup.Invalid(offset)); },
+    };
+    let { name, deps, ..rest } = move current;
+    if slot == 0 { return Ok(Span { start: name.start, end: name.end }); }
+
+    if deps.start >= deps.end { return Err(Lookup.End); }
+    let mut at = deps.start + 1;
+    let mut i = 0;
+    while i < slot {
+        let entry = match item(data, at) {
+            Ok(value) => move value,
+            Err(ConfigError.At(offset, _)) => { return Err(Lookup.Invalid(offset)); },
+        };
+        if entry.done { break; }
+        i += 1;
+        if i == slot { return Ok(Span { start: entry.start, end: entry.end }); }
+        at = entry.next;
+    }
+    Err(Lookup.End)
+}
+
+fn taskName(data: Bytes, index: usize) -> Result<ConfigSpan, ConfigError> {
+    let current = taskAt(data, index)?;
+    let { name, ..rest } = move current;
+    Ok(move name)
+}
+
+pub enum PlanFailure { Incomplete, Completion, Output }
+
+pub fn plan<E: NoRaise>(data: Bytes, state: &mut [u8], emit: fn(usize, Bytes) -> Bool needs E)
+    -> Result<usize, ConfigError | GraphError | Capacity | PlanFailure>
+    needs E {
+    let count = prepare(data, &mut state)?;
+
+    let mut index = 0;
+    while index < count {
+        let launch = claim(data, &mut state[0..count], reference)?;
+        if launch.kind != LaunchKind.Start { return Err(PlanFailure.Incomplete); }
+        let name = taskName(data, launch.task)?;
+        if name.start >= name.end || name.end > data.len() {
+            return Err(GraphError.At(name.start, Problem.InvalidSpan));
+        }
+        if !emit(index, &data[name.start..name.end]) { return Err(PlanFailure.Output); }
+        if !finish(&mut state[0..count], launch.task, Outcome.Succeeded) {
+            return Err(PlanFailure.Completion);
+        }
+        index += 1;
+    }
+    Ok(count)
+}

@@ -210,6 +210,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0073. Application composition](0073-application-composition.md)
 * [0400. Decode task manifests as byte ranges](0400-task-manifests.md)
 * [0401. Claim a task only after its prerequisites succeed](0401-task-graph.md)
+* [0404. Validate the whole manifest before printing a plan](0404-task-planning.md)
 
 ### Hardware libraries
 

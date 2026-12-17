@@ -68,13 +68,23 @@ first caller. Each step below can fail independently.
 - [x] [Resolve](adr/0401-task-graph.md) forward references, reject duplicate edges and cycles,
       and run a diamond graph with either sibling finishing first.
       Failed prerequisites and cancellation must prevent launch.
-- [ ] Connect both libraries and plan the [example manifest](../examples/task-config/tasks.toml).
+- [x] [Plan the example manifest](adr/0404-task-planning.md). Compare
+      the order in both engines and reject a malformed graph before
+      emitting a task name.
+- [ ] Prepare arguments and explicit environment entries from the
+      original manifest. Check every request before launching the first job.
 - [x] Run a [granted executable](adr/0402-granted-tools.md) with arguments and a bounded output
       capture. Fill both pipes beyond capacity, cancel the job and
       check that the child was reaped and the descriptors closed.
-- [ ] Run this repository's actual build and tests from the manifest.
-      An unchanged run skips current outputs. Change an input, the tool
-      or the manifest and check exactly which tasks rerun.
+- [ ] Run the [package commands](../examples/task-config/tasks.toml).
+      Propagate the exit status and skip dependents after a failure.
+- [ ] Run independent siblings together. Drain both output streams from
+      each child, cancel pending jobs and reap every started child.
+- [ ] Skip current outputs on an unchanged run. Change an input, the tool
+      or one task definition and check exactly which tasks rerun.
+- [ ] Export the scheduler's `cancel`, `finish` and `claim` to Lean.
+      Check pending and running tasks separately. Mutate the state update
+      while preserving the return value.
 
 ## Check and run grep
 

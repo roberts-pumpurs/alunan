@@ -1,0 +1,22 @@
+use core::bytes::equal;
+use std::io::{Stdin, readToEnd};
+use task_config::ConfigError;
+use task_graph::GraphError;
+use tasks::plan;
+
+fn expect(argv: &[Bytes], index: usize, name: Bytes) -> Bool {
+    index < argv.len() && index + 1 < argv.len() && equal(argv[index + 1], name)
+}
+
+fn main(argv: &[Bytes]) -> Int needs Stdin, Stall {
+    if argv.len() == 0 { return 2; }
+    let mut buffer = [0u8; 16384];
+    let Ok(n) = readToEnd(&mut buffer) else { return 2; };
+    let mut state = [0u8; 256];
+    match plan(&buffer[0..n], &mut state, bind(expect, argv)) {
+        Ok(count) => { if count == argv.len() - 1 { 0 } else { 2 } },
+        Err(_: ConfigError) => 1,
+        Err(_: GraphError) => 1,
+        Err(_) => 2,
+    }
+}

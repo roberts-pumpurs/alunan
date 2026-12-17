@@ -196,6 +196,7 @@ subset leaves the rest of a proposal open.
 | 0400 | [Task manifest decoder](adr/0400-task-manifests.md) validates named tasks and returns byte ranges into the source. Three manifests agree with Python’s TOML reader. | This subset rejects escapes. The example caller accepts at most 16,384 input bytes. A tool name grants no execution authority. |
 | 0401 | [Task graph](adr/0401-task-graph.md) detects cycles and duplicate edges. Both engines match an independent scheduler on 194 cases. | The caller must validate unique names and keep the source stable. Claims run on one coordinator. |
 | 0402 | [Granted tools](adr/0402-granted-tools.md) take explicit argument and environment lists and drain stdout and stderr independently. The launch thread reaps the direct child. | The caller trusts the executable and working directory. Descendants can keep pipe writers open. There is no timeout. |
+| 0404 | [Task planning](adr/0404-task-planning.md) resolves the original manifest spans and validates every edge before emitting the first task. | The command previews a serial run assuming success. It accepts 16,384 input bytes and 256 tasks. |
 
 ### What changed after writing the WebSocket pair
 
