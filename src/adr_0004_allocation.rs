@@ -201,6 +201,10 @@ impl<'a> Sequence<'a> {
         &self.items
     }
 
+    pub fn replace(&mut self, index: usize, item: RecordValue<'a>) {
+        self.items[index] = item;
+    }
+
     pub fn append(
         &mut self,
         item: RecordValue<'a>,
