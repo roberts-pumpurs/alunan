@@ -32,6 +32,21 @@ SECOND_BYTE = """fn main(args: &[Bytes]) -> Int {
     if value[1] < b'Z' { 15 } else { 14 }
 }
 """
+SCAN = """fn locate(word: Bytes) -> usize {
+    let mut pos = 0;
+    while pos < word.len() {
+        if word[pos] == b':' { return pos; }
+        pos += 1;
+    }
+    word.len()
+}
+
+fn main(args: &[Bytes]) -> Int {
+    if args.len() < 2 { return 11; }
+    let at = locate(args[1]);
+    if at <= 255 { toInt(at) } else { 41 }
+}
+"""
 
 
 def checked(source, *options):
@@ -58,6 +73,7 @@ fn main(inputs: &[Bytes]) -> Int {
         cls.compare = checked(status + comparison)
         cls.choose = checked(CHOOSE)
         cls.glob = checked(GLOB_GUARD.read_text())
+        cls.scan = checked(SCAN)
 
     def test_programs(self):
         for dump, cases in [
@@ -72,6 +88,15 @@ fn main(inputs: &[Bytes]) -> Int {
             (self.glob, {
                 (): 11, ("",): 12, ("!abc",): 13, ("x!",): 14, ("~",): 14,
                 (b"\x7f",): 15, (b"\x80",): 15, (b"\xff",): 15,
+            }),
+            (self.scan, {
+                (): 11, ("",): 0, (":foo",): 0, ("x:y:z",): 1, ("abc:",): 3,
+                ("abc", ":"): 3, (b"\xff\x80:",): 2, ("x" * 255 + ":",): 255,
+                ("x" * 256 + ":",): 41, ("x" * 256,): 41,
+            }),
+            # Both paths that continue the loop must prove the increment safe.
+            (checked(SCAN.replace("return pos;", "if pos > 0 { return pos; }")), {
+                (":abc",): 4, (":ab:",): 3,
             }),
             (checked(SECOND_BYTE), {
                 ("ab",): 11, ("ab", "a"): 12, ("ab", "aA"): 15, ("ab", "AZ"): 14,
@@ -88,7 +113,7 @@ fn main(inputs: &[Bytes]) -> Int {
                         input=dump, text=True, stdout=stream, check=True,
                     )
                 subprocess.check_output([sys.executable, "-B", MLIR / "object.py", mlir, out])
-                subprocess.run(["cc", out / "mask.o", "-o", out / "run"], check=True)
+                subprocess.run(["clang", out / "mask.o", "-o", out / "run"], check=True)
                 for user_args, expected in cases.items():
                     with self.subTest(user_args=user_args):
                         args = ["x"] * user_args if isinstance(user_args, int) else user_args
@@ -107,6 +132,48 @@ fn main(inputs: &[Bytes]) -> Int {
         self.assertRegex(mlir, r'@strlen\(.*":4:8\)')
         self.assertRegex(mlir, r'llvm\.load .*":5:8\)')
         self.assertRegex(mlir, r'llvm\.load .*":6:8\)')
+
+        mlir = lower(self.scan, source)
+        self.assertIn("func.func private @alunan_locate_0(%v0: !llvm.ptr) -> i64", mlir)
+        self.assertRegex(mlir, r'arith\.cmpi ult, .*":3:11\)')
+        self.assertRegex(mlir, r'llvm\.load .* -> i8 .*":4:12\)')
+        self.assertRegex(mlir, r'arith\.addi .*":5:9\)')
+        self.assertRegex(mlir, r'cf\.br .*":3:5\)')
+        self.assertRegex(mlir, r'func\.call @alunan_locate_0\(.*":12:14\)')
+
+    def test_scan_bounds(self):
+        advance = "v13: usize = 1  @4:17\n  v2: usize = v2 + v13  @4:17\n  "
+        for before, after in [
+            ("v3 < v4", "v3 <= v4"),
+            ("v3 < v4", "v1 < v4"),
+            ("v3 < v4", "v3 < v1"),
+            ("then b2 else b3", "then b3 else b2"),
+            ("return v12", "jump b2"),
+            ("jump b1  @3:5", "jump b2  @3:5"),
+            ("copy v2  @4:17", "copy v1  @4:17"),
+            ("v6: usize = copy", advance + "v6: usize = copy"),
+            ("v5: usize = 1", "v5: usize = 2"),
+        ]:
+            with self.subTest(before=before, after=after):
+                self.assertIn(before, self.scan)
+                self.assert_rejected(self.scan.replace(before, after, 1), "unproved index")
+
+    def test_scan_increment(self):
+        for before, after in [
+            ("return v12", "jump b5"),
+            ("v11: usize = 1", "v11: usize = 2"),
+            ("v2 + v11", "v2 + v4"),
+            ("jump b1  @3:5", "jump b5  @3:5"),
+        ]:
+            with self.subTest(before=before, after=after):
+                self.assertIn(before, self.scan)
+                self.assert_rejected(self.scan.replace(before, after, 1), "unproved increment")
+
+    def test_scan_other_bytes(self):
+        source = SCAN.replace("word: Bytes", "word: Bytes, other: Bytes")
+        graph = checked(source.replace("locate(args[1])", "locate(args[1], args[0])"))
+        lower(graph, Path("program.alu"))
+        self.assert_rejected(graph.replace("v0[v7]", "v1[v7]"), "unproved index")
 
     def test_foreign_target(self):
         for target in ["wasm32-wasip2", "aarch64-unknown-linux-gnu"]:
@@ -169,6 +236,10 @@ fn main(inputs: &[Bytes]) -> Int {
 
     def test_reject(self):
         for dump, before, after in [
+            (self.scan, "v2 + v11", "v3 + v11"),
+            (self.scan, "v2 + v11", "v2 - v11"),
+            (self.scan, "v7: u8", "drop v0  @4:12\n  v7: u8"),
+            (self.scan, "call locate#0(v6)", "call locate#0(v5)"),
             (self.count, "word-bits 64", "word-bits 32"),
             (self.count, "&[Bytes]", "&[u8]"),
             (self.count, "&[Bytes]", "&[Bytes], v1 extra: Int"),
