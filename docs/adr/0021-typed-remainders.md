@@ -112,6 +112,9 @@ remainder too large for that return type. Extracting the new owner
 fixes the type, and [the cleanup check](0014-explicit-cleanup.md#owning-struct-fields)
 requires a release or transfer. Run `cargo test --locked owned_remainder`.
 
+[ADR 0216](0216-record-allocators.md) shows when a split lets one
+arena reset while the remainder still owns storage in another arena.
+
 ## Nested structs
 
 Does a split let the caller reuse the input array? In the

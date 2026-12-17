@@ -6011,3 +6011,17 @@ fn accept(x: Bool) -> Bool { x }";
     let diagnostic = rejected_edits(home, &file, &source.replace("saved()", "accept(true)"));
     assert!(diagnostic.contains("private"), "{diagnostic}");
 }
+
+#[test]
+fn record_arenas_erase_parameter_order_and_recheck_field_provenance() {
+    let source = include_str!("programs/record-arenas.alu");
+    let reversed = source
+        .replace("struct Parcel<A, B>", "struct Parcel<B, A>")
+        .replace("Parcel<X, Y>", "Parcel<Y, X>");
+    compare_erased_names(
+        source,
+        &reversed,
+        &reversed.replace("Parcel<Y, X>", "Parcel<X, Y>"),
+        "allocator identity mismatch",
+    );
+}

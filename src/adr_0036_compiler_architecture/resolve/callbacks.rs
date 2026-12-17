@@ -22,7 +22,7 @@ fn storage_argument<'a>(defs: &Definitions, ty: &'a TypeName) -> Option<&'a str>
     };
     let name = source.name.strip_prefix("&mut ").unwrap_or(&source.name);
     (matches!(name, "Buffer" | "String" | "Allocator")
-        || defs.aliases.record(name).is_some_and(|r| r.brand.is_some()))
+        || defs.aliases.record(name).is_some_and(|r| r.has_storage()))
     .then_some(&arg.name)
 }
 
@@ -154,6 +154,18 @@ pub(super) fn resolve(defs: &mut Definitions, mut header: Header) -> Result<Sign
         );
         operation.name = "invoke".into();
         let op = signature(defs, operation, &[])?;
+        if op
+            .params
+            .iter()
+            .map(|(_, ty)| *ty)
+            .chain([op.result])
+            .any(|ty| ty.record().is_some_and(|r| r.two_brands()))
+        {
+            return Err(Error::new(
+                op.span,
+                "each callback parameter or return value can carry only one allocator identity",
+            ));
+        }
         if let CallbackEffects::Open(var) = &effects
             && op.result.owns_resource()
             && !matches!(op.result, Ty::Result(..))

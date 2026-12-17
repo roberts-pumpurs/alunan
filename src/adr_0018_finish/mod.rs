@@ -70,7 +70,7 @@ impl Arguments {
             "Buffer" | "String" | "AppendFile" | "(,)"
         ) || aliases
             .record(&value.name)
-            .is_some_and(|r| r.brand.is_some() || r.files.is_some())
+            .is_some_and(|r| r.has_storage() || r.files.is_some())
         {
             let Some(owner) = owner else {
                 return Err(Error::new(
@@ -118,7 +118,9 @@ impl Arguments {
             {
                 let success = match value {
                     ResultShape::Scalar(scalar) => RecoveryValue::Scalar(scalar),
-                    ResultShape::Buffer(storage) if record.brand == Some(storage.brand) => {
+                    ResultShape::Buffer(storage)
+                        if record.single_brand() == Some(storage.brand) =>
+                    {
                         RecoveryValue::Storage(storage.view)
                     }
                     ResultShape::Buffer(_) => {

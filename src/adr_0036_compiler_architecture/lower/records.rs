@@ -34,7 +34,7 @@ impl Builder<'_> {
         // Evaluate expressions in source order. The finished value uses
         // declaration order so every caller agrees on the layout.
         let mut values = vec![None; record.width];
-        let mut brand = None;
+        let mut brands = [None; 2];
         let mut files = None;
         for (name, value) in fields {
             let index = decl.index(name, &value.span)?;
@@ -62,7 +62,8 @@ impl Builder<'_> {
                 let Some(got) = crate::identity::parameter(actual) else {
                     return Err(self.mismatch(&value.span, field.ty, actual));
                 };
-                let expected = crate::identity::substitute(field.ty, |_| *brand.get_or_insert(got));
+                let expected =
+                    crate::identity::substitute(field.ty, |slot| *brands[slot].get_or_insert(got));
                 if actual != expected {
                     return Err(self.mismatch(&value.span, expected, actual));
                 }
@@ -80,7 +81,7 @@ impl Builder<'_> {
             )
             .related(decl.span.clone(), "struct declared here"));
         }
-        record.brand = brand;
+        record.brands = brands;
         record.files = files;
         Ok((
             Ty::Record(record),
@@ -190,8 +191,9 @@ impl Builder<'_> {
         field: &Field,
         span: &Span,
     ) -> LocalId {
-        let ty =
-            crate::identity::substitute(field.ty, |_| self.ty(id).record().unwrap().brand.unwrap());
+        let ty = crate::identity::substitute(field.ty, |slot| {
+            self.ty(id).record().unwrap().brands[slot].unwrap()
+        });
         let ty = ty.map_file(|_| self.ty(id).record().unwrap().files.unwrap());
         let value = self.emit(ty, Op::Field(id, index), span);
         if let Some(Requirement::Bound(contract)) = &field.requirement {
@@ -302,9 +304,7 @@ impl Builder<'_> {
                 } else {
                     None
                 };
-                let mut selected = remainder;
-                selected.brand = selected.brand.and(record.brand);
-                let group = self.local(Ty::Fields(selected, writes));
+                let group = self.local(Ty::Fields(remainder, writes));
                 self.held.group(group, input, references);
                 self.names.insert(name.clone(), (group, false));
             }
@@ -489,15 +489,15 @@ impl Builder<'_> {
             _ => unreachable!(),
         };
         if let Ty::SelfRef(r, _) | Ty::Fields(r, _) = &mut target
-            && r.brand.is_some()
+            && r.has_storage()
         {
-            let Some(brand) = source.brand else {
+            if !source.has_storage() {
                 return Err(Error::new(
                     site.clone(),
                     "name the allocator identity on the incoming struct permission before forwarding it",
                 ));
-            };
-            r.brand = Some(brand);
+            }
+            r.brands = r.selected_brands(source.brands);
         }
         Ok(self.emit(target, op, site))
     }

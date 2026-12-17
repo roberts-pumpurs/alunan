@@ -1,0 +1,38 @@
+use alloc::*;
+use std::io::*;
+
+struct Parcel<A, B> { data: Buffer<A>, label: String<B> }
+
+fn pack<Y, X>(left: &mut Allocator<X>, right: &mut Allocator<Y>) -> Parcel<X, Y>
+    needs Alloc<X>, Free<X>, Alloc<Y>, Free<Y> {
+    let mut buffer: Buffer<X> = Buffer.empty();
+    let mut text: String<Y> = String.empty();
+    discard appendGrowing(&mut buffer, b"data", left);
+    discard text.appendGrowing("label", right);
+    Parcel { label: move text, data: move buffer }
+}
+
+fn send<X, Y>(parcel: Parcel<X, Y>, left: &mut Allocator<X>)
+    -> Parcel<X, Y> without { data } needs Free<X>, Stdout {
+    let { data, ..rest } = move parcel;
+    defer Buffer.free(move data, left);
+    discard Stdout.line(data.bytes());
+    move rest
+}
+
+fn main(argv: &[Bytes]) -> Int needs Alloc, Free, Reset, Stdout {
+    let mut first = Arena.fixed(4);
+    let mut second = Arena.fixed(5);
+    with allocator(second) as right<R> {
+        let pending = with allocator(first) as left<L> {
+            let parcel = pack(left, right);
+            send(move parcel, left)
+        };
+        first.reset();
+        let { label } = move pending;
+        defer String.free(move label, right);
+        discard Stdout.line(bytes(label.asStr()));
+    };
+    second.reset();
+    0
+}

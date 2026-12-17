@@ -114,7 +114,7 @@ impl Builder<'_> {
             return Ok(self.local(Ty::Never));
         }
         if let Some(value) = tail
-            && crate::identity::parameter(self.ty(value)) == Some(index)
+            && crate::identity::parameters(self.ty(value)).any(|i| i == index)
         {
             return Err(Error::new(
                 body.last().unwrap().span.clone(),

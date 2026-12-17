@@ -130,7 +130,9 @@ pub fn check(
                     if let Some(owner) = live
                         .iter()
                         .copied()
-                        .filter(|&id| crate::identity::parameter(body.locals[id].0) == Some(*brand))
+                        .filter(|&id| {
+                            crate::identity::parameters(body.locals[id].0).any(|i| i == *brand)
+                        })
                         .min_by_key(|id| id.into_raw())
                     {
                         return Err(Error::new(

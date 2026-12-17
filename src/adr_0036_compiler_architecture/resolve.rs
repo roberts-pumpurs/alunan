@@ -362,20 +362,21 @@ pub(super) fn scoped_signature(
         if let Ty::SelfRef(record, _) | Ty::Fields(record, _) = &mut parameter {
             // A permission can hide its owner's allocator. Never use the
             // declaration's local index as a brand in this signature.
-            record.brand = if let Scope::Method(receiver) = scope
+            record.brands = if let Scope::Method(receiver) = scope
                 && params.is_empty()
             {
-                if receiver.brand.is_some() && record.brand.is_none() {
+                if receiver.has_storage() && !record.has_storage() {
                     return Err(Error::new(
                         t.span,
                         "the receiver selects no owned storage, declare this method in an impl without an allocator identity",
                     ));
                 }
-                receiver.brand
+                receiver.brands
             } else if t.args.is_empty() {
-                None
-            } else if record.brand.is_some() {
-                Some(identity::brand(&t, &brands)?)
+                [None; 2]
+            } else if record.has_storage() {
+                let source = defs.aliases.record(&t.name).unwrap_or(*record);
+                record.selected_brands(identity::record_brands(source, &t, &brands)?)
             } else {
                 return Err(Error::new(
                     t.span,
@@ -410,7 +411,7 @@ pub(super) fn scoped_signature(
                 format!("duplicate allocator handle for identity `{brand}`"),
             ));
         }
-        if !resources.any(|(_, ty)| identity::parameter(*ty) == Some(i)) {
+        if !resources.any(|(_, ty)| identity::parameters(*ty).any(|slot| slot == i)) {
             return Err(Error::new(
                 span,
                 format!("no parameter supplies allocator identity `{brand}`"),
@@ -547,7 +548,7 @@ impl Resolved {
                 ),
                 ("Allocator", _) => Ty::Allocator(identity::brand(&t, &brands)?),
                 (name, []) if let Some(record) = self.defs.aliases.record(name) => {
-                    if record.borrowed || record.brand.is_some() || record.files.is_some() {
+                    if record.borrowed || record.has_storage() || record.files.is_some() {
                         return Err(Error::new(
                             t.span,
                             "handler state requires a struct without views or owned resources",

@@ -818,7 +818,7 @@ impl Program {
                     {
                         Value::Receiver(scope.slot(*x))
                     }
-                    Op::Copy(x) if matches!(body.locals[*x].0, Ty::Record(r) if r.brand.is_some()) => {
+                    Op::Copy(x) if matches!(body.locals[*x].0, Ty::Record(r) if r.has_storage()) => {
                         stack[scope.slot(*x)].take_owned()
                     }
                     Op::Take(x) if matches!(body.locals[*x].0, Ty::Record(_)) => {

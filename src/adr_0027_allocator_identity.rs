@@ -5,11 +5,16 @@ use crate::{
     syntax::TypeName,
 };
 
+fn declared(arg: &TypeName, names: &[String]) -> Option<usize> {
+    if !arg.args.is_empty() || arg.bound.is_some() {
+        return None;
+    }
+    names.iter().position(|name| name == &arg.name)
+}
+
 pub fn brand(t: &TypeName, names: &[String]) -> Result<usize> {
     if let [arg] = t.args.as_slice()
-        && arg.args.is_empty()
-        && arg.bound.is_none()
-        && let Some(index) = names.iter().position(|n| n == &arg.name)
+        && let Some(index) = declared(arg, names)
     {
         return Ok(index);
     }
@@ -19,27 +24,56 @@ pub fn brand(t: &TypeName, names: &[String]) -> Result<usize> {
     ))
 }
 
-fn slot(ty: &mut Ty) -> Option<&mut usize> {
+pub fn record_brands(
+    record: crate::adr_0035_library_policies::Record,
+    t: &TypeName,
+    names: &[String],
+) -> Result<[Option<usize>; 2]> {
+    if !record.two_brands() {
+        let id = brand(t, names)?;
+        return Ok(record.brands.map(|slot| slot.map(|_| id)));
+    }
+    if let [a, b] = t.args.as_slice()
+        && let (Some(a), Some(b)) = (declared(a, names), declared(b, names))
+    {
+        return Ok([Some(a), Some(b)]);
+    }
+    Err(Error::new(
+        t.span.clone(),
+        format!("{} requires two declared allocator identities", t.name),
+    ))
+}
+
+fn slots(ty: &mut Ty) -> [Option<&mut usize>; 2] {
     match ty {
         Ty::Buffer(storage) | Ty::Result(ResultShape::Buffer(storage), _) => {
-            Some(&mut storage.brand)
+            [Some(&mut storage.brand), None]
         }
-        Ty::Allocator(i) => Some(i),
+        Ty::Allocator(i) => [Some(i), None],
         Ty::Record(r)
         | Ty::RecoveryPair(r, _)
         | Ty::Result(ResultShape::Record(r) | ResultShape::Recovery(r, _), _)
         | Ty::SelfRef(r, _)
-        | Ty::Fields(r, _) => r.brand.as_mut(),
-        _ => None,
+        | Ty::Fields(r, _) => r.brands.each_mut().map(Option::as_mut),
+        _ => [None, None],
     }
 }
 
-pub fn parameter(mut ty: Ty) -> Option<usize> {
-    slot(&mut ty).copied()
+pub fn parameters(mut ty: Ty) -> impl Iterator<Item = usize> {
+    slots(&mut ty)
+        .map(|slot| slot.copied())
+        .into_iter()
+        .flatten()
 }
 
-pub fn substitute(mut ty: Ty, lookup: impl FnOnce(usize) -> usize) -> Ty {
-    if let Some(i) = slot(&mut ty) {
+pub fn parameter(ty: Ty) -> Option<usize> {
+    let mut ids = parameters(ty);
+    let id = ids.next()?;
+    ids.next().is_none().then_some(id)
+}
+
+pub fn substitute(mut ty: Ty, mut lookup: impl FnMut(usize) -> usize) -> Ty {
+    for i in slots(&mut ty).into_iter().flatten() {
         *i = lookup(*i);
     }
     ty
@@ -86,11 +120,12 @@ pub fn callback_order(actual: &Signature, expected: &Signature) -> Option<Vec<us
 pub fn mismatch(expected: Ty, actual: Ty, names: &[String]) -> Option<String> {
     // A Result and its payload can refer to the same record. Report
     // an identity mismatch only if changing the identity fixes the type.
-    let want = parameter(expected)?;
-    let got = parameter(actual)?;
-    if want == got || substitute(expected, |_| got) != actual {
+    if substitute(expected, |_| 0) != substitute(actual, |_| 0) {
         return None;
     }
+    let (want, got) = parameters(expected)
+        .zip(parameters(actual))
+        .find(|(a, b)| a != b)?;
     let kind = if expected.owned_record().is_some() {
         "struct"
     } else {
@@ -111,9 +146,6 @@ pub fn instantiate(
 ) -> Result<(Ty, Vec<Effect>)> {
     let mut bindings = vec![None; callee.brands.len()];
     for ((_, formal), &(actual, span)) in callee.captures.iter().chain(&callee.params).zip(args) {
-        let Some(index) = parameter(*formal) else {
-            continue;
-        };
         if let (Ty::Buffer(want), Ty::Buffer(got)) = (*formal, actual)
             && want.view != got.view
         {
@@ -122,20 +154,21 @@ pub fn instantiate(
                 format!("expected {}, found {}", want.name(), got.name()),
             ));
         }
-        let brand = parameter(actual).expect("checked resource argument");
-        if let Some((previous, first)) = bindings[index].clone()
-            && previous != brand
-        {
-            return Err(Error::new(
-                span.clone(),
-                format!(
-                    "allocator identity mismatch in {}: expected {}, found {}",
-                    callee.name, caller_brands[previous], caller_brands[brand]
-                ),
-            )
-            .related(first, "identity fixed by this argument"));
+        for (index, brand) in parameters(*formal).zip(parameters(actual)) {
+            if let Some((previous, first)) = bindings[index].clone()
+                && previous != brand
+            {
+                return Err(Error::new(
+                    span.clone(),
+                    format!(
+                        "allocator identity mismatch in {}: expected {}, found {}",
+                        callee.name, caller_brands[previous], caller_brands[brand]
+                    ),
+                )
+                .related(first, "identity fixed by this argument"));
+            }
+            bindings[index] = Some((brand, span.clone()));
         }
-        bindings[index] = Some((brand, span.clone()));
     }
     let lookup = |i: usize| bindings[i].as_ref().unwrap().0;
     Ok((
@@ -544,6 +577,200 @@ mod nested_owner {
                     }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod record_arenas {
+    use crate::compiler::compile;
+
+    const PARCEL: &str = include_str!("../tests/programs/record-arenas.alu");
+
+    fn reject(source: &str, reason: &str) {
+        let error = compile(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert!(
+            error.message.contains(reason),
+            "{error:?} expected {reason}"
+        );
+    }
+
+    #[test]
+    fn both_slots_follow_the_declared_parameters_through_a_move() {
+        let base = "
+            struct Duo<B,A> { first: Buffer<A>, second: Buffer<B> }
+            fn relay<Y,X>(row: Duo<Y,X>) -> Duo<Y,X> { move row }
+            fn test<X,Y>(x: &mut Allocator<X>, y: &mut Allocator<Y>) -> Unit needs Free<X>, Free<Y> {
+                let a: Buffer<X> = Buffer.empty();
+                let b: Buffer<Y> = Buffer.empty();
+                let row = Duo { second: move b, first: move a };
+                let pair = relay(move row);
+                let { second, ..rest } = move pair;
+                let { first } = move rest;
+                Buffer.free(move first, x);
+                Buffer.free(move second, y);
+            }";
+        compile(base).unwrap();
+        let same = base
+            .replace("Buffer<Y> = Buffer.empty()", "Buffer<X> = Buffer.empty()")
+            .replace("move second, y", "move second, x");
+        compile(&same).unwrap();
+        reject(
+            &same.replace("second: move b", "second: move a"),
+            "moved buffer",
+        );
+        for (old, new, reason) in [
+            (
+                "second: move b, first: move a",
+                "second: move a, first: move b",
+                "expected Y, found X",
+            ),
+            ("move first, x", "move first, y", "expected X, found Y"),
+            ("move second, y", "move second, x", "expected Y, found X"),
+            ("-> Duo<Y,X>", "-> Duo<X,Y>", "allocator identity mismatch"),
+            (
+                "relay<Y,X>(row: Duo<Y,X>) -> Duo<Y,X>",
+                "relay<X>(row: Duo<X,X>) -> Duo<X,X>",
+                "allocator identity mismatch",
+            ),
+            ("Buffer.free(move second, y);", "", "without Buffer.free"),
+            (
+                "Buffer.free(move first, x);",
+                "Buffer.free(move first, x); Buffer.free(move first, x);",
+                "moved buffer",
+            ),
+            (
+                "..rest",
+                ".._",
+                "wildcard cannot abandon an owned remainder",
+            ),
+        ] {
+            reject(&base.replace(old, new), reason);
+        }
+    }
+
+    #[test]
+    fn a_local_allocator_in_either_slot_cannot_escape_or_release_a_sibling() {
+        compile(PARCEL).unwrap();
+        let stale = PARCEL
+            .replace(
+                "let { data, ..rest }",
+                "let old = parcel.label.asStr(); let { data, ..rest }",
+            )
+            .replace("Stdout.line(data.bytes())", "Stdout.line(bytes(old))");
+        reject(&stale, "invalidate borrowed bytes");
+        reject(
+            &PARCEL.replace("pack(left, right)", "pack(left, left)"),
+            "already borrowed",
+        );
+        reject(
+            &PARCEL.replace("send(move parcel, left)", "send(move parcel, right)"),
+            "expected L, found R",
+        );
+        reject(
+            &PARCEL.replace("-> Parcel<X, Y>\n", "-> Parcel<X, X>\n"),
+            "expected X, found Y",
+        );
+        for (first, second) in [("X", "S"), ("S", "X")] {
+            reject(
+                &format!(
+                    "
+                struct Duo<A,B> {{ a: Buffer<A>, b: Buffer<B> }}
+                fn leak<X>(pool: &mut Arena, x: &mut Allocator<X>) -> Unit {{
+                    let escaped = with allocator(pool) as scratch<S> {{
+                        let a: Buffer<{first}> = Buffer.empty();
+                        let b: Buffer<{second}> = Buffer.empty();
+                        Duo {{ a: move a, b: move b }}
+                    }};
+                }}"
+                ),
+                "cannot leave this scope",
+            );
+        }
+    }
+
+    #[test]
+    fn only_direct_owners_can_use_two_declared_parameters() {
+        for (old, new, reason) in [
+            (
+                "Parcel<A, B>",
+                "Parcel<A, A>",
+                "distinct allocator parameters",
+            ),
+            (
+                "label: String<B>",
+                "label: String<A>",
+                "each struct allocator parameter",
+            ),
+            (
+                "label: String<B>",
+                "label: String<B>, extra: Buffer<A>",
+                "two direct storage fields",
+            ),
+            (
+                "-> Parcel<X, Y>\n",
+                "-> Parcel<X>\n",
+                "requires two declared",
+            ),
+            (
+                "-> Parcel<X, Y>\n",
+                "-> Result<Parcel<X, Y>, OutOfMemory>\n",
+                "a Result can carry only one",
+            ),
+        ] {
+            reject(&PARCEL.replace(old, new), reason);
+        }
+        reject(
+            &format!("{PARCEL} type Both<P> = Parcel<P,P>;"),
+            "allocator alias",
+        );
+        reject(
+            &format!("{PARCEL} struct Outer<P> {{ inner: Parcel<P,P> }}"),
+            "unsupported type",
+        );
+        let alias = PARCEL
+            .replace(
+                "fn send<X, Y>",
+                "type Pending<P> = Parcel<P,P> without { data }; fn send<X, Y>",
+            )
+            .replace("Parcel<X, Y> without { data }", "Pending<Y>");
+        compile(&alias).unwrap();
+    }
+
+    #[test]
+    fn one_receiver_does_not_prove_its_fields_share_storage() {
+        let base = "
+            struct Duo<A,B> { a: Buffer<A>, b: Buffer<B> }
+            fn fill<X,Y>(row: &mut Duo<X,Y>, x: &mut Allocator<X>, y: &mut Allocator<Y>)
+            -> Unit needs Alloc<Y>, Free<Y> {
+                discard appendGrowing(&mut row.b, b\"ok\", y);
+            }";
+        compile(base).unwrap();
+        reject(
+            &base.replace("b\"ok\", y", "b\"ok\", x"),
+            "expected Y, found X",
+        );
+        let partial = base.replace("&mut Duo<X,Y>", "Duo<X,Y> only { &mut b }");
+        compile(&partial).unwrap();
+        reject(
+            &partial.replace("Duo<X,Y>", "Duo<X>"),
+            "requires two declared",
+        );
+        for receiver in ["Duo", "Duo<X,Y>"] {
+            let code = format!("struct Duo<A,B> {{ a: Buffer<A>, b: Buffer<B> }}
+                fn test<X,Y>(row: &mut {receiver}, x: &mut Allocator<X>, y: &mut Allocator<Y>, flag: Bool) -> Unit {{
+                    Buffer.swap(&mut row.a, &mut row.b);
+                }}");
+            reject(&code, "allocator identity");
+            reject(
+                &code.replace(
+                    "Buffer.swap(&mut row.a, &mut row.b);",
+                    "let dst = if flag { &mut row.a } else { &mut row.b }; dst.*.clear();",
+                ),
+                "select mutable fields",
+            );
         }
     }
 }

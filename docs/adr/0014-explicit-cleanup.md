@@ -125,7 +125,8 @@ bytes and then five. Failing either request leaves exactly one block to
 release. Native tests check both allocation failures and both output
 failures under address and undefined behavior sanitizers. The example
 explicitly discards each output error and still attempts the next write.
-Nested structs and fields with different allocator identities remain open.
+See [nested storage](#nested-storage) and [two allocator parameters](0216-record-allocators.md)
+for the rules when fields have different types or allocators.
 
 ## Transferring ownership through callbacks
 

@@ -4504,3 +4504,36 @@ fn ownership_model_growth_releases_each_request_in_its_own_arena() {
         }
     }
 }
+
+#[test]
+fn record_arenas_release_each_successful_field_before_its_pool_resets() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("record-arenas.alu");
+    let exe = dir.path().join("record-arenas");
+    let source = include_str!("programs/record-arenas.alu");
+    for (first, second, order, expected) in [
+        (4, 5, "12", "data\nlabel\n"),
+        (3, 5, "2", "\nlabel\n"),
+        (4, 4, "1", "data\n\n"),
+        (3, 4, "", "\n\n"),
+    ] {
+        fs::write(
+            &file,
+            source
+                .replace("fixed(4)", &format!("fixed({first})"))
+                .replace("fixed(5)", &format!("fixed({second})")),
+        )
+        .unwrap();
+        let path = file.to_str().unwrap();
+        let interpreted = Command::new(ALUNAN).args(["run", path]).output().unwrap();
+        assert!(interpreted.status.success(), "{interpreted:?}");
+        assert_eq!(interpreted.stdout, expected.as_bytes());
+        sanitized_arena(path, &[4, 5], order.len(), 2, &exe);
+        let native = Command::new(&exe)
+            .env("ALUNAN_TEST_ARENA_ORDER", order)
+            .args(["8", "0", "0", "0", "0", "2"])
+            .output()
+            .unwrap();
+        assert_eq!(native, interpreted);
+    }
+}
