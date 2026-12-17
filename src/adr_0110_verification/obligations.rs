@@ -55,8 +55,9 @@ fn generate(
     let mut args = Vec::new();
     let mut lists = Vec::new();
     let bits = crate::adr_0069_compilation_targets::current().bits;
+    let word = "2^p.bits";
     for (i, (_, ty)) in sig.params.iter().enumerate() {
-        let (tag, limit) = match ty {
+        let (arg, limit) = match ty {
             Ty::Unit => {
                 args.push(".scalar .unit 0".into());
                 continue;
@@ -64,7 +65,7 @@ fn generate(
             Ty::Bytes => {
                 write!(
                     params,
-                    "∀ (x{i} : List Nat), x{i}.length < 2^p.bits → x{i}.all (· < 256) = true → "
+                    "∀ (x{i} : List Nat), x{i}.length < {word} → x{i}.all (· < 256) = true → "
                 )
                 .unwrap();
                 write!(intro, " x{i} h{i} bytes{i}").unwrap();
@@ -73,14 +74,23 @@ fn generate(
                 lists.push(i);
                 continue;
             }
-            _ => scalar(*ty, "2^p.bits").ok_or_else(|| {
-                format!("automatic totality does not support parameter {}", i + 1)
-            })?,
+            Ty::SelfRef(record, Some(_))
+                if let [field] = program.aliases.records.get(*record).fields.as_slice()
+                    && field.ty == Ty::Usize =>
+            {
+                (format!(".cell x{i}"), word)
+            }
+            _ => {
+                let (tag, limit) = scalar(*ty, word).ok_or_else(|| {
+                    format!("automatic totality does not support parameter {}", i + 1)
+                })?;
+                (format!(".scalar .{tag} x{i}"), limit)
+            }
         };
         write!(params, "∀ (x{i} : Nat), x{i} < {limit} → ").unwrap();
         write!(intro, " x{i} h{i}").unwrap();
         write!(bounds, ", h{i}").unwrap();
-        args.push(format!(".scalar .{tag} x{i}"));
+        args.push(arg);
     }
     let steps = fuel(program, index, &mut Map::new());
     let induction = if steps.is_none() {
@@ -90,6 +100,8 @@ fn generate(
     };
     let lemmas = if induction.is_some() {
         include_str!("induction.lean")
+    } else if steps.is_some() {
+        include_str!("obligations/branch_bool.lean")
     } else {
         ""
     };
@@ -142,8 +154,8 @@ theorem total : returns program := by
 }
 
 pub fn prove(unit: &Checked, item: &str) -> Result<(), String> {
-    let index = adr_0102_lean::locate(&unit.program, &unit.sources, item)?;
     let export = adr_0102_lean::extract(&unit.program, &unit.sources, item, &[])?;
+    let index = export.layouts[0].function;
     let source = generate(&unit.program, index, &export)?;
     crate::adr_0058_tooling_defaults::output(&source)?;
     let project = Project {
