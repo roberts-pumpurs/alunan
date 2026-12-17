@@ -23,6 +23,22 @@ pub const LAMP: &str = "zzAluHostLamp";
 pub const EVENTS: &str = "zzAluHostEvents";
 pub const IRQ0: &str = "zzAluHostIrq0";
 pub const LINE: &str = "zzAluHostWithLine";
+pub const EXCHANGE_LOOPBACK: &str = "zzAluHostExchangeLoopback";
+fn loopback_service(symbol: &str) -> bool {
+    symbol
+        .strip_prefix(PREFIX)
+        .is_some_and(|s| bindings::LOOPBACK.iter().any(|b| b.service == s))
+}
+fn stream_service(symbol: &str) -> bool {
+    matches!(
+        symbol,
+        "zzAluHostNetAccept"
+            | "zzAluHostNetConnect"
+            | "zzAluHostNetReceive"
+            | "zzAluHostNetSend"
+            | "zzAluHostNetClose"
+    )
+}
 pub const READ_PREOPENED: &str = "zzAluHostReadPreopened";
 pub const READ_TRANSFERRED: &str = "zzAluHostReadTransferred";
 const TRANSFER: &[(&str, &str)] = &[
@@ -115,8 +131,7 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     }
     if transfer
         || items.iter().any(|s| {
-            s.starts_with("zzAluHostNet")
-                || matches!(s.as_str(), STREAM | SERVE | CONNECT | RESOLVED_CONNECT)
+            stream_service(s) || matches!(s.as_str(), STREAM | SERVE | CONNECT | RESOLVED_CONNECT)
         })
     {
         select!("stream.alu");
@@ -181,10 +196,21 @@ pub fn files(items: &BTreeSet<String>) -> Vec<(&'static str, &'static str)> {
     {
         select!("publish.alu");
     }
-    if items
-        .iter()
-        .any(|s| s.starts_with("zzAluHostWasi") || s == READ_PREOPENED)
-    {
+    if items.iter().any(|s| {
+        loopback_service(s) || matches!(s.as_str(), EXCHANGE_LOOPBACK | "zzAluHostWasiTcpError")
+    }) {
+        select!("wasi_tcp.alu");
+    }
+    if items.iter().any(|s| {
+        matches!(
+            s.as_str(),
+            READ_PREOPENED
+                | "zzAluHostWasiFileError"
+                | "zzAluHostWasiFileRead"
+                | "zzAluHostWasiOpen"
+                | "zzAluHostWasiPreopens"
+        )
+    }) {
         select!("wasi_file.alu");
     }
     if items.contains(PARALLEL) || items.contains(CONSUME) || items.contains(MUTATE) {
@@ -227,8 +253,7 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         "OpenError" | "CloseError" => any(&["ReadDir", "AppendDir", "OpenError", "CloseError"]),
         "SyncError" => items.contains("FsSync"),
         STREAM => {
-            any(&[SERVE, CONNECT, RESOLVED_CONNECT])
-                || items.iter().any(|s| s.starts_with("zzAluHostNet"))
+            any(&[SERVE, CONNECT, RESOLVED_CONNECT]) || items.iter().any(|s| stream_service(s))
         }
         EVENTS => any(&[LINE, "zzAluHostEventsQuery", "zzAluHostOverrunAck"]),
         IRQ0 => any(&[LINE, "zzAluHostLineConfigure"]),
@@ -254,6 +279,8 @@ pub fn selected(items: &BTreeSet<String>, decl: &crate::syntax::Declaration) -> 
         ]),
         "zzAluHostPublishError" => any(&[REPLACE_FILE, "zzAluHostFsOpenWrite"]),
         s if publication_service(s) => items.contains(REPLACE_FILE),
+        "zzAluHostWasiTcpError" => any(&[EXCHANGE_LOOPBACK, "zzAluHostTcpConnect"]),
+        s if loopback_service(s) => items.contains(EXCHANGE_LOOPBACK),
         "zzAluHostWasiFileError" => any(&[READ_PREOPENED, "zzAluHostWasiFileRead"]),
         "zzAluHostWasiPreopens" | "zzAluHostWasiOpen" | "zzAluHostWasiFileRead" => {
             items.contains(READ_PREOPENED)
@@ -395,6 +422,15 @@ pub fn validate(program: &Program) -> crate::diagnostic::Result<()> {
                         } else {
                             "socket acquisition and close require serve or withConnection or withResolvedConnection"
                         },
+                    ));
+                }
+                if loopback_service(&svc.name)
+                    && visibility.toolchain(&svc.operations[0].span)
+                    && !(sig.name == EXCHANGE_LOOPBACK && visibility.toolchain(&sig.span))
+                {
+                    return Err(crate::diagnostic::Error::new(
+                        body.sites[inst.site].clone(),
+                        "WASI TCP operations require exchangeLoopback",
                     ));
                 }
                 if svc.name.starts_with("zzAluHostWasi")
@@ -692,6 +728,7 @@ pub fn emit(
                 | "zzAluHostSharedError"
                 | "zzAluHostTransferError"
                 | "zzAluHostWasiFileError"
+                | "zzAluHostWasiTcpError"
                 | "zzAluHostListError"
                 | "zzAluHostChildError"
                 | "zzAluHostClockError"
@@ -735,14 +772,17 @@ pub fn emit(
         if version == "0.3.3" {
             c.push_str("#define P3\n");
         }
-        if names.contains("WasiFileRead") {
-            c.push_str("#define WASI_FILE\n#define USE_LIST\n");
+        if names.contains("WasiFileRead") || names.contains("TcpConnect") {
+            c.push_str("#define NESTED_LIST\n#define USE_LIST\n");
         } else if names.contains("Entropy") || names.contains("Stdin") && version == "0.2.12" {
             c.push_str("#define USE_LIST\n");
         }
         c.push_str(include_str!("wasi.c"));
         if names.contains("WasiFileRead") {
             c.push_str(include_str!("wasi_file.c"));
+        }
+        if names.contains("TcpConnect") {
+            c.push_str(include_str!("wasi_tcp.c"));
         }
         return Some(bindings);
     }
@@ -1071,9 +1111,27 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                 dispatch = Some((*service, *slot));
                 let service = if host { name(&s.name) } else { &s.name };
                 if host {
+                    let mut require = |service, method| {
+                        result.push(Request {
+                            service,
+                            method: Some(method),
+                            site,
+                            host,
+                            slot: None,
+                        });
+                    };
                     let scoped = match service {
                         "Spawn" => &[("ChildWait", "wait"), ("SignalSend", "cancel")][..],
                         "SharedRead" => SHARED,
+                        "TcpConnect" => {
+                            for row in bindings::LOOPBACK
+                                .iter()
+                                .filter(|row| row.service != service)
+                            {
+                                require(row.service, row.method);
+                            }
+                            &[]
+                        }
                         "HandleExport" => TRANSFER,
                         "FsOpenWrite" => PUBLICATION,
                         "FsInspect" => &[("FsList", "scan"), ("FsOpenRead", "descend")],
@@ -1083,13 +1141,7 @@ fn requests(program: &Program, i: usize) -> Vec<Request<'_>> {
                         _ => &[],
                     };
                     for &(service, method) in scoped {
-                        result.push(Request {
-                            service,
-                            method: Some(method),
-                            site,
-                            host,
-                            slot: None,
-                        });
+                        require(service, method);
                     }
                 }
                 (service, Some(s.operations[*slot].name.as_str()), host)
@@ -1260,6 +1312,9 @@ pub fn explain(program: &Program, source: &str, target: &str) -> Result<String, 
             manifest(backend)
         )
         .unwrap();
+    }
+    if operations.contains_key("TcpConnect.exchange") {
+        writeln!(out, "launch ALUNAN_WASI_CONNECT=127.0.0.1:port, adapter checks peer under Wasmtime inherit-network").unwrap();
     }
     if operations.contains_key("WasiPreopens.directories") {
         writeln!(out, "launch ALUNAN_WASI_INPUT=absolute directory as /input").unwrap();

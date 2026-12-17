@@ -1,0 +1,20 @@
+enum zzAluHostWasiTcpError {
+    Denied, Create(usize), Start(usize), Finish(usize),
+    Write, WriteClosed, Read(usize), Eof(usize), BindingError
+}
+effect zzAluHostEnvironment { fn peer() -> Unit; }
+effect zzAluHostNetwork { fn instance() -> Unit; }
+effect zzAluHostTcpCreate { fn create() -> Unit; }
+effect zzAluHostPoll { fn block() -> Unit; }
+effect zzAluHostTcpSend { fn send() -> Unit; }
+effect zzAluHostTcpReceive { fn receive() -> Unit; }
+effect zzAluHostTcpConnect {
+    fn exchange(port: usize, request: Bytes, reply: &mut [u8]) -> Result<Unit, zzAluHostWasiTcpError>;
+}
+
+fn zzAluHostExchangeLoopback(port: usize, request: Bytes, reply: &mut [u8])
+    -> Result<Unit, zzAluHostWasiTcpError>
+    needs zzAluHostEnvironment, zzAluHostNetwork, zzAluHostTcpCreate, zzAluHostTcpConnect,
+          zzAluHostPoll, zzAluHostTcpSend, zzAluHostTcpReceive, Stall {
+    zzAluHostTcpConnect.exchange(port, request, &mut reply)
+}

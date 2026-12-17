@@ -500,7 +500,7 @@ pub fn command() -> Result<u8, String> {
                     let exe = executable()?;
                     let mut runner = std::process::Command::new("wasmtime");
                     runner.arg("run");
-                    if crate::host::wasi::uses_preopen(program) {
+                    if crate::host::wasi::uses(program, "WasiPreopens") {
                         let path = std::env::var("ALUNAN_WASI_INPUT")
                             .map_err(|_| "readPreopened requires ALUNAN_WASI_INPUT")?;
                         if !path.starts_with('/') || path.contains("::") {
@@ -509,6 +509,9 @@ pub fn command() -> Result<u8, String> {
                             );
                         }
                         runner.arg("--dir").arg(format!("{path}::/input"));
+                    }
+                    if crate::host::wasi::uses(program, "TcpConnect") {
+                        crate::host::wasi::grant_loopback(&mut runner)?;
                     }
                     if matches!(targets::current().backend, targets::Backend::Wasi("0.3.3")) {
                         runner.args(["-S", "p3", "-W", "component-model-more-async-builtins"]);

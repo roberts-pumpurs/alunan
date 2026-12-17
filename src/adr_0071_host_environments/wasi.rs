@@ -4,13 +4,37 @@ use super::{Program, reachable, requests};
 use std::{collections::BTreeSet, path::Path};
 use wasmparser::{ComponentExternalKind, ComponentTypeRef, Encoding, Parser, Payload};
 
-pub fn uses_preopen(program: &Program) -> bool {
+pub fn uses(program: &Program, service: &str) -> bool {
     program.command.is_some_and(|entry| {
         reachable(program, entry)
             .into_iter()
             .flat_map(|i| requests(program, i))
-            .any(|request| request.host && request.service == "WasiPreopens")
+            .any(|request| request.host && request.service == service)
     })
+}
+
+pub fn grant_loopback(runner: &mut std::process::Command) -> Result<(), String> {
+    let invalid = "exchangeLoopback requires ALUNAN_WASI_CONNECT=127.0.0.1:port";
+    let peer = std::env::var("ALUNAN_WASI_CONNECT").map_err(|_| invalid)?;
+    let port = peer
+        .strip_prefix("127.0.0.1:")
+        .and_then(|s| s.parse::<u16>().ok())
+        .ok_or(invalid)?;
+    if port == 0 || peer != format!("127.0.0.1:{port}") {
+        return Err(invalid.into());
+    }
+    // Wasmtime CLI has no peer filter. Only the reviewed adapter may connect.
+    runner.args([
+        "-S",
+        "inherit-network",
+        "-S",
+        "udp=n",
+        "-S",
+        "allow-ip-name-lookup=n",
+        "--env",
+        &format!("ALUNAN_WASI_CONNECT={peer}"),
+    ]);
+    Ok(())
 }
 
 pub fn verify(program: &Program, path: &Path, version: &str) -> Result<(), String> {
@@ -25,6 +49,9 @@ pub fn verify(program: &Program, path: &Path, version: &str) -> Result<(), Strin
                 .ok_or_else(|| format!("no WASI interface for {}", request.operation()))?;
             allowed.insert(row.grant(backend));
         }
+    }
+    if allowed.contains("sockets/tcp") {
+        allowed.extend(["sockets/network", "io/error"]);
     }
     if ["cli/stdin", "cli/stdout", "cli/stderr"]
         .iter()
