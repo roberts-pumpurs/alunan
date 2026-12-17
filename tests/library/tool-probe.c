@@ -75,15 +75,26 @@ int main(int argc, char **argv, char **env) {
   if (!strcmp(argv[1], "flood"))
     for (;;)
       emit(1, "busy", 4);
-  if (!strcmp(argv[1], "large")) {
+  int early = !strcmp(argv[1], "early");
+  int late = !strcmp(argv[1], "late");
+  if (early || late || !strcmp(argv[1], "large")) {
     char block[4096];
     for (int i = 0; i < 512; i++) {
-      memset(block, 'e', sizeof block);
+      memset(block, late ? 'E' : 'e', sizeof block);
       emit(2, block, sizeof block);
-      memset(block, 'o', sizeof block);
+      memset(block, late ? 'O' : 'o', sizeof block);
       emit(1, block, sizeof block);
     }
     emit(2, "!", 1);
+    // Both children must finish writing before open can return. The
+    // reader then waits for exit to close the writer, bounded by alarm.
+    if (early || late) {
+      int peer = open("peer", early ? O_WRONLY : O_RDONLY);
+      if (peer < 0 || (late && read(peer, block, 1) != 0))
+        return 46;
+      if (early)
+        return 127;
+    }
     return 38;
   }
   return 45;
