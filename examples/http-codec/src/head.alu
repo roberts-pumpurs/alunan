@@ -1,0 +1,164 @@
+use core::bytes::{equal, equalAscii, find};
+
+pub enum Method { Get, Head }
+pub enum HeadState { More, Interim, Final }
+pub enum Framing { Empty, Fixed, Chunked, UntilClose }
+pub enum HeadError { Invalid, UnsupportedUpgrade, UnsupportedCoding, Overflow, TooLong, UnexpectedEof }
+
+pub struct HeadStep implements Copy {
+    pub consumed: usize,
+    pub state: HeadState,
+    pub status: usize,
+    pub framing: Framing,
+    pub length: usize,
+    pub close: Bool,
+}
+
+pub fn readHead(method: Method, scratch: &mut [u8], used: usize, input: Bytes, eof: Bool)
+    -> Result<HeadStep, HeadError> {
+    let mut end = used;
+    let mut i = 0;
+    while i < input.len() && end < scratch.len() {
+        let c = input[i];
+        let afterCr = end > 0 && scratch[end - 1] == 13u8;
+        if afterCr != (c == 10u8) { return Err(HeadError.Invalid); }
+        if (c < 32u8 && c != 9u8 && c != 13u8 && c != 10u8) || c == 127u8 {
+            return Err(HeadError.Invalid);
+        }
+        scratch[end] = c;
+        end += 1;
+        i += 1;
+        if afterCr && end >= 4 && scratch[end - 4] == 13u8 && scratch[end - 3] == 10u8 {
+            return parseHead(method, &scratch[0..end - 2], i);
+        }
+    }
+    if end >= scratch.len() { return Err(HeadError.TooLong); }
+    if eof { return Err(HeadError.UnexpectedEof); }
+    Ok(HeadStep { consumed: i, state: HeadState.More, status: 0, framing: Framing.Empty, length: 0, close: false })
+}
+
+fn decimal(data: Bytes) -> Result<usize, HeadError> {
+    if data.len() == 0 { return Err(HeadError.Invalid); }
+    let mut value = 0;
+    let mut i = 0;
+    while i < data.len() {
+        let c = widenUsize(data[i]);
+        if c < 48 || c > 57 { return Err(HeadError.Invalid); }
+        let eight = shiftLeft(value, 3);
+        if shiftRight(eight, 3) != value { return Err(HeadError.Overflow); }
+        let Ok(ten) = checkedAdd(eight, shiftLeft(value, 1)) else { return Err(HeadError.Overflow); };
+        let Ok(next) = checkedAdd(ten, c - 48) else { return Err(HeadError.Overflow); };
+        value = next;
+        i += 1;
+    }
+    Ok(value)
+}
+
+fn statusCode(line: Bytes) -> Result<usize, HeadError> {
+    if line.len() < 13 || !equal(&line[0..9], b"HTTP/1.1 ") || line[12] != b' ' {
+        return Err(HeadError.Invalid);
+    }
+    let code = decimal(&line[9..12])?;
+    if code < 100 || code > 599 { return Err(HeadError.Invalid); }
+    if code == 101 { return Err(HeadError.UnsupportedUpgrade); }
+    Ok(code)
+}
+
+fn token(data: Bytes) -> Bool {
+    let marks = b"!#$%&'*+-.^_\x60|~";
+    let mut i = 0;
+    while i < data.len() {
+        let c = data[i];
+        let letter = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z');
+        let digit = c >= b'0' && c <= b'9';
+        if !letter && !digit && find(marks, c) == marks.len() { return false; }
+        i += 1;
+    }
+    data.len() > 0
+}
+
+fn trim(data: Bytes) -> Bytes {
+    let mut start = 0;
+    while start < data.len() && (data[start] == 32u8 || data[start] == 9u8) { start += 1; }
+    let mut end = data.len();
+    while end > start && (data[end - 1] == 32u8 || data[end - 1] == 9u8) { end -= 1; }
+    &data[start..end]
+}
+
+enum Field { Length, Transfer, Connection }
+
+impl HeadStep {
+    fn record(&mut self, field: Field, item: Bytes) -> Result<Unit, HeadError> {
+        match field {
+            Field.Length => {
+                let n = decimal(item)?;
+                if self.framing == Framing.Chunked || (self.framing == Framing.Fixed && self.length != n) {
+                    return Err(HeadError.Invalid);
+                }
+                self.framing = Framing.Fixed;
+                self.length = n;
+            },
+            Field.Transfer => {
+                if self.framing != Framing.UntilClose { return Err(HeadError.Invalid); }
+                if !equalAscii(item, b"chunked") { return Err(HeadError.UnsupportedCoding); }
+                self.framing = Framing.Chunked;
+            },
+            Field.Connection => {
+                if !token(item) { return Err(HeadError.Invalid); }
+                if equalAscii(item, b"close") { self.close = true; }
+            },
+        };
+        Ok(())
+    }
+
+    fn header(&mut self, line: Bytes) -> Result<Unit, HeadError> {
+        let colon = find(line, b':');
+        let name = &line[0..colon];
+        if colon == line.len() || !token(name) { return Err(HeadError.Invalid); }
+        let field = if equalAscii(name, b"Content-Length") { Field.Length }
+        else if equalAscii(name, b"Transfer-Encoding") { Field.Transfer }
+        else if equalAscii(name, b"Connection") { Field.Connection }
+        else { return Ok(()); };
+        let mut start = colon + 1;
+        while start <= line.len() {
+            let end = start + find(&line[start..line.len()], b',');
+            let item = trim(&line[start..end]);
+            if field == Field.Length || item.len() > 0 { self.record(field, item)?; }
+            if end == line.len() { break; }
+            start = end + 1;
+        }
+        if field == Field.Transfer && self.framing != Framing.Chunked { return Err(HeadError.Invalid); }
+        Ok(())
+    }
+}
+
+fn parseHead(method: Method, data: Bytes, consumed: usize) -> Result<HeadStep, HeadError> {
+    let first = find(data, 13u8);
+    let status = statusCode(&data[0..first])?;
+    let mut step = HeadStep {
+        consumed: consumed,
+        state: HeadState.Final,
+        status: status,
+        framing: Framing.UntilClose,
+        length: 0,
+        close: false,
+    };
+    let mut i = first;
+    while i < data.len() && data.len() - i > 2 {
+        i += 2;
+        let end = i + find(&data[i..data.len()], 13u8);
+        step.header(&data[i..end])?;
+        i = end;
+    }
+    if status < 200 || status == 204 {
+        if step.framing != Framing.UntilClose { return Err(HeadError.Invalid); }
+        if status < 200 { step.state = HeadState.Interim; }
+        step.framing = Framing.Empty;
+    }
+    if method == Method.Head || status == 304 {
+        step.framing = Framing.Empty;
+        step.length = 0;
+    }
+    if step.framing == Framing.UntilClose { step.close = true; }
+    Ok(move step)
+}
