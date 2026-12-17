@@ -44,8 +44,9 @@ test to rule out underflow.
 The theorem allows either result variant. It says nothing about the
 final count because `Program.run` discards the root frame. The last command uses
 [a separate proof](0271-finite-cursor-scan.md) that each pull returning
-`Some` restores a smaller count. Without the upper guard the test
-retains the input bound, both call sites and the open fuel goal.
+`Some` restores a smaller count. [ADR 0273](0273-cursor-induction.md)
+proves progress without the upper guard when the second comparison
+tests for a nonzero count.
 
 ## Check
 

@@ -51,10 +51,11 @@ scan returns.
 
 ## Limits and checks
 
-The proof grows with the literal bound. Without an upper guard, a
-scan that can consume the whole word count needs a different argument.
-The [test](../../tests/cursor-obligations.py) checks that this case
-keeps the input bound, both call sites and the open fuel goal.
+The proof grows with the literal bound. [ADR 0273](0273-cursor-induction.md)
+limits the work spent splitting cases and proves a scan without an upper
+guard by induction. The [test](../../tests/cursor-obligations.py) changes
+the second comparison to `left != 3` and checks that the open goal
+retains the input bound and both call sites.
 
 Run `cargo build --locked` and `python3 -Bu tests/cursor-obligations.py`.
 At both widths the test also proves a scan with a limit of four.

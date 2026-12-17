@@ -78,6 +78,15 @@ budget admits the four-byte example at `6 * 274 = 1,644`. It can leave
 a terminating scan open, but a large literal no longer asks Lean to
 split a billion cases.
 
+The budget limits work. It does not predict whether Lean can finish
+the proof. With Lean 4.36.0 on the native graph, replace `left > 2`
+with `left > k` and `left == 1` with `left == k - 1`, substituting
+integer literals for both thresholds. Lean proved the scan at `k = 4`.
+At `k = 5`, `6` and `7`, Lean reached its recursion depth limit.
+At `k = 8` the generator skipped enumeration because `10 * 442` exceeds
+4,096. All four open cases returned status 2. Only the last one showed
+the unsolved fuel goal directly.
+
 Run `cargo build --locked` and `python3 -Bu tests/cursor-obligations.py`.
 At 64 and 32 bits the test checks the full theorem type and replays
 the proof against changed graphs. Lean rejects storing the old count,

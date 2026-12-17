@@ -82,9 +82,14 @@ the remaining P2 extensions.
    The [finite scan](adr/0271-finite-cursor-scan.md) returns within
    190 steps for every valid initial count. Each `Some` restores a
    smaller count. Reject a stale count, a repeated byte without
-   progress and a double move. Next, remove the upper guard. Prove
-   termination by induction on the count. Keep the bound and both
-   call sites visible when the proof cannot close.
+   progress and a double move. [Cursor induction](adr/0273-cursor-induction.md)
+   proves the variant that removes the upper guard and tests for zero
+   after the decrement. Reverse the exhaustion edge and require a
+   failure. Change `left != 0` to `left != 3` and check the open goal
+   shows the input bound and both call sites. Next, prove guarded scans
+   without enumerating every smaller count. Start at a cutoff of five,
+   where the current finite proof hits Lean’s recursion depth limit,
+   then test one billion.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins

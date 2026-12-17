@@ -307,6 +307,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0270. Check cleanup and output across a fallible scan](adr/0270-scan-cleanup.md) | Accepted for the prototype | Check which buffers survive a cancelled read, which bytes reach the writer and which signed status returns. |
 | [0271. Prove totality for a bounded cursor scan](adr/0271-finite-cursor-scan.md) | Accepted for the prototype | Check that every successful byte pull restores a smaller count and the scan returns within 190 steps. |
 | [0272. Check overlapping byte views in a lending cursor](adr/0272-lending-cursor.md) | Accepted for the prototype | Check the bytes and offset after each pull, including a changed view that preserves the final answer. |
+| [0273. Prove a cursor scan by induction on the restored count](adr/0273-cursor-induction.md) | Accepted for the prototype | Prove termination without an upper guard by checking that the caller gets the predecessor count back after each byte. |
 | [0274. Check WebSocket lengths across slot reuse](adr/0274-extended-dispatch-lengths.md) | Accepted for the prototype | Check that a full ping leaves pending data intact and the echo uses the assembled length. |
 | [0275. Observe both loans to the linked checksum](adr/0275-linked-checksum-loans.md) | Accepted for the reviewed checksum | Compare the address, length, bytes, return order and sums for both calls on every byte input. |
 

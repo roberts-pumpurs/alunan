@@ -27,6 +27,7 @@ calls](../0195-repeated-loop-calls.md) can pass a scalar result into the next lo
 [Shared decisions](../0264-shared-search-decisions.md) require each incoming path to prove the bounds used at the join.
 [Mutable receivers](../0269-usize-receiver-totality.md) with one unrefined `usize` field can enter a proof with the full target range.
 [Finite cursor scans](../0271-finite-cursor-scan.md) check the restored count after each successful byte pull.
+[Cursor induction](../0273-cursor-induction.md) covers the scan without an upper guard when both pulls test for zero before and after decrementing the count.
 
 Primary scope: Compiler and tooling. See the [implementation plan](README.md).
 
