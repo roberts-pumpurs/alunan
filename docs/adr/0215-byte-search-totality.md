@@ -68,7 +68,8 @@ Break the length checks, each read, each increment and the full match
 test. Each changed graph must type check and fail the proof. In
 particular, `pattern.len() >= i` admits a read at the end of the pattern.
 
-Add a separate early return for an empty pattern. This extra branch
-falls outside the recognized control flow. Check that the author sees
+[Entry guards](0233-entry-guards.md) now cover an early return for
+an empty pattern. Add a branch inside the inner update instead.
+Check that the author sees
 the inner guard's source span, the fuel goal and both inputs' length
 and byte bounds.

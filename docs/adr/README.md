@@ -275,6 +275,7 @@ a hardware-independent example before adopting it as a general rule.
 * [0208. Prove progress with a sum of counters](0208-counter-sums.md)
 * [0210. Prove progress when a counter resets](0210-lexicographic-descent.md)
 * [0215. Prove totality for nested byte searches](0215-byte-search-totality.md)
+* [0233. Prove early returns before a loop](0233-entry-guards.md)
 * [0104. State machine extraction](0100_formal_verification/0104-machines.md)
 * [0181. Extract every step of a checked function](0181-machine-paths.md)
 * [0185. Account for installed operations across the graph](0185-operation-selectors.md)

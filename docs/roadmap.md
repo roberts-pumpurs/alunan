@@ -46,8 +46,10 @@ the remaining P2 extensions.
    cover `resetPair` when the sum increases. The generator tries one
    order. The [nested byte search](adr/0215-byte-search-totality.md)
    in `matches` terminates for arbitrary valid inputs with either
-   `i < n` or `n > i`. An early return for an empty pattern still
-   leaves the author a fuel goal at the inner guard.
+   `i < n` or `n > i`. [Entry guards](adr/0233-entry-guards.md)
+   cover a separate return for an empty pattern. A branch inside the
+   inner update still leaves a fuel goal, the guard span and bounds
+   for both inputs.
 3. **Partial.** [Machine extraction](adr/0100_formal_verification/0104-machines.md)
    records [each step](adr/0181-machine-paths.md) of exported functions.
    Run `python3 -Bu tests/lean.py` for correspondence and both origins

@@ -278,6 +278,7 @@ driver and interrupt APIs to the rules they depend on.
 | [0229. Run built-in and project lints on checked Alunan source](adr/0229-extensible-lints.md) | Proposed | Run advisory built-ins and pinned project rules separately from required checks. Give extensions only versioned facts. |
 | [0231. Warn when a copied operand hides a mistake](adr/0231-default-lints.md) | Proposed | Report self-comparisons, self-assignments and adjacent writes to one byte. Label both sites and leave the repair to the author. |
 | [0232. Grant native entropy to one Rust std crate](adr/0232-rust-native-entropy.md) | Accepted for the prototype | Grant one Rust std crate the imports for seeding a hash map. Check them in isolation before linking host adapters. |
+| [0233. Prove early returns before a loop](adr/0233-entry-guards.md) | Accepted for the prototype | Use each branch fact to check a return or continue to loop induction. |
 | [0234. Trace partial writes in writeAll](adr/0234-partial-writes.md) | Accepted for the prototype | Check the bytes offered by the standard library after a short write and the confirmed count on failure. |
 | [0236. Check the compiled checksum caller for every byte](adr/0236-checksum-byte-arguments.md) | Accepted for the prototype | Check one compiled checksum caller on arm64 macOS for every byte argument. |
 
