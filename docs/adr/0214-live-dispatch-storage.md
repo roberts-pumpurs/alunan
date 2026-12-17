@@ -61,10 +61,10 @@ With the Lean dependencies prepared, run `cargo build --locked`,
 The [storage test](../../tests/dispatch_storage.py) starts text, binary
 and text messages on one worker. It closes the binary peer and admits
 a fourth peer in the same slot. The replacement starts and finishes
-its own binary message. Both text peers finish. A second build sends
-the binary echo to the first text peer. The bytes agree. Lean rejects
-the observed recipient and accepts the same trace with only that
-recipient corrected.
+its own binary message, then sends a fragmented text message on the
+same connection. Both original text peers finish. A second build sends
+the new text echo to the first peer. Lean rejects the observed recipient
+and accepts the same trace with only that recipient corrected.
 
 The test also rejects overlapping live mappings, a stale descriptor,
 a retired sender, a repeated admission, a second retirement and missing
@@ -73,9 +73,10 @@ allocation or release records.
 ## Limits
 
 The proof covers arbitrary finite lists of model actions. The native
-runs cover specific schedules. The [fragment model](../../examples/websocket/model/FragmentCases.lean)
-allows one message per admission with fixed payloads. Python checks the
-handshake and close exchanges. The probes, parsing, peer observations,
-compiler and host remain trusted. The proof covers recorded addresses
-and state at frame boundaries. It does not establish safety of every
-native access, exclude transient changes or races, or prove progress.
+runs cover specific schedules. [Consecutive messages](0235-consecutive-fragment-sequences.md)
+extend each admission to multiple messages with bounded ASCII payloads.
+Python checks the handshake and close exchanges. The probes, parsing,
+peer observations, compiler and host remain trusted. The proof covers
+recorded addresses and state at frame boundaries. It does not establish
+safety of every native access, exclude transient changes or races, or
+prove progress.

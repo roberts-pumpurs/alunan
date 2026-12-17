@@ -32,8 +32,9 @@ Search for `rememberFirst`, `Sessions` and `finishOpcode` in the
 A start sets the expected type. Every other enabled frame preserves it.
 The active and delivered types must each be idle or equal to that type.
 Induction over any finite sequence of session and frame choices proves
-`Fragments.sameType` for every session. Each identity represents one
-fragmented message. A step changes only the selected identity.
+`Fragments.sameType` for every session. A step changes only the selected
+identity. [Dispatch](0235-consecutive-fragment-sequences.md) reuses the
+same identity across consecutive fragmented messages.
 
 The final reply theorem checks the first output byte of the selected
 stream encoder. Changing the binary opcode to text fails compilation
