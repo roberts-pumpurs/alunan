@@ -3,11 +3,13 @@ open Aeneas Aeneas.Std Result alunan_bridge Alunan.V3 Reuse
 
 namespace Native
 
--- The straight-line fragment produced for incrementSum(255) on arm64 macOS.
+-- The two straight-line lowerings of incrementSum on arm64 macOS.
 inductive Op where
+  | param (arg : String)
   | alloc (out : String) (size : Nat)
   | start (size : Nat) (base : String)
   | init (word : Nat) (ptr : String)
+  | first (value ptr : String)
   | call (out symbol ptr : String) (len : Nat)
   | offset (out ptr : String) (index : Nat)
   | store (byte : Nat) (ptr : String)
@@ -17,43 +19,63 @@ inductive Op where
 
 NATIVE_CODE
 
--- Accept one complete lifetime. Each synchronous call borrows the whole
--- object. Only the byte at offset one can change between the two loans.
-def loans : List Op → Option (Slice U8 × Slice U8)
-  | [.alloc base 2, .start 2 live, .init word dst, .call x f p 2,
-     .offset tail src 1, .store byte target, .call y g q 2,
+-- Each synchronous call borrows the whole object. Only the byte at
+-- offset one can change between the two loans.
+def calls (base : String) (a b : U8) : List Op → Option (Slice U8 × Slice U8)
+  | [.call x f p 2, .offset tail src 1, .store byte target, .call y g q 2,
      .ult cmp lhs rhs, .stop 2 dead, .ret result] => do
-    guard ([live, dst, p, src, q, dead].all (· == base) && tail == target)
+    guard ([p, src, q, dead].all (· == base) && tail == target)
     guard (f == "BRIDGE_SYMBOL" && g == f)
     guard (lhs == x && rhs == y && result == cmp)
-    if h : word / 256 < 256 ∧ byte < 256 then
-      let a := U8.ofNatCore (word % 256) (Nat.mod_lt _ (by decide))
-      return (pair a (U8.ofNatCore (word / 256) h.1), pair a (U8.ofNatCore byte h.2))
+    if h : byte < 256 then
+      return (pair a b, pair a (U8.ofNatCore byte h))
     else none
   | _ => none
 
-theorem ordered (n : Nat) (token : ConstRawPtr U8) :
-    let first := pair 255#u8 0#u8
-    let next := pair 255#u8 1#u8
-    loans generated = some (first, next) ∧
+def loans (code : List Op) (input : Option U8 := none) : Option (Slice U8 × Slice U8) :=
+  match code, input with
+  | .param arg :: .alloc base 2 :: .start 2 live :: .init 0 dst ::
+      .first value ptr :: rest, some a => do
+    guard (live == base && dst == base && ptr == base && value == arg)
+    calls base a 0#u8 rest
+  | .alloc base 2 :: .start 2 live :: .init word dst :: rest, none => do
+    guard (live == base && dst == base)
+    if h : word / 256 < 256 then
+      let a := U8.ofNatCore (word % 256) (Nat.mod_lt _ (by decide))
+      calls base a (U8.ofNatCore (word / 256) h) rest
+    else none
+  | _, _ => none
+
+def Ordered (snapshots : Option (Slice U8 × Slice U8)) (n : Nat)
+    (token : ConstRawPtr U8) (a : U8) : Prop :=
+    let first := pair a 0#u8
+    let next := pair a 1#u8
+    snapshots = some (first, next) ∧
       let input := Value.bytes (first.val.map (·.val))
       let updated := Value.bytes (next.val.map (·.val))
       let entry := Boundary.function ("BRIDGE_SYMBOL".toList.map Char.toNat)
       @BRIDGE_SYMBOL (Loan.memory (slot n first) (grant n token)) token 2#usize ⦃ x =>
         @BRIDGE_SYMBOL (Loan.memory (slot (n + 1) next) (grant (n + 1) token)) token 2#usize ⦃ y =>
-          x.val = 255 ∧ y.val = 256 ∧ x.val < y.val ∧
-          (IncrementGraph.replayMachine 21 [.scalar .u8 255]
+          x.val = a.val ∧ y.val = a.val + 1 ∧ x.val < y.val ∧
+          (IncrementGraph.replayMachine 21 [.scalar .u8 a.val]
             [⟨entry, [input], .scalar .u32 x.val⟩,
              ⟨entry, [updated], .scalar .u32 y.val⟩]).map Prod.snd =
             some (.returned (.scalar .bool 1)
               [.assumed entry [input] (.scalar .u32 x.val),
-               .assumed entry [updated] (.scalar .u32 y.val)]) ⦄ ⦄ := by
+               .assumed entry [updated] (.scalar .u32 y.val)]) ⦄ ⦄
+
+theorem allBytes (n : Nat) (token : ConstRawPtr U8) (a : U8) :
+    Ordered (loans Probe.generated (some a)) n token a := by
   refine ⟨rfl, ?_⟩
-  apply WP.spec_mono (Increment.increases n token 255#u8)
+  apply WP.spec_mono (Increment.increases n token a)
   intro x hx
   apply WP.spec_mono hx
   intro y hy
-  exact ⟨hy.1, by rw [hy.2.1, hy.1]; rfl, by rw [hy.2.1]; omega, hy.2.2⟩
+  exact ⟨hy.1, by rw [hy.2.1, hy.1], by rw [hy.2.1]; omega, hy.2.2⟩
+
+theorem ordered (n : Nat) (token : ConstRawPtr U8) :
+    Ordered (loans generated) n token 255#u8 :=
+  allBytes n token 255#u8
 
 theorem rejected :
     loans otherAllocation = none ∧ loans shortLoan = none ∧
@@ -61,7 +83,21 @@ theorem rejected :
     loans wrongByte ≠ loans generated ∧ loans stale ≠ loans generated := by
   decide +kernel
 
+theorem probeRejected (a : U8) :
+    let run := fun code => loans code (some a)
+    run Probe.constantInput = none ∧ run Probe.otherAllocation = none ∧
+    run Probe.shortLoan = none ∧ run Probe.wrongAnswer = none ∧ run Probe.expired = none ∧
+    run Probe.wrongByte ≠ run Probe.generated ∧ run Probe.stale ≠ run Probe.generated := by
+  refine ⟨rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩ <;> intro h <;>
+    have eq := congrArg (fun p => p.2.val.map (·.val)) (Option.some.inj h)
+  · change [a.val, 2] = [a.val, 1] at eq
+    simp at eq
+  · change [a.val, 0] = [a.val, 1] at eq
+    simp at eq
+
 end Native
 
 #print axioms Native.ordered
+#print axioms Native.allBytes
 #print axioms Native.rejected
+#print axioms Native.probeRejected
